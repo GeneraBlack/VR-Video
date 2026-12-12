@@ -1,0 +1,24 @@
+{
+  "name": "VRVideo.Editor",
+  "rootNamespace": "VRVideo.Editor",
+  "references": [
+    "VRVideo.Runtime",
+    "VRC.SDKBase",
+    "VRC.SDK3",
+    "VRC.Udon",
+    "UdonSharp.Runtime",
+    "UdonSharp.Editor",
+    "Unity.TextMeshPro"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

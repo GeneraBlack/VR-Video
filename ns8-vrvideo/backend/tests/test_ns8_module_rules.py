@@ -1,5 +1,5 @@
+import ast
 import json
-import py_compile
 from pathlib import Path
 
 NS8_ROOT = Path(__file__).resolve().parents[2]
@@ -7,14 +7,21 @@ IMAGEROOT = NS8_ROOT / "imageroot"
 UI_ROOT = NS8_ROOT / "ui"
 
 
+def _iter_source_files(root: Path):
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        if "__pycache__" in path.parts or path.suffix == ".pyc":
+            continue
+        yield path
+
+
 def test_never_overrides_core_get_status() -> None:
     assert not (IMAGEROOT / "actions" / "get-status").exists()
 
 
 def test_every_set_env_script_calls_dump_env() -> None:
-    for path in (IMAGEROOT / "actions").rglob("*"):
-        if not path.is_file():
-            continue
+    for path in _iter_source_files(IMAGEROOT / "actions"):
         text = path.read_text(encoding="utf-8")
         if "agent.set_env(" in text:
             assert "agent.dump_env()" in text, f"{path} calls agent.set_env without agent.dump_env()"
@@ -22,14 +29,13 @@ def test_every_set_env_script_calls_dump_env() -> None:
 
 def test_all_python_imageroot_scripts_compile() -> None:
     python_files = list((IMAGEROOT / "pypkg").glob("*.py"))
-    for path in list((IMAGEROOT / "actions").rglob("*")) + list((IMAGEROOT / "update-module.d").glob("*")):
-        if path.is_file():
-            first_line = path.read_text(encoding="utf-8").splitlines()[0]
-            if "python" in first_line:
-                python_files.append(path)
+    for path in list(_iter_source_files(IMAGEROOT / "actions")) + list(_iter_source_files(IMAGEROOT / "update-module.d")):
+        first_line = path.read_text(encoding="utf-8").splitlines()[0]
+        if "python" in first_line:
+            python_files.append(path)
     assert len(python_files) >= 10
     for py_file in python_files:
-        py_compile.compile(str(py_file), doraise=True)
+        ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
 
 
 def test_systemd_unit_uses_localhost_binding_and_pull_missing() -> None:
