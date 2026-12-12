@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrvideo.local/protocol/v1/schemas/config.schema.json",
+  "title": "VR-Video v1 Remote Config",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "serverVersion",
+    "slotCount",
+    "defaults"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "protocolVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "serverVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ytdlpVersion": {
+      "type": "string"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "slotCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 256
+    },
+    "notice": {
+      "type": "string",
+      "maxLength": 240
+    },
+    "defaults": {
+      "type": "object",
+      "required": [
+        "pcBackend",
+        "androidBackend",
+        "iosBackend",
+        "retryDelaySeconds",
+        "maxRetries",
+        "syncIntervalSeconds",
+        "syncDriftThresholdSeconds",
+        "catalogRefreshSeconds",
+        "audioVisualizerEnabled"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "pcBackend": {
+          "type": "string",
+          "enum": ["avpro", "unity"]
+        },
+        "androidBackend": {
+          "type": "string",
+          "enum": ["avpro", "unity"]
+        },
+        "iosBackend": {
+          "type": "string",
+          "enum": ["avpro", "unity"]
+        },
+        "retryDelaySeconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "maxRetries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "syncIntervalSeconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "syncDriftThresholdSeconds": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 30
+        },
+        "catalogRefreshSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 86400
+        },
+        "audioVisualizerEnabled": {
+          "type": "boolean"
+        },
+        "audioExtensions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\.[a-z0-9]{1,8}$"
+          }
+        }
+      }
+    },
+    "domainBackendOverrides": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["avpro", "unity"]
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrvideo.local/protocol/v1/schemas/error.schema.json",
+  "title": "VR-Video v1 API Error",
+  "type": "object",
+  "required": ["error"],
+  "additionalProperties": true,
+  "properties": {
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "additionalProperties": true,
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": [
+            "INVALID_URL",
+            "SLOT_NOT_FOUND",
+            "UNSUPPORTED_PLATFORM",
+            "EXTRACTION_FAILED",
+            "RATE_LIMITED",
+            "UPSTREAM_UNAVAILABLE",
+            "INTERNAL_ERROR"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        },
+        "details": {}
+      }
+    }
+  }
+}

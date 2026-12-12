@@ -1,0 +1,24 @@
+{
+  "protocolVersion": 1,
+  "serverVersion": "1.0.0",
+  "ytdlpVersion": "2026.12.01",
+  "updatedAt": "2026-12-12T20:00:00Z",
+  "slotCount": 256,
+  "notice": "",
+  "defaults": {
+    "pcBackend": "avpro",
+    "androidBackend": "unity",
+    "iosBackend": "unity",
+    "retryDelaySeconds": 5,
+    "maxRetries": 3,
+    "syncIntervalSeconds": 5,
+    "syncDriftThresholdSeconds": 2.5,
+    "catalogRefreshSeconds": 300,
+    "audioVisualizerEnabled": true,
+    "audioExtensions": [".mp3", ".ogg", ".wav", ".flac", ".aac", ".m4a", ".opus"]
+  },
+  "domainBackendOverrides": {
+    "twitch.tv": "avpro",
+    "soundcloud.com": "unity"
+  }
+}

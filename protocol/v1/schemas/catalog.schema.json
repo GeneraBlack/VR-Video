@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrvideo.local/protocol/v1/schemas/catalog.schema.json",
+  "title": "VR-Video v1 Media Catalog",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "revision",
+    "updatedAt",
+    "playlists"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "protocolVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "playlists": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "kind", "items"],
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9][a-z0-9_-]*$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["playlist", "live", "radio"]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["slot", "title", "duration", "mediaType"],
+              "additionalProperties": true,
+              "properties": {
+                "slot": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "artist": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "mediaType": {
+                  "type": "string",
+                  "enum": ["video", "audio", "live"]
+                },
+                "preferredBackend": {
+                  "type": "string",
+                  "enum": ["auto", "avpro", "unity"]
+                },
+                "sourceId": {
+                  "type": "string",
+                  "maxLength": 128
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

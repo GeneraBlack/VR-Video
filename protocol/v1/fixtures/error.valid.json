@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "SLOT_NOT_FOUND",
+    "message": "Slot 99 is not assigned to any active playlist item.",
+    "details": {
+      "slot": 99
+    }
+  }
+}

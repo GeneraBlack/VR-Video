@@ -1,0 +1,41 @@
+{
+  "protocolVersion": 1,
+  "revision": 42,
+  "updatedAt": "2026-12-12T20:00:00Z",
+  "playlists": [
+    {
+      "id": "lofi-beats",
+      "title": "Lo-Fi Radio & Beats",
+      "kind": "playlist",
+      "items": [
+        {
+          "slot": 0,
+          "title": "Night Chill Stream",
+          "artist": "Synth Radio",
+          "duration": 0,
+          "mediaType": "live",
+          "preferredBackend": "avpro",
+          "sourceId": "yt:jfKfPfyJRdk"
+        },
+        {
+          "slot": 1,
+          "title": "Midnight Tape (MP3)",
+          "artist": "Ambient Collective",
+          "duration": 214.5,
+          "mediaType": "audio",
+          "preferredBackend": "unity",
+          "sourceId": "direct:midnight-tape"
+        },
+        {
+          "slot": 2,
+          "title": "Showcase Trailer 1080p",
+          "artist": "Creator Channel",
+          "duration": 180,
+          "mediaType": "video",
+          "preferredBackend": "auto",
+          "sourceId": "yt:dQw4w9WgXcQ"
+        }
+      ]
+    }
+  ]
+}

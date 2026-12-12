@@ -1,0 +1,20 @@
+{
+  "protocolVersion": 1,
+  "serverVersion": "1.4.0",
+  "ytdlpVersion": "2027.06.15",
+  "updatedAt": "2027-06-15T12:00:00Z",
+  "slotCount": 256,
+  "futureFeatureFlag": true,
+  "defaults": {
+    "pcBackend": "avpro",
+    "androidBackend": "unity",
+    "iosBackend": "unity",
+    "retryDelaySeconds": 4,
+    "maxRetries": 4,
+    "syncIntervalSeconds": 5,
+    "syncDriftThresholdSeconds": 2.0,
+    "catalogRefreshSeconds": 180,
+    "audioVisualizerEnabled": true,
+    "futureBufferMs": 1500
+  }
+}
