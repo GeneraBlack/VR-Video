@@ -124,7 +124,7 @@ class PlaylistSourceConfig(BaseModel):
 
 
 class ServerSettings(BaseModel):
-    notice: str = ""
+    notice: str = Field(default="", max_length=240)
     relayEnabled: bool = True
     proxyMode: bool = False
     maxVideoHeightPc: int = Field(default=1080, ge=240, le=2160)

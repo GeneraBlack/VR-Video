@@ -7,6 +7,7 @@ namespace VRVideo
     /// Multi-screen renderer manager. Routes either the live video texture (UnityVideo
     /// RenderTexture or AVPro proxy Renderer _MainTex) or the automatic audio-only screen
     /// visualizer shader onto any number of world screens via MaterialPropertyBlock.
+    /// Single per-frame Update apply path avoids redundant GPU/CPU work.
     /// </summary>
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
     public class VRVideoScreenManager : UdonSharpBehaviour
@@ -28,15 +29,19 @@ namespace VRVideo
         [Header("Audio-Only Visualizer Transitions")]
         public bool enableAudioVisualizer = true;
         public float visualizerFadeSpeed = 4f;
+        [Tooltip("Seconds after playback start before engaging AVPro missing-frame fallback (avoids startup flash).")]
+        public float avProFirstFrameGraceSeconds = 1.5f;
 
         private MaterialPropertyBlock _mpb;
         private MaterialPropertyBlock _avProReadMpb;
         private int _activeBackend = VRVideoRules.BACKEND_AVPRO;
         private bool _isPlaying = false;
         private bool _explicitAudioOnly = false;
+        private float _playbackStartedAt = 0f;
         private float _targetVisualizerMix = 0f;
         private float _currentVisualizerMix = 0f;
         private float _playbackProgress = 0f;
+        private bool _dirty = true;
 
         private int _propMainTex;
         private int _propIsAvPro;
@@ -53,23 +58,27 @@ namespace VRVideo
             _propVisualizerMix = Shader.PropertyToID("_VisualizerMix");
             _propIsPlaying = Shader.PropertyToID("_VRV_IsPlaying");
             _propProgress = Shader.PropertyToID("_VRV_Progress");
+            _dirty = true;
             ApplyToAllScreens();
         }
 
         public void SetPlaybackVisualState(int backendId, bool isPlaying, bool isAudioOnly, float progressNormalized)
         {
+            if (isPlaying && !_isPlaying)
+            {
+                _playbackStartedAt = Time.time;
+            }
             _activeBackend = backendId;
             _isPlaying = isPlaying;
             _explicitAudioOnly = isAudioOnly;
             _playbackProgress = Mathf.Clamp01(progressNormalized);
-            UpdateTargetMix();
-            ApplyToAllScreens();
+            _dirty = true;
         }
 
         public void SetAudioVisualizerEnabled(bool enabled)
         {
             enableAudioVisualizer = enabled;
-            UpdateTargetMix();
+            _dirty = true;
         }
 
         public bool IsVisualizerVisible()
@@ -79,17 +88,24 @@ namespace VRVideo
 
         private void Update()
         {
-            UpdateTargetMix();
+            Texture activeTex = ResolveActiveTexture();
+            UpdateTargetMix(activeTex);
 
-            if (!Mathf.Approximately(_currentVisualizerMix, _targetVisualizerMix))
+            bool animatingMix = !Mathf.Approximately(_currentVisualizerMix, _targetVisualizerMix);
+            if (animatingMix)
             {
                 _currentVisualizerMix = Mathf.MoveTowards(
                     _currentVisualizerMix,
                     _targetVisualizerMix,
                     Time.deltaTime * visualizerFadeSpeed);
+                _dirty = true;
             }
 
-            ApplyToAllScreens();
+            if (_dirty || _isPlaying)
+            {
+                ApplyToAllScreensWithTexture(activeTex);
+                _dirty = false;
+            }
         }
 
         private Texture ResolveActiveTexture()
@@ -103,7 +119,6 @@ namespace VRVideo
             {
                 if (avProTextureProvider != null)
                 {
-                    // Check MaterialPropertyBlock first (AVPro ApplyToMesh), then sharedMaterial (no material cloning)
                     if (_avProReadMpb != null)
                     {
                         avProTextureProvider.GetPropertyBlock(_avProReadMpb);
@@ -132,7 +147,7 @@ namespace VRVideo
             return idleTexture;
         }
 
-        private void UpdateTargetMix()
+        private void UpdateTargetMix(Texture activeTex)
         {
             if (!enableAudioVisualizer || !_isPlaying)
             {
@@ -146,27 +161,33 @@ namespace VRVideo
                 return;
             }
 
-            // Runtime safety fallback: if an audio-only radio/MP3 stream has no video frames
-            // (tiny/null texture), engage the screen visualizer automatically instead of black.
-            Texture tex = ResolveActiveTexture();
-            if (tex == null || tex == idleTexture || tex.width <= 16 || tex.height <= 16)
+            // For AVPro streams without an explicit audio extension (e.g. radio), wait past the
+            // startup grace window so normal video streams do not briefly flash the visualizer.
+            if (_activeBackend == VRVideoRules.BACKEND_AVPRO &&
+                (Time.time - _playbackStartedAt) >= avProFirstFrameGraceSeconds)
             {
-                _targetVisualizerMix = 1f;
+                if (activeTex == null || activeTex == idleTexture || activeTex.width <= 16 || activeTex.height <= 16)
+                {
+                    _targetVisualizerMix = 1f;
+                    return;
+                }
             }
-            else
-            {
-                _targetVisualizerMix = 0f;
-            }
+
+            _targetVisualizerMix = 0f;
         }
 
         private void ApplyToAllScreens()
+        {
+            ApplyToAllScreensWithTexture(ResolveActiveTexture());
+        }
+
+        private void ApplyToAllScreensWithTexture(Texture activeTex)
         {
             if (screenRenderers == null || _mpb == null)
             {
                 return;
             }
 
-            Texture activeTex = ResolveActiveTexture();
             float isAvProFlag = (_isPlaying && _activeBackend == VRVideoRules.BACKEND_AVPRO) ? 1f : 0f;
 
             for (int i = 0; i < screenRenderers.Length; i++)

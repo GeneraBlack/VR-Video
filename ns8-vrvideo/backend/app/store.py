@@ -17,13 +17,17 @@ class StateStore:
         self.settings_path = self.data_dir / "settings.json"
         self.playlists_path = self.data_dir / "playlists.json"
         self.slot_map_path = self.data_dir / "slot-map.json"
+        self.revision_path = self.data_dir / "catalog-revision.json"
         self._last_mtimes: dict[Path, float] = {}
 
     def load_settings(self) -> ServerSettings:
         if not self.settings_path.exists():
             return ServerSettings()
-        raw = json.loads(self.settings_path.read_text(encoding="utf-8"))
-        return ServerSettings.model_validate(raw)
+        try:
+            raw = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            return ServerSettings.model_validate(raw)
+        except Exception:
+            return ServerSettings()
 
     def save_settings(self, settings: ServerSettings) -> None:
         self._atomic_write_json(self.settings_path, settings.model_dump(mode="json"))
@@ -31,10 +35,34 @@ class StateStore:
     def load_playlist_sources(self) -> list[PlaylistSourceConfig]:
         if not self.playlists_path.exists():
             return []
-        raw = json.loads(self.playlists_path.read_text(encoding="utf-8"))
+        try:
+            raw = json.loads(self.playlists_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
         if isinstance(raw, dict):
             raw = raw.get("playlists", [])
-        return [PlaylistSourceConfig.model_validate(item) for item in raw]
+        if not isinstance(raw, list):
+            return []
+        valid: list[PlaylistSourceConfig] = []
+        for item in raw:
+            try:
+                valid.append(PlaylistSourceConfig.model_validate(item))
+            except Exception:
+                continue
+        return valid
+
+    def load_catalog_revision(self) -> int:
+        if not self.revision_path.exists():
+            return 0
+        try:
+            raw = json.loads(self.revision_path.read_text(encoding="utf-8"))
+            rev = int(raw.get("revision", 0))
+            return rev if rev >= 0 else 0
+        except (OSError, ValueError, TypeError, AttributeError):
+            return 0
+
+    def save_catalog_revision(self, revision: int) -> None:
+        self._atomic_write_json(self.revision_path, {"revision": max(0, int(revision))})
 
     def save_playlist_sources(self, playlists: list[PlaylistSourceConfig]) -> None:
         payload = {"playlists": [p.model_dump(mode="json") for p in playlists]}

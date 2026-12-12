@@ -6,8 +6,8 @@ namespace VRVideo
 {
     /// <summary>
     /// Standalone audio spectrum driver for the VRVideo/ScreenVisualizer shader.
-    /// Runs only when the audio-only screen visualizer is visible (zero overhead during
-    /// normal video playback) and automatically rate-limits on Quest/Android/iOS.
+    /// Runs only when the audio-only screen visualizer is visible AND AudioLink is not
+    /// already supplying _AudioTexture (zero redundant CPU FFT on Quest/iOS).
     /// Uses VRChat SDK3 _Udon-prefixed global shader properties via VRCShader.
     /// Source: https://creators.vrchat.com/worlds/udon/vrc-graphics/vrcshader/
     /// </summary>
@@ -33,6 +33,7 @@ namespace VRVideo
         private float[] _rawFft;
         private float[] _bars;
         private float[] _bands4;
+        private float _lastSampleTime;
         private float _nextSampleTime;
 
         private int _propSpectrum;
@@ -44,8 +45,8 @@ namespace VRVideo
             _rawFft = new float[VRVideoSpectrumMath.FFT_SIZE];
             _bars = new float[VRVideoSpectrumMath.BAR_COUNT];
             _bands4 = new float[4];
+            _lastSampleTime = Time.time;
 
-            // VRChat SDK3 requires the "_Udon" prefix for VRCShader.SetGlobal* properties
             _propSpectrum = VRCShader.PropertyToID("_UdonVRVSpectrum");
             _propBands = VRCShader.PropertyToID("_UdonVRVBands");
             _propHasLocalAudio = VRCShader.PropertyToID("_UdonVRVHasLocalAudio");
@@ -61,25 +62,34 @@ namespace VRVideo
                 return;
             }
 
-            float interval = GetPlatformSampleInterval();
-            if (Time.time < _nextSampleTime)
+            // Skip CPU FFT when AudioLink is active in the scene (shader reads _AudioTexture on GPU)
+            if (audioLinkBridge != null && audioLinkBridge.HasActiveAudioLink())
             {
                 return;
             }
-            _nextSampleTime = Time.time + interval;
+
+            float now = Time.time;
+            if (now < _nextSampleTime)
+            {
+                return;
+            }
+
+            float dt = now - _lastSampleTime;
+            _lastSampleTime = now;
+            _nextSampleTime = now + GetPlatformSampleInterval();
 
             AudioSource src = audioLinkBridge != null ? audioLinkBridge.GetActiveAudioSource() : null;
-            if (src == null || !src.isPlaying)
+            bool muted = audioLinkBridge != null && audioLinkBridge.IsLocalAudioMuted();
+            if (src == null || !src.isPlaying || muted)
             {
-                // Smoothly decay bars to zero when paused/silent
                 for (int i = 0; i < _rawFft.Length; i++) _rawFft[i] = 0f;
-                VRVideoSpectrumMath.ProcessSpectrum(_rawFft, _bars, _bands4, interval, spectrumGain, attackSpeed, decaySpeed);
+                VRVideoSpectrumMath.ProcessSpectrum(_rawFft, _bars, _bands4, dt, spectrumGain, attackSpeed, decaySpeed);
                 PushToShader(0f);
                 return;
             }
 
             src.GetSpectrumData(_rawFft, 0, FFTWindow.BlackmanHarris);
-            VRVideoSpectrumMath.ProcessSpectrum(_rawFft, _bars, _bands4, interval, spectrumGain, attackSpeed, decaySpeed);
+            VRVideoSpectrumMath.ProcessSpectrum(_rawFft, _bars, _bands4, dt, spectrumGain, attackSpeed, decaySpeed);
             PushToShader(1f);
         }
 

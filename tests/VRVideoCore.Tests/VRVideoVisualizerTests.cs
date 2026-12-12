@@ -43,30 +43,36 @@ namespace VRVideoCore.Tests
         }
 
         [Fact]
-        public void ScreenVisualizerShaderIncludesStereoMacrosTarget30AndUdonGlobals()
+        public void ScreenVisualizerAndProxyShadersPassStereoAndCrossPlatformChecks()
         {
             string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-            string shaderPath = Path.Combine(
-                repoRoot,
-                "packages",
-                "com.vrvideo.player",
-                "Runtime",
-                "Shaders",
-                "VRVideoScreenVisualizer.shader");
+            string shadersDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Shaders");
+            string visPath = Path.Combine(shadersDir, "VRVideoScreenVisualizer.shader");
+            string proxyPath = Path.Combine(shadersDir, "VRVideoAVProProxy.shader");
 
-            Assert.True(File.Exists(shaderPath));
-            string src = File.ReadAllText(shaderPath);
+            Assert.True(File.Exists(visPath));
+            Assert.True(File.Exists(proxyPath));
 
-            Assert.Contains("#pragma target 3.0", src);
-            Assert.Contains("UNITY_VERTEX_INPUT_INSTANCE_ID", src);
-            Assert.Contains("UNITY_VERTEX_OUTPUT_STEREO", src);
-            Assert.Contains("UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO", src);
-            Assert.Contains("UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX", src);
-            Assert.Contains("_AudioTexture", src);
-            Assert.Contains("_UdonVRVSpectrum", src);
-            Assert.Contains("_UdonVRVBands", src);
-            Assert.Contains("_UdonVRVHasLocalAudio", src);
-            Assert.DoesNotContain("Packages/com.llealloo.audiolink", src);
+            foreach (string path in new[] { visPath, proxyPath })
+            {
+                string src = File.ReadAllText(path);
+                Assert.Contains("#pragma target 3.0", src);
+                Assert.Contains("UNITY_INITIALIZE_OUTPUT(v2f, o);", src);
+                Assert.Contains("UNITY_VERTEX_INPUT_INSTANCE_ID", src);
+                Assert.Contains("UNITY_VERTEX_OUTPUT_STEREO", src);
+                Assert.Contains("UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO", src);
+                Assert.Contains("UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX", src);
+            }
+
+            string visSrc = File.ReadAllText(visPath);
+            Assert.Contains("_AudioTexture", visSrc);
+            Assert.Contains("_UdonVRVSpectrum", visSrc);
+            Assert.Contains("_UdonVRVBands", visSrc);
+            Assert.Contains("_UdonVRVHasLocalAudio", visSrc);
+            Assert.Contains("#if UNITY_UV_STARTS_AT_TOP", visSrc);
+            Assert.Contains("r > 1e-5 ? atan2(p.y, p.x) : 0.0", visSrc);
+            Assert.Contains("floor(x * 239.0)", visSrc);
+            Assert.DoesNotContain("Packages/com.llealloo.audiolink", visSrc);
         }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using TMPro;
 using UdonSharp;
 using UdonSharpEditor;
@@ -20,14 +21,15 @@ namespace VRVideo.Editor
 {
     /// <summary>
     /// 1-click VRChat World Creator Setup Window:
-    /// - Spawns a complete wired VR-Video rig (dual AVPro + UnityVideo backends, screen with
-    ///   ScreenVisualizer shader, AudioLink bridge, standalone spectrum driver, and World-Space UI)
+    /// - Spawns a complete wired VR-Video rig with persisted RenderTexture & Material assets
     /// - Bakes NethServer 8 v1 config/catalog URLs + 256 platform-specific VRCUrl slots (pc/android/ios)
-    /// - Imports YouTube playlists offline into localPlaylistUrls for zero-server worlds
+    /// - Safely imports YouTube playlists offline into localPlaylistUrls using ArgumentList (no shell injection)
     /// - Auto-links any AudioLink instance in the open scene
     /// </summary>
     public class VRVideoSetupWindow : EditorWindow
     {
+        private const string GeneratedAssetsDir = "Assets/VRVideoGenerated";
+
         private string _ns8BaseUrl = "https://media.example.com";
         private int _slotCount = VRVideoRules.MAX_SLOTS;
         private string _youtubePlaylistUrl = "";
@@ -40,7 +42,7 @@ namespace VRVideo.Editor
         public static void OpenWindow()
         {
             VRVideoSetupWindow win = GetWindow<VRVideoSetupWindow>("VR-Video Setup");
-            win.minSize = new Vector2(460f, 540f);
+            win.minSize = new Vector2(460f, 560f);
         }
 
         private void OnGUI()
@@ -77,8 +79,14 @@ namespace VRVideo.Editor
                 if (_targetRemote == null) AutoDetectAndLinkAudioLink();
                 if (_targetRemote != null)
                 {
-                    BakeNs8Slots(_targetRemote, _ns8BaseUrl, _slotCount);
-                    _lastStatus = "Baked " + _slotCount + " slots x 3 platforms for " + _ns8BaseUrl;
+                    if (BakeNs8Slots(_targetRemote, _ns8BaseUrl, _slotCount))
+                    {
+                        _lastStatus = "Baked " + _slotCount + " slots x 3 platforms for " + _ns8BaseUrl.Trim();
+                    }
+                    else
+                    {
+                        _lastStatus = "Invalid NS8 Base URL. Must start with https:// or http://.";
+                    }
                 }
                 else
                 {
@@ -108,37 +116,86 @@ namespace VRVideo.Editor
             }
         }
 
-        public static void BakeNs8Slots(VRVideoRemoteClient remote, string baseUrl, int count)
+        public static bool IsValidHttpUrl(string rawUrl, out Uri uri)
         {
-            if (remote == null) return;
-            string cleanBase = (baseUrl ?? "").Trim().TrimEnd('/');
-            if (string.IsNullOrEmpty(cleanBase))
+            uri = null;
+            string trimmed = (rawUrl ?? "").Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed.Length > 2048) return false;
+            for (int i = 0; i < trimmed.Length; i++)
             {
-                Debug.LogError("[VRVideo] Base URL cannot be empty.");
-                return;
+                if (char.IsWhiteSpace(trimmed[i]) || char.IsControl(trimmed[i])) return false;
+            }
+            if (!Uri.TryCreate(trimmed, UriKind.Absolute, out uri)) return false;
+            return uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp;
+        }
+
+        public static bool BakeNs8Slots(VRVideoRemoteClient remote, string baseUrl, int count)
+        {
+            if (remote == null) return false;
+            Uri parsed;
+            if (!IsValidHttpUrl(baseUrl, out parsed))
+            {
+                Debug.LogError("[VRVideo] Invalid NS8 Base URL. Expected absolute https:// or http:// URL.");
+                return false;
             }
 
+            string cleanBase = parsed.AbsoluteUri.TrimEnd('/');
             int clamped = Mathf.Clamp(count, 1, VRVideoRules.MAX_SLOTS);
             Undo.RecordObject(remote, "Bake VR-Video NS8 Slots");
 
-            remote.enableRemoteService = true;
-            remote.configUrl = new VRCUrl(cleanBase + "/api/v1/config.json");
-            remote.catalogUrl = new VRCUrl(cleanBase + "/api/v1/catalog.json");
+            SerializedObject so = new SerializedObject(remote);
+            so.FindProperty("enableRemoteService").boolValue = true;
+            SetVrcUrlProperty(so.FindProperty("configUrl"), cleanBase + "/api/v1/config.json");
+            SetVrcUrlProperty(so.FindProperty("catalogUrl"), cleanBase + "/api/v1/catalog.json");
 
-            remote.pcSlotUrls = new VRCUrl[clamped];
-            remote.androidSlotUrls = new VRCUrl[clamped];
-            remote.iosSlotUrls = new VRCUrl[clamped];
+            PopulateVrcUrlArray(so.FindProperty("pcSlotUrls"), cleanBase + "/api/v1/m/pc/", clamped);
+            PopulateVrcUrlArray(so.FindProperty("androidSlotUrls"), cleanBase + "/api/v1/m/android/", clamped);
+            PopulateVrcUrlArray(so.FindProperty("iosSlotUrls"), cleanBase + "/api/v1/m/ios/", clamped);
 
-            for (int i = 0; i < clamped; i++)
+            so.ApplyModifiedProperties();
+            EditorUtility.SetDirty(remote);
+            Debug.Log("[VRVideo] Baked NS8 v1 protocol endpoints and " + clamped + " platform slots for " + cleanBase);
+            return true;
+        }
+
+        private static void SetVrcUrlProperty(SerializedProperty prop, string url)
+        {
+            if (prop == null) return;
+            SerializedProperty inner = prop.FindPropertyRelative("url");
+            if (inner != null)
             {
-                remote.pcSlotUrls[i] = new VRCUrl(cleanBase + "/api/v1/m/pc/" + i);
-                remote.androidSlotUrls[i] = new VRCUrl(cleanBase + "/api/v1/m/android/" + i);
-                remote.iosSlotUrls[i] = new VRCUrl(cleanBase + "/api/v1/m/ios/" + i);
+                inner.stringValue = url;
+            }
+        }
+
+        private static void PopulateVrcUrlArray(SerializedProperty arrayProp, string prefix, int count)
+        {
+            if (arrayProp == null || !arrayProp.isArray) return;
+            arrayProp.arraySize = count;
+            for (int i = 0; i < count; i++)
+            {
+                SetVrcUrlProperty(arrayProp.GetArrayElementAtIndex(i), prefix + i);
+            }
+        }
+
+        private static T LoadOrCreateAsset<T>(string fileName, Func<T> factory) where T : UnityEngine.Object
+        {
+            if (!AssetDatabase.IsValidFolder(GeneratedAssetsDir))
+            {
+                AssetDatabase.CreateFolder("Assets", "VRVideoGenerated");
             }
 
-            EditorUtility.SetDirty(remote);
-            UdonSharpEditorUtility.CopyProxyToUdon(remote);
-            Debug.Log("[VRVideo] Baked NS8 v1 protocol endpoints and " + clamped + " platform slots for " + cleanBase);
+            string path = GeneratedAssetsDir + "/" + fileName;
+            T existing = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            T created = factory();
+            AssetDatabase.CreateAsset(created, path);
+            AssetDatabase.SaveAssets();
+            return created;
         }
 
         private void CreateCompleteRig()
@@ -166,6 +223,26 @@ namespace VRVideo.Editor
             avProAudio.playOnAwake = false;
             VRCAVProVideoSpeaker avSpeaker = avProSpeakerObj.AddComponent<VRCAVProVideoSpeaker>();
 
+            // ---- Persisted Assets (Survive Scene Save/Reload & Prefab Packing) ----
+            RenderTexture unityRt = LoadOrCreateAsset("VRVideo_UnityTargetRT.renderTexture", () =>
+            {
+                RenderTexture rt = new RenderTexture(1920, 1080, 0, RenderTextureFormat.ARGB32);
+                rt.name = "VRVideo_UnityTargetRT";
+                return rt;
+            });
+
+            Material screenMat = LoadOrCreateAsset("VRVideo_ScreenVisualizer.mat", () =>
+            {
+                Shader visShader = Shader.Find("VRVideo/ScreenVisualizer") ?? Shader.Find("Unlit/Color");
+                return new Material(visShader);
+            });
+
+            Material avProProxyMat = LoadOrCreateAsset("VRVideo_AVProProxy.mat", () =>
+            {
+                Shader proxyShader = Shader.Find("VRVideo/AVProProxy") ?? Shader.Find("Unlit/Texture");
+                return new Material(proxyShader);
+            });
+
             // ---- Unity Video Backend ----
             GameObject unityBackendObj = new GameObject("UnityVideoBackend");
             unityBackendObj.transform.SetParent(root.transform, false);
@@ -174,12 +251,11 @@ namespace VRVideo.Editor
             unityBridge.core = core;
             unityBridge.backendId = VRVideoRules.BACKEND_UNITY;
 
-            RenderTexture unityRt = new RenderTexture(1920, 1080, 0, RenderTextureFormat.ARGB32);
-            unityRt.name = "VRVideo_UnityTargetRT";
+            SetSerializedEnumByName(unityVideo, "renderMode", "RenderTexture");
             SetSerializedObjectRef(unityVideo, "targetTexture", unityRt);
             SetSerializedArrayElementRef(unityVideo, "targetAudioSources", unityAudio);
 
-            // ---- AVPro Backend + Hidden Proxy Renderer ----
+            // ---- AVPro Backend + Non-Culled Proxy Renderer ----
             GameObject avProBackendObj = new GameObject("AVProBackend");
             avProBackendObj.transform.SetParent(root.transform, false);
             VRCAVProVideoPlayer avProVideo = avProBackendObj.AddComponent<VRCAVProVideoPlayer>();
@@ -193,15 +269,25 @@ namespace VRVideo.Editor
             GameObject avProProxy = GameObject.CreatePrimitive(PrimitiveType.Quad);
             avProProxy.name = "AVProTextureProxy";
             avProProxy.transform.SetParent(avProBackendObj.transform, false);
-            avProProxy.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
+            avProProxy.transform.localScale = new Vector3(0.01f, 0.01f, 0.01f);
             DestroyImmediate(avProProxy.GetComponent<Collider>());
-            MeshRenderer proxyRenderer = avProProxy.GetComponent<MeshRenderer>();
-            Shader proxyShader = Shader.Find("VRVideo/AVProProxy");
-            if (proxyShader != null)
+            MeshFilter proxyFilter = avProProxy.GetComponent<MeshFilter>();
+            if (proxyFilter != null && proxyFilter.sharedMesh != null)
             {
-                proxyRenderer.sharedMaterial = new Material(proxyShader);
+                // Persist expanded bounds mesh so AVPro proxy is never frustum-culled when player looks away
+                Mesh nonCulledMesh = LoadOrCreateAsset("VRVideo_ProxyQuadMesh.asset", () =>
+                {
+                    Mesh clone = UnityEngine.Object.Instantiate(proxyFilter.sharedMesh);
+                    clone.name = "VRVideo_ProxyQuadMesh";
+                    clone.bounds = new Bounds(Vector3.zero, new Vector3(10000f, 10000f, 10000f));
+                    return clone;
+                });
+                proxyFilter.sharedMesh = nonCulledMesh;
             }
-            SetSerializedObjectRef(avProVideo, "targetMaterialRenderer", proxyRenderer);
+            MeshRenderer proxyRenderer = avProProxy.GetComponent<MeshRenderer>();
+            proxyRenderer.sharedMaterial = avProProxyMat;
+            VRCAVProVideoScreen avProScreen = avProProxy.AddComponent<VRCAVProVideoScreen>();
+            SetSerializedObjectRef(avProScreen, "videoPlayer", avProVideo);
 
             // ---- Main Display Screen (16:9) ----
             GameObject screenObj = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -210,11 +296,7 @@ namespace VRVideo.Editor
             screenObj.transform.localPosition = new Vector3(0f, 1.8f, 0f);
             screenObj.transform.localScale = new Vector3(3.2f, 1.8f, 1f);
             MeshRenderer screenRenderer = screenObj.GetComponent<MeshRenderer>();
-            Shader visShader = Shader.Find("VRVideo/ScreenVisualizer");
-            if (visShader != null)
-            {
-                screenRenderer.sharedMaterial = new Material(visShader);
-            }
+            screenRenderer.sharedMaterial = screenMat;
 
             // ---- Wire Subsystems ----
             core.avProPlayer = avProVideo;
@@ -235,7 +317,7 @@ namespace VRVideo.Editor
             visDriver.audioLinkBridge = audioBridge;
             visDriver.screenManager = screenMgr;
 
-            // ---- Create Basic Interactive World-Space Control Panel ----
+            // ---- Create Complete Interactive World-Space Control Panel ----
             VRVideoUIController uiCtrl = BuildControlPanelCanvas(root.transform, core, remote, audioBridge, screenRenderer);
             core.uiListeners = new UdonSharpBehaviour[] { uiCtrl };
 
@@ -244,7 +326,7 @@ namespace VRVideo.Editor
             AutoDetectAndLinkAudioLink();
 
             Selection.activeGameObject = root;
-            _lastStatus = "Created complete VRVideoPlayerRig with dual backends, ScreenVisualizer, AudioLink bridge, and Control Panel.";
+            _lastStatus = "Created complete VRVideoPlayerRig with persisted assets in " + GeneratedAssetsDir + ".";
         }
 
         private static VRVideoUIController BuildControlPanelCanvas(
@@ -280,15 +362,12 @@ namespace VRVideo.Editor
             ui.noticeText = CreateLabel(canvasObj.transform, "NoticeText", "Standalone Mode", new Vector2(-310, 246), new Vector2(620, 24), 15);
             ui.errorText = CreateLabel(canvasObj.transform, "ErrorText", "", new Vector2(380, 246), new Vector2(460, 24), 15);
 
-            // URL Input Field (VRCUrlInputField)
             ui.urlInputField = CreateUrlInputField(canvasObj.transform, "UrlInputField", new Vector2(-120, 198), new Vector2(960, 44), ui);
             ui.inputModeLabel = CreateButton(canvasObj.transform, "InputModeBtn", "Mode: Play Now", new Vector2(485, 198), new Vector2(210, 44), ui, "OnToggleInputMode");
 
-            // Seek Slider & Time
             ui.seekSlider = CreateSlider(canvasObj.transform, "SeekSlider", new Vector2(-140, 145), new Vector2(920, 24), ui, "OnSeekSliderChanged");
             ui.timeText = CreateLabel(canvasObj.transform, "TimeText", "00:00 / 00:00", new Vector2(460, 145), new Vector2(260, 28), 17);
 
-            // Transport & Settings Row
             CreateButton(canvasObj.transform, "PlayPauseBtn", "Play / Pause", new Vector2(-530, 92), new Vector2(150, 42), ui, "OnPlayPausePressed");
             CreateButton(canvasObj.transform, "StopBtn", "Stop", new Vector2(-390, 92), new Vector2(100, 42), ui, "OnStopPressed");
             CreateButton(canvasObj.transform, "NextBtn", "Next", new Vector2(-280, 92), new Vector2(100, 42), ui, "OnNextPressed");
@@ -298,7 +377,6 @@ namespace VRVideo.Editor
             ui.backendLabel = CreateButton(canvasObj.transform, "BackendBtn", "Backend: Auto", new Vector2(265, 92), new Vector2(160, 42), ui, "OnCycleBackendPressed");
             ui.visualizerModeLabel = CreateButton(canvasObj.transform, "VisBtn", "Vis: Spectrum", new Vector2(440, 92), new Vector2(160, 42), ui, "OnCycleVisualizerModePressed");
 
-            // Volume & NS8 Catalog Header Row
             CreateButton(canvasObj.transform, "MuteBtn", "Mute", new Vector2(-555, 38), new Vector2(100, 36), ui, "OnMutePressed");
             ui.volumeSlider = CreateSlider(canvasObj.transform, "VolumeSlider", new Vector2(-380, 38), new Vector2(220, 22), ui, "OnVolumeSliderChanged");
             CreateButton(canvasObj.transform, "ClearQueueBtn", "Clear Queue", new Vector2(-180, 38), new Vector2(140, 36), ui, "OnClearQueuePressed");
@@ -308,7 +386,6 @@ namespace VRVideo.Editor
             CreateButton(canvasObj.transform, "RefreshBtn", "Sync NS8", new Vector2(365, 38), new Vector2(125, 36), ui, "OnRefreshCatalogPressed");
             ui.pageLabel = CreateLabel(canvasObj.transform, "PageLabel", "Playlist (1/1)", new Vector2(525, 38), new Vector2(175, 28), 15);
 
-            // 8 Paginated Catalog / Playlist Rows (2 columns x 4 rows)
             ui.trackRowButtons = new Button[8];
             ui.trackRowLabels = new TextMeshProUGUI[8];
             for (int i = 0; i < 8; i++)
@@ -337,6 +414,29 @@ namespace VRVideo.Editor
             return ui;
         }
 
+        private static void SetSerializedEnumByName(UnityEngine.Object target, string propertyName, string enumEntryName)
+        {
+            if (target == null) return;
+            SerializedObject so = new SerializedObject(target);
+            SerializedProperty prop = so.FindProperty(propertyName);
+            if (prop == null || prop.propertyType != SerializedPropertyType.Enum)
+            {
+                Debug.LogWarning("[VRVideo] Could not locate enum property '" + propertyName + "' on " + target.GetType().Name);
+                return;
+            }
+            string[] names = prop.enumNames;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (string.Equals(names[i], enumEntryName, StringComparison.OrdinalIgnoreCase))
+                {
+                    prop.enumValueIndex = i;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    return;
+                }
+            }
+            Debug.LogWarning("[VRVideo] Enum value '" + enumEntryName + "' not found on " + target.GetType().Name + "." + propertyName);
+        }
+
         private static void SetSerializedObjectRef(UnityEngine.Object target, string propertyName, UnityEngine.Object value)
         {
             if (target == null || value == null) return;
@@ -346,6 +446,10 @@ namespace VRVideo.Editor
             {
                 prop.objectReferenceValue = value;
                 so.ApplyModifiedPropertiesWithoutUndo();
+            }
+            else
+            {
+                Debug.LogWarning("[VRVideo] Serialized property '" + propertyName + "' not found on " + target.GetType().Name + "; wire manually if SDK layout changed.");
             }
         }
 
@@ -359,6 +463,10 @@ namespace VRVideo.Editor
                 prop.arraySize = 1;
                 prop.GetArrayElementAtIndex(0).objectReferenceValue = value;
                 so.ApplyModifiedPropertiesWithoutUndo();
+            }
+            else
+            {
+                Debug.LogWarning("[VRVideo] Serialized array property '" + propertyName + "' not found on " + target.GetType().Name);
             }
         }
 
@@ -380,6 +488,8 @@ namespace VRVideo.Editor
             textRt.offsetMin = new Vector2(12f, 4f);
             textRt.offsetMax = new Vector2(-12f, -4f);
             Text txt = textObj.AddComponent<Text>();
+            // Unity 2022.3 requires explicit LegacyRuntime.ttf assignment or typed text renders invisible
+            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             txt.color = Color.white;
             txt.fontSize = 18;
             txt.alignment = TextAnchor.MiddleLeft;
@@ -413,8 +523,17 @@ namespace VRVideo.Editor
             Image fillImg = fillArea.AddComponent<Image>();
             fillImg.color = new Color(0.15f, 0.72f, 0.98f, 1f);
 
+            GameObject handleObj = new GameObject("Handle");
+            handleObj.transform.SetParent(sliderObj.transform, false);
+            RectTransform handleRt = handleObj.AddComponent<RectTransform>();
+            handleRt.sizeDelta = new Vector2(18f, size.y + 8f);
+            Image handleImg = handleObj.AddComponent<Image>();
+            handleImg.color = Color.white;
+
             Slider slider = sliderObj.AddComponent<Slider>();
             slider.fillRect = fillRt;
+            slider.handleRect = handleRt;
+            slider.targetGraphic = handleImg;
             slider.minValue = 0f;
             slider.maxValue = 1f;
             UnityEventTools.AddStringPersistentListener(
@@ -469,22 +588,8 @@ namespace VRVideo.Editor
 
         private static TextMeshProUGUI CreateButton(Transform parent, string name, string label, Vector2 pos, Vector2 size, UdonSharpBehaviour target, string eventName)
         {
-            GameObject btnObj = new GameObject(name);
-            btnObj.transform.SetParent(parent, false);
-            RectTransform rt = btnObj.AddComponent<RectTransform>();
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
-            Image img = btnObj.AddComponent<Image>();
-            img.color = new Color(0.14f, 0.22f, 0.34f, 1f);
-            Button btn = btnObj.AddComponent<Button>();
-            UnityEventTools.AddStringPersistentListener(
-                btn.onClick,
-                new UnityAction<string>(UdonSharpEditorUtility.GetBackingUdonBehaviour(target).SendCustomEvent),
-                eventName);
-
-            TextMeshProUGUI tmp = CreateLabel(btnObj.transform, "Label", label, Vector2.zero, size, 16);
-            tmp.alignment = TextAlignmentOptions.Center;
-            return tmp;
+            Button unused;
+            return CreateButtonWithRef(parent, name, label, pos, size, target, eventName, out unused);
         }
 
         private void AutoDetectAndLinkAudioLink()
@@ -499,12 +604,10 @@ namespace VRVideo.Editor
                 return;
             }
 
-            // Soft lookup by type name so AudioLink 0.3.x and 1.x both bind cleanly without hard assembly dependency
             UdonSharpBehaviour[] allUdon = FindObjectsOfType<UdonSharpBehaviour>(true);
             for (int i = 0; i < allUdon.Length; i++)
             {
-                string typeName = allUdon[i].GetType().Name;
-                if (typeName == "AudioLink")
+                if (allUdon[i].GetType().Name == "AudioLink")
                 {
                     Undo.RecordObject(bridge, "Link AudioLink");
                     bridge.audioLinkBehaviour = allUdon[i];
@@ -517,6 +620,29 @@ namespace VRVideo.Editor
             _lastStatus = "Scene player detected. No AudioLink object found in scene (standalone visualizer fallback will be used automatically).";
         }
 
+        private static void ApplyLocalPlaylistToCore(VRVideoPlayerCore core, List<string> urls, List<string> titles, List<int> mediaTypes)
+        {
+            int count = Mathf.Min(urls.Count, VRVideoRules.MAX_SLOTS);
+            Undo.RecordObject(core, "Update Local Playlist");
+            SerializedObject so = new SerializedObject(core);
+            SerializedProperty urlsProp = so.FindProperty("localPlaylistUrls");
+            SerializedProperty titlesProp = so.FindProperty("localPlaylistTitles");
+            SerializedProperty typesProp = so.FindProperty("localPlaylistMediaTypes");
+
+            urlsProp.arraySize = count;
+            titlesProp.arraySize = count;
+            typesProp.arraySize = count;
+            for (int i = 0; i < count; i++)
+            {
+                SetVrcUrlProperty(urlsProp.GetArrayElementAtIndex(i), urls[i]);
+                titlesProp.GetArrayElementAtIndex(i).stringValue = titles[i];
+                typesProp.GetArrayElementAtIndex(i).intValue = mediaTypes[i];
+            }
+
+            so.ApplyModifiedProperties();
+            EditorUtility.SetDirty(core);
+        }
+
         private void BakeManualUrls()
         {
             if (_targetCore == null) AutoDetectAndLinkAudioLink();
@@ -527,38 +653,32 @@ namespace VRVideo.Editor
             }
 
             string[] lines = (_manualUrlsText ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            List<VRCUrl> urls = new List<VRCUrl>();
+            List<string> urls = new List<string>();
             List<string> titles = new List<string>();
             List<int> mediaTypes = new List<int>();
+            string[] defaultAudioExts = VRVideoRules.GetDefaultAudioExtensions();
 
-            for (int i = 0; i < lines.Length; i++)
+            for (int i = 0; i < lines.Length && urls.Count < VRVideoRules.MAX_SLOTS; i++)
             {
-                string u = lines[i].Trim();
-                if (!u.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-                    !u.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                urls.Add(new VRCUrl(u));
+                Uri parsed;
+                if (!IsValidHttpUrl(lines[i], out parsed)) continue;
+                string u = parsed.AbsoluteUri;
+                urls.Add(u);
                 titles.Add("Track " + urls.Count + " (" + VRVideoRules.ExtractHost(u) + ")");
-                mediaTypes.Add(VRVideoRules.DetectMediaType(u, VRVideoRules.MEDIA_VIDEO, VRVideoRules.DefaultAudioExtensions));
+                mediaTypes.Add(VRVideoRules.DetectMediaType(u, VRVideoRules.MEDIA_VIDEO, defaultAudioExts));
             }
 
-            Undo.RecordObject(_targetCore, "Bake Local Playlist");
-            _targetCore.localPlaylistUrls = urls.ToArray();
-            _targetCore.localPlaylistTitles = titles.ToArray();
-            _targetCore.localPlaylistMediaTypes = mediaTypes.ToArray();
-            EditorUtility.SetDirty(_targetCore);
+            ApplyLocalPlaylistToCore(_targetCore, urls, titles, mediaTypes);
             _lastStatus = "Baked " + urls.Count + " URLs into localPlaylistUrls (works 100% without server).";
         }
 
         private void ImportYoutubePlaylistWithYtdlp()
         {
             if (_targetCore == null) AutoDetectAndLinkAudioLink();
-            if (_targetCore == null || string.IsNullOrWhiteSpace(_youtubePlaylistUrl))
+            Uri parsedUrl;
+            if (_targetCore == null || !IsValidHttpUrl(_youtubePlaylistUrl, out parsedUrl))
             {
-                _lastStatus = "Provide both a VRVideoPlayerCore and a YouTube Playlist URL.";
+                _lastStatus = "Provide both a VRVideoPlayerCore and a valid https:// YouTube Playlist URL.";
                 return;
             }
 
@@ -567,49 +687,75 @@ namespace VRVideo.Editor
                 ProcessStartInfo psi = new ProcessStartInfo
                 {
                     FileName = "yt-dlp",
-                    Arguments = "--flat-playlist --print \"%(webpage_url)s\t%(title)s\" \"" + _youtubePlaylistUrl.Trim() + "\"",
                     UseShellExecute = false,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     CreateNoWindow = true,
                 };
+                // ArgumentList + "--" completely prevents command & option injection
+                psi.ArgumentList.Add("--no-config");
+                psi.ArgumentList.Add("--flat-playlist");
+                psi.ArgumentList.Add("--playlist-end");
+                psi.ArgumentList.Add(VRVideoRules.MAX_SLOTS.ToString());
+                psi.ArgumentList.Add("--print");
+                psi.ArgumentList.Add("%(webpage_url)s\t%(title)s");
+                psi.ArgumentList.Add("--");
+                psi.ArgumentList.Add(parsedUrl.AbsoluteUri);
+
                 using (Process proc = Process.Start(psi))
                 {
-                    string stdout = proc.StandardOutput.ReadToEnd();
-                    string stderr = proc.StandardError.ReadToEnd();
-                    proc.WaitForExit(30000);
-                    if (proc.ExitCode != 0)
+                    if (proc == null)
                     {
-                        _lastStatus = "yt-dlp error: " + stderr;
+                        _lastStatus = "Failed to start yt-dlp process.";
                         return;
                     }
 
-                    List<VRCUrl> urls = new List<VRCUrl>();
+                    StringBuilder stdoutSb = new StringBuilder();
+                    StringBuilder stderrSb = new StringBuilder();
+                    proc.OutputDataReceived += (s, e) => { if (e.Data != null) stdoutSb.AppendLine(e.Data); };
+                    proc.ErrorDataReceived += (s, e) => { if (e.Data != null) stderrSb.AppendLine(e.Data); };
+                    proc.BeginOutputReadLine();
+                    proc.BeginErrorReadLine();
+
+                    if (!proc.WaitForExit(30000))
+                    {
+                        try { proc.Kill(); } catch (Exception) { }
+                        _lastStatus = "yt-dlp timed out after 30 seconds.";
+                        return;
+                    }
+                    // Ensure async output handlers flush remaining buffered lines
+                    proc.WaitForExit();
+
+                    if (proc.ExitCode != 0)
+                    {
+                        _lastStatus = "yt-dlp error: " + stderrSb.ToString().Trim();
+                        return;
+                    }
+
+                    List<string> urls = new List<string>();
                     List<string> titles = new List<string>();
                     List<int> types = new List<int>();
+                    string[] defaultAudioExts = VRVideoRules.GetDefaultAudioExtensions();
 
-                    using (StringReader sr = new StringReader(stdout))
+                    using (StringReader sr = new StringReader(stdoutSb.ToString()))
                     {
                         string line;
-                        while ((line = sr.ReadLine()) != null)
+                        while ((line = sr.ReadLine()) != null && urls.Count < VRVideoRules.MAX_SLOTS)
                         {
                             string[] parts = line.Split('\t');
-                            if (parts.Length >= 1 && parts[0].StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                            Uri itemUri;
+                            if (parts.Length >= 1 && IsValidHttpUrl(parts[0], out itemUri))
                             {
-                                string url = parts[0].Trim();
+                                string url = itemUri.AbsoluteUri;
                                 string title = parts.Length >= 2 ? parts[1].Trim() : url;
-                                urls.Add(new VRCUrl(url));
+                                urls.Add(url);
                                 titles.Add(title);
-                                types.Add(VRVideoRules.DetectMediaType(url, VRVideoRules.MEDIA_VIDEO, VRVideoRules.DefaultAudioExtensions));
+                                types.Add(VRVideoRules.DetectMediaType(url, VRVideoRules.MEDIA_VIDEO, defaultAudioExts));
                             }
                         }
                     }
 
-                    Undo.RecordObject(_targetCore, "Import YouTube Playlist");
-                    _targetCore.localPlaylistUrls = urls.ToArray();
-                    _targetCore.localPlaylistTitles = titles.ToArray();
-                    _targetCore.localPlaylistMediaTypes = types.ToArray();
-                    EditorUtility.SetDirty(_targetCore);
+                    ApplyLocalPlaylistToCore(_targetCore, urls, titles, types);
                     _lastStatus = "Imported " + urls.Count + " YouTube playlist items directly into localPlaylistUrls.";
                 }
             }

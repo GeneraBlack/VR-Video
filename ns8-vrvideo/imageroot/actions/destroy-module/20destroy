@@ -8,8 +8,7 @@ import agent
 
 subprocess.run(["systemctl", "--user", "disable", "--now", "vrvideo.service"], check=False)
 
-rdb = agent.redis_connect()
-traefik_id = rdb.get(f"module/{os.environ['MODULE_ID']}/traefik_id")
+traefik_id = os.environ.get("TRAEFIK_ID") or agent.resolve_agent_id("traefik@node")
 if traefik_id:
     agent.tasks.run(
         agent_id=traefik_id,

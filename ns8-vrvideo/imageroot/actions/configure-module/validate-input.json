@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "configure-module input",
+  "type": "object",
+  "required": ["host"],
+  "properties": {
+    "host": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253
+    },
+    "lets_encrypt": { "type": "boolean" },
+    "http2https": { "type": "boolean" },
+    "notice": { "type": "string", "maxLength": 240 },
+    "relayEnabled": { "type": "boolean" },
+    "proxyMode": { "type": "boolean" },
+    "maxVideoHeightPc": { "type": "integer", "minimum": 240, "maximum": 2160 },
+    "maxVideoHeightMobile": { "type": "integer", "minimum": 240, "maximum": 1080 },
+    "streamCacheTtlSeconds": { "type": "integer", "minimum": 30, "maximum": 14400 },
+    "playlistRefreshMinutes": { "type": "integer", "minimum": 5, "maximum": 1440 },
+    "autoUpdateYtdlp": { "type": "boolean" },
+    "ytdlpUpdateIntervalHours": { "type": "integer", "minimum": 1, "maximum": 168 },
+    "allowedDomains": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "blockedDomains": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "playlists": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$", "maxLength": 64 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "kind": { "type": "string", "enum": ["playlist", "live", "radio"] },
+          "sourceUrl": { "type": ["string", "null"] },
+          "maxItems": { "type": "integer", "minimum": 1, "maximum": 256 }
+        }
+      }
+    }
+  }
+}

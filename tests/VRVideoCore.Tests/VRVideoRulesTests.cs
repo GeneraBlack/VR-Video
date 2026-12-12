@@ -16,7 +16,7 @@ namespace VRVideoCore.Tests
         [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", false)]
         public void DetectsAudioOnlyUrls(string url, bool expected)
         {
-            Assert.Equal(expected, VRVideoRules.IsAudioOnlyUrl(url, VRVideoRules.DefaultAudioExtensions));
+            Assert.Equal(expected, VRVideoRules.IsAudioOnlyUrl(url, VRVideoRules.GetDefaultAudioExtensions()));
         }
 
         [Fact]
@@ -115,6 +115,10 @@ namespace VRVideoCore.Tests
             Assert.False(VRVideoRules.ShouldCorrectDrift(10f, 11.5f, 2.5f, false));
             Assert.True(VRVideoRules.ShouldCorrectDrift(10f, 13.0f, 2.5f, false));
             Assert.False(VRVideoRules.ShouldCorrectDrift(10f, 50.0f, 2.5f, true));
+
+            // Loop seam: 179.5s vs 0.4s on a 180s video is only 0.9s apart, not 179.1s!
+            Assert.False(VRVideoRules.ShouldCorrectDriftLoopAware(179.5f, 0.4f, 2.5f, false, true, 180f));
+            Assert.True(VRVideoRules.ShouldCorrectDriftLoopAware(175.0f, 0.4f, 2.5f, false, true, 180f));
         }
 
         [Fact]
@@ -158,7 +162,10 @@ namespace VRVideoCore.Tests
                 "try {",
                 "catch (",
                 "List<",
-                "Dictionary<"
+                "Dictionary<",
+                "ToLowerInvariant(",
+                "StringComparison.",
+                "static readonly "
             };
 
             foreach (string file in files)

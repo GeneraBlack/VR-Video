@@ -16,7 +16,11 @@ echo "Building backend image: ${APP_IMAGE}"
 
 echo "Building NS8 Cockpit UI"
 if [ -d "ui" ]; then
-  (cd ui && npm ci && npm run build)
+  if [ -f "ui/package-lock.json" ]; then
+    (cd ui && npm ci && npm run build)
+  else
+    (cd ui && npm install --no-audit --no-fund && npm run build)
+  fi
 fi
 
 echo "Building NS8 module image: ${MODULE_IMAGE}"

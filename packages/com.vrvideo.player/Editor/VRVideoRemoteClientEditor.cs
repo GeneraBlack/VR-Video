@@ -1,3 +1,4 @@
+using UdonSharpEditor;
 using UnityEditor;
 using UnityEngine;
 
@@ -9,8 +10,30 @@ namespace VRVideo.Editor
         private string _quickBaseUrl = "https://media.example.com";
         private int _quickSlotCount = VRVideoRules.MAX_SLOTS;
 
+        private void OnEnable()
+        {
+            VRVideoRemoteClient client = target as VRVideoRemoteClient;
+            if (client != null && client.configUrl != null)
+            {
+                string existing = client.configUrl.Get();
+                if (!string.IsNullOrEmpty(existing))
+                {
+                    int idx = existing.IndexOf("/api/v1/");
+                    if (idx > 0)
+                    {
+                        _quickBaseUrl = existing.Substring(0, idx);
+                    }
+                }
+            }
+        }
+
         public override void OnInspectorGUI()
         {
+            if (UdonSharpGUI.DrawDefaultUdonSharpBehaviourHeader(target))
+            {
+                return;
+            }
+
             VRVideoRemoteClient client = (VRVideoRemoteClient)target;
 
             int pcCount = client.pcSlotUrls != null ? client.pcSlotUrls.Length : 0;

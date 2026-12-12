@@ -54,9 +54,29 @@ def test_backup_restore_clone_files_exist() -> None:
         IMAGEROOT / "actions" / "restore-module" / "50configure",
         IMAGEROOT / "actions" / "clone-module" / "50configure",
         IMAGEROOT / "actions" / "configure-module" / "01hostname-validation",
+        IMAGEROOT / "actions" / "configure-module" / "validate-input.json",
+        IMAGEROOT / "update-module.d" / "20pull_images",
+        IMAGEROOT / "update-module.d" / "30restart",
+        UI_ROOT / "public" / "index.html",
+        UI_ROOT / "src" / "store" / "index.js",
+        UI_ROOT / "src" / "router" / "index.js",
     ]
     for path in required:
         assert path.exists(), f"Missing required NS8 file: {path}"
+
+
+def test_no_unprivileged_redis_writes_in_actions() -> None:
+    for path in _iter_source_files(IMAGEROOT / "actions"):
+        content = path.read_text(encoding="utf-8")
+        assert "rdb.set(" not in content, f"{path} writes to unprivileged Redis connection"
+
+
+def test_cockpit_views_handle_task_aborts() -> None:
+    for view in (UI_ROOT / "src" / "views").glob("*.vue"):
+        content = view.read_text(encoding="utf-8")
+        if "createModuleTaskForApp(" in content:
+            assert "-aborted-${eventId}" in content, f"{view} missing -aborted- listener"
+            assert "mapState" in content, f"{view} missing Vuex mapState for instanceName"
 
 
 def test_dockerfile_strips_crlf_and_sets_executable_bits() -> None:

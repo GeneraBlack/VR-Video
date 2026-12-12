@@ -2,6 +2,7 @@ import json
 import time
 from pathlib import Path
 
+import httpx
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
@@ -167,3 +168,98 @@ def test_relay_can_be_disabled_via_settings(tmp_path: Path) -> None:
         )
         assert resp.status_code == 403
         schema_validator("error").validate(resp.json())
+
+
+def test_proxy_mode_cannot_be_forced_when_disabled(tmp_path: Path) -> None:
+    app = build_test_app(tmp_path, settings=ServerSettings(proxyMode=False))
+    with TestClient(app) as client:
+        r_slot = client.get("/api/v1/m/pc/0?mode=proxy", follow_redirects=False)
+        assert r_slot.status_code == 403
+        schema_validator("error").validate(r_slot.json())
+
+        r_adhoc = client.get(
+            "/api/v1/r/pc",
+            params={"u": "https://cdn.example.com/track.mp3", "mode": "proxy"},
+            follow_redirects=False,
+        )
+        assert r_adhoc.status_code == 403
+        schema_validator("error").validate(r_adhoc.json())
+
+
+def test_proxy_blocks_ssrf_redirects_and_sanitizes_html_content_type(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://cdn.example.com/evil-redirect.mp4":
+            return httpx.Response(302, headers={"Location": "http://127.0.0.1:8080/internal"})
+        if str(request.url) == "https://cdn.example.com/xss.mp4":
+            return httpx.Response(
+                200,
+                content=b"<script>alert(1)</script>",
+                headers={"Content-Type": "text/html; charset=utf-8", "Content-Length": "25"},
+            )
+        return httpx.Response(404)
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(ServerSettings(proxyMode=True, relayEnabled=True))
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = FakeResolver(updater)
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        enable_background_tasks=False,
+        http_client=mock_client,
+    )
+
+    with TestClient(app) as client:
+        ssrf_redir = client.get(
+            "/api/v1/r/pc",
+            params={"u": "https://cdn.example.com/evil-redirect.mp4", "mode": "proxy"},
+        )
+        assert ssrf_redir.status_code == 400
+        schema_validator("error").validate(ssrf_redir.json())
+        assert ssrf_redir.json()["error"]["code"] == "INVALID_URL"
+
+        sanitized = client.get(
+            "/api/v1/r/pc",
+            params={"u": "https://cdn.example.com/xss.mp4", "mode": "proxy"},
+        )
+        assert sanitized.status_code == 200
+        assert sanitized.headers["content-type"].startswith("video/mp4") or sanitized.headers["content-type"].startswith("application/octet-stream")
+        assert "text/html" not in sanitized.headers["content-type"]
+        assert sanitized.headers["x-content-type-options"] == "nosniff"
+        assert "sandbox" in sanitized.headers["content-security-policy"]
+
+
+def test_head_method_and_rate_limit_contract(tmp_path: Path) -> None:
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(ServerSettings())
+    store.save_playlist_sources(
+        [PlaylistSourceConfig(id="mix", title="Mix", kind="playlist", sourceUrl="https://www.youtube.com/playlist?list=PL1")]
+    )
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = FakeResolver(updater)
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        enable_background_tasks=False,
+        relay_rate_limit_per_min=2,
+    )
+
+    with TestClient(app) as client:
+        head_resp = client.head("/api/v1/m/pc/0", follow_redirects=False)
+        assert head_resp.status_code == 302
+
+        assert client.get("/api/v1/r/pc", params={"u": "https://cdn.example.com/a.mp3"}, follow_redirects=False).status_code == 302
+        assert client.get("/api/v1/r/pc", params={"u": "https://cdn.example.com/b.mp3"}, follow_redirects=False).status_code == 302
+        limited = client.get("/api/v1/r/pc", params={"u": "https://cdn.example.com/c.mp3"}, follow_redirects=False)
+        assert limited.status_code == 429
+        schema_validator("error").validate(limited.json())
+        assert limited.json()["error"]["code"] == "RATE_LIMITED"

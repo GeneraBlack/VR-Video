@@ -1,24 +1,27 @@
 <template>
   <div id="vrvideo-app">
-    <Status v-if="activeTab === 'status'" />
-    <Settings v-else />
+    <nav class="app-nav">
+      <router-link to="/status">{{ $t("status.title") }}</router-link>
+      <router-link to="/settings">{{ $t("settings.title") }}</router-link>
+    </nav>
+    <router-view />
   </div>
 </template>
 
 <script>
-import Status from "./views/Status.vue";
-import Settings from "./views/Settings.vue";
+import { QueryParamService } from "@nethserver/ns8-ui-lib";
 
 export default {
   name: "App",
-  components: {
-    Status,
-    Settings,
-  },
-  data() {
-    return {
-      activeTab: window.location.hash.includes("settings") ? "settings" : "status",
-    };
+  mixins: [QueryParamService],
+  created() {
+    const core = window.parent && window.parent.core ? window.parent.core : this.$root;
+    this.$store.commit("setCore", core);
+
+    const hashMatch = window.location.hash.match(/\/apps\/([^/?#]+)/);
+    const params = new URLSearchParams(window.location.search);
+    const instanceName = params.get("instance") || (hashMatch ? hashMatch[1] : "vrvideo1");
+    this.$store.commit("setInstanceName", instanceName);
   },
 };
 </script>

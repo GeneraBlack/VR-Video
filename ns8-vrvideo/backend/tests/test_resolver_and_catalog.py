@@ -29,11 +29,54 @@ def test_platform_format_selectors_enforce_https_h264_on_mobile() -> None:
     ios_fmt = select_format_expression("ios", audio_only=False, max_height_mobile=720)
     audio_fmt = select_format_expression("android", audio_only=True)
 
-    assert "protocol^=https" in android_fmt
+    # yt-dlp HLS reports protocol=m3u8/m3u8_native, so never combine protocol^=https with protocol*=m3u8
+    assert "[protocol^=https][protocol*=m3u8]" not in android_fmt
+    assert "[protocol^=https][protocol*=m3u8]" not in ios_fmt
+    assert "[protocol*=m3u8][url^=https]" in android_fmt
+    assert "[protocol*=m3u8][url^=https]" in ios_fmt
     assert "vcodec^=avc1" in android_fmt
     assert "height<=720" in android_fmt
-    assert "protocol^=https" in ios_fmt
-    assert "bestaudio[protocol^=https]" in audio_fmt
+    assert "bestaudio[url^=https]" in audio_fmt
+
+
+def test_catalog_revision_persists_across_restarts_and_survives_transient_errors(tmp_path: Path) -> None:
+    store = StateStore(tmp_path / "state")
+    updater = YtdlpUpdater(tmp_path / "ytdlp")
+
+    class FlakyResolver(MediaResolver):
+        def __init__(self) -> None:
+            super().__init__(updater, dns_resolver=lambda _: ["93.184.216.34"])
+            self.should_fail = False
+
+        async def expand_playlist(self, playlist_url, settings, *, max_items=50):
+            if self.should_fail:
+                raise RuntimeError("transient youtube outage")
+            return [
+                PlaylistEntrySource(url="https://cdn.example.com/keep.mp3", title="Keep Track"),
+            ]
+
+    resolver = FlakyResolver()
+    settings = ServerSettings()
+    sources = [PlaylistSourceConfig(id="yt", title="YT", kind="playlist", sourceUrl="https://www.youtube.com/playlist?list=PL1")]
+
+    mgr1 = CatalogManager(store, resolver)
+    cat1 = asyncio.run(mgr1.rebuild(settings, sources))
+    assert cat1.revision == 1
+    original_slot = cat1.playlists[0].items[0].slot
+
+    # Transient upstream failure must preserve existing entries and slot stability
+    resolver.should_fail = True
+    cat2 = asyncio.run(mgr1.rebuild(settings, sources))
+    assert cat2.revision == 2
+    assert len(cat2.playlists[0].items) == 1
+    assert cat2.playlists[0].items[0].slot == original_slot
+
+    # Simulated container restart: new CatalogManager must continue monotonically from persisted revision
+    mgr2 = CatalogManager(store, resolver)
+    resolver.should_fail = False
+    cat3 = asyncio.run(mgr2.rebuild(settings, sources))
+    assert cat3.revision == 3
+    assert cat3.playlists[0].items[0].slot == original_slot
 
 
 def test_singleflight_deduplicates_concurrent_extractions(tmp_path: Path) -> None:

@@ -25,7 +25,10 @@
     "cannot_retrieve_installed_modules": "Cannot retrieve installed modules",
     "cannot_retrieve_module_info": "Cannot retrieve module info",
     "host_required": "Host FQDN is required",
-    "hostname_already_in_use": "Hostname is already in use by another route"
+    "host_invalid_fqdn": "Enter a valid domain name (e.g. media.example.com)",
+    "hostname_already_in_use": "Hostname is already in use by another route",
+    "notice_too_long": "Notice banner must be at most 240 characters",
+    "playlists_invalid": "Playlists contain invalid entries"
   },
   "status": {
     "title": "Status",

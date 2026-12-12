@@ -3,8 +3,9 @@ using System;
 namespace VRVideo
 {
     /// <summary>
-    /// Pure, UdonSharp-compatible playback rules shared between Unity/UdonSharp
+    /// Pure, UdonSharp 1.x-compatible playback rules shared between Unity/UdonSharp
     /// runtime scripts and standalone .NET unit tests.
+    /// Avoids non-const static fields and culture-invariant string APIs not exposed in Udon VM.
     /// </summary>
     public static class VRVideoRules
     {
@@ -27,10 +28,13 @@ namespace VRVideo
         public const int MAX_SLOTS = 256;
         public const int MAX_QUEUE_SIZE = 32;
 
-        public static readonly string[] DefaultAudioExtensions = new string[]
+        public static string[] GetDefaultAudioExtensions()
         {
-            ".mp3", ".ogg", ".wav", ".flac", ".aac", ".m4a", ".opus"
-        };
+            return new string[]
+            {
+                ".mp3", ".ogg", ".wav", ".flac", ".aac", ".m4a", ".opus"
+            };
+        }
 
         public static string ExtractHost(string url)
         {
@@ -40,7 +44,7 @@ namespace VRVideo
             }
 
             string trimmed = url.Trim();
-            int schemeIdx = trimmed.IndexOf("://", StringComparison.Ordinal);
+            int schemeIdx = trimmed.IndexOf("://");
             int hostStart = schemeIdx >= 0 ? schemeIdx + 3 : 0;
             if (hostStart >= trimmed.Length)
             {
@@ -63,7 +67,7 @@ namespace VRVideo
                 return "";
             }
 
-            return trimmed.Substring(hostStart, hostEnd - hostStart).ToLowerInvariant();
+            return trimmed.Substring(hostStart, hostEnd - hostStart).ToLower();
         }
 
         public static string ExtractPathLower(string url)
@@ -74,7 +78,7 @@ namespace VRVideo
             }
 
             string trimmed = url.Trim();
-            int schemeIdx = trimmed.IndexOf("://", StringComparison.Ordinal);
+            int schemeIdx = trimmed.IndexOf("://");
             int searchStart = schemeIdx >= 0 ? schemeIdx + 3 : 0;
             int pathStart = trimmed.IndexOf('/', searchStart);
             if (pathStart < 0)
@@ -93,7 +97,7 @@ namespace VRVideo
                 }
             }
 
-            return trimmed.Substring(pathStart, pathEnd - pathStart).ToLowerInvariant();
+            return trimmed.Substring(pathStart, pathEnd - pathStart).ToLower();
         }
 
         public static bool IsAudioOnlyUrl(string url, string[] audioExtensions)
@@ -106,19 +110,19 @@ namespace VRVideo
             string path = ExtractPathLower(url);
             string[] exts = (audioExtensions != null && audioExtensions.Length > 0)
                 ? audioExtensions
-                : DefaultAudioExtensions;
+                : GetDefaultAudioExtensions();
 
             for (int i = 0; i < exts.Length; i++)
             {
                 string ext = exts[i];
-                if (!string.IsNullOrEmpty(ext) && path.EndsWith(ext.ToLowerInvariant(), StringComparison.Ordinal))
+                if (!string.IsNullOrEmpty(ext) && path.EndsWith(ext.ToLower()))
                 {
                     return true;
                 }
             }
 
-            string lower = url.ToLowerInvariant();
-            if (lower.IndexOf("media=audio", StringComparison.Ordinal) >= 0)
+            string lower = url.ToLower();
+            if (lower.IndexOf("media=audio") >= 0)
             {
                 return true;
             }
@@ -133,15 +137,14 @@ namespace VRVideo
                 return false;
             }
 
-            string lower = url.ToLowerInvariant();
-            if (lower.StartsWith("rtsp://", StringComparison.Ordinal) ||
-                lower.StartsWith("rtmp://", StringComparison.Ordinal))
+            string lower = url.ToLower();
+            if (lower.StartsWith("rtsp://") || lower.StartsWith("rtmp://"))
             {
                 return true;
             }
 
             string path = ExtractPathLower(url);
-            if (path.EndsWith(".m3u8", StringComparison.Ordinal))
+            if (path.EndsWith(".m3u8"))
             {
                 return true;
             }
@@ -182,9 +185,9 @@ namespace VRVideo
                 return false;
             }
 
-            string h = host.ToLowerInvariant();
-            string p = pattern.ToLowerInvariant();
-            if (p.StartsWith(".", StringComparison.Ordinal))
+            string h = host.ToLower();
+            string p = pattern.ToLower();
+            if (p.StartsWith("."))
             {
                 p = p.Substring(1);
             }
@@ -194,7 +197,7 @@ namespace VRVideo
                 return true;
             }
 
-            return h.EndsWith("." + p, StringComparison.Ordinal);
+            return h.EndsWith("." + p);
         }
 
         /// <summary>
@@ -232,13 +235,11 @@ namespace VRVideo
                 return requestedBackend;
             }
 
-            // Live HLS/Twitch streams require AVPro in VRChat
             if (mediaType == MEDIA_LIVE || IsLiveStreamUrl(url))
             {
                 return BACKEND_AVPRO;
             }
 
-            // Audio-only files (MP3/OGG/WAV/etc.) prefer UnityVideo for AudioLink + Visualizer PCM fidelity
             if (mediaType == MEDIA_AUDIO)
             {
                 return BACKEND_UNITY;
@@ -324,6 +325,17 @@ namespace VRVideo
             float thresholdSeconds,
             bool isLive)
         {
+            return ShouldCorrectDriftLoopAware(localTime, targetTime, thresholdSeconds, isLive, false, 0f);
+        }
+
+        public static bool ShouldCorrectDriftLoopAware(
+            float localTime,
+            float targetTime,
+            float thresholdSeconds,
+            bool isLive,
+            bool loop,
+            float duration)
+        {
             if (isLive)
             {
                 return false;
@@ -334,6 +346,13 @@ namespace VRVideo
             if (diff < 0f)
             {
                 diff = -diff;
+            }
+
+            if (loop && duration > 0.01f && !float.IsInfinity(duration))
+            {
+                float wrapped = duration - diff;
+                if (wrapped < 0f) wrapped = -wrapped;
+                if (wrapped < diff) diff = wrapped;
             }
 
             return diff >= threshold;
@@ -373,7 +392,7 @@ namespace VRVideo
                 return fallback;
             }
 
-            string lower = value.Trim().ToLowerInvariant();
+            string lower = value.Trim().ToLower();
             if (lower == "avpro") return BACKEND_AVPRO;
             if (lower == "unity") return BACKEND_UNITY;
             if (lower == "auto") return BACKEND_AUTO;
@@ -387,7 +406,7 @@ namespace VRVideo
                 return MEDIA_VIDEO;
             }
 
-            string lower = value.Trim().ToLowerInvariant();
+            string lower = value.Trim().ToLower();
             if (lower == "audio") return MEDIA_AUDIO;
             if (lower == "live") return MEDIA_LIVE;
             return MEDIA_VIDEO;

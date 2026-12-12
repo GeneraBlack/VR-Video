@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Re-register Traefik route and restart service after module restore."""
+"""Re-register Traefik route (guarded against hostname collision) and restart service after restore."""
 import os
 import subprocess
 import sys
@@ -8,9 +8,16 @@ import agent
 
 host = os.environ.get("TRAEFIK_HOST", "").strip().lower()
 if host:
-    rdb = agent.redis_connect()
+    if agent.http_route_in_use(domain=host):
+        print(f"Warning: hostname {host} is already in use; skipping automatic route restoration.", file=sys.stderr)
+        agent.set_env("TRAEFIK_HOST", "")
+        agent.dump_env()
+        sys.exit(0)
+
     traefik_id = agent.resolve_agent_id("traefik@node")
-    rdb.set(f"module/{os.environ['MODULE_ID']}/traefik_id", traefik_id)
+    agent.set_env("TRAEFIK_ID", traefik_id)
+    agent.dump_env()
+
     response = agent.tasks.run(
         agent_id=traefik_id,
         action="set-route",
@@ -24,7 +31,7 @@ if host:
     )
     agent.assert_exp(response["exit_code"] == 0)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-    subprocess.run(["systemctl", "--user", "enable", "--now", "vrvideo.service"], check=True)
+    subprocess.run(["systemctl", "--user", "enable", "vrvideo.service"], check=True)
     subprocess.run(["systemctl", "--user", "restart", "vrvideo.service"], check=True)
 
 sys.exit(0)

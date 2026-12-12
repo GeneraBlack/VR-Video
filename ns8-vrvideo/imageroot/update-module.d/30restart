@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""Reload systemd units and restart VR-Video service after module image update."""
+import subprocess
+import sys
+
+subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
+subprocess.run(["systemctl", "--user", "try-restart", "vrvideo.service"], check=True)
+sys.exit(0)

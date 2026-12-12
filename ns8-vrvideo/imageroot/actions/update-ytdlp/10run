@@ -4,12 +4,28 @@ import json
 import subprocess
 import sys
 
-proc = subprocess.run(
-    ["podman", "exec", "vrvideo-app", "python", "-m", "app.cli", "update-ytdlp"],
+running = subprocess.run(
+    ["podman", "container", "exists", "vrvideo-app"],
     capture_output=True,
     text=True,
     check=False,
 )
+if running.returncode != 0:
+    print("VR-Video container is not running. Configure and start the module first.", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    proc = subprocess.run(
+        ["podman", "exec", "vrvideo-app", "python", "-m", "app.cli", "update-ytdlp"],
+        capture_output=True,
+        text=True,
+        timeout=200,
+        check=False,
+    )
+except subprocess.TimeoutExpired:
+    print("yt-dlp update timed out after 200 seconds.", file=sys.stderr)
+    sys.exit(1)
+
 if proc.returncode != 0:
     print(proc.stderr or proc.stdout, file=sys.stderr)
     sys.exit(proc.returncode)

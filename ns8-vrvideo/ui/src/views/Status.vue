@@ -63,6 +63,7 @@
 </template>
 
 <script>
+import { mapState } from "vuex";
 import { TaskService, UtilService } from "@nethserver/ns8-ui-lib";
 import Globe20 from "@carbon/icons-vue/es/globe/20";
 import Renew20 from "@carbon/icons-vue/es/renew/20";
@@ -72,6 +73,9 @@ import Chip32 from "@carbon/icons-vue/es/chip/32";
 export default {
   name: "Status",
   mixins: [TaskService, UtilService],
+  computed: {
+    ...mapState(["instanceName", "core"]),
+  },
   data() {
     return {
       Globe20,
@@ -95,6 +99,10 @@ export default {
       try {
         const taskAction = "get-status";
         const eventId = this.getUuid();
+        this.$root.$once(`${taskAction}-aborted-${eventId}`, (err) => {
+          this.loading = false;
+          this.createErrorNotificationForApp(err, this.$t("error.cannot_retrieve_module_info"));
+        });
         this.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
           this.status = res.output || {};
           this.loading = false;
@@ -112,6 +120,9 @@ export default {
       try {
         const taskAction = "get-configuration";
         const eventId = this.getUuid();
+        this.$root.$once(`${taskAction}-aborted-${eventId}`, (err) => {
+          this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
+        });
         this.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
           this.config = res.output || {};
         });
@@ -129,6 +140,10 @@ export default {
       try {
         const taskAction = "update-ytdlp";
         const eventId = this.getUuid();
+        this.$root.$once(`${taskAction}-aborted-${eventId}`, (err) => {
+          this.updatingYtdlp = false;
+          this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
+        });
         this.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
           this.updatingYtdlp = false;
           const out = res.output || {};

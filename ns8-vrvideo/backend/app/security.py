@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import socket
 from collections.abc import Callable
@@ -28,10 +29,22 @@ def _is_forbidden_ip(ip_str: str) -> bool:
         ip = ipaddress.ip_address(ip_str)
     except ValueError:
         return True
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None and _is_forbidden_ip(str(ip.ipv4_mapped)):
+            return True
+        if ip.sixtofour is not None and _is_forbidden_ip(str(ip.sixtofour)):
+            return True
+        if ip.teredo is not None:
+            server_ip, client_ip = ip.teredo
+            if _is_forbidden_ip(str(server_ip)) or _is_forbidden_ip(str(client_ip)):
+                return True
+
+    # Deny any non-global address (covers RFC1918, loopback, link-local, CGNAT 100.64/10,
+    # benchmark 198.18/15, NAT64 64:ff9b::/96, multicast, reserved, unspecified).
     return (
-        ip.is_private
+        (not ip.is_global)
+        or ip.is_private
         or ip.is_loopback
         or ip.is_link_local
         or ip.is_multicast
@@ -55,15 +68,23 @@ def validate_external_url(
     blocked_domains: list[str] | None = None,
     dns_resolver: DnsResolver | None = None,
     resolve_dns: bool = True,
+    require_https: bool = False,
 ) -> str:
     """Validate that an external media URL is safe to fetch (anti-SSRF)."""
     url = (raw_url or "").strip()
     if not url or len(url) > 2048:
         raise UnsafeUrlError("URL must be non-empty and at most 2048 characters.")
+    if any(ord(ch) < 32 or ch.isspace() for ch in url):
+        raise UnsafeUrlError("URL contains forbidden whitespace or control characters.")
 
     parsed = urlparse(url)
-    if parsed.scheme.lower() not in ("http", "https"):
+    scheme = parsed.scheme.lower()
+    if require_https:
+        if scheme != "https":
+            raise UnsafeUrlError("Only https URLs are permitted for mobile platforms.")
+    elif scheme not in ("http", "https"):
         raise UnsafeUrlError("Only http and https URLs are permitted.")
+
     if not parsed.hostname:
         raise UnsafeUrlError("URL must include a valid hostname.")
     if parsed.username or parsed.password:
@@ -88,7 +109,7 @@ def validate_external_url(
 
     if is_ip_literal:
         if _is_forbidden_ip(hostname):
-            raise UnsafeUrlError(f"Blocked private or reserved IP address: {hostname}")
+            raise UnsafeUrlError(f"Blocked non-global or reserved IP address: {hostname}")
         return url
 
     if resolve_dns:
@@ -104,3 +125,24 @@ def validate_external_url(
                 raise UnsafeUrlError(f"Hostname {hostname} resolves to forbidden IP {ip}")
 
     return url
+
+
+async def validate_external_url_async(
+    raw_url: str,
+    *,
+    allowed_domains: list[str] | None = None,
+    blocked_domains: list[str] | None = None,
+    dns_resolver: DnsResolver | None = None,
+    resolve_dns: bool = True,
+    require_https: bool = False,
+) -> str:
+    """Async wrapper running blocking DNS resolution off the event loop."""
+    return await asyncio.to_thread(
+        validate_external_url,
+        raw_url,
+        allowed_domains=allowed_domains,
+        blocked_domains=blocked_domains,
+        dns_resolver=dns_resolver,
+        resolve_dns=resolve_dns,
+        require_https=require_https,
+    )

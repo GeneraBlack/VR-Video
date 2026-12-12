@@ -25,7 +25,10 @@
     "cannot_retrieve_installed_modules": "Installierte Module konnten nicht abgerufen werden",
     "cannot_retrieve_module_info": "Modulinformationen konnten nicht abgerufen werden",
     "host_required": "Hostname (FQDN) ist erforderlich",
-    "hostname_already_in_use": "Dieser Hostname wird bereits von einer anderen Route verwendet"
+    "host_invalid_fqdn": "Bitte eine gültige Domain angeben (z. B. media.example.com)",
+    "hostname_already_in_use": "Dieser Hostname wird bereits von einer anderen Route verwendet",
+    "notice_too_long": "Hinweisbanner darf maximal 240 Zeichen lang sein",
+    "playlists_invalid": "Playlists enthalten ungültige Einträge"
   },
   "status": {
     "title": "Status",

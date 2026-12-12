@@ -53,6 +53,24 @@
               <template slot="text-left">{{ $t("common.disabled") }}</template>
               <template slot="text-right">{{ $t("common.enabled") }}</template>
             </NsToggle>
+            <NsTextInput
+              type="number"
+              :label="$t('settings.ytdlp_interval_hours')"
+              v-model.number="ytdlpUpdateIntervalHours"
+              :disabled="loading || saving || !autoUpdateYtdlp"
+            />
+            <NsTextInput
+              type="number"
+              :label="$t('settings.max_height_pc')"
+              v-model.number="maxVideoHeightPc"
+              :disabled="loading || saving"
+            />
+            <NsTextInput
+              type="number"
+              :label="$t('settings.max_height_mobile')"
+              v-model.number="maxVideoHeightMobile"
+              :disabled="loading || saving"
+            />
             <NsToggle
               value="relayEnabled"
               :label="$t('settings.relay_enabled')"
@@ -74,6 +92,8 @@
             <NsTextInput
               :label="$t('settings.notice')"
               v-model.trim="notice"
+              maxlength="240"
+              :invalid-message="error.notice"
               :disabled="loading || saving"
             />
             <cv-text-area
@@ -99,12 +119,16 @@
 </template>
 
 <script>
+import { mapState } from "vuex";
 import { TaskService, UtilService } from "@nethserver/ns8-ui-lib";
 import Save20 from "@carbon/icons-vue/es/save/20";
 
 export default {
   name: "Settings",
   mixins: [TaskService, UtilService],
+  computed: {
+    ...mapState(["instanceName", "core"]),
+  },
   data() {
     return {
       Save20,
@@ -124,6 +148,7 @@ export default {
       playlistsJson: "[]",
       error: {
         host: "",
+        notice: "",
         playlists: "",
       },
     };
@@ -137,6 +162,10 @@ export default {
       try {
         const taskAction = "get-configuration";
         const eventId = this.getUuid();
+        this.$root.$once(`${taskAction}-aborted-${eventId}`, (err) => {
+          this.loading = false;
+          this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
+        });
         this.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
           const cfg = res.output || {};
           this.host = cfg.host || "";
@@ -163,11 +192,16 @@ export default {
     },
     async saveSettings() {
       this.error.host = "";
+      this.error.notice = "";
       this.error.playlists = "";
       this.savedSuccess = false;
 
       if (!this.host) {
         this.error.host = this.$t("error.host_required");
+        return;
+      }
+      if (this.notice.length > 240) {
+        this.error.notice = this.$t("error.notice_too_long");
         return;
       }
 
@@ -186,11 +220,19 @@ export default {
       try {
         const taskAction = "configure-module";
         const eventId = this.getUuid();
+        this.$root.$once(`${taskAction}-aborted-${eventId}`, (err) => {
+          this.saving = false;
+          this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
+        });
         this.$root.$once(`${taskAction}-validation-failed-${eventId}`, (validationErrors) => {
           this.saving = false;
           for (const err of validationErrors || []) {
             if (err.field === "host") {
               this.error.host = this.$t(`error.${err.error}`);
+            } else if (err.field === "notice") {
+              this.error.notice = this.$t(`error.${err.error}`);
+            } else if (err.field === "playlists") {
+              this.error.playlists = this.$t(`error.${err.error}`);
             }
           }
         });
@@ -205,11 +247,11 @@ export default {
             lets_encrypt: this.letsEncrypt,
             http2https: this.http2https,
             autoUpdateYtdlp: this.autoUpdateYtdlp,
-            ytdlpUpdateIntervalHours: this.ytdlpUpdateIntervalHours,
+            ytdlpUpdateIntervalHours: Math.max(1, Math.min(168, Number(this.ytdlpUpdateIntervalHours) || 12)),
             relayEnabled: this.relayEnabled,
             proxyMode: this.proxyMode,
-            maxVideoHeightPc: this.maxVideoHeightPc,
-            maxVideoHeightMobile: this.maxVideoHeightMobile,
+            maxVideoHeightPc: Math.max(240, Math.min(2160, Number(this.maxVideoHeightPc) || 1080)),
+            maxVideoHeightMobile: Math.max(240, Math.min(1080, Number(this.maxVideoHeightMobile) || 720)),
             notice: this.notice,
             playlists: parsedPlaylists,
           },

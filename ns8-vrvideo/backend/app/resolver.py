@@ -4,16 +4,19 @@ import asyncio
 import json
 import logging
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
 from .models import DEFAULT_AUDIO_EXTENSIONS, MediaType, Platform, PlaylistEntrySource, ServerSettings
-from .security import DnsResolver, validate_external_url
+from .security import DnsResolver, validate_external_url_async
 from .updater import YtdlpUpdater
 
 logger = logging.getLogger(__name__)
 
 DIRECT_VIDEO_EXTENSIONS = (".mp4", ".m4v", ".webm", ".m3u8")
+MAX_CACHE_ENTRIES = 1024
+MAX_CONCURRENT_EXTRACTIONS = 4
 
 
 class ExtractionError(RuntimeError):
@@ -56,37 +59,47 @@ def select_format_expression(
     max_height_pc: int = 1080,
     max_height_mobile: int = 720,
 ) -> str:
-    """Return a VRChat-compatible yt-dlp format selector for the target platform."""
+    """Return a VRChat-compatible yt-dlp format selector for the target platform.
+
+    Note: yt-dlp reports HLS streams with protocol='m3u8' or 'm3u8_native' (never starting
+    with 'https'), so HLS rules match `[protocol*=m3u8][url^=https]` and Python enforces
+    HTTPS on the extracted stream URL for Android/Quest and iOS.
+    """
     if audio_only:
         if platform in ("android", "ios"):
-            return "bestaudio[protocol^=https][ext=m4a]/bestaudio[protocol^=https][ext=mp3]/bestaudio[protocol^=https]/bestaudio"
+            return (
+                "bestaudio[url^=https][ext=m4a]/"
+                "bestaudio[url^=https][ext=mp3]/"
+                "bestaudio[url^=https]/bestaudio"
+            )
         return "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio[ext=opus]/bestaudio"
 
     if platform == "android":
-        # Meta Quest / Android: strictly HTTPS H.264 + AAC progressive MP4 or HTTPS HLS
         return (
-            f"best[protocol^=https][vcodec^=avc1][acodec^=mp4a][height<={max_height_mobile}]/"
-            f"best[protocol^=https][ext=mp4][acodec!=none][vcodec!=none][height<={max_height_mobile}]/"
-            f"best[protocol^=https][protocol*=m3u8][height<={max_height_mobile}]/"
-            f"best[protocol^=https][height<={max_height_mobile}]/best[protocol^=https]"
+            f"best[url^=https][vcodec^=avc1][acodec^=mp4a][height<={max_height_mobile}]/"
+            f"best[url^=https][ext=mp4][acodec!=none][vcodec!=none][height<={max_height_mobile}]/"
+            f"best[protocol*=m3u8][url^=https][height<={max_height_mobile}]/"
+            f"best[protocol*=m3u8][url^=https]/"
+            f"best[url^=https][height<={max_height_mobile}]/best[url^=https]"
         )
     if platform == "ios":
-        # iOS AVFoundation: strictly HTTPS H.264 + AAC progressive MP4 or HLS
         return (
-            f"best[protocol^=https][vcodec^=avc1][acodec^=mp4a][height<={max_height_mobile}]/"
-            f"best[protocol^=https][protocol*=m3u8][height<={max_height_mobile}]/"
-            f"best[protocol^=https][ext=mp4][height<={max_height_mobile}]/best[protocol^=https]"
+            f"best[url^=https][vcodec^=avc1][acodec^=mp4a][height<={max_height_mobile}]/"
+            f"best[protocol*=m3u8][url^=https][height<={max_height_mobile}]/"
+            f"best[protocol*=m3u8][url^=https]/"
+            f"best[url^=https][ext=mp4][height<={max_height_mobile}]/best[url^=https]"
         )
-    # PC (Windows): AVPro / UnityVideo support MP4, HLS, and higher resolutions
     return (
         f"best[vcodec^=avc1][acodec^=mp4a][height<={max_height_pc}]/"
         f"best[ext=mp4][acodec!=none][vcodec!=none][height<={max_height_pc}]/"
+        f"best[protocol*=m3u8][height<={max_height_pc}]/"
         f"best[height<={max_height_pc}]/best"
     )
 
 
 class MediaResolver:
-    """Resolves media URLs and playlists via yt-dlp with singleflight deduplication and TTL cache."""
+    """Resolves media URLs & playlists via yt-dlp with bounded LRU TTL cache,
+    singleflight task deduplication, and bounded subprocess concurrency."""
 
     def __init__(
         self,
@@ -94,15 +107,26 @@ class MediaResolver:
         *,
         dns_resolver: DnsResolver | None = None,
         resolve_dns: bool = True,
+        max_cache_entries: int = MAX_CACHE_ENTRIES,
+        max_concurrent_extractions: int = MAX_CONCURRENT_EXTRACTIONS,
     ) -> None:
         self.updater = updater
         self._dns_resolver = dns_resolver
         self._resolve_dns = resolve_dns
-        self._cache: dict[tuple[str, Platform, bool], ResolvedStream] = {}
-        self._inflight_locks: dict[tuple[str, Platform, bool], asyncio.Lock] = {}
+        self._max_cache_entries = max(16, max_cache_entries)
+        self._cache: OrderedDict[tuple[str, Platform, bool], ResolvedStream] = OrderedDict()
+        self._inflight: dict[tuple[str, Platform, bool], asyncio.Task[ResolvedStream]] = {}
+        self._semaphore = asyncio.Semaphore(max(1, max_concurrent_extractions))
 
     def clear_cache(self) -> None:
         self._cache.clear()
+
+    def _prune_cache(self, now: float) -> None:
+        expired = [k for k, v in self._cache.items() if v.expires_at <= now]
+        for k in expired:
+            self._cache.pop(k, None)
+        while len(self._cache) > self._max_cache_entries:
+            self._cache.popitem(last=False)
 
     async def resolve_stream(
         self,
@@ -112,17 +136,21 @@ class MediaResolver:
         *,
         audio_only: bool = False,
     ) -> ResolvedStream:
-        validated = validate_external_url(
+        require_https = platform in ("android", "ios")
+        validated = await validate_external_url_async(
             source_url,
             allowed_domains=settings.allowedDomains or None,
             blocked_domains=settings.blockedDomains or None,
             dns_resolver=self._dns_resolver,
             resolve_dns=self._resolve_dns,
+            require_https=False,
         )
 
         # Direct media files pass through cleanly without spawning yt-dlp
         direct_type = detect_media_type_from_url(validated, settings.defaults.audioExtensions)
         if direct_type is not None:
+            if require_https and not validated.lower().startswith("https://"):
+                raise ExtractionError("Direct media URL must use HTTPS on Android/Quest and iOS.")
             content_type = (
                 "audio/mpeg"
                 if direct_type == "audio"
@@ -142,19 +170,67 @@ class MediaResolver:
         now = time.monotonic()
         cached = self._cache.get(cache_key)
         if cached and cached.expires_at > now:
+            self._cache.move_to_end(cache_key)
             return cached
 
-        # Singleflight lock: 40 simultaneous VRChat clients trigger only 1 yt-dlp call
-        lock = self._inflight_locks.setdefault(cache_key, asyncio.Lock())
-        async with lock:
-            now = time.monotonic()
-            cached = self._cache.get(cache_key)
-            if cached and cached.expires_at > now:
-                return cached
+        # Singleflight task map: 40 simultaneous VRChat clients await ONE yt-dlp extraction,
+        # and the entry is always popped in `finally` (zero lock/memory leak).
+        existing_task = self._inflight.get(cache_key)
+        if existing_task is not None:
+            return await asyncio.shield(existing_task)
 
-            resolved = await self._extract_with_ytdlp(validated, platform, settings, audio_only=audio_only)
+        async def _run_and_store() -> ResolvedStream:
+            async with self._semaphore:
+                resolved = await self._extract_with_ytdlp(
+                    validated, platform, settings, audio_only=audio_only
+                )
+            self._prune_cache(time.monotonic())
             self._cache[cache_key] = resolved
+            self._cache.move_to_end(cache_key)
             return resolved
+
+        task = asyncio.create_task(_run_and_store())
+        self._inflight[cache_key] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if self._inflight.get(cache_key) is task:
+                self._inflight.pop(cache_key, None)
+
+    async def _run_ytdlp_json(self, args: list[str], timeout_s: float) -> dict:
+        cmd, env = self.updater.build_ytdlp_command(args)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+            )
+        except OSError as exc:
+            raise ExtractionError("Failed to launch media extractor.") from exc
+
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
+        except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+            proc.kill()
+            await proc.wait()
+            if isinstance(exc, asyncio.TimeoutError):
+                raise ExtractionError("Media extraction timed out.") from exc
+            raise
+
+        if proc.returncode != 0:
+            err_lines = stderr.decode("utf-8", errors="replace").strip().splitlines()
+            logger.warning("yt-dlp failed (rc=%s): %s", proc.returncode, err_lines[-1] if err_lines else "")
+            raise ExtractionError("Upstream media extraction failed.")
+
+        try:
+            data = json.loads(stdout.decode("utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ExtractionError("Media extractor returned malformed metadata.") from exc
+
+        if not isinstance(data, dict):
+            raise ExtractionError("Media extractor returned unexpected payload.")
+        return data
 
     async def _extract_with_ytdlp(
         self,
@@ -171,37 +247,21 @@ class MediaResolver:
             max_height_mobile=settings.maxVideoHeightMobile,
         )
         args = [
+            "--no-config",
             "--no-warnings",
             "--no-playlist",
             "--skip-download",
             "--dump-single-json",
+            "--socket-timeout",
+            "15",
+            "--proto",
+            "http,https,m3u8,m3u8_native",
             "-f",
             fmt,
+            "--",
             source_url,
         ]
-        cmd, env = self.updater.build_ytdlp_command(args)
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=env,
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30.0)
-        except asyncio.TimeoutError as exc:
-            raise ExtractionError("Media extraction timed out.") from exc
-        except OSError as exc:
-            raise ExtractionError(f"Failed to launch yt-dlp: {exc}") from exc
-
-        if proc.returncode != 0:
-            err = stderr.decode("utf-8", errors="replace").strip().splitlines()
-            msg = err[-1] if err else "Unknown extraction error"
-            raise ExtractionError(f"yt-dlp failed: {msg}")
-
-        try:
-            info = json.loads(stdout.decode("utf-8"))
-        except json.JSONDecodeError as exc:
-            raise ExtractionError("yt-dlp returned malformed JSON.") from exc
+        info = await self._run_ytdlp_json(args, timeout_s=30.0)
 
         stream_url = info.get("url")
         if not stream_url and info.get("requested_formats"):
@@ -209,11 +269,13 @@ class MediaResolver:
         if not stream_url:
             raise ExtractionError("No playable stream URL found for target platform.")
 
-        # Validate the extracted upstream CDN URL as well (prevents SSRF via redirects/playlists)
-        validate_external_url(
-            stream_url,
+        # Validate extracted upstream CDN URL against SSRF, blocked_domains, and mobile HTTPS rule
+        await validate_external_url_async(
+            str(stream_url),
+            blocked_domains=settings.blockedDomains or None,
             dns_resolver=self._dns_resolver,
             resolve_dns=self._resolve_dns,
+            require_https=(platform in ("android", "ios")),
         )
 
         is_live = bool(info.get("is_live"))
@@ -234,7 +296,7 @@ class MediaResolver:
         headers = {str(k): str(v) for k, v in raw_headers.items()} if isinstance(raw_headers, dict) else {}
 
         return ResolvedStream(
-            stream_url=stream_url,
+            stream_url=str(stream_url),
             media_type=media_type,
             content_type=content_type,
             is_live=is_live,
@@ -250,7 +312,7 @@ class MediaResolver:
         *,
         max_items: int = 50,
     ) -> list[PlaylistEntrySource]:
-        validated = validate_external_url(
+        validated = await validate_external_url_async(
             playlist_url,
             allowed_domains=settings.allowedDomains or None,
             blocked_domains=settings.blockedDomains or None,
@@ -258,7 +320,6 @@ class MediaResolver:
             resolve_dns=self._resolve_dns,
         )
 
-        # Single direct media file treated as a 1-item playlist
         direct_type = detect_media_type_from_url(validated, settings.defaults.audioExtensions)
         if direct_type is not None:
             return [
@@ -270,33 +331,22 @@ class MediaResolver:
             ]
 
         args = [
+            "--no-config",
             "--no-warnings",
             "--flat-playlist",
             "--dump-single-json",
+            "--socket-timeout",
+            "15",
+            "--proto",
+            "http,https,m3u8,m3u8_native",
             "--playlist-end",
             str(max(1, min(max_items, 256))),
+            "--",
             validated,
         ]
-        cmd, env = self.updater.build_ytdlp_command(args)
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=env,
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=45.0)
-        except asyncio.TimeoutError as exc:
-            raise ExtractionError("Playlist expansion timed out.") from exc
-        except OSError as exc:
-            raise ExtractionError(f"Failed to launch yt-dlp: {exc}") from exc
+        async with self._semaphore:
+            data = await self._run_ytdlp_json(args, timeout_s=45.0)
 
-        if proc.returncode != 0:
-            err = stderr.decode("utf-8", errors="replace").strip().splitlines()
-            msg = err[-1] if err else "Unknown playlist extraction error"
-            raise ExtractionError(f"Playlist expansion failed: {msg}")
-
-        data = json.loads(stdout.decode("utf-8"))
         raw_entries = data.get("entries")
         if raw_entries is None:
             raw_entries = [data]
@@ -309,8 +359,8 @@ class MediaResolver:
             if not item_url:
                 continue
             if not str(item_url).startswith(("http://", "https://")):
-                # YouTube flat-playlist entries sometimes contain raw video IDs
-                if entry.get("ie_key", "").lower().startswith("youtube") or "youtube" in validated.lower():
+                ie_key = str(entry.get("ie_key") or "").lower()
+                if ie_key.startswith("youtube") or "youtube" in validated.lower():
                     item_url = f"https://www.youtube.com/watch?v={item_url}"
                 else:
                     continue

@@ -51,9 +51,15 @@ namespace VRVideo
         private int _visualizerMode = 0;
         private bool _updatingSliders = false;
         private float _nextTimeRefresh = 0f;
+        private float _nextSeekAllowedTime = 0f;
+        private MaterialPropertyBlock _visMpb;
+        private int _propVisualizerMode;
 
         private void Start()
         {
+            _visMpb = new MaterialPropertyBlock();
+            _propVisualizerMode = Shader.PropertyToID("_VisualizerMode");
+
             if (volumeSlider != null && audioLinkBridge != null)
             {
                 _updatingSliders = true;
@@ -81,6 +87,7 @@ namespace VRVideo
         public void OnVRVideoCatalogUpdated()
         {
             _currentPage = 0;
+            ClampSelectedPlaylist();
             RefreshTrackBrowser();
             RefreshNotice();
         }
@@ -179,6 +186,8 @@ namespace VRVideo
         public void OnSeekSliderChanged()
         {
             if (_updatingSliders || core == null || seekSlider == null) return;
+            if (Time.time < _nextSeekAllowedTime) return;
+            _nextSeekAllowedTime = Time.time + 0.3f;
             core.SeekNormalized(seekSlider.value);
         }
 
@@ -373,16 +382,27 @@ namespace VRVideo
 
         private void ApplyVisualizerModeToScreens()
         {
-            if (visualizerTargetRenderers == null) return;
-            int propId = Shader.PropertyToID("_VisualizerMode");
-            MaterialPropertyBlock mpb = new MaterialPropertyBlock();
+            if (visualizerTargetRenderers == null || _visMpb == null) return;
             for (int i = 0; i < visualizerTargetRenderers.Length; i++)
             {
                 Renderer r = visualizerTargetRenderers[i];
                 if (r == null) continue;
-                r.GetPropertyBlock(mpb);
-                mpb.SetFloat(propId, (float)_visualizerMode);
-                r.SetPropertyBlock(mpb);
+                r.GetPropertyBlock(_visMpb);
+                _visMpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
+                r.SetPropertyBlock(_visMpb);
+            }
+        }
+
+        private void ClampSelectedPlaylist()
+        {
+            if (remoteClient == null || remoteClient.playlistCount <= 0)
+            {
+                _selectedPlaylistIndex = 0;
+                return;
+            }
+            if (_selectedPlaylistIndex < 0 || _selectedPlaylistIndex >= remoteClient.playlistCount)
+            {
+                _selectedPlaylistIndex = 0;
             }
         }
 
@@ -427,6 +447,9 @@ namespace VRVideo
         {
             if (trackRowButtons == null || trackRowLabels == null) return;
             int pageSize = trackRowButtons.Length;
+            if (pageSize <= 0) return;
+
+            ClampSelectedPlaylist();
             int total = CountVisibleSourceTracks();
             int totalPages = total > 0 ? ((total - 1) / pageSize + 1) : 1;
 

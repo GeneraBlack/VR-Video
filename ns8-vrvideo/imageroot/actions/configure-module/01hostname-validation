@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Validate Traefik hostname and detect route collisions before applying configuration."""
+"""Validate FQDN syntax, Traefik route collisions, and payload constraints."""
 import json
 import os
+import re
 import sys
 
 import agent
+
+FQDN_RE = re.compile(r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$")
+PLAYLIST_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
 data = json.load(sys.stdin)
 domain_name = str(data.get("host", "")).strip().lower()
@@ -13,22 +17,43 @@ current_host = os.environ.get("TRAEFIK_HOST", "").strip().lower()
 errors = []
 if not domain_name:
     errors.append(
-        {
-            "field": "host",
-            "parameter": "host",
-            "value": domain_name,
-            "error": "host_required",
-        }
+        {"field": "host", "parameter": "host", "value": domain_name, "error": "host_required"}
+    )
+elif not FQDN_RE.match(domain_name):
+    errors.append(
+        {"field": "host", "parameter": "host", "value": domain_name, "error": "host_invalid_fqdn"}
     )
 elif domain_name != current_host and agent.http_route_in_use(domain=domain_name):
     errors.append(
-        {
-            "field": "host",
-            "parameter": "host",
-            "value": domain_name,
-            "error": "hostname_already_in_use",
-        }
+        {"field": "host", "parameter": "host", "value": domain_name, "error": "hostname_already_in_use"}
     )
+
+notice = data.get("notice", "")
+if not isinstance(notice, str) or len(notice) > 240:
+    errors.append(
+        {"field": "notice", "parameter": "notice", "value": str(notice)[:40], "error": "notice_too_long"}
+    )
+
+if "playlists" in data:
+    playlists = data["playlists"]
+    if not isinstance(playlists, list):
+        errors.append(
+            {"field": "playlists", "parameter": "playlists", "value": "", "error": "playlists_invalid"}
+        )
+    else:
+        for idx, pl in enumerate(playlists):
+            if not isinstance(pl, dict):
+                errors.append(
+                    {"field": "playlists", "parameter": f"playlists[{idx}]", "value": "", "error": "playlists_invalid"}
+                )
+                break
+            pid = str(pl.get("id", ""))
+            title = str(pl.get("title", "")).strip()
+            if not PLAYLIST_ID_RE.match(pid) or not title or len(title) > 120:
+                errors.append(
+                    {"field": "playlists", "parameter": f"playlists[{idx}]", "value": pid, "error": "playlists_invalid"}
+                )
+                break
 
 if errors:
     agent.set_status("validation-failed")

@@ -52,6 +52,7 @@ namespace VRVideo
 
         // Flattened live catalog state (zero-GC Udon-friendly arrays)
         [HideInInspector] public int catalogRevision = -1;
+        [HideInInspector] public string catalogUpdatedAt = "";
         [HideInInspector] public int playlistCount = 0;
         [HideInInspector] public string[] playlistIds = new string[0];
         [HideInInspector] public string[] playlistTitles = new string[0];
@@ -68,7 +69,7 @@ namespace VRVideo
 
         private void Start()
         {
-            remoteAudioExtensions = VRVideoRules.DefaultAudioExtensions;
+            remoteAudioExtensions = VRVideoRules.GetDefaultAudioExtensions();
             domainOverrideKeys = new string[0];
             domainOverrideBackends = new int[0];
 
@@ -166,6 +167,8 @@ namespace VRVideo
         public void _ScheduledRefresh()
         {
             if (!enableRemoteService) return;
+            // Refresh both config.json and catalog.json so remote notice/overrides take effect live
+            FetchConfig();
             FetchCatalog();
             ScheduleNextRefresh();
         }
@@ -196,7 +199,6 @@ namespace VRVideo
 
         public override void OnStringLoadError(IVRCStringDownload result)
         {
-            // Graceful degradation: direct URL playback continues unaffected when NS8 is offline.
             Debug.LogWarning("[VRVideo] Remote service request failed (" +
                 (result != null ? result.Error : "unknown") + "). Continuing in standalone mode.");
         }
@@ -210,15 +212,9 @@ namespace VRVideo
             }
 
             DataDictionary root = rootToken.DataDictionary;
-
-            DataToken protoToken;
-            if (root.TryGetValue("protocolVersion", out protoToken) && protoToken.TokenType == TokenType.Double)
+            if (!IsSupportedProtocolV1(root))
             {
-                if ((int)protoToken.Double != 1)
-                {
-                    Debug.LogWarning("[VRVideo] Unsupported remote protocolVersion; keeping local defaults.");
-                    return;
-                }
+                return;
             }
 
             remoteServerVersion = ReadString(root, "serverVersion", remoteServerVersion);
@@ -264,21 +260,31 @@ namespace VRVideo
                 DataList keys = map.GetKeys();
                 string[] outKeys = new string[keys.Count];
                 int[] outBackends = new int[keys.Count];
+                int validCount = 0;
                 for (int i = 0; i < keys.Count; i++)
                 {
                     DataToken kToken = keys[i];
-                    if (kToken.TokenType == TokenType.String)
+                    if (kToken.TokenType != TokenType.String || string.IsNullOrEmpty(kToken.String))
                     {
-                        outKeys[i] = kToken.String;
-                        DataToken vToken;
-                        if (map.TryGetValue(kToken, out vToken) && vToken.TokenType == TokenType.String)
-                        {
-                            outBackends[i] = VRVideoRules.ParseBackendString(vToken.String, VRVideoRules.BACKEND_AUTO);
-                        }
+                        continue;
+                    }
+                    DataToken vToken;
+                    if (map.TryGetValue(kToken, out vToken) && vToken.TokenType == TokenType.String)
+                    {
+                        outKeys[validCount] = kToken.String;
+                        outBackends[validCount] = VRVideoRules.ParseBackendString(vToken.String, VRVideoRules.BACKEND_AUTO);
+                        validCount++;
                     }
                 }
-                domainOverrideKeys = outKeys;
-                domainOverrideBackends = outBackends;
+                string[] trimmedKeys = new string[validCount];
+                int[] trimmedBackends = new int[validCount];
+                for (int i = 0; i < validCount; i++)
+                {
+                    trimmedKeys[i] = outKeys[i];
+                    trimmedBackends[i] = outBackends[i];
+                }
+                domainOverrideKeys = trimmedKeys;
+                domainOverrideBackends = trimmedBackends;
             }
 
             remoteConfigLoaded = true;
@@ -297,8 +303,14 @@ namespace VRVideo
             }
 
             DataDictionary root = rootToken.DataDictionary;
+            if (!IsSupportedProtocolV1(root))
+            {
+                return;
+            }
+
             int rev = ReadInt(root, "revision", 0, 0, 2000000000);
-            if (remoteCatalogLoaded && rev == catalogRevision)
+            string updatedAt = ReadString(root, "updatedAt", "");
+            if (remoteCatalogLoaded && rev == catalogRevision && updatedAt == catalogUpdatedAt)
             {
                 return;
             }
@@ -315,7 +327,6 @@ namespace VRVideo
             string[] pTitles = new string[pCount];
             string[] pKinds = new string[pCount];
 
-            // First pass: count total items cleanly without dynamic Lists
             int totalTracks = 0;
             for (int p = 0; p < pCount; p++)
             {
@@ -390,12 +401,27 @@ namespace VRVideo
             trackPlaylistIndices = tPlIndices;
 
             catalogRevision = rev;
+            catalogUpdatedAt = updatedAt;
             remoteCatalogLoaded = true;
 
             if (core != null)
             {
                 core.HandleRemoteCatalogUpdated();
             }
+        }
+
+        private static bool IsSupportedProtocolV1(DataDictionary root)
+        {
+            DataToken protoToken;
+            if (root.TryGetValue("protocolVersion", out protoToken) && protoToken.TokenType == TokenType.Double)
+            {
+                if ((int)protoToken.Double != 1)
+                {
+                    Debug.LogWarning("[VRVideo] Unsupported remote protocolVersion; keeping local state.");
+                    return false;
+                }
+            }
+            return true;
         }
 
         private static string ReadString(DataDictionary dict, string key, string fallback)

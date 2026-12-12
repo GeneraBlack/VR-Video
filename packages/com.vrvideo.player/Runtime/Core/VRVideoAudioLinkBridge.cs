@@ -36,7 +36,10 @@ namespace VRVideo
 
         private void Start()
         {
-            _activeSource = unityVideoAudioSource != null ? unityVideoAudioSource : avProAudioSource;
+            if (_activeSource == null)
+            {
+                _activeSource = unityVideoAudioSource != null ? unityVideoAudioSource : avProAudioSource;
+            }
             ApplyVolume();
             SyncAudioLinkSource();
         }
@@ -44,6 +47,16 @@ namespace VRVideo
         public AudioSource GetActiveAudioSource()
         {
             return _activeSource;
+        }
+
+        public bool HasActiveAudioLink()
+        {
+            return audioLinkBehaviour != null && audioLinkBehaviour.gameObject.activeInHierarchy && audioLinkBehaviour.enabled;
+        }
+
+        public bool IsLocalAudioMuted()
+        {
+            return isMuted || volume <= 0.001f;
         }
 
         public void SetActiveBackend(int backendId)
@@ -122,7 +135,6 @@ namespace VRVideo
                 return;
             }
 
-            // Works across both VRCAudioLink.AudioLink (0.3.x) and AudioLink.AudioLink (1.x)
             audioLinkBehaviour.SetProgramVariable("audioSource", _activeSource);
             audioLinkBehaviour.SendCustomEvent("UpdateSettings");
         }
