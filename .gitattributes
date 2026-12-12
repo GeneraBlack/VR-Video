@@ -1,0 +1,7 @@
+* text=auto
+# Enforce LF line endings for NethServer 8 Linux container scripts and shell files
+ns8-vrvideo/imageroot/** text eol=lf
+ns8-vrvideo/backend/** text eol=lf
+*.sh text eol=lf
+Dockerfile text eol=lf
+Containerfile text eol=lf

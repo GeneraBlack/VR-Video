@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / UI
+node_modules/
+ns8-vrvideo/ui/dist/
+
+# .NET / Unity
+bin/
+obj/
+Library/
+Temp/
+Logs/
+UserSettings/
+*.csproj
+*.sln
+*.user
+*.suo
+*.pidb
+*.booproj
+
+# Local runtime state / builds
+dist/
+.env
+*.sqlite3
+*.db
