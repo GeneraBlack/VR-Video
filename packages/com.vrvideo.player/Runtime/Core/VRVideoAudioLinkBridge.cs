@@ -1,0 +1,130 @@
+using UdonSharp;
+using UnityEngine;
+
+namespace VRVideo
+{
+    /// <summary>
+    /// Soft-coupled AudioLink bridge & speaker controller.
+    /// Zero hard compile-time dependency on com.llealloo.audiolink so worlds work
+    /// cleanly with AudioLink 0.3.x, AudioLink 1.x, or without AudioLink installed.
+    /// Verified against local AudioLink 0.3.1 Runtime/Scripts/AudioLink.cs:
+    /// public AudioSource audioSource; public void UpdateSettings().
+    /// </summary>
+    [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
+    public class VRVideoAudioLinkBridge : UdonSharpBehaviour
+    {
+        [Header("AudioLink (Optional)")]
+        [Tooltip("Drag your scene's AudioLink UdonBehaviour here (optional).")]
+        public UdonSharpBehaviour audioLinkBehaviour;
+
+        [Header("Player Audio Sources")]
+        [Tooltip("AudioSource fed by VRCUnityVideoPlayer.")]
+        public AudioSource unityVideoAudioSource;
+
+        [Tooltip("Primary AudioSource fed by VRCAVProVideoSpeaker (if assigned).")]
+        public AudioSource avProAudioSource;
+
+        [Tooltip("Additional world speaker AudioSources controlled by player volume/mute.")]
+        public AudioSource[] extraSpeakers;
+
+        [Header("Initial Volume")]
+        [Range(0f, 1f)]
+        public float volume = 0.7f;
+        public bool isMuted = false;
+
+        private AudioSource _activeSource;
+
+        private void Start()
+        {
+            _activeSource = unityVideoAudioSource != null ? unityVideoAudioSource : avProAudioSource;
+            ApplyVolume();
+            SyncAudioLinkSource();
+        }
+
+        public AudioSource GetActiveAudioSource()
+        {
+            return _activeSource;
+        }
+
+        public void SetActiveBackend(int backendId)
+        {
+            if (backendId == VRVideoRules.BACKEND_UNITY && unityVideoAudioSource != null)
+            {
+                _activeSource = unityVideoAudioSource;
+            }
+            else if (backendId == VRVideoRules.BACKEND_AVPRO && avProAudioSource != null)
+            {
+                _activeSource = avProAudioSource;
+            }
+            else if (unityVideoAudioSource != null)
+            {
+                _activeSource = unityVideoAudioSource;
+            }
+            else
+            {
+                _activeSource = avProAudioSource;
+            }
+
+            SyncAudioLinkSource();
+        }
+
+        public void SetVolume(float newVolume)
+        {
+            volume = VRVideoRules.ClampVolume(newVolume);
+            ApplyVolume();
+        }
+
+        public void SetMuted(bool muted)
+        {
+            isMuted = muted;
+            ApplyVolume();
+        }
+
+        public void ToggleMute()
+        {
+            isMuted = !isMuted;
+            ApplyVolume();
+        }
+
+        private void ApplyVolume()
+        {
+            float effective = isMuted ? 0f : volume;
+
+            if (unityVideoAudioSource != null)
+            {
+                unityVideoAudioSource.volume = effective;
+                unityVideoAudioSource.mute = isMuted;
+            }
+
+            if (avProAudioSource != null)
+            {
+                avProAudioSource.volume = effective;
+                avProAudioSource.mute = isMuted;
+            }
+
+            if (extraSpeakers != null)
+            {
+                for (int i = 0; i < extraSpeakers.Length; i++)
+                {
+                    if (extraSpeakers[i] != null)
+                    {
+                        extraSpeakers[i].volume = effective;
+                        extraSpeakers[i].mute = isMuted;
+                    }
+                }
+            }
+        }
+
+        private void SyncAudioLinkSource()
+        {
+            if (audioLinkBehaviour == null || _activeSource == null)
+            {
+                return;
+            }
+
+            // Works across both VRCAudioLink.AudioLink (0.3.x) and AudioLink.AudioLink (1.x)
+            audioLinkBehaviour.SetProgramVariable("audioSource", _activeSource);
+            audioLinkBehaviour.SendCustomEvent("UpdateSettings");
+        }
+    }
+}

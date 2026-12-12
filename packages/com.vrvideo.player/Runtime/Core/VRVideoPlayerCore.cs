@@ -1,0 +1,802 @@
+using UdonSharp;
+using UnityEngine;
+using VRC.SDK3.Components.Video;
+using VRC.SDK3.Video.Components;
+using VRC.SDK3.Video.Components.AVPro;
+using VRC.SDK3.Video.Components.Base;
+using VRC.SDKBase;
+
+namespace VRVideo
+{
+    /// <summary>
+    /// Update-stable VRChat synchronized video & audio player controller.
+    /// Runs 100% standalone for direct URLs and editor-baked playlists, and seamlessly
+    /// consumes NethServer 8 v1 platform slots & remote config when enabled.
+    /// </summary>
+    [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
+    public class VRVideoPlayerCore : UdonSharpBehaviour
+    {
+        [Header("Video Backends")]
+        public VRCAVProVideoPlayer avProPlayer;
+        public VRCUnityVideoPlayer unityVideoPlayer;
+
+        [Header("Subsystems")]
+        public VRVideoRemoteClient remoteClient;
+        public VRVideoScreenManager screenManager;
+        public VRVideoAudioLinkBridge audioLinkBridge;
+
+        [Header("Editor-Baked Local Playlist (Works 100% Without Server)")]
+        public VRCUrl[] localPlaylistUrls;
+        public string[] localPlaylistTitles;
+        public int[] localPlaylistMediaTypes;
+        public bool autoPlayFirstLocalItem = false;
+
+        [Header("UI Listeners (Receive OnVRVideoStateChanged / OnVRVideoCatalogUpdated)")]
+        public UdonSharpBehaviour[] uiListeners;
+
+        [Header("Defaults (Overridable From NS8 config.json Without World Re-Upload)")]
+        public int defaultLockMode = VRVideoRules.LOCK_EVERYONE;
+        public float defaultSyncInterval = 5f;
+        public float defaultSyncDriftThreshold = 2.5f;
+        public float defaultRetryDelay = 5f;
+        public int defaultMaxRetries = 3;
+
+        // ---- Synced Network State ----
+        [UdonSynced] private VRCUrl _syncedUrl = VRCUrl.Empty;
+        [UdonSynced] private int _syncedSlotIndex = -1;
+        [UdonSynced] private int _syncedMediaType = VRVideoRules.MEDIA_VIDEO;
+        [UdonSynced] private int _syncedBackendOverride = VRVideoRules.BACKEND_AUTO;
+        [UdonSynced] private bool _syncedPaused = false;
+        [UdonSynced] private bool _syncedLoop = false;
+        [UdonSynced] private int _syncedLockMode = VRVideoRules.LOCK_EVERYONE;
+        [UdonSynced] private double _syncedStartServerTime = 0.0;
+        [UdonSynced] private float _syncedPauseTime = 0f;
+        [UdonSynced] private int _syncedPlaybackNonce = 0;
+        [UdonSynced] private string _syncedTitle = "";
+
+        [UdonSynced] private VRCUrl[] _queueUrls = new VRCUrl[VRVideoRules.MAX_QUEUE_SIZE];
+        [UdonSynced] private int[] _queueSlots = new int[VRVideoRules.MAX_QUEUE_SIZE];
+        [UdonSynced] private int[] _queueMediaTypes = new int[VRVideoRules.MAX_QUEUE_SIZE];
+        [UdonSynced] private string[] _queueTitles = new string[VRVideoRules.MAX_QUEUE_SIZE];
+        [UdonSynced] private int _queueCount = 0;
+
+        // ---- Local Runtime State ----
+        private int _localNonce = -1;
+        private int _activeBackend = VRVideoRules.BACKEND_AUTO;
+        private BaseVRCVideoPlayer _activePlayer;
+        private bool _isLoading = false;
+        private bool _isReady = false;
+        private bool _triedFallbackBackend = false;
+        private int _retryCount = 0;
+        private float _nextSyncCheckTime = 0f;
+        private string _statusMessage = "Idle";
+        private string _errorMessage = "";
+
+        private void Start()
+        {
+            _syncedLockMode = defaultLockMode;
+            for (int i = 0; i < VRVideoRules.MAX_QUEUE_SIZE; i++)
+            {
+                if (_queueUrls[i] == null) _queueUrls[i] = VRCUrl.Empty;
+                if (_queueTitles[i] == null) _queueTitles[i] = "";
+                _queueSlots[i] = -1;
+            }
+
+            if (Networking.IsOwner(gameObject) &&
+                autoPlayFirstLocalItem &&
+                localPlaylistUrls != null &&
+                localPlaylistUrls.Length > 0 &&
+                localPlaylistUrls[0] != null &&
+                !string.IsNullOrEmpty(localPlaylistUrls[0].Get()))
+            {
+                string title = (localPlaylistTitles != null && localPlaylistTitles.Length > 0)
+                    ? localPlaylistTitles[0]
+                    : "Track 1";
+                int mType = (localPlaylistMediaTypes != null && localPlaylistMediaTypes.Length > 0)
+                    ? localPlaylistMediaTypes[0]
+                    : VRVideoRules.MEDIA_VIDEO;
+                PlayDirectUrlInternal(localPlaylistUrls[0], title, mType, VRVideoRules.BACKEND_AUTO);
+            }
+            else
+            {
+                NotifyUiStateChanged();
+            }
+        }
+
+        private void Update()
+        {
+            if (_activePlayer != null && _isReady)
+            {
+                float duration = GetDuration();
+                float current = GetCurrentTime();
+                float progress = (duration > 0.01f && !float.IsInfinity(duration))
+                    ? Mathf.Clamp01(current / duration)
+                    : 0f;
+
+                if (screenManager != null)
+                {
+                    screenManager.SetPlaybackVisualState(
+                        _activeBackend,
+                        !_syncedPaused,
+                        _syncedMediaType == VRVideoRules.MEDIA_AUDIO,
+                        progress);
+                }
+
+                if (!_syncedPaused && Time.time >= _nextSyncCheckTime)
+                {
+                    _nextSyncCheckTime = Time.time + GetSyncInterval();
+                    EnforceTimeSync();
+                }
+            }
+        }
+
+        // ---- Public Control API (Called by In-World UI or World Scripts) ----
+
+        public bool CanLocalPlayerControl()
+        {
+            VRCPlayerApi local = Networking.LocalPlayer;
+            if (local == null) return true;
+            return VRVideoRules.CanControl(_syncedLockMode, local.isMaster, local.isInstanceOwner);
+        }
+
+        public void PlayDirectUrl(VRCUrl url)
+        {
+            if (!CanLocalPlayerControl() || url == null || string.IsNullOrEmpty(url.Get())) return;
+            string raw = url.Get();
+            int detected = VRVideoRules.DetectMediaType(raw, VRVideoRules.MEDIA_VIDEO, GetAudioExtensions());
+            PlayDirectUrlInternal(url, raw, detected, _syncedBackendOverride);
+        }
+
+        public void PlayLocalPlaylistIndex(int index)
+        {
+            if (!CanLocalPlayerControl() || localPlaylistUrls == null) return;
+            if (index < 0 || index >= localPlaylistUrls.Length) return;
+            VRCUrl url = localPlaylistUrls[index];
+            if (url == null || string.IsNullOrEmpty(url.Get())) return;
+
+            string title = (localPlaylistTitles != null && index < localPlaylistTitles.Length && !string.IsNullOrEmpty(localPlaylistTitles[index]))
+                ? localPlaylistTitles[index]
+                : ("Track " + (index + 1).ToString());
+            int mType = (localPlaylistMediaTypes != null && index < localPlaylistMediaTypes.Length)
+                ? localPlaylistMediaTypes[index]
+                : VRVideoRules.DetectMediaType(url.Get(), VRVideoRules.MEDIA_VIDEO, GetAudioExtensions());
+
+            PlayDirectUrlInternal(url, title, mType, VRVideoRules.BACKEND_AUTO);
+        }
+
+        public void PlayRemoteSlot(int slotIndex)
+        {
+            if (!CanLocalPlayerControl() || remoteClient == null) return;
+            if (slotIndex < 0 || slotIndex >= VRVideoRules.MAX_SLOTS) return;
+
+            string title = "Slot " + slotIndex.ToString();
+            int mType = VRVideoRules.MEDIA_VIDEO;
+            int prefBackend = VRVideoRules.BACKEND_AUTO;
+
+            int trackIdx = remoteClient.FindTrackIndexBySlot(slotIndex);
+            if (trackIdx >= 0)
+            {
+                title = remoteClient.trackTitles[trackIdx];
+                mType = remoteClient.trackMediaTypes[trackIdx];
+                prefBackend = remoteClient.trackPreferredBackends[trackIdx];
+            }
+
+            TakeOwnership();
+            _syncedSlotIndex = slotIndex;
+            _syncedUrl = VRCUrl.Empty;
+            _syncedMediaType = mType;
+            _syncedBackendOverride = prefBackend;
+            _syncedTitle = title;
+            _syncedPaused = false;
+            _syncedPauseTime = 0f;
+            _syncedStartServerTime = Networking.GetServerTimeInSeconds();
+            _syncedPlaybackNonce++;
+            CommitAndApply();
+        }
+
+        public void EnqueueDirectUrl(VRCUrl url)
+        {
+            if (!CanLocalPlayerControl() || url == null || string.IsNullOrEmpty(url.Get())) return;
+            if (_queueCount >= VRVideoRules.MAX_QUEUE_SIZE) return;
+
+            string raw = url.Get();
+            int mType = VRVideoRules.DetectMediaType(raw, VRVideoRules.MEDIA_VIDEO, GetAudioExtensions());
+
+            if (!_isReady && !_isLoading && _syncedPlaybackNonce == 0)
+            {
+                PlayDirectUrlInternal(url, raw, mType, _syncedBackendOverride);
+                return;
+            }
+
+            TakeOwnership();
+            int idx = _queueCount;
+            _queueUrls[idx] = url;
+            _queueSlots[idx] = -1;
+            _queueMediaTypes[idx] = mType;
+            _queueTitles[idx] = raw;
+            _queueCount++;
+            RequestSerialization();
+            NotifyUiStateChanged();
+        }
+
+        public void EnqueueRemoteSlot(int slotIndex)
+        {
+            if (!CanLocalPlayerControl() || remoteClient == null) return;
+            if (slotIndex < 0 || slotIndex >= VRVideoRules.MAX_SLOTS) return;
+            if (_queueCount >= VRVideoRules.MAX_QUEUE_SIZE) return;
+
+            if (!_isReady && !_isLoading && _syncedPlaybackNonce == 0)
+            {
+                PlayRemoteSlot(slotIndex);
+                return;
+            }
+
+            string title = "Slot " + slotIndex.ToString();
+            int mType = VRVideoRules.MEDIA_VIDEO;
+            int trackIdx = remoteClient.FindTrackIndexBySlot(slotIndex);
+            if (trackIdx >= 0)
+            {
+                title = remoteClient.trackTitles[trackIdx];
+                mType = remoteClient.trackMediaTypes[trackIdx];
+            }
+
+            TakeOwnership();
+            int idx = _queueCount;
+            _queueUrls[idx] = VRCUrl.Empty;
+            _queueSlots[idx] = slotIndex;
+            _queueMediaTypes[idx] = mType;
+            _queueTitles[idx] = title;
+            _queueCount++;
+            RequestSerialization();
+            NotifyUiStateChanged();
+        }
+
+        public void PlayNextInQueue()
+        {
+            if (!CanLocalPlayerControl() || _queueCount <= 0) return;
+
+            VRCUrl nextUrl = _queueUrls[0];
+            int nextSlot = _queueSlots[0];
+            int nextMediaType = _queueMediaTypes[0];
+            string nextTitle = _queueTitles[0];
+
+            TakeOwnership();
+            for (int i = 1; i < _queueCount; i++)
+            {
+                _queueUrls[i - 1] = _queueUrls[i];
+                _queueSlots[i - 1] = _queueSlots[i];
+                _queueMediaTypes[i - 1] = _queueMediaTypes[i];
+                _queueTitles[i - 1] = _queueTitles[i];
+            }
+            _queueCount = VRVideoRules.ShiftQueueOnPop(_queueCount);
+            _queueUrls[_queueCount] = VRCUrl.Empty;
+            _queueSlots[_queueCount] = -1;
+            _queueMediaTypes[_queueCount] = VRVideoRules.MEDIA_VIDEO;
+            _queueTitles[_queueCount] = "";
+
+            if (nextSlot >= 0)
+            {
+                PlayRemoteSlot(nextSlot);
+            }
+            else if (nextUrl != null && !string.IsNullOrEmpty(nextUrl.Get()))
+            {
+                PlayDirectUrlInternal(nextUrl, nextTitle, nextMediaType, VRVideoRules.BACKEND_AUTO);
+            }
+            else
+            {
+                RequestSerialization();
+                NotifyUiStateChanged();
+            }
+        }
+
+        public void ClearQueue()
+        {
+            if (!CanLocalPlayerControl()) return;
+            TakeOwnership();
+            for (int i = 0; i < VRVideoRules.MAX_QUEUE_SIZE; i++)
+            {
+                _queueUrls[i] = VRCUrl.Empty;
+                _queueSlots[i] = -1;
+                _queueMediaTypes[i] = VRVideoRules.MEDIA_VIDEO;
+                _queueTitles[i] = "";
+            }
+            _queueCount = 0;
+            RequestSerialization();
+            NotifyUiStateChanged();
+        }
+
+        public void TogglePause()
+        {
+            if (!CanLocalPlayerControl()) return;
+            if (_syncedMediaType == VRVideoRules.MEDIA_LIVE) return;
+
+            TakeOwnership();
+            if (_syncedPaused)
+            {
+                _syncedPaused = false;
+                _syncedStartServerTime = Networking.GetServerTimeInSeconds() - (double)_syncedPauseTime;
+            }
+            else
+            {
+                _syncedPauseTime = GetCurrentTime();
+                _syncedPaused = true;
+            }
+
+            RequestSerialization();
+            ApplyPauseStateLocally();
+            NotifyUiStateChanged();
+        }
+
+        public void SeekNormalized(float normalized01)
+        {
+            if (!CanLocalPlayerControl()) return;
+            float duration = GetDuration();
+            if (duration <= 0.01f || float.IsInfinity(duration) || _syncedMediaType == VRVideoRules.MEDIA_LIVE)
+            {
+                return;
+            }
+
+            SeekSeconds(Mathf.Clamp01(normalized01) * duration);
+        }
+
+        public void SeekSeconds(float targetSeconds)
+        {
+            if (!CanLocalPlayerControl()) return;
+            if (targetSeconds < 0f) targetSeconds = 0f;
+
+            TakeOwnership();
+            _syncedPauseTime = targetSeconds;
+            _syncedStartServerTime = Networking.GetServerTimeInSeconds() - (double)targetSeconds;
+            RequestSerialization();
+
+            if (_activePlayer != null && _isReady)
+            {
+                _activePlayer.SetTime(targetSeconds);
+            }
+            NotifyUiStateChanged();
+        }
+
+        public void ToggleLoop()
+        {
+            if (!CanLocalPlayerControl()) return;
+            TakeOwnership();
+            _syncedLoop = !_syncedLoop;
+            RequestSerialization();
+            ApplyLoopLocally();
+            NotifyUiStateChanged();
+        }
+
+        public void CycleLockMode()
+        {
+            VRCPlayerApi local = Networking.LocalPlayer;
+            if (local != null && !local.isMaster && !local.isInstanceOwner) return;
+
+            TakeOwnership();
+            _syncedLockMode = (_syncedLockMode + 1) % 3;
+            RequestSerialization();
+            NotifyUiStateChanged();
+        }
+
+        public void SetBackendOverride(int backendMode)
+        {
+            if (!CanLocalPlayerControl()) return;
+            TakeOwnership();
+            _syncedBackendOverride = backendMode;
+            _syncedPlaybackNonce++;
+            CommitAndApply();
+        }
+
+        public void ReloadLocal()
+        {
+            _retryCount = 0;
+            _triedFallbackBackend = false;
+            StartLocalLoad();
+        }
+
+        public void StopPlayback()
+        {
+            if (!CanLocalPlayerControl()) return;
+            TakeOwnership();
+            _syncedSlotIndex = -1;
+            _syncedUrl = VRCUrl.Empty;
+            _syncedTitle = "";
+            _syncedPaused = true;
+            _syncedPauseTime = 0f;
+            _syncedPlaybackNonce++;
+            CommitAndApply();
+        }
+
+        // ---- State Accessors for UI ----
+
+        public string GetCurrentTitle() { return _syncedTitle; }
+        public string GetStatusMessage() { return _statusMessage; }
+        public string GetErrorMessage() { return _errorMessage; }
+        public bool IsPaused() { return _syncedPaused; }
+        public bool IsLooping() { return _syncedLoop; }
+        public int GetLockMode() { return _syncedLockMode; }
+        public int GetActiveBackend() { return _activeBackend; }
+        public int GetSyncedMediaType() { return _syncedMediaType; }
+        public int GetQueueCount() { return _queueCount; }
+        public string GetQueueTitle(int index) { return (index >= 0 && index < _queueCount) ? _queueTitles[index] : ""; }
+
+        public float GetCurrentTime()
+        {
+            if (_activePlayer == null || !_isReady) return _syncedPauseTime;
+            return _activePlayer.GetTime();
+        }
+
+        public float GetDuration()
+        {
+            if (_activePlayer == null || !_isReady) return 0f;
+            return _activePlayer.GetDuration();
+        }
+
+        // ---- Network Sync & Remote Callbacks ----
+
+        public override void OnDeserialization()
+        {
+            if (_syncedPlaybackNonce != _localNonce)
+            {
+                _localNonce = _syncedPlaybackNonce;
+                _retryCount = 0;
+                _triedFallbackBackend = false;
+                StartLocalLoad();
+            }
+            else
+            {
+                ApplyLoopLocally();
+                ApplyPauseStateLocally();
+                EnforceTimeSync();
+            }
+
+            NotifyUiStateChanged();
+        }
+
+        public override void OnPlayerJoined(VRCPlayerApi player)
+        {
+            if (Networking.IsOwner(gameObject))
+            {
+                RequestSerialization();
+            }
+        }
+
+        public void HandleRemoteConfigUpdated()
+        {
+            if (screenManager != null && remoteClient != null)
+            {
+                screenManager.SetAudioVisualizerEnabled(remoteClient.remoteAudioVisualizerEnabled);
+            }
+            NotifyUiStateChanged();
+        }
+
+        public void HandleRemoteCatalogUpdated()
+        {
+            if (uiListeners == null) return;
+            for (int i = 0; i < uiListeners.Length; i++)
+            {
+                if (uiListeners[i] != null)
+                {
+                    uiListeners[i].SendCustomEvent("OnVRVideoCatalogUpdated");
+                }
+            }
+        }
+
+        // ---- Video Backend Callbacks (Routed via VRVideoBackendBridge) ----
+
+        public void HandleBackendReady(int backendId)
+        {
+            if (backendId != _activeBackend || _activePlayer == null) return;
+            _isLoading = false;
+            _isReady = true;
+            _errorMessage = "";
+            _statusMessage = _syncedMediaType == VRVideoRules.MEDIA_AUDIO ? "Playing Audio (Visualizer)" : "Playing";
+
+            ApplyLoopLocally();
+            if (_syncedPaused)
+            {
+                _activePlayer.SetTime(_syncedPauseTime);
+                _activePlayer.Pause();
+            }
+            else
+            {
+                _activePlayer.Play();
+                EnforceTimeSync();
+            }
+
+            if (audioLinkBridge != null)
+            {
+                audioLinkBridge.SetActiveBackend(_activeBackend);
+            }
+
+            NotifyUiStateChanged();
+        }
+
+        public void HandleBackendStart(int backendId)
+        {
+            if (backendId != _activeBackend) return;
+            _isReady = true;
+            EnforceTimeSync();
+            NotifyUiStateChanged();
+        }
+
+        public void HandleBackendEnd(int backendId)
+        {
+            if (backendId != _activeBackend) return;
+            if (_syncedLoop) return;
+
+            if (Networking.IsOwner(gameObject) && _queueCount > 0)
+            {
+                PlayNextInQueue();
+            }
+            else
+            {
+                _statusMessage = "Ended";
+                if (screenManager != null)
+                {
+                    screenManager.SetPlaybackVisualState(_activeBackend, false, false, 1f);
+                }
+                NotifyUiStateChanged();
+            }
+        }
+
+        public void HandleBackendLoop(int backendId)
+        {
+            if (backendId != _activeBackend) return;
+            if (Networking.IsOwner(gameObject))
+            {
+                _syncedStartServerTime = Networking.GetServerTimeInSeconds();
+                RequestSerialization();
+            }
+        }
+
+        public void HandleBackendPause(int backendId) { NotifyUiStateChanged(); }
+        public void HandleBackendPlay(int backendId) { NotifyUiStateChanged(); }
+
+        public void HandleBackendError(int backendId, VideoError error)
+        {
+            if (backendId != _activeBackend) return;
+            _isLoading = false;
+            _isReady = false;
+
+            if (error == VideoError.AccessDenied)
+            {
+                _errorMessage = "Access denied: Enable 'Allow Untrusted URLs' in VRChat Settings.";
+                _statusMessage = "Error";
+                NotifyUiStateChanged();
+                return;
+            }
+
+            // Try switching backend (AVPro <-> UnityVideo) once before counting retries
+            bool hasAvPro = avProPlayer != null;
+            bool hasUnity = unityVideoPlayer != null;
+            if (!_triedFallbackBackend && hasAvPro && hasUnity && error != VideoError.RateLimited)
+            {
+                _triedFallbackBackend = true;
+                int fallback = VRVideoRules.GetFallbackBackend(_activeBackend, hasAvPro, hasUnity);
+                _statusMessage = "Switching backend...";
+                LoadWithSpecificBackend(ResolveEffectiveUrl(), fallback);
+                NotifyUiStateChanged();
+                return;
+            }
+
+            int maxRetries = GetMaxRetries();
+            if (_retryCount < maxRetries)
+            {
+                _retryCount++;
+                float delay = GetRetryDelay() * _retryCount;
+                _statusMessage = "Retrying (" + _retryCount.ToString() + "/" + maxRetries.ToString() + ")...";
+                _errorMessage = "VideoError: " + error.ToString();
+                SendCustomEventDelayedSeconds(nameof(_RetryLoad), delay);
+            }
+            else
+            {
+                _statusMessage = "Playback failed";
+                _errorMessage = "Failed after retries (" + error.ToString() + ").";
+            }
+
+            NotifyUiStateChanged();
+        }
+
+        public void _RetryLoad()
+        {
+            _triedFallbackBackend = false;
+            StartLocalLoad();
+        }
+
+        // ---- Internal Helpers ----
+
+        private void PlayDirectUrlInternal(VRCUrl url, string title, int mediaType, int backendOverride)
+        {
+            TakeOwnership();
+            _syncedSlotIndex = -1;
+            _syncedUrl = url;
+            _syncedTitle = string.IsNullOrEmpty(title) ? url.Get() : title;
+            _syncedMediaType = mediaType;
+            _syncedBackendOverride = backendOverride;
+            _syncedPaused = false;
+            _syncedPauseTime = 0f;
+            _syncedStartServerTime = Networking.GetServerTimeInSeconds();
+            _syncedPlaybackNonce++;
+            CommitAndApply();
+        }
+
+        private void TakeOwnership()
+        {
+            if (!Networking.IsOwner(gameObject))
+            {
+                Networking.SetOwner(Networking.LocalPlayer, gameObject);
+            }
+        }
+
+        private void CommitAndApply()
+        {
+            _localNonce = _syncedPlaybackNonce;
+            _retryCount = 0;
+            _triedFallbackBackend = false;
+            RequestSerialization();
+            StartLocalLoad();
+            NotifyUiStateChanged();
+        }
+
+        private VRCUrl ResolveEffectiveUrl()
+        {
+            if (_syncedSlotIndex >= 0 && remoteClient != null)
+            {
+                return remoteClient.GetSlotUrl(_syncedSlotIndex);
+            }
+            return _syncedUrl != null ? _syncedUrl : VRCUrl.Empty;
+        }
+
+        private void StartLocalLoad()
+        {
+            StopAllBackends();
+
+            VRCUrl targetUrl = ResolveEffectiveUrl();
+            if (targetUrl == null || string.IsNullOrEmpty(targetUrl.Get()))
+            {
+                _statusMessage = "Idle";
+                _errorMessage = "";
+                if (screenManager != null)
+                {
+                    screenManager.SetPlaybackVisualState(_activeBackend, false, false, 0f);
+                }
+                return;
+            }
+
+            int platformDefault = remoteClient != null
+                ? remoteClient.GetPlatformDefaultBackend()
+                : VRVideoRules.BACKEND_AVPRO;
+
+            int chosenBackend = VRVideoRules.ResolveBackend(
+                _syncedBackendOverride,
+                _syncedMediaType,
+                targetUrl.Get(),
+                platformDefault,
+                remoteClient != null ? remoteClient.domainOverrideKeys : null,
+                remoteClient != null ? remoteClient.domainOverrideBackends : null,
+                avProPlayer != null,
+                unityVideoPlayer != null);
+
+            LoadWithSpecificBackend(targetUrl, chosenBackend);
+        }
+
+        private void LoadWithSpecificBackend(VRCUrl targetUrl, int backendId)
+        {
+            StopAllBackends();
+
+            _activeBackend = backendId;
+            _activePlayer = (backendId == VRVideoRules.BACKEND_UNITY && unityVideoPlayer != null)
+                ? (BaseVRCVideoPlayer)unityVideoPlayer
+                : (BaseVRCVideoPlayer)avProPlayer;
+
+            if (_activePlayer == null)
+            {
+                _errorMessage = "No VRCVideoPlayer component assigned.";
+                _statusMessage = "Config Error";
+                return;
+            }
+
+            _isLoading = true;
+            _isReady = false;
+            _errorMessage = "";
+            _statusMessage = "Loading...";
+
+            if (audioLinkBridge != null)
+            {
+                audioLinkBridge.SetActiveBackend(_activeBackend);
+            }
+
+            _activePlayer.LoadURL(targetUrl);
+        }
+
+        private void StopAllBackends()
+        {
+            _isLoading = false;
+            _isReady = false;
+            if (avProPlayer != null) avProPlayer.Stop();
+            if (unityVideoPlayer != null) unityVideoPlayer.Stop();
+        }
+
+        private void ApplyPauseStateLocally()
+        {
+            if (_activePlayer == null || !_isReady) return;
+            if (_syncedPaused)
+            {
+                _activePlayer.Pause();
+                _activePlayer.SetTime(_syncedPauseTime);
+            }
+            else
+            {
+                _activePlayer.Play();
+                EnforceTimeSync();
+            }
+        }
+
+        private void ApplyLoopLocally()
+        {
+            if (_activePlayer != null)
+            {
+                _activePlayer.Loop = _syncedLoop;
+            }
+        }
+
+        private void EnforceTimeSync()
+        {
+            if (_activePlayer == null || !_isReady || _syncedPaused) return;
+            bool isLive = _syncedMediaType == VRVideoRules.MEDIA_LIVE || float.IsInfinity(GetDuration());
+            float target = VRVideoRules.ComputeTargetTime(
+                _syncedStartServerTime,
+                Networking.GetServerTimeInSeconds(),
+                _syncedPaused,
+                _syncedPauseTime,
+                GetDuration(),
+                _syncedLoop);
+
+            if (VRVideoRules.ShouldCorrectDrift(_activePlayer.GetTime(), target, GetSyncDriftThreshold(), isLive))
+            {
+                _activePlayer.SetTime(target);
+            }
+        }
+
+        private string[] GetAudioExtensions()
+        {
+            if (remoteClient != null && remoteClient.remoteAudioExtensions != null && remoteClient.remoteAudioExtensions.Length > 0)
+            {
+                return remoteClient.remoteAudioExtensions;
+            }
+            return VRVideoRules.DefaultAudioExtensions;
+        }
+
+        private float GetSyncInterval()
+        {
+            return (remoteClient != null && remoteClient.remoteConfigLoaded) ? remoteClient.remoteSyncInterval : defaultSyncInterval;
+        }
+
+        private float GetSyncDriftThreshold()
+        {
+            return (remoteClient != null && remoteClient.remoteConfigLoaded) ? remoteClient.remoteSyncDriftThreshold : defaultSyncDriftThreshold;
+        }
+
+        private float GetRetryDelay()
+        {
+            return (remoteClient != null && remoteClient.remoteConfigLoaded) ? remoteClient.remoteRetryDelay : defaultRetryDelay;
+        }
+
+        private int GetMaxRetries()
+        {
+            return (remoteClient != null && remoteClient.remoteConfigLoaded) ? remoteClient.remoteMaxRetries : defaultMaxRetries;
+        }
+
+        private void NotifyUiStateChanged()
+        {
+            if (uiListeners == null) return;
+            for (int i = 0; i < uiListeners.Length; i++)
+            {
+                if (uiListeners[i] != null)
+                {
+                    uiListeners[i].SendCustomEvent("OnVRVideoStateChanged");
+                }
+            }
+        }
+    }
+}

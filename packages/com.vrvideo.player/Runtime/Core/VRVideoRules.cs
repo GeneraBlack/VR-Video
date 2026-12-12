@@ -1,0 +1,428 @@
+using System;
+
+namespace VRVideo
+{
+    /// <summary>
+    /// Pure, UdonSharp-compatible playback rules shared between Unity/UdonSharp
+    /// runtime scripts and standalone .NET unit tests.
+    /// </summary>
+    public static class VRVideoRules
+    {
+        public const int BACKEND_AUTO = 0;
+        public const int BACKEND_AVPRO = 1;
+        public const int BACKEND_UNITY = 2;
+
+        public const int MEDIA_VIDEO = 0;
+        public const int MEDIA_AUDIO = 1;
+        public const int MEDIA_LIVE = 2;
+
+        public const int LOCK_EVERYONE = 0;
+        public const int LOCK_MASTER = 1;
+        public const int LOCK_INSTANCE_OWNER = 2;
+
+        public const int PLATFORM_PC = 0;
+        public const int PLATFORM_ANDROID = 1;
+        public const int PLATFORM_IOS = 2;
+
+        public const int MAX_SLOTS = 256;
+        public const int MAX_QUEUE_SIZE = 32;
+
+        public static readonly string[] DefaultAudioExtensions = new string[]
+        {
+            ".mp3", ".ogg", ".wav", ".flac", ".aac", ".m4a", ".opus"
+        };
+
+        public static string ExtractHost(string url)
+        {
+            if (string.IsNullOrEmpty(url))
+            {
+                return "";
+            }
+
+            string trimmed = url.Trim();
+            int schemeIdx = trimmed.IndexOf("://", StringComparison.Ordinal);
+            int hostStart = schemeIdx >= 0 ? schemeIdx + 3 : 0;
+            if (hostStart >= trimmed.Length)
+            {
+                return "";
+            }
+
+            int hostEnd = trimmed.Length;
+            for (int i = hostStart; i < trimmed.Length; i++)
+            {
+                char c = trimmed[i];
+                if (c == '/' || c == '?' || c == '#' || c == ':')
+                {
+                    hostEnd = i;
+                    break;
+                }
+            }
+
+            if (hostEnd <= hostStart)
+            {
+                return "";
+            }
+
+            return trimmed.Substring(hostStart, hostEnd - hostStart).ToLowerInvariant();
+        }
+
+        public static string ExtractPathLower(string url)
+        {
+            if (string.IsNullOrEmpty(url))
+            {
+                return "";
+            }
+
+            string trimmed = url.Trim();
+            int schemeIdx = trimmed.IndexOf("://", StringComparison.Ordinal);
+            int searchStart = schemeIdx >= 0 ? schemeIdx + 3 : 0;
+            int pathStart = trimmed.IndexOf('/', searchStart);
+            if (pathStart < 0)
+            {
+                return "";
+            }
+
+            int pathEnd = trimmed.Length;
+            for (int i = pathStart; i < trimmed.Length; i++)
+            {
+                char c = trimmed[i];
+                if (c == '?' || c == '#')
+                {
+                    pathEnd = i;
+                    break;
+                }
+            }
+
+            return trimmed.Substring(pathStart, pathEnd - pathStart).ToLowerInvariant();
+        }
+
+        public static bool IsAudioOnlyUrl(string url, string[] audioExtensions)
+        {
+            if (string.IsNullOrEmpty(url))
+            {
+                return false;
+            }
+
+            string path = ExtractPathLower(url);
+            string[] exts = (audioExtensions != null && audioExtensions.Length > 0)
+                ? audioExtensions
+                : DefaultAudioExtensions;
+
+            for (int i = 0; i < exts.Length; i++)
+            {
+                string ext = exts[i];
+                if (!string.IsNullOrEmpty(ext) && path.EndsWith(ext.ToLowerInvariant(), StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            string lower = url.ToLowerInvariant();
+            if (lower.IndexOf("media=audio", StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        public static bool IsLiveStreamUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url))
+            {
+                return false;
+            }
+
+            string lower = url.ToLowerInvariant();
+            if (lower.StartsWith("rtsp://", StringComparison.Ordinal) ||
+                lower.StartsWith("rtmp://", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            string path = ExtractPathLower(url);
+            if (path.EndsWith(".m3u8", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            string host = ExtractHost(url);
+            if (HostMatches(host, "twitch.tv") || HostMatches(host, "kick.com"))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        public static int DetectMediaType(string url, int explicitMediaType, string[] audioExtensions)
+        {
+            if (explicitMediaType == MEDIA_AUDIO || explicitMediaType == MEDIA_LIVE)
+            {
+                return explicitMediaType;
+            }
+
+            if (IsAudioOnlyUrl(url, audioExtensions))
+            {
+                return MEDIA_AUDIO;
+            }
+
+            if (IsLiveStreamUrl(url))
+            {
+                return MEDIA_LIVE;
+            }
+
+            return MEDIA_VIDEO;
+        }
+
+        public static bool HostMatches(string host, string pattern)
+        {
+            if (string.IsNullOrEmpty(host) || string.IsNullOrEmpty(pattern))
+            {
+                return false;
+            }
+
+            string h = host.ToLowerInvariant();
+            string p = pattern.ToLowerInvariant();
+            if (p.StartsWith(".", StringComparison.Ordinal))
+            {
+                p = p.Substring(1);
+            }
+
+            if (h == p)
+            {
+                return true;
+            }
+
+            return h.EndsWith("." + p, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Chooses the optimal VRChat video backend (AVPro vs UnityVideo).
+        /// Audio-only media prefers UnityVideo so AudioLink and GetSpectrumData receive
+        /// reliable PCM audio samples across PC, Quest/Android, and iOS.
+        /// </summary>
+        public static int ResolveBackend(
+            int requestedBackend,
+            int mediaType,
+            string url,
+            int platformDefaultBackend,
+            string[] domainKeys,
+            int[] domainBackends,
+            bool hasAvPro,
+            bool hasUnity)
+        {
+            if (!hasAvPro && !hasUnity)
+            {
+                return BACKEND_AUTO;
+            }
+
+            if (!hasAvPro)
+            {
+                return BACKEND_UNITY;
+            }
+
+            if (!hasUnity)
+            {
+                return BACKEND_AVPRO;
+            }
+
+            if (requestedBackend == BACKEND_AVPRO || requestedBackend == BACKEND_UNITY)
+            {
+                return requestedBackend;
+            }
+
+            // Live HLS/Twitch streams require AVPro in VRChat
+            if (mediaType == MEDIA_LIVE || IsLiveStreamUrl(url))
+            {
+                return BACKEND_AVPRO;
+            }
+
+            // Audio-only files (MP3/OGG/WAV/etc.) prefer UnityVideo for AudioLink + Visualizer PCM fidelity
+            if (mediaType == MEDIA_AUDIO)
+            {
+                return BACKEND_UNITY;
+            }
+
+            string host = ExtractHost(url);
+            if (!string.IsNullOrEmpty(host) && domainKeys != null && domainBackends != null)
+            {
+                int count = domainKeys.Length < domainBackends.Length ? domainKeys.Length : domainBackends.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    if (HostMatches(host, domainKeys[i]))
+                    {
+                        int mapped = domainBackends[i];
+                        if (mapped == BACKEND_AVPRO || mapped == BACKEND_UNITY)
+                        {
+                            return mapped;
+                        }
+                    }
+                }
+            }
+
+            if (platformDefaultBackend == BACKEND_AVPRO || platformDefaultBackend == BACKEND_UNITY)
+            {
+                return platformDefaultBackend;
+            }
+
+            return BACKEND_AVPRO;
+        }
+
+        public static int GetFallbackBackend(int failedBackend, bool hasAvPro, bool hasUnity)
+        {
+            if (failedBackend == BACKEND_AVPRO && hasUnity)
+            {
+                return BACKEND_UNITY;
+            }
+
+            if (failedBackend == BACKEND_UNITY && hasAvPro)
+            {
+                return BACKEND_AVPRO;
+            }
+
+            return failedBackend;
+        }
+
+        public static float ComputeTargetTime(
+            double startServerTime,
+            double currentServerTime,
+            bool isPaused,
+            float pauseTime,
+            float duration,
+            bool loop)
+        {
+            if (isPaused)
+            {
+                return pauseTime < 0f ? 0f : pauseTime;
+            }
+
+            double elapsed = currentServerTime - startServerTime;
+            if (elapsed < 0.0)
+            {
+                elapsed = 0.0;
+            }
+
+            if (duration > 0.01f && !float.IsInfinity(duration))
+            {
+                if (loop)
+                {
+                    elapsed = elapsed % (double)duration;
+                }
+                else if (elapsed > (double)duration)
+                {
+                    elapsed = (double)duration;
+                }
+            }
+
+            return (float)elapsed;
+        }
+
+        public static bool ShouldCorrectDrift(
+            float localTime,
+            float targetTime,
+            float thresholdSeconds,
+            bool isLive)
+        {
+            if (isLive)
+            {
+                return false;
+            }
+
+            float threshold = thresholdSeconds < 0.5f ? 0.5f : thresholdSeconds;
+            float diff = localTime - targetTime;
+            if (diff < 0f)
+            {
+                diff = -diff;
+            }
+
+            return diff >= threshold;
+        }
+
+        public static bool CanControl(int lockMode, bool isMaster, bool isInstanceOwner)
+        {
+            if (lockMode == LOCK_EVERYONE)
+            {
+                return true;
+            }
+
+            if (lockMode == LOCK_MASTER)
+            {
+                return isMaster || isInstanceOwner;
+            }
+
+            if (lockMode == LOCK_INSTANCE_OWNER)
+            {
+                return isInstanceOwner;
+            }
+
+            return false;
+        }
+
+        public static float ClampVolume(float value)
+        {
+            if (value < 0f) return 0f;
+            if (value > 1f) return 1f;
+            return value;
+        }
+
+        public static int ParseBackendString(string value, int fallback)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return fallback;
+            }
+
+            string lower = value.Trim().ToLowerInvariant();
+            if (lower == "avpro") return BACKEND_AVPRO;
+            if (lower == "unity") return BACKEND_UNITY;
+            if (lower == "auto") return BACKEND_AUTO;
+            return fallback;
+        }
+
+        public static int ParseMediaTypeString(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return MEDIA_VIDEO;
+            }
+
+            string lower = value.Trim().ToLowerInvariant();
+            if (lower == "audio") return MEDIA_AUDIO;
+            if (lower == "live") return MEDIA_LIVE;
+            return MEDIA_VIDEO;
+        }
+
+        public static string FormatTime(float seconds)
+        {
+            if (float.IsNaN(seconds) || float.IsInfinity(seconds) || seconds < 0f)
+            {
+                return "LIVE";
+            }
+
+            int total = (int)seconds;
+            int hours = total / 3600;
+            int mins = (total % 3600) / 60;
+            int secs = total % 60;
+
+            string mStr = mins < 10 ? ("0" + mins.ToString()) : mins.ToString();
+            string sStr = secs < 10 ? ("0" + secs.ToString()) : secs.ToString();
+            if (hours > 0)
+            {
+                return hours.ToString() + ":" + mStr + ":" + sStr;
+            }
+
+            return mStr + ":" + sStr;
+        }
+
+        public static int ShiftQueueOnPop(int count)
+        {
+            if (count <= 0)
+            {
+                return 0;
+            }
+
+            return count - 1;
+        }
+    }
+}

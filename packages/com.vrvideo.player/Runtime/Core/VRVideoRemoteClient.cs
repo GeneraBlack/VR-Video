@@ -1,0 +1,447 @@
+using UdonSharp;
+using UnityEngine;
+using VRC.SDK3.Data;
+using VRC.SDK3.StringLoading;
+using VRC.SDKBase;
+using VRC.Udon.Common.Interfaces;
+
+namespace VRVideo
+{
+    /// <summary>
+    /// Update-stable v1 protocol client for the optional NethServer 8 media relay.
+    /// Uses VRCStringDownloader + VRCJson (VRChat SDK3) to fetch remote config and
+    /// live playlists, and resolves pre-baked platform-specific VRCUrl slots (0..255)
+    /// selected at Unity build time (#if UNITY_ANDROID / #if UNITY_IOS / PC).
+    /// Source: https://creators.vrchat.com/worlds/udon/string-loading/
+    /// Source: https://creators.vrchat.com/worlds/udon/data-containers/vrcjson/
+    /// </summary>
+    [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
+    public class VRVideoRemoteClient : UdonSharpBehaviour
+    {
+        [Header("NS8 Service Endpoints (Baked by Editor Tool)")]
+        public bool enableRemoteService = false;
+        public VRCUrl configUrl = VRCUrl.Empty;
+        public VRCUrl catalogUrl = VRCUrl.Empty;
+
+        [Header("Pre-Baked Platform Slot Pools (0..255)")]
+        public VRCUrl[] pcSlotUrls;
+        public VRCUrl[] androidSlotUrls;
+        public VRCUrl[] iosSlotUrls;
+
+        [Header("Connected Core Controller")]
+        public VRVideoPlayerCore core;
+
+        // Remote config state (safe defaults when offline/unconfigured)
+        [HideInInspector] public bool remoteConfigLoaded = false;
+        [HideInInspector] public bool remoteCatalogLoaded = false;
+        [HideInInspector] public string remoteServerVersion = "";
+        [HideInInspector] public string remoteYtdlpVersion = "";
+        [HideInInspector] public string remoteNotice = "";
+        [HideInInspector] public int remotePcBackend = VRVideoRules.BACKEND_AVPRO;
+        [HideInInspector] public int remoteAndroidBackend = VRVideoRules.BACKEND_UNITY;
+        [HideInInspector] public int remoteIosBackend = VRVideoRules.BACKEND_UNITY;
+        [HideInInspector] public float remoteRetryDelay = 5f;
+        [HideInInspector] public int remoteMaxRetries = 3;
+        [HideInInspector] public float remoteSyncInterval = 5f;
+        [HideInInspector] public float remoteSyncDriftThreshold = 2.5f;
+        [HideInInspector] public int remoteCatalogRefreshSeconds = 300;
+        [HideInInspector] public bool remoteAudioVisualizerEnabled = true;
+        [HideInInspector] public string[] remoteAudioExtensions;
+        [HideInInspector] public string[] domainOverrideKeys;
+        [HideInInspector] public int[] domainOverrideBackends;
+
+        // Flattened live catalog state (zero-GC Udon-friendly arrays)
+        [HideInInspector] public int catalogRevision = -1;
+        [HideInInspector] public int playlistCount = 0;
+        [HideInInspector] public string[] playlistIds = new string[0];
+        [HideInInspector] public string[] playlistTitles = new string[0];
+        [HideInInspector] public string[] playlistKinds = new string[0];
+
+        [HideInInspector] public int trackCount = 0;
+        [HideInInspector] public int[] trackSlots = new int[0];
+        [HideInInspector] public string[] trackTitles = new string[0];
+        [HideInInspector] public string[] trackArtists = new string[0];
+        [HideInInspector] public float[] trackDurations = new float[0];
+        [HideInInspector] public int[] trackMediaTypes = new int[0];
+        [HideInInspector] public int[] trackPreferredBackends = new int[0];
+        [HideInInspector] public int[] trackPlaylistIndices = new int[0];
+
+        private void Start()
+        {
+            remoteAudioExtensions = VRVideoRules.DefaultAudioExtensions;
+            domainOverrideKeys = new string[0];
+            domainOverrideBackends = new int[0];
+
+            if (enableRemoteService)
+            {
+                FetchConfig();
+                FetchCatalog();
+                ScheduleNextRefresh();
+            }
+        }
+
+        public int GetCurrentPlatformId()
+        {
+#if UNITY_ANDROID
+            return VRVideoRules.PLATFORM_ANDROID;
+#elif UNITY_IOS
+            return VRVideoRules.PLATFORM_IOS;
+#else
+            return VRVideoRules.PLATFORM_PC;
+#endif
+        }
+
+        public int GetPlatformDefaultBackend()
+        {
+#if UNITY_ANDROID
+            return remoteAndroidBackend;
+#elif UNITY_IOS
+            return remoteIosBackend;
+#else
+            return remotePcBackend;
+#endif
+        }
+
+        public VRCUrl GetSlotUrl(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= VRVideoRules.MAX_SLOTS)
+            {
+                return VRCUrl.Empty;
+            }
+
+            VRCUrl[] activePool = GetActiveSlotPool();
+            if (activePool == null || slotIndex >= activePool.Length)
+            {
+                return VRCUrl.Empty;
+            }
+
+            return activePool[slotIndex] != null ? activePool[slotIndex] : VRCUrl.Empty;
+        }
+
+        private VRCUrl[] GetActiveSlotPool()
+        {
+#if UNITY_ANDROID
+            if (androidSlotUrls != null && androidSlotUrls.Length > 0) return androidSlotUrls;
+            return pcSlotUrls;
+#elif UNITY_IOS
+            if (iosSlotUrls != null && iosSlotUrls.Length > 0) return iosSlotUrls;
+            return pcSlotUrls;
+#else
+            return pcSlotUrls;
+#endif
+        }
+
+        public int FindTrackIndexBySlot(int slotIndex)
+        {
+            for (int i = 0; i < trackCount; i++)
+            {
+                if (trackSlots[i] == slotIndex)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        public void FetchConfig()
+        {
+            if (!enableRemoteService || configUrl == null || string.IsNullOrEmpty(configUrl.Get()))
+            {
+                return;
+            }
+
+            VRCStringDownloader.LoadUrl(configUrl, (IUdonEventReceiver)this);
+        }
+
+        public void FetchCatalog()
+        {
+            if (!enableRemoteService || catalogUrl == null || string.IsNullOrEmpty(catalogUrl.Get()))
+            {
+                return;
+            }
+
+            VRCStringDownloader.LoadUrl(catalogUrl, (IUdonEventReceiver)this);
+        }
+
+        public void _ScheduledRefresh()
+        {
+            if (!enableRemoteService) return;
+            FetchCatalog();
+            ScheduleNextRefresh();
+        }
+
+        private void ScheduleNextRefresh()
+        {
+            float delay = remoteCatalogRefreshSeconds < 30 ? 30f : (float)remoteCatalogRefreshSeconds;
+            SendCustomEventDelayedSeconds(nameof(_ScheduledRefresh), delay);
+        }
+
+        public override void OnStringLoadSuccess(IVRCStringDownload result)
+        {
+            if (result == null || string.IsNullOrEmpty(result.Result))
+            {
+                return;
+            }
+
+            string loadedUrl = result.Url != null ? result.Url.Get() : "";
+            if (configUrl != null && loadedUrl == configUrl.Get())
+            {
+                ParseConfigJson(result.Result);
+            }
+            else if (catalogUrl != null && loadedUrl == catalogUrl.Get())
+            {
+                ParseCatalogJson(result.Result);
+            }
+        }
+
+        public override void OnStringLoadError(IVRCStringDownload result)
+        {
+            // Graceful degradation: direct URL playback continues unaffected when NS8 is offline.
+            Debug.LogWarning("[VRVideo] Remote service request failed (" +
+                (result != null ? result.Error : "unknown") + "). Continuing in standalone mode.");
+        }
+
+        private void ParseConfigJson(string json)
+        {
+            DataToken rootToken;
+            if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
+            {
+                return;
+            }
+
+            DataDictionary root = rootToken.DataDictionary;
+
+            DataToken protoToken;
+            if (root.TryGetValue("protocolVersion", out protoToken) && protoToken.TokenType == TokenType.Double)
+            {
+                if ((int)protoToken.Double != 1)
+                {
+                    Debug.LogWarning("[VRVideo] Unsupported remote protocolVersion; keeping local defaults.");
+                    return;
+                }
+            }
+
+            remoteServerVersion = ReadString(root, "serverVersion", remoteServerVersion);
+            remoteYtdlpVersion = ReadString(root, "ytdlpVersion", remoteYtdlpVersion);
+            remoteNotice = ReadString(root, "notice", "");
+
+            DataToken defaultsToken;
+            if (root.TryGetValue("defaults", out defaultsToken) && defaultsToken.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary defs = defaultsToken.DataDictionary;
+                remotePcBackend = VRVideoRules.ParseBackendString(ReadString(defs, "pcBackend", "avpro"), VRVideoRules.BACKEND_AVPRO);
+                remoteAndroidBackend = VRVideoRules.ParseBackendString(ReadString(defs, "androidBackend", "unity"), VRVideoRules.BACKEND_UNITY);
+                remoteIosBackend = VRVideoRules.ParseBackendString(ReadString(defs, "iosBackend", "unity"), VRVideoRules.BACKEND_UNITY);
+                remoteRetryDelay = ReadFloat(defs, "retryDelaySeconds", 5f, 1f, 60f);
+                remoteMaxRetries = ReadInt(defs, "maxRetries", 3, 0, 10);
+                remoteSyncInterval = ReadFloat(defs, "syncIntervalSeconds", 5f, 1f, 60f);
+                remoteSyncDriftThreshold = ReadFloat(defs, "syncDriftThresholdSeconds", 2.5f, 0.5f, 30f);
+                remoteCatalogRefreshSeconds = ReadInt(defs, "catalogRefreshSeconds", 300, 30, 86400);
+                remoteAudioVisualizerEnabled = ReadBool(defs, "audioVisualizerEnabled", true);
+
+                DataToken extToken;
+                if (defs.TryGetValue("audioExtensions", out extToken) && extToken.TokenType == TokenType.DataList)
+                {
+                    DataList extList = extToken.DataList;
+                    if (extList.Count > 0)
+                    {
+                        string[] parsedExts = new string[extList.Count];
+                        for (int i = 0; i < extList.Count; i++)
+                        {
+                            DataToken item = extList[i];
+                            parsedExts[i] = item.TokenType == TokenType.String ? item.String : "";
+                        }
+                        remoteAudioExtensions = parsedExts;
+                    }
+                }
+            }
+
+            DataToken overridesToken;
+            if (root.TryGetValue("domainBackendOverrides", out overridesToken) &&
+                overridesToken.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary map = overridesToken.DataDictionary;
+                DataList keys = map.GetKeys();
+                string[] outKeys = new string[keys.Count];
+                int[] outBackends = new int[keys.Count];
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    DataToken kToken = keys[i];
+                    if (kToken.TokenType == TokenType.String)
+                    {
+                        outKeys[i] = kToken.String;
+                        DataToken vToken;
+                        if (map.TryGetValue(kToken, out vToken) && vToken.TokenType == TokenType.String)
+                        {
+                            outBackends[i] = VRVideoRules.ParseBackendString(vToken.String, VRVideoRules.BACKEND_AUTO);
+                        }
+                    }
+                }
+                domainOverrideKeys = outKeys;
+                domainOverrideBackends = outBackends;
+            }
+
+            remoteConfigLoaded = true;
+            if (core != null)
+            {
+                core.HandleRemoteConfigUpdated();
+            }
+        }
+
+        private void ParseCatalogJson(string json)
+        {
+            DataToken rootToken;
+            if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
+            {
+                return;
+            }
+
+            DataDictionary root = rootToken.DataDictionary;
+            int rev = ReadInt(root, "revision", 0, 0, 2000000000);
+            if (remoteCatalogLoaded && rev == catalogRevision)
+            {
+                return;
+            }
+
+            DataToken plToken;
+            if (!root.TryGetValue("playlists", out plToken) || plToken.TokenType != TokenType.DataList)
+            {
+                return;
+            }
+
+            DataList plList = plToken.DataList;
+            int pCount = plList.Count;
+            string[] pIds = new string[pCount];
+            string[] pTitles = new string[pCount];
+            string[] pKinds = new string[pCount];
+
+            // First pass: count total items cleanly without dynamic Lists
+            int totalTracks = 0;
+            for (int p = 0; p < pCount; p++)
+            {
+                DataToken pItem = plList[p];
+                if (pItem.TokenType != TokenType.DataDictionary) continue;
+                DataDictionary pDict = pItem.DataDictionary;
+                pIds[p] = ReadString(pDict, "id", "pl-" + p.ToString());
+                pTitles[p] = ReadString(pDict, "title", "Playlist " + (p + 1).ToString());
+                pKinds[p] = ReadString(pDict, "kind", "playlist");
+
+                DataToken itemsToken;
+                if (pDict.TryGetValue("items", out itemsToken) && itemsToken.TokenType == TokenType.DataList)
+                {
+                    totalTracks += itemsToken.DataList.Count;
+                }
+            }
+
+            int[] tSlots = new int[totalTracks];
+            string[] tTitles = new string[totalTracks];
+            string[] tArtists = new string[totalTracks];
+            float[] tDurations = new float[totalTracks];
+            int[] tMediaTypes = new int[totalTracks];
+            int[] tBackends = new int[totalTracks];
+            int[] tPlIndices = new int[totalTracks];
+
+            int cursor = 0;
+            for (int p = 0; p < pCount; p++)
+            {
+                DataToken pItem = plList[p];
+                if (pItem.TokenType != TokenType.DataDictionary) continue;
+                DataDictionary pDict = pItem.DataDictionary;
+
+                DataToken itemsToken;
+                if (!pDict.TryGetValue("items", out itemsToken) || itemsToken.TokenType != TokenType.DataList)
+                {
+                    continue;
+                }
+
+                DataList items = itemsToken.DataList;
+                for (int i = 0; i < items.Count; i++)
+                {
+                    DataToken itemTok = items[i];
+                    if (itemTok.TokenType != TokenType.DataDictionary) continue;
+                    DataDictionary item = itemTok.DataDictionary;
+
+                    int slot = ReadInt(item, "slot", -1, -1, VRVideoRules.MAX_SLOTS - 1);
+                    if (slot < 0) continue;
+
+                    tSlots[cursor] = slot;
+                    tTitles[cursor] = ReadString(item, "title", "Slot " + slot.ToString());
+                    tArtists[cursor] = ReadString(item, "artist", "");
+                    tDurations[cursor] = ReadFloat(item, "duration", 0f, 0f, 86400f);
+                    tMediaTypes[cursor] = VRVideoRules.ParseMediaTypeString(ReadString(item, "mediaType", "video"));
+                    tBackends[cursor] = VRVideoRules.ParseBackendString(ReadString(item, "preferredBackend", "auto"), VRVideoRules.BACKEND_AUTO);
+                    tPlIndices[cursor] = p;
+                    cursor++;
+                }
+            }
+
+            playlistCount = pCount;
+            playlistIds = pIds;
+            playlistTitles = pTitles;
+            playlistKinds = pKinds;
+
+            trackCount = cursor;
+            trackSlots = tSlots;
+            trackTitles = tTitles;
+            trackArtists = tArtists;
+            trackDurations = tDurations;
+            trackMediaTypes = tMediaTypes;
+            trackPreferredBackends = tBackends;
+            trackPlaylistIndices = tPlIndices;
+
+            catalogRevision = rev;
+            remoteCatalogLoaded = true;
+
+            if (core != null)
+            {
+                core.HandleRemoteCatalogUpdated();
+            }
+        }
+
+        private static string ReadString(DataDictionary dict, string key, string fallback)
+        {
+            DataToken tok;
+            if (dict.TryGetValue(key, out tok) && tok.TokenType == TokenType.String)
+            {
+                return tok.String;
+            }
+            return fallback;
+        }
+
+        private static float ReadFloat(DataDictionary dict, string key, float fallback, float min, float max)
+        {
+            DataToken tok;
+            if (dict.TryGetValue(key, out tok) && tok.TokenType == TokenType.Double)
+            {
+                float v = (float)tok.Double;
+                if (v < min) return min;
+                if (v > max) return max;
+                return v;
+            }
+            return fallback;
+        }
+
+        private static int ReadInt(DataDictionary dict, string key, int fallback, int min, int max)
+        {
+            DataToken tok;
+            if (dict.TryGetValue(key, out tok) && tok.TokenType == TokenType.Double)
+            {
+                int v = (int)tok.Double;
+                if (v < min) return min;
+                if (v > max) return max;
+                return v;
+            }
+            return fallback;
+        }
+
+        private static bool ReadBool(DataDictionary dict, string key, bool fallback)
+        {
+            DataToken tok;
+            if (dict.TryGetValue(key, out tok) && tok.TokenType == TokenType.Boolean)
+            {
+                return tok.Boolean;
+            }
+            return fallback;
+        }
+    }
+}
