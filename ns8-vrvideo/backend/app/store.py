@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from pathlib import Path
+
+from .models import PlaylistSourceConfig, ServerSettings
+
+
+class StateStore:
+    """File-backed state store watched by mtime for live NS8 Cockpit updates."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.data_dir = data_dir
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.settings_path = self.data_dir / "settings.json"
+        self.playlists_path = self.data_dir / "playlists.json"
+        self.slot_map_path = self.data_dir / "slot-map.json"
+        self._last_mtimes: dict[Path, float] = {}
+
+    def load_settings(self) -> ServerSettings:
+        if not self.settings_path.exists():
+            return ServerSettings()
+        raw = json.loads(self.settings_path.read_text(encoding="utf-8"))
+        return ServerSettings.model_validate(raw)
+
+    def save_settings(self, settings: ServerSettings) -> None:
+        self._atomic_write_json(self.settings_path, settings.model_dump(mode="json"))
+
+    def load_playlist_sources(self) -> list[PlaylistSourceConfig]:
+        if not self.playlists_path.exists():
+            return []
+        raw = json.loads(self.playlists_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            raw = raw.get("playlists", [])
+        return [PlaylistSourceConfig.model_validate(item) for item in raw]
+
+    def save_playlist_sources(self, playlists: list[PlaylistSourceConfig]) -> None:
+        payload = {"playlists": [p.model_dump(mode="json") for p in playlists]}
+        self._atomic_write_json(self.playlists_path, payload)
+
+    def load_slot_assignments(self) -> dict[str, int]:
+        """Persisted mapping of canonical sourceUrl -> slot index for slot stability."""
+        if not self.slot_map_path.exists():
+            return {}
+        try:
+            raw = json.loads(self.slot_map_path.read_text(encoding="utf-8"))
+            return {
+                str(k): int(v)
+                for k, v in raw.items()
+                if isinstance(v, int) and 0 <= v <= 255
+            }
+        except (ValueError, TypeError, OSError):
+            return {}
+
+    def save_slot_assignments(self, assignments: dict[str, int]) -> None:
+        self._atomic_write_json(self.slot_map_path, assignments)
+
+    def has_config_changed(self) -> bool:
+        changed = False
+        for path in (self.settings_path, self.playlists_path):
+            mtime = path.stat().st_mtime if path.exists() else 0.0
+            if self._last_mtimes.get(path) != mtime:
+                self._last_mtimes[path] = mtime
+                changed = True
+        return changed
+
+    @staticmethod
+    def _atomic_write_json(path: Path, data: object) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-", suffix=".json")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                json.dump(data, handle, indent=2, ensure_ascii=False)
+                handle.write("\n")
+            os.replace(tmp_name, path)
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise

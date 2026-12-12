@@ -1,0 +1,59 @@
+{
+  "common": {
+    "required": "Required",
+    "work_in_progress": "Work in progress",
+    "processing": "Processing...",
+    "save": "Save",
+    "enabled": "Enabled",
+    "disabled": "Disabled"
+  },
+  "action": {
+    "list-installed-modules": "List installed modules",
+    "get-status": "Get status",
+    "get-configuration": "Get configuration",
+    "configure-module": "Configure VR-Video",
+    "update-ytdlp": "Update yt-dlp extractors"
+  },
+  "task": {
+    "cannot_create_task": "Cannot create task {action}"
+  },
+  "error": {
+    "error": "Error",
+    "generic_error": "Something went wrong",
+    "validation_error": "Validation error",
+    "network_error": "Network error",
+    "cannot_retrieve_installed_modules": "Cannot retrieve installed modules",
+    "cannot_retrieve_module_info": "Cannot retrieve module info",
+    "host_required": "Host FQDN is required",
+    "hostname_already_in_use": "Hostname is already in use by another route"
+  },
+  "status": {
+    "title": "Status",
+    "app_instance": "App instance",
+    "service_url": "VRChat Relay URL",
+    "not_configured": "Not configured",
+    "update_ytdlp_now": "Update yt-dlp now",
+    "ytdlp_updated": "yt-dlp extractor update finished successfully.",
+    "playlists_configured": "Configured playlists",
+    "services": "Services",
+    "app_images": "App images",
+    "node": "Node"
+  },
+  "settings": {
+    "title": "Settings",
+    "host": "FQDN Hostname",
+    "host_placeholder": "media.example.com",
+    "lets_encrypt": "Request Let's Encrypt certificate",
+    "http2https": "Force HTTPS",
+    "relay_enabled": "Allow on-demand relay endpoint (/api/v1/r)",
+    "proxy_mode": "Proxy streams through NS8 (instead of 302 redirect)",
+    "auto_update_ytdlp": "Auto-update yt-dlp extractors",
+    "ytdlp_interval_hours": "yt-dlp update check interval (hours)",
+    "max_height_pc": "Max video height (PC)",
+    "max_height_mobile": "Max video height (Quest / Android / iOS)",
+    "notice": "In-world status banner (optional)",
+    "playlists_json": "Managed Playlists (JSON array)",
+    "playlists_json_invalid": "Playlists must be a valid JSON array",
+    "saved_ok": "Configuration saved and applied to live worlds."
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "VR-Video",
+  "description": {
+    "en": "Update-stable VRChat media relay, YouTube playlist resolver, and remote config service.",
+    "de": "Update-stabiler VRChat-Media-Relay-, YouTube-Playlist-Resolver- und Remote-Config-Dienst."
+  },
+  "categories": ["media"],
+  "authors": [
+    {
+      "name": "VR-Video Project",
+      "email": "maintainer@vrvideo.local"
+    }
+  ],
+  "docs": {
+    "documentation_url": "https://github.com/vr-video/vr-video",
+    "bug_url": "https://github.com/vr-video/vr-video/issues",
+    "code_url": "https://github.com/vr-video/vr-video"
+  },
+  "source": "ghcr.io/vr-video/vrvideo"
+}

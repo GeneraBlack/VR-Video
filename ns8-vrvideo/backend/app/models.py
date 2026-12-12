@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Platform = Literal["pc", "android", "ios"]
+BackendChoice = Literal["avpro", "unity"]
+PreferredBackend = Literal["auto", "avpro", "unity"]
+MediaType = Literal["video", "audio", "live"]
+PlaylistKind = Literal["playlist", "live", "radio"]
+ErrorCode = Literal[
+    "INVALID_URL",
+    "SLOT_NOT_FOUND",
+    "UNSUPPORTED_PLATFORM",
+    "EXTRACTION_FAILED",
+    "RATE_LIMITED",
+    "UPSTREAM_UNAVAILABLE",
+    "INTERNAL_ERROR",
+]
+
+DEFAULT_AUDIO_EXTENSIONS: list[str] = [
+    ".mp3",
+    ".ogg",
+    ".wav",
+    ".flac",
+    ".aac",
+    ".m4a",
+    ".opus",
+]
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+class ClientDefaults(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    pcBackend: BackendChoice = "avpro"
+    androidBackend: BackendChoice = "unity"
+    iosBackend: BackendChoice = "unity"
+    retryDelaySeconds: float = Field(default=5.0, ge=1.0, le=60.0)
+    maxRetries: int = Field(default=3, ge=0, le=10)
+    syncIntervalSeconds: float = Field(default=5.0, ge=1.0, le=60.0)
+    syncDriftThresholdSeconds: float = Field(default=2.5, ge=0.5, le=30.0)
+    catalogRefreshSeconds: int = Field(default=300, ge=30, le=86400)
+    audioVisualizerEnabled: bool = True
+    audioExtensions: list[str] = Field(default_factory=lambda: list(DEFAULT_AUDIO_EXTENSIONS))
+
+
+class RemoteConfigPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    protocolVersion: Literal[1] = 1
+    serverVersion: str
+    ytdlpVersion: str = ""
+    updatedAt: str = Field(default_factory=utc_now_iso)
+    slotCount: int = Field(default=256, ge=1, le=256)
+    notice: str = Field(default="", max_length=240)
+    defaults: ClientDefaults = Field(default_factory=ClientDefaults)
+    domainBackendOverrides: dict[str, BackendChoice] = Field(default_factory=dict)
+
+
+class CatalogItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    slot: int = Field(ge=0, le=255)
+    title: str = Field(min_length=1, max_length=160)
+    artist: str = Field(default="", max_length=120)
+    duration: float = Field(default=0.0, ge=0.0)
+    mediaType: MediaType = "video"
+    preferredBackend: PreferredBackend = "auto"
+    sourceId: str = Field(default="", max_length=128)
+
+
+class CatalogPlaylist(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    title: str = Field(min_length=1, max_length=120)
+    kind: PlaylistKind = "playlist"
+    items: list[CatalogItem] = Field(default_factory=list)
+
+
+class CatalogPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    protocolVersion: Literal[1] = 1
+    revision: int = Field(default=0, ge=0)
+    updatedAt: str = Field(default_factory=utc_now_iso)
+    playlists: list[CatalogPlaylist] = Field(default_factory=list)
+
+
+class ErrorDetail(BaseModel):
+    code: ErrorCode
+    message: str
+    details: Any = None
+
+
+class ErrorEnvelope(BaseModel):
+    error: ErrorDetail
+
+
+class PlaylistEntrySource(BaseModel):
+    url: str
+    title: str = ""
+    artist: str = ""
+    duration: float = 0.0
+    mediaType: MediaType | None = None
+    preferredBackend: PreferredBackend = "auto"
+
+
+class PlaylistSourceConfig(BaseModel):
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    title: str = Field(min_length=1, max_length=120)
+    kind: PlaylistKind = "playlist"
+    sourceUrl: str | None = None
+    maxItems: int = Field(default=50, ge=1, le=256)
+    mediaTypeOverride: MediaType | None = None
+    preferredBackend: PreferredBackend = "auto"
+    entries: list[PlaylistEntrySource] = Field(default_factory=list)
+
+
+class ServerSettings(BaseModel):
+    notice: str = ""
+    relayEnabled: bool = True
+    proxyMode: bool = False
+    maxVideoHeightPc: int = Field(default=1080, ge=240, le=2160)
+    maxVideoHeightMobile: int = Field(default=720, ge=240, le=1080)
+    streamCacheTtlSeconds: int = Field(default=900, ge=30, le=14400)
+    playlistRefreshMinutes: int = Field(default=30, ge=5, le=1440)
+    autoUpdateYtdlp: bool = True
+    ytdlpUpdateIntervalHours: int = Field(default=12, ge=1, le=168)
+    allowedDomains: list[str] = Field(default_factory=list)
+    blockedDomains: list[str] = Field(default_factory=list)
+    defaults: ClientDefaults = Field(default_factory=ClientDefaults)
+    domainBackendOverrides: dict[str, BackendChoice] = Field(
+        default_factory=lambda: {
+            "twitch.tv": "avpro",
+            "youtube.com": "avpro",
+            "youtu.be": "avpro",
+        }
+    )
+
+
+class ResolvedSlotTarget(BaseModel):
+    slot: int
+    sourceUrl: str
+    title: str
+    artist: str = ""
+    duration: float = 0.0
+    mediaType: MediaType = "video"
+    preferredBackend: PreferredBackend = "auto"
+    sourceId: str = ""

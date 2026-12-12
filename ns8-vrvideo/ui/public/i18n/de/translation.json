@@ -1,0 +1,59 @@
+{
+  "common": {
+    "required": "Erforderlich",
+    "work_in_progress": "In Arbeit",
+    "processing": "Wird verarbeitet...",
+    "save": "Speichern",
+    "enabled": "Aktiv",
+    "disabled": "Deaktiviert"
+  },
+  "action": {
+    "list-installed-modules": "Installierte Module auflisten",
+    "get-status": "Status abrufen",
+    "get-configuration": "Konfiguration abrufen",
+    "configure-module": "VR-Video konfigurieren",
+    "update-ytdlp": "yt-dlp-Extraktoren aktualisieren"
+  },
+  "task": {
+    "cannot_create_task": "Task {action} konnte nicht erstellt werden"
+  },
+  "error": {
+    "error": "Fehler",
+    "generic_error": "Ein Fehler ist aufgetreten",
+    "validation_error": "Validierungsfehler",
+    "network_error": "Netzwerkfehler",
+    "cannot_retrieve_installed_modules": "Installierte Module konnten nicht abgerufen werden",
+    "cannot_retrieve_module_info": "Modulinformationen konnten nicht abgerufen werden",
+    "host_required": "Hostname (FQDN) ist erforderlich",
+    "hostname_already_in_use": "Dieser Hostname wird bereits von einer anderen Route verwendet"
+  },
+  "status": {
+    "title": "Status",
+    "app_instance": "App-Instanz",
+    "service_url": "VRChat-Relay-URL",
+    "not_configured": "Nicht konfiguriert",
+    "update_ytdlp_now": "yt-dlp jetzt aktualisieren",
+    "ytdlp_updated": "yt-dlp-Extraktoren wurden erfolgreich aktualisiert.",
+    "playlists_configured": "Konfigurierte Playlists",
+    "services": "Dienste",
+    "app_images": "App-Images",
+    "node": "Knoten"
+  },
+  "settings": {
+    "title": "Einstellungen",
+    "host": "Hostname (FQDN)",
+    "host_placeholder": "media.example.com",
+    "lets_encrypt": "Let's-Encrypt-Zertifikat anfordern",
+    "http2https": "HTTPS erzwingen",
+    "relay_enabled": "Ad-hoc-Relay-Endpunkt erlauben (/api/v1/r)",
+    "proxy_mode": "Streams über NS8 proxyn (statt 302-Redirect)",
+    "auto_update_ytdlp": "yt-dlp-Extraktoren automatisch aktualisieren",
+    "ytdlp_interval_hours": "yt-dlp-Update-Intervall (Stunden)",
+    "max_height_pc": "Maximale Videohöhe (PC)",
+    "max_height_mobile": "Maximale Videohöhe (Quest / Android / iOS)",
+    "notice": "In-World-Hinweisbanner (optional)",
+    "playlists_json": "Verwaltete Playlists (JSON-Array)",
+    "playlists_json_invalid": "Playlists müssen ein gültiges JSON-Array sein",
+    "saved_ok": "Konfiguration gespeichert und sofort für verbundene Welten aktiv."
+  }
+}

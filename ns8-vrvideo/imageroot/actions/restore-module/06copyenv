@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Restore environment variables cleanly from backup archive."""
+import os
+import sys
+
+import agent
+
+old_env = agent.read_envfile("environment")
+for key in ("TRAEFIK_HOST", "TRAEFIK_LETS_ENCRYPT", "TRAEFIK_HTTP2HTTPS"):
+    if key in old_env:
+        agent.set_env(key, old_env[key])
+agent.set_env(
+    "VRVIDEO_APP_IMAGE",
+    os.environ.get("VRVIDEO_APP_IMAGE", old_env.get("VRVIDEO_APP_IMAGE", "ghcr.io/vr-video/vrvideo-app:latest")),
+)
+agent.dump_env()
+sys.exit(0)

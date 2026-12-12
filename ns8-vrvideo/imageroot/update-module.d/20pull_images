@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Pull updated application image during NS8 module update."""
+import os
+import subprocess
+import sys
+
+app_image = os.environ.get("VRVIDEO_APP_IMAGE", "")
+if app_image:
+    subprocess.run(["podman", "pull", app_image], check=True)
+sys.exit(0)
