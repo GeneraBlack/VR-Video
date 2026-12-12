@@ -1,5 +1,6 @@
 using UdonSharp;
 using UnityEngine;
+using VRC.SDKBase;
 
 namespace VRVideo
 {
@@ -53,11 +54,11 @@ namespace VRVideo
         {
             _mpb = new MaterialPropertyBlock();
             _avProReadMpb = new MaterialPropertyBlock();
-            _propMainTex = Shader.PropertyToID("_MainTex");
-            _propIsAvPro = Shader.PropertyToID("_IsAVPro");
-            _propVisualizerMix = Shader.PropertyToID("_VisualizerMix");
-            _propIsPlaying = Shader.PropertyToID("_VRV_IsPlaying");
-            _propProgress = Shader.PropertyToID("_VRV_Progress");
+            _propMainTex = VRCShader.PropertyToID("_MainTex");
+            _propIsAvPro = VRCShader.PropertyToID("_IsAVPro");
+            _propVisualizerMix = VRCShader.PropertyToID("_VisualizerMix");
+            _propIsPlaying = VRCShader.PropertyToID("_VRV_IsPlaying");
+            _propProgress = VRCShader.PropertyToID("_VRV_Progress");
             _dirty = true;
             ApplyToAllScreens();
         }

@@ -200,6 +200,16 @@ namespace VRVideo.Editor
 
         private void CreateCompleteRig()
         {
+            GameObject root = CreateRigInActiveScene();
+            _targetCore = root.GetComponent<VRVideoPlayerCore>();
+            _targetRemote = root.GetComponent<VRVideoRemoteClient>();
+            AutoDetectAndLinkAudioLink();
+            Selection.activeGameObject = root;
+            _lastStatus = "Created complete VRVideoPlayerRig with persisted assets in " + GeneratedAssetsDir + ".";
+        }
+
+        public static GameObject CreateRigInActiveScene()
+        {
             GameObject root = new GameObject("VRVideoPlayerRig");
             Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Player Rig");
 
@@ -264,7 +274,6 @@ namespace VRVideo.Editor
             avProBridge.backendId = VRVideoRules.BACKEND_AVPRO;
 
             SetSerializedObjectRef(avSpeaker, "videoPlayer", avProVideo);
-            SetSerializedObjectRef(avSpeaker, "audioSource", avProAudio);
 
             GameObject avProProxy = GameObject.CreatePrimitive(PrimitiveType.Quad);
             avProProxy.name = "AVProTextureProxy";
@@ -321,12 +330,7 @@ namespace VRVideo.Editor
             VRVideoUIController uiCtrl = BuildControlPanelCanvas(root.transform, core, remote, audioBridge, screenRenderer);
             core.uiListeners = new UdonSharpBehaviour[] { uiCtrl };
 
-            _targetCore = core;
-            _targetRemote = remote;
-            AutoDetectAndLinkAudioLink();
-
-            Selection.activeGameObject = root;
-            _lastStatus = "Created complete VRVideoPlayerRig with persisted assets in " + GeneratedAssetsDir + ".";
+            return root;
         }
 
         private static VRVideoUIController BuildControlPanelCanvas(
@@ -618,6 +622,11 @@ namespace VRVideo.Editor
             }
 
             _lastStatus = "Scene player detected. No AudioLink object found in scene (standalone visualizer fallback will be used automatically).";
+        }
+
+        public static void ApplyLocalPlaylistPublic(VRVideoPlayerCore core, List<string> urls, List<string> titles, List<int> mediaTypes)
+        {
+            ApplyLocalPlaylistToCore(core, urls, titles, mediaTypes);
         }
 
         private static void ApplyLocalPlaylistToCore(VRVideoPlayerCore core, List<string> urls, List<string> titles, List<int> mediaTypes)

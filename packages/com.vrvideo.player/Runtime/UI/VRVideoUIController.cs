@@ -58,7 +58,7 @@ namespace VRVideo
         private void Start()
         {
             _visMpb = new MaterialPropertyBlock();
-            _propVisualizerMode = Shader.PropertyToID("_VisualizerMode");
+            _propVisualizerMode = VRCShader.PropertyToID("_VisualizerMode");
 
             if (volumeSlider != null && audioLinkBridge != null)
             {

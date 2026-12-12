@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.RegularExpressions;
 using VRVideo;
 using Xunit;
 
@@ -175,6 +176,9 @@ namespace VRVideoCore.Tests
                 {
                     Assert.DoesNotContain(bad, content);
                 }
+                Assert.False(
+                    Regex.IsMatch(content, @"(?<![A-Za-z0-9_])Shader\.PropertyToID\("),
+                    "Use VRCShader.PropertyToID instead of Shader.PropertyToID in UdonSharp: " + file);
             }
         }
     }

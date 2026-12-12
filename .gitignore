@@ -24,6 +24,12 @@ UserSettings/
 *.suo
 *.pidb
 *.booproj
+test-world/Packages/com.vrchat.*
+test-world/Packages/com.llealloo.*
+test-world/Packages/packages-lock.json
+test-world/Assets/UdonSharp/
+test-world/Assets/TextMesh Pro/
+test-world/Assets/SerializedUdonPrograms/
 
 # Local runtime state / builds
 dist/
