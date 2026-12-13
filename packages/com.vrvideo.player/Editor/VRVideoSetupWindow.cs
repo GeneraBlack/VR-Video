@@ -143,24 +143,28 @@ namespace VRVideo.Editor
             int clamped = Mathf.Clamp(count, 1, VRVideoRules.MAX_SLOTS);
             Undo.RecordObject(remote, "Bake VR-Video NS8 Slots");
 
-            SerializedObject so = new SerializedObject(remote);
-            so.FindProperty("enableRemoteService").boolValue = true;
-            SerializedProperty helperHostProp = so.FindProperty("fallbackHelperHost");
-            if (helperHostProp != null)
-            {
-                helperHostProp.stringValue = parsed.Host;
-            }
-            SetVrcUrlProperty(so.FindProperty("configUrl"), cleanBase + "/api/v1/config.json");
-            SetVrcUrlProperty(so.FindProperty("catalogUrl"), cleanBase + "/api/v1/catalog.json");
+            // Assign distinct VRCUrl instances so configUrl/catalogUrl never alias VRCUrl.Empty
+            remote.enableRemoteService = true;
+            remote.fallbackHelperHost = parsed.Host;
+            remote.configUrl = new VRCUrl(cleanBase + "/api/v1/config.json");
+            remote.catalogUrl = new VRCUrl(cleanBase + "/api/v1/catalog.json");
+            remote.pcSlotUrls = CreateVrcUrlPool(cleanBase + "/api/v1/m/pc/", clamped);
+            remote.androidSlotUrls = CreateVrcUrlPool(cleanBase + "/api/v1/m/android/", clamped);
+            remote.iosSlotUrls = CreateVrcUrlPool(cleanBase + "/api/v1/m/ios/", clamped);
 
-            PopulateVrcUrlArray(so.FindProperty("pcSlotUrls"), cleanBase + "/api/v1/m/pc/", clamped);
-            PopulateVrcUrlArray(so.FindProperty("androidSlotUrls"), cleanBase + "/api/v1/m/android/", clamped);
-            PopulateVrcUrlArray(so.FindProperty("iosSlotUrls"), cleanBase + "/api/v1/m/ios/", clamped);
-
-            so.ApplyModifiedProperties();
             EditorUtility.SetDirty(remote);
             Debug.Log("[VRVideo] Baked NS8 v1 protocol endpoints and " + clamped + " platform slots for " + cleanBase);
             return true;
+        }
+
+        private static VRCUrl[] CreateVrcUrlPool(string prefix, int count)
+        {
+            VRCUrl[] pool = new VRCUrl[count];
+            for (int i = 0; i < count; i++)
+            {
+                pool[i] = new VRCUrl(prefix + i);
+            }
+            return pool;
         }
 
         private static void SetVrcUrlProperty(SerializedProperty prop, string url)

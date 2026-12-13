@@ -21,8 +21,8 @@ namespace VRVideo
         [Header("NS8 Service Endpoints (Baked by Editor Tool)")]
         public bool enableRemoteService = false;
         public string fallbackHelperHost = "";
-        public VRCUrl configUrl = VRCUrl.Empty;
-        public VRCUrl catalogUrl = VRCUrl.Empty;
+        public VRCUrl configUrl;
+        public VRCUrl catalogUrl;
 
         [Header("Pre-Baked Platform Slot Pools (0..255)")]
         public VRCUrl[] pcSlotUrls;
