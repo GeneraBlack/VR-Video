@@ -81,6 +81,8 @@ jobs:
           context: ns8-vrvideo/backend
           file: ns8-vrvideo/backend/Containerfile
           push: true
+          provenance: false
+          sbom: false
           tags: |
             ${{ steps.meta.outputs.repo_prefix }}/vrvideo-app:${{ steps.meta.outputs.semver_tag }}
             ${{ steps.meta.outputs.repo_prefix }}/vrvideo-app:latest
@@ -95,6 +97,8 @@ jobs:
           build-args: |
             APP_IMAGE=${{ steps.meta.outputs.repo_prefix }}/vrvideo-app:${{ steps.meta.outputs.semver_tag }}
           push: true
+          provenance: false
+          sbom: false
           tags: |
             ${{ steps.meta.outputs.repo_prefix }}/vrvideo:${{ steps.meta.outputs.semver_tag }}
             ${{ steps.meta.outputs.repo_prefix }}/vrvideo:latest
@@ -109,7 +113,8 @@ jobs:
           GHCR_ACTOR: ${{ github.actor }}
         run: |
           sudo apt-get update -y && sudo apt-get install -y skopeo
-          AUTHFILE=$(mktemp)
+          AUTHFILE="/tmp/skopeo-auth-$$.json"
+          rm -f "${AUTHFILE}" /tmp/repomd.index
           trap 'rm -f "${AUTHFILE}" /tmp/repomd.index' EXIT
           skopeo login --authfile "${AUTHFILE}" ghcr.io -u "${GHCR_ACTOR}" -p "${GHCR_TOKEN}"
           SKOPEO_AUTHFILE="${AUTHFILE}" python3 - <<'EOF'
@@ -176,8 +181,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           rm -f /tmp/repomd.index
-          GIT_INDEX_FILE=/tmp/repomd.index git --work-tree=.repomd add -A
-          TREE=$(GIT_INDEX_FILE=/tmp/repomd.index git write-tree)
+          GIT_INDEX_FILE=/tmp/repomd.index git --git-dir=.git --work-tree=.repomd add -A
+          TREE=$(GIT_INDEX_FILE=/tmp/repomd.index git --git-dir=.git write-tree)
           COMMIT=$(git commit-tree -m "repomd: update metadata for ${{ steps.meta.outputs.semver_tag }}" "${TREE}")
           git push -f origin "${COMMIT}:refs/heads/repomd"
 

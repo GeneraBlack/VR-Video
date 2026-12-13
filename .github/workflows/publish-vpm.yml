@@ -64,11 +64,18 @@ jobs:
         with:
           name: vpm-repo
           path: dist/vpm
-      - uses: actions/configure-pages@v5
-        with:
-          enablement: true
-      - uses: actions/upload-pages-artifact@v3
+      - id: pages
+        uses: actions/configure-pages@v5
+        continue-on-error: true
+      - name: Upload Pages artifact
+        if: steps.pages.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: dist/vpm
       - id: deployment
+        if: steps.pages.outcome == 'success'
         uses: actions/deploy-pages@v4
+      - name: GitHub Pages setup notice
+        if: steps.pages.outcome != 'success'
+        run: |
+          echo "::notice::GitHub Pages is not yet enabled on this repository. Enable Settings -> Pages -> Source: GitHub Actions and re-run this workflow to host the VCC VPM repo on GitHub Pages. The GitHub Release VPM zip and index.json are already published."
