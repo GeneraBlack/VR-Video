@@ -1,9 +1,9 @@
 {
   "name": "com.vrvideo.player",
   "displayName": "VR-Video Player",
-  "version": "2.1.0",
+  "version": "2.3.0",
   "unity": "2022.3",
-  "description": "Update-stable VRChat cross-platform (PC/Quest/Android/iOS) video & audio player with Per-Room Idle Branding (Global / Custom / None via Web Remote with [UdonSynced] multiplayer sync & In-World PIN protection), Public Creator Event-API + drop-in VRVideoCinemaLightingHook, grabbable VRVideo_PortableRemote tablet prefab, 0.6s smooth audio fade & audio zones, 3-state loop (Off/Single/Queue) & synced A-B repeat, multi-zone secondary screens, Karaoke Pro stage callouts, Multi-Tenant World Profiles, Swappable Idle Event Branding, Multi-Instance Watch-Party Event-Sync, Auto-Aspect Twitch/AVPro scaling, AudioLink + 5 GPU visualizers, GPU Ambilight, 3D cinema comfort, World PIN Lock, Fair Queue, Vote-to-Skip, Approval Queue, QR Web-Remote, and optional NethServer 8 v2.1.0 relay.",
+  "description": "Update-stable VRChat cross-platform (PC/Quest/Android/iOS) video & audio player featuring 8 self-contained sculpted 3D Creator Prefabs (4 Complete Rigs: ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV + 4 Modular Plug-In Add-Ons with 1-Click Auto-Attach: PortableRemote + Magnetic Charging Dock, SecondaryScreen_TV, SpeakerTower_AudioLink, QRStand_Tabletop), 15 Quest-safe Blender .fbx hardware models + 9 shared Standard PBR materials, VRVideoQrStand UdonSharp listener, Per-Room Idle Branding (Global / Custom / None), Public Creator Event-API + VRVideoCinemaLightingHook, 0.6s smooth audio fade & audio zones, 3-state loop & synced A-B repeat, multi-zone secondary screens, Karaoke Pro stage callouts, Multi-Tenant World Profiles, Multi-Instance Watch-Party Event-Sync, Auto-Aspect Twitch/AVPro scaling, AudioLink + 5 GPU visualizers, GPU Ambilight, 3D cinema comfort, World PIN Lock, Fair Queue, Vote-to-Skip, Approval Queue, QR Web-Remote, and optional NethServer 8 v2.2.0+ relay.",
   "author": {
     "name": "GeneraBlack / BLS-ISP",
     "email": "info@bls-isp.de",

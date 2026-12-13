@@ -65,14 +65,25 @@ def test_build_vpm_repo_produces_valid_zip_index_json_and_index_html(tmp_path: P
         assert "Runtime/Prefabs/VRVideo_ClubDJDeck.prefab" in names
         assert "Editor/VRVideoSetupWindow.cs" in names
 
-        prefab_files = sorted((PACKAGE_DIR / "Runtime" / "Prefabs").glob("*.prefab"))
-        assert len(prefab_files) >= 3
-        for prefab_path in prefab_files:
-            rel_prefab = prefab_path.relative_to(PACKAGE_DIR).as_posix()
-            assert rel_prefab in names, f"Prefab missing from VPM zip: {rel_prefab}"
-            meta_rel = f"{rel_prefab}.meta"
-            if (PACKAGE_DIR / meta_rel).is_file():
-                assert meta_rel in names, f"Prefab .meta missing from VPM zip: {meta_rel}"
+        prefabs_root = PACKAGE_DIR / "Runtime" / "Prefabs"
+        prefab_files = sorted(prefabs_root.rglob("*.prefab"))
+        fbx_files = sorted(prefabs_root.rglob("*.fbx"))
+        mat_files = sorted(prefabs_root.rglob("*.mat"))
+        assert len(prefab_files) >= 4
+        assert len(mat_files) >= 1
+
+        for asset_path in [*prefab_files, *fbx_files, *mat_files]:
+            rel_asset = asset_path.relative_to(PACKAGE_DIR).as_posix()
+            assert rel_asset in names, f"Prefab asset missing from VPM zip: {rel_asset}"
+            assert zf.getinfo(rel_asset).file_size > 0, f"Prefab asset empty in VPM zip: {rel_asset}"
+            meta_path = asset_path.with_name(f"{asset_path.name}.meta")
+            if meta_path.is_file():
+                meta_rel = meta_path.relative_to(PACKAGE_DIR).as_posix()
+                assert meta_rel in names, f"Prefab asset .meta missing from VPM zip: {meta_rel}"
+
+        for meta_file in sorted(prefabs_root.rglob("*.meta")):
+            meta_rel = meta_file.relative_to(PACKAGE_DIR).as_posix()
+            assert meta_rel in names, f"Prefab subtree .meta missing from VPM zip: {meta_rel}"
 
     written_index = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
     assert written_index["id"] == "com.vrvideo.vpm"
@@ -337,9 +348,9 @@ def test_index_html_showcases_v200_highlights_and_zero_private_leaks(tmp_path: P
     assert 'href="vcc://vpm/addRepo?url=https://generablack.github.io/VR-Video/index.json"' in html_text
     assert "Add to VRChat Creator Companion (VCC)" in html_text
 
-    # v2.0.0 capability highlights
+    # v2.0.0+ capability highlights
     for expected_snippet in (
-        "4 Creator Prefabs",
+        "8 3D Creator Prefabs",
         "VRVideo_PortableRemote",
         "Creator Event-API",
         "VRVideoCinemaLightingHook",
@@ -358,7 +369,7 @@ def test_index_html_showcases_v200_highlights_and_zero_private_leaks(tmp_path: P
         "Multi-Zone Secondary Screens",
         "A-B Repeat",
     ):
-        assert expected_snippet in html_text, f"Missing v2.0.0 highlight in index.html: {expected_snippet}"
+        assert expected_snippet in html_text, f"Missing capability highlight in index.html: {expected_snippet}"
 
     # Zero unsafe DOM sinks and zero external CDNs
     lower_html = html_text.lower()
@@ -380,7 +391,168 @@ def test_index_html_showcases_v200_highlights_and_zero_private_leaks(tmp_path: P
     # Root README & generated index.html must never leak VRChat world blueprint IDs
     readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     for doc_name, doc_text in (("index.html", html_text), ("README.md", readme_text)):
-        assert "wrld_" not in doc_text.lower(), f"World blueprint ID found in {doc_name}"
+        lower_doc = doc_text.lower()
+        assert "wrld_" not in lower_doc, f"World blueprint ID found in {doc_name}"
+
+
+def test_build_vpm_repo_packages_all_prefab_fbx_mat_and_meta_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 1. Verify every .prefab, .fbx, .mat (and matching .meta) present in the real package tree
+    meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
+    ver = meta["version"]
+    real_out = tmp_path / "real-vpm"
+    build_vpm_repo(real_out, "https://generablack.github.io/VR-Video")
+
+    prefabs_root = PACKAGE_DIR / "Runtime" / "Prefabs"
+    expected_assets = sorted(
+        p
+        for p in prefabs_root.rglob("*")
+        if p.is_file() and p.suffix.lower() in {".prefab", ".fbx", ".mat"}
+    )
+    assert expected_assets, "Expected prefab/material/model assets under Runtime/Prefabs/"
+
+    with zipfile.ZipFile(real_out / f"com.vrvideo.player-{ver}.zip", "r") as zf:
+        names = set(zf.namelist())
+        for asset_path in expected_assets:
+            rel_asset = asset_path.relative_to(PACKAGE_DIR).as_posix()
+            assert rel_asset in names, f"Asset missing from VPM zip: {rel_asset}"
+            assert zf.getinfo(rel_asset).file_size > 0, f"Empty asset in VPM zip: {rel_asset}"
+            meta_file = asset_path.with_name(f"{asset_path.name}.meta")
+            if meta_file.is_file():
+                rel_meta = meta_file.relative_to(PACKAGE_DIR).as_posix()
+                assert rel_meta in names, f"Matching .meta missing from VPM zip: {rel_meta}"
+
+    # 2. Verify full 8-prefab + 15-fbx + 9-mat layout packaging deterministically in isolation
+    synth_pkg = tmp_path / "synth-pkg"
+    (synth_pkg / "Runtime" / "Prefabs" / "Models").mkdir(parents=True)
+    (synth_pkg / "Runtime" / "Prefabs" / "Assets").mkdir(parents=True)
+    (synth_pkg / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "com.vrvideo.player",
+                "displayName": "VR-Video Player",
+                "version": "2.3.0",
+                "unity": "2022.3",
+                "description": "VR-Video v2.3.0 synthetic packaging check",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    synth_files = [
+        *(
+            f"Runtime/Prefabs/{name}.prefab"
+            for name in (
+                "VRVideo_ModernGlass",
+                "VRVideo_CinemaConsole",
+                "VRVideo_ClubDJDeck",
+                "VRVideo_WallMountTV",
+                "VRVideo_PortableRemote",
+                "VRVideo_SecondaryScreen_TV",
+                "VRVideo_SpeakerTower_AudioLink",
+                "VRVideo_QRStand_Tabletop",
+            )
+        ),
+        *(f"Runtime/Prefabs/Models/VRV_Model_{idx:02d}.fbx" for idx in range(1, 16)),
+        *(f"Runtime/Prefabs/Assets/VRV_Mat_{idx:02d}.mat" for idx in range(1, 10)),
+    ]
+    for rel_path in synth_files:
+        asset_file = synth_pkg / rel_path
+        asset_file.write_bytes(b"VRVIDEO_TEST_ASSET_PAYLOAD")
+        meta_file = asset_file.with_name(f"{asset_file.name}.meta")
+        meta_file.write_text("fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n", encoding="utf-8")
+
+    monkeypatch.setattr("scripts.build_vpm_repo.PACKAGE_DIR", synth_pkg)
+    synth_out = tmp_path / "synth-out"
+    build_vpm_repo(synth_out, "https://generablack.github.io/VR-Video")
+
+    with zipfile.ZipFile(synth_out / "com.vrvideo.player-2.3.0.zip", "r") as zf:
+        synth_names = set(zf.namelist())
+        for rel_path in synth_files:
+            assert rel_path in synth_names, f"Synthetic asset missing from zip: {rel_path}"
+            assert f"{rel_path}.meta" in synth_names, f"Synthetic .meta missing from zip: {rel_path}.meta"
+
+
+def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: Path) -> None:
+    meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
+    ver = meta["version"]
+    repo_url = "https://generablack.github.io/VR-Video"
+
+    build_vpm_repo(tmp_path, repo_url)
+    html_text = (tmp_path / "index.html").read_text(encoding="utf-8")
+
+    # Dynamic package.json version & zip link
+    assert f"Latest v{ver}" in html_text
+    assert f"com.vrvideo.player-{ver}.zip" in html_text
+
+    # v2.3.0 8 3D Creator Prefabs + 15 Blender PBR .fbx models + 1-Click Auto-Attach
+    for expected_snippet in (
+        "8 Production-Grade 3D Creator Prefabs",
+        "8 3D Creator Prefabs",
+        "4 Complete All-In-One Rigs",
+        "4 Modular Plug-In Add-Ons",
+        "ModernGlass",
+        "CinemaConsole",
+        "ClubDJDeck",
+        "WallMountTV",
+        "PortableRemote",
+        "Charging Dock",
+        "SecondaryScreen",
+        "SpeakerTower_AudioLink",
+        "QRStand",
+        "Blender",
+        ".fbx",
+        "1-Click Auto-Attach",
+        "VRVideoSetupWindow",
+    ):
+        assert expected_snippet in html_text, f"Missing v2.3.0 prefab highlight in index.html: {expected_snippet}"
+
+    # Zero unsafe DOM sinks and zero external CDNs
+    lower_html = html_text.lower()
+    for forbidden in ("innerhtml", "outerhtml", "insertadjacenthtml", "document.write"):
+        assert forbidden not in lower_html, f"Forbidden DOM sink found in index.html: {forbidden}"
+    for cdn_marker in (
+        "fonts.googleapis.com",
+        "cdn.jsdelivr.net",
+        "unpkg.com",
+        "cdnjs.cloudflare.com",
+        "<script src=",
+        'rel="stylesheet"',
+    ):
+        assert cdn_marker not in lower_html, f"External CDN/asset found in index.html: {cdn_marker}"
+
+    # Inline script must pass node --check with exit 0
+    scripts = _extract_inline_scripts(html_text)
+    assert len(scripts) == 1
+    node_bin = shutil.which("node")
+    if node_bin:
+        js_file = tmp_path / "vpm_v230_check.js"
+        js_file.write_text(scripts[0], encoding="utf-8")
+        proc = subprocess.run([node_bin, "--check", str(js_file)], capture_output=True, text=True)
+        assert proc.returncode == 0, f"node --check failed: {proc.stderr}"
+
+    # Zero private leaks (VRChat world/avatar blueprint IDs) in index.html & README.md
+    readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    for doc_name, doc_text in (("index.html", html_text), ("README.md", readme_text)):
+        lower_doc = doc_text.lower()
+        assert "wrld_" not in lower_doc, f"World blueprint ID found in {doc_name}"
+        assert "avtr_" not in lower_doc, f"Avatar blueprint ID found in {doc_name}"
+
+    for readme_snippet in (
+        "v2.3.0",
+        "v2.2.0",
+        "VRVideo_ModernGlass",
+        "VRVideo_CinemaConsole",
+        "VRVideo_ClubDJDeck",
+        "VRVideo_WallMountTV",
+        "VRVideo_PortableRemote",
+        "VRVideo_SecondaryScreen_TV",
+        "VRVideo_SpeakerTower_AudioLink",
+        "VRVideo_QRStand_Tabletop",
+        "1-Click Auto-Attach",
+    ):
+        assert readme_snippet in readme_text, f"Missing v2.3.0 documentation snippet in README.md: {readme_snippet}"
 
 
 def test_merge_packages_preserves_190_and_orders_200_first() -> None:

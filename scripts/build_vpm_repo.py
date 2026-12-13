@@ -553,6 +553,68 @@ def render_vpm_index_html(
       font-size: 0.81rem;
     }}
 
+    .section-head {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 10px;
+    }}
+
+    .section-head h2 {{
+      margin: 0;
+    }}
+
+    .section-intro {{
+      margin: 0 0 16px;
+      color: #cbd5e1;
+      font-size: 0.9rem;
+    }}
+
+    .section-intro code {{
+      color: var(--accent-text);
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.82rem;
+    }}
+
+    .prefab-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 14px;
+    }}
+
+    .prefab-list {{
+      list-style: none;
+      margin: 10px 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }}
+
+    .prefab-list li {{
+      font-size: 0.85rem;
+      color: var(--muted);
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }}
+
+    .prefab-list li:first-child {{
+      padding-top: 0;
+      border-top: none;
+    }}
+
+    .prefab-list code {{
+      color: var(--accent-text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.81rem;
+    }}
+
     .version-list {{
       list-style: none;
       margin: 0;
@@ -679,6 +741,7 @@ def render_vpm_index_html(
         <div class="badges">
           <span class="badge badge-green">Latest v{esc_latest}</span>
           <span class="badge badge-accent">Unity {esc_unity}</span>
+          <span class="badge badge-accent">8 3D Creator Prefabs</span>
           <span class="badge badge-muted">VRChat Worlds SDK &ge; 3.7</span>
         </div>
       </div>
@@ -714,11 +777,41 @@ def render_vpm_index_html(
     </section>
 
     <section class="card">
+      <div class="section-head">
+        <h2>v2.3.0 &mdash; 8 Production-Grade 3D Creator Prefabs</h2>
+        <span class="badge badge-accent">15 Blender PBR .fbx Models</span>
+      </div>
+      <p class="section-intro">
+        Sculpted in Blender with clean beveled edges, lightmap UVs, and 9 shared Unity built-in <code>Standard</code> PBR materials &mdash; 100% MIT-licensed, Quest-safe, and ready for <strong>1-Click Auto-Attach</strong> in <code>VRVideoSetupWindow</code> (NethServer 8 <code>v2.2.0</code> backend unchanged &amp; 100% compatible).
+      </p>
+      <div class="prefab-grid">
+        <div class="feature-box">
+          <div class="feature-title">4 Complete All-In-One Rigs</div>
+          <ul class="prefab-list">
+            <li><code>VRVideo_ModernGlass</code> &mdash; Ultra-slim beveled titanium &amp; smoked-glass 16:9 OLED frame, architectural soundbar, angled floor pedestal &amp; Ambilight.</li>
+            <li><code>VRVideo_CinemaConsole</code> &mdash; Grand 21:9 walnut &amp; satin-brass proscenium frame, sloped cinema podium &amp; dual Studio Speaker Towers.</li>
+            <li><code>VRVideo_ClubDJDeck</code> &mdash; Aluminum box-truss gantry, pro DJ booth with jog-wheels &amp; 4-channel mixer, dual sub stacks &amp; visualizer wings.</li>
+            <li><code>VRVideo_WallMountTV</code> &mdash; Frameless 16:9 wall OLED (<code>Z = 0</code> wall pivot) with articulated VESA bracket &amp; low-profile wall control dock.</li>
+          </ul>
+        </div>
+        <div class="feature-box">
+          <div class="feature-title">4 Modular Plug-In Add-Ons (1-Click Auto-Attach)</div>
+          <ul class="prefab-list">
+            <li><code>VRVideo_PortableRemote</code> &mdash; Rounded unibody machined-aluminum tablet (<code>VRCPickup</code>) seated in a weighted Magnetic Charging Dock.</li>
+            <li><code>VRVideo_SecondaryScreen_TV</code> &mdash; Beveled bar/lounge/DJ preview monitor with swivel yoke &amp; zero-copy Multi-Zone Secondary Screen feed.</li>
+            <li><code>VRVideo_SpeakerTower_AudioLink</code> &mdash; Floor-standing 1.95m studio reference speaker tower with 3D <code>AudioSource</code> ready for <code>extraSpeakers[]</code>.</li>
+            <li><code>VRVideo_QRStand_Tabletop</code> &mdash; Weighted anodized-aluminum &amp; glass tabletop QR tent driven by lightweight <code>VRVideoQrStand</code> UdonSharp listener.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
       <h2>Highlights &amp; Quick Setup</h2>
       <div class="grid-2" style="margin-bottom: 18px;">
         <div class="feature-box">
           <div class="feature-title">Zero-Reupload Protocol v1 &amp; Multi-Tenant Profiles</div>
-          <p class="feature-desc">Bake your NethServer 8 endpoints once in Unity. Live extractor, playlist, radio, idle branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
+          <p class="feature-desc">Bake your NethServer 8 endpoints once in Unity (NS8 <code>v2.2.0</code> compatible). Live extractor, auto-published <code>Web Radio (24/7)</code> catalog, playlists, Per-Room Idle Branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
         </div>
         <div class="feature-box">
           <div class="feature-title">Self-Hosted DJ Live-HLS Push &amp; 512 Rooms</div>
@@ -726,11 +819,11 @@ def render_vpm_index_html(
         </div>
         <div class="feature-box">
           <div class="feature-title">5-Language PWA, Upvote Queue &amp; 24/7 Auto-DJ</div>
-          <p class="feature-desc">Install the Web Remote as a mobile PWA with Share-Target (&ldquo;Share &rarr; VR-Video&rdquo;), Democratic Upvote Queue, 24/7 Auto-DJ fallback, and scheduled event timetables.</p>
+          <p class="feature-desc">Install the Web Remote as a mobile PWA with Share-Target (&ldquo;Share &rarr; VR-Video&rdquo;), dedicated Web Radio tab, Democratic Upvote Queue, 3-mode 24/7 Auto-DJ, and scheduled event timetables.</p>
         </div>
         <div class="feature-box">
-          <div class="feature-title">Creator Event-API, Lighting Hook &amp; 4 Creator Prefabs</div>
-          <p class="feature-desc">Drive world automation via the Public Creator Event-API and drop-in <code>VRVideoCinemaLightingHook</code>, plus 4 Creator Prefabs including grabbable <code>VRVideo_PortableRemote</code> and Multi-Zone Secondary Screens.</p>
+          <div class="feature-title">8 3D Creator Prefabs, Event-API &amp; Lighting Hook</div>
+          <p class="feature-desc">Automate your world with the Public Creator Event-API and drop-in <code>VRVideoCinemaLightingHook</code>, plus 8 Quest-safe Blender PBR <code>.fbx</code> prefabs (including <code>VRVideo_PortableRemote</code> + Charging Dock, <code>VRVideo_WallMountTV</code>, <code>VRVideo_QRStand_Tabletop</code>) and Multi-Zone Secondary Screens with 1-Click Auto-Attach.</p>
         </div>
         <div class="feature-box">
           <div class="feature-title">Audio DSP, Smooth Fades &amp; Synced A-B Repeat</div>
@@ -745,7 +838,7 @@ def render_vpm_index_html(
       <ol class="steps">
         <li>Click <strong>Add to VRChat Creator Companion (VCC)</strong> above, or copy the <code>index.json</code> URL into VCC under <strong>Settings &rarr; Packages &rarr; Add Repository</strong>.</li>
         <li>Open your VRChat Worlds project in VCC and add <strong>{esc_display_name}</strong> (<code>{esc_pkg_name}</code>).</li>
-        <li>In Unity, open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> to drop in any of the 4 Creator Prefabs (including <code>VRVideo_PortableRemote</code>) and optionally bake your NethServer 8 relay URL or World Profile slug.</li>
+        <li>In Unity, open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> (<code>VRVideoSetupWindow</code>) to spawn any of the 8 3D Creator Prefabs (4 Complete Rigs + 4 Modular Add-Ons with 1-Click Auto-Attach) and optionally bake your NethServer 8 relay URL or World Profile slug.</li>
       </ol>
     </section>
 

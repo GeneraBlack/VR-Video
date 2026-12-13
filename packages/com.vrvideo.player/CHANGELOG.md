@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.3.0] — 2026-12-13
+- **Production 3D Creator Prefab Suite (8 Drop-In Prefabs, 15 Quest-Safe Blender `.fbx` Models & 9 Shared PBR Materials):**
+  - Replaced placeholder Unity primitive geometry with 15 deterministically generated, beveled, Quest-safe `.fbx` hardware meshes under `Runtime/Prefabs/Models/` (`28,250` tris combined across all 15 models, `0` non-manifold edges, `0` ngons, clean UVs + lightmap UV2 via `VRVideoModelImporterPostprocessor.cs`).
+  - Added 9 shared Built-In `Standard` PBR materials (`VRV_Mat_AnodizedDark`, `VRV_Mat_BrushedTitanium`, `VRV_Mat_MatteChassis`, `VRV_Mat_AcousticGrille`, `VRV_Mat_WalnutWood`, `VRV_Mat_SatinBrass`, `VRV_Mat_DarkGlass`, `VRV_Mat_EmissiveCyan`, `VRV_Mat_EmissiveMagenta`) persisted in `Runtime/Prefabs/Assets/` for crisp PC + Quest/Android/iOS rendering with zero external shader dependencies.
+  - **4 Complete All-In-One 3D Rigs:**
+    - `VRVideo_ModernGlass.prefab` — Beveled OLED Frame (`VRV_ModernGlass_Frame`), architectural Soundbar (`VRV_ModernGlass_Soundbar`), and angled Floor Pedestal (`VRV_ModernGlass_Pedestal`).
+    - `VRVideo_CinemaConsole.prefab` — Grand 21:9 Walnut & Satin-Brass Proscenium (`VRV_Cinema_Frame21x9`), Cinema Podium (`VRV_Cinema_Podium`), and dual Studio Speaker Towers (`VRV_StudioSpeakerTower`) wired into `audioLinkBridge.extraSpeakers[]`.
+    - `VRVideo_ClubDJDeck.prefab` — Aluminum Box-Truss Stage Gantry (`VRV_Club_TrussStage`) framing Main Screen + dual `visualizerOnlyRenderers[]` wings, Pro Club DJ Booth (`VRV_Club_DJBooth`), and dual Sub Stacks (`VRV_Club_SubStack`) wired into `extraSpeakers[]`.
+    - `VRVideo_WallMountTV.prefab` **[NEW]** — Frameless 16:9 Wall-Mount OLED (`VRV_WallTV_Frame`) + Recessed Wall Control Dock (`VRV_WallControlDock`) anchored flush at `Z = 0` wall pivot.
+  - **4 Modular Plug-In Add-Ons + 1-Click Auto-Attach in `VRVideoSetupWindow`:**
+    - `VRVideo_PortableRemote.prefab` *(Upgraded)* — Unibody rounded-aluminum handheld tablet (`VRV_PortableTablet_Body`) seated in a weighted Magnetic Charging Dock (`VRV_PortableTablet_Dock`) with `homeTransform` anchored inside the dock cradle for 1-click `ResetPosition()` snap-back.
+    - `VRVideo_SecondaryScreen_TV.prefab` **[NEW]** — Sculpted Bar/DJ Secondary Monitor (`VRV_SecondaryMonitor`) + 16:9 `VRVideo/ScreenVisualizer` quad + rear Ambilight strip (auto-attaches to `screenManager.secondaryScreens[]` & `ambilightDriver.ambilightRenderers[]`).
+    - `VRVideo_SpeakerTower_AudioLink.prefab` **[NEW]** — Floor-standing Reference Speaker Tower (`VRV_StudioSpeakerTower`) + configured 3D `AudioSource` (auto-attaches to `audioLinkBridge.extraSpeakers[]`).
+    - `VRVideo_QRStand_Tabletop.prefab` **[NEW]** — Weighted Tabletop QR Tent (`VRV_TabletopQrStand`) + new zero-network-overhead `VRVideoQrStand` UdonSharp listener (`core.uiListeners[]`) displaying active Room QR, `ROOM 01..512`, short portal URL, and In-World PIN when enabled.
+  - **Showcase World 3D Showroom:** Upgraded `VRVideoTestWorldBuilder.cs` with sculpted 3D stage speaker towers, Cinema Control Podium, Bar/DJ Secondary Monitor, Magnetic Tablet Dock + Tabletop QR Stand, and a dedicated Rear-Left 3D Prefab Hardware Showroom.
+  - **Zero NS8 Server Changes Required:** Remains 100% Protocol `v1` compatible with NS8 `v2.2.0` relay.
+
 ## [2.1.0] — 2026-12-13
 - **Per-Room Idle Branding (`Global` / `Custom` / `None`) via Web Remote:** Rooms `01..512` can now choose between the NS8 server's Global/World-Profile poster (`Global`), a room-specific custom event/club poster uploaded from the Smartphone Web Remote (`Custom`), or a clean dark idle screen (`None`) — strictly additive within `protocolVersion: 1`.
   - Added `VRVideoRules.BRANDING_GLOBAL` / `BRANDING_CUSTOM` / `BRANDING_NONE` and `VRVideoRules.ParseRoomBrandingMode(...)`.

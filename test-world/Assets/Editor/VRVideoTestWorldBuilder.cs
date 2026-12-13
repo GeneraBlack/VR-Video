@@ -21,25 +21,27 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat Architectural Showcase & Documentation World (v2.1.0)
+    /// Builds a complete, ready-to-upload English VRChat Architectural Showcase & Documentation World (v2.3.0)
     /// (PC, Quest/Android, iOS) with procedural PBR textures, a luxury modern cinema & exhibition hall,
-    /// and a curated 10-board feature overview demonstrating all VR-Video v2.1.0 capabilities:
+    /// sculpted 3D Blender .fbx stage/lounge hardware + dedicated 3D Prefab Hardware Showroom,
+    /// and a curated 10-board feature overview demonstrating all VR-Video v2.3.0 capabilities:
+    /// 8 Self-Contained 3D Creator Prefabs (4 Complete Rigs: ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV
+    /// + 4 Modular Plug-In Add-Ons with 1-Click Auto-Attach: PortableRemote + Magnetic Dock, SecondaryScreen_TV,
+    /// SpeakerTower_AudioLink, QRStand_Tabletop), 15 Quest-safe .fbx models + 9 Shared Standard PBR Materials,
     /// Per-Room Idle Branding (Global / Custom / None) via Web Remote with [UdonSynced] sync & PIN lock,
     /// Public Creator Event-API + live VRVideoCinemaLightingHook (auto-dim theater lights + club accent rings),
-    /// Grabbable VRVideo_PortableRemote tablet prefab on a lounge side table, Multi-Zone Secondary Bar/DJ Monitor
-    /// with independent 16:9 aspect override (secondaryScreens[]), 0.6s Smooth Audio Fade-In/Out & Audio Zones,
-    /// 3-State Synced Loop (Off/Single/Queue) & Synced A-B Repeat, Karaoke Pro Stage Callouts,
-    /// Self-Hosted DJ Live-HLS Push & Pull Channels, Democratic Upvote Queue, 24/7 Auto-DJ & Event Timetable,
-    /// Opt-In Server Audio DSP (loudnorm, playback speed, pitch-shift), 5-Language PWA + Mobile Share-Target,
-    /// Plex & Subsonic/Navidrome Server Lists, Multi-Tenant World Profiles, YouTube Anti-Bot Diagnostics & Cookies,
+    /// Multi-Zone Secondary Bar/DJ Monitor with independent 16:9 aspect override (secondaryScreens[]),
+    /// 0.6s Smooth Audio Fade-In/Out & Audio Zones, 3-State Synced Loop (Off/Single/Queue) & Synced A-B Repeat,
+    /// Karaoke Pro Stage Callouts, Self-Hosted DJ Live-HLS Push & Pull Channels, Democratic Upvote Queue,
+    /// 24/7 Auto-DJ & Event Timetable, Opt-In Server Audio DSP, 5-Language PWA + Mobile Share-Target,
+    /// Plex & Subsonic/Navidrome Server Lists, Multi-Tenant World Profiles, YouTube Anti-Bot Diagnostics,
     /// Discord Webhooks, Swappable Idle Event Branding, Multi-Instance Watch-Party Event-Sync,
     /// In-World Now-Playing / Up-Next Screen Toast, 40k+ 24/7 Internet Radio, YouTube Playlist & SoundCloud Set Import,
     /// Host/Guest Mode, Auto-Aspect FitInside + AVPro Stride Fix, dedicated visualizerOnlyRenderers[] towers,
     /// 3-Line Karaoke Stage Mode + LRCLIB Synced Lyrics, True In-World 4-Digit Room PIN Lock,
     /// 512 Collision-Free Auto-Assigned Rooms + 512 Shared Media Pool, Full 2,048-Item In-World Search &
     /// Series -> Season -> Episode Grouping, Jellyfin FLAC-to-MP3 Audio, Cover-Art + 5 GPU Visualizer themes,
-    /// Real-Time GPU Ambilight, 3D SBS/OU Cinema & Comfort, Fair-Queue / Vote-to-Skip / Approval,
-    /// and 4 Drop-In Creator Prefabs (ModernGlass, CinemaConsole, ClubDJDeck, PortableRemote).
+    /// Real-Time GPU Ambilight, 3D SBS/OU Cinema & Comfort, and Fair-Queue / Vote-to-Skip / Approval.
     /// </summary>
     public static class VRVideoTestWorldBuilder
     {
@@ -74,6 +76,7 @@ namespace VRVideo.TestWorld
             public Material LedEmerald;
             public Material StageAmbilight;
             public Material LogoEmblem;
+            public Cubemap StudioReflection;
         }
 
         [MenuItem("Tools/VR-Video/Build Test World Scene")]
@@ -192,6 +195,14 @@ namespace VRVideo.TestWorld
                     new Vector3(4.15f, 1.95f, -0.05f), new Vector3(6.80f, 1.75f, 3.40f), 54f);
                 CaptureShot(cam, rt, tex, Path.Combine(outDir, "08_v200_remote_and_zone.png"),
                     new Vector3(2.68f, 1.30f, -3.55f), new Vector3(2.18f, 0.90f, -2.48f), 42f);
+
+                // Dedicated v2.3.0 3D Hardware & Prefab Showroom Close-Up Studio Shots
+                CaptureShot(cam, rt, tex, Path.Combine(outDir, "v230_podium_and_speakers.png"),
+                    new Vector3(-0.15f, 2.05f, -5.25f), new Vector3(-0.20f, 1.65f, 1.50f), 60f);
+                CaptureShot(cam, rt, tex, Path.Combine(outDir, "v230_lounge_tablet_qr.png"),
+                    new Vector3(2.75f, 1.24f, -3.52f), new Vector3(2.24f, 0.94f, -2.48f), 38f);
+                CaptureShot(cam, rt, tex, Path.Combine(outDir, "v230_prefab_showroom.png"),
+                    new Vector3(-7.15f, 1.85f, -8.35f), new Vector3(-10.55f, 1.35f, -11.95f), 58f);
             }
             finally
             {
@@ -244,11 +255,11 @@ namespace VRVideo.TestWorld
             EnsureTmpEssentialResources();
             EnsureVRVideoProgramAssetsAndCompile();
 
-            // Build all 4 self-contained VPM Creator Prefabs with freshly compiled UdonSharp bytecode
+            // Build all 8 self-contained 3D VPM Creator Prefabs & 9 PBR Materials with freshly compiled UdonSharp bytecode
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             VRVideoSetupWindow.GenerateCreatorPrefabs();
 
-            // Generate procedural 512x512 PBR textures & upgrade/save all material assets
+            // Generate procedural 512x512 PBR textures, studio reflection cubemap & upgrade/save all material assets
             MaterialPalette mat = BuildTexturesAndMaterials();
 
             // Start fresh scene for VRVideoTestWorld.unity
@@ -256,9 +267,15 @@ namespace VRVideo.TestWorld
 
             // ---- Lighting & Atmospheric Depth (Max 1 Directional + 6 Point Lights) ----
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.22f, 0.27f, 0.38f);
-            RenderSettings.ambientEquatorColor = new Color(0.17f, 0.19f, 0.25f);
-            RenderSettings.ambientGroundColor = new Color(0.09f, 0.10f, 0.14f);
+            RenderSettings.ambientSkyColor = new Color(0.24f, 0.29f, 0.40f);
+            RenderSettings.ambientEquatorColor = new Color(0.18f, 0.21f, 0.27f);
+            RenderSettings.ambientGroundColor = new Color(0.10f, 0.11f, 0.15f);
+            if (mat.StudioReflection != null)
+            {
+                RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+                RenderSettings.customReflectionTexture = mat.StudioReflection;
+                RenderSettings.reflectionIntensity = 0.85f;
+            }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = new Color(0.055f, 0.068f, 0.10f);
@@ -271,7 +288,7 @@ namespace VRVideo.TestWorld
             CreatePointLight(lightingRoot.transform, "LoungeWarmLight", new Vector3(0f, 5.4f, -3.2f), new Color(1.0f, 0.90f, 0.76f), 1.45f, 17f);
             CreatePointLight(lightingRoot.transform, "GalleryPoolLeft", new Vector3(-8.5f, 4.8f, 0.2f), new Color(1.0f, 0.93f, 0.84f), 1.30f, 16f);
             CreatePointLight(lightingRoot.transform, "GalleryPoolRight", new Vector3(8.5f, 4.8f, 0.2f), new Color(1.0f, 0.93f, 0.84f), 1.30f, 16f);
-            CreatePointLight(lightingRoot.transform, "FoyerRearWash", new Vector3(0f, 5.2f, -10.8f), new Color(0.96f, 0.92f, 0.86f), 1.35f, 16f);
+            CreatePointLight(lightingRoot.transform, "FoyerRearWash", new Vector3(-2.4f, 5.0f, -10.8f), new Color(0.96f, 0.93f, 0.88f), 1.50f, 19f);
             Light loungeWarmLight = lightingRoot.transform.Find("LoungeWarmLight").GetComponent<Light>();
             Light galleryPoolLeft = lightingRoot.transform.Find("GalleryPoolLeft").GetComponent<Light>();
             Light galleryPoolRight = lightingRoot.transform.Find("GalleryPoolRight").GetComponent<Light>();
@@ -282,7 +299,8 @@ namespace VRVideo.TestWorld
             BuildArchitecturalHallShell(env.transform, mat);
             BuildCeilingArchitecture(env.transform, mat);
             BuildWallAlcovesAndPilasters(env.transform, mat);
-            BuildGrandCinemaStage(env.transform, mat);
+            List<AudioSource> stageSpeakerSources = new List<AudioSource>();
+            BuildGrandCinemaStage(env.transform, mat, stageSpeakerSources);
             BuildExecutiveControlPlaza(env.transform, mat);
             BuildTieredCinemaLounge(env.transform, mat);
             BuildSideMultiScreenLoungeNook(env.transform, mat);
@@ -355,11 +373,21 @@ namespace VRVideo.TestWorld
                 VRVideoSetupWindow.BakeNs8Slots(remote, "https://vrvideo.bls-isp.net", VRVideoRules.MAX_SLOTS, VRVideoRules.MAX_SERVER_LIST_SLOTS);
             }
 
-            // Remove default compact AmbilightRim from skin 0 and replace with full-stage + side-nook cinema Ambilight surfaces
-            Transform defaultRim = rig.transform.Find("AmbilightRim");
-            if (defaultRim != null)
+            // Remove default compact AmbilightRim & skin-0 3D props and replace with full-stage cinema proscenium + sculpted Cinema Podium & Speaker Towers
+            string[] skinPropsToStrip = new string[]
             {
-                UnityEngine.Object.DestroyImmediate(defaultRim.gameObject);
+                "AmbilightRim",
+                "VRV_ModernGlass_Frame",
+                "VRV_ModernGlass_Soundbar",
+                "VRV_ModernGlass_Pedestal"
+            };
+            for (int i = 0; i < skinPropsToStrip.Length; i++)
+            {
+                Transform propTf = rig.transform.Find(skinPropsToStrip[i]);
+                if (propTf != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(propTf.gameObject);
+                }
             }
 
             // Reposition Main Cinema Screen (7.2m x 4.05m 16:9) inside the chamfered stage proscenium
@@ -486,11 +514,25 @@ namespace VRVideo.TestWorld
             if (rpCol != null) UnityEngine.Object.DestroyImmediate(rpCol);
             if (mainScreenRenderer != null) rightPillar.GetComponent<Renderer>().sharedMaterial = mainScreenRenderer.sharedMaterial;
 
-            // ---- Secondary Bar/DJ Preview Monitor (secondaryScreens[] with 16:9 override) ----
-            Renderer barDjPreviewRenderer = BuildBarDjPreviewMonitor(env.transform, rig.transform, mainScreenRenderer, mat);
+            // ---- Secondary Bar/DJ Preview Monitor (VRV_SecondaryMonitor.fbx, secondaryScreens[] with 16:9 override + Ambilight) ----
+            Renderer barDjAmbilightRenderer;
+            Renderer barDjPreviewRenderer = BuildBarDjPreviewMonitor(env.transform, rig.transform, mainScreenRenderer, mat, out barDjAmbilightRenderer);
 
-            // ---- Lounge Side Table + Grabbable VRVideo_PortableRemote Tablet ----
-            VRVideoPortableRemote portableRemote = BuildPortableRemoteLoungeStation(env.transform, rig.transform, core, audioBridge, remote, mat);
+            // ---- 3D Prefab Hardware Showroom (WallMountTV + ClubDJDeck + ClubSubStack + ModernGlassPedestal) ----
+            Renderer showroomWallTvRenderer = BuildPrefabShowroom(env.transform, rig.transform, mainScreenRenderer, mat);
+
+            if (ambilightDriver != null && barDjAmbilightRenderer != null)
+            {
+                List<Renderer> updatedAmb = new List<Renderer>();
+                if (ambilightDriver.ambilightRenderers != null) updatedAmb.AddRange(ambilightDriver.ambilightRenderers);
+                updatedAmb.Add(barDjAmbilightRenderer);
+                ambilightDriver.ambilightRenderers = updatedAmb.ToArray();
+                EditorUtility.SetDirty(ambilightDriver);
+            }
+
+            // ---- Lounge Side Table + Grabbable VRVideo_PortableRemote (+ Magnetic Dock) & Live VRVideo_QRStand_Tabletop ----
+            VRVideoQrStand loungeQrStand;
+            VRVideoPortableRemote portableRemote = BuildPortableRemoteLoungeStation(env.transform, rig.transform, core, audioBridge, remote, mat, out loungeQrStand);
 
             // ---- Live VRVideoCinemaLightingHook (Auto-Dim Overhead Lights + Club Audio Accent Rings) ----
             GameObject clubAccentRings = BuildClubAudioAccentRings(env.transform, mat);
@@ -514,12 +556,13 @@ namespace VRVideo.TestWorld
                 List<UdonSharpBehaviour> uiList = new List<UdonSharpBehaviour>();
                 if (uiCtrl != null) uiList.Add(uiCtrl);
                 if (portableRemote != null) uiList.Add(portableRemote);
+                if (loungeQrStand != null) uiList.Add(loungeQrStand);
                 core.uiListeners = uiList.ToArray();
                 EditorUtility.SetDirty(core);
             }
 
             // Register main + side + Creator Outputs Lab monitor screens on screenRenderers[],
-            // wire Bar/DJ Preview Monitor on secondaryScreens[] with independent 16:9 aspect override,
+            // wire Bar/DJ Preview Monitor + Showroom WallTV on secondaryScreens[] with independent 16:9 aspect overrides,
             // and keep tall flanking towers strictly on visualizerOnlyRenderers[] so live video NEVER stretches on them!
             List<Renderer> screenList = new List<Renderer>();
             if (mainScreenRenderer != null) screenList.Add(mainScreenRenderer);
@@ -533,17 +576,30 @@ namespace VRVideo.TestWorld
                 rightPillar.GetComponent<Renderer>()
             };
 
+            List<Renderer> secondaryList = new List<Renderer>();
+            List<int> secondaryAspects = new List<int>();
+            if (barDjPreviewRenderer != null)
+            {
+                secondaryList.Add(barDjPreviewRenderer);
+                secondaryAspects.Add(VRVideoRules.ASPECT_16_9);
+            }
+            if (showroomWallTvRenderer != null)
+            {
+                secondaryList.Add(showroomWallTvRenderer);
+                secondaryAspects.Add(VRVideoRules.ASPECT_16_9);
+            }
+
             List<Renderer> allVisTargets = new List<Renderer>(screenList);
-            if (barDjPreviewRenderer != null) allVisTargets.Add(barDjPreviewRenderer);
+            allVisTargets.AddRange(secondaryList);
             allVisTargets.AddRange(visualizerTowers);
 
             if (screenMgr != null)
             {
                 screenMgr.screenRenderers = videoScreens;
-                if (barDjPreviewRenderer != null)
+                if (secondaryList.Count > 0)
                 {
-                    screenMgr.secondaryScreens = new Renderer[] { barDjPreviewRenderer };
-                    screenMgr.secondaryScreenAspectModes = new int[] { VRVideoRules.ASPECT_16_9 };
+                    screenMgr.secondaryScreens = secondaryList.ToArray();
+                    screenMgr.secondaryScreenAspectModes = secondaryAspects.ToArray();
                 }
                 screenMgr.visualizerOnlyRenderers = visualizerTowers;
                 screenMgr.ambilightDriver = ambilightDriver;
@@ -556,28 +612,35 @@ namespace VRVideo.TestWorld
                 uiCtrl.subtitleController = subtitleCtrl;
                 uiCtrl.visualizerTargetRenderers = allVisTargets.ToArray();
 
-                // Center combined 4-Tab Panel + right-hand SideQrRemotePanel wing over the Console Desk with ~11cm clear floating gap
+                // Seat combined 4-Tab Control Deck + right-hand SideQrRemotePanel flush over sculpted VRV_Cinema_Podium (16 deg)
                 RectTransform panelRt = uiCtrl.GetComponent<RectTransform>();
                 if (panelRt != null)
                 {
-                    panelRt.anchoredPosition3D = new Vector3(-0.28f, 1.66f, -1.60f);
-                    panelRt.localRotation = Quaternion.Euler(14f, 0f, 0f);
-                    panelRt.localScale = new Vector3(0.0017f, 0.0017f, 0.0017f);
+                    panelRt.anchoredPosition3D = new Vector3(-0.25f, 1.78f, -1.36f);
+                    panelRt.localRotation = Quaternion.Euler(16f, 0f, 0f);
+                    panelRt.localScale = new Vector3(0.00145f, 0.00145f, 0.00145f);
                     EditorUtility.SetDirty(panelRt);
                 }
                 else
                 {
-                    uiCtrl.transform.localPosition = new Vector3(-0.28f, 1.66f, -1.60f);
-                    uiCtrl.transform.localRotation = Quaternion.Euler(14f, 0f, 0f);
-                    uiCtrl.transform.localScale = new Vector3(0.0017f, 0.0017f, 0.0017f);
+                    uiCtrl.transform.localPosition = new Vector3(-0.25f, 1.78f, -1.36f);
+                    uiCtrl.transform.localRotation = Quaternion.Euler(16f, 0f, 0f);
+                    uiCtrl.transform.localScale = new Vector3(0.00145f, 0.00145f, 0.00145f);
                 }
                 EditorUtility.SetDirty(uiCtrl);
             }
 
-            // Link AudioLink explicitly
-            if (audioBridge != null && audioLinkBehaviour != null)
+            // Link AudioLink & Stage Studio Speaker Tower AudioSources explicitly
+            if (audioBridge != null)
             {
-                audioBridge.audioLinkBehaviour = audioLinkBehaviour;
+                if (audioLinkBehaviour != null)
+                {
+                    audioBridge.audioLinkBehaviour = audioLinkBehaviour;
+                }
+                if (stageSpeakerSources.Count > 0)
+                {
+                    audioBridge.extraSpeakers = stageSpeakerSources.ToArray();
+                }
                 EditorUtility.SetDirty(audioBridge);
             }
 
@@ -663,7 +726,7 @@ namespace VRVideo.TestWorld
             };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[VRVideoTestWorld] Saved v2.1.0 Architectural Showcase scene to " + ScenePath +
+            Debug.Log("[VRVideoTestWorld] Saved v2.3.0 Architectural Showcase scene to " + ScenePath +
                 " (AudioLink linked: " + (audioLinkBehaviour != null) + ", TMP labels: " + allTmp.Length + ", font repairs: " + fixedFonts + ").");
         }
 
@@ -722,9 +785,86 @@ namespace VRVideo.TestWorld
             ConfigureAndLoadTexture("VRVideo_WorldThumbnail_4x3.png", TextureWrapMode.Clamp, 2048);
             ConfigureAndLoadTexture("VRVideo_WorldThumbnail_16x9.png", TextureWrapMode.Clamp, 2048);
             p.LogoEmblem = CreateUnlitTextureMaterial("LogoEmblemMat.mat", texLogo);
+            p.StudioReflection = BuildOrLoadStudioReflectionCubemap();
 
             AssetDatabase.SaveAssets();
             return p;
+        }
+
+        private static Cubemap BuildOrLoadStudioReflectionCubemap()
+        {
+            string assetPath = TexturesDir + "/VRVideo_StudioReflection.asset";
+            Cubemap existing = AssetDatabase.LoadAssetAtPath<Cubemap>(assetPath);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            const int size = 64;
+            Cubemap cube = new Cubemap(size, TextureFormat.RGBA32, true);
+            cube.name = "VRVideo_StudioReflection";
+
+            CubemapFace[] faces = new CubemapFace[]
+            {
+                CubemapFace.PositiveX,
+                CubemapFace.NegativeX,
+                CubemapFace.PositiveY,
+                CubemapFace.NegativeY,
+                CubemapFace.PositiveZ,
+                CubemapFace.NegativeZ
+            };
+
+            Color skyTop = new Color(0.72f, 0.78f, 0.88f, 1f);
+            Color warmSoftbox = new Color(0.95f, 0.88f, 0.76f, 1f);
+            Color horizonCyan = new Color(0.24f, 0.42f, 0.56f, 1f);
+            Color floorDark = new Color(0.10f, 0.12f, 0.16f, 1f);
+
+            for (int f = 0; f < faces.Length; f++)
+            {
+                CubemapFace face = faces[f];
+                Color[] pixels = new Color[size * size];
+                for (int y = 0; y < size; y++)
+                {
+                    float v = (y + 0.5f) / size * 2f - 1f;
+                    for (int x = 0; x < size; x++)
+                    {
+                        float u = (x + 0.5f) / size * 2f - 1f;
+                        Vector3 dir;
+                        switch (face)
+                        {
+                            case CubemapFace.PositiveX: dir = new Vector3(1f, -v, -u); break;
+                            case CubemapFace.NegativeX: dir = new Vector3(-1f, -v, u); break;
+                            case CubemapFace.PositiveY: dir = new Vector3(u, 1f, v); break;
+                            case CubemapFace.NegativeY: dir = new Vector3(u, -1f, -v); break;
+                            case CubemapFace.PositiveZ: dir = new Vector3(u, -v, 1f); break;
+                            default: dir = new Vector3(-u, -v, -1f); break;
+                        }
+                        dir.Normalize();
+
+                        Color c;
+                        if (dir.y >= 0f)
+                        {
+                            c = Color.Lerp(horizonCyan, skyTop, Mathf.Pow(dir.y, 0.65f));
+                            // Overhead warm softbox specular strips for crisp metallic titanium & brass highlights
+                            if (dir.y > 0.65f && Mathf.Abs(dir.x) < 0.45f)
+                            {
+                                c = Color.Lerp(c, warmSoftbox, 0.55f);
+                            }
+                        }
+                        else
+                        {
+                            c = Color.Lerp(horizonCyan * 0.65f, floorDark, Mathf.Pow(-dir.y, 0.55f));
+                        }
+                        pixels[y * size + x] = c;
+                    }
+                }
+                cube.SetPixels(pixels, face);
+            }
+            cube.Apply(true, false);
+
+            AssetDatabase.CreateAsset(cube, assetPath);
+            EditorUtility.SetDirty(cube);
+            return cube;
         }
 
         private static void WriteProceduralPng(string fileName, Color32[] pixels, int size)
@@ -1369,7 +1509,7 @@ namespace VRVideo.TestWorld
             CreateBox(spot.transform, "Lens", new Vector3(0f, 0f, 0.12f), new Vector3(0.08f, 0.08f, 0.01f), mat.LedSoftWhite, Vector3.zero, false, false);
         }
 
-        private static void BuildGrandCinemaStage(Transform env, MaterialPalette mat)
+        private static void BuildGrandCinemaStage(Transform env, MaterialPalette mat, List<AudioSource> stageSpeakerSources)
         {
             GameObject stageRoot = new GameObject("GrandCinemaStage");
             stageRoot.transform.SetParent(env, false);
@@ -1407,9 +1547,14 @@ namespace VRVideo.TestWorld
             BuildVisualizerTowerFrame(stageRoot.transform, "VisualizerTowerFrameLeft", -5.05f, mat);
             BuildVisualizerTowerFrame(stageRoot.transform, "VisualizerTowerFrameRight", 5.05f, mat);
 
-            // 2 Architectural Studio Monitor Speaker Stacks (x = +-7.4, AudioLink anchored at left stack)
-            BuildStudioMonitorStack(stageRoot.transform, "SpeakerStackLeft", new Vector3(-7.4f, 0.18f, 10.55f), 14f, mat.LedCyan, mat);
-            BuildStudioMonitorStack(stageRoot.transform, "SpeakerStackRight", new Vector3(7.4f, 0.18f, 10.55f), -14f, mat.LedViolet, mat);
+            // 2 Sculpted 3D Studio Reference Speaker Towers (VRV_StudioSpeakerTower.fbx, AudioLink anchored at left stack)
+            AudioSource leftSrc = BuildStudioMonitorStack(stageRoot.transform, "SpeakerStackLeft", new Vector3(-7.4f, 0.18f, 10.55f), 14f, mat.LedCyan, mat);
+            AudioSource rightSrc = BuildStudioMonitorStack(stageRoot.transform, "SpeakerStackRight", new Vector3(7.4f, 0.18f, 10.55f), -14f, mat.LedViolet, mat);
+            if (stageSpeakerSources != null)
+            {
+                if (leftSrc != null) stageSpeakerSources.Add(leftSrc);
+                if (rightSrc != null) stageSpeakerSources.Add(rightSrc);
+            }
         }
 
         private static void BuildVisualizerTowerFrame(Transform parent, string name, float xPos, MaterialPalette mat)
@@ -1427,25 +1572,36 @@ namespace VRVideo.TestWorld
             CreateBox(tower.transform, "CapBottom", new Vector3(0f, 1.24f, 0.02f), new Vector3(1.50f, 0.12f, 0.22f), mat.Gunmetal, Vector3.zero, false, false);
         }
 
-        private static void BuildStudioMonitorStack(Transform parent, string name, Vector3 pos, float yRot, Material accentLed, MaterialPalette mat)
+        private static AudioSource BuildStudioMonitorStack(Transform parent, string name, Vector3 pos, float yRot, Material accentLed, MaterialPalette mat)
         {
             GameObject stack = new GameObject(name);
             stack.transform.SetParent(parent, false);
             stack.transform.localPosition = pos;
             stack.transform.localRotation = Quaternion.Euler(0f, yRot, 0f);
 
-            // Subwoofer cabinet
-            CreateBox(stack.transform, "SubCabinet", new Vector3(0f, 0.60f, 0f), new Vector3(1.00f, 1.20f, 0.88f), mat.Gunmetal, Vector3.zero, true, true);
-            CreateBox(stack.transform, "SubGrill", new Vector3(0f, 0.60f, -0.445f), new Vector3(0.84f, 0.98f, 0.04f), mat.BezelDark, Vector3.zero, false, false);
-            CreateBox(stack.transform, "SubWalnutLeft", new Vector3(-0.52f, 0.60f, 0f), new Vector3(0.06f, 1.18f, 0.86f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(stack.transform, "SubWalnutRight", new Vector3(0.52f, 0.60f, 0f), new Vector3(0.06f, 1.18f, 0.86f), mat.WalnutTrim, Vector3.zero, false, false);
+            // Low architectural plinth + glowing accent lip beneath the sculpted 3D Reference Speaker Tower
+            CreateBox(stack.transform, "SpeakerPlinth", new Vector3(0f, 0.07f, 0f), new Vector3(1.12f, 0.14f, 0.96f), mat.BezelDark, Vector3.zero, true, true);
+            CreateBox(stack.transform, "StatusLedStrip", new Vector3(0f, 0.025f, -0.49f), new Vector3(0.92f, 0.03f, 0.02f), accentLed, Vector3.zero, false, false);
 
-            // Upper line-array studio monitor tower
-            CreateBox(stack.transform, "MidCabinet", new Vector3(0f, 2.22f, 0.06f), new Vector3(0.82f, 1.96f, 0.70f), mat.Gunmetal, Vector3.zero, true, true);
-            CreateBox(stack.transform, "MidGrill", new Vector3(0f, 2.22f, -0.295f), new Vector3(0.68f, 1.72f, 0.04f), mat.BezelDark, Vector3.zero, false, false);
-            CreateBox(stack.transform, "DriverWaveguideTop", new Vector3(0f, 2.66f, -0.32f), new Vector3(0.46f, 0.36f, 0.03f), mat.BrassAccent, Vector3.zero, false, false);
-            CreateBox(stack.transform, "DriverWaveguideMid", new Vector3(0f, 1.88f, -0.32f), new Vector3(0.50f, 0.50f, 0.03f), mat.Gunmetal, Vector3.zero, false, false);
-            CreateBox(stack.transform, "StatusLedStrip", new Vector3(0f, 1.24f, -0.45f), new Vector3(0.60f, 0.03f, 0.02f), accentLed, Vector3.zero, false, false);
+            GameObject tower = VRVideoSetupWindow.InstantiateModelWithSharedPbr(
+                "VRV_StudioSpeakerTower",
+                stack.transform,
+                new Vector3(0f, 0.14f, 0f),
+                Vector3.zero,
+                VRVideoSetupWindow.PackagePrefabAssetsDir,
+                true);
+            tower.transform.localScale = new Vector3(1.48f, 1.48f, 1.48f);
+
+            GameObject audioObj = new GameObject("SpeakerAudioSource");
+            audioObj.transform.SetParent(tower.transform, false);
+            audioObj.transform.localPosition = new Vector3(0f, 1.15f, -0.22f);
+            AudioSource src = audioObj.AddComponent<AudioSource>();
+            src.playOnAwake = false;
+            src.spatialBlend = 0.85f;
+            src.minDistance = 2.5f;
+            src.maxDistance = 30f;
+            src.rolloffMode = AudioRolloffMode.Logarithmic;
+            return src;
         }
 
         private static void BuildExecutiveControlPlaza(Transform env, MaterialPalette mat)
@@ -1456,26 +1612,18 @@ namespace VRVideo.TestWorld
             // Woven designer area rug uniting the Control Console Plaza & Main Lounge seating
             CreateBox(plaza.transform, "LoungePlazaRug", new Vector3(0f, 0.008f, -2.5f), new Vector3(12.4f, 0.016f, 7.6f), mat.LoungeRug, Vector3.zero, false, false);
 
-            // Sculptural Broadcast/Cinema Console Desk at z = -1.60 (2.95m W x 0.62m D x 1.00m H)
+            // Sculpted 3D Walnut & Satin-Brass Cinema Control Podium (VRV_Cinema_Podium.fbx) at z = -1.52
             GameObject desk = new GameObject("ExecutiveConsoleDesk");
             desk.transform.SetParent(plaza.transform, false);
-            desk.transform.localPosition = new Vector3(0f, 0f, -1.60f);
+            desk.transform.localPosition = new Vector3(0f, 0f, -1.52f);
 
-            // Recessed plinth + slim cyan under-glow perimeter strip
-            CreateBox(desk.transform, "DeskPlinth", new Vector3(0f, 0.07f, 0f), new Vector3(2.65f, 0.14f, 0.50f), mat.BezelDark, Vector3.zero, true, true);
-            CreateBox(desk.transform, "DeskCyanUnderGlow", new Vector3(0f, 0.025f, 0f), new Vector3(2.70f, 0.025f, 0.54f), mat.LedCyan, Vector3.zero, false, false);
-
-            // Central gunmetal body + sculptural walnut side cheeks + beveled gunmetal desktop (top at y = 1.00m)
-            CreateBox(desk.transform, "DeskFasciaBody", new Vector3(0f, 0.53f, 0f), new Vector3(2.71f, 0.78f, 0.48f), mat.Gunmetal, Vector3.zero, true, true);
-            CreateBox(desk.transform, "DeskWalnutCheekLeft", new Vector3(-1.415f, 0.48f, 0f), new Vector3(0.12f, 0.96f, 0.60f), mat.WalnutTrim, Vector3.zero, true, true);
-            CreateBox(desk.transform, "DeskWalnutCheekRight", new Vector3(1.415f, 0.48f, 0f), new Vector3(0.12f, 0.96f, 0.60f), mat.WalnutTrim, Vector3.zero, true, true);
-            CreateBox(desk.transform, "DeskTopSurface", new Vector3(0f, 0.96f, 0f), new Vector3(2.95f, 0.08f, 0.62f), mat.Gunmetal, Vector3.zero, true, true);
-            CreateBox(desk.transform, "DeskFrontLedGroove", new Vector3(0f, 0.915f, -0.312f), new Vector3(2.68f, 0.02f, 0.015f), mat.LedCyan, Vector3.zero, false, false);
-
-            // Angled rear gunmetal support struts cleanly behind ControlPanelCanvas (zero poke-through)
-            CreateBox(desk.transform, "RearSupportStrutLeft", new Vector3(-0.72f, 1.24f, 0.21f), new Vector3(0.065f, 0.50f, 0.065f), mat.Gunmetal, new Vector3(14f, 0f, 0f), false, false);
-            CreateBox(desk.transform, "RearSupportStrutRight", new Vector3(0.72f, 1.24f, 0.21f), new Vector3(0.065f, 0.50f, 0.065f), mat.Gunmetal, new Vector3(14f, 0f, 0f), false, false);
-            CreateBox(desk.transform, "RearSupportCrossbar", new Vector3(0f, 1.44f, 0.25f), new Vector3(1.62f, 0.055f, 0.055f), mat.Gunmetal, new Vector3(14f, 0f, 0f), false, false);
+            VRVideoSetupWindow.InstantiateModelWithSharedPbr(
+                "VRV_Cinema_Podium",
+                desk.transform,
+                Vector3.zero,
+                Vector3.zero,
+                VRVideoSetupWindow.PackagePrefabAssetsDir,
+                true);
         }
 
         private static void BuildTieredCinemaLounge(Transform env, MaterialPalette mat)
@@ -1660,8 +1808,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(7.4f, 0.68f),
                 cyan,
-                "VR-VIDEO v2.1.0  |  PER-ROOM BRANDING, LIVE DJ, EVENT-API & PWA",
-                "Per-Room Idle Branding (Global / Custom / None)  |  Creator Event-API + Auto-Dim Lights  |  Grabbable Remote  |  Live-HLS",
+                "VR-VIDEO v2.3.0  |  8 3D CREATOR PREFABS, AUTO-ATTACH & LIVE SUITE",
+                "15 Quest-Safe Blender .fbx Models  |  4 Complete Rigs + 4 Modular Add-Ons  |  Per-Room Branding & Event-API",
                 mat);
 
             // 2. Side Screen Sync Plaque above SideWallScreen
@@ -1676,16 +1824,16 @@ namespace VRVideo.TestWorld
                 "Zero-Copy secondaryScreens[] Overrides + Auto-Aspect (16:9 / 9:16 / 4:3 / 21:9) + 5 GPU Visualizers",
                 mat);
 
-            // 3. Podium Plaque flush on front fascia of Executive Console Desk
+            // 3. Podium Plaque flush on front fascia of sculpted Cinema Control Podium
             CreateCompactBanner(
                 boardsRoot.transform,
                 "PodiumLabel",
-                new Vector3(0f, 0.56f, -1.895f),
+                new Vector3(0f, 0.56f, -1.91f),
                 Vector3.zero,
-                new Vector2(2.35f, 0.44f),
+                new Vector2(1.24f, 0.30f),
                 emerald,
-                "VR-VIDEO v2.1.0  |  CONTROL DECK",
-                "Per-Room Idle Branding  |  3-State Loop + A-B Repeat  |  PWA + 512 Rooms",
+                "VR-VIDEO v2.3.0  |  CONTROL DECK",
+                "3D Cinema Podium  |  3-State Loop + A-B  |  512 Rooms",
                 mat);
 
             // 4. Entry Left Angled Glass Monolith: 00 / WELCOME & GALLERY MAP
@@ -1697,15 +1845,14 @@ namespace VRVideo.TestWorld
                 new Vector2(2.70f, 1.98f),
                 cyan,
                 "00 / WELCOME & GALLERY MAP",
-                "VR-Video v2.1.0 Architectural Showcase",
-                "<b>VR-Video v2.1.0</b> is an open-source, update-stable VRChat cinema, club, live-DJ, radio, and karaoke suite for <b>PC, Quest/Android, and iOS</b> -- 100% usable inside VR, with optional NethServer 8 (NS8) superpowers:\n\n" +
-                "  <color=#7DD3FC><b>- Center Plaza:</b></color> 4-Tab Control Deck (3-State Loop + A-B Repeat), Bar/DJ Secondary Zone Screen & Grabbable Portable Remote.\n" +
-                "  <color=#7DD3FC><b>- Creator I/O Lab Pods (Left / Right Front):</b></color> Live Zero-Code Buttons (Karaoke, World PIN), Extra Screen, Ambilight & Event-API.\n" +
-                "  <color=#7DD3FC><b>- Front Cinema Stage:</b></color> 7.2m Auto-Aspect Screen with Live Cinema Lighting Hook, Per-Room Idle Branding, Karaoke Toast & Visualizer Towers.\n" +
-                "  <color=#7DD3FC><b>- Left Gallery (01 - 03):</b></color> Live DJ Push-HLS/Radio/Plex/Subsonic, Per-Room Branding/Visualizers, Auto-Aspect, Audio DSP & 0.6s Fade.\n" +
-                "  <color=#7DD3FC><b>- Right Gallery (04 - 06):</b></color> 512 Rooms/Per-Room Posters/Upvote Queue/PWA Share-Target, 2,048 Search/Series & Auto-DJ/Discord/YouTube.\n" +
-                "  <color=#7DD3FC><b>- Rear Gallery (07 - 08):</b></color> 10-Row Comparison Matrix & 1-Click VCC Setup with 4 Self-Contained Creator Prefabs.",
-                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v2.1.0",
+                "VR-Video v2.3.0 Architectural Showcase",
+                "<b>VR-Video v2.3.0</b> is an open-source, update-stable VRChat cinema, club, live-DJ, radio, and karaoke suite for <b>PC, Quest/Android, and iOS</b> with <b>8 sculpted 3D Creator Prefabs</b> (15 Quest-safe Blender .fbx models + 9 PBR materials):\n\n" +
+                "  <color=#7DD3FC><b>- Center Plaza:</b></color> 3D Cinema Podium + 4-Tab Control Deck, Sculpted Bar/DJ Secondary Monitor, Unibody Portable Remote (+ Magnetic Dock) & Tabletop QR Stand.\n" +
+                "  <color=#7DD3FC><b>- Rear-Left 3D Prefab Showroom:</b></color> Walk up and inspect WallMountTV + WallControlDock, Club DJ Booth, Sub Stack & ModernGlass Pedestal in 3D!\n" +
+                "  <color=#7DD3FC><b>- Front Cinema Stage:</b></color> 7.2m Auto-Aspect Screen flanked by 3D Studio Speaker Towers, Live Cinema Lighting Hook, Per-Room Branding & Visualizer Towers.\n" +
+                "  <color=#7DD3FC><b>- Left & Right Galleries (01 - 06):</b></color> Live DJ Push-HLS/40k Radio/Plex/Subsonic, Event-API, 0.6s Fade, 512 Rooms/Per-Room Posters/PWA & 2,048 Search/Auto-DJ.\n" +
+                "  <color=#7DD3FC><b>- Rear Gallery (07 - 08):</b></color> 10-Row Comparison Matrix & 1-Click VCC Setup with 8 Drop-In 3D Prefabs + 1-Click Auto-Attach.",
+                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v2.3.0",
                 mat,
                 true,
                 mat.LedCyan);
@@ -1720,11 +1867,11 @@ namespace VRVideo.TestWorld
                 emerald,
                 "LIVE DEMO / TRY ALL FEATURES IN 60 SECONDS",
                 "Hands-On Tour at the Center Control Deck",
-                "Walk straight up the promenade to try every v2.1.0 feature live inside VR:\n\n" +
-                "  <color=#6EE7B7><b>[1] Grab the Portable Remote (Right Side Table):</b></color> Pick up <b>VRVideo_PortableRemote.prefab</b>, control Play/Pause, Skip, Volume, Loop & A-B Repeat from any sofa, or tap <b>Dock</b> to snap it back.\n" +
+                "Walk straight up the promenade to try every v2.3.0 feature live inside VR:\n\n" +
+                "  <color=#6EE7B7><b>[1] Grab the Unibody Portable Remote + Inspect QR Stand (Right Table):</b></color> Lift <b>VRVideo_PortableRemote.prefab</b> from its Magnetic Charging Dock, control Play/Pause/Loop/A-B anywhere, or tap <b>Dock</b> to snap it right back beside <b>VRVideo_QRStand_Tabletop</b>!\n" +
                 "  <color=#6EE7B7><b>[2] Watch Live Cinema Lights Dim & Audio Fade (Tab 0 / Tab 1):</b></color> Start a <b>[VIDEO]</b> or <b>[AUDIO]</b> demo -- <b>VRVideoCinemaLightingHook</b> smoothly dims overhead lights, activates club rings & fades audio over 0.6s!\n" +
                 "  <color=#6EE7B7><b>[3] 3-State Loop, A-B Repeat & 2,048 Search (Tab 0 & Tab 2):</b></color> Cycle <b>Loop: Off/Single/Queue</b>, set synced <b>A-B</b> repeat points, search all 2,048 Jellyfin/Plex/Subsonic items & browse <b>[SERIES]</b>.\n" +
-                "  <color=#6EE7B7><b>[4] Per-Room Idle Branding, 512 Rooms & PWA (Side QR):</b></color> Scan QR or copy <b>/r/1</b>..<b>/r/512</b> to open the 5-language PWA (EN/DE/JA/FR/ES), upload a custom room poster (<b>Global / Custom / None</b>), upvote tracks, or tune 40k Radio.",
+                "  <color=#6EE7B7><b>[4] Per-Room Idle Branding, 512 Rooms & 3D Showroom:</b></color> Scan QR or copy <b>/r/1</b>..<b>/r/512</b> for the 5-language PWA (<b>Global / Custom / None</b> posters), then turn left behind Spawn to tour the <b>3D Prefab Hardware Showroom</b>!",
                 "Tip: Enable \"Allow Untrusted URLs\" in VRChat Settings -> Comfort & Safety",
                 mat,
                 true,
@@ -1740,7 +1887,7 @@ namespace VRVideo.TestWorld
                 cyan,
                 "01 / LIVE DJ PUSH-HLS, 40K RADIO, PLEX & SUBSONIC",
                 "Direct-First Resilience, Self-Hosted Live Streams & Full Ecosystem",
-                "VR-Video runs 100% standalone for direct URLs and upgrades seamlessly with NethServer 8 (NS8) v2.1.0:\n\n" +
+                "VR-Video runs 100% standalone for direct URLs and upgrades seamlessly with NethServer 8 (NS8) v2.2.0+:\n\n" +
                 "  <color=#7DD3FC><b>- Self-Hosted DJ Live-HLS Push & Pull Channels:</b></color> Push live OBS/FFmpeg HLS straight over HTTPS 443 with Bearer stream keys (0 firewall rules!) or relay pull channels with live ON AIR badges.\n" +
                 "  <color=#7DD3FC><b>- 24/7 Internet Radio (40,000+ Stations), Playlist Import & Spotify:</b></color> Search 40k+ Radio-Browser stations, import full YouTube Playlists & SoundCloud Sets, or bridge Spotify metadata in 1 click.\n" +
                 "  <color=#7DD3FC><b>- Jellyfin, Plex & Subsonic/Navidrome + FLAC-to-MP3:</b></color> Browse Movies, Series & Music directly from Jellyfin, Plex & Navidrome with automatic <b>FLAC-to-MP3</b> conversion and Quest/iOS Smart-Transcode.\n" +
@@ -1845,7 +1992,7 @@ namespace VRVideo.TestWorld
                 "  <color=#FDA4AF><b>- YouTube Anti-Bot Diagnostics, Cookies (0600) & PO-Token/Proxy:</b></color> Run live extraction probes right inside NS8 Cockpit and upload Netscape cookies or PO-Token URLs safely with strict redaction.\n" +
                 "  <color=#FDA4AF><b>- Discord Webhooks (Events, Live ON AIR & yt-dlp Alerts):</b></color> Debounced SSRF-validated notifications keep staff & community channels informed automatically.\n" +
                 "  <color=#FDA4AF><b>- Privacy-Safe Analytics & Full NS8 Restic Backup:</b></color> 7-day metrics (0 IPs/PII), zero-trust 0600 loopback actions & complete state backup (profiles, live channels, schedules, branding).",
-                "Hardened NethServer 8 v2.1.0 Relay  |  Quest VRAM Safe  |  Zero-Allocation UdonSharp Loops",
+                "Hardened NethServer 8 v2.2.0+ Relay  |  Quest VRAM Safe  |  Zero-Allocation UdonSharp Loops",
                 mat,
                 false,
                 null);
@@ -1858,11 +2005,11 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 rose,
-                "07 / COMPARISON MATRIX -- VR-VIDEO v2.1.0 VS. TRADITIONAL PLAYERS",
-                "10 Reasons World Creators Upgrade to VR-Video v2.1.0",
-                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v2.1.0</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
-                "<color=#FDA4AF><b>01. Creator Event-API</b></color><pos=24%><color=#6EE7B7>Standard Events + Cinema Lighting Hook</color><pos=64%><color=#94A3B8>Custom hacks or no lighting hooks</color>\n" +
-                "<color=#FDA4AF><b>02. Portable Remote</b></color><pos=24%><color=#6EE7B7>Grabbable VRCPickup Tablet + Dock</color><pos=64%><color=#94A3B8>Walk back to fixed wall panel</color>\n" +
+                "07 / COMPARISON MATRIX -- VR-VIDEO v2.3.0 VS. TRADITIONAL PLAYERS",
+                "10 Reasons World Creators Upgrade to VR-Video v2.3.0",
+                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v2.3.0</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
+                "<color=#FDA4AF><b>01. 3D Hardware Suite</b></color><pos=24%><color=#6EE7B7>8 Sculpted PBR Prefabs + Auto-Attach</color><pos=64%><color=#94A3B8>Bare grey quads & manual wiring</color>\n" +
+                "<color=#FDA4AF><b>02. Portable & QR</b></color><pos=24%><color=#6EE7B7>Unibody Tablet + Dock + QR Stand</color><pos=64%><color=#94A3B8>Walk back to fixed wall panel</color>\n" +
                 "<color=#FDA4AF><b>03. Live DJ & Auto-DJ</b></color><pos=24%><color=#6EE7B7>HTTPS Push-HLS + 24/7 Timetable</color><pos=64%><color=#94A3B8>External RTMP server + manual play</color>\n" +
                 "<color=#FDA4AF><b>04. Audio Polish</b></color><pos=24%><color=#6EE7B7>0.6s Fade + Zones + DSP Pitch/Norm</color><pos=64%><color=#94A3B8>Abrupt audio cuts & uneven volume</color>\n" +
                 "<color=#FDA4AF><b>05. Loop & A-B Repeat</b></color><pos=24%><color=#6EE7B7>3-State Loop + Synced A-B Repeat</color><pos=64%><color=#94A3B8>Single binary loop toggle only</color>\n" +
@@ -1870,8 +2017,8 @@ namespace VRVideo.TestWorld
                 "<color=#FDA4AF><b>07. PWA & Upvotes</b></color><pos=24%><color=#6EE7B7>Share-Target PWA + Upvote Queue</color><pos=64%><color=#94A3B8>No mobile app or crowd voting</color>\n" +
                 "<color=#FDA4AF><b>08. Library & Radio</b></color><pos=24%><color=#6EE7B7>Jellyfin/Plex/Subsonic + 40k Radio</color><pos=64%><color=#94A3B8>Manual single-URL pasting</color>\n" +
                 "<color=#FDA4AF><b>09. Karaoke & Visuals</b></color><pos=24%><color=#6EE7B7>3-Line Lyrics + Pitch + 5 Visualizers</color><pos=64%><color=#94A3B8>Black screen; no karaoke stage</color>\n" +
-                "<color=#FDA4AF><b>10. Ops & Diagnostics</b></color><pos=24%><color=#6EE7B7>YT Probe/Cookies + Discord + Restic</color><pos=64%><color=#94A3B8>Worlds break silently on YT changes</color>",
-                "Direct-First Offline Safety Combined With Studio-Grade Cinema, Live-DJ, Radio, Karaoke & Watch-Party Suite",
+                "<color=#FDA4AF><b>10. Creator Event-API</b></color><pos=24%><color=#6EE7B7>Standard Events + Cinema Lighting Hook</color><pos=64%><color=#94A3B8>Custom hacks or no lighting hooks</color>",
+                "Direct-First Offline Safety Combined With Studio-Grade 3D Prefabs, Cinema, Live-DJ, Radio, Karaoke & Watch-Party Suite",
                 mat,
                 false,
                 null,
@@ -1885,14 +2032,12 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 cyan,
-                "08 / FOR WORLD CREATORS -- 1-CLICK VCC SETUP & 4 PREFABS",
-                "Install com.vrvideo.player v2.1.0 via VRChat Creator Companion",
-                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.1.0</b> and drop in any of <b>4 self-contained Creator Prefabs</b>:\n\n" +
-                "  <color=#7DD3FC><b>1. VRVideo_ModernGlass.prefab:</b></color> Floating dark-glass 4-tab Deck (3-State Loop + A-B Repeat) + Auto-Aspect + Event Branding + Toast + Ambilight.\n" +
-                "  <color=#7DD3FC><b>2. VRVideo_CinemaConsole.prefab:</b></color> Tilted cinema podium + widescreen bezel + room Ambilight panels + Karaoke/CC bar + Lighting Hook ready.\n" +
-                "  <color=#7DD3FC><b>3. VRVideo_ClubDJDeck.prefab:</b></color> Compact DJ desk + 2 visualizerOnlyRenderers[] towers + Club Plasma & Vivid Ambilight + Live-HLS ready.\n" +
-                "  <color=#7DD3FC><b>4. VRVideo_PortableRemote.prefab:</b></color> Grabbable VRCPickup tablet with transport, volume, Loop/A-B, Room QR & 1-click Dock snap-back.\n\n" +
-                "<color=#7DD3FC><b>1-Click Editor Tool (Tools -> VR-Video -> Player Setup & NS8 Baker):</b></color> Spawn rigs, bake NS8 v2.1.0 + 512 Per-Room Branding URLs + World Profile Slug, wire AudioLink & Lighting Hook.\n" +
+                "08 / FOR WORLD CREATORS -- 8 DROP-IN 3D PREFABS & 1-CLICK AUTO-ATTACH",
+                "Install com.vrvideo.player v2.3.0 via VRChat Creator Companion",
+                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.3.0</b> (15 Quest-safe Blender .fbx models + 9 PBR materials) and drop in <b>8 self-contained 3D Prefabs</b>:\n\n" +
+                "  <color=#7DD3FC><b>4 Complete 3D Rigs:</b></color> <b>VRVideo_ModernGlass</b> (OLED + Soundbar + Pedestal), <b>VRVideo_CinemaConsole</b> (21:9 Walnut Proscenium + Podium + Dual Towers), <b>VRVideo_ClubDJDeck</b> (Truss + DJ Booth + Sub Stacks + Wings), <b>VRVideo_WallMountTV</b> (Z=0 Wall OLED + Wall Dock).\n" +
+                "  <color=#7DD3FC><b>4 Modular Add-Ons (1-Click Auto-Attach):</b></color> <b>VRVideo_PortableRemote</b> (Unibody Tablet + Magnetic Dock), <b>VRVideo_SecondaryScreen_TV</b> (Bar/DJ 16:9 Monitor), <b>VRVideo_SpeakerTower_AudioLink</b> (3D Tower + AudioSource), <b>VRVideo_QRStand_Tabletop</b> (Live Room QR + PIN).\n\n" +
+                "<color=#7DD3FC><b>1-Click Setup Window (Tools -> VR-Video -> Player Setup & NS8 Baker):</b></color> Spawn rigs, 1-click Auto-Attach add-ons straight to your scene Core, bake NS8 endpoints + World Profile Slug & link AudioLink.\n" +
                 "  1-Click VCC: <b>generablack.github.io/VR-Video</b>   |   GitHub: <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge: <b>github.com/BLS-ISP/ns8-nethforge</b>",
                 "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  PC, Quest & iOS Ready",
                 mat,
@@ -2344,33 +2489,42 @@ namespace VRVideo.TestWorld
         }
 
         // ------------------------------------------------------------------
-        // Showcase Props: Secondary Zone Monitor, Portable Remote Station & Club Accent Rings
+        // Showcase Props: Sculpted 3D Bar/DJ Monitor, Portable Remote + QR Stand, 3D Prefab Showroom & Club Rings
         // ------------------------------------------------------------------
 
         private static Renderer BuildBarDjPreviewMonitor(
             Transform envParent,
             Transform rigParent,
             Renderer mainScreenRenderer,
-            MaterialPalette mat)
+            MaterialPalette mat,
+            out Renderer ambilightStripRenderer)
         {
             GameObject station = new GameObject("BarDjPreviewMonitorStation");
             station.transform.SetParent(envParent, false);
             station.transform.localPosition = new Vector3(-2.72f, 0f, -1.90f);
             station.transform.localRotation = Quaternion.Euler(0f, 26f, 0f);
 
-            // Sculptural walnut & gunmetal floor stand
-            CreateBox(station.transform, "StandBase", new Vector3(0f, 0.04f, 0f), new Vector3(0.68f, 0.08f, 0.44f), mat.WalnutTrim, Vector3.zero, true, true);
-            CreateBox(station.transform, "StandLed", new Vector3(0f, 0.02f, -0.225f), new Vector3(0.58f, 0.02f, 0.015f), mat.LedViolet, Vector3.zero, false, false);
-            CreateBox(station.transform, "StandColumn", new Vector3(0f, 0.62f, 0.06f), new Vector3(0.11f, 1.12f, 0.11f), mat.Gunmetal, Vector3.zero, true, true);
-            CreateBox(station.transform, "MonitorBezel", new Vector3(0f, 1.50f, 0.03f), new Vector3(1.36f, 0.80f, 0.05f), mat.BezelDark, new Vector3(-6f, 0f, 0f), true, true);
-            CreateBox(station.transform, "MonitorTrim", new Vector3(0f, 1.50f, 0.055f), new Vector3(1.42f, 0.86f, 0.025f), mat.Gunmetal, new Vector3(-6f, 0f, 0f), false, false);
+            // Waist-high walnut & gunmetal architectural counter plinth (top at y = 0.88m)
+            CreateBox(station.transform, "CounterBase", new Vector3(0f, 0.04f, 0f), new Vector3(1.12f, 0.08f, 0.50f), mat.BezelDark, Vector3.zero, true, true);
+            CreateBox(station.transform, "StandLed", new Vector3(0f, 0.02f, -0.255f), new Vector3(0.98f, 0.02f, 0.015f), mat.LedViolet, Vector3.zero, false, false);
+            CreateBox(station.transform, "CounterBody", new Vector3(0f, 0.46f, 0f), new Vector3(1.04f, 0.76f, 0.44f), mat.Gunmetal, Vector3.zero, true, true);
+            CreateBox(station.transform, "CounterTop", new Vector3(0f, 0.86f, 0f), new Vector3(1.16f, 0.04f, 0.52f), mat.WalnutTrim, Vector3.zero, true, true);
+
+            // Sculpted 3D Bar/DJ Secondary Monitor (VRV_SecondaryMonitor.fbx) seated cleanly at y = 0.88m
+            VRVideoSetupWindow.InstantiateModelWithSharedPbr(
+                "VRV_SecondaryMonitor",
+                station.transform,
+                new Vector3(0f, 0.88f, 0f),
+                Vector3.zero,
+                VRVideoSetupWindow.PackagePrefabAssetsDir,
+                true);
 
             GameObject screenQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             screenQuad.name = "BarDjPreviewScreen";
             screenQuad.transform.SetParent(rigParent, false);
-            screenQuad.transform.position = station.transform.TransformPoint(new Vector3(0f, 1.50f, -0.004f));
-            screenQuad.transform.rotation = station.transform.rotation * Quaternion.Euler(-6f, 0f, 0f);
-            screenQuad.transform.localScale = new Vector3(1.28f, 0.72f, 1f);
+            screenQuad.transform.position = station.transform.TransformPoint(new Vector3(0f, 0.88f + 0.62f, -0.03f));
+            screenQuad.transform.rotation = station.transform.rotation;
+            screenQuad.transform.localScale = new Vector3(1.60f, 0.90f, 1f);
             Collider col = screenQuad.GetComponent<Collider>();
             if (col != null) UnityEngine.Object.DestroyImmediate(col);
             Renderer r = screenQuad.GetComponent<Renderer>();
@@ -2379,18 +2533,126 @@ namespace VRVideo.TestWorld
                 r.sharedMaterial = mainScreenRenderer.sharedMaterial;
             }
 
+            ambilightStripRenderer = CreateAmbilightQuad(
+                station.transform,
+                "BarDjAmbilightStrip",
+                new Vector3(0f, 0.88f + 0.62f, 0.042f),
+                Vector3.zero,
+                new Vector3(1.72f, 1.02f, 1f),
+                mat.StageAmbilight);
+
             CreateCompactBanner(
                 station.transform,
                 "BarDjPreviewPlaque",
-                new Vector3(0f, 2.08f, -0.02f),
-                new Vector3(-6f, 0f, 0f),
-                new Vector2(1.38f, 0.24f),
+                new Vector3(0f, 2.16f, -0.02f),
+                Vector3.zero,
+                new Vector2(1.56f, 0.24f),
                 new Color(0.68f, 0.38f, 0.98f, 1f),
-                "BAR / DJ PREVIEW MONITOR (16:9)",
-                "VRVideoScreenManager -> secondaryScreens[]",
+                "BAR / DJ SECONDARY MONITOR (16:9)",
+                "VRVideo_SecondaryScreen_TV.prefab  |  secondaryScreens[]",
                 mat);
 
             return r;
+        }
+
+        private static Renderer BuildPrefabShowroom(
+            Transform envParent,
+            Transform rigParent,
+            Renderer mainScreenRenderer,
+            MaterialPalette mat)
+        {
+            GameObject showroom = new GameObject("PrefabHardwareShowroom");
+            showroom.transform.SetParent(envParent, false);
+
+            // Low architectural showroom plinth along the Rear-Left Exhibition Bay (X = -12.3..-7.5, Z = -13.6..-11.7)
+            CreateBox(showroom.transform, "ShowroomPlinth", new Vector3(-9.85f, 0.03f, -12.68f), new Vector3(4.90f, 0.06f, 1.78f), mat.ObsidianStage, Vector3.zero, true, true);
+            CreateBox(showroom.transform, "ShowroomPlinthLedFront", new Vector3(-9.85f, 0.015f, -11.785f), new Vector3(4.80f, 0.024f, 0.02f), mat.LedCyan, Vector3.zero, false, false);
+
+            // 1. VRVideo_WallMountTV Hardware mounted flush on LeftWall (X = -12.48, facing +X into room)
+            GameObject wallTvMount = new GameObject("Showroom_WallMountTV");
+            wallTvMount.transform.SetParent(showroom.transform, false);
+            wallTvMount.transform.localPosition = new Vector3(-12.48f, 0f, -10.45f);
+            wallTvMount.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+
+            VRVideoSetupWindow.InstantiateModelWithSharedPbr(
+                "VRV_WallTV_Frame",
+                wallTvMount.transform,
+                new Vector3(0f, 2.55f, 0f),
+                Vector3.zero,
+                VRVideoSetupWindow.PackagePrefabAssetsDir,
+                false);
+            VRVideoSetupWindow.InstantiateModelWithSharedPbr(
+                "VRV_WallControlDock",
+                wallTvMount.transform,
+                new Vector3(0f, 1.15f, 0f),
+                Vector3.zero,
+                VRVideoSetupWindow.PackagePrefabAssetsDir,
+                true);
+
+            // Live mirrored Wall-Mount TV display quad wired into secondaryScreens[]
+            GameObject wallTvQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            wallTvQuad.name = "ShowroomWallTvScreen";
+            wallTvQuad.transform.SetParent(rigParent, false);
+            wallTvQuad.transform.position = wallTvMount.transform.TransformPoint(new Vector3(0f, 2.55f, -0.09f));
+            wallTvQuad.transform.rotation = wallTvMount.transform.rotation;
+            wallTvQuad.transform.localScale = new Vector3(2.40f, 1.35f, 1f);
+            Collider wtCol = wallTvQuad.GetComponent<Collider>();
+            if (wtCol != null) UnityEngine.Object.DestroyImmediate(wtCol);
+            Renderer wallTvRenderer = wallTvQuad.GetComponent<Renderer>();
+            if (mainScreenRenderer != null)
+            {
+                wallTvRenderer.sharedMaterial = mainScreenRenderer.sharedMaterial;
+            }
+
+            CreateCompactBanner(
+                wallTvMount.transform,
+                "ShowroomWallTvPlaque",
+                new Vector3(0f, 3.55f, -0.04f),
+                Vector3.zero,
+                new Vector2(2.30f, 0.30f),
+                new Color(0.22f, 0.78f, 0.98f, 1f),
+                "VRVideo_WallMountTV.prefab  (Z = 0 Wall Pivot)",
+                "VRV_WallTV_Frame + VRV_WallControlDock  |  Live 16:9 Mirror",
+                mat);
+
+            // 2. VRV_Club_SubStack + VRV_Club_DJBooth + VRV_ModernGlass_Pedestal lineup on the showroom plinth (y = 0.06m)
+            VRVideoSetupWindow.InstantiateModelWithSharedPbr(
+                "VRV_Club_SubStack",
+                showroom.transform,
+                new Vector3(-11.55f, 0.06f, -12.75f),
+                new Vector3(0f, 166f, 0f),
+                VRVideoSetupWindow.PackagePrefabAssetsDir,
+                true);
+
+            VRVideoSetupWindow.InstantiateModelWithSharedPbr(
+                "VRV_Club_DJBooth",
+                showroom.transform,
+                new Vector3(-9.85f, 0.06f, -12.70f),
+                new Vector3(0f, 180f, 0f),
+                VRVideoSetupWindow.PackagePrefabAssetsDir,
+                true);
+
+            VRVideoSetupWindow.InstantiateModelWithSharedPbr(
+                "VRV_ModernGlass_Pedestal",
+                showroom.transform,
+                new Vector3(-8.15f, 0.06f, -12.55f),
+                new Vector3(0f, 194f, 0f),
+                VRVideoSetupWindow.PackagePrefabAssetsDir,
+                true);
+
+            // Showroom Header Banner on Rear Wall
+            CreateCompactBanner(
+                showroom.transform,
+                "ShowroomHeaderBanner",
+                new Vector3(-9.85f, 3.25f, -13.86f),
+                new Vector3(0f, 180f, 0f),
+                new Vector2(4.40f, 0.56f),
+                new Color(0.20f, 0.84f, 0.62f, 1f),
+                "3D PREFAB HARDWARE SHOWROOM  |  v2.3.0",
+                "Club Sub Stack  |  Club DJ Booth  |  ModernGlass Pedestal  |  Wall-Mount OLED TV + Dock",
+                mat);
+
+            return wallTvRenderer;
         }
 
         private static VRVideoPortableRemote BuildPortableRemoteLoungeStation(
@@ -2399,60 +2661,71 @@ namespace VRVideo.TestWorld
             VRVideoPlayerCore core,
             VRVideoAudioLinkBridge audioBridge,
             VRVideoRemoteClient remote,
-            MaterialPalette mat)
+            MaterialPalette mat,
+            out VRVideoQrStand qrStandOut)
         {
+            qrStandOut = null;
+
             GameObject table = new GameObject("PortableRemoteSideTable");
             table.transform.SetParent(envParent, false);
             table.transform.localPosition = new Vector3(2.25f, 0f, -2.50f);
             table.transform.localRotation = Quaternion.Euler(0f, -24f, 0f);
 
-            // Walnut & gunmetal lounge side table + glowing dock cradle (top at y = 0.78m)
-            CreateBox(table.transform, "TablePlinth", new Vector3(0f, 0.03f, 0f), new Vector3(0.56f, 0.06f, 0.44f), mat.BezelDark, Vector3.zero, true, true);
-            CreateBox(table.transform, "TablePedestal", new Vector3(0f, 0.40f, 0f), new Vector3(0.14f, 0.70f, 0.14f), mat.Gunmetal, Vector3.zero, true, true);
-            CreateBox(table.transform, "TableTop", new Vector3(0f, 0.76f, 0f), new Vector3(0.62f, 0.05f, 0.48f), mat.WalnutTrim, Vector3.zero, true, true);
-            CreateBox(table.transform, "DockPad", new Vector3(0f, 0.795f, 0.02f), new Vector3(0.44f, 0.02f, 0.28f), mat.BezelDark, Vector3.zero, false, false);
-            CreateBox(table.transform, "DockLedStrip", new Vector3(0f, 0.795f, -0.125f), new Vector3(0.40f, 0.018f, 0.018f), mat.LedCyan, Vector3.zero, false, false);
+            // Widened walnut & gunmetal lounge side table holding Magnetic Tablet Dock + Tabletop QR Stand (top at y = 0.785m)
+            CreateBox(table.transform, "TablePlinth", new Vector3(0f, 0.03f, 0f), new Vector3(0.86f, 0.06f, 0.46f), mat.BezelDark, Vector3.zero, true, true);
+            CreateBox(table.transform, "TablePedestal", new Vector3(0f, 0.40f, 0f), new Vector3(0.22f, 0.70f, 0.16f), mat.Gunmetal, Vector3.zero, true, true);
+            CreateBox(table.transform, "TableTop", new Vector3(0f, 0.76f, 0f), new Vector3(1.04f, 0.05f, 0.52f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(table.transform, "DockLedStrip", new Vector3(0f, 0.76f, -0.265f), new Vector3(0.92f, 0.018f, 0.015f), mat.LedCyan, Vector3.zero, false, false);
 
             CreateCompactBanner(
                 table.transform,
                 "PortableRemotePlaque",
-                new Vector3(0f, 0.46f, -0.16f),
+                new Vector3(0f, 0.46f, -0.18f),
                 Vector3.zero,
-                new Vector2(0.66f, 0.20f),
+                new Vector2(0.88f, 0.22f),
                 new Color(0.20f, 0.84f, 0.62f, 1f),
-                "PORTABLE REMOTE (GRAB)",
-                "VRVideo_PortableRemote.prefab",
+                "PORTABLE REMOTE + TABLETOP QR STAND",
+                "VRVideo_PortableRemote & VRVideo_QRStand_Tabletop",
                 mat);
 
-            GameObject dockObj = new GameObject("PortableRemoteHomeDock");
-            dockObj.transform.SetParent(table.transform, false);
-            dockObj.transform.localPosition = new Vector3(0f, 0.92f, 0.01f);
-            dockObj.transform.localRotation = Quaternion.Euler(26f, 0f, 0f);
+            // 1. Upgraded VRVideo_PortableRemote.prefab (Magnetic Charging Dock + Unibody Aluminum Tablet seated at y = 0.785m)
+            GameObject remotePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.vrvideo.player/Runtime/Prefabs/VRVideo_PortableRemote.prefab");
+            GameObject remoteObj = remotePrefab != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(remotePrefab)
+                : VRVideoSetupWindow.CreatePortableRemotePrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            remoteObj.name = "VRVideo_PortableRemote";
+            remoteObj.transform.SetParent(rigParent, true);
+            remoteObj.transform.position = table.transform.TransformPoint(new Vector3(-0.19f, 0.785f, 0.02f));
+            remoteObj.transform.rotation = table.transform.rotation;
 
-            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.vrvideo.player/Runtime/Prefabs/VRVideo_PortableRemote.prefab");
-            GameObject tabletObj;
-            if (prefab != null)
-            {
-                tabletObj = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
-            }
-            else
-            {
-                tabletObj = VRVideoSetupWindow.CreatePortableRemotePrefabObject("Assets/VRVideoGenerated", false);
-            }
-            tabletObj.name = "VRVideo_PortableRemote";
-            tabletObj.transform.SetParent(rigParent, true);
-            tabletObj.transform.position = dockObj.transform.position;
-            tabletObj.transform.rotation = dockObj.transform.rotation;
-
-            VRVideoPortableRemote pr = tabletObj.GetComponent<VRVideoPortableRemote>();
+            VRVideoPortableRemote pr = remoteObj.GetComponentInChildren<VRVideoPortableRemote>(true);
             if (pr != null)
             {
                 pr.core = core;
                 pr.audioLinkBridge = audioBridge;
                 pr.remoteClient = remote;
-                pr.homeTransform = dockObj.transform;
                 UdonSharpEditorUtility.CopyProxyToUdon(pr);
                 EditorUtility.SetDirty(pr);
+            }
+
+            // 2. Live VRVideo_QRStand_Tabletop.prefab right beside the charging dock
+            GameObject qrPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.vrvideo.player/Runtime/Prefabs/VRVideo_QRStand_Tabletop.prefab");
+            GameObject qrObj = qrPrefab != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(qrPrefab)
+                : VRVideoSetupWindow.CreateQrStandPrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            qrObj.name = "VRVideo_QRStand_Tabletop";
+            qrObj.transform.SetParent(rigParent, true);
+            qrObj.transform.position = table.transform.TransformPoint(new Vector3(0.28f, 0.785f, 0.02f));
+            qrObj.transform.rotation = table.transform.rotation * Quaternion.Euler(0f, -10f, 0f);
+
+            VRVideoQrStand qrStand = qrObj.GetComponentInChildren<VRVideoQrStand>(true);
+            if (qrStand != null)
+            {
+                qrStand.core = core;
+                qrStand.remoteClient = remote;
+                UdonSharpEditorUtility.CopyProxyToUdon(qrStand);
+                EditorUtility.SetDirty(qrStand);
+                qrStandOut = qrStand;
             }
 
             return pr;
@@ -2533,7 +2806,8 @@ namespace VRVideo.TestWorld
                 "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoAmbilightDriver.cs",
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoUIController.cs",
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoSubtitleController.cs",
-                "Packages/com.vrvideo.player/Runtime/UI/VRVideoPortableRemote.cs"
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoPortableRemote.cs",
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoQrStand.cs"
             };
 
             bool createdAny = false;
@@ -2704,7 +2978,7 @@ namespace VRVideo.TestWorld
                 "  <color=#7DD3FC><b>[IN 3] 256 Catalog + 2,048 Server Lists:</b></color> Auto-pulls Jellyfin, Navidrome, Plex, M3U, JSON & Community lists; call <b>PlayRemoteSlot(i)</b> or <b>PlayServerListSlot(...)</b>.\n" +
                 "  <color=#7DD3FC><b>[IN 4] Zero-Code Wall Buttons (Try Below!):</b></color> Point any Unity UI <b>Button.onClick</b> to <b>SendCustomEvent</b> (<b>OnPlayPausePressed</b>, <b>OnNextPressed</b>, <b>OnLoopPressed</b>, <b>OnMutePressed</b>).\n" +
                 "  <color=#7DD3FC><b>[IN 5] Sync & Moderation Knobs:</b></color> Configure <b>defaultLockMode</b>, <b>autoFallbackToNs8OnError</b>, <b>autoActivateRemoteRoomOnStart</b> & <b>voteSkipRatio</b> in Inspector.",
-                "Drop-In Prefabs: ModernGlass  |  CinemaConsole  |  ClubDJDeck  |  PortableRemote",
+                "8 Drop-In 3D Prefabs: ModernGlass | CinemaConsole | ClubDJDeck | WallMountTV + 4 Auto-Attach Add-Ons",
                 mat,
                 false,
                 null,

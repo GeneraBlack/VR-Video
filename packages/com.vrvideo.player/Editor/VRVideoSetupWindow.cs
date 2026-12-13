@@ -20,9 +20,13 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v2.1.0):
-    /// - Spawns complete wired VR-Video rigs in 3 Creator Prefab Skins (ModernGlass, CinemaConsole, ClubDJDeck)
-    ///   plus the grabbable VRVideo_PortableRemote handheld tablet prefab (4 self-contained VPM Creator Prefabs total)
+    /// 1-click VRChat World Creator Setup Window (v2.3.0):
+    /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
+    ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 15 Quest-safe Blender .fbx
+    ///   hardware models and 9 shared Built-In Standard PBR materials
+    /// - Spawns & 1-click Auto-Attaches 4 modular plug-in add-ons to any scene VRVideoPlayerCore:
+    ///   VRVideo_PortableRemote (+ Magnetic Charging Dock), VRVideo_SecondaryScreen_TV,
+    ///   VRVideo_SpeakerTower_AudioLink, and VRVideo_QRStand_Tabletop (8 self-contained VPM Prefabs total)
     /// - Builds the 4-Tab Control Deck (Control with 3-State Loop & A-B Repeat, Playlists, Server Lists, Display & Remote)
     /// - Builds the top-of-screen Now-Playing / Karaoke Stage ScreenToastCanvas (inactive by default, 0 idle GPU cost)
     /// - Supports Public Creator Event-API + drop-in VRVideoCinemaLightingHook & Multi-Zone Secondary Screens
@@ -37,16 +41,19 @@ namespace VRVideo.Editor
         public const int SKIN_MODERN_GLASS = 0;
         public const int SKIN_CINEMA_CONSOLE = 1;
         public const int SKIN_CLUB_DJ_DECK = 2;
+        public const int SKIN_WALL_MOUNT_TV = 3;
 
         private const string GeneratedAssetsDir = "Assets/VRVideoGenerated";
-        private const string PackagePrefabsDir = "Packages/com.vrvideo.player/Runtime/Prefabs";
-        private const string PackagePrefabAssetsDir = "Packages/com.vrvideo.player/Runtime/Prefabs/Assets";
+        public const string PackagePrefabsDir = "Packages/com.vrvideo.player/Runtime/Prefabs";
+        public const string PackagePrefabAssetsDir = "Packages/com.vrvideo.player/Runtime/Prefabs/Assets";
+        public const string PackagePrefabModelsDir = "Packages/com.vrvideo.player/Runtime/Prefabs/Models";
 
         private static readonly string[] SkinDisplayNames = new string[]
         {
-            "Modern Glass (Floating Dark-Glass Panel + Ambilight Rim)",
-            "Cinema Console (Tilted Podium + Widescreen Bezel + Room Ambilight)",
-            "Club DJ Deck (DJ Desk + 2 AudioLink Pillars + Club Plasma & Vivid Ambilight)"
+            "Modern Glass (3D Titanium/Glass OLED Frame + Soundbar + Angled Floor Pedestal)",
+            "Cinema Console (3D 21:9 Walnut Proscenium + Cinema Podium + Dual Studio Speaker Towers)",
+            "Club DJ Deck (3D Truss Stage + DJ Booth + Dual Sub Stacks + Visualizer Wings)",
+            "Wall-Mount TV (3D Frameless Wall OLED + Recessed Wall Control Dock, Z=0 Wall Pivot)"
         };
 
         private string _ns8BaseUrl = "https://vrvideo.bls-isp.net";
@@ -72,17 +79,17 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v2.1.0 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v2.3.0 -- Production 3D VRChat World Player Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "Runs 100% standalone in VRChat for direct URLs and baked playlists. " +
-                "Connect your NethServer 8 VR-Video v2.1.0 module once for zero-reupload yt-dlp updates, Per-Room Idle Branding (Global / Custom / None), Live DJ Push-HLS, Multi-Tenant World Profiles, Public Creator Event-API + Cinema Lighting Hook, Grabbable Portable Remote, 3-State Loop & A-B Repeat, Smooth 0.6s Audio Fade, Upvote Queue, Auto-DJ, Audio DSP, and 512 Rooms + 512 Shared Slots QR PWA remote.",
+                "Runs 100% standalone in VRChat for direct URLs and baked playlists with 8 sculpted 3D Quest-safe Creator Prefabs (4 Complete Rigs + 4 Modular Plug-In Add-Ons with 1-Click Auto-Attach). " +
+                "Connect your optional NethServer 8 VR-Video v2.2.0+ relay once for zero-reupload yt-dlp updates, Per-Room Idle Branding (Global / Custom / None), Live DJ Push-HLS, Multi-Tenant World Profiles, Public Creator Event-API + Cinema Lighting Hook, 3-State Loop & A-B Repeat, Smooth 0.6s Audio Fade, Upvote Queue, Auto-DJ, Audio DSP, and 512 Rooms + 512 Shared Slots QR PWA remote.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);
-            EditorGUILayout.LabelField("1. Drop-In Scene Rig & 4 Creator Prefabs", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("1. Drop-In 3D Scene Rig & 8 VPM Creator Prefabs", EditorStyles.boldLabel);
             _selectedSkinIndex = EditorGUILayout.Popup("Creator Skin", _selectedSkinIndex, SkinDisplayNames);
 
-            if (GUILayout.Button("Create Complete VR-Video Player Rig in Scene", GUILayout.Height(32)))
+            if (GUILayout.Button("Create Complete 3D VR-Video Player Rig in Scene", GUILayout.Height(32)))
             {
                 CreateCompleteRig(_selectedSkinIndex);
             }
@@ -92,14 +99,33 @@ namespace VRVideo.Editor
             {
                 WireAmbilightAndSubtitlesInScene();
             }
-            if (GUILayout.Button("Create Portable Remote Tablet", GUILayout.Height(24)))
+            if (GUILayout.Button("Generate All 8 VPM Creator Prefabs", GUILayout.Height(24)))
+            {
+                GenerateCreatorPrefabs();
+                _lastStatus = "Generated all 8 self-contained 3D Creator Prefabs & 9 PBR Materials in " + PackagePrefabsDir + ".";
+            }
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Modular Add-Ons (1-Click Auto-Attach to Scene Player)", EditorStyles.boldLabel);
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("+ Portable Remote (+ Dock)", GUILayout.Height(26)))
             {
                 CreatePortableRemoteInScene();
             }
-            if (GUILayout.Button("Generate 4 VPM Creator Prefabs", GUILayout.Height(24)))
+            if (GUILayout.Button("+ Secondary Screen TV", GUILayout.Height(26)))
             {
-                GenerateCreatorPrefabs();
-                _lastStatus = "Generated 4 self-contained Creator Prefabs in " + PackagePrefabsDir + ".";
+                CreateSecondaryScreenInScene();
+            }
+            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("+ Speaker Tower (AudioLink)", GUILayout.Height(26)))
+            {
+                CreateSpeakerTowerInScene();
+            }
+            if (GUILayout.Button("+ Tabletop QR Stand", GUILayout.Height(26)))
+            {
+                CreateQrStandInScene();
             }
             EditorGUILayout.EndHorizontal();
 
@@ -252,7 +278,7 @@ namespace VRVideo.Editor
             remote.subtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/subs/", ".json", clamped);
             remote.serverListSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/server-lists/subs/", ".json", clampedServerSlots);
 
-            // 512 collision-free Web-Remote rooms + 512 shared dynamic media & subtitle pool slots per platform + global & per-room idle branding (v2.1.0)
+            // 512 collision-free Web-Remote rooms + 512 shared dynamic media & subtitle pool slots per platform + global & per-room idle branding
             remote.roomStateUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/state.json", VRVideoRules.MAX_ROOMS);
             remote.roomQrUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/qr.png", VRVideoRules.MAX_ROOMS);
             remote.roomBrandingUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/branding/idle.jpg", VRVideoRules.MAX_ROOMS);
@@ -485,76 +511,441 @@ namespace VRVideo.Editor
             SyncAllUdonProxies(rigRoot);
         }
 
+        // ---- 9 Shared Built-In Standard PBR Materials + Clean FBX Mesh Instantiation (v2.3.0) ----
+
+        public static Dictionary<string, Material> EnsureSharedPbrMaterials(string assetsDir)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? PackagePrefabAssetsDir : assetsDir;
+            EnsureAssetFolder(dir);
+
+            Dictionary<string, Material> map = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            map["VRV_Mat_AnodizedDark"] = EnsurePbrMaterial(dir, "VRV_Mat_AnodizedDark", "#141821", 0.78f, 0.62f, false, Color.black);
+            map["VRV_Mat_BrushedTitanium"] = EnsurePbrMaterial(dir, "VRV_Mat_BrushedTitanium", "#8b96a8", 0.85f, 0.70f, false, Color.black);
+            map["VRV_Mat_MatteChassis"] = EnsurePbrMaterial(dir, "VRV_Mat_MatteChassis", "#0c0f15", 0.15f, 0.38f, false, Color.black);
+            map["VRV_Mat_AcousticGrille"] = EnsurePbrMaterial(dir, "VRV_Mat_AcousticGrille", "#181c24", 0.05f, 0.20f, false, Color.black);
+            map["VRV_Mat_WalnutWood"] = EnsurePbrMaterial(dir, "VRV_Mat_WalnutWood", "#472c1e", 0.00f, 0.42f, false, Color.black);
+            map["VRV_Mat_SatinBrass"] = EnsurePbrMaterial(dir, "VRV_Mat_SatinBrass", "#b89254", 0.88f, 0.72f, false, Color.black);
+            map["VRV_Mat_DarkGlass"] = EnsurePbrMaterial(dir, "VRV_Mat_DarkGlass", "#070a10", 0.15f, 0.92f, false, Color.black);
+            map["VRV_Mat_EmissiveCyan"] = EnsurePbrMaterial(dir, "VRV_Mat_EmissiveCyan", "#18c9ff", 0.10f, 0.80f, true, new Color(0.12f, 0.95f, 1.30f, 1f));
+            map["VRV_Mat_EmissiveMagenta"] = EnsurePbrMaterial(dir, "VRV_Mat_EmissiveMagenta", "#db38f5", 0.10f, 0.80f, true, new Color(1.10f, 0.20f, 1.25f, 1f));
+            return map;
+        }
+
+        private static Material EnsurePbrMaterial(
+            string assetsDir,
+            string matName,
+            string hexColor,
+            float metallic,
+            float smoothness,
+            bool emissive,
+            Color hdrEmissionColor)
+        {
+            Shader stdShader = Shader.Find("Standard") ?? Shader.Find("Mobile/Diffuse");
+            Material mat = LoadOrCreateAssetInDir(assetsDir, matName + ".mat", () => new Material(stdShader));
+            if (stdShader != null && mat.shader != stdShader)
+            {
+                mat.shader = stdShader;
+            }
+
+            Color baseColor = Color.gray;
+            ColorUtility.TryParseHtmlString(hexColor, out baseColor);
+            baseColor.a = 1f;
+            mat.color = baseColor;
+
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
+            if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
+
+            if (emissive)
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", hdrEmissionColor);
+            }
+            else
+            {
+                mat.DisableKeyword("_EMISSION");
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+                if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", Color.black);
+            }
+
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        public static GameObject InstantiateModelWithSharedPbr(
+            string modelName,
+            Transform parent,
+            Vector3 localPos,
+            Vector3 localEuler,
+            string assetsDir,
+            bool addBoxCollider)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? PackagePrefabAssetsDir : assetsDir;
+            Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
+
+            string fbxPath = PackagePrefabModelsDir + "/" + modelName + ".fbx";
+            GameObject modelAsset = AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath);
+            if (modelAsset == null)
+            {
+                throw new InvalidOperationException("[VRVideo] Missing sculpted FBX model asset at: " + fbxPath);
+            }
+
+            MeshFilter[] srcFilters = modelAsset.GetComponentsInChildren<MeshFilter>(true);
+            if (srcFilters == null || srcFilters.Length == 0)
+            {
+                throw new InvalidOperationException("[VRVideo] FBX model contains no MeshFilter: " + fbxPath);
+            }
+
+            GameObject go = new GameObject(modelName);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.Euler(localEuler);
+            go.transform.localScale = Vector3.one;
+
+            if (srcFilters.Length == 1 && srcFilters[0].transform == modelAsset.transform)
+            {
+                MeshFilter mf = go.AddComponent<MeshFilter>();
+                mf.sharedMesh = srcFilters[0].sharedMesh;
+                MeshRenderer mr = go.AddComponent<MeshRenderer>();
+                MeshRenderer srcMr = srcFilters[0].GetComponent<MeshRenderer>();
+                mr.sharedMaterials = MapSharedPbrMaterials(srcMr != null ? srcMr.sharedMaterials : null, pbrMats, modelName);
+
+                if (addBoxCollider)
+                {
+                    go.AddComponent<BoxCollider>();
+                }
+            }
+            else
+            {
+                Bounds combinedBounds = new Bounds(Vector3.zero, Vector3.zero);
+                bool hasBounds = false;
+
+                for (int i = 0; i < srcFilters.Length; i++)
+                {
+                    MeshFilter srcMf = srcFilters[i];
+                    if (srcMf == null || srcMf.sharedMesh == null) continue;
+
+                    GameObject child = new GameObject(srcMf.gameObject.name);
+                    child.transform.SetParent(go.transform, false);
+                    child.transform.localPosition = srcMf.transform.localPosition;
+                    child.transform.localRotation = srcMf.transform.localRotation;
+                    child.transform.localScale = srcMf.transform.localScale;
+
+                    MeshFilter mf = child.AddComponent<MeshFilter>();
+                    mf.sharedMesh = srcMf.sharedMesh;
+                    MeshRenderer mr = child.AddComponent<MeshRenderer>();
+                    MeshRenderer srcMr = srcMf.GetComponent<MeshRenderer>();
+                    mr.sharedMaterials = MapSharedPbrMaterials(srcMr != null ? srcMr.sharedMaterials : null, pbrMats, modelName);
+
+                    Bounds b = srcMf.sharedMesh.bounds;
+                    Vector3 bCenter = child.transform.localPosition + (child.transform.localRotation * Vector3.Scale(b.center, child.transform.localScale));
+                    Vector3 bSize = Vector3.Scale(b.size, new Vector3(
+                        Mathf.Abs(child.transform.localScale.x),
+                        Mathf.Abs(child.transform.localScale.y),
+                        Mathf.Abs(child.transform.localScale.z)));
+                    Bounds localB = new Bounds(bCenter, bSize);
+                    if (!hasBounds)
+                    {
+                        combinedBounds = localB;
+                        hasBounds = true;
+                    }
+                    else
+                    {
+                        combinedBounds.Encapsulate(localB);
+                    }
+                }
+
+                if (addBoxCollider && hasBounds)
+                {
+                    BoxCollider col = go.AddComponent<BoxCollider>();
+                    col.center = combinedBounds.center;
+                    col.size = combinedBounds.size;
+                }
+            }
+
+            return go;
+        }
+
+        private static Material[] MapSharedPbrMaterials(
+            Material[] srcMaterials,
+            Dictionary<string, Material> pbrMats,
+            string modelName)
+        {
+            Material fallback = pbrMats["VRV_Mat_MatteChassis"];
+            if (srcMaterials == null || srcMaterials.Length == 0)
+            {
+                return new Material[] { fallback };
+            }
+
+            Material[] mapped = new Material[srcMaterials.Length];
+            for (int i = 0; i < srcMaterials.Length; i++)
+            {
+                string rawName = srcMaterials[i] != null ? srcMaterials[i].name : "";
+                string cleanName = rawName.Replace(" (Instance)", "").Trim();
+                int dotIdx = cleanName.IndexOf('.');
+                if (dotIdx > 0)
+                {
+                    cleanName = cleanName.Substring(0, dotIdx);
+                }
+
+                Material resolved;
+                if (!string.IsNullOrEmpty(cleanName) && pbrMats.TryGetValue(cleanName, out resolved))
+                {
+                    mapped[i] = resolved;
+                }
+                else
+                {
+                    Debug.LogWarning("[VRVideo] Unrecognized FBX material slot '" + rawName + "' on " + modelName + "; falling back to VRV_Mat_MatteChassis.");
+                    mapped[i] = fallback;
+                }
+            }
+
+            return mapped;
+        }
+
+        private static AudioSource AddConfiguredSpeakerAudioSource(Transform parent, string name, Vector3 localPos)
+        {
+            GameObject audioObj = new GameObject(name);
+            audioObj.transform.SetParent(parent, false);
+            audioObj.transform.localPosition = localPos;
+            audioObj.transform.localRotation = Quaternion.identity;
+
+            AudioSource src = audioObj.AddComponent<AudioSource>();
+            src.playOnAwake = false;
+            src.spatialBlend = 0.85f;
+            src.minDistance = 2.0f;
+            src.maxDistance = 28.0f;
+            src.rolloffMode = AudioRolloffMode.Logarithmic;
+            return src;
+        }
+
+        // ---- Modular Add-Ons: 1-Click Auto-Attach Scene Spawners & Prefab Builders ----
+
         private void CreatePortableRemoteInScene()
         {
             if (_targetCore == null) AutoDetectAndLinkAudioLink();
-            GameObject tablet = CreatePortableRemotePrefabObject(GeneratedAssetsDir, true);
-            VRVideoPortableRemote pr = tablet.GetComponent<VRVideoPortableRemote>();
+            GameObject remoteRoot = CreatePortableRemotePrefabObject(GeneratedAssetsDir, true);
+            VRVideoPortableRemote pr = remoteRoot.GetComponentInChildren<VRVideoPortableRemote>(true);
             if (pr != null && _targetCore != null)
             {
-                pr.core = _targetCore;
-                pr.audioLinkBridge = _targetCore.audioLinkBridge;
-                pr.remoteClient = _targetCore.remoteClient;
-                List<UdonSharpBehaviour> listeners = new List<UdonSharpBehaviour>();
-                if (_targetCore.uiListeners != null) listeners.AddRange(_targetCore.uiListeners);
-                if (!listeners.Contains(pr)) listeners.Add(pr);
-                _targetCore.uiListeners = listeners.ToArray();
-                UdonSharpEditorUtility.CopyProxyToUdon(_targetCore);
-                EditorUtility.SetDirty(_targetCore);
+                AttachPortableRemoteToCore(pr, _targetCore);
             }
-            SyncAllUdonProxies(tablet);
-            Selection.activeGameObject = tablet;
-            _lastStatus = "Created grabbable VRVideo_PortableRemote tablet in scene" +
-                (_targetCore != null ? (" and wired to " + _targetCore.gameObject.name + ".") : ".");
+            SyncAllUdonProxies(remoteRoot);
+            Selection.activeGameObject = remoteRoot;
+            _lastStatus = "Created VRVideo_PortableRemote (+ Magnetic Dock) in scene" +
+                (_targetCore != null ? (" and auto-attached to " + _targetCore.gameObject.name + ".") : ".");
+        }
+
+        private void CreateSecondaryScreenInScene()
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            GameObject tvRoot = CreateSecondaryScreenPrefabObject(GeneratedAssetsDir, true);
+            if (_targetCore != null)
+            {
+                AttachSecondaryScreenToCore(tvRoot, _targetCore);
+            }
+            Selection.activeGameObject = tvRoot;
+            _lastStatus = "Created VRVideo_SecondaryScreen_TV in scene" +
+                (_targetCore != null ? (" and auto-attached to " + _targetCore.gameObject.name + " (16:9 secondaryScreens[] + Ambilight).") : ".");
+        }
+
+        private void CreateSpeakerTowerInScene()
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            GameObject towerRoot = CreateSpeakerTowerPrefabObject(GeneratedAssetsDir, true);
+            if (_targetCore != null)
+            {
+                AttachSpeakerTowerToCore(towerRoot, _targetCore);
+            }
+            Selection.activeGameObject = towerRoot;
+            _lastStatus = "Created VRVideo_SpeakerTower_AudioLink in scene" +
+                (_targetCore != null ? (" and auto-attached AudioSource to " + _targetCore.gameObject.name + " extraSpeakers[].") : ".");
+        }
+
+        private void CreateQrStandInScene()
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            GameObject standRoot = CreateQrStandPrefabObject(GeneratedAssetsDir, true);
+            VRVideoQrStand stand = standRoot.GetComponentInChildren<VRVideoQrStand>(true);
+            if (stand != null && _targetCore != null)
+            {
+                AttachQrStandToCore(stand, _targetCore);
+            }
+            SyncAllUdonProxies(standRoot);
+            Selection.activeGameObject = standRoot;
+            _lastStatus = "Created VRVideo_QRStand_Tabletop in scene" +
+                (_targetCore != null ? (" and auto-attached to " + _targetCore.gameObject.name + " uiListeners[].") : ".");
+        }
+
+        public static void AttachPortableRemoteToCore(VRVideoPortableRemote pr, VRVideoPlayerCore core)
+        {
+            if (pr == null || core == null) return;
+            Undo.RecordObject(pr, "Auto-Attach Portable Remote");
+            Undo.RecordObject(core, "Auto-Attach Portable Remote to Core");
+            pr.core = core;
+            pr.audioLinkBridge = core.audioLinkBridge;
+            pr.remoteClient = core.remoteClient;
+
+            List<UdonSharpBehaviour> listeners = new List<UdonSharpBehaviour>();
+            if (core.uiListeners != null) listeners.AddRange(core.uiListeners);
+            if (!listeners.Contains(pr)) listeners.Add(pr);
+            core.uiListeners = listeners.ToArray();
+
+            UdonSharpEditorUtility.CopyProxyToUdon(pr);
+            UdonSharpEditorUtility.CopyProxyToUdon(core);
+            EditorUtility.SetDirty(pr);
+            EditorUtility.SetDirty(core);
+        }
+
+        public static void AttachSecondaryScreenToCore(GameObject tvRoot, VRVideoPlayerCore core)
+        {
+            if (tvRoot == null || core == null) return;
+
+            Transform screenTf = tvRoot.transform.Find("SecondaryScreenQuad");
+            Renderer screenR = screenTf != null ? screenTf.GetComponent<Renderer>() : null;
+            Transform ambTf = tvRoot.transform.Find("AmbilightStrip");
+            Renderer ambR = ambTf != null ? ambTf.GetComponent<Renderer>() : null;
+
+            VRVideoScreenManager screenMgr = core.screenManager;
+            if (screenMgr != null && screenR != null)
+            {
+                Undo.RecordObject(screenMgr, "Auto-Attach Secondary Screen TV");
+                List<Renderer> secList = new List<Renderer>();
+                List<int> aspectList = new List<int>();
+                if (screenMgr.secondaryScreens != null)
+                {
+                    for (int i = 0; i < screenMgr.secondaryScreens.Length; i++)
+                    {
+                        secList.Add(screenMgr.secondaryScreens[i]);
+                        int mode = (screenMgr.secondaryScreenAspectModes != null && i < screenMgr.secondaryScreenAspectModes.Length)
+                            ? screenMgr.secondaryScreenAspectModes[i]
+                            : VRVideoRules.ASPECT_16_9;
+                        aspectList.Add(mode);
+                    }
+                }
+                if (!secList.Contains(screenR))
+                {
+                    secList.Add(screenR);
+                    aspectList.Add(VRVideoRules.ASPECT_16_9);
+                }
+                screenMgr.secondaryScreens = secList.ToArray();
+                screenMgr.secondaryScreenAspectModes = aspectList.ToArray();
+                UdonSharpEditorUtility.CopyProxyToUdon(screenMgr);
+                EditorUtility.SetDirty(screenMgr);
+
+                if (screenMgr.ambilightDriver != null && ambR != null)
+                {
+                    VRVideoAmbilightDriver ambDriver = screenMgr.ambilightDriver;
+                    Undo.RecordObject(ambDriver, "Auto-Attach Secondary Screen Ambilight");
+                    List<Renderer> ambList = new List<Renderer>();
+                    if (ambDriver.ambilightRenderers != null) ambList.AddRange(ambDriver.ambilightRenderers);
+                    if (!ambList.Contains(ambR)) ambList.Add(ambR);
+                    ambDriver.ambilightRenderers = ambList.ToArray();
+                    UdonSharpEditorUtility.CopyProxyToUdon(ambDriver);
+                    EditorUtility.SetDirty(ambDriver);
+                }
+            }
+
+            VRVideoUIController uiCtrl = core.GetComponentInChildren<VRVideoUIController>(true);
+            if (uiCtrl != null && screenR != null)
+            {
+                Undo.RecordObject(uiCtrl, "Add Secondary Screen to UI Targets");
+                List<Renderer> visTargets = new List<Renderer>();
+                if (uiCtrl.visualizerTargetRenderers != null) visTargets.AddRange(uiCtrl.visualizerTargetRenderers);
+                if (!visTargets.Contains(screenR)) visTargets.Add(screenR);
+                uiCtrl.visualizerTargetRenderers = visTargets.ToArray();
+                UdonSharpEditorUtility.CopyProxyToUdon(uiCtrl);
+                EditorUtility.SetDirty(uiCtrl);
+            }
+        }
+
+        public static void AttachSpeakerTowerToCore(GameObject towerRoot, VRVideoPlayerCore core)
+        {
+            if (towerRoot == null || core == null || core.audioLinkBridge == null) return;
+            AudioSource src = towerRoot.GetComponentInChildren<AudioSource>(true);
+            if (src == null) return;
+
+            VRVideoAudioLinkBridge bridge = core.audioLinkBridge;
+            Undo.RecordObject(bridge, "Auto-Attach Speaker Tower AudioSource");
+            List<AudioSource> speakers = new List<AudioSource>();
+            if (bridge.extraSpeakers != null) speakers.AddRange(bridge.extraSpeakers);
+            if (!speakers.Contains(src)) speakers.Add(src);
+            bridge.extraSpeakers = speakers.ToArray();
+            UdonSharpEditorUtility.CopyProxyToUdon(bridge);
+            EditorUtility.SetDirty(bridge);
+        }
+
+        public static void AttachQrStandToCore(VRVideoQrStand stand, VRVideoPlayerCore core)
+        {
+            if (stand == null || core == null) return;
+            Undo.RecordObject(stand, "Auto-Attach Tabletop QR Stand");
+            Undo.RecordObject(core, "Auto-Attach Tabletop QR Stand to Core");
+            stand.core = core;
+            stand.remoteClient = core.remoteClient;
+
+            List<UdonSharpBehaviour> listeners = new List<UdonSharpBehaviour>();
+            if (core.uiListeners != null) listeners.AddRange(core.uiListeners);
+            if (!listeners.Contains(stand)) listeners.Add(stand);
+            core.uiListeners = listeners.ToArray();
+
+            UdonSharpEditorUtility.CopyProxyToUdon(stand);
+            UdonSharpEditorUtility.CopyProxyToUdon(core);
+            EditorUtility.SetDirty(stand);
+            EditorUtility.SetDirty(core);
         }
 
         public static GameObject CreatePortableRemotePrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            EnsureSharedPbrMaterials(dir);
 
-            Material trimDarkMat = LoadOrCreateAssetInDir(dir, "VRVideo_TrimDark.mat", () =>
-            {
-                Shader stdShader = Shader.Find("Standard") ?? Shader.Find("Mobile/Diffuse");
-                Material m = new Material(stdShader);
-                m.color = new Color(0.05f, 0.06f, 0.09f, 1f);
-                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.25f);
-                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.55f);
-                return m;
-            });
-
+            // Root grounded at desk/table surface (Y = 0) containing Magnetic Dock + Docked Unibody Tablet
             GameObject root = new GameObject("VRVideo_PortableRemote");
             if (registerUndo)
             {
                 Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Portable Remote");
             }
 
-            BoxCollider pickupCol = root.AddComponent<BoxCollider>();
-            pickupCol.center = Vector3.zero;
-            pickupCol.size = new Vector3(0.40f, 0.25f, 0.024f);
+            InstantiateModelWithSharedPbr("VRV_PortableTablet_Dock", root.transform, Vector3.zero, Vector3.zero, dir, true);
 
-            Rigidbody rb = root.AddComponent<Rigidbody>();
+            GameObject homeAnchor = new GameObject("TabletHomeTransform");
+            homeAnchor.transform.SetParent(root.transform, false);
+            homeAnchor.transform.localPosition = new Vector3(0f, 0.1486f, -0.0056f);
+            homeAnchor.transform.localRotation = Quaternion.Euler(18f, 0f, 0f);
+
+            GameObject tabletObj = new GameObject("PortableTablet");
+            tabletObj.transform.SetParent(root.transform, false);
+            tabletObj.transform.localPosition = homeAnchor.transform.localPosition;
+            tabletObj.transform.localRotation = homeAnchor.transform.localRotation;
+
+            BoxCollider pickupCol = tabletObj.AddComponent<BoxCollider>();
+            pickupCol.center = Vector3.zero;
+            pickupCol.size = new Vector3(0.385f, 0.255f, 0.02f);
+
+            Rigidbody rb = tabletObj.AddComponent<Rigidbody>();
             rb.isKinematic = true;
             rb.useGravity = false;
 
-            VRCPickup pickup = root.AddComponent<VRCPickup>();
+            VRCPickup pickup = tabletObj.AddComponent<VRCPickup>();
             pickup.pickupable = true;
             pickup.DisallowTheft = false;
             pickup.AutoHold = VRC_Pickup.AutoHoldMode.Yes;
             pickup.orientation = VRC_Pickup.PickupOrientation.Any;
             pickup.InteractionText = "Grab VR-Video Remote";
 
-            VRVideoPortableRemote controller = root.AddUdonSharpComponent<VRVideoPortableRemote>();
+            VRVideoPortableRemote controller = tabletObj.AddUdonSharpComponent<VRVideoPortableRemote>();
             controller.pickup = pickup;
+            controller.homeTransform = homeAnchor.transform;
 
-            // Sleek matte tablet chassis & rim
-            CreateStaticBox(root.transform, "TabletChassis", new Vector3(0f, 0f, 0.004f), new Vector3(0.395f, 0.245f, 0.014f), trimDarkMat, false);
+            // Sculpted rounded-corner unibody aluminum tablet body (no duplicate collider; pickupCol handles VRCPickup)
+            InstantiateModelWithSharedPbr("VRV_PortableTablet_Body", tabletObj.transform, Vector3.zero, Vector3.zero, dir, false);
 
-            // Interactive World-Space Tablet Screen Canvas (680 x 420 -> 0.374m x 0.231m)
+            // Interactive World-Space Tablet Screen Canvas flush on front glass (680 x 420 @ 0.00052 -> 0.3536m x 0.2184m)
             GameObject canvasObj = new GameObject("PortableRemoteCanvas");
-            canvasObj.transform.SetParent(root.transform, false);
-            canvasObj.transform.localPosition = new Vector3(0f, 0f, -0.006f);
+            canvasObj.transform.SetParent(tabletObj.transform, false);
+            canvasObj.transform.localPosition = new Vector3(0f, 0f, -0.0092f);
             canvasObj.transform.localRotation = Quaternion.identity;
-            canvasObj.transform.localScale = new Vector3(0.00055f, 0.00055f, 0.00055f);
+            canvasObj.transform.localScale = new Vector3(0.00052f, 0.00052f, 0.00052f);
 
             Canvas canvas = canvasObj.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
@@ -683,23 +1074,192 @@ namespace VRVideo.Editor
             return root;
         }
 
+        public static GameObject CreateSecondaryScreenPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            EnsureSharedPbrMaterials(dir);
+
+            Material screenMat = LoadOrCreateAssetInDir(dir, "VRVideo_ScreenVisualizer.mat", () =>
+            {
+                Shader visShader = Shader.Find("VRVideo/ScreenVisualizer") ?? Shader.Find("Unlit/Color");
+                return new Material(visShader);
+            });
+
+            Material ambilightMat = LoadOrCreateAssetInDir(dir, "VRVideo_Ambilight.mat", () =>
+            {
+                Shader ambShader = Shader.Find("VRVideo/Ambilight") ?? Shader.Find("Unlit/Color");
+                return new Material(ambShader);
+            });
+
+            GameObject root = new GameObject("VRVideo_SecondaryScreen_TV");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Secondary Screen TV");
+            }
+
+            InstantiateModelWithSharedPbr("VRV_SecondaryMonitor", root.transform, Vector3.zero, Vector3.zero, dir, true);
+
+            GameObject screenQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            screenQuad.name = "SecondaryScreenQuad";
+            screenQuad.transform.SetParent(root.transform, false);
+            screenQuad.transform.localPosition = new Vector3(0f, 0.62f, -0.03f);
+            screenQuad.transform.localRotation = Quaternion.identity;
+            screenQuad.transform.localScale = new Vector3(1.60f, 0.90f, 1f);
+            Collider quadCol = screenQuad.GetComponent<Collider>();
+            if (quadCol != null) DestroyImmediate(quadCol);
+            Renderer quadR = screenQuad.GetComponent<Renderer>();
+            quadR.sharedMaterial = screenMat;
+
+            CreateAmbilightQuad(
+                root.transform,
+                "AmbilightStrip",
+                new Vector3(0f, 0.62f, 0.042f),
+                Vector3.zero,
+                new Vector3(1.72f, 1.02f, 1f),
+                ambilightMat);
+
+            return root;
+        }
+
+        public static GameObject CreateSpeakerTowerPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            EnsureSharedPbrMaterials(dir);
+
+            GameObject root = new GameObject("VRVideo_SpeakerTower_AudioLink");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Speaker Tower");
+            }
+
+            InstantiateModelWithSharedPbr("VRV_StudioSpeakerTower", root.transform, Vector3.zero, Vector3.zero, dir, true);
+            AddConfiguredSpeakerAudioSource(root.transform, "SpeakerAudioSource", new Vector3(0f, 1.15f, -0.22f));
+
+            return root;
+        }
+
+        public static GameObject CreateQrStandPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            EnsureSharedPbrMaterials(dir);
+
+            GameObject root = new GameObject("VRVideo_QRStand_Tabletop");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Tabletop QR Stand");
+            }
+
+            VRVideoQrStand stand = root.AddUdonSharpComponent<VRVideoQrStand>();
+
+            InstantiateModelWithSharedPbr("VRV_TabletopQrStand", root.transform, Vector3.zero, Vector3.zero, dir, true);
+
+            // Flush angled World-Space QR Canvas (440 x 540 @ 0.0005 -> 0.220m x 0.270m inside 0.224m x 0.280m glass)
+            GameObject canvasObj = new GameObject("QrStandCanvas");
+            canvasObj.transform.SetParent(root.transform, false);
+            canvasObj.transform.localPosition = new Vector3(0f, 0.1919f, 0.0018f);
+            canvasObj.transform.localRotation = Quaternion.Euler(15f, 0f, 0f);
+            canvasObj.transform.localScale = new Vector3(0.0005f, 0.0005f, 0.0005f);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform canvasRt = canvasObj.GetComponent<RectTransform>();
+            canvasRt.sizeDelta = new Vector2(440f, 540f);
+
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.045f, 0.068f, 0.115f, 0.98f);
+
+            GameObject topStrip = new GameObject("TopAccentStrip");
+            topStrip.transform.SetParent(canvasObj.transform, false);
+            RectTransform topRt = topStrip.AddComponent<RectTransform>();
+            topRt.anchorMin = new Vector2(0f, 1f);
+            topRt.anchorMax = new Vector2(1f, 1f);
+            topRt.offsetMin = new Vector2(0f, -8f);
+            topRt.offsetMax = Vector2.zero;
+            Image topImg = topStrip.AddComponent<Image>();
+            topImg.color = new Color(0.18f, 0.82f, 0.98f, 1f);
+
+            TextMeshProUGUI brand = CreateLabel(canvasObj.transform, "QrStandBrand", "VR-VIDEO WEB REMOTE", new Vector2(0f, 238f), new Vector2(400f, 28f), 17f);
+            brand.alignment = TextAlignmentOptions.Center;
+            brand.color = new Color(0.42f, 0.88f, 1.0f, 1f);
+            brand.fontStyle = FontStyles.Bold;
+            brand.enableWordWrapping = false;
+
+            stand.roomLabel = CreateLabel(canvasObj.transform, "RoomLabel", "ROOM 01", new Vector2(0f, 198f), new Vector2(400f, 40f), 30f);
+            stand.roomLabel.alignment = TextAlignmentOptions.Center;
+            stand.roomLabel.color = Color.white;
+            stand.roomLabel.fontStyle = FontStyles.Bold;
+            stand.roomLabel.enableWordWrapping = false;
+            stand.roomLabel.overflowMode = TextOverflowModes.Ellipsis;
+
+            GameObject qrCard = new GameObject("QrCardBackdrop");
+            qrCard.transform.SetParent(canvasObj.transform, false);
+            RectTransform qrCardRt = qrCard.AddComponent<RectTransform>();
+            qrCardRt.anchoredPosition = new Vector2(0f, 16f);
+            qrCardRt.sizeDelta = new Vector2(292f, 292f);
+            Image qrCardImg = qrCard.AddComponent<Image>();
+            qrCardImg.color = Color.white;
+
+            TextMeshProUGUI qrPlaceholder = CreateLabel(qrCard.transform, "QrPlaceholder", "SCAN ROOM QR", Vector2.zero, new Vector2(250f, 48f), 22f);
+            qrPlaceholder.alignment = TextAlignmentOptions.Center;
+            qrPlaceholder.color = new Color(0.18f, 0.24f, 0.34f, 1f);
+            qrPlaceholder.fontStyle = FontStyles.Bold;
+
+            GameObject qrImgObj = new GameObject("QrImage");
+            qrImgObj.transform.SetParent(qrCard.transform, false);
+            RectTransform qrImgRt = qrImgObj.AddComponent<RectTransform>();
+            qrImgRt.anchoredPosition = Vector2.zero;
+            qrImgRt.sizeDelta = new Vector2(272f, 272f);
+            RawImage qrRaw = qrImgObj.AddComponent<RawImage>();
+            qrRaw.color = Color.white;
+            qrRaw.enabled = false;
+            stand.qrImage = qrRaw;
+
+            stand.urlLabel = CreateLabel(canvasObj.transform, "UrlLabel", "vrvideo.bls-isp.net/r/1", new Vector2(0f, -162f), new Vector2(406f, 34f), 20f);
+            stand.urlLabel.alignment = TextAlignmentOptions.Center;
+            stand.urlLabel.color = new Color(0.45f, 0.92f, 0.78f, 1f);
+            stand.urlLabel.fontStyle = FontStyles.Bold;
+            stand.urlLabel.enableWordWrapping = false;
+            stand.urlLabel.overflowMode = TextOverflowModes.Ellipsis;
+
+            GameObject divider = new GameObject("PinDivider");
+            divider.transform.SetParent(canvasObj.transform, false);
+            RectTransform divRt = divider.AddComponent<RectTransform>();
+            divRt.anchoredPosition = new Vector2(0f, -194f);
+            divRt.sizeDelta = new Vector2(340f, 2f);
+            Image divImg = divider.AddComponent<Image>();
+            divImg.color = new Color(0.22f, 0.78f, 0.98f, 0.32f);
+
+            stand.pinLabel = CreateLabel(canvasObj.transform, "PinLabel", "Scan QR to Control", new Vector2(0f, -228f), new Vector2(406f, 40f), 24f);
+            stand.pinLabel.alignment = TextAlignmentOptions.Center;
+            stand.pinLabel.color = new Color(0.99f, 0.83f, 0.30f, 1f);
+            stand.pinLabel.fontStyle = FontStyles.Bold;
+            stand.pinLabel.enableWordWrapping = false;
+            stand.pinLabel.overflowMode = TextOverflowModes.Ellipsis;
+
+            SyncAllUdonProxies(root);
+            return root;
+        }
+
         public static void GenerateCreatorPrefabs()
         {
             EnsureAssetFolder(PackagePrefabsDir);
             EnsureAssetFolder(PackagePrefabAssetsDir);
+            EnsureSharedPbrMaterials(PackagePrefabAssetsDir);
 
-            string[] prefabNames = new string[]
+            // 4 Complete All-In-One 3D Player Rigs
+            string[] rigPrefabNames = new string[]
             {
                 "VRVideo_ModernGlass",
                 "VRVideo_CinemaConsole",
-                "VRVideo_ClubDJDeck"
+                "VRVideo_ClubDJDeck",
+                "VRVideo_WallMountTV"
             };
 
-            for (int skin = 0; skin < prefabNames.Length; skin++)
+            for (int skin = 0; skin < rigPrefabNames.Length; skin++)
             {
                 GameObject rig = CreateRigInternal(skin, PackagePrefabAssetsDir, false);
-                rig.name = prefabNames[skin];
-                string targetPath = PackagePrefabsDir + "/" + prefabNames[skin] + ".prefab";
+                rig.name = rigPrefabNames[skin];
+                string targetPath = PackagePrefabsDir + "/" + rigPrefabNames[skin] + ".prefab";
                 try
                 {
                     SavePrefabToPackagePath(rig, targetPath);
@@ -711,22 +1271,30 @@ namespace VRVideo.Editor
                 }
             }
 
-            // 4th self-contained VPM Creator Prefab: Grabbable Handheld Portable Remote Tablet (v2.1.0)
-            GameObject portableRemote = CreatePortableRemotePrefabObject(PackagePrefabAssetsDir, false);
-            portableRemote.name = "VRVideo_PortableRemote";
-            string portablePath = PackagePrefabsDir + "/VRVideo_PortableRemote.prefab";
-            try
-            {
-                SavePrefabToPackagePath(portableRemote, portablePath);
-                Debug.Log("[VRVideo] Generated Creator Prefab: " + portablePath);
-            }
-            finally
-            {
-                DestroyImmediate(portableRemote);
-            }
+            // 4 Modular Plug-In 3D Add-On Prefabs
+            SaveStandaloneAddonPrefab("VRVideo_PortableRemote", () => CreatePortableRemotePrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_SecondaryScreen_TV", () => CreateSecondaryScreenPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_SpeakerTower_AudioLink", () => CreateSpeakerTowerPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_QRStand_Tabletop", () => CreateQrStandPrefabObject(PackagePrefabAssetsDir, false));
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        private static void SaveStandaloneAddonPrefab(string prefabName, Func<GameObject> factory)
+        {
+            GameObject go = factory();
+            go.name = prefabName;
+            string targetPath = PackagePrefabsDir + "/" + prefabName + ".prefab";
+            try
+            {
+                SavePrefabToPackagePath(go, targetPath);
+                Debug.Log("[VRVideo] Generated Creator Prefab: " + targetPath);
+            }
+            finally
+            {
+                DestroyImmediate(go);
+            }
         }
 
         private static void SavePrefabToPackagePath(GameObject root, string targetPackagePath)
@@ -782,16 +1350,20 @@ namespace VRVideo.Editor
 
         private static GameObject CreateRigInternal(int skinIndex, string assetsDir, bool registerUndo)
         {
-            int skin = Mathf.Clamp(skinIndex, SKIN_MODERN_GLASS, SKIN_CLUB_DJ_DECK);
+            int skin = Mathf.Clamp(skinIndex, SKIN_MODERN_GLASS, SKIN_WALL_MOUNT_TV);
             string rigName = skin == SKIN_CINEMA_CONSOLE
                 ? "VRVideo_CinemaConsole"
-                : (skin == SKIN_CLUB_DJ_DECK ? "VRVideo_ClubDJDeck" : "VRVideoPlayerRig");
+                : (skin == SKIN_CLUB_DJ_DECK
+                    ? "VRVideo_ClubDJDeck"
+                    : (skin == SKIN_WALL_MOUNT_TV ? "VRVideo_WallMountTV" : "VRVideoPlayerRig"));
 
             GameObject root = new GameObject(rigName);
             if (registerUndo)
             {
                 Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Player Rig");
             }
+
+            EnsureSharedPbrMaterials(assetsDir);
 
             VRVideoPlayerCore core = root.AddUdonSharpComponent<VRVideoPlayerCore>();
             VRVideoRemoteClient remote = root.AddUdonSharpComponent<VRVideoRemoteClient>();
@@ -839,16 +1411,6 @@ namespace VRVideo.Editor
             {
                 Shader ambShader = Shader.Find("VRVideo/Ambilight") ?? Shader.Find("Unlit/Color");
                 return new Material(ambShader);
-            });
-
-            Material trimDarkMat = LoadOrCreateAssetInDir(assetsDir, "VRVideo_TrimDark.mat", () =>
-            {
-                Shader stdShader = Shader.Find("Standard") ?? Shader.Find("Mobile/Diffuse");
-                Material m = new Material(stdShader);
-                m.color = new Color(0.05f, 0.06f, 0.09f, 1f);
-                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.25f);
-                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.55f);
-                return m;
             });
 
             // ---- Unity Video Backend ----
@@ -901,7 +1463,7 @@ namespace VRVideo.Editor
             VRCAVProVideoScreen avProScreen = avProProxy.AddComponent<VRCAVProVideoScreen>();
             SetSerializedObjectRef(avProScreen, "videoPlayer", avProVideo);
 
-            // ---- Main Display Screen (16:9) ----
+            // ---- Main Display Screen ----
             GameObject screenObj = GameObject.CreatePrimitive(PrimitiveType.Quad);
             screenObj.name = "MainScreen";
             screenObj.transform.SetParent(root.transform, false);
@@ -911,45 +1473,61 @@ namespace VRVideo.Editor
             List<Renderer> screenRendererList = new List<Renderer> { screenRenderer };
             List<Renderer> visualizerOnlyList = new List<Renderer>();
             List<Renderer> ambilightRendererList = new List<Renderer>();
+            List<AudioSource> extraSpeakerList = new List<AudioSource>();
             Vector3 subtitlePos;
             Vector3 toastPos;
             float subtitleScale;
 
             if (skin == SKIN_CINEMA_CONSOLE)
             {
-                // Tilted Cinema Podium + Widescreen Bezel + Room Ambilight Panels
+                // Skin 1: Sculpted 21:9 Walnut & Satin-Brass Cinema Proscenium + Podium + Dual Studio Speaker Towers
+                InstantiateModelWithSharedPbr("VRV_Cinema_Frame21x9", root.transform, new Vector3(0f, 3.05f, 1.60f), Vector3.zero, assetsDir, false);
                 screenObj.transform.localPosition = new Vector3(0f, 3.05f, 1.60f);
-                screenObj.transform.localScale = new Vector3(4.8f, 2.7f, 1f);
+                screenObj.transform.localScale = new Vector3(5.60f, 2.40f, 1f);
 
-                CreateStaticBox(root.transform, "CinemaBezel", new Vector3(0f, 3.05f, 1.68f), new Vector3(5.06f, 2.96f, 0.12f), trimDarkMat, false);
-                CreateStaticBox(root.transform, "ConsolePodium", new Vector3(0f, 0.56f, -0.05f), new Vector3(0.76f, 1.12f, 0.40f), trimDarkMat, true);
+                InstantiateModelWithSharedPbr("VRV_Cinema_Podium", root.transform, new Vector3(0f, 0f, -0.05f), Vector3.zero, assetsDir, true);
+
+                GameObject spkLeft = InstantiateModelWithSharedPbr("VRV_StudioSpeakerTower", root.transform, new Vector3(-3.55f, 0f, 1.48f), Vector3.zero, assetsDir, true);
+                spkLeft.name = "StudioSpeakerTower_Left";
+                extraSpeakerList.Add(AddConfiguredSpeakerAudioSource(spkLeft.transform, "SpeakerAudioSourceLeft", new Vector3(0f, 1.15f, -0.22f)));
+
+                GameObject spkRight = InstantiateModelWithSharedPbr("VRV_StudioSpeakerTower", root.transform, new Vector3(3.55f, 0f, 1.48f), Vector3.zero, assetsDir, true);
+                spkRight.name = "StudioSpeakerTower_Right";
+                extraSpeakerList.Add(AddConfiguredSpeakerAudioSource(spkRight.transform, "SpeakerAudioSourceRight", new Vector3(0f, 1.15f, -0.22f)));
 
                 ambilightRendererList.Add(CreateAmbilightQuad(
-                    root.transform, "AmbilightWallLeft", new Vector3(-3.25f, 3.05f, 1.48f), new Vector3(0f, -20f, 0f), new Vector3(1.15f, 2.85f, 1f), ambilightMat));
+                    root.transform, "AmbilightRim", new Vector3(0f, 3.05f, 1.755f), Vector3.zero, new Vector3(6.30f, 3.10f, 1f), ambilightMat));
                 ambilightRendererList.Add(CreateAmbilightQuad(
-                    root.transform, "AmbilightWallRight", new Vector3(3.25f, 3.05f, 1.48f), new Vector3(0f, 20f, 0f), new Vector3(1.15f, 2.85f, 1f), ambilightMat));
-                ambilightRendererList.Add(CreateAmbilightQuad(
-                    root.transform, "AmbilightCoveTop", new Vector3(0f, 4.68f, 1.56f), Vector3.zero, new Vector3(5.2f, 0.28f, 1f), ambilightMat));
+                    root.transform, "AmbilightCoveTop", new Vector3(0f, 4.72f, 1.70f), Vector3.zero, new Vector3(6.20f, 0.28f, 1f), ambilightMat));
 
                 screenMgr.defaultVisualizerMode = 2; // Ambient Wave
                 ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_SUBTLE;
-                subtitlePos = new Vector3(0f, 1.46f, 1.54f);
-                toastPos = new Vector3(0f, 4.18f, 1.54f);
+                subtitlePos = new Vector3(0f, 2.06f, 1.54f);
+                toastPos = new Vector3(0f, 4.08f, 1.54f);
                 subtitleScale = 0.0032f;
             }
             else if (skin == SKIN_CLUB_DJ_DECK)
             {
-                // Compact Club DJ Desk + 2 Flanking AudioLink Visualizer Pillars + Club Plasma & Vivid Ambilight
+                // Skin 2: Sculpted Aluminum Truss Gantry + Club DJ Booth + Dual Sub Stacks + Visualizer Wings
+                InstantiateModelWithSharedPbr("VRV_Club_TrussStage", root.transform, new Vector3(0f, 0f, 1.25f), Vector3.zero, assetsDir, false);
                 screenObj.transform.localPosition = new Vector3(0f, 2.95f, 1.25f);
-                screenObj.transform.localScale = new Vector3(4.0f, 2.25f, 1f);
+                screenObj.transform.localScale = new Vector3(4.00f, 2.25f, 1f);
 
-                CreateStaticBox(root.transform, "DJDeskBase", new Vector3(0f, 0.52f, -0.05f), new Vector3(1.90f, 1.04f, 0.55f), trimDarkMat, true);
+                InstantiateModelWithSharedPbr("VRV_Club_DJBooth", root.transform, new Vector3(0f, 0f, -0.05f), Vector3.zero, assetsDir, true);
+
+                GameObject subLeft = InstantiateModelWithSharedPbr("VRV_Club_SubStack", root.transform, new Vector3(-3.85f, 0f, 1.15f), Vector3.zero, assetsDir, true);
+                subLeft.name = "ClubSubStack_Left";
+                extraSpeakerList.Add(AddConfiguredSpeakerAudioSource(subLeft.transform, "SubAudioSourceLeft", new Vector3(0f, 0.85f, -0.38f)));
+
+                GameObject subRight = InstantiateModelWithSharedPbr("VRV_Club_SubStack", root.transform, new Vector3(3.85f, 0f, 1.15f), Vector3.zero, assetsDir, true);
+                subRight.name = "ClubSubStack_Right";
+                extraSpeakerList.Add(AddConfiguredSpeakerAudioSource(subRight.transform, "SubAudioSourceRight", new Vector3(0f, 0.85f, -0.38f)));
 
                 GameObject leftPillar = GameObject.CreatePrimitive(PrimitiveType.Quad);
                 leftPillar.name = "VisualizerPillarLeft";
                 leftPillar.transform.SetParent(root.transform, false);
-                leftPillar.transform.localPosition = new Vector3(-2.75f, 2.45f, 1.15f);
-                leftPillar.transform.localScale = new Vector3(0.85f, 3.2f, 1f);
+                leftPillar.transform.localPosition = new Vector3(-2.75f, 2.45f, 1.25f);
+                leftPillar.transform.localScale = new Vector3(0.85f, 3.20f, 1f);
                 DestroyImmediate(leftPillar.GetComponent<Collider>());
                 Renderer leftPillarR = leftPillar.GetComponent<Renderer>();
                 leftPillarR.sharedMaterial = screenMat;
@@ -958,37 +1536,59 @@ namespace VRVideo.Editor
                 GameObject rightPillar = GameObject.CreatePrimitive(PrimitiveType.Quad);
                 rightPillar.name = "VisualizerPillarRight";
                 rightPillar.transform.SetParent(root.transform, false);
-                rightPillar.transform.localPosition = new Vector3(2.75f, 2.45f, 1.15f);
-                rightPillar.transform.localScale = new Vector3(0.85f, 3.2f, 1f);
+                rightPillar.transform.localPosition = new Vector3(2.75f, 2.45f, 1.25f);
+                rightPillar.transform.localScale = new Vector3(0.85f, 3.20f, 1f);
                 DestroyImmediate(rightPillar.GetComponent<Collider>());
                 Renderer rightPillarR = rightPillar.GetComponent<Renderer>();
                 rightPillarR.sharedMaterial = screenMat;
                 visualizerOnlyList.Add(rightPillarR);
 
                 ambilightRendererList.Add(CreateAmbilightQuad(
-                    root.transform, "AmbilightBackGlow", new Vector3(0f, 2.95f, 1.32f), Vector3.zero, new Vector3(4.5f, 2.7f, 1f), ambilightMat));
+                    root.transform, "AmbilightBackGlow", new Vector3(0f, 2.95f, 1.52f), Vector3.zero, new Vector3(4.50f, 2.70f, 1f), ambilightMat));
                 ambilightRendererList.Add(CreateAmbilightQuad(
-                    root.transform, "AmbilightFloorStrip", new Vector3(0f, 0.08f, 1.15f), Vector3.zero, new Vector3(6.4f, 0.16f, 1f), ambilightMat));
+                    root.transform, "AmbilightFloorStrip", new Vector3(0f, 0.08f, 1.20f), Vector3.zero, new Vector3(6.40f, 0.16f, 1f), ambilightMat));
 
                 screenMgr.defaultVisualizerMode = 4; // Club Plasma / Lasers preset
                 ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_VIVID;
-                subtitlePos = new Vector3(0f, 1.62f, 1.20f);
+                subtitlePos = new Vector3(0f, 2.02f, 1.20f);
                 toastPos = new Vector3(0f, 3.885f, 1.20f);
                 subtitleScale = 0.0028f;
             }
-            else
+            else if (skin == SKIN_WALL_MOUNT_TV)
             {
-                // Skin 0: Modern Glass (Sleek Floating Dark-Glass Panel + 16:9 Screen + Subtle Ambilight Rim)
-                screenObj.transform.localPosition = new Vector3(0f, 2.85f, 0.55f);
-                screenObj.transform.localScale = new Vector3(3.2f, 1.8f, 1f);
+                // Skin 3: Frameless Wall-Mount OLED TV + Recessed Wall Control Dock (rear anchor flush at Z = 0)
+                InstantiateModelWithSharedPbr("VRV_WallTV_Frame", root.transform, new Vector3(0f, 2.35f, 0f), Vector3.zero, assetsDir, false);
+                screenObj.transform.localPosition = new Vector3(0f, 2.35f, -0.09f);
+                screenObj.transform.localScale = new Vector3(2.40f, 1.35f, 1f);
+
+                InstantiateModelWithSharedPbr("VRV_WallControlDock", root.transform, new Vector3(0f, 1.10f, 0f), Vector3.zero, assetsDir, true);
 
                 ambilightRendererList.Add(CreateAmbilightQuad(
-                    root.transform, "AmbilightRim", new Vector3(0f, 2.85f, 0.59f), Vector3.zero, new Vector3(3.52f, 2.12f, 1f), ambilightMat));
+                    root.transform, "AmbilightRim", new Vector3(0f, 2.35f, -0.025f), Vector3.zero, new Vector3(2.66f, 1.60f, 1f), ambilightMat));
 
                 screenMgr.defaultVisualizerMode = 0; // Spectrum Bars
                 ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_SUBTLE;
-                subtitlePos = new Vector3(0f, 1.74f, 0.52f);
-                toastPos = new Vector3(0f, 3.59f, 0.52f);
+                subtitlePos = new Vector3(0f, 1.84f, -0.115f);
+                toastPos = new Vector3(0f, 2.88f, -0.115f);
+                subtitleScale = 0.0018f;
+            }
+            else
+            {
+                // Skin 0: Modern Glass (Sculpted OLED Frame + Architectural Soundbar + Angled Floor Pedestal)
+                InstantiateModelWithSharedPbr("VRV_ModernGlass_Frame", root.transform, new Vector3(0f, 2.85f, 0.55f), Vector3.zero, assetsDir, false);
+                screenObj.transform.localPosition = new Vector3(0f, 2.85f, 0.55f);
+                screenObj.transform.localScale = new Vector3(3.20f, 1.80f, 1f);
+
+                InstantiateModelWithSharedPbr("VRV_ModernGlass_Soundbar", root.transform, new Vector3(0f, 1.69f, 0.57f), Vector3.zero, assetsDir, false);
+                InstantiateModelWithSharedPbr("VRV_ModernGlass_Pedestal", root.transform, new Vector3(0f, 0f, -0.05f), Vector3.zero, assetsDir, true);
+
+                ambilightRendererList.Add(CreateAmbilightQuad(
+                    root.transform, "AmbilightRim", new Vector3(0f, 2.85f, 0.622f), Vector3.zero, new Vector3(3.48f, 2.08f, 1f), ambilightMat));
+
+                screenMgr.defaultVisualizerMode = 0; // Spectrum Bars
+                ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_SUBTLE;
+                subtitlePos = new Vector3(0f, 2.04f, 0.51f);
+                toastPos = new Vector3(0f, 3.59f, 0.51f);
                 subtitleScale = 0.0022f;
             }
 
@@ -1016,6 +1616,10 @@ namespace VRVideo.Editor
 
             audioBridge.unityVideoAudioSource = unityAudio;
             audioBridge.avProAudioSource = avProAudio;
+            if (extraSpeakerList.Count > 0)
+            {
+                audioBridge.extraSpeakers = extraSpeakerList.ToArray();
+            }
 
             visDriver.audioLinkBridge = audioBridge;
             visDriver.screenManager = screenMgr;
@@ -1040,19 +1644,43 @@ namespace VRVideo.Editor
                 subtitleCtrl,
                 allVisTargets.ToArray());
 
+            RectTransform panelRt = uiCtrl.GetComponent<RectTransform>();
             if (skin == SKIN_CINEMA_CONSOLE)
             {
-                RectTransform panelRt = uiCtrl.GetComponent<RectTransform>();
-                panelRt.anchoredPosition3D = new Vector3(0f, 1.58f, -0.05f);
+                // Flush along 16 deg Cinema Podium upper riser, clearing brass trim & walnut desk cleanly
+                panelRt.anchoredPosition3D = new Vector3(0f, 1.710f, 0.073f);
                 panelRt.localRotation = Quaternion.Euler(16f, 0f, 0f);
-                panelRt.localScale = new Vector3(0.00165f, 0.00165f, 0.00165f);
+                panelRt.localScale = new Vector3(0.00125f, 0.00125f, 0.00125f);
             }
             else if (skin == SKIN_CLUB_DJ_DECK)
             {
-                RectTransform panelRt = uiCtrl.GetComponent<RectTransform>();
-                panelRt.anchoredPosition3D = new Vector3(0f, 1.48f, -0.05f);
+                // Flush along 22 deg DJ Booth upper VESA bracket, clearing jog wheels & mixer faders cleanly
+                panelRt.anchoredPosition3D = new Vector3(0f, 1.676f, 0.205f);
                 panelRt.localRotation = Quaternion.Euler(22f, 0f, 0f);
-                panelRt.localScale = new Vector3(0.00155f, 0.00155f, 0.00155f);
+                panelRt.localScale = new Vector3(0.00120f, 0.00120f, 0.00120f);
+            }
+            else if (skin == SKIN_WALL_MOUNT_TV)
+            {
+                // Recessed flush inside 1.42m x 0.84m WallControlDock aperture (Z = -0.049 in front of -0.045 glass)
+                panelRt.anchoredPosition3D = new Vector3(0f, 1.10f, -0.049f);
+                panelRt.localRotation = Quaternion.identity;
+                panelRt.localScale = new Vector3(0.00108f, 0.00108f, 0.00108f);
+                if (uiCtrl.sideQrPanel != null)
+                {
+                    // Shift companion Side QR wing slightly right so it clears the outer titanium bezel cleanly
+                    RectTransform sqRt = uiCtrl.sideQrPanel.GetComponent<RectTransform>();
+                    if (sqRt != null)
+                    {
+                        sqRt.anchoredPosition = new Vector2(915f, 0f);
+                    }
+                }
+            }
+            else
+            {
+                // Skin 0 ModernGlass: seated flush on 14 deg Pedestal dark-glass cradle, resting cleanly above titanium lip
+                panelRt.anchoredPosition3D = new Vector3(0f, 1.274f, -0.048f);
+                panelRt.localRotation = Quaternion.Euler(14f, 0f, 0f);
+                panelRt.localScale = new Vector3(0.00112f, 0.00112f, 0.00112f);
             }
 
             core.uiListeners = new UdonSharpBehaviour[] { uiCtrl };
@@ -1080,31 +1708,6 @@ namespace VRVideo.Editor
             Renderer r = quad.GetComponent<Renderer>();
             if (ambilightMat != null) r.sharedMaterial = ambilightMat;
             return r;
-        }
-
-        private static GameObject CreateStaticBox(
-            Transform parent,
-            string name,
-            Vector3 localPos,
-            Vector3 localScale,
-            Material mat,
-            bool keepCollider)
-        {
-            GameObject box = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            box.name = name;
-            box.transform.SetParent(parent, false);
-            box.transform.localPosition = localPos;
-            box.transform.localScale = localScale;
-            if (!keepCollider)
-            {
-                Collider col = box.GetComponent<Collider>();
-                if (col != null) DestroyImmediate(col);
-            }
-            if (mat != null)
-            {
-                box.GetComponent<Renderer>().sharedMaterial = mat;
-            }
-            return box;
         }
 
         private static GameObject BuildSubtitleOverlayCanvas(
