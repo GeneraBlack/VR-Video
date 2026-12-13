@@ -184,16 +184,54 @@
               <NsButton
                 kind="ghost"
                 :icon="Renew20"
-                :disabled="loading.getConfiguration || loading.moderate"
+                :disabled="
+                  loading.getConfiguration ||
+                  loading.moderate ||
+                  loading.checkLinks ||
+                  loading.pruneDead
+                "
                 @click="getConfiguration"
               >
                 {{ $t("community.refresh") }}
               </NsButton>
               <NsButton
+                kind="secondary"
+                :icon="CheckmarkOutline20"
+                :loading="loading.checkLinks"
+                :disabled="
+                  !entries.length ||
+                  loading.moderate ||
+                  loading.checkLinks ||
+                  loading.pruneDead
+                "
+                @click="checkLinks"
+              >
+                {{ $t("community.check_links") }}
+              </NsButton>
+              <NsButton
+                kind="danger--ghost"
+                :icon="TrashCan20"
+                :loading="loading.pruneDead"
+                :disabled="
+                  !entries.length ||
+                  loading.moderate ||
+                  loading.checkLinks ||
+                  loading.pruneDead
+                "
+                @click="pruneDeadLinks"
+              >
+                {{ $t("community.prune_dead") }}
+              </NsButton>
+              <NsButton
                 kind="danger--tertiary"
                 :icon="TrashCan20"
                 :loading="loading.moderate"
-                :disabled="!entries.length || loading.moderate"
+                :disabled="
+                  !entries.length ||
+                  loading.moderate ||
+                  loading.checkLinks ||
+                  loading.pruneDead
+                "
                 @click="clearAllEntries"
               >
                 {{ $t("community.clear_all") }}
@@ -224,6 +262,29 @@
                     <span class="type-badge">{{
                       (entry.mediaType || "video").toUpperCase()
                     }}</span>
+                    <span
+                      v-if="entry.linkStatus === 'ok'"
+                      class="status-badge ok"
+                      :title="entry.lastCheckedAt || ''"
+                    >
+                      {{ $t("community.link_status_ok") }}
+                    </span>
+                    <span
+                      v-else-if="entry.linkStatus === 'dead'"
+                      class="status-badge dead"
+                      :title="entry.lastCheckedAt || ''"
+                    >
+                      {{ $t("community.link_status_dead") }}
+                    </span>
+                    <span
+                      v-if="Number(entry.playCount || 0) > 0"
+                      class="play-badge"
+                      :title="
+                        $t('community.plays_count', { count: entry.playCount })
+                      "
+                    >
+                      &#9654; {{ entry.playCount }}
+                    </span>
                     <strong>{{ entry.title }}</strong>
                   </div>
                   <div class="entry-meta">
@@ -276,6 +337,7 @@ import Save20 from "@carbon/icons-vue/es/save/20";
 import TrashCan20 from "@carbon/icons-vue/es/trash-can/20";
 import Launch20 from "@carbon/icons-vue/es/launch/20";
 import Renew20 from "@carbon/icons-vue/es/renew/20";
+import CheckmarkOutline20 from "@carbon/icons-vue/es/checkmark--outline/20";
 
 export default {
   name: "Community",
@@ -310,6 +372,7 @@ export default {
       TrashCan20,
       Launch20,
       Renew20,
+      CheckmarkOutline20,
       host: "",
       appUrl: "",
       currentConfig: {},
@@ -331,6 +394,8 @@ export default {
         getConfiguration: false,
         save: false,
         moderate: false,
+        checkLinks: false,
+        pruneDead: false,
       },
       error: {
         getConfiguration: "",
@@ -506,8 +571,21 @@ export default {
     async clearAllEntries() {
       await this.runManageCommunity({ action: "clear" });
     },
+    async checkLinks() {
+      await this.runManageCommunity({ action: "check-links" });
+    },
+    async pruneDeadLinks() {
+      await this.runManageCommunity({ action: "prune-dead" });
+    },
     async runManageCommunity(data) {
-      this.loading.moderate = true;
+      const action = String((data && data.action) || "");
+      const loadingKey =
+        action === "check-links"
+          ? "checkLinks"
+          : action === "prune-dead"
+          ? "pruneDead"
+          : "moderate";
+      this.loading[loadingKey] = true;
       this.error.action = "";
       this.successMsg = "";
       const taskAction = "manage-community";
@@ -516,11 +594,30 @@ export default {
       this.core.$root.$once(`${taskAction}-aborted-${eventId}`, (res, ctx) => {
         console.error(`${ctx.action} aborted`, res);
         this.error.action = this.$t("error.generic_error");
-        this.loading.moderate = false;
+        this.loading[loadingKey] = false;
       });
-      this.core.$root.$once(`${taskAction}-completed-${eventId}`, () => {
-        this.loading.moderate = false;
-        this.successMsg = this.$t("community.moderated_ok");
+      this.core.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
+        this.loading[loadingKey] = false;
+        const out = (res && res.output) || {};
+        if (out.ok === false) {
+          this.error.action = out.error || this.$t("error.generic_error");
+          return;
+        }
+        if (action === "check-links") {
+          this.successMsg = this.$t("community.links_checked_ok", {
+            checked: Number(out.checked || 0),
+            alive: Number(out.alive || 0),
+            dead: Number(out.dead || 0),
+            unknown: Number(out.unknown || 0),
+          });
+        } else if (action === "prune-dead") {
+          this.successMsg = this.$t("community.dead_pruned_ok", {
+            removed: Number(out.removed || 0),
+            remaining: Number(out.remaining || 0),
+          });
+        } else {
+          this.successMsg = this.$t("community.moderated_ok");
+        }
         this.getConfiguration();
       });
 
@@ -537,7 +634,7 @@ export default {
       );
       if (res[0]) {
         this.error.action = this.getErrorMessage(res[0]);
-        this.loading.moderate = false;
+        this.loading[loadingKey] = false;
       }
     },
   },
@@ -614,6 +711,32 @@ export default {
   color: #f4f4f4;
   padding: 2px 6px;
   border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.status-badge {
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.status-badge.ok {
+  background: #198038;
+  color: #ffffff;
+}
+
+.status-badge.dead {
+  background: #da1e28;
+  color: #ffffff;
+}
+
+.play-badge {
+  background: #8e6a00;
+  color: #ffffff;
+  padding: 2px 7px;
+  border-radius: 10px;
   font-size: 0.72rem;
   font-weight: 700;
 }

@@ -20,14 +20,15 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v1.8.0):
+    /// 1-click VRChat World Creator Setup Window (v1.9.0):
     /// - Spawns complete wired VR-Video rigs in 3 Creator Prefab Skins (ModernGlass, CinemaConsole, ClubDJDeck)
     /// - Builds the 4-Tab Control Deck (Control, Playlists, Server Lists, Display & Remote with QR + Karaoke + World PIN + Comfort + Fair-Play)
+    /// - Builds the top-of-screen Now-Playing / Up-Next ScreenToastCanvas (inactive by default, 0 idle GPU cost)
     /// - Generates self-contained drop-in VPM Creator Prefabs under Packages/com.vrvideo.player/Runtime/Prefabs/
-    /// - Bakes NethServer 8 v1 endpoints: config, catalog, 256 playlist slots, 2,048 server-list slots,
+    /// - Bakes NethServer 8 v1 endpoints: config, catalog, idle branding poster, 256 playlist slots, 2,048 server-list slots,
     ///   thumbnails, subtitles, and 512 Web-Remote Rooms + 512 Shared Dynamic Media & Lyric Slots (x 3 platforms)
     /// - Safely imports YouTube playlists offline into localPlaylistUrls using ArgumentList (no shell injection)
-    /// - Auto-links AudioLink and wires Ambilight & Subtitles onto existing rigs
+    /// - Auto-links AudioLink and wires Ambilight, Subtitles & Screen Toast onto existing rigs
     /// </summary>
     public class VRVideoSetupWindow : EditorWindow
     {
@@ -68,10 +69,10 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v1.8.0 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v1.9.0 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Runs 100% standalone in VRChat for direct URLs and baked playlists. " +
-                "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, Auto-Aspect Twitch/AVPro scaling, SoundCloud & Spotify bridge, 3-line Karaoke lyrics, In-World PIN Lock, and 512 Rooms + 512 Shared Slots QR web remote.",
+                "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, Swappable Idle Event Branding, Multi-Instance Watch-Party Event-Sync, In-World Now-Playing Toast, Auto-Aspect Twitch/AVPro scaling, SoundCloud/Spotify/40k Radio, 3-line Karaoke lyrics, In-World PIN Lock, and 512 Rooms + 512 Shared Slots QR web remote.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);
@@ -211,13 +212,14 @@ namespace VRVideo.Editor
             remote.subtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/subs/", ".json", clamped);
             remote.serverListSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/server-lists/subs/", ".json", clampedServerSlots);
 
-            // 512 collision-free Web-Remote rooms + 512 shared dynamic media & subtitle pool slots per platform (v1.8.0)
+            // 512 collision-free Web-Remote rooms + 512 shared dynamic media & subtitle pool slots per platform + idle branding (v1.9.0)
             remote.roomStateUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/state.json", VRVideoRules.MAX_ROOMS);
             remote.roomQrUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/qr.png", VRVideoRules.MAX_ROOMS);
             remote.dynamicPcSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/pc/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicAndroidSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/android/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicIosSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/ios/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/dyn/subs/", ".json", VRVideoRules.MAX_DYNAMIC_SLOTS);
+            remote.idleBrandingUrl = new VRCUrl(cleanBase + "/api/v1/branding/idle.jpg");
             remote.roomPcSlots = new VRCUrl[0];
             remote.roomAndroidSlots = new VRCUrl[0];
             remote.roomIosSlots = new VRCUrl[0];
@@ -225,7 +227,7 @@ namespace VRVideo.Editor
             UdonSharpEditorUtility.CopyProxyToUdon(remote);
             EditorUtility.SetDirty(remote);
             Debug.Log("[VRVideo] Baked NS8 v1 endpoints (" + clamped + " playlist slots, " + clampedServerSlots +
-                " server-list slots, thumbs, subs, 512 Rooms + 512 Shared Media & Lyric Slots) for " + cleanBase);
+                " server-list slots, thumbs, subs, idle branding, 512 Rooms + 512 Shared Media & Lyric Slots) for " + cleanBase);
             return true;
         }
 
@@ -405,6 +407,15 @@ namespace VRVideo.Editor
                     ? new Vector3(mainTf.localPosition.x, mainTf.localPosition.y - (mainTf.localScale.y * 0.5f) - 0.22f, mainTf.localPosition.z - 0.03f)
                     : new Vector3(0f, 1.52f, 0.42f);
                 BuildSubtitleOverlayCanvas(rigRoot.transform, subCtrl, subPos, 0.0022f);
+            }
+
+            if (subCtrl.toastText == null || subCtrl.toastBackground == null)
+            {
+                Transform mainTf = rigRoot.transform.Find("MainScreen");
+                Vector3 toastPos = mainTf != null
+                    ? new Vector3(mainTf.localPosition.x, mainTf.localPosition.y + (mainTf.localScale.y * 0.5f) - 0.16f, mainTf.localPosition.z - 0.03f)
+                    : new Vector3(0f, 3.59f, 0.52f);
+                BuildScreenToastCanvas(rigRoot.transform, subCtrl, toastPos, 0.0022f);
             }
 
             if (core != null)
@@ -639,6 +650,7 @@ namespace VRVideo.Editor
             List<Renderer> visualizerOnlyList = new List<Renderer>();
             List<Renderer> ambilightRendererList = new List<Renderer>();
             Vector3 subtitlePos;
+            Vector3 toastPos;
             float subtitleScale;
 
             if (skin == SKIN_CINEMA_CONSOLE)
@@ -660,6 +672,7 @@ namespace VRVideo.Editor
                 screenMgr.defaultVisualizerMode = 2; // Ambient Wave
                 ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_SUBTLE;
                 subtitlePos = new Vector3(0f, 1.46f, 1.54f);
+                toastPos = new Vector3(0f, 4.18f, 1.54f);
                 subtitleScale = 0.0032f;
             }
             else if (skin == SKIN_CLUB_DJ_DECK)
@@ -698,6 +711,7 @@ namespace VRVideo.Editor
                 screenMgr.defaultVisualizerMode = 4; // Club Plasma / Lasers preset
                 ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_VIVID;
                 subtitlePos = new Vector3(0f, 1.62f, 1.20f);
+                toastPos = new Vector3(0f, 3.885f, 1.20f);
                 subtitleScale = 0.0028f;
             }
             else
@@ -712,6 +726,7 @@ namespace VRVideo.Editor
                 screenMgr.defaultVisualizerMode = 0; // Spectrum Bars
                 ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_SUBTLE;
                 subtitlePos = new Vector3(0f, 1.74f, 0.52f);
+                toastPos = new Vector3(0f, 3.59f, 0.52f);
                 subtitleScale = 0.0022f;
             }
 
@@ -748,7 +763,9 @@ namespace VRVideo.Editor
             subtitleCtrl.defaultSubtitlesEnabled = false;
             subtitleCtrl.defaultKaraokeMode = false;
             subtitleCtrl.fontSizePresets = new float[] { 24f, 34f, 46f };
+            subtitleCtrl.toastDurationSeconds = 5.0f;
             BuildSubtitleOverlayCanvas(root.transform, subtitleCtrl, subtitlePos, subtitleScale);
+            BuildScreenToastCanvas(root.transform, subtitleCtrl, toastPos, subtitleScale);
 
             // ---- Create Complete 4-Tab Interactive World-Space Control Panel ----
             VRVideoUIController uiCtrl = BuildControlPanelCanvas(
@@ -882,6 +899,75 @@ namespace VRVideo.Editor
             {
                 subtitleCtrl.subtitleBackground = bgObj;
                 subtitleCtrl.subtitleText = tmp;
+            }
+
+            return canvasObj;
+        }
+
+        private static GameObject BuildScreenToastCanvas(
+            Transform parent,
+            VRVideoSubtitleController subtitleCtrl,
+            Vector3 localPos,
+            float uniformScale)
+        {
+            GameObject canvasObj = new GameObject("ScreenToastCanvas");
+            canvasObj.transform.SetParent(parent, false);
+            canvasObj.transform.localRotation = Quaternion.identity;
+            canvasObj.transform.localScale = new Vector3(uniformScale, uniformScale, uniformScale);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform canvasRt = canvasObj.GetComponent<RectTransform>();
+            canvasRt.anchoredPosition3D = localPos;
+            canvasRt.sizeDelta = new Vector2(1280f, 118f);
+
+            GameObject bgObj = new GameObject("ToastBackground");
+            bgObj.transform.SetParent(canvasObj.transform, false);
+            RectTransform bgRt = bgObj.AddComponent<RectTransform>();
+            bgRt.anchorMin = Vector2.zero;
+            bgRt.anchorMax = Vector2.one;
+            bgRt.offsetMin = Vector2.zero;
+            bgRt.offsetMax = Vector2.zero;
+            Image bgImg = bgObj.AddComponent<Image>();
+            bgImg.color = new Color(0.03f, 0.05f, 0.09f, 0.86f);
+
+            GameObject accentObj = new GameObject("ToastAccentBar");
+            accentObj.transform.SetParent(bgObj.transform, false);
+            RectTransform accentRt = accentObj.AddComponent<RectTransform>();
+            accentRt.anchorMin = new Vector2(0f, 0f);
+            accentRt.anchorMax = new Vector2(0f, 1f);
+            accentRt.offsetMin = Vector2.zero;
+            accentRt.offsetMax = new Vector2(8f, 0f);
+            Image accentImg = accentObj.AddComponent<Image>();
+            accentImg.color = new Color(0.22f, 0.78f, 0.98f, 1f);
+
+            GameObject txtObj = new GameObject("ToastText");
+            txtObj.transform.SetParent(bgObj.transform, false);
+            RectTransform txtRt = txtObj.AddComponent<RectTransform>();
+            txtRt.anchorMin = Vector2.zero;
+            txtRt.anchorMax = Vector2.one;
+            txtRt.offsetMin = new Vector2(28f, 10f);
+            txtRt.offsetMax = new Vector2(-24f, -10f);
+
+            TextMeshProUGUI tmp = txtObj.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset font = ResolveTmpFont();
+            if (font != null)
+            {
+                tmp.font = font;
+            }
+            tmp.text = "";
+            tmp.fontSize = 26f;
+            tmp.color = Color.white;
+            tmp.alignment = TextAlignmentOptions.MidlineLeft;
+            tmp.enableWordWrapping = false;
+            tmp.richText = false;
+            tmp.overflowMode = TextOverflowModes.Ellipsis;
+
+            bgObj.SetActive(false);
+            if (subtitleCtrl != null)
+            {
+                subtitleCtrl.toastBackground = bgObj;
+                subtitleCtrl.toastText = tmp;
             }
 
             return canvasObj;

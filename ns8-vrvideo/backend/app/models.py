@@ -70,6 +70,10 @@ class RemoteConfigPayload(BaseModel):
     sponsorBlockEnabled: bool = False
     mobileTranscodeEnabled: bool = False
     preferredAudioLang: PreferredAudioLang = "auto"
+    hasIdleBranding: bool = False
+    idleBrandingVersion: str = ""
+    radioDirectoryEnabled: bool = True
+    vocalReductionEnabled: bool = False
 
 
 class ChapterItem(BaseModel):
@@ -181,6 +185,8 @@ class ServerSettings(BaseModel):
     enableSpotifyBridge: bool = True
     enableKaraokeLyrics: bool = True
     twitchPreferMasterHls: bool = False
+    enableRadioDirectory: bool = True
+    enableVocalReduction: bool = False
     defaults: ClientDefaults = Field(default_factory=ClientDefaults)
     domainBackendOverrides: dict[str, BackendChoice] = Field(
         default_factory=lambda: {
@@ -349,6 +355,9 @@ class CommunitySubmission(BaseModel):
     mediaType: MediaType = "video"
     submittedBy: str = Field(default="", max_length=40)
     submittedAt: str = Field(default_factory=utc_now_iso)
+    playCount: int = Field(default=0, ge=0)
+    linkStatus: Literal["unknown", "ok", "dead"] = "unknown"
+    lastCheckedAt: str = ""
 
 
 class CommunitySubmitRequest(BaseModel):

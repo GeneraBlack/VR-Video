@@ -83,7 +83,7 @@ def _strip_ytdlp_prefix(cmd: tuple[str, ...]) -> list[str]:
 
 
 def test_v180_version_and_server_settings_defaults(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "1.8.0"
+    assert SERVER_VERSION == "1.9.0"
     assert PROTOCOL_VERSION == 1
 
     defaults = ServerSettings()
@@ -114,7 +114,7 @@ def test_v180_version_and_server_settings_defaults(tmp_path: Path) -> None:
     )
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "1.8.0"
+        assert health["serverVersion"] == "1.9.0"
         assert health["abandonedRoomClearMinutes"] == 15
         assert health["enableSpotifyBridge"] is True
         assert health["enableKaraokeLyrics"] is True
@@ -301,7 +301,14 @@ def test_room_meta_endpoint_and_zero_trust_internal_admin_api(tmp_path: Path) ->
             json={"label": "  Karaoke\x00 Night · Group A  "},
         )
         assert r_meta.status_code == 200
-        assert r_meta.json() == {"ok": True, "room": 5, "roomLabel": "Karaoke Night · Group A"}
+        assert r_meta.json() == {
+            "ok": True,
+            "room": 5,
+            "roomLabel": "Karaoke Night · Group A",
+            "hostOnlyControl": False,
+            "guestMaxItems": 2,
+            "eventSyncEnabled": False,
+        }
 
         # Lock room 5 with PIN -> meta requires valid PIN
         assert client.post("/api/v1/rooms/5/pin", json={"pin": "2468"}).status_code == 200

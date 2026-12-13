@@ -98,7 +98,7 @@ def _build_app(
 
 
 def test_v170_constants_and_protocol_v1_fixtures() -> None:
-    assert SERVER_VERSION == "1.8.0"
+    assert SERVER_VERSION == "1.9.0"
     assert PROTOCOL_VERSION == 1
     assert MAX_ROOMS == 512
     assert MAX_ROOM_SLOTS == 16
@@ -162,7 +162,7 @@ def test_512_rooms_routes_state_qr_and_health(tmp_path: Path) -> None:
         assert qr.content == generate_room_qr_png("https://relay.example.com/r/512")
 
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "1.8.0"
+        assert health["serverVersion"] == "1.9.0"
         assert health["maxRooms"] == 512
         assert health["dynamicSlots"] == 512
         assert health["activeRooms"] == 1

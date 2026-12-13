@@ -197,6 +197,130 @@
       </cv-column>
     </cv-row>
 
+    <!-- privacy-safe usage analytics -->
+    <cv-row>
+      <cv-column class="page-subtitle rooms-header-row">
+        <h4>{{ $t("status.analytics_title") }}</h4>
+        <NsButton
+          kind="ghost"
+          size="small"
+          :icon="Renew20"
+          :loading="loading.getAnalytics"
+          :disabled="loading.getAnalytics"
+          @click="getAnalytics"
+        >
+          {{ $t("status.analytics_refresh") }}
+        </NsButton>
+      </cv-column>
+    </cv-row>
+    <cv-row>
+      <cv-column>
+        <cv-tile light>
+          <NsInlineNotification
+            v-if="error.getAnalytics"
+            kind="error"
+            :title="$t('action.get-analytics')"
+            :description="error.getAnalytics"
+            :showCloseButton="true"
+            @close="error.getAnalytics = ''"
+            class="mg-bottom-sm"
+          />
+          <NsInlineNotification
+            v-if="analyticsOfflineMessage"
+            kind="info"
+            :title="$t('status.analytics_offline')"
+            :description="analyticsOfflineMessage"
+            :showCloseButton="false"
+            class="mg-bottom-sm"
+          />
+          <NsInlineNotification
+            v-if="!analyticsOfflineMessage && analytics.ytdlpErrorRatePct > 15"
+            kind="warning"
+            :title="$t('status.analytics_error_warning')"
+            :showCloseButton="false"
+            class="mg-bottom-sm"
+          />
+          <cv-skeleton-text
+            v-if="loading.getAnalytics && !analyticsLoaded"
+            :paragraph="true"
+            :line-count="3"
+          />
+          <div v-else>
+            <div class="analytics-grid">
+              <div class="analytics-kpi">
+                <div class="analytics-kpi-label">
+                  {{ $t("status.analytics_streams_7d") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{ analytics.last7Days.totalResolves }}
+                </div>
+                <div class="analytics-kpi-sub">
+                  {{
+                    $t("status.analytics_room_enqueues_7d", {
+                      count: analytics.last7Days.roomEnqueues,
+                    })
+                  }}
+                </div>
+              </div>
+              <div class="analytics-kpi">
+                <div class="analytics-kpi-label">
+                  {{ $t("status.analytics_streams_today") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{ analytics.today.totalResolves }}
+                </div>
+                <div class="analytics-kpi-sub">
+                  {{
+                    $t("status.analytics_transcode_jobs_7d", {
+                      transcode: analytics.last7Days.transcodeJobs,
+                      vocal: analytics.last7Days.vocalReduceJobs,
+                    })
+                  }}
+                </div>
+              </div>
+              <div class="analytics-kpi">
+                <div class="analytics-kpi-label">
+                  {{ $t("status.analytics_cache_hit_rate") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{ formatPercent(analytics.cacheHitRatePct) }}
+                </div>
+              </div>
+              <div
+                class="analytics-kpi"
+                :class="{ 'kpi-warn': analytics.ytdlpErrorRatePct > 15 }"
+              >
+                <div class="analytics-kpi-label">
+                  {{ $t("status.analytics_ytdlp_error_rate") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{ formatPercent(analytics.ytdlpErrorRatePct) }}
+                </div>
+              </div>
+            </div>
+            <div class="analytics-sources-wrap">
+              <span class="analytics-sources-label">{{
+                $t("status.analytics_sources_heading")
+              }}</span>
+              <div class="analytics-sources">
+                <span
+                  v-for="src in analyticsSourceList"
+                  :key="src.name"
+                  class="room-pill"
+                  :class="src.count > 0 ? 'label' : 'idle'"
+                >
+                  {{ src.label }}: {{ src.count }}
+                </span>
+              </div>
+            </div>
+            <p class="analytics-privacy-note">
+              {{ $t("status.analytics_privacy_note") }}
+            </p>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
     <!-- active VRChat rooms -->
     <cv-row>
       <cv-column class="page-subtitle rooms-header-row">
@@ -493,6 +617,39 @@ export default {
       activeRooms: [],
       roomsMessage: "",
       roomsOfflineMessage: "",
+      analyticsLoaded: false,
+      analyticsOfflineMessage: "",
+      analytics: {
+        today: {
+          totalResolves: 0,
+          cacheHits: 0,
+          cacheMisses: 0,
+          ytdlpErrors: 0,
+          transcodeJobs: 0,
+          vocalReduceJobs: 0,
+          roomEnqueues: 0,
+        },
+        last7Days: {
+          totalResolves: 0,
+          cacheHits: 0,
+          cacheMisses: 0,
+          ytdlpErrors: 0,
+          transcodeJobs: 0,
+          vocalReduceJobs: 0,
+          roomEnqueues: 0,
+        },
+        cacheHitRatePct: 0,
+        ytdlpErrorRatePct: 0,
+        sources: {
+          youtube: 0,
+          twitch: 0,
+          jellyfin: 0,
+          soundcloud: 0,
+          spotify: 0,
+          radio: 0,
+          direct: 0,
+        },
+      },
       updateMessage: "",
       loading: {
         getStatus: false,
@@ -502,6 +659,7 @@ export default {
         updateYtdlp: false,
         manageRooms: false,
         clearRoom: false,
+        getAnalytics: false,
       },
       error: {
         getStatus: "",
@@ -510,6 +668,7 @@ export default {
         listBackups: "",
         updateYtdlp: "",
         manageRooms: "",
+        getAnalytics: "",
       },
     };
   },
@@ -530,6 +689,23 @@ export default {
       }
       return "";
     },
+    analyticsSourceList() {
+      const order = [
+        { name: "youtube", label: "YouTube" },
+        { name: "twitch", label: "Twitch" },
+        { name: "jellyfin", label: "Jellyfin" },
+        { name: "soundcloud", label: "SoundCloud" },
+        { name: "spotify", label: "Spotify" },
+        { name: "radio", label: "Radio" },
+        { name: "direct", label: "Direct" },
+      ];
+      const src = (this.analytics && this.analytics.sources) || {};
+      return order.map((item) => ({
+        name: item.name,
+        label: item.label,
+        count: Math.max(0, Number(src[item.name] || 0) || 0),
+      }));
+    },
   },
   beforeRouteEnter(toRoute, from, next) {
     next((vm) => {
@@ -545,9 +721,90 @@ export default {
     this.getStatus();
     this.getConfiguration();
     this.listBackupRepositories();
+    this.getAnalytics();
     this.listActiveRooms();
   },
   methods: {
+    formatPercent(val) {
+      const num = Number(val || 0);
+      return Number.isFinite(num) ? `${num.toFixed(1)}%` : "0.0%";
+    },
+    async getAnalytics() {
+      this.loading.getAnalytics = true;
+      this.error.getAnalytics = "";
+      this.analyticsOfflineMessage = "";
+      const taskAction = "get-analytics";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        this.getAnalyticsAborted
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        this.getAnalyticsCompleted
+      );
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: true,
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.getAnalytics = this.getErrorMessage(err);
+        this.loading.getAnalytics = false;
+      }
+    },
+    getAnalyticsAborted(taskResult, taskContext) {
+      console.error(`${taskContext.action} aborted`, taskResult);
+      this.error.getAnalytics = this.$t("error.generic_error");
+      this.loading.getAnalytics = false;
+    },
+    getAnalyticsCompleted(_taskContext, taskResult) {
+      this.loading.getAnalytics = false;
+      this.analyticsLoaded = true;
+      const out = (taskResult && taskResult.output) || {};
+      const emptyBucket = {
+        totalResolves: 0,
+        cacheHits: 0,
+        cacheMisses: 0,
+        ytdlpErrors: 0,
+        transcodeJobs: 0,
+        vocalReduceJobs: 0,
+        roomEnqueues: 0,
+      };
+      this.analytics = {
+        today: Object.assign({}, emptyBucket, out.today || {}),
+        last7Days: Object.assign({}, emptyBucket, out.last7Days || {}),
+        cacheHitRatePct: Number(out.cacheHitRatePct || 0) || 0,
+        ytdlpErrorRatePct: Number(out.ytdlpErrorRatePct || 0) || 0,
+        sources: Object.assign(
+          {
+            youtube: 0,
+            twitch: 0,
+            jellyfin: 0,
+            soundcloud: 0,
+            spotify: 0,
+            radio: 0,
+            direct: 0,
+          },
+          out.sources || {}
+        ),
+      };
+      if (out.ok === false && out.offline) {
+        this.analyticsOfflineMessage =
+          out.error || this.$t("status.analytics_offline");
+      } else if (out.ok === false && out.error) {
+        this.error.getAnalytics = out.error;
+      }
+    },
     formatRoomDisplay(roomId) {
       const n = Math.max(1, Number(roomId || 0) + 1);
       return "Room " + (n < 10 ? "0" + n : String(n));
@@ -972,5 +1229,67 @@ export default {
 
 .mg-bottom-sm {
   margin-bottom: $spacing-04;
+}
+
+.analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: $spacing-04;
+  margin-bottom: $spacing-05;
+}
+
+.analytics-kpi {
+  padding: $spacing-04;
+  border: 1px solid #525252;
+  background: #262626;
+}
+
+.analytics-kpi.kpi-warn {
+  border-color: #f1c21b;
+}
+
+.analytics-kpi-label {
+  font-size: 0.8rem;
+  color: #c6c6c6;
+  margin-bottom: $spacing-02;
+}
+
+.analytics-kpi-value {
+  font-size: 1.65rem;
+  font-weight: 600;
+  color: #f4f4f4;
+  line-height: 1.2;
+}
+
+.analytics-kpi-sub {
+  font-size: 0.78rem;
+  color: #a8a8a8;
+  margin-top: $spacing-02;
+}
+
+.analytics-sources-wrap {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+  margin-bottom: $spacing-03;
+}
+
+.analytics-sources-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #c6c6c6;
+}
+
+.analytics-sources {
+  display: flex;
+  gap: $spacing-02;
+  flex-wrap: wrap;
+}
+
+.analytics-privacy-note {
+  font-size: 0.78rem;
+  color: #a8a8a8;
+  margin-top: $spacing-02;
 }
 </style>

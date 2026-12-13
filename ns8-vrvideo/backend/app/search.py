@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from .community import sanitize_text
 from .models import CommunitySubmission, MediaType, ResolvedServerListTarget, ServerListSourceConfig, ServerSettings
+from .radio import clear_radio_cache, search_radio_stations
 from .resolver import ytdlp_js_runtime_args
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
 from .server_lists import extract_series_episode_info
@@ -24,7 +25,7 @@ from .updater import YtdlpUpdater
 
 logger = logging.getLogger(__name__)
 
-SearchSourceFilter = Literal["all", "jellyfin", "catalog", "youtube", "twitch", "soundcloud", "karaoke"]
+SearchSourceFilter = Literal["all", "jellyfin", "catalog", "youtube", "twitch", "soundcloud", "karaoke", "radio"]
 SearchMediaTypeFilter = Literal["all", "movie", "episode", "audio", "video"]
 
 DEFAULT_SEARCH_CACHE_TTL_SECONDS = 600.0  # 10 minutes
@@ -136,7 +137,7 @@ def _format_duration_label(seconds: float) -> str:
 
 class SearchResultItem(BaseModel):
     id: str = Field(min_length=1, max_length=128)
-    source: Literal["jellyfin", "catalog", "youtube", "twitch", "soundcloud"]
+    source: Literal["jellyfin", "catalog", "youtube", "twitch", "soundcloud", "radio"]
     sourceId: str = Field(default="", max_length=64)
     sourceName: str = Field(default="", max_length=120)
     title: str = Field(min_length=1, max_length=160)
@@ -196,6 +197,7 @@ class LiveSearchService:
 
     def clear_cache(self) -> None:
         self._cache.clear()
+        clear_radio_cache()
 
     def _prune_cache(self, now: float) -> None:
         expired = [k for k, (exp, _) in self._cache.items() if exp <= now]
@@ -207,12 +209,14 @@ class LiveSearchService:
     @staticmethod
     def _normalize_source_filter(source: str) -> SearchSourceFilter:
         val = (source or "all").strip().lower()
-        if val in ("jellyfin", "youtube", "catalog", "twitch", "soundcloud", "karaoke", "all"):
+        if val in ("jellyfin", "youtube", "catalog", "twitch", "soundcloud", "karaoke", "radio", "all"):
             return val  # type: ignore[return-value]
         if val in ("sc", "sound_cloud"):
             return "soundcloud"
         if val in ("lyrics", "sing"):
             return "karaoke"
+        if val in ("webradio", "internetradio", "stations"):
+            return "radio"
         if val in ("json_catalog", "manual", "server_lists"):
             return "catalog"
         return "all"
@@ -243,7 +247,7 @@ class LiveSearchService:
         if settings is not None:
             allow = ",".join(sorted(d.strip().lower() for d in settings.allowedDomains if d.strip()))
             block = ",".join(sorted(d.strip().lower() for d in settings.blockedDomains if d.strip()))
-            policy = f"|A:{allow}|B:{block}"
+            policy = f"|A:{allow}|B:{block}|R:{int(settings.enableRadioDirectory)}"
         raw = "|".join(parts) + f"#{cached_count}|C:{community_count}:{community_head}{policy}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
 
@@ -270,7 +274,7 @@ class LiveSearchService:
         community_list = list(community_entries or [])
         community_head = f"{community_list[0].id}:{community_list[0].submittedAt}" if community_list else ""
 
-        if not clean_query:
+        if not clean_query and norm_source != "radio":
             return SearchResponsePayload(
                 query="",
                 source=norm_source,
@@ -278,6 +282,17 @@ class LiveSearchService:
                 cached=False,
                 count=0,
                 results=[],
+            )
+
+        if norm_source == "radio" and not active_settings.enableRadioDirectory:
+            return SearchResponsePayload(
+                query=clean_query,
+                source="radio",
+                mediaType=norm_media,
+                cached=False,
+                count=0,
+                results=[],
+                warnings=["Radio directory is disabled on this server."],
             )
 
         fp = self._sources_fingerprint(
@@ -355,6 +370,17 @@ class LiveSearchService:
                         clean_query,
                         active_settings,
                         limit=min(capped_limit, DEFAULT_SOUNDCLOUD_LIMIT),
+                    ),
+                )
+            )
+        if norm_source == "radio":
+            tasks.append(
+                (
+                    "radio",
+                    self._search_radio(
+                        clean_query,
+                        active_settings,
+                        limit=capped_limit,
                     ),
                 )
             )
@@ -1006,6 +1032,43 @@ class LiveSearchService:
                     url=raw_url[:2048],
                     thumbnailUrl=thumb[:2048],
                     hasThumbnail=bool(thumb),
+                )
+            )
+        return out
+
+    async def _search_radio(
+        self,
+        query: str,
+        settings: ServerSettings,
+        *,
+        limit: int,
+    ) -> list[SearchResultItem]:
+        stations = await search_radio_stations(
+            query,
+            limit=limit,
+            http_client=self._http_client,
+            settings=settings,
+            dns_resolver=self._dns_resolver,
+            resolve_dns=self._resolve_dns,
+        )
+        out: list[SearchResultItem] = []
+        for st in stations:
+            st_id = st.station_uuid or hashlib.sha256(st.url.encode("utf-8")).hexdigest()[:12]
+            out.append(
+                SearchResultItem(
+                    id=f"radio:{st_id}"[:128],
+                    source="radio",
+                    sourceId="radio",
+                    sourceName="Radio-Browser",
+                    title=st.name,
+                    subtitle=st.subtitle,
+                    artist=st.country,
+                    duration=0.0,
+                    mediaType="audio",
+                    itemType="live",
+                    url=st.url[:2048],
+                    thumbnailUrl=st.favicon[:2048],
+                    hasThumbnail=bool(st.favicon),
                 )
             )
         return out

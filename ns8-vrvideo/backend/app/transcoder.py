@@ -34,6 +34,7 @@ HLS_ACQUIRE_TIMEOUT_SECONDS = 1.0
 DEFAULT_MAX_JOB_RUNTIME_SECONDS = 3600.0
 SAFE_FFMPEG_PROTOCOL_WHITELIST = "http,https,tcp,tls,crypto"
 SAFE_FFMPEG_RW_TIMEOUT_US = "15000000"
+VOCAL_REDUCTION_AUDIO_FILTER = "stereotools=mlev=0.05:slev=1.0,highpass=f=80,dynaudnorm"
 
 COMPATIBLE_MOBILE_VIDEO_CODECS: frozenset[str] = frozenset({"h264", "avc1"})
 COMPATIBLE_MOBILE_AUDIO_CODECS: frozenset[str] = frozenset({"aac", "mp3", ""})
@@ -691,37 +692,63 @@ class TranscodeManager:
         raw = f"{url}|{int(target_height)}|{normalize_audio_lang(audio_lang)}|{audio_stream_index}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
-    async def ensure_hls_job(
+    @staticmethod
+    def compute_vocal_reduce_job_key(url: str) -> str:
+        raw = f"vocal-reduce|{url}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+    def build_vocal_reduced_hls_command(
         self,
-        url: str,
+        input_url: str,
+        output_dir: Path,
+    ) -> list[str]:
+        if not self._ffmpeg_path:
+            raise TranscodeError("ffmpeg binary is not available.", status_code=503)
+        seg_pattern = str(output_dir / "seg_%05d.ts")
+        playlist_path = str(output_dir / "index.m3u8")
+        return [
+            self._ffmpeg_path,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-protocol_whitelist",
+            SAFE_FFMPEG_PROTOCOL_WHITELIST,
+            "-rw_timeout",
+            SAFE_FFMPEG_RW_TIMEOUT_US,
+            "-i",
+            input_url,
+            "-vn",
+            "-af",
+            VOCAL_REDUCTION_AUDIO_FILTER,
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-ac",
+            "2",
+            "-f",
+            "hls",
+            "-hls_time",
+            str(HLS_SEGMENT_SECONDS),
+            "-hls_list_size",
+            "0",
+            "-hls_segment_filename",
+            seg_pattern,
+            playlist_path,
+        ]
+
+    async def _ensure_managed_hls_job(
+        self,
         *,
-        target_height: int = DEFAULT_TARGET_HEIGHT,
-        audio_lang: str = "auto",
-        audio_stream_index: int | None = None,
-        settings: ServerSettings | None = None,
-        wait_for_playlist_seconds: float = HLS_READY_TIMEOUT_SECONDS,
-        acquire_timeout_seconds: float = HLS_ACQUIRE_TIMEOUT_SECONDS,
+        validated_url: str,
+        job_key: str,
+        target_height: int,
+        audio_lang: str,
+        build_cmd: Callable[[Path], list[str]],
+        wait_for_playlist_seconds: float,
+        acquire_timeout_seconds: float,
     ) -> TranscodeJob:
-        """Start or reuse a bounded ffmpeg HLS transcode job under work_dir."""
-        active_settings = settings or ServerSettings()
-        try:
-            validated = await validate_external_url_async(
-                url,
-                allowed_domains=active_settings.allowedDomains or None,
-                blocked_domains=active_settings.blockedDomains or None,
-                dns_resolver=self._dns_resolver,
-                resolve_dns=self._resolve_dns,
-            )
-        except UnsafeUrlError as exc:
-            raise TranscodeError(str(exc), status_code=400) from exc
-
-        job_key = self.compute_job_key(
-            validated,
-            target_height=target_height,
-            audio_lang=audio_lang,
-            audio_stream_index=audio_stream_index,
-        )
-
         existing_inflight = self._job_inflight.get(job_key)
         if existing_inflight is not None:
             return await asyncio.shield(existing_inflight)
@@ -756,7 +783,7 @@ class TranscodeManager:
             now = self._clock()
             job = TranscodeJob(
                 job_key=job_key,
-                source_url=validated,
+                source_url=validated_url,
                 output_dir=job_dir,
                 playlist_path=playlist_path,
                 target_height=target_height,
@@ -766,12 +793,7 @@ class TranscodeManager:
             )
 
             try:
-                cmd = self.build_ffmpeg_hls_command(
-                    validated,
-                    job_dir,
-                    target_height=target_height,
-                    audio_stream_index=audio_stream_index,
-                )
+                cmd = build_cmd(job_dir)
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,
                     stdout=asyncio.subprocess.PIPE,
@@ -802,6 +824,83 @@ class TranscodeManager:
         finally:
             if self._job_inflight.get(job_key) is task:
                 self._job_inflight.pop(job_key, None)
+
+    async def ensure_hls_job(
+        self,
+        url: str,
+        *,
+        target_height: int = DEFAULT_TARGET_HEIGHT,
+        audio_lang: str = "auto",
+        audio_stream_index: int | None = None,
+        settings: ServerSettings | None = None,
+        wait_for_playlist_seconds: float = HLS_READY_TIMEOUT_SECONDS,
+        acquire_timeout_seconds: float = HLS_ACQUIRE_TIMEOUT_SECONDS,
+    ) -> TranscodeJob:
+        """Start or reuse a bounded ffmpeg HLS transcode job under work_dir."""
+        active_settings = settings or ServerSettings()
+        try:
+            validated = await validate_external_url_async(
+                url,
+                allowed_domains=active_settings.allowedDomains or None,
+                blocked_domains=active_settings.blockedDomains or None,
+                dns_resolver=self._dns_resolver,
+                resolve_dns=self._resolve_dns,
+            )
+        except UnsafeUrlError as exc:
+            raise TranscodeError(str(exc), status_code=400) from exc
+
+        job_key = self.compute_job_key(
+            validated,
+            target_height=target_height,
+            audio_lang=audio_lang,
+            audio_stream_index=audio_stream_index,
+        )
+        return await self._ensure_managed_hls_job(
+            validated_url=validated,
+            job_key=job_key,
+            target_height=target_height,
+            audio_lang=audio_lang,
+            build_cmd=lambda job_dir: self.build_ffmpeg_hls_command(
+                validated,
+                job_dir,
+                target_height=target_height,
+                audio_stream_index=audio_stream_index,
+            ),
+            wait_for_playlist_seconds=wait_for_playlist_seconds,
+            acquire_timeout_seconds=acquire_timeout_seconds,
+        )
+
+    async def ensure_vocal_reduced_audio_job(
+        self,
+        stream_url: str,
+        *,
+        settings: ServerSettings | None = None,
+        wait_for_playlist_seconds: float = HLS_READY_TIMEOUT_SECONDS,
+        acquire_timeout_seconds: float = HLS_ACQUIRE_TIMEOUT_SECONDS,
+    ) -> TranscodeJob:
+        """Start or reuse a bounded opt-in vocal-reduction HLS audio job under work_dir."""
+        active_settings = settings or ServerSettings()
+        try:
+            validated = await validate_external_url_async(
+                stream_url,
+                allowed_domains=active_settings.allowedDomains or None,
+                blocked_domains=active_settings.blockedDomains or None,
+                dns_resolver=self._dns_resolver,
+                resolve_dns=self._resolve_dns,
+            )
+        except UnsafeUrlError as exc:
+            raise TranscodeError(str(exc), status_code=400) from exc
+
+        job_key = self.compute_vocal_reduce_job_key(validated)
+        return await self._ensure_managed_hls_job(
+            validated_url=validated,
+            job_key=job_key,
+            target_height=0,
+            audio_lang="auto",
+            build_cmd=lambda job_dir: self.build_vocal_reduced_hls_command(validated, job_dir),
+            wait_for_playlist_seconds=wait_for_playlist_seconds,
+            acquire_timeout_seconds=acquire_timeout_seconds,
+        )
 
     async def _reap_ffmpeg_process(self, job: TranscodeJob, proc: asyncio.subprocess.Process) -> None:
         try:

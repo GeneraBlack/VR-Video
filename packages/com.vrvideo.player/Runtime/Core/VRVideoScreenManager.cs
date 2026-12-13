@@ -82,6 +82,7 @@ namespace VRVideo
         private bool _dirty = true;
 
         private Texture _coverTexture;
+        private Texture _customIdleTexture;
         private Texture _activeVideoTexture;
         private int _stereoMode = STEREO_2D;
         private int _aspectMode = ASPECT_AUTO;
@@ -97,6 +98,7 @@ namespace VRVideo
         private int _propVisualizerMix;
         private int _propVisualizerMode;
         private int _propIsPlaying;
+        private int _propHasIdleTex;
         private int _propProgress;
         private int _propCoverTex;
         private int _propHasCoverTex;
@@ -130,6 +132,7 @@ namespace VRVideo
             _propVisualizerMix = VRCShader.PropertyToID("_VisualizerMix");
             _propVisualizerMode = VRCShader.PropertyToID("_VisualizerMode");
             _propIsPlaying = VRCShader.PropertyToID("_VRV_IsPlaying");
+            _propHasIdleTex = VRCShader.PropertyToID("_HasIdleTex");
             _propProgress = VRCShader.PropertyToID("_VRV_Progress");
             _propCoverTex = VRCShader.PropertyToID("_CoverTex");
             _propHasCoverTex = VRCShader.PropertyToID("_HasCoverTex");
@@ -185,6 +188,20 @@ namespace VRVideo
         {
             EnsureInitialized();
             _coverTexture = null;
+            _dirty = true;
+        }
+
+        public void SetIdleTexture(Texture tex)
+        {
+            EnsureInitialized();
+            _customIdleTexture = tex;
+            _dirty = true;
+        }
+
+        public void ClearCustomIdleTexture()
+        {
+            EnsureInitialized();
+            _customIdleTexture = null;
             _dirty = true;
         }
 
@@ -313,7 +330,7 @@ namespace VRVideo
         {
             if (!_isPlaying)
             {
-                return idleTexture;
+                return _customIdleTexture != null ? _customIdleTexture : idleTexture;
             }
 
             if (_activeBackend == VRVideoRules.BACKEND_AVPRO)
@@ -367,7 +384,7 @@ namespace VRVideo
             if (_activeBackend == VRVideoRules.BACKEND_AVPRO &&
                 (Time.time - _playbackStartedAt) >= avProFirstFrameGraceSeconds)
             {
-                if (activeTex == null || activeTex == idleTexture || activeTex.width <= 16 || activeTex.height <= 16)
+                if (activeTex == null || activeTex == idleTexture || activeTex == _customIdleTexture || activeTex.width <= 16 || activeTex.height <= 16)
                 {
                     _targetVisualizerMix = 1f;
                     return;
@@ -437,6 +454,7 @@ namespace VRVideo
 
             float isAvProFlag = (_isPlaying && _activeBackend == VRVideoRules.BACKEND_AVPRO) ? 1f : 0f;
             float isPlayingFlag = _isPlaying ? 1f : 0f;
+            float hasIdleTexFlag = (!_isPlaying && activeTex != null) ? 1f : 0f;
             bool hasCover = _coverTexture != null;
             Vector4 avProTexSt = ResolveAvProTexST();
 
@@ -460,6 +478,7 @@ namespace VRVideo
                         _mpb.SetTexture(_propCoverTex, _coverTexture);
                     }
                     _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
+                    _mpb.SetFloat(_propHasIdleTex, hasIdleTexFlag);
                     _mpb.SetFloat(_propIsAvPro, isAvProFlag);
                     _mpb.SetVector(_propAvProTexST, avProTexSt);
                     _mpb.SetFloat(_propScreenAspect, screenAspect);
@@ -487,6 +506,7 @@ namespace VRVideo
 
                     vr.GetPropertyBlock(_mpb);
                     _mpb.SetFloat(_propHasCoverTex, 0f);
+                    _mpb.SetFloat(_propHasIdleTex, 0f);
                     _mpb.SetFloat(_propIsAvPro, 0f);
                     _mpb.SetVector(_propAvProTexST, new Vector4(1f, 1f, 0f, 0f));
                     _mpb.SetFloat(_propScreenAspect, towerAspect);

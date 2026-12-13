@@ -61,6 +61,8 @@ for bool_key in (
     "enableSpotifyBridge",
     "enableKaraokeLyrics",
     "twitchPreferMasterHls",
+    "enableRadioDirectory",
+    "enableVocalReduction",
 ):
     if bool_key in data:
         settings[bool_key] = bool(data[bool_key])

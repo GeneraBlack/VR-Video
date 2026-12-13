@@ -18,7 +18,9 @@
     "configure-module": "VR-Video konfigurieren",
     "update-ytdlp": "yt-dlp-Extraktoren aktualisieren",
     "manage-community": "Community-Katalog moderieren",
-    "manage-rooms": "Aktive VRChat-Räume verwalten"
+    "manage-rooms": "Aktive VRChat-Räume verwalten",
+    "get-analytics": "Statistiken abrufen",
+    "manage-branding": "Idle-Screen-Branding verwalten"
   },
   "task": {
     "cannot_create_task": "Task {action} konnte nicht erstellt werden"
@@ -78,7 +80,19 @@
     "room_pin_protected": "PIN",
     "clear_room": "Leeren",
     "room_cleared": "{room} geleert ({count} Eintrag/Einträge entfernt).",
-    "rooms_backend_offline": "VR-Video-Backend derzeit nicht erreichbar"
+    "rooms_backend_offline": "VR-Video-Backend derzeit nicht erreichbar",
+    "analytics_title": "Nutzungsstatistiken (Datenschutzfreundlich)",
+    "analytics_refresh": "Aktualisieren",
+    "analytics_privacy_note": "Datenschutz zuerst: 0 IP-Adressen, 0 Nutzernamen und 0 URLs gespeichert — nur aggregierte Zähler.",
+    "analytics_offline": "Statistiken derzeit nicht verfügbar (Backend offline)",
+    "analytics_streams_7d": "Streams (7 Tage)",
+    "analytics_streams_today": "Streams heute",
+    "analytics_cache_hit_rate": "Cache-Trefferquote",
+    "analytics_ytdlp_error_rate": "yt-dlp-Fehlerrate",
+    "analytics_room_enqueues_7d": "{count} Raum-Einträge (7T)",
+    "analytics_transcode_jobs_7d": "{transcode} Transcode · {vocal} Vocal-Reduce",
+    "analytics_sources_heading": "Quellen (7 Tage)",
+    "analytics_error_warning": "Hohe yt-dlp-Fehlerrate — ggf. auf „yt-dlp jetzt aktualisieren“ klicken."
   },
   "settings": {
     "title": "Einstellungen",
@@ -116,6 +130,24 @@
     "abandoned_room_clear_hint": "Löscht Warteschlange, PIN und Raum-Label automatisch, sobald keine VRChat-Welt den Raum mehr abfragt. Aktive Welten bleiben dauerhaft bestehen.",
     "enable_spotify_bridge": "Spotify-Metadaten-Bridge aktivieren (DRM-freies Audio-Matching)",
     "enable_spotify_bridge_hint": "Liest öffentliche Spotify-Track-, Album- und Playlist-Metadaten aus und findet passende freie YouTube-/SoundCloud-Audiostreams ohne Login oder API-Key.",
+    "enable_radio_directory": "24/7-Internetradio-Verzeichnis aktivieren (Radio-Browser API)",
+    "enable_radio_directory_hint": "Fügt im Web-Portal einen „Radio“-Filter hinzu, um 40.000+ kostenlose HTTPS-Internetradiosender zu durchsuchen.",
+    "enable_vocal_reduction": "Experimentellen Karaoke-Vocal-Reduction-Filter aktivieren (Opt-in ffmpeg)",
+    "enable_vocal_reduction_hint": "Opt-in: blendet im Web-Portal „Instrumental (Beta)“ ein, um Center-Channel-Gesang per ffmpeg abzusenken. Nutzt das parallele Transcode-Limit unten.",
+    "vocal_reduction_cpu_title": "Experimenteller CPU-Filter",
+    "vocal_reduction_cpu_notice": "Vocal-Reduction nutzt Live-ffmpeg-Audio-Transcoding auf diesem NS8-Knoten. Echte YouTube-Karaoke-Tracks klingen immer sauberer und benötigen 0 % CPU.",
+    "branding_title": "Idle-Screen-Event-Branding (Ohne Welt-Reupload)",
+    "branding_desc": "Lade ein Club-Logo oder Event-Poster hoch (PNG oder JPEG, max. 2 MB). Wird automatisch auf 1920x1080 JPEG skaliert und im Leerlauf auf VRChat-Leinwänden angezeigt.",
+    "branding_status_active": "Eigenes Idle-Branding aktiv",
+    "branding_status_default": "Standard-Leerlaufbild der Welt",
+    "branding_file_label": "Bild auswählen (PNG / JPEG, max. 2 MB)",
+    "branding_upload_btn": "Branding-Bild hochladen",
+    "branding_reset_btn": "Zurücksetzen",
+    "branding_uploaded_ok": "Idle-Screen-Branding erfolgreich hochgeladen und aktiv.",
+    "branding_cleared_ok": "Idle-Screen-Branding auf Standard zurückgesetzt.",
+    "branding_err_type": "Bitte eine PNG- oder JPEG-Bilddatei auswählen.",
+    "branding_err_size": "Bilddatei überschreitet das Limit von 2 MB.",
+    "branding_err_read": "Ausgewählte Bilddatei konnte nicht gelesen werden.",
     "notice": "In-World-Hinweisbanner (optional)",
     "playlists_vr_hint": "Verwaltete Playlists erscheinen direkt als 1-Klick-Buttons in VR (Tab 1) — ganz ohne Smartphone.",
     "insert_live_channels_template": "Live-Kanäle-Vorlage (Twitch & YouTube) einfügen",
@@ -189,6 +221,13 @@
     "refresh": "Aktualisieren",
     "clear_all": "Alle leeren",
     "saved_ok": "Community-Einstellungen gespeichert.",
-    "moderated_ok": "Community-Katalog aktualisiert."
+    "moderated_ok": "Community-Katalog aktualisiert.",
+    "check_links": "Links prüfen",
+    "prune_dead": "Tote Links entfernen",
+    "links_checked_ok": "{checked} Link(s) geprüft: {alive} OK, {dead} tot, {unknown} unbekannt.",
+    "dead_pruned_ok": "{removed} tote(n) Link(s) entfernt ({remaining} verbleibend).",
+    "link_status_ok": "OK",
+    "link_status_dead": "TOT",
+    "plays_count": "{count} Aufrufe"
   }
 }

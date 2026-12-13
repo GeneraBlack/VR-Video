@@ -153,6 +153,7 @@ namespace VRVideo
         // Active track cover tracking (prevents stale album art across track switches)
         private int _lastCoverRequestedSlot = -1;
         private bool _lastCoverRequestedIsServerList = false;
+        private int _lastToastShownNonce = -1;
 
         // Preallocated buffers for zero-GC active voter counting
         private VRCPlayerApi[] _playerCache;
@@ -228,6 +229,7 @@ namespace VRVideo
                 if (!_syncedPaused && Time.time >= _nextSyncCheckTime)
                 {
                     _nextSyncCheckTime = Time.time + GetSyncInterval();
+                    TryAlignEventSyncAsOwner(false);
                     EnforceTimeSync(false);
                 }
 
@@ -984,6 +986,37 @@ namespace VRVideo
         // ---- State Accessors for UI ----
 
         public string GetCurrentTitle() { return _syncedTitle; }
+        public string GetActiveTrackTitle()
+        {
+            if (!string.IsNullOrEmpty(_syncedTitle))
+            {
+                return _syncedTitle;
+            }
+            if (_syncedSlotIndex >= 0 && remoteClient != null)
+            {
+                int idx = remoteClient.FindTrackIndexBySlot(_syncedSlotIndex);
+                if (idx >= 0 && remoteClient.trackTitles != null && idx < remoteClient.trackTitles.Length)
+                {
+                    return remoteClient.trackTitles[idx];
+                }
+            }
+            return "";
+        }
+
+        public string GetNextQueueTrackTitle()
+        {
+            if (_queueCount <= 0 || _queueTitles == null)
+            {
+                return "";
+            }
+            int nextIdx = VRVideoRules.SelectNextQueueIndex(_queueOwnerIds, _queueCount, _lastPlayedOwnerId, _syncedFairQueueEnabled);
+            if (nextIdx >= 0 && nextIdx < _queueCount && nextIdx < _queueTitles.Length)
+            {
+                return _queueTitles[nextIdx];
+            }
+            return "";
+        }
+
         public string GetStatusMessage() { return _statusMessage; }
         public string GetErrorMessage() { return _errorMessage; }
         public bool IsPaused() { return _syncedPaused; }
@@ -1146,6 +1179,22 @@ namespace VRVideo
             NotifyListeners("OnVRVideoRoomQrUpdated");
         }
 
+        public void OnRemoteIdleBrandingUpdated(Texture tex)
+        {
+            if (screenManager != null)
+            {
+                if (tex != null)
+                {
+                    screenManager.SetIdleTexture(tex);
+                }
+                else
+                {
+                    screenManager.ClearCustomIdleTexture();
+                }
+            }
+            NotifyListeners("OnVRVideoIdleBrandingUpdated");
+        }
+
         public void HandleRemoteRoomStateUpdated()
         {
             if (remoteClient == null || _syncedRemoteRoom < 0) return;
@@ -1162,15 +1211,72 @@ namespace VRVideo
                 {
                     _syncedRoomProcessedRevision = rev;
                     int maxSeq = 0;
+                    int eventJoinIdx = -1;
+                    int eventJoinPlayNowSeq = -1;
                     for (int i = 0; i < itemCount; i++)
                     {
-                        if (remoteClient.roomStateItemSeqs[i] > maxSeq)
+                        int seqVal = remoteClient.roomStateItemSeqs[i];
+                        if (seqVal > maxSeq)
                         {
-                            maxSeq = remoteClient.roomStateItemSeqs[i];
+                            maxSeq = seqVal;
+                        }
+                        bool isPlayNowItem = remoteClient.roomStateItemPlayNow != null &&
+                            i < remoteClient.roomStateItemPlayNow.Length &&
+                            remoteClient.roomStateItemPlayNow[i];
+                        if (isPlayNowItem && seqVal > eventJoinPlayNowSeq)
+                        {
+                            eventJoinPlayNowSeq = seqVal;
+                            eventJoinIdx = i;
                         }
                     }
                     _syncedRoomProcessedSeq = maxSeq;
-                    RequestSerialization();
+
+                    bool joinedActiveEvent = false;
+                    if (remoteClient.roomStateEventSyncEnabled &&
+                        remoteClient.roomStateEventStartedAtUnix > 0.0 &&
+                        itemCount > 0 &&
+                        IsIdleForAutoStart())
+                    {
+                        int joinIdx = eventJoinIdx >= 0 ? eventJoinIdx : 0;
+                        int joinSeq = remoteClient.roomStateItemSeqs[joinIdx];
+                        bool pinAllowed = true;
+                        if (_syncedWorldPinEnabled && !string.IsNullOrEmpty(_syncedWorldPin))
+                        {
+                            string joinPinTag = (remoteClient.roomStateItemPinTags != null && joinIdx < remoteClient.roomStateItemPinTags.Length)
+                                ? remoteClient.roomStateItemPinTags[joinIdx]
+                                : "";
+                            string expectedJoinPinTag = VRVideoRules.ComputeRoomPinTag(_syncedRemoteRoom, joinSeq, _syncedWorldPin);
+                            if (string.IsNullOrEmpty(joinPinTag) || joinPinTag != expectedJoinPinTag)
+                            {
+                                pinAllowed = false;
+                            }
+                        }
+
+                        if (pinAllowed)
+                        {
+                            int jSlot = remoteClient.roomStateItemSlots[joinIdx];
+                            int jDynSlot = (remoteClient.roomStateItemDynSlots != null && joinIdx < remoteClient.roomStateItemDynSlots.Length)
+                                ? remoteClient.roomStateItemDynSlots[joinIdx]
+                                : -1;
+                            string jTitle = remoteClient.roomStateItemTitles[joinIdx];
+                            string jSubmitter = (remoteClient.roomStateItemSubmitters != null && joinIdx < remoteClient.roomStateItemSubmitters.Length)
+                                ? remoteClient.roomStateItemSubmitters[joinIdx]
+                                : "";
+                            if (!string.IsNullOrEmpty(jSubmitter))
+                            {
+                                jTitle = VRVideoRules.FormatTrackTitleWithSubmitter(jTitle, jSubmitter);
+                            }
+                            int jType = remoteClient.roomStateItemMediaTypes[joinIdx];
+                            int jBackend = remoteClient.roomStateItemPreferredBackends[joinIdx];
+                            PlayRoomSlotInternal(_syncedRemoteRoom, jSlot, jDynSlot, jTitle, jType, jBackend, 0);
+                            joinedActiveEvent = true;
+                        }
+                    }
+
+                    if (!joinedActiveEvent)
+                    {
+                        RequestSerialization();
+                    }
                 }
                 else if (rev > _syncedRoomProcessedRevision || HasUnprocessedRoomSeq(itemCount))
                 {
@@ -1241,6 +1347,8 @@ namespace VRVideo
                         RequestSerialization();
                     }
                 }
+
+                TryAlignEventSyncAsOwner(false);
             }
 
             NotifyUiStateChanged();
@@ -1332,7 +1440,9 @@ namespace VRVideo
             else
             {
                 _activePlayer.Play();
+                TryAlignEventSyncAsOwner(false);
                 EnforceTimeSync(true);
+                TriggerNowPlayingToastIfNewTrack();
             }
 
             if (audioLinkBridge != null)
@@ -1349,6 +1459,7 @@ namespace VRVideo
             _isReady = true;
             _trackEnded = false;
             EnforceTimeSync(false);
+            TriggerNowPlayingToastIfNewTrack();
             NotifyUiStateChanged();
         }
 
@@ -1379,6 +1490,10 @@ namespace VRVideo
                 if (screenManager != null)
                 {
                     screenManager.SetPlaybackVisualState(_activeBackend, false, false, 1f);
+                }
+                if (subtitleController != null)
+                {
+                    subtitleController.HideNowPlayingToast();
                 }
                 NotifyUiStateChanged();
             }
@@ -2448,6 +2563,10 @@ namespace VRVideo
                 _statusMessage = "Idle";
                 _errorMessage = "";
                 ClearCoverEverywhere();
+                if (subtitleController != null)
+                {
+                    subtitleController.HideNowPlayingToast();
+                }
                 if (screenManager != null)
                 {
                     screenManager.SetPlaybackVisualState(_activeBackend, false, false, 0f);
@@ -2578,6 +2697,65 @@ namespace VRVideo
             if (_activePlayer != null)
             {
                 _activePlayer.Loop = (_syncedMediaType != VRVideoRules.MEDIA_LIVE) && _syncedLoop;
+            }
+        }
+
+        private void TriggerNowPlayingToastIfNewTrack()
+        {
+            if (subtitleController == null || _syncedPaused) return;
+            if (_syncedPlaybackNonce == _lastToastShownNonce) return;
+            string activeTitle = GetActiveTrackTitle();
+            if (string.IsNullOrEmpty(activeTitle)) return;
+
+            _lastToastShownNonce = _syncedPlaybackNonce;
+            subtitleController.ShowNowPlayingToast(activeTitle, GetNextQueueTrackTitle());
+        }
+
+        private void TryAlignEventSyncAsOwner(bool forceAlign)
+        {
+            if (!Networking.IsOwner(gameObject)) return;
+            if (remoteClient == null || !remoteClient.roomStateEventSyncEnabled) return;
+            if (_syncedRemoteRoom < 0 || remoteClient.roomStateId != _syncedRemoteRoom) return;
+            if (_syncedMediaType == VRVideoRules.MEDIA_LIVE || _syncedPaused) return;
+            if (_syncedRoomId != _syncedRemoteRoom && _syncedDynamicSlot < 0) return;
+            if (IsIdleForAutoStart()) return;
+
+            float duration = GetDuration();
+            if (float.IsInfinity(duration)) return;
+
+            float localElapsed = Time.time - remoteClient.roomStatePollLocalTime;
+            if (localElapsed < 0f) localElapsed = 0f;
+
+            float targetTime = VRVideoRules.ComputeEventSyncTargetTime(
+                remoteClient.roomStateServerNowUnix,
+                remoteClient.roomStateEventStartedAtUnix,
+                localElapsed,
+                duration);
+            if (targetTime < 0f) return;
+
+            double serverNow = Networking.GetServerTimeInSeconds();
+            float currentSynced = VRVideoRules.ComputeTargetTime(
+                _syncedStartServerTime,
+                serverNow,
+                _syncedPaused,
+                _syncedPauseTime,
+                duration,
+                _syncedLoop);
+
+            float drift = currentSynced - targetTime;
+            if (drift < 0f) drift = -drift;
+
+            if (forceAlign || drift > GetSyncDriftThreshold())
+            {
+                _syncedStartServerTime = serverNow - (double)targetTime;
+                _syncedPauseTime = targetTime;
+                _syncedSeekNonce++;
+                _localSeekNonce = _syncedSeekNonce;
+                RequestSerialization();
+                if (_activePlayer != null && _isReady)
+                {
+                    _activePlayer.SetTime(targetTime);
+                }
             }
         }
 

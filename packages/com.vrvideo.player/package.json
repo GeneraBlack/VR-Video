@@ -1,9 +1,9 @@
 {
   "name": "com.vrvideo.player",
   "displayName": "VR-Video Player",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "unity": "2022.3",
-  "description": "Update-stable VRChat cross-platform (PC/Quest/Android/iOS) video & audio player with Auto-Aspect Twitch/AVPro scaling, AudioLink integration, 5-mode GPU audio visualizer, SoundCloud & Spotify metadata-bridge audio, 3-line Karaoke Stage Mode & synced lyrics, cover art, GPU Ambilight, 3D cinema comfort controls, In-World Room PIN Lock, Fair Queue, Vote-to-Skip, Approval Queue, QR Web-Remote, and optional NethServer 8 media relay.",
+  "description": "Update-stable VRChat cross-platform (PC/Quest/Android/iOS) video & audio player with Swappable Idle Event Branding, Multi-Instance Watch-Party Event-Sync, In-World Now-Playing/Up-Next Screen Toast, Auto-Aspect Twitch/AVPro scaling, AudioLink integration, 5-mode GPU audio visualizer, SoundCloud/Spotify bridge & 40k Radio-Browser, 3-line Karaoke Stage Mode & synced lyrics, cover art, GPU Ambilight, 3D cinema comfort controls, In-World Room PIN Lock, Fair Queue, Vote-to-Skip, Approval Queue, QR Web-Remote, and optional NethServer 8 media relay.",
   "author": {
     "name": "GeneraBlack / BLS-ISP",
     "email": "info@bls-isp.de",

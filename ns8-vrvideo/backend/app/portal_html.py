@@ -590,6 +590,86 @@ PORTAL_HTML = r"""<!doctype html>
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .room-label-tag.room-host-badge {
+      background: rgba(245, 158, 11, 0.18);
+      border-color: rgba(251, 191, 36, 0.42);
+      color: #fde68a;
+    }
+    .room-label-tag.room-sync-badge {
+      background: rgba(139, 92, 246, 0.20);
+      border-color: rgba(167, 139, 250, 0.40);
+      color: #ddd6fe;
+    }
+    .host-controls {
+      margin-top: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: rgba(11, 17, 30, 0.58);
+      padding: 9px 11px;
+    }
+    .host-controls summary {
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--accent-text);
+      user-select: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .host-controls-body {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--text);
+      margin: 0;
+      cursor: pointer;
+      font-weight: 500;
+      line-height: 1.38;
+    }
+    .check-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      margin: 2px 0 0;
+      flex-shrink: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .host-limit-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .host-limit-row label {
+      margin: 0;
+      flex: 1;
+      font-size: 0.8rem;
+    }
+    .host-limit-row input[type="number"] {
+      width: 78px;
+      min-height: 36px;
+      padding: 6px 8px;
+      text-align: center;
+      font-weight: 600;
+    }
+    .vocal-opt-bar {
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(168, 85, 247, 0.11);
+      border: 1px solid rgba(192, 132, 252, 0.30);
+    }
     .room-action-row {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -847,6 +927,10 @@ PORTAL_HTML = r"""<!doctype html>
       background: linear-gradient(135deg, rgba(217, 70, 239, 0.34), rgba(35, 16, 45, 0.92));
       color: #f5d0fe;
     }
+    .result-thumb.thumb-radio {
+      background: linear-gradient(135deg, rgba(13, 148, 136, 0.38), rgba(10, 28, 30, 0.92));
+      color: #99f6e4;
+    }
     .result-thumb.thumb-series {
       background: linear-gradient(135deg, rgba(37, 99, 235, 0.30), rgba(15, 23, 42, 0.92));
       color: #bfdbfe;
@@ -1060,6 +1144,123 @@ PORTAL_HTML = r"""<!doctype html>
       line-height: 1.35;
       word-break: break-word;
     }
+    .queue-item-left {
+      flex: 1;
+      min-width: 0;
+    }
+    .queue-item-actions {
+      display: inline-flex;
+      gap: 4px;
+      flex-shrink: 0;
+      align-items: center;
+    }
+    button.queue-act-btn {
+      min-width: 28px;
+      min-height: 28px;
+      padding: 2px 7px;
+      font-size: 0.78rem;
+      border-radius: 6px;
+    }
+    .result-actions-subrow {
+      display: flex;
+      gap: 6px;
+      align-items: stretch;
+    }
+    .result-actions-subrow button:first-child {
+      flex: 1;
+    }
+    button.fav-btn {
+      min-width: 38px;
+      padding: 6px 10px;
+      font-size: 0.96rem;
+      line-height: 1;
+    }
+    button.fav-btn.fav-active {
+      color: #fbbf24;
+      border-color: rgba(251, 191, 36, 0.50);
+      background: rgba(245, 158, 11, 0.14);
+    }
+    .personal-lib-card {
+      margin-top: 18px !important;
+    }
+    .personal-lib-summary {
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      user-select: none;
+    }
+    .personal-lib-summary-title {
+      font-weight: 700;
+      font-size: 1rem;
+      color: #f8fafc;
+    }
+    .personal-lib-body {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .personal-lib-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .personal-lib-tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .personal-lib-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .personal-lib-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .catalog-controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+    .catalog-controls .catalog-sort-select {
+      width: auto;
+      min-width: 148px;
+      flex: 0 0 auto;
+    }
+    .catalog-controls input.search-box {
+      width: 240px;
+      max-width: 100%;
+      flex: 1 1 200px;
+    }
+    @media (max-width: 520px) {
+      .catalog-controls {
+        width: 100%;
+      }
+      .catalog-controls .catalog-sort-select {
+        flex: 1 1 130px;
+      }
+      .catalog-controls input.search-box {
+        width: auto;
+        flex: 1 1 160px;
+      }
+    }
 
     /* ---- Empty States & Loading Skeletons ---- */
     .empty-state {
@@ -1251,6 +1452,21 @@ PORTAL_HTML = r"""<!doctype html>
       border-color: rgba(232, 121, 249, 0.44);
       color: #f5d0fe;
     }
+    .pill.radio {
+      background: rgba(20, 184, 166, 0.22);
+      border-color: rgba(45, 212, 191, 0.44);
+      color: #99f6e4;
+    }
+    .pill.vocal-reduce {
+      background: rgba(168, 85, 247, 0.22);
+      border-color: rgba(192, 132, 252, 0.44);
+      color: #e9d5ff;
+    }
+    .pill.play-count {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(251, 191, 36, 0.38);
+      color: #fde68a;
+    }
     .pill.singer {
       background: rgba(236, 72, 153, 0.18);
       border-color: rgba(244, 114, 182, 0.38);
@@ -1380,6 +1596,8 @@ PORTAL_HTML = r"""<!doctype html>
             <div class="room-status-strip">
               <span id="roomLivePill" class="live-pill offline">No world connected</span>
               <span id="roomLabelTag" class="room-label-tag hidden"></span>
+              <span id="roomHostBadge" class="room-label-tag room-host-badge hidden" data-i18n="roomHostModeBadge">Host Mode</span>
+              <span id="roomEventSyncBadge" class="room-label-tag room-sync-badge hidden" data-i18n="roomEventSyncBadge">Event-Sync</span>
             </div>
 
             <div class="row-3">
@@ -1416,6 +1634,25 @@ PORTAL_HTML = r"""<!doctype html>
             </div>
             <div id="pinRequiredNote" class="pin-note hidden" data-i18n="pinRequiredNote">This room requires a 4-digit PIN from the in-world panel.</div>
             <div id="pinActionMsg" class="msg hidden" aria-live="polite"></div>
+
+            <details id="hostControlsWrap" class="host-controls">
+              <summary data-i18n="hostControlsHeading">Host &amp; Event Controls</summary>
+              <div class="host-controls-body">
+                <label class="check-row" for="hostOnlyToggle">
+                  <input id="hostOnlyToggle" type="checkbox" />
+                  <span data-i18n="hostOnlyLabel">Host-Only Control (guests can queue only; requires Room PIN)</span>
+                </label>
+                <div class="host-limit-row">
+                  <label for="guestMaxInput" data-i18n="guestMaxLabel">Guest Queue Limit (1&ndash;16)</label>
+                  <input id="guestMaxInput" type="number" inputmode="numeric" min="1" max="16" value="2" />
+                </div>
+                <label class="check-row" for="eventSyncToggle">
+                  <input id="eventSyncToggle" type="checkbox" />
+                  <span data-i18n="eventSyncLabel">Watch-Party Event-Sync (syncs all VRChat instances)</span>
+                </label>
+                <button id="saveHostPolicyBtn" type="button" class="sec sm" data-i18n="saveHostPolicyBtn">Save Host &amp; Event Settings</button>
+              </div>
+            </details>
 
             <div class="room-queue">
               <div class="room-queue-head">
@@ -1456,13 +1693,22 @@ PORTAL_HTML = r"""<!doctype html>
                 <button type="button" class="chip" data-filter="twitch" aria-pressed="false" data-i18n="filterTwitch">Twitch</button>
                 <button type="button" class="chip" data-filter="soundcloud" aria-pressed="false" data-i18n="filterSoundcloud">SoundCloud</button>
                 <button type="button" class="chip" data-filter="karaoke" aria-pressed="false" data-i18n="filterKaraoke">Karaoke</button>
+                <button type="button" class="chip" id="filterChipRadio" data-filter="radio" aria-pressed="false" data-i18n="filterRadio">Radio</button>
               </div>
             </form>
 
+            <div id="vocalReduceWrap" class="vocal-opt-bar hidden">
+              <label class="check-row" for="vocalReduceToggle">
+                <input id="vocalReduceToggle" type="checkbox" />
+                <span data-i18n="vocalReduceLabel">Instrumental (Beta) &mdash; reduce vocals on audio/karaoke tracks</span>
+              </label>
+            </div>
+
             <div id="directUrlBar" class="direct-bar hidden">
-              <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span><span id="directSoundcloudBadge" class="pill soundcloud hidden">SOUNDCLOUD</span><span id="directSpotifyBadge" class="pill spotify hidden">SPOTIFY</span><span data-i18n="directUrlDetected">Direct URL detected:</span> <strong id="directUrlPreview"></strong></div>
+              <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span><span id="directSoundcloudBadge" class="pill soundcloud hidden">SOUNDCLOUD</span><span id="directSpotifyBadge" class="pill spotify hidden">SPOTIFY</span><span id="directPlaylistBadge" class="pill youtube hidden" data-i18n="pillPlaylist">PLAYLIST</span><span data-i18n="directUrlDetected">Direct URL detected:</span> <strong id="directUrlPreview"></strong></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button id="directSpotifyResolveBtn" type="button" class="play-now sm hidden" data-i18n="btnResolveSpotify">Resolve / Import Spotify</button>
+                <button id="directPlaylistResolveBtn" type="button" class="play-now sm hidden" data-i18n="btnImportPlaylist">Import Playlist</button>
                 <button id="directPlayNowBtn" type="button" class="play-now sm">Play Now in Room 01</button>
                 <button id="directSendRoomBtn" type="button" class="primary sm">+ Queue</button>
                 <button id="directAddCatalogBtn" type="button" class="sec sm" data-i18n="btnAddCatalog">+ Catalog</button>
@@ -1471,6 +1717,28 @@ PORTAL_HTML = r"""<!doctype html>
 
             <div id="remoteMsg" class="msg" aria-live="polite"></div>
             <div id="searchResults" class="results-grid"></div>
+          </div>
+
+          <div id="personalLibraryCard" class="card personal-lib-card">
+            <details id="personalLibraryDetails">
+              <summary class="personal-lib-summary">
+                <span class="card-title-row">
+                  <span class="card-icon emerald" aria-hidden="true">&#9733;</span>
+                  <span class="personal-lib-summary-title" data-i18n="personalLibHeading">Favorites &amp; History</span>
+                </span>
+                <span id="personalLibSummaryCount" class="count-chip">0</span>
+              </summary>
+              <div class="personal-lib-body">
+                <div class="personal-lib-bar">
+                  <div class="personal-lib-tabs" role="tablist">
+                    <button type="button" id="libTabFavs" class="chip active" aria-pressed="true" data-i18n="personalLibFavsTab">Favorites</button>
+                    <button type="button" id="libTabHist" class="chip" aria-pressed="false" data-i18n="personalLibHistTab">Recent History</button>
+                  </div>
+                  <button type="button" id="clearHistoryBtn" class="sec danger sm hidden" data-i18n="btnClearHistory">Clear History</button>
+                </div>
+                <div id="personalLibList" class="personal-lib-list"></div>
+              </div>
+            </details>
           </div>
         </div>
       </div>
@@ -1538,7 +1806,13 @@ PORTAL_HTML = r"""<!doctype html>
       <div class="card">
         <div class="list-head">
           <h2><span data-i18n="catalogHeading">Current Community Catalog</span> <span class="count-chip"><span id="countSpan">0</span>/<span id="maxSpan">&infin;</span></span></h2>
-          <input id="searchBox" class="search-box" type="text" placeholder="Search..." data-i18n-placeholder="catalogSearchPlaceholder" />
+          <div class="catalog-controls">
+            <select id="catalogSortSelect" class="catalog-sort-select" aria-label="Sort catalog" data-i18n-aria="catalogSortAria">
+              <option value="recent" data-i18n="catalogSortRecent">Newest</option>
+              <option value="popular" data-i18n="catalogSortPopular">Top Charts</option>
+            </select>
+            <input id="searchBox" class="search-box" type="text" placeholder="Search..." data-i18n-placeholder="catalogSearchPlaceholder" />
+          </div>
         </div>
         <div id="catalogSafetyInfo" class="catalog-safety-meta hidden"></div>
         <div id="itemsContainer" class="items"></div>
@@ -1813,7 +2087,53 @@ PORTAL_HTML = r"""<!doctype html>
           footerChecking: "Checking server status\u2026",
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} catalog slots \u00b7 {serverList} server-list slots",
           footerUnreachable: "Server status unreachable",
-          footerTagline: "Protocol v1 \u00b7 Syncs directly into VRChat"
+          footerTagline: "Protocol v1 \u00b7 Syncs directly into VRChat",
+          roomHostModeBadge: "Host Mode",
+          roomEventSyncBadge: "Event-Sync",
+          hostControlsHeading: "Host & Event Controls",
+          hostOnlyLabel: "Host-Only Control (guests can queue only; requires Room PIN)",
+          guestMaxLabel: "Guest Queue Limit (1–16)",
+          eventSyncLabel: "Watch-Party Event-Sync (syncs all VRChat instances)",
+          saveHostPolicyBtn: "Save Host & Event Settings",
+          hostPolicySaving: "Saving host settings for {room}\u2026",
+          hostPolicySaved: "Host & event settings saved \u2713",
+          errHostPolicyFallback: "Could not save host settings for {room} (HTTP {status}).",
+          errHostPolicyNetwork: "Network error while saving host settings.",
+          btnPlayNextTitle: "Move to Play Next",
+          btnRemoveItemTitle: "Remove from queue",
+          msgItemMovedNext: "Moved track to Play Next \u2713",
+          errItemMoveFallback: "Could not reorder queue item (HTTP {status}).",
+          errItemMoveNetwork: "Network error while reordering queue.",
+          msgItemRemoved: "Removed track from queue \u2713",
+          errItemRemoveFallback: "Could not remove queue item (HTTP {status}).",
+          errItemRemoveNetwork: "Network error while removing queue item.",
+          pillVocalReduce: "INSTR",
+          filterRadio: "Radio",
+          msgLoadingRadioStations: "Loading live internet radio stations\u2026",
+          vocalReduceLabel: "Instrumental (Beta) — reduce vocals on audio/karaoke tracks",
+          pillPlaylist: "PLAYLIST",
+          btnImportPlaylist: "Import Playlist",
+          msgResolvingPlaylist: "Importing playlist tracks\u2026",
+          msgPlaylistResolvedOne: "Playlist imported: 1 track ready.",
+          msgPlaylistResolvedMany: "Playlist imported: {count} tracks ready.",
+          playlistEmptyTracks: "No playable tracks found in this playlist.",
+          errPlaylistResolveFallback: "Could not import playlist (HTTP {status}).",
+          errPlaylistResolveNetwork: "Network error while importing playlist.",
+          msgPlaylistQueueingAll: "Queueing playlist tracks ({done}/{total})\u2026",
+          errPlaylistQueueAllNone: "No playable playlist tracks available to queue.",
+          btnFavAdd: "Add to local favorites",
+          btnFavRemove: "Remove from local favorites",
+          personalLibHeading: "Favorites & History",
+          personalLibFavsTab: "Favorites",
+          personalLibHistTab: "Recent History",
+          btnClearHistory: "Clear History",
+          personalLibFavsEmpty: "No favorites yet — tap \u2606 on any track to save it locally in your browser.",
+          personalLibHistEmpty: "No recently played tracks yet.",
+          btnRemoveFavTitle: "Remove item",
+          catalogSortAria: "Sort catalog",
+          catalogSortRecent: "Newest",
+          catalogSortPopular: "Top Charts",
+          playCountTitle: "{count} plays"
         },
         de: {
           pageTitle: "VR-Video — Globaler Katalog & Web-Remote",
@@ -2024,7 +2344,53 @@ PORTAL_HTML = r"""<!doctype html>
           footerChecking: "Prüfe Serverstatus\u2026",
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} Katalog-Slots \u00b7 {serverList} Server-Listen-Slots",
           footerUnreachable: "Serverstatus nicht erreichbar",
-          footerTagline: "Protokoll v1 \u00b7 Direkt in VRChat syncbar"
+          footerTagline: "Protokoll v1 \u00b7 Direkt in VRChat syncbar",
+          roomHostModeBadge: "Host-Modus",
+          roomEventSyncBadge: "Event-Sync",
+          hostControlsHeading: "Host- & Event-Optionen",
+          hostOnlyLabel: "Host-Only-Kontrolle (Gäste dürfen nur einreihen; erfordert Raum-PIN)",
+          guestMaxLabel: "Gast-Queue-Limit (1–16)",
+          eventSyncLabel: "Watch-Party Event-Sync (synchronisiert alle VRChat-Instanzen)",
+          saveHostPolicyBtn: "Host- & Event-Optionen speichern",
+          hostPolicySaving: "Speichere Host-Optionen für {room}\u2026",
+          hostPolicySaved: "Host- & Event-Optionen gespeichert \u2713",
+          errHostPolicyFallback: "Host-Optionen konnten für {room} nicht gespeichert werden (HTTP {status}).",
+          errHostPolicyNetwork: "Netzwerkfehler beim Speichern der Host-Optionen.",
+          btnPlayNextTitle: "Als Nächstes abspielen",
+          btnRemoveItemTitle: "Aus Warteschlange entfernen",
+          msgItemMovedNext: "Titel nach oben („Als Nächstes“) verschoben \u2713",
+          errItemMoveFallback: "Eintrag konnte nicht verschoben werden (HTTP {status}).",
+          errItemMoveNetwork: "Netzwerkfehler beim Umsortieren der Warteschlange.",
+          msgItemRemoved: "Titel aus der Warteschlange entfernt \u2713",
+          errItemRemoveFallback: "Eintrag konnte nicht entfernt werden (HTTP {status}).",
+          errItemRemoveNetwork: "Netzwerkfehler beim Entfernen des Eintrags.",
+          pillVocalReduce: "INSTR",
+          filterRadio: "Radio",
+          msgLoadingRadioStations: "Lade Live-Internetradiosender\u2026",
+          vocalReduceLabel: "Instrumental (Beta) — Gesang bei Audio-/Karaoke-Tracks absenken",
+          pillPlaylist: "PLAYLIST",
+          btnImportPlaylist: "Playlist importieren",
+          msgResolvingPlaylist: "Importiere Playlist-Titel\u2026",
+          msgPlaylistResolvedOne: "Playlist importiert: 1 Titel bereit.",
+          msgPlaylistResolvedMany: "Playlist importiert: {count} Titel bereit.",
+          playlistEmptyTracks: "Keine abspielbaren Titel in dieser Playlist gefunden.",
+          errPlaylistResolveFallback: "Playlist konnte nicht importiert werden (HTTP {status}).",
+          errPlaylistResolveNetwork: "Netzwerkfehler beim Importieren der Playlist.",
+          msgPlaylistQueueingAll: "Reihe Playlist-Titel ein ({done}/{total})\u2026",
+          errPlaylistQueueAllNone: "Keine abspielbaren Playlist-Titel zum Einreihen verfügbar.",
+          btnFavAdd: "Zu lokalen Favoriten hinzufügen",
+          btnFavRemove: "Aus lokalen Favoriten entfernen",
+          personalLibHeading: "Favoriten & Verlauf",
+          personalLibFavsTab: "Favoriten",
+          personalLibHistTab: "Verlauf",
+          btnClearHistory: "Verlauf leeren",
+          personalLibFavsEmpty: "Noch keine Favoriten — tippe auf \u2606 bei einem Titel, um ihn lokal im Browser zu speichern.",
+          personalLibHistEmpty: "Noch keine kürzlich gespielten Titel.",
+          btnRemoveFavTitle: "Eintrag entfernen",
+          catalogSortAria: "Katalog sortieren",
+          catalogSortRecent: "Neueste",
+          catalogSortPopular: "Top Charts",
+          playCountTitle: "{count} Aufrufe"
         },
         ja: {
           pageTitle: "VR-Video — グローバルカタログ＆Webリモート",
@@ -2235,7 +2601,53 @@ PORTAL_HTML = r"""<!doctype html>
           footerChecking: "サーバーステータスを確認中\u2026",
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 カタログスロット {catalog} \u00b7 サーバーリストスロット {serverList}",
           footerUnreachable: "サーバーステータスに接続できません",
-          footerTagline: "プロトコル v1 \u00b7 VRChatに直接同期"
+          footerTagline: "プロトコル v1 \u00b7 VRChatに直接同期",
+          roomHostModeBadge: "ホストモード",
+          roomEventSyncBadge: "イベント同期",
+          hostControlsHeading: "ホスト＆イベント設定",
+          hostOnlyLabel: "ホスト専用コントロール（ゲストはキュー追加のみ・ルームPIN必須）",
+          guestMaxLabel: "ゲストキュー上限（1〜16）",
+          eventSyncLabel: "ウォッチパーティー同期（全VRChatインスタンスを同期）",
+          saveHostPolicyBtn: "ホスト＆イベント設定を保存",
+          hostPolicySaving: "{room} のホスト設定を保存中\u2026",
+          hostPolicySaved: "ホスト＆イベント設定を保存しました \u2713",
+          errHostPolicyFallback: "{room} のホスト設定を保存できませんでした（HTTP {status}）。",
+          errHostPolicyNetwork: "ホスト設定の保存中にネットワークエラーが発生しました。",
+          btnPlayNextTitle: "次に再生へ移動",
+          btnRemoveItemTitle: "キューから削除",
+          msgItemMovedNext: "曲を「次に再生」に移動しました \u2713",
+          errItemMoveFallback: "キューの並び替えに失敗しました（HTTP {status}）。",
+          errItemMoveNetwork: "キューの並び替え中にネットワークエラーが発生しました。",
+          msgItemRemoved: "キューから曲を削除しました \u2713",
+          errItemRemoveFallback: "キュー項目の削除に失敗しました（HTTP {status}）。",
+          errItemRemoveNetwork: "キュー項目の削除中にネットワークエラーが発生しました。",
+          pillVocalReduce: "伴奏",
+          filterRadio: "ラジオ",
+          msgLoadingRadioStations: "ライブインターネットラジオ局を読み込み中\u2026",
+          vocalReduceLabel: "インストゥルメンタル（Beta）— 音楽・カラオケ曲のボーカルを軽減",
+          pillPlaylist: "プレイリスト",
+          btnImportPlaylist: "プレイリストをインポート",
+          msgResolvingPlaylist: "プレイリストの曲を読み込み中\u2026",
+          msgPlaylistResolvedOne: "プレイリスト読込完了：1曲再生可能。",
+          msgPlaylistResolvedMany: "プレイリスト読込完了：{count}曲再生可能。",
+          playlistEmptyTracks: "このプレイリストに再生可能な曲が見つかりませんでした。",
+          errPlaylistResolveFallback: "プレイリストを読み込めませんでした（HTTP {status}）。",
+          errPlaylistResolveNetwork: "プレイリスト読込中にネットワークエラーが発生しました。",
+          msgPlaylistQueueingAll: "プレイリスト曲をキューに追加中（{done}/{total}）\u2026",
+          errPlaylistQueueAllNone: "キューに追加できるプレイリスト曲がありません。",
+          btnFavAdd: "ローカルお気に入りに追加",
+          btnFavRemove: "ローカルお気に入りから削除",
+          personalLibHeading: "お気に入り＆履歴",
+          personalLibFavsTab: "お気に入り",
+          personalLibHistTab: "最近の履歴",
+          btnClearHistory: "履歴を消去",
+          personalLibFavsEmpty: "お気に入りはまだありません — 曲の \u2606 を押すとブラウザに保存されます。",
+          personalLibHistEmpty: "最近の再生履歴はまだありません。",
+          btnRemoveFavTitle: "項目を削除",
+          catalogSortAria: "カタログの並び替え",
+          catalogSortRecent: "新着順",
+          catalogSortPopular: "人気チャート",
+          playCountTitle: "{count}回再生"
         },
         fr: {
           pageTitle: "VR-Video — Catalogue mondial & Télécommande Web",
@@ -2446,7 +2858,53 @@ PORTAL_HTML = r"""<!doctype html>
           footerChecking: "Vérification du statut du serveur\u2026",
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} slots catalogue \u00b7 {serverList} slots serveur",
           footerUnreachable: "Statut du serveur inaccessible",
-          footerTagline: "Protocole v1 \u00b7 Synchronisé directement dans VRChat"
+          footerTagline: "Protocole v1 \u00b7 Synchronisé directement dans VRChat",
+          roomHostModeBadge: "Mode Hôte",
+          roomEventSyncBadge: "Event-Sync",
+          hostControlsHeading: "Contrôles Hôte & Événement",
+          hostOnlyLabel: "Contrôle Hôte uniquement (invités en file seulement ; PIN requis)",
+          guestMaxLabel: "Limite de file par invité (1–16)",
+          eventSyncLabel: "Watch-Party Event-Sync (synchronise toutes les instances VRChat)",
+          saveHostPolicyBtn: "Enregistrer les options Hôte",
+          hostPolicySaving: "Enregistrement des options hôte pour {room}\u2026",
+          hostPolicySaved: "Options hôte et événement enregistrées \u2713",
+          errHostPolicyFallback: "Impossible d'enregistrer les options hôte pour {room} (HTTP {status}).",
+          errHostPolicyNetwork: "Erreur réseau lors de l'enregistrement des options hôte.",
+          btnPlayNextTitle: "Lire ensuite",
+          btnRemoveItemTitle: "Retirer de la file",
+          msgItemMovedNext: "Titre déplacé en « Lire ensuite » \u2713",
+          errItemMoveFallback: "Impossible de réordonner l'élément (HTTP {status}).",
+          errItemMoveNetwork: "Erreur réseau lors du réordonnancement de la file.",
+          msgItemRemoved: "Titre retiré de la file \u2713",
+          errItemRemoveFallback: "Impossible de retirer l'élément (HTTP {status}).",
+          errItemRemoveNetwork: "Erreur réseau lors de la suppression de l'élément.",
+          pillVocalReduce: "INSTR",
+          filterRadio: "Radio",
+          msgLoadingRadioStations: "Chargement des stations de radio en direct\u2026",
+          vocalReduceLabel: "Instrumental (Bêta) — réduire la voix sur les pistes audio/karaoké",
+          pillPlaylist: "PLAYLIST",
+          btnImportPlaylist: "Importer la playlist",
+          msgResolvingPlaylist: "Importation des pistes de la playlist\u2026",
+          msgPlaylistResolvedOne: "Playlist importée : 1 piste prête.",
+          msgPlaylistResolvedMany: "Playlist importée : {count} pistes prêtes.",
+          playlistEmptyTracks: "Aucune piste lisible trouvée dans cette playlist.",
+          errPlaylistResolveFallback: "Impossible d'importer la playlist (HTTP {status}).",
+          errPlaylistResolveNetwork: "Erreur réseau lors de l'importation de la playlist.",
+          msgPlaylistQueueingAll: "Ajout des pistes de la playlist ({done}/{total})\u2026",
+          errPlaylistQueueAllNone: "Aucune piste de playlist disponible pour la file.",
+          btnFavAdd: "Ajouter aux favoris locaux",
+          btnFavRemove: "Retirer des favoris locaux",
+          personalLibHeading: "Favoris & Historique",
+          personalLibFavsTab: "Favoris",
+          personalLibHistTab: "Historique récent",
+          btnClearHistory: "Effacer l'historique",
+          personalLibFavsEmpty: "Aucun favori pour le moment — appuyez sur \u2606 sur une piste pour l'enregistrer localement.",
+          personalLibHistEmpty: "Aucune piste lue récemment.",
+          btnRemoveFavTitle: "Supprimer l'élément",
+          catalogSortAria: "Trier le catalogue",
+          catalogSortRecent: "Plus récents",
+          catalogSortPopular: "Top Charts",
+          playCountTitle: "{count} lectures"
         },
         es: {
           pageTitle: "VR-Video — Catálogo global y control remoto web",
@@ -2657,7 +3115,53 @@ PORTAL_HTML = r"""<!doctype html>
           footerChecking: "Comprobando estado del servidor\u2026",
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} slots de catálogo \u00b7 {serverList} slots de listas",
           footerUnreachable: "Estado del servidor inaccesible",
-          footerTagline: "Protocolo v1 \u00b7 Sincronizable directamente en VRChat"
+          footerTagline: "Protocolo v1 \u00b7 Sincronizable directamente en VRChat",
+          roomHostModeBadge: "Modo Anfitrión",
+          roomEventSyncBadge: "Event-Sync",
+          hostControlsHeading: "Controles de Anfitrión y Evento",
+          hostOnlyLabel: "Solo Anfitrión (invitados solo añaden a cola; requiere PIN de sala)",
+          guestMaxLabel: "Límite de cola por invitado (1–16)",
+          eventSyncLabel: "Watch-Party Event-Sync (sincroniza todas las instancias VRChat)",
+          saveHostPolicyBtn: "Guardar opciones de Anfitrión",
+          hostPolicySaving: "Guardando opciones de anfitrión para {room}\u2026",
+          hostPolicySaved: "Opciones de anfitrión y evento guardadas \u2713",
+          errHostPolicyFallback: "No se pudieron guardar las opciones para {room} (HTTP {status}).",
+          errHostPolicyNetwork: "Error de red al guardar las opciones de anfitrión.",
+          btnPlayNextTitle: "Mover a Siguiente",
+          btnRemoveItemTitle: "Quitar de la cola",
+          msgItemMovedNext: "Pista movida a Siguiente \u2713",
+          errItemMoveFallback: "No se pudo reordenar el elemento (HTTP {status}).",
+          errItemMoveNetwork: "Error de red al reordenar la cola.",
+          msgItemRemoved: "Pista eliminada de la cola \u2713",
+          errItemRemoveFallback: "No se pudo eliminar el elemento (HTTP {status}).",
+          errItemRemoveNetwork: "Error de red al eliminar el elemento.",
+          pillVocalReduce: "INSTR",
+          filterRadio: "Radio",
+          msgLoadingRadioStations: "Cargando emisoras de radio en directo\u2026",
+          vocalReduceLabel: "Instrumental (Beta) — reducir voces en pistas de audio/karaoke",
+          pillPlaylist: "PLAYLIST",
+          btnImportPlaylist: "Importar playlist",
+          msgResolvingPlaylist: "Importando pistas de la playlist\u2026",
+          msgPlaylistResolvedOne: "Playlist importada: 1 pista lista.",
+          msgPlaylistResolvedMany: "Playlist importada: {count} pistas listas.",
+          playlistEmptyTracks: "No se encontraron pistas reproducibles en esta playlist.",
+          errPlaylistResolveFallback: "No se pudo importar la playlist (HTTP {status}).",
+          errPlaylistResolveNetwork: "Error de red al importar la playlist.",
+          msgPlaylistQueueingAll: "Añadiendo pistas de la playlist ({done}/{total})\u2026",
+          errPlaylistQueueAllNone: "No hay pistas de playlist disponibles para encolar.",
+          btnFavAdd: "Añadir a favoritos locales",
+          btnFavRemove: "Quitar de favoritos locales",
+          personalLibHeading: "Favoritos e Historial",
+          personalLibFavsTab: "Favoritos",
+          personalLibHistTab: "Historial reciente",
+          btnClearHistory: "Borrar historial",
+          personalLibFavsEmpty: "Aún no tienes favoritos — pulsa \u2606 en cualquier pista para guardarla localmente en tu navegador.",
+          personalLibHistEmpty: "Aún no hay pistas reproducidas recientemente.",
+          btnRemoveFavTitle: "Eliminar elemento",
+          catalogSortAria: "Ordenar catálogo",
+          catalogSortRecent: "Más recientes",
+          catalogSortPopular: "Top Charts",
+          playCountTitle: "{count} reproducciones"
         }
       };
 
@@ -2880,7 +3384,7 @@ PORTAL_HTML = r"""<!doctype html>
           return "https://open.spotify.com/" + spotifyUri[1].toLowerCase() + "/" + spotifyUri[2];
         }
         if (/^https?:\/\/\S+$/i.test(val)) return val;
-        if (/^(?:(?:www\.|m\.)?twitch\.tv|(?:www\.|m\.)?youtube\.com|youtu\.be|(?:www\.|m\.|on\.)?soundcloud\.com|open\.spotify\.com)\/\S+$/i.test(val)) {
+        if (/^(?:(?:www\.|m\.)?twitch\.tv|(?:www\.|m\.|music\.)?youtube\.com|youtu\.be|(?:www\.|m\.|on\.)?soundcloud\.com|open\.spotify\.com)\/\S+$/i.test(val)) {
           return "https://" + val;
         }
         return "";
@@ -2896,6 +3400,18 @@ PORTAL_HTML = r"""<!doctype html>
         var norm = normalizeMediaUrl(raw);
         if (!norm) return false;
         return /^https?:\/\/open\.spotify\.com\/(?:intl-[a-z0-9-]+\/)?(track|album|playlist)\/[A-Za-z0-9]+/i.test(norm);
+      }
+
+      function isImportablePlaylistUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm || isSpotifyUrl(norm)) return false;
+        if (isSoundCloudUrl(norm)) {
+          return /\/sets\/[^/?#]+/i.test(norm);
+        }
+        if (/^https?:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)\//i.test(norm)) {
+          return /\/playlist\b/i.test(norm) || /[?&]list=[^&#]+/i.test(norm);
+        }
+        return false;
       }
 
       function isTwitchLiveUrl(raw) {
@@ -2957,6 +3473,10 @@ PORTAL_HTML = r"""<!doctype html>
 
       // ---- Tab 1: Live Search & Web Remote ----
       var SINGER_STORAGE_KEY = "vrvideo_singer_name";
+      var FAVORITES_STORAGE_KEY = "vrvideo_favorites";
+      var HISTORY_STORAGE_KEY = "vrvideo_history";
+      var MAX_FAVORITES = 50;
+      var MAX_HISTORY = 30;
       var roomPrevBtn = document.getElementById("roomPrevBtn");
       var roomNumberInput = document.getElementById("roomNumberInput");
       var roomNextBtn = document.getElementById("roomNextBtn");
@@ -2966,6 +3486,12 @@ PORTAL_HTML = r"""<!doctype html>
       var saveRoomLabelBtn = document.getElementById("saveRoomLabelBtn");
       var roomLivePill = document.getElementById("roomLivePill");
       var roomLabelTag = document.getElementById("roomLabelTag");
+      var roomHostBadge = document.getElementById("roomHostBadge");
+      var roomEventSyncBadge = document.getElementById("roomEventSyncBadge");
+      var hostOnlyToggle = document.getElementById("hostOnlyToggle");
+      var guestMaxInput = document.getElementById("guestMaxInput");
+      var eventSyncToggle = document.getElementById("eventSyncToggle");
+      var saveHostPolicyBtn = document.getElementById("saveHostPolicyBtn");
       var singerNameInput = document.getElementById("singerNameInput");
       var clearRoomBtn = document.getElementById("clearRoomBtn");
       var pinActionMsg = document.getElementById("pinActionMsg");
@@ -2983,31 +3509,321 @@ PORTAL_HTML = r"""<!doctype html>
       var liveQuery = document.getElementById("liveQuery");
       var liveSearchBtn = document.getElementById("liveSearchBtn");
       var filterChips = document.getElementById("filterChips");
+      var filterChipRadio = document.getElementById("filterChipRadio");
+      var vocalReduceWrap = document.getElementById("vocalReduceWrap");
+      var vocalReduceToggle = document.getElementById("vocalReduceToggle");
       var directUrlBar = document.getElementById("directUrlBar");
       var directTwitchBadge = document.getElementById("directTwitchBadge");
       var directSoundcloudBadge = document.getElementById("directSoundcloudBadge");
       var directSpotifyBadge = document.getElementById("directSpotifyBadge");
+      var directPlaylistBadge = document.getElementById("directPlaylistBadge");
       var directSpotifyResolveBtn = document.getElementById("directSpotifyResolveBtn");
+      var directPlaylistResolveBtn = document.getElementById("directPlaylistResolveBtn");
       var directUrlPreview = document.getElementById("directUrlPreview");
       var directPlayNowBtn = document.getElementById("directPlayNowBtn");
       var directSendRoomBtn = document.getElementById("directSendRoomBtn");
       var directAddCatalogBtn = document.getElementById("directAddCatalogBtn");
       var remoteMsg = document.getElementById("remoteMsg");
       var searchResults = document.getElementById("searchResults");
+      var personalLibSummaryCount = document.getElementById("personalLibSummaryCount");
+      var libTabFavs = document.getElementById("libTabFavs");
+      var libTabHist = document.getElementById("libTabHist");
+      var clearHistoryBtn = document.getElementById("clearHistoryBtn");
+      var personalLibList = document.getElementById("personalLibList");
 
       var activeFilter = "all";
       var searchDebounceTimer = null;
       var lastSearchSeq = 0;
       var roomsEnabled = true;
       var searchEnabled = true;
+      var radioDirectoryEnabled = true;
+      var vocalReductionAvailable = false;
       var communityPasscodeRequired = false;
       var activeRoomPin = "";
       var activeRoomLabel = "";
       var roomPinProtected = false;
+      var roomHostOnlyControl = false;
+      var roomEventSyncEnabled = false;
+      var activeQueueActionBtns = [];
+      var activeSearchFavBtns = [];
+      var activeCatalogFavBtns = [];
+      var activePlaylistQueueAllBtns = [];
       var lastRoomStateData = null;
       var lastRoomStateStatus = "checking";
-      var lastSearchState = { mode: "flat", items: [], series: [], spotify: null, query: "" };
+      var lastSearchState = { mode: "flat", items: [], series: [], spotify: null, playlist: null, query: "" };
       var lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+      var activePersonalLibTab = "favorites";
+      var localFavorites = [];
+      var localHistory = [];
+
+      function readStoredList(storageKey, maxLen) {
+        try {
+          var st = getStorageSafe();
+          if (!st || typeof st.getItem !== "function") return [];
+          var raw = st.getItem(storageKey);
+          if (!raw) return [];
+          var parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed)) return [];
+          var out = [];
+          for (var i = 0; i < parsed.length && out.length < maxLen; i++) {
+            var it = parsed[i];
+            if (!it || typeof it !== "object") continue;
+            var u = String(it.url || "").trim();
+            if (!u) continue;
+            out.push({
+              url: u,
+              title: String(it.title || u).slice(0, 160),
+              artist: String(it.artist || "").slice(0, 120),
+              mediaType: normalizeMediaType(it.mediaType || "auto"),
+              duration: Number(it.duration || 0) || 0,
+              thumbnailUrl: String(it.thumbnailUrl || "").trim()
+            });
+          }
+          return out;
+        } catch (_e) {
+          return [];
+        }
+      }
+
+      function writeStoredList(storageKey, list, maxLen) {
+        try {
+          var st = getStorageSafe();
+          if (st && typeof st.setItem === "function") {
+            st.setItem(storageKey, JSON.stringify((list || []).slice(0, maxLen)));
+          }
+        } catch (_e) {}
+      }
+
+      function isFavoritedUrl(url) {
+        var clean = String(url || "").trim();
+        if (!clean) return false;
+        for (var i = 0; i < localFavorites.length; i++) {
+          if (localFavorites[i].url === clean) return true;
+        }
+        return false;
+      }
+
+      function updateFavButtonVisual(btn, url) {
+        if (!btn) return;
+        var fav = isFavoritedUrl(url);
+        btn.textContent = fav ? "\u2605" : "\u2606";
+        btn.classList.toggle("fav-active", fav);
+        var lbl = fav ? t("btnFavRemove") : t("btnFavAdd");
+        btn.title = lbl;
+        if (typeof btn.setAttribute === "function") {
+          btn.setAttribute("aria-label", lbl);
+          btn.setAttribute("aria-pressed", fav ? "true" : "false");
+        }
+      }
+
+      function syncAllFavoriteButtons() {
+        for (var i = 0; i < activeSearchFavBtns.length; i++) {
+          updateFavButtonVisual(activeSearchFavBtns[i].btn, activeSearchFavBtns[i].url);
+        }
+        for (var j = 0; j < activeCatalogFavBtns.length; j++) {
+          updateFavButtonVisual(activeCatalogFavBtns[j].btn, activeCatalogFavBtns[j].url);
+        }
+      }
+
+      function toggleFavoriteEntry(entry) {
+        var cleanUrl = String((entry && entry.url) || "").trim();
+        if (!cleanUrl) return;
+        var next = [];
+        var existed = false;
+        for (var i = 0; i < localFavorites.length; i++) {
+          if (localFavorites[i].url === cleanUrl) {
+            existed = true;
+          } else {
+            next.push(localFavorites[i]);
+          }
+        }
+        if (!existed) {
+          next.unshift({
+            url: cleanUrl,
+            title: String((entry && entry.title) || cleanUrl).slice(0, 160),
+            artist: String((entry && entry.artist) || "").slice(0, 120),
+            mediaType: normalizeMediaType((entry && entry.mediaType) || "auto"),
+            duration: Number((entry && entry.duration) || 0) || 0,
+            thumbnailUrl: String((entry && entry.thumbnailUrl) || "").trim()
+          });
+        }
+        localFavorites = next.slice(0, MAX_FAVORITES);
+        writeStoredList(FAVORITES_STORAGE_KEY, localFavorites, MAX_FAVORITES);
+        syncAllFavoriteButtons();
+        renderPersonalLibrary();
+      }
+
+      function recordHistoryEntry(entry) {
+        var cleanUrl = String((entry && entry.url) || "").trim();
+        if (!cleanUrl) return;
+        var next = [];
+        for (var i = 0; i < localHistory.length; i++) {
+          if (localHistory[i].url !== cleanUrl) {
+            next.push(localHistory[i]);
+          }
+        }
+        next.unshift({
+          url: cleanUrl,
+          title: String((entry && entry.title) || cleanUrl).slice(0, 160),
+          artist: String((entry && entry.artist) || "").slice(0, 120),
+          mediaType: normalizeMediaType((entry && entry.mediaType) || "auto"),
+          duration: Number((entry && entry.duration) || 0) || 0,
+          thumbnailUrl: String((entry && entry.thumbnailUrl) || "").trim()
+        });
+        localHistory = next.slice(0, MAX_HISTORY);
+        writeStoredList(HISTORY_STORAGE_KEY, localHistory, MAX_HISTORY);
+        renderPersonalLibrary();
+      }
+
+      function removePersonalEntry(kind, url) {
+        var cleanUrl = String(url || "").trim();
+        if (kind === "favorites") {
+          localFavorites = localFavorites.filter(function (it) { return it.url !== cleanUrl; });
+          writeStoredList(FAVORITES_STORAGE_KEY, localFavorites, MAX_FAVORITES);
+          syncAllFavoriteButtons();
+        } else {
+          localHistory = localHistory.filter(function (it) { return it.url !== cleanUrl; });
+          writeStoredList(HISTORY_STORAGE_KEY, localHistory, MAX_HISTORY);
+        }
+        renderPersonalLibrary();
+      }
+
+      function createFavoriteToggleButton(entryObj, scope) {
+        var favBtn = document.createElement("button");
+        favBtn.type = "button";
+        favBtn.className = "sec sm fav-btn";
+        favBtn.setAttribute("data-role", "fav-toggle");
+        var entryUrl = String((entryObj && entryObj.url) || "").trim();
+        favBtn.disabled = !entryUrl;
+        updateFavButtonVisual(favBtn, entryUrl);
+        favBtn.addEventListener("click", function () {
+          toggleFavoriteEntry(entryObj);
+        });
+        if (scope === "catalog") {
+          activeCatalogFavBtns.push({ btn: favBtn, url: entryUrl });
+        } else {
+          activeSearchFavBtns.push({ btn: favBtn, url: entryUrl });
+        }
+        return favBtn;
+      }
+
+      function renderPersonalLibrary() {
+        if (personalLibSummaryCount) {
+          personalLibSummaryCount.textContent = String(localFavorites.length) + " \u2605 \u00b7 " + String(localHistory.length);
+        }
+        var isFavTab = activePersonalLibTab === "favorites";
+        if (libTabFavs) {
+          libTabFavs.classList.toggle("active", isFavTab);
+          libTabFavs.setAttribute("aria-pressed", isFavTab ? "true" : "false");
+        }
+        if (libTabHist) {
+          libTabHist.classList.toggle("active", !isFavTab);
+          libTabHist.setAttribute("aria-pressed", !isFavTab ? "true" : "false");
+        }
+        if (clearHistoryBtn) {
+          clearHistoryBtn.classList.toggle("hidden", isFavTab || !localHistory.length);
+        }
+        if (!personalLibList) return;
+        clearNode(personalLibList);
+        var list = isFavTab ? localFavorites : localHistory;
+        if (!list.length) {
+          var empty = document.createElement("p");
+          empty.className = "empty-state";
+          empty.textContent = isFavTab ? t("personalLibFavsEmpty") : t("personalLibHistEmpty");
+          personalLibList.appendChild(empty);
+          return;
+        }
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        for (var i = 0; i < list.length; i++) {
+          (function (it) {
+            var row = document.createElement("div");
+            row.className = "personal-lib-row";
+
+            var main = document.createElement("div");
+            main.className = "item-main";
+
+            var titleLine = document.createElement("div");
+            titleLine.className = "item-title";
+            var mt = String(it.mediaType || "auto").toLowerCase();
+            if (mt !== "auto") {
+              var tp = document.createElement("span");
+              tp.className = "pill " + (mt === "audio" ? "audio" : (mt === "live" ? "live" : ""));
+              tp.textContent = mt.toUpperCase();
+              titleLine.appendChild(tp);
+            }
+            titleLine.appendChild(document.createTextNode(it.title || it.url));
+            main.appendChild(titleLine);
+
+            if (it.artist) {
+              var meta = document.createElement("div");
+              meta.className = "item-meta";
+              meta.textContent = it.artist;
+              main.appendChild(meta);
+            }
+            row.appendChild(main);
+
+            var acts = document.createElement("div");
+            acts.className = "item-actions";
+
+            var pBtn = document.createElement("button");
+            pBtn.type = "button";
+            pBtn.className = "play-now sm";
+            pBtn.textContent = t("btnPlayNow");
+            pBtn.title = t("titlePlayNowInRoom", { room: rLabel });
+            pBtn.addEventListener("click", function () {
+              sendToRoom(it, pBtn, remoteMsg, true);
+            });
+            acts.appendChild(pBtn);
+
+            var qBtn = document.createElement("button");
+            qBtn.type = "button";
+            qBtn.className = "primary sm";
+            qBtn.textContent = t("btnQueue");
+            qBtn.title = t("titleQueueInRoom", { room: rLabel });
+            qBtn.addEventListener("click", function () {
+              sendToRoom(it, qBtn, remoteMsg, false);
+            });
+            acts.appendChild(qBtn);
+
+            var rmBtn = document.createElement("button");
+            rmBtn.type = "button";
+            rmBtn.className = "sec danger sm queue-act-btn";
+            rmBtn.textContent = "\u2715";
+            rmBtn.title = t("btnRemoveFavTitle");
+            rmBtn.setAttribute("aria-label", t("btnRemoveFavTitle"));
+            rmBtn.addEventListener("click", function () {
+              removePersonalEntry(isFavTab ? "favorites" : "history", it.url);
+            });
+            acts.appendChild(rmBtn);
+
+            row.appendChild(acts);
+            personalLibList.appendChild(row);
+          })(list[i]);
+        }
+      }
+
+      localFavorites = readStoredList(FAVORITES_STORAGE_KEY, MAX_FAVORITES);
+      localHistory = readStoredList(HISTORY_STORAGE_KEY, MAX_HISTORY);
+
+      if (libTabFavs) {
+        libTabFavs.addEventListener("click", function () {
+          activePersonalLibTab = "favorites";
+          renderPersonalLibrary();
+        });
+      }
+      if (libTabHist) {
+        libTabHist.addEventListener("click", function () {
+          activePersonalLibTab = "history";
+          renderPersonalLibrary();
+        });
+      }
+      if (clearHistoryBtn) {
+        clearHistoryBtn.addEventListener("click", function () {
+          localHistory = [];
+          writeStoredList(HISTORY_STORAGE_KEY, localHistory, MAX_HISTORY);
+          renderPersonalLibrary();
+        });
+      }
 
       function readStoredSingerName() {
         try {
@@ -3060,9 +3876,18 @@ PORTAL_HTML = r"""<!doctype html>
         return String(roomPin.value || "").replace(/\D+/g, "").slice(0, 4);
       }
 
+      function updateQueueActionLockState() {
+        var lockedByHostMode = roomHostOnlyControl && getCleanPin().length !== 4;
+        for (var i = 0; i < activeQueueActionBtns.length; i++) {
+          var rec = activeQueueActionBtns[i];
+          rec.btn.disabled = !roomsEnabled || rec.seq < 0 || lockedByHostMode;
+        }
+      }
+
       roomPin.addEventListener("input", function () {
         var cleaned = getCleanPin();
         if (roomPin.value !== cleaned) roomPin.value = cleaned;
+        updateQueueActionLockState();
       });
 
       function parseRoomNumberParam(rawVal) {
@@ -3188,10 +4013,136 @@ PORTAL_HTML = r"""<!doctype html>
         }
       }
 
+      function moveRoomItem(seqNum, direction, triggerBtn) {
+        var roomId = getSelectedRoom();
+        if (!roomsEnabled) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (triggerBtn) triggerBtn.disabled = true;
+        fetch("/api/v1/rooms/" + roomId + "/items/" + encodeURIComponent(String(seqNum)) + "/move", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ direction: direction, pin: getCleanPin() })
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (res.status >= 200 && res.status < 300) {
+              pinActionMsg.className = "msg ok";
+              pinActionMsg.textContent = t("msgItemMovedNext");
+              loadRoomState();
+            } else {
+              if (triggerBtn) triggerBtn.disabled = false;
+              pinActionMsg.className = "msg err";
+              pinActionMsg.textContent = extractErrorMsg(
+                res.body,
+                t("errItemMoveFallback", { status: res.status })
+              );
+            }
+          })
+          .catch(function () {
+            if (triggerBtn) triggerBtn.disabled = false;
+            pinActionMsg.className = "msg err";
+            pinActionMsg.textContent = t("errItemMoveNetwork");
+          });
+      }
+
+      function removeRoomItem(seqNum, triggerBtn) {
+        var roomId = getSelectedRoom();
+        if (!roomsEnabled) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (triggerBtn) triggerBtn.disabled = true;
+        var pinVal = getCleanPin();
+        var url = "/api/v1/rooms/" + roomId + "/items/" + encodeURIComponent(String(seqNum))
+          + "?pin=" + encodeURIComponent(pinVal);
+        fetch(url, { method: "DELETE" })
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (res.status >= 200 && res.status < 300) {
+              pinActionMsg.className = "msg ok";
+              pinActionMsg.textContent = t("msgItemRemoved");
+              loadRoomState();
+            } else {
+              if (triggerBtn) triggerBtn.disabled = false;
+              pinActionMsg.className = "msg err";
+              pinActionMsg.textContent = extractErrorMsg(
+                res.body,
+                t("errItemRemoveFallback", { status: res.status })
+              );
+            }
+          })
+          .catch(function () {
+            if (triggerBtn) triggerBtn.disabled = false;
+            pinActionMsg.className = "msg err";
+            pinActionMsg.textContent = t("errItemRemoveNetwork");
+          });
+      }
+
+      function submitHostPolicy() {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        var rawLimit = parseInt((guestMaxInput && guestMaxInput.value) || "2", 10);
+        var guestLimit = isNaN(rawLimit) ? 2 : Math.max(1, Math.min(16, rawLimit));
+        if (guestMaxInput) guestMaxInput.value = String(guestLimit);
+        if (saveHostPolicyBtn) {
+          saveHostPolicyBtn.disabled = true;
+          saveHostPolicyBtn.textContent = t("btnSaving");
+        }
+        pinActionMsg.className = "msg info";
+        pinActionMsg.textContent = t("hostPolicySaving", { room: rLabel });
+
+        fetch("/api/v1/rooms/" + roomId + "/meta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            hostOnlyControl: Boolean(hostOnlyToggle && hostOnlyToggle.checked),
+            guestMaxItems: guestLimit,
+            eventSyncEnabled: Boolean(eventSyncToggle && eventSyncToggle.checked),
+            pin: getCleanPin()
+          })
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (saveHostPolicyBtn) {
+              saveHostPolicyBtn.disabled = false;
+              saveHostPolicyBtn.textContent = t("saveHostPolicyBtn");
+            }
+            if (res.status >= 200 && res.status < 300) {
+              pinActionMsg.className = "msg ok";
+              pinActionMsg.textContent = t("hostPolicySaved");
+              loadRoomState();
+            } else {
+              pinActionMsg.className = "msg err";
+              pinActionMsg.textContent = extractErrorMsg(
+                res.body,
+                t("errHostPolicyFallback", { room: rLabel, status: res.status })
+              );
+            }
+          })
+          .catch(function () {
+            if (saveHostPolicyBtn) {
+              saveHostPolicyBtn.disabled = false;
+              saveHostPolicyBtn.textContent = t("saveHostPolicyBtn");
+            }
+            pinActionMsg.className = "msg err";
+            pinActionMsg.textContent = t("errHostPolicyNetwork");
+          });
+      }
+
       function renderRoomQueue(data) {
         lastRoomStateData = data;
         lastRoomStateStatus = "loaded";
         clearNode(roomQueueItems);
+        activeQueueActionBtns = [];
         var rLabel = formatRoomLabel(getSelectedRoom());
         var items = Array.isArray(data && data.items) ? data.items : [];
         var rev = typeof (data && data.revision) === "number" ? data.revision : 0;
@@ -3201,6 +4152,25 @@ PORTAL_HTML = r"""<!doctype html>
           activeRoomPin = "";
         }
         pinRequiredNote.classList.toggle("hidden", !pinReq);
+
+        roomHostOnlyControl = Boolean(data && data.hostOnlyControl);
+        roomEventSyncEnabled = Boolean(data && data.eventSyncEnabled);
+        if (roomHostBadge) {
+          roomHostBadge.classList.toggle("hidden", !roomHostOnlyControl);
+        }
+        if (roomEventSyncBadge) {
+          roomEventSyncBadge.classList.toggle("hidden", !roomEventSyncEnabled);
+        }
+        if (hostOnlyToggle) {
+          hostOnlyToggle.checked = roomHostOnlyControl;
+        }
+        if (eventSyncToggle) {
+          eventSyncToggle.checked = roomEventSyncEnabled;
+        }
+        if (guestMaxInput && (!document.activeElement || document.activeElement !== guestMaxInput)) {
+          var gm = Number(data && data.guestMaxItems);
+          guestMaxInput.value = String((!isNaN(gm) && gm >= 1 && gm <= 16) ? Math.floor(gm) : 2);
+        }
 
         activeRoomLabel = String((data && data.roomLabel) || "").trim();
         if (roomLabelInput && (!document.activeElement || document.activeElement !== roomLabelInput)) {
@@ -3226,12 +4196,14 @@ PORTAL_HTML = r"""<!doctype html>
           return;
         }
 
-        var shown = items.slice(-4).reverse();
+        var shown = items.slice(0, 16);
+        var lockedByHostMode = roomHostOnlyControl && getCleanPin().length !== 4;
         shown.forEach(function (it) {
           var row = document.createElement("div");
           row.className = "queue-item";
 
           var left = document.createElement("span");
+          left.className = "queue-item-left";
           if (typeof it.slot === "number") {
             var sp = document.createElement("span");
             sp.className = "pill slot";
@@ -3249,6 +4221,12 @@ PORTAL_HTML = r"""<!doctype html>
           tp.className = "pill " + (mt === "audio" ? "audio" : (mt === "live" ? "live" : ""));
           tp.textContent = mt.toUpperCase();
           left.appendChild(tp);
+          if (it.vocalReduce) {
+            var vrPill = document.createElement("span");
+            vrPill.className = "pill vocal-reduce";
+            vrPill.textContent = t("pillVocalReduce");
+            left.appendChild(vrPill);
+          }
           var singerName = String(it.submittedBy || "").trim();
           if (singerName) {
             var singerPill = document.createElement("span");
@@ -3259,6 +4237,41 @@ PORTAL_HTML = r"""<!doctype html>
           left.appendChild(document.createTextNode(it.title || it.url || t("defaultMediaTitle")));
           row.appendChild(left);
 
+          var itemSeq = (typeof it.seq === "number")
+            ? it.seq
+            : (typeof it.slot === "number" ? it.slot : -1);
+          var actWrap = document.createElement("span");
+          actWrap.className = "queue-item-actions";
+
+          var moveBtn = document.createElement("button");
+          moveBtn.type = "button";
+          moveBtn.className = "sec queue-act-btn";
+          moveBtn.setAttribute("data-role", "queue-move-next");
+          moveBtn.textContent = "\u2191";
+          moveBtn.title = t("btnPlayNextTitle");
+          moveBtn.setAttribute("aria-label", t("btnPlayNextTitle"));
+          moveBtn.disabled = !roomsEnabled || itemSeq < 0 || lockedByHostMode;
+          moveBtn.addEventListener("click", function () {
+            if (itemSeq >= 0) moveRoomItem(itemSeq, "next", moveBtn);
+          });
+          actWrap.appendChild(moveBtn);
+          activeQueueActionBtns.push({ btn: moveBtn, seq: itemSeq });
+
+          var remBtn = document.createElement("button");
+          remBtn.type = "button";
+          remBtn.className = "sec danger queue-act-btn";
+          remBtn.setAttribute("data-role", "queue-remove");
+          remBtn.textContent = "\u2715";
+          remBtn.title = t("btnRemoveItemTitle");
+          remBtn.setAttribute("aria-label", t("btnRemoveItemTitle"));
+          remBtn.disabled = !roomsEnabled || itemSeq < 0 || lockedByHostMode;
+          remBtn.addEventListener("click", function () {
+            if (itemSeq >= 0) removeRoomItem(itemSeq, remBtn);
+          });
+          actWrap.appendChild(remBtn);
+          activeQueueActionBtns.push({ btn: remBtn, seq: itemSeq });
+
+          row.appendChild(actWrap);
           roomQueueItems.appendChild(row);
         });
       }
@@ -3346,6 +4359,11 @@ PORTAL_HTML = r"""<!doctype html>
             spQueueAllBtns[s].textContent = t("btnQueueAllInRoom", { room: rLabel });
           }
         }
+        for (var pq = 0; pq < activePlaylistQueueAllBtns.length; pq++) {
+          if (!activePlaylistQueueAllBtns[pq].disabled) {
+            activePlaylistQueueAllBtns[pq].textContent = t("btnQueueAllInRoom", { room: rLabel });
+          }
+        }
       }
 
       function applyRoomSelection(nextRoomId) {
@@ -3360,6 +4378,7 @@ PORTAL_HTML = r"""<!doctype html>
         roomBadge.classList.remove("hidden");
         loadRoomState();
         syncCardRoomTitles();
+        renderPersonalLibrary();
         renderItems();
       }
 
@@ -3551,6 +4570,7 @@ PORTAL_HTML = r"""<!doctype html>
 
       setPinBtn.addEventListener("click", submitRoomPin);
       if (saveRoomLabelBtn) saveRoomLabelBtn.addEventListener("click", submitRoomLabel);
+      if (saveHostPolicyBtn) saveHostPolicyBtn.addEventListener("click", submitHostPolicy);
       if (clearRoomBtn) clearRoomBtn.addEventListener("click", clearRoomQueue);
       refreshRoomBtn.addEventListener("click", loadRoomState);
 
@@ -3562,7 +4582,20 @@ PORTAL_HTML = r"""<!doctype html>
         if (filterName === "twitch") return { source: "twitch", mediaType: "all" };
         if (filterName === "soundcloud") return { source: "soundcloud", mediaType: "all" };
         if (filterName === "karaoke") return { source: "karaoke", mediaType: "all" };
+        if (filterName === "radio") return { source: "radio", mediaType: "all" };
         return { source: "all", mediaType: "all" };
+      }
+
+      function shouldApplyVocalReduce(entry, normalizedType) {
+        if (!vocalReductionAvailable || !vocalReduceToggle || !vocalReduceToggle.checked) {
+          return false;
+        }
+        if (normalizedType === "live") return false;
+        return normalizedType === "audio"
+          || Boolean(entry && entry.isKaraoke)
+          || activeFilter === "karaoke"
+          || activeFilter === "music"
+          || activeFilter === "soundcloud";
       }
 
       function sendToRoom(entry, triggerBtn, feedbackEl, playNow) {
@@ -3594,11 +4627,12 @@ PORTAL_HTML = r"""<!doctype html>
         var rawThumb = String(entry.thumbnailUrl || "").trim();
         var safeRemoteThumb = /^https?:\/\//i.test(rawThumb) ? rawThumb : "";
 
+        var normMt = normalizeMediaType(entry.mediaType);
         var payload = {
           url: targetUrl,
           title: String(entry.title || "").slice(0, 160),
           artist: String(entry.artist || "").slice(0, 120),
-          mediaType: normalizeMediaType(entry.mediaType),
+          mediaType: normMt,
           pin: getCleanPin(),
           duration: Number(entry.duration || 0) || 0,
           thumbnailUrl: safeRemoteThumb,
@@ -3607,6 +4641,9 @@ PORTAL_HTML = r"""<!doctype html>
           jellyfinItemId: String(entry.jellyfinItemId || "").slice(0, 128),
           playNow: immediate
         };
+        if (shouldApplyVocalReduce(entry, normMt)) {
+          payload.vocalReduce = true;
+        }
 
         function restoreTriggerBtn() {
           if (!triggerBtn) return;
@@ -3644,6 +4681,14 @@ PORTAL_HTML = r"""<!doctype html>
                 triggerBtn.textContent = immediate ? t("btnStartedOk") : t("btnQueuedOk");
                 setTimeout(restoreTriggerBtn, 1600);
               }
+              recordHistoryEntry({
+                url: targetUrl,
+                title: String((res.body && res.body.item && res.body.item.title) || entry.title || targetUrl),
+                artist: String((res.body && res.body.item && res.body.item.artist) || entry.artist || ""),
+                mediaType: normMt,
+                duration: Number(entry.duration || 0) || 0,
+                thumbnailUrl: safeRemoteThumb
+              });
               loadRoomState();
             } else {
               restoreTriggerBtn();
@@ -4076,8 +5121,10 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function renderSeriesCards(seriesList, queryText) {
-        lastSearchState = { mode: "series", items: [], series: seriesList, query: queryText || "" };
+        lastSearchState = { mode: "series", items: [], series: seriesList, spotify: null, playlist: null, query: queryText || "" };
         clearNode(searchResults);
+        activeSearchFavBtns = [];
+        activePlaylistQueueAllBtns = [];
         if (!seriesList.length) {
           var empty = document.createElement("p");
           empty.className = "empty-state";
@@ -4109,25 +5156,29 @@ PORTAL_HTML = r"""<!doctype html>
 
         var isKaraokeItem = itemSource === "karaoke" || Boolean(raw.isKaraoke) || activeFilter === "karaoke";
         var thumbBox = document.createElement("div");
-        var thumbVariant = itemSource === "soundcloud"
-          ? " thumb-soundcloud"
-          : (itemSource === "spotify"
-            ? " thumb-spotify"
-            : (isKaraokeItem
-              ? " thumb-karaoke"
-              : (itemType === "audio"
-                ? " thumb-audio"
-                : (itemSource === "twitch" ? " thumb-twitch" : (itemSource === "youtube" ? " thumb-youtube" : "")))));
+        var thumbVariant = itemSource === "radio"
+          ? " thumb-radio"
+          : (itemSource === "soundcloud"
+            ? " thumb-soundcloud"
+            : (itemSource === "spotify"
+              ? " thumb-spotify"
+              : (isKaraokeItem
+                ? " thumb-karaoke"
+                : (itemType === "audio"
+                  ? " thumb-audio"
+                  : (itemSource === "twitch" ? " thumb-twitch" : (itemSource === "youtube" ? " thumb-youtube" : ""))))));
         thumbBox.className = "result-thumb" + thumbVariant;
-        var fallbackLabel = itemSource === "soundcloud"
-          ? "SOUNDCLOUD"
-          : (itemSource === "spotify"
-            ? "SPOTIFY"
-            : (isKaraokeItem
-              ? "KARAOKE"
-              : (itemType === "audio"
-                ? "AUDIO"
-                : (itemSource === "twitch" ? "TWITCH" : (itemSource === "youtube" ? "YOUTUBE" : "VIDEO")))));
+        var fallbackLabel = itemSource === "radio"
+          ? "RADIO"
+          : (itemSource === "soundcloud"
+            ? "SOUNDCLOUD"
+            : (itemSource === "spotify"
+              ? "SPOTIFY"
+              : (isKaraokeItem
+                ? "KARAOKE"
+                : (itemType === "audio"
+                  ? "AUDIO"
+                  : (itemSource === "twitch" ? "TWITCH" : (itemSource === "youtube" ? "YOUTUBE" : "VIDEO"))))));
         if (isSafeImageUrl(itemThumb)) {
           var img = document.createElement("img");
           img.src = itemThumb;
@@ -4165,17 +5216,19 @@ PORTAL_HTML = r"""<!doctype html>
         if (sourceLabel) {
           var srcPill = document.createElement("span");
           srcPill.className = "pill " + (
-            itemSource === "youtube"
-              ? "youtube"
-              : (itemSource === "twitch"
-                ? "twitch"
-                : (itemSource === "soundcloud"
-                  ? "soundcloud"
-                  : (itemSource === "spotify"
-                    ? "spotify"
-                    : (itemSource === "karaoke"
-                      ? "karaoke"
-                      : (itemSource === "jellyfin" ? "jellyfin" : "")))))
+            itemSource === "radio"
+              ? "radio"
+              : (itemSource === "youtube"
+                ? "youtube"
+                : (itemSource === "twitch"
+                  ? "twitch"
+                  : (itemSource === "soundcloud"
+                    ? "soundcloud"
+                    : (itemSource === "spotify"
+                      ? "spotify"
+                      : (itemSource === "karaoke"
+                        ? "karaoke"
+                        : (itemSource === "jellyfin" ? "jellyfin" : ""))))))
           );
           srcPill.textContent = sourceLabel.toUpperCase();
           badges.appendChild(srcPill);
@@ -4215,7 +5268,8 @@ PORTAL_HTML = r"""<!doctype html>
           duration: itemDuration,
           thumbnailUrl: itemThumb,
           sourceId: raw.sourceId || "",
-          jellyfinItemId: raw.jellyfinItemId || ""
+          jellyfinItemId: raw.jellyfinItemId || "",
+          isKaraoke: isKaraokeItem
         };
 
         var playNowBtn = document.createElement("button");
@@ -4240,6 +5294,9 @@ PORTAL_HTML = r"""<!doctype html>
         });
         actions.appendChild(sendBtn);
 
+        var subActRow = document.createElement("div");
+        subActRow.className = "result-actions-subrow";
+
         var catBtn = document.createElement("button");
         catBtn.type = "button";
         catBtn.className = "sec sm";
@@ -4247,15 +5304,20 @@ PORTAL_HTML = r"""<!doctype html>
         catBtn.addEventListener("click", function () {
           addSearchEntryToCatalog(entryObj, catBtn);
         });
-        actions.appendChild(catBtn);
+        subActRow.appendChild(catBtn);
+
+        subActRow.appendChild(createFavoriteToggleButton(entryObj, "search"));
+        actions.appendChild(subActRow);
 
         card.appendChild(actions);
         return card;
       }
 
       function renderSearchResults(items, queryText) {
-        lastSearchState = { mode: "flat", items: items, series: [], query: queryText || "" };
+        lastSearchState = { mode: "flat", items: items, series: [], spotify: null, playlist: null, query: queryText || "" };
         clearNode(searchResults);
+        activeSearchFavBtns = [];
+        activePlaylistQueueAllBtns = [];
         if (!items.length) {
           var empty = document.createElement("p");
           empty.className = "empty-state";
@@ -4404,11 +5466,12 @@ PORTAL_HTML = r"""<!doctype html>
           remoteMsg.textContent = t("msgSpotifyQueueingAll", { done: idx, total: playable.length });
           var rawThumb = String(cur.track.thumbnailUrl || "").trim();
           var safeThumb = /^https?:\/\//i.test(rawThumb) ? rawThumb : "";
+          var trMt = normalizeMediaType(cur.track.mediaType || "audio");
           var payload = {
             url: cur.url,
             title: String(cur.track.title || "").slice(0, 160),
             artist: String(cur.track.artist || "").slice(0, 120),
-            mediaType: normalizeMediaType(cur.track.mediaType || "audio"),
+            mediaType: trMt,
             pin: pinVal,
             duration: Number(cur.track.duration || 0) || 0,
             thumbnailUrl: safeThumb,
@@ -4417,6 +5480,9 @@ PORTAL_HTML = r"""<!doctype html>
             jellyfinItemId: "",
             playNow: false
           };
+          if (shouldApplyVocalReduce(cur.track, trMt)) {
+            payload.vocalReduce = true;
+          }
           fetch("/api/v1/rooms/" + roomId + "/enqueue", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -4443,8 +5509,10 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function renderSpotifyImport(spotifyData, rawUrl) {
-        lastSearchState = { mode: "spotify", items: [], series: [], spotify: spotifyData, query: rawUrl || "" };
+        lastSearchState = { mode: "spotify", items: [], series: [], spotify: spotifyData, playlist: null, query: rawUrl || "" };
         clearNode(searchResults);
+        activeSearchFavBtns = [];
+        activePlaylistQueueAllBtns = [];
         var tracks = Array.isArray(spotifyData && spotifyData.tracks) ? spotifyData.tracks : [];
         var rLabel = formatRoomLabel(getSelectedRoom());
         var kindStr = String((spotifyData && spotifyData.kind) || "track").toLowerCase();
@@ -4650,6 +5718,9 @@ PORTAL_HTML = r"""<!doctype html>
             });
             actions.appendChild(qBtn);
 
+            var spSubRow = document.createElement("div");
+            spSubRow.className = "result-actions-subrow";
+
             var cBtn = document.createElement("button");
             cBtn.type = "button";
             cBtn.className = "sec sm";
@@ -4658,12 +5729,263 @@ PORTAL_HTML = r"""<!doctype html>
             cBtn.addEventListener("click", function () {
               addSearchEntryToCatalog(entryObj, cBtn);
             });
-            actions.appendChild(cBtn);
+            spSubRow.appendChild(cBtn);
+
+            spSubRow.appendChild(createFavoriteToggleButton(entryObj, "search"));
+            actions.appendChild(spSubRow);
 
             card.appendChild(actions);
             searchResults.appendChild(card);
           })(tracks[i]);
         }
+      }
+
+      function queueAllPlaylistTracks(tracks, triggerBtn) {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        var playable = [];
+        for (var i = 0; i < tracks.length; i++) {
+          var tr = tracks[i];
+          var u = String((tr && tr.url) || "").trim();
+          if (u) playable.push({ track: tr, url: u });
+        }
+        if (!playable.length) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = t("errPlaylistQueueAllNone");
+          return;
+        }
+        if (triggerBtn) {
+          triggerBtn.disabled = true;
+          triggerBtn.textContent = t("btnSending");
+        }
+        var pinVal = getCleanPin();
+        var singerVal = getActiveSubmittedBy();
+        var queuedCount = 0;
+        var idx = 0;
+
+        function finishPlaylistQueue(hadErrorMsg) {
+          if (triggerBtn) {
+            triggerBtn.disabled = false;
+            triggerBtn.textContent = t("btnQueueAllInRoom", { room: formatRoomLabel(getSelectedRoom()) });
+          }
+          if (queuedCount > 0) {
+            remoteMsg.className = "msg ok";
+            remoteMsg.textContent = t("msgSpotifyQueuedAll", { count: queuedCount, room: rLabel });
+            loadRoomState();
+          } else if (hadErrorMsg) {
+            remoteMsg.className = "msg err";
+            remoteMsg.textContent = hadErrorMsg;
+          }
+        }
+
+        function nextStep() {
+          if (idx >= playable.length) {
+            finishPlaylistQueue("");
+            return;
+          }
+          var cur = playable[idx];
+          idx += 1;
+          remoteMsg.className = "msg info";
+          remoteMsg.textContent = t("msgPlaylistQueueingAll", { done: idx, total: playable.length });
+          var rawThumb = String(cur.track.thumbnailUrl || "").trim();
+          var safeThumb = /^https?:\/\//i.test(rawThumb) ? rawThumb : "";
+          var trMt = normalizeMediaType(cur.track.mediaType || "auto");
+          var payload = {
+            url: cur.url,
+            title: String(cur.track.title || "").slice(0, 160),
+            artist: String(cur.track.artist || "").slice(0, 120),
+            mediaType: trMt,
+            pin: pinVal,
+            duration: Number(cur.track.duration || 0) || 0,
+            thumbnailUrl: safeThumb,
+            submittedBy: singerVal,
+            sourceId: "",
+            jellyfinItemId: "",
+            playNow: false
+          };
+          if (shouldApplyVocalReduce(cur.track, trMt)) {
+            payload.vocalReduce = true;
+          }
+          fetch("/api/v1/rooms/" + roomId + "/enqueue", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          })
+            .then(readJsonSafe)
+            .then(function (res) {
+              if (res.status >= 200 && res.status < 300) {
+                queuedCount += 1;
+                nextStep();
+              } else if (res.status === 403 || res.status === 429) {
+                finishPlaylistQueue(
+                  extractErrorMsg(res.body, t("errSendRoomFallback", { room: rLabel, status: res.status }))
+                );
+              } else {
+                nextStep();
+              }
+            })
+            .catch(function () {
+              finishPlaylistQueue(t("errSendRoomNetwork", { room: rLabel }));
+            });
+        }
+        nextStep();
+      }
+
+      function renderPlaylistImport(playlistData, rawUrl) {
+        lastSearchState = { mode: "playlist", items: [], series: [], spotify: null, playlist: playlistData, query: rawUrl || "" };
+        clearNode(searchResults);
+        activeSearchFavBtns = [];
+        activePlaylistQueueAllBtns = [];
+        var tracks = Array.isArray(playlistData && playlistData.tracks) ? playlistData.tracks : [];
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        var isSc = isSoundCloudUrl(rawUrl || "");
+
+        var hdr = document.createElement("article");
+        hdr.className = "spotify-header-card";
+
+        var thumbBox = document.createElement("div");
+        thumbBox.className = "result-thumb " + (isSc ? "thumb-soundcloud" : "thumb-youtube");
+        var firstThumb = tracks.length && tracks[0] ? String(tracks[0].thumbnailUrl || "") : "";
+        if (isSafeImageUrl(firstThumb)) {
+          var img = document.createElement("img");
+          img.src = firstThumb;
+          img.alt = "";
+          img.loading = "lazy";
+          img.referrerPolicy = "no-referrer";
+          img.addEventListener("error", function () {
+            clearNode(thumbBox);
+            thumbBox.textContent = t("pillPlaylist");
+          });
+          thumbBox.appendChild(img);
+        } else {
+          thumbBox.textContent = t("pillPlaylist");
+        }
+        hdr.appendChild(thumbBox);
+
+        var body = document.createElement("div");
+        body.className = "result-body";
+
+        var titleEl = document.createElement("div");
+        titleEl.className = "result-title";
+        titleEl.textContent = String((playlistData && playlistData.title) || rawUrl || t("pillPlaylist"));
+        body.appendChild(titleEl);
+
+        var badges = document.createElement("div");
+        badges.className = "result-badges";
+        var srcPill = document.createElement("span");
+        srcPill.className = "pill " + (isSc ? "soundcloud" : "youtube");
+        srcPill.textContent = (isSc ? "SOUNDCLOUD " : "YOUTUBE ") + t("pillPlaylist");
+        badges.appendChild(srcPill);
+
+        var cntPill = document.createElement("span");
+        cntPill.className = "pill duration";
+        cntPill.textContent = tracks.length === 1
+          ? t("spotifyTrackCountOne")
+          : t("spotifyTrackCountMany", { count: tracks.length });
+        badges.appendChild(cntPill);
+        body.appendChild(badges);
+        hdr.appendChild(body);
+
+        if (tracks.length > 0) {
+          var hdrActions = document.createElement("div");
+          hdrActions.className = "result-actions";
+          var queueAllBtn = document.createElement("button");
+          queueAllBtn.type = "button";
+          queueAllBtn.className = "play-now sm";
+          queueAllBtn.setAttribute("data-role", "playlist-queue-all");
+          queueAllBtn.textContent = t("btnQueueAllInRoom", { room: rLabel });
+          queueAllBtn.addEventListener("click", function () {
+            queueAllPlaylistTracks(tracks, queueAllBtn);
+          });
+          hdrActions.appendChild(queueAllBtn);
+          activePlaylistQueueAllBtns.push(queueAllBtn);
+          hdr.appendChild(hdrActions);
+        }
+
+        searchResults.appendChild(hdr);
+
+        if (!tracks.length) {
+          var empty = document.createElement("p");
+          empty.className = "empty-state";
+          empty.textContent = t("playlistEmptyTracks");
+          searchResults.appendChild(empty);
+          return;
+        }
+
+        for (var i = 0; i < tracks.length; i++) {
+          var tr = tracks[i] || {};
+          var mapped = {
+            url: tr.url || "",
+            title: tr.title || tr.url || t("defaultUnknownTitle"),
+            artist: tr.artist || "",
+            subtitle: tr.artist || "",
+            mediaType: tr.mediaType || (isSc ? "audio" : "video"),
+            itemType: tr.mediaType || (isSc ? "audio" : "video"),
+            duration: Number(tr.duration || 0) || 0,
+            thumbnailUrl: tr.thumbnailUrl || "",
+            source: isSc ? "soundcloud" : "youtube",
+            sourceName: isSc ? "SoundCloud" : "YouTube"
+          };
+          searchResults.appendChild(buildFlatResultCardElement(mapped, rLabel));
+        }
+      }
+
+      function resolvePlaylistUrl(playlistUrl) {
+        var seq = ++lastSearchSeq;
+        if (directPlaylistResolveBtn) {
+          directPlaylistResolveBtn.disabled = true;
+          directPlaylistResolveBtn.textContent = t("btnResolving");
+        }
+        liveSearchBtn.disabled = true;
+        lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+        remoteMsg.className = "msg info";
+        remoteMsg.textContent = t("msgResolvingPlaylist");
+        renderLoadingSkeleton();
+
+        fetch("/api/v1/playlist/resolve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: playlistUrl })
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (seq !== lastSearchSeq) return;
+            liveSearchBtn.disabled = false;
+            if (directPlaylistResolveBtn) {
+              directPlaylistResolveBtn.disabled = false;
+              directPlaylistResolveBtn.textContent = t("btnImportPlaylist");
+            }
+            if (res.status >= 200 && res.status < 300 && res.body) {
+              var trList = Array.isArray(res.body.tracks) ? res.body.tracks : [];
+              lastSearchSummary = { kind: "playlist", count: trList.length, warnings: [] };
+              updateSearchSummaryMsg();
+              renderPlaylistImport(res.body, playlistUrl);
+            } else {
+              lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+              remoteMsg.className = "msg err";
+              remoteMsg.textContent = extractErrorMsg(
+                res.body,
+                t("errPlaylistResolveFallback", { status: res.status })
+              );
+              clearNode(searchResults);
+            }
+          })
+          .catch(function () {
+            if (seq !== lastSearchSeq) return;
+            liveSearchBtn.disabled = false;
+            if (directPlaylistResolveBtn) {
+              directPlaylistResolveBtn.disabled = false;
+              directPlaylistResolveBtn.textContent = t("btnImportPlaylist");
+            }
+            lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+            remoteMsg.className = "msg err";
+            remoteMsg.textContent = t("errPlaylistResolveNetwork");
+          });
       }
 
       function resolveSpotifyUrl(spotifyUrl) {
@@ -4732,6 +6054,11 @@ PORTAL_HTML = r"""<!doctype html>
           remoteMsg.textContent = lastSearchSummary.count === 1
             ? t("msgSpotifyResolvedOne")
             : t("msgSpotifyResolvedMany", { count: lastSearchSummary.count });
+        } else if (lastSearchSummary.kind === "playlist") {
+          remoteMsg.className = "msg ok";
+          remoteMsg.textContent = lastSearchSummary.count === 1
+            ? t("msgPlaylistResolvedOne")
+            : t("msgPlaylistResolvedMany", { count: lastSearchSummary.count });
         } else if (lastSearchSummary.kind === "results") {
           var warns = lastSearchSummary.warnings || [];
           remoteMsg.className = warns.length ? "msg info" : "msg";
@@ -4753,6 +6080,8 @@ PORTAL_HTML = r"""<!doctype html>
           renderSeriesCards(lastSearchState.series || [], lastSearchState.query || "");
         } else if (lastSearchState.mode === "spotify" && lastSearchState.spotify) {
           renderSpotifyImport(lastSearchState.spotify, lastSearchState.query || "");
+        } else if (lastSearchState.mode === "playlist" && lastSearchState.playlist) {
+          renderPlaylistImport(lastSearchState.playlist, lastSearchState.query || "");
         } else {
           renderSearchResults(lastSearchState.items || [], lastSearchState.query || "");
         }
@@ -4828,17 +6157,22 @@ PORTAL_HTML = r"""<!doctype html>
           var twitchLive = isTwitchLiveUrl(norm);
           var soundcloud = isSoundCloudUrl(norm);
           var spotify = isSpotifyUrl(norm);
+          var importablePlaylist = isImportablePlaylistUrl(norm);
           directTwitchBadge.classList.toggle("hidden", !twitchLive);
           if (directSoundcloudBadge) directSoundcloudBadge.classList.toggle("hidden", !soundcloud);
           if (directSpotifyBadge) directSpotifyBadge.classList.toggle("hidden", !spotify);
+          if (directPlaylistBadge) directPlaylistBadge.classList.toggle("hidden", !importablePlaylist);
           if (directSpotifyResolveBtn) directSpotifyResolveBtn.classList.toggle("hidden", !spotify);
+          if (directPlaylistResolveBtn) directPlaylistResolveBtn.classList.toggle("hidden", !importablePlaylist);
           directUrlPreview.textContent = norm;
           directUrlBar.classList.remove("hidden");
         } else {
           directTwitchBadge.classList.add("hidden");
           if (directSoundcloudBadge) directSoundcloudBadge.classList.add("hidden");
           if (directSpotifyBadge) directSpotifyBadge.classList.add("hidden");
+          if (directPlaylistBadge) directPlaylistBadge.classList.add("hidden");
           if (directSpotifyResolveBtn) directSpotifyResolveBtn.classList.add("hidden");
+          if (directPlaylistResolveBtn) directPlaylistResolveBtn.classList.add("hidden");
           directUrlBar.classList.add("hidden");
         }
       }
@@ -4848,6 +6182,14 @@ PORTAL_HTML = r"""<!doctype html>
           var norm = normalizeMediaUrl(liveQuery.value);
           if (!norm || !isSpotifyUrl(norm)) return;
           resolveSpotifyUrl(norm);
+        });
+      }
+
+      if (directPlaylistResolveBtn) {
+        directPlaylistResolveBtn.addEventListener("click", function () {
+          var norm = normalizeMediaUrl(liveQuery.value);
+          if (!norm || !isImportablePlaylistUrl(norm)) return;
+          resolvePlaylistUrl(norm);
         });
       }
 
@@ -4876,7 +6218,8 @@ PORTAL_HTML = r"""<!doctype html>
         var q = (liveQuery.value || "").trim();
         var normDirect = normalizeMediaUrl(q);
         updateDirectUrlBar();
-        if (!q) {
+        var isRadioBrowse = activeFilter === "radio";
+        if (!q && !isRadioBrowse) {
           lastSearchSummary = { kind: "none", count: 0, warnings: [] };
           remoteMsg.className = "msg";
           remoteMsg.textContent = "";
@@ -4902,7 +6245,9 @@ PORTAL_HTML = r"""<!doctype html>
         liveSearchBtn.disabled = true;
         lastSearchSummary = { kind: "none", count: 0, warnings: [] };
         remoteMsg.className = "msg info";
-        remoteMsg.textContent = t("msgSearchingQuery", { query: q });
+        remoteMsg.textContent = (!q && isRadioBrowse)
+          ? t("msgLoadingRadioStations")
+          : t("msgSearchingQuery", { query: q });
         renderLoadingSkeleton();
 
         fetch(endpoint)
@@ -4956,6 +6301,9 @@ PORTAL_HTML = r"""<!doctype html>
         if (normDirect && isSpotifyUrl(normDirect)) {
           updateDirectUrlBar();
           resolveSpotifyUrl(normDirect);
+        } else if (normDirect && isImportablePlaylistUrl(normDirect)) {
+          updateDirectUrlBar();
+          resolvePlaylistUrl(normDirect);
         } else if (activeFilter === "series" && !normDirect) {
           executeSeriesBrowse();
         } else {
@@ -4976,6 +6324,17 @@ PORTAL_HTML = r"""<!doctype html>
           searchDebounceTimer = setTimeout(function () {
             executeSeriesBrowse();
           }, 350);
+          return;
+        }
+        if (activeFilter === "radio") {
+          if (normalizeMediaUrl(val)) return;
+          if (!val) {
+            executeLiveSearch(true);
+            return;
+          }
+          searchDebounceTimer = setTimeout(function () {
+            executeLiveSearch(false);
+          }, 400);
           return;
         }
         if (!val) {
@@ -5006,6 +6365,8 @@ PORTAL_HTML = r"""<!doctype html>
         }
         if (activeFilter === "series") {
           executeSeriesBrowse();
+        } else if (activeFilter === "radio") {
+          executeLiveSearch(true);
         } else if ((liveQuery.value || "").trim().length >= 2) {
           executeLiveSearch(true);
         } else {
@@ -5019,10 +6380,12 @@ PORTAL_HTML = r"""<!doctype html>
       // ---- Tab 2: Community Catalog Logic (XSS-safe DOM creation via textContent only) ----
       var CATALOG_PAGE_SIZE = 50;
       var visibleCatalogLimit = CATALOG_PAGE_SIZE;
+      var catalogSort = "recent";
       var lastCommunityMeta = null;
       var allItems = [];
       var itemsContainer = document.getElementById("itemsContainer");
       var catalogSafetyInfo = document.getElementById("catalogSafetyInfo");
+      var catalogSortSelect = document.getElementById("catalogSortSelect");
       var searchBox = document.getElementById("searchBox");
       var subForm = document.getElementById("submitForm");
       var subUrl = document.getElementById("subUrl");
@@ -5058,6 +6421,7 @@ PORTAL_HTML = r"""<!doctype html>
       function renderItems() {
         var q = (searchBox.value || "").trim().toLowerCase();
         clearNode(itemsContainer);
+        activeCatalogFavBtns = [];
         var filtered = allItems.filter(function (it) {
           if (!q) return true;
           return ((it.title || "") + " " + (it.artist || "") + " " + (it.submittedBy || "")).toLowerCase().indexOf(q) >= 0;
@@ -5093,6 +6457,14 @@ PORTAL_HTML = r"""<!doctype html>
           typePill.className = "pill " + (mt === "audio" ? "audio" : (mt === "live" ? "live" : ""));
           typePill.textContent = mt.toUpperCase();
           titleRow.appendChild(typePill);
+
+          if (typeof it.playCount === "number" && it.playCount > 0) {
+            var pcPill = document.createElement("span");
+            pcPill.className = "pill play-count";
+            pcPill.textContent = "\u25b6 " + String(it.playCount);
+            pcPill.title = t("playCountTitle", { count: it.playCount });
+            titleRow.appendChild(pcPill);
+          }
 
           var titleTxt = document.createTextNode(it.title || it.url);
           titleRow.appendChild(titleTxt);
@@ -5152,6 +6524,8 @@ PORTAL_HTML = r"""<!doctype html>
           });
           btnGroup.appendChild(btn);
 
+          btnGroup.appendChild(createFavoriteToggleButton(catalogEntryObj, "catalog"));
+
           row.appendChild(btnGroup);
           itemsContainer.appendChild(row);
         });
@@ -5174,7 +6548,7 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function loadCommunity() {
-        fetch("/api/v1/community")
+        fetch("/api/v1/community?sort=" + encodeURIComponent(catalogSort))
           .then(function (r) { return r.json(); })
           .then(function (data) {
             plTitleSpan.textContent = data.playlistTitle || "Community (Global)";
@@ -5214,6 +6588,12 @@ PORTAL_HTML = r"""<!doctype html>
         visibleCatalogLimit = CATALOG_PAGE_SIZE;
         renderItems();
       });
+      if (catalogSortSelect) {
+        catalogSortSelect.addEventListener("change", function () {
+          catalogSort = catalogSortSelect.value === "popular" ? "popular" : "recent";
+          loadCommunity();
+        });
+      }
       document.getElementById("refreshBtn").addEventListener("click", loadCommunity);
 
       subForm.addEventListener("submit", function (ev) {
@@ -5345,6 +6725,14 @@ PORTAL_HTML = r"""<!doctype html>
               roomsEnabled = false;
               roomsDisabledNotice.classList.remove("hidden");
             }
+            radioDirectoryEnabled = h.radioDirectoryEnabled !== false;
+            if (filterChipRadio) {
+              filterChipRadio.classList.toggle("hidden", !radioDirectoryEnabled);
+            }
+            vocalReductionAvailable = Boolean(h.vocalReductionEnabled);
+            if (vocalReduceWrap) {
+              vocalReduceWrap.classList.toggle("hidden", !vocalReductionAvailable);
+            }
           })
           .catch(function () {
             lastHealthData = null;
@@ -5363,6 +6751,7 @@ PORTAL_HTML = r"""<!doctype html>
         updateRoomLabels();
         reRenderRoomState();
         reRenderSearchState();
+        renderPersonalLibrary();
         renderCatalogSafetyInfo();
         renderItems();
         renderHealthFooter();
@@ -5384,6 +6773,7 @@ PORTAL_HTML = r"""<!doctype html>
       applyTranslations();
       initRouteBinding();
       renderSearchResults([], "");
+      renderPersonalLibrary();
       renderHealthFooter();
       loadHealth();
       loadRoomState();

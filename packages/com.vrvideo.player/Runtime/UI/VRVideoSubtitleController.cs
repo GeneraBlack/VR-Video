@@ -23,6 +23,11 @@ namespace VRVideo
         public TextMeshProUGUI subtitleText;
         public GameObject subtitleBackground;
 
+        [Header("Now Playing Toast (Optional)")]
+        public TextMeshProUGUI toastText;
+        public GameObject toastBackground;
+        public float toastDurationSeconds = 5.0f;
+
         [Header("Local Defaults")]
         public bool defaultSubtitlesEnabled = false;
         public bool defaultKaraokeMode = false;
@@ -44,6 +49,8 @@ namespace VRVideo
         private float _nextUpdateTime = 0f;
         private Vector3 _baseOverlayScale = Vector3.one;
         private bool _baseScaleCaptured = false;
+        private bool _toastVisible = false;
+        private float _toastHideAt = 0f;
 
         private void Start()
         {
@@ -51,6 +58,7 @@ namespace VRVideo
             _karaokeMode = defaultKaraokeMode;
             ApplyFontSize();
             HideOverlay();
+            HideNowPlayingToast();
 
             if (_subtitlesEnabled || _karaokeMode)
             {
@@ -67,9 +75,53 @@ namespace VRVideo
 
         private void Update()
         {
+            if (_toastVisible && Time.time >= _toastHideAt)
+            {
+                HideNowPlayingToast();
+            }
+
             if (Time.time < _nextUpdateTime) return;
             _nextUpdateTime = Time.time + SUBTITLE_UPDATE_INTERVAL;
             RefreshDisplayedCue(false);
+        }
+
+        // ---- Now Playing / Up Next Screen Toast ----
+
+        public void ShowNowPlayingToast(string currentTitle, string nextTitle)
+        {
+            string formatted = VRVideoRules.FormatNowPlayingToast(currentTitle, nextTitle);
+            if (string.IsNullOrEmpty(formatted))
+            {
+                HideNowPlayingToast();
+                return;
+            }
+
+            if (toastText != null)
+            {
+                toastText.text = formatted;
+            }
+            if (toastBackground != null)
+            {
+                toastBackground.SetActive(true);
+            }
+
+            float duration = toastDurationSeconds > 0.5f ? toastDurationSeconds : 5.0f;
+            _toastVisible = true;
+            _toastHideAt = Time.time + duration;
+        }
+
+        public void HideNowPlayingToast()
+        {
+            _toastVisible = false;
+            _toastHideAt = 0f;
+            if (toastText != null)
+            {
+                toastText.text = "";
+            }
+            if (toastBackground != null)
+            {
+                toastBackground.SetActive(false);
+            }
         }
 
         // ---- Local Controls (Called by UI) ----

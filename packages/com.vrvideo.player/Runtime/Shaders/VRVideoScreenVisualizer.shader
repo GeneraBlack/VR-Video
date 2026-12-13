@@ -5,6 +5,7 @@ Shader "VRVideo/ScreenVisualizer"
         [Header(Video Surface)]
         _MainTex ("Video Texture", 2D) = "black" {}
         _IdleColor ("Idle Screen Color", Color) = (0.04, 0.05, 0.08, 1)
+        [Toggle] _HasIdleTex ("Has Idle Branding Texture", Float) = 0
         _Brightness ("Screen Brightness", Range(0, 2)) = 1.0
         _Gamma ("Screen Gamma", Range(0.6, 1.6)) = 1.0
         [Toggle] _IsAVPro ("AVPro Active (Auto Flip & Gamma)", Float) = 0
@@ -66,6 +67,7 @@ Shader "VRVideo/ScreenVisualizer"
             float4 _MainTex_ST;
             float4 _MainTex_TexelSize;
             half4 _IdleColor;
+            float _HasIdleTex;
             float _Brightness;
             float _Gamma;
             float _IsAVPro;
@@ -185,7 +187,7 @@ Shader "VRVideo/ScreenVisualizer"
                     float srcAspect = (_MainTex_TexelSize.z > 16.0 && _MainTex_TexelSize.w > 16.0)
                         ? (_MainTex_TexelSize.z / _MainTex_TexelSize.w)
                         : 1.777778;
-                    if (_IsAVPro > 0.5 && abs(_AVProTexST.x) > 0.001 && abs(_AVProTexST.y) > 0.001)
+                    if (_VRV_IsPlaying > 0.5 && _IsAVPro > 0.5 && abs(_AVProTexST.x) > 0.001 && abs(_AVProTexST.y) > 0.001)
                     {
                         srcAspect *= abs(_AVProTexST.x) / abs(_AVProTexST.y);
                     }
@@ -550,32 +552,42 @@ Shader "VRVideo/ScreenVisualizer"
                 // Skip 1080p video texture fetch entirely when audio visualizer is fully active
                 if (visMix < 0.999)
                 {
-                    float inBounds = 1.0;
-                    float2 vidUv = ApplyAspectUV(i.uv, _AspectMode, _StereoMode, inBounds);
-                    vidUv = ApplyStereoUV(vidUv, _StereoMode);
-
-                    #if UNITY_UV_STARTS_AT_TOP
-                    if (_IsAVPro > 0.5)
+                    if (_VRV_IsPlaying > 0.5)
                     {
-                        vidUv.y = 1.0 - vidUv.y;
-                    }
-                    #endif
+                        float inBounds = 1.0;
+                        float2 vidUv = ApplyAspectUV(i.uv, _AspectMode, _StereoMode, inBounds);
+                        vidUv = ApplyStereoUV(vidUv, _StereoMode);
 
-                    if (_IsAVPro > 0.5 && (abs(_AVProTexST.x) > 0.001 || abs(_AVProTexST.y) > 0.001))
+                        #if UNITY_UV_STARTS_AT_TOP
+                        if (_IsAVPro > 0.5)
+                        {
+                            vidUv.y = 1.0 - vidUv.y;
+                        }
+                        #endif
+
+                        if (_IsAVPro > 0.5 && (abs(_AVProTexST.x) > 0.001 || abs(_AVProTexST.y) > 0.001))
+                        {
+                            vidUv = vidUv * _AVProTexST.xy + _AVProTexST.zw;
+                        }
+
+                        half4 vidCol = tex2D(_MainTex, vidUv);
+                        #if !UNITY_COLORSPACE_GAMMA
+                        if (_IsAVPro > 0.5 && _AVProGammaFix > 0.5)
+                        {
+                            vidCol.rgb = GammaToLinearSpace(vidCol.rgb);
+                        }
+                        #endif
+
+                        half3 maskedVid = vidCol.rgb * (half)inBounds;
+                        videoRgb = lerp(_IdleColor.rgb, maskedVid, (half)saturate(_VRV_IsPlaying));
+                    }
+                    else if (_HasIdleTex > 0.5)
                     {
-                        vidUv = vidUv * _AVProTexST.xy + _AVProTexST.zw;
+                        float inBounds = 1.0;
+                        float2 idleUv = ApplyAspectUV(i.uv, 0.0, 0.0, inBounds);
+                        half4 idleCol = tex2D(_MainTex, idleUv);
+                        videoRgb = lerp(_IdleColor.rgb, idleCol.rgb, (half)inBounds);
                     }
-
-                    half4 vidCol = tex2D(_MainTex, vidUv);
-                    #if !UNITY_COLORSPACE_GAMMA
-                    if (_IsAVPro > 0.5 && _AVProGammaFix > 0.5)
-                    {
-                        vidCol.rgb = GammaToLinearSpace(vidCol.rgb);
-                    }
-                    #endif
-
-                    half3 maskedVid = vidCol.rgb * (half)inBounds;
-                    videoRgb = lerp(_IdleColor.rgb, maskedVid, (half)saturate(_VRV_IsPlaying));
                 }
 
                 // Fast exit when regular video is showing (saves Quest/iOS ALU cycles)

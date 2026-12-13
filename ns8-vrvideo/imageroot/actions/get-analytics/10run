@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Fetch privacy-safe aggregate analytics from the local VR-Video backend internal API."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+TOKEN_FILE = Path.home() / ".config" / "state" / "data" / ".internal-token"
+
+EMPTY_BUCKET = {
+    "totalResolves": 0,
+    "cacheHits": 0,
+    "cacheMisses": 0,
+    "ytdlpErrors": 0,
+    "transcodeJobs": 0,
+    "vocalReduceJobs": 0,
+    "roomEnqueues": 0,
+}
+
+EMPTY_SOURCES = {
+    "youtube": 0,
+    "twitch": 0,
+    "jellyfin": 0,
+    "soundcloud": 0,
+    "spotify": 0,
+    "radio": 0,
+    "direct": 0,
+}
+
+
+def _emit(payload: dict) -> None:
+    json.dump(payload, sys.stdout)
+    sys.stdout.write("\n")
+
+
+def _empty_response(error: str = "", offline: bool = True) -> dict:
+    return {
+        "ok": False,
+        "offline": offline,
+        "error": error,
+        "today": dict(EMPTY_BUCKET),
+        "last7Days": dict(EMPTY_BUCKET),
+        "cacheHitRatePct": 0.0,
+        "ytdlpErrorRatePct": 0.0,
+        "sources": dict(EMPTY_SOURCES),
+    }
+
+
+def _read_internal_token() -> str:
+    try:
+        if not TOKEN_FILE.is_file():
+            return ""
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _parse_tcp_port() -> int:
+    raw = str(os.environ.get("TCP_PORT", "")).strip()
+    if not raw:
+        return 0
+    try:
+        port = int(raw)
+        return port if 1 <= port <= 65535 else 0
+    except ValueError:
+        return 0
+
+
+def _merge_bucket(raw_bucket: object) -> dict:
+    merged = dict(EMPTY_BUCKET)
+    if isinstance(raw_bucket, dict):
+        for k in EMPTY_BUCKET:
+            if k in raw_bucket:
+                try:
+                    merged[k] = max(0, int(raw_bucket[k]))
+                except (TypeError, ValueError):
+                    merged[k] = 0
+    return merged
+
+
+def _merge_sources(raw_sources: object) -> dict:
+    merged = dict(EMPTY_SOURCES)
+    if isinstance(raw_sources, dict):
+        for k, v in raw_sources.items():
+            try:
+                merged[str(k)] = max(0, int(v))
+            except (TypeError, ValueError):
+                pass
+    return merged
+
+
+def main() -> int:
+    port = _parse_tcp_port()
+    if not port:
+        _emit(_empty_response("TCP_PORT is not configured.", offline=True))
+        return 0
+
+    token = _read_internal_token()
+    if not token:
+        _emit(_empty_response("Internal API token not found (backend not started yet).", offline=True))
+        return 0
+
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/v1/internal/analytics",
+        method="GET",
+        headers={
+            "X-VRVideo-Internal-Token": token,
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            payload = json.loads(raw) if raw else {}
+            if not isinstance(payload, dict):
+                payload = {}
+    except urllib.error.HTTPError as exc:
+        _emit(_empty_response(f"Backend returned HTTP {exc.code}.", offline=False))
+        return 0
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        _emit(_empty_response(f"VR-Video backend is offline or unreachable ({exc}).", offline=True))
+        return 0
+    except ValueError:
+        _emit(_empty_response("Invalid JSON response from VR-Video backend.", offline=False))
+        return 0
+
+    try:
+        cache_hit_pct = float(payload.get("cacheHitRatePct", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        cache_hit_pct = 0.0
+    try:
+        err_pct = float(payload.get("ytdlpErrorRatePct", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        err_pct = 0.0
+
+    result = {
+        "ok": True,
+        "offline": False,
+        "today": _merge_bucket(payload.get("today")),
+        "last7Days": _merge_bucket(payload.get("last7Days")),
+        "cacheHitRatePct": round(cache_hit_pct, 1),
+        "ytdlpErrorRatePct": round(err_pct, 1),
+        "sources": _merge_sources(payload.get("sources")),
+    }
+    _emit(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

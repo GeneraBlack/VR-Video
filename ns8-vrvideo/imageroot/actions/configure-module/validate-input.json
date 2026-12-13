@@ -47,6 +47,8 @@
     "enableSpotifyBridge": { "type": "boolean" },
     "enableKaraokeLyrics": { "type": "boolean" },
     "twitchPreferMasterHls": { "type": "boolean" },
+    "enableRadioDirectory": { "type": "boolean" },
+    "enableVocalReduction": { "type": "boolean" },
     "playlists": {
       "type": "array",
       "items": {

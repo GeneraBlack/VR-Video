@@ -1,25 +1,31 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import hashlib
 import hmac
+import io
 import logging
 import os
 import re
 import secrets
+import shutil
 import tempfile
 import time
 import uuid
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urljoin
 
 import httpx
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (
@@ -33,6 +39,7 @@ from . import (
     PROTOCOL_VERSION,
     SERVER_VERSION,
 )
+from .analytics import AnalyticsTracker, classify_media_source
 from .catalog import CatalogManager
 from .community import (
     build_community_playlist_source,
@@ -52,6 +59,7 @@ from .hls_proxy import (
     sanitize_hls_headers,
     sanitize_hls_segment_content_type,
 )
+from .link_checker import check_community_links
 from .models import (
     CommunitySubmission,
     CommunitySubmitRequest,
@@ -73,6 +81,7 @@ from .rooms import (
     RoomError,
     RoomManager,
     RoomMetaRequest,
+    RoomMoveItemRequest,
     RoomNotFoundError,
     RoomPinError,
     RoomPinRequest,
@@ -89,7 +98,7 @@ from .spotify_bridge import (
 )
 from .store import StateStore
 from .subtitles import SubtitleError, SubtitleManager
-from .thumbnails import ThumbnailError, ThumbnailProxy
+from .thumbnails import ThumbnailError, ThumbnailProxy, detect_image_magic
 from .transcoder import (
     TranscodeBusyError,
     TranscodeError,
@@ -102,6 +111,14 @@ from .updater import YtdlpUpdater
 logger = logging.getLogger(__name__)
 VALID_PLATFORMS: set[str] = {"pc", "android", "ios"}
 MAX_PROXY_REDIRECTS = 5
+PLAYLIST_RESOLVE_CACHE_TTL_SECONDS = 600.0  # 10 minutes
+MAX_PLAYLIST_CACHE_ENTRIES = 128
+MAX_PLAYLIST_RESOLVE_ITEMS = 30
+MAX_BRANDING_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB decoded ceiling
+MAX_BRANDING_WIDTH = 1920
+MAX_BRANDING_HEIGHT = 1080
+BRANDING_FFMPEG_TIMEOUT_SECONDS = 15.0
+PLAYCOUNT_FLUSH_INTERVAL_SECONDS = 30.0
 SAFE_PROXY_CONTENT_TYPES: tuple[str, ...] = (
     "video/",
     "audio/",
@@ -111,6 +128,124 @@ SAFE_PROXY_CONTENT_TYPES: tuple[str, ...] = (
     "application/octet-stream",
 )
 _CONTENT_RANGE_TOTAL_RE = re.compile(r"^bytes\s+\d+-\d+/(\d+)$", re.IGNORECASE)
+_DATA_URI_IMAGE_RE = re.compile(r"^data:image/[a-z0-9.+-]+;base64,", re.IGNORECASE)
+
+
+class PlaylistResolveRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+
+
+class BrandingUploadRequest(BaseModel):
+    imageBase64: str = Field(min_length=1)
+
+
+class _BrandingValidationError(RuntimeError):
+    def __init__(self, message: str, *, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+async def _normalize_branding_image_to_jpeg(
+    raw_bytes: bytes,
+    *,
+    ffmpeg_path: str | None = "auto",
+) -> bytes:
+    """Validate JPEG/PNG magic bytes and re-encode to <=1920x1080 JPEG safely."""
+    if not raw_bytes:
+        raise _BrandingValidationError("Image payload is empty.", status_code=400)
+    if len(raw_bytes) > MAX_BRANDING_IMAGE_BYTES:
+        raise _BrandingValidationError("Image exceeds the 2 MB maximum size limit.", status_code=413)
+
+    detected = detect_image_magic(raw_bytes)
+    if detected not in ("image/jpeg", "image/png"):
+        raise _BrandingValidationError(
+            "Unsupported image format. Only JPEG and PNG images are accepted.",
+            status_code=400,
+        )
+
+    # 1. Prefer Pillow if installed
+    try:
+        from PIL import Image  # type: ignore[import-not-found]
+    except ImportError:
+        Image = None
+
+    if Image is not None:
+        try:
+            with Image.open(io.BytesIO(raw_bytes)) as img:
+                img.load()
+                if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+                    bg = Image.new("RGB", img.size, (12, 14, 20))
+                    rgba = img.convert("RGBA")
+                    bg.paste(rgba, mask=rgba.split()[-1])
+                    rgb_img = bg
+                else:
+                    rgb_img = img.convert("RGB")
+                rgb_img.thumbnail((MAX_BRANDING_WIDTH, MAX_BRANDING_HEIGHT))
+                out_buf = io.BytesIO()
+                rgb_img.save(out_buf, format="JPEG", quality=85, optimize=True)
+                out_bytes = out_buf.getvalue()
+                if out_bytes.startswith(b"\xff\xd8\xff"):
+                    return out_bytes
+        except Exception as exc:
+            raise _BrandingValidationError("Invalid or corrupt image file.", status_code=400) from exc
+
+    # 2. Fallback to ffmpeg scaling <=1920x1080 -> JPEG
+    resolved_ffmpeg = shutil.which("ffmpeg") if ffmpeg_path == "auto" else ffmpeg_path
+    if resolved_ffmpeg:
+        vf = (
+            f"scale='min({MAX_BRANDING_WIDTH},iw)':'min({MAX_BRANDING_HEIGHT},ih)'"
+            ":force_original_aspect_ratio=decrease"
+        )
+        cmd = [
+            resolved_ffmpeg,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            "pipe:0",
+            "-vf",
+            vf,
+            "-frames:v",
+            "1",
+            "-q:v",
+            "3",
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "mjpeg",
+            "pipe:1",
+        ]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, _stderr = await asyncio.wait_for(
+                proc.communicate(input=raw_bytes),
+                timeout=BRANDING_FFMPEG_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError as exc:
+            proc.kill()
+            await proc.wait()
+            raise _BrandingValidationError("Image processing timed out.", status_code=504) from exc
+        except OSError:
+            stdout = b""
+            proc = None  # type: ignore[assignment]
+
+        if proc is not None:
+            if proc.returncode == 0 and stdout and stdout.startswith(b"\xff\xd8\xff"):
+                return stdout
+            raise _BrandingValidationError("Invalid or corrupt image payload.", status_code=400)
+
+    # 3. Minimal environment without Pillow or ffmpeg: clean JPEG passthrough only
+    if detected == "image/jpeg":
+        return raw_bytes
+    raise _BrandingValidationError(
+        "PNG conversion requires Pillow or ffmpeg on this server; upload a JPEG image instead.",
+        status_code=400,
+    )
 
 
 class _UpstreamStaleError(Exception):
@@ -251,6 +386,7 @@ class AppRuntime:
         transcode_manager: TranscodeManager | None = None,
         hls_proxy: HlsProxyStore | None = None,
         spotify_bridge: SpotifyBridgeService | None = None,
+        analytics: AnalyticsTracker | None = None,
     ) -> None:
         self.store = StateStore(data_dir)
         self.updater = updater or YtdlpUpdater(ytdlp_dir)
@@ -292,7 +428,15 @@ class AppRuntime:
             dns_resolver=self.resolver._dns_resolver,
             resolve_dns=self.resolver._resolve_dns,
         )
+        self.analytics = analytics or AnalyticsTracker(self.store.data_dir / "analytics.json")
         self.internal_token: str = ""
+        self._client_key_salt: str = secrets.token_hex(16)
+        self.idle_branding_path: Path = self.store.data_dir / "idle-branding.jpg"
+        self._branding_cache_sig: tuple[int, int] | None = None
+        self._branding_cache_ver: str = ""
+        self._playlist_cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
+        self._community_playcount_dirty: bool = False
+        self._last_playcount_flush_mono: float = time.monotonic()
         self.enable_background_tasks = enable_background_tasks
         self.rate_limiter = SimpleRateLimiter(max_requests=relay_rate_limit_per_min, window_seconds=60.0)
         self.search_rate_limiter = SimpleRateLimiter(max_requests=search_rate_limit_per_min, window_seconds=60.0)
@@ -354,12 +498,97 @@ class AppRuntime:
             self._tasks.append(asyncio.create_task(self._room_cleanup_loop(), name="room-cleanup"))
             self._tasks.append(asyncio.create_task(self._ytdlp_update_loop(), name="ytdlp-auto-update"))
 
+    def make_client_key(self, client_ip: str) -> str:
+        """Compute an ephemeral salted RAM-only short hash of client IP (never persisted or exposed)."""
+        raw = f"{self._client_key_salt}:{(client_ip or 'unknown').strip()}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+    def get_idle_branding_info(self) -> tuple[bool, str]:
+        """Return (hasIdleBranding, shortVersionHash) for data_dir/idle-branding.jpg."""
+        try:
+            st = self.idle_branding_path.stat()
+            if not self.idle_branding_path.is_file() or st.st_size <= 0:
+                self._branding_cache_sig = None
+                self._branding_cache_ver = ""
+                return False, ""
+            sig = (st.st_mtime_ns, st.st_size)
+            if self._branding_cache_sig == sig and self._branding_cache_ver:
+                return True, self._branding_cache_ver
+            data = self.idle_branding_path.read_bytes()
+            ver = hashlib.sha256(data).hexdigest()[:16]
+            self._branding_cache_sig = sig
+            self._branding_cache_ver = ver
+            return True, ver
+        except OSError:
+            self._branding_cache_sig = None
+            self._branding_cache_ver = ""
+            return False, ""
+
+    def save_idle_branding_bytes(self, jpeg_bytes: bytes) -> str:
+        """Atomically persist idle-branding.jpg and return its short version hash."""
+        self.store.ensure_dir()
+        fd, tmp_name = tempfile.mkstemp(dir=str(self.store.data_dir), prefix=".tmp-brand-", suffix=".jpg")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(jpeg_bytes)
+            os.replace(tmp_name, self.idle_branding_path)
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+        self._branding_cache_sig = None
+        _, ver = self.get_idle_branding_info()
+        return ver
+
+    def delete_idle_branding(self) -> None:
+        try:
+            self.idle_branding_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self._branding_cache_sig = None
+        self._branding_cache_ver = ""
+
+    def increment_community_play_count(self, url: str) -> bool:
+        """Increment playCount in-memory for a matching community entry without blocking the hot path."""
+        clean = (url or "").strip()
+        if not clean or not self.community_entries:
+            return False
+        target_key = canonical_dedupe_key(clean)
+        matched = False
+        for entry in self.community_entries:
+            if canonical_dedupe_key(entry.url) == target_key:
+                entry.playCount += 1
+                matched = True
+                break
+        if matched:
+            self._community_playcount_dirty = True
+        return matched
+
+    def flush_community_play_counts(self, *, force: bool = False) -> bool:
+        """Atomically flush updated community playCounts to disk on debounce or shutdown."""
+        if not self._community_playcount_dirty:
+            return False
+        now = time.monotonic()
+        if not force and (now - self._last_playcount_flush_mono) < PLAYCOUNT_FLUSH_INTERVAL_SECONDS:
+            return False
+        try:
+            self.store.save_community_entries(self.community_entries)
+            self.store.has_config_changed()
+            self._community_playcount_dirty = False
+            self._last_playcount_flush_mono = now
+            return True
+        except OSError as exc:
+            logger.warning("Failed to flush community play counts: %s", exc)
+            return False
+
     async def shutdown(self) -> None:
         for task in self._tasks:
             task.cancel()
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
+        self.flush_community_play_counts(force=True)
+        self.analytics.flush(force=True)
         await self.transcode_manager.shutdown()
         if self._http_client is not None and not self._external_http_client:
             await self._http_client.aclose()
@@ -390,6 +619,7 @@ class AppRuntime:
         self.server_list_sources = self.store.load_server_list_sources()
         self.search_service.clear_cache()
         self.spotify_bridge.clear_cache()
+        self._playlist_cache.clear()
         self.store.has_config_changed()
         await self.rebuild_catalog_with_community()
         await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
@@ -431,6 +661,8 @@ class AppRuntime:
                 expired = self.room_manager.cleanup_expired()
                 if expired:
                     logger.info("Auto-cleared %d abandoned/inactive rooms.", len(expired))
+                self.flush_community_play_counts(force=False)
+                self.analytics.flush(force=False)
             except Exception as exc:
                 logger.exception("Error cleaning up abandoned rooms: %s", exc)
 
@@ -659,10 +891,12 @@ async def _resolve_and_respond_media(
     jellyfin_item_id: str = "",
     jellyfin_api_key: str = "",
     media_source: dict[str, object] | None = None,
+    vocal_reduce: bool = False,
 ) -> Response:
     eff_lang = audio_lang if audio_lang and audio_lang != "auto" else runtime.settings.preferredAudioLang
     transcode_tag = ""
     resolved: ResolvedStream | None = None
+    analytics_source = classify_media_source(source_url, jellyfin_base_url=jellyfin_base_url)
 
     # Normalize Jellyfin audio streams (FLAC/lossless/unknown -> 320kbps stereo MP3; MP3/M4A/AAC -> Static)
     if media_type == "audio" and jellyfin_base_url and jellyfin_item_id:
@@ -711,6 +945,7 @@ async def _resolve_and_respond_media(
                 http_headers={},
             )
             transcode_tag = "jellyfin-hls"
+            runtime.analytics.record_resolve(source="jellyfin", cache_hit=False, ytdlp_error=False)
 
     if resolved is None:
         try:
@@ -721,10 +956,41 @@ async def _resolve_and_respond_media(
                 audio_only=(media_type == "audio"),
                 direct_passthrough=direct_passthrough,
             )
+            runtime.analytics.record_resolve(
+                source=analytics_source,
+                cache_hit=resolved.from_cache,
+                ytdlp_error=False,
+            )
         except UnsafeUrlError as exc:
             return _error_response(400, "INVALID_URL", str(exc))
         except ExtractionError as exc:
+            runtime.analytics.record_resolve(
+                source=analytics_source,
+                cache_hit=False,
+                ytdlp_error=True,
+            )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
+
+    # Opt-in Karaoke Vocal Reduction (ffmpeg center-cancel -> HLS audio; fail-open on error)
+    if vocal_reduce and runtime.settings.enableVocalReduction and not resolved.is_live:
+        try:
+            vr_job = await runtime.transcode_manager.ensure_vocal_reduced_audio_job(
+                resolved.stream_url,
+                settings=runtime.settings,
+            )
+            runtime.analytics.record_transcode(vocal_reduce=True)
+            vr_hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{vr_job.job_key}/index.m3u8"
+            return RedirectResponse(
+                url=vr_hls_url,
+                status_code=302,
+                headers={
+                    "Cache-Control": "no-store",
+                    "X-VRVideo-Media-Type": "audio",
+                    "X-VRVideo-Transcode": "vocal-reduce",
+                },
+            )
+        except TranscodeError as exc:
+            logger.warning("Vocal reduction skipped (fail-open): %s", exc)
 
     # Stage 2 (opt-in NS8 ffmpeg HLS): only for mobile platforms & incompatible non-HLS video
     if (
@@ -752,6 +1018,7 @@ async def _resolve_and_respond_media(
                     audio_stream_index=tc_decision.audio_stream_index,
                     settings=runtime.settings,
                 )
+                runtime.analytics.record_transcode(vocal_reduce=False)
                 hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{job.job_key}/index.m3u8"
                 return RedirectResponse(
                     url=hls_url,
@@ -852,6 +1119,7 @@ def create_app(
     transcode_manager: TranscodeManager | None = None,
     hls_proxy: HlsProxyStore | None = None,
     spotify_bridge: SpotifyBridgeService | None = None,
+    analytics: AnalyticsTracker | None = None,
 ) -> FastAPI:
     resolved_data = data_dir or Path(os.environ.get("VRVIDEO_DATA_DIR", "/data/state"))
     resolved_ytdlp = ytdlp_dir or Path(os.environ.get("VRVIDEO_YTDLP_DIR", "/data/ytdlp"))
@@ -872,6 +1140,7 @@ def create_app(
         transcode_manager=transcode_manager,
         hls_proxy=hls_proxy,
         spotify_bridge=spotify_bridge,
+        analytics=analytics,
     )
 
     @asynccontextmanager
@@ -934,6 +1203,7 @@ def create_app(
         q: str = Query(default="", max_length=120),
         offset: int = Query(default=0, ge=0),
         limit: int = Query(default=0, ge=0, le=500),
+        sort: Literal["recent", "popular"] = Query(default="recent"),
     ) -> JSONResponse:
         # Map live slot assignments from catalog.json community playlist
         url_to_slot: dict[str, int] = {}
@@ -944,7 +1214,7 @@ def create_app(
                         url_to_slot[it.sourceUrl] = it.slot
 
         clean_q = sanitize_search_query(q).lower()
-        entries_pool = runtime.community_entries
+        entries_pool = list(runtime.community_entries)
         if clean_q:
             tokens = [tok for tok in clean_q.split() if tok]
             entries_pool = [
@@ -953,6 +1223,15 @@ def create_app(
                 if all(
                     tok in f"{entry.title.lower()} {entry.artist.lower()} {entry.submittedBy.lower()} {entry.url.lower()}"
                     for tok in tokens
+                )
+            ]
+
+        if sort == "popular":
+            entries_pool = [
+                entry
+                for _, entry in sorted(
+                    enumerate(entries_pool),
+                    key=lambda pair: (-pair[1].playCount, pair[0]),
                 )
             ]
 
@@ -974,6 +1253,9 @@ def create_app(
                 "mediaType": entry.mediaType,
                 "submittedBy": entry.submittedBy,
                 "submittedAt": entry.submittedAt,
+                "playCount": entry.playCount,
+                "linkStatus": entry.linkStatus,
+                "lastCheckedAt": entry.lastCheckedAt,
             }
             for entry in page_entries
         ]
@@ -1133,6 +1415,9 @@ def create_app(
                     mediaType=detected if body.mediaType != "auto" else existing.mediaType,
                     submittedBy=clean_by or existing.submittedBy,
                     submittedAt=utc_now_iso(),
+                    playCount=existing.playCount,
+                    linkStatus=existing.linkStatus,
+                    lastCheckedAt=existing.lastCheckedAt,
                 )
             else:
                 entry = CommunitySubmission(
@@ -1177,6 +1462,7 @@ def create_app(
 
     @app.get("/api/v1/health")
     async def get_health() -> dict[str, object]:
+        has_branding, _ = runtime.get_idle_branding_info()
         return {
             "status": "ok",
             "protocolVersion": PROTOCOL_VERSION,
@@ -1205,11 +1491,15 @@ def create_app(
             "enableSpotifyBridge": runtime.settings.enableSpotifyBridge,
             "enableKaraokeLyrics": runtime.settings.enableKaraokeLyrics,
             "twitchPreferMasterHls": runtime.settings.twitchPreferMasterHls,
+            "radioDirectoryEnabled": runtime.settings.enableRadioDirectory,
+            "vocalReductionEnabled": runtime.settings.enableVocalReduction,
+            "hasIdleBranding": has_branding,
         }
 
     @app.get("/api/v1/config.json")
     async def get_config() -> JSONResponse:
         rooms_on = runtime.settings.enableWebRemoteRooms
+        has_branding, branding_version = runtime.get_idle_branding_info()
         payload = RemoteConfigPayload(
             serverVersion=SERVER_VERSION,
             ytdlpVersion=runtime.updater.detect_version_sync(),
@@ -1225,6 +1515,10 @@ def create_app(
             sponsorBlockEnabled=runtime.settings.enableSponsorBlock,
             mobileTranscodeEnabled=runtime.settings.enableMobileTranscode,
             preferredAudioLang=runtime.settings.preferredAudioLang,
+            hasIdleBranding=has_branding,
+            idleBrandingVersion=branding_version,
+            radioDirectoryEnabled=runtime.settings.enableRadioDirectory,
+            vocalReductionEnabled=runtime.settings.enableVocalReduction,
         )
         return JSONResponse(
             content=payload.model_dump(mode="json"),
@@ -1353,6 +1647,8 @@ def create_app(
             )
 
         typed_platform: Platform = platform  # type: ignore[assignment]
+        if request.method == "GET":
+            runtime.increment_community_play_count(target.sourceUrl)
         return await _resolve_and_respond_media(
             runtime,
             request,
@@ -1575,7 +1871,78 @@ def create_app(
         return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
 
     # ------------------------------------------------------------------
-    # Live Search (v1.4): Jellyfin + cached json_catalog + YouTube
+    # Playlist Import (v1.9): YouTube Playlists & SoundCloud Sets
+    # ------------------------------------------------------------------
+
+    @app.post("/api/v1/playlist/resolve")
+    async def resolve_playlist_tracks(body: PlaylistResolveRequest, request: Request) -> JSONResponse:
+        client_ip = _get_client_ip(request)
+        if not runtime.search_rate_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Playlist resolve rate limit exceeded. Please retry shortly.")
+
+        try:
+            validated_url = await validate_external_url_async(
+                body.url,
+                allowed_domains=runtime.settings.allowedDomains or None,
+                blocked_domains=runtime.settings.blockedDomains or None,
+                dns_resolver=runtime.resolver._dns_resolver,
+                resolve_dns=runtime.resolver._resolve_dns,
+            )
+        except UnsafeUrlError as exc:
+            return _error_response(400, "INVALID_URL", str(exc))
+
+        allow_fp = ",".join(sorted(d.strip().lower() for d in runtime.settings.allowedDomains if d.strip()))
+        block_fp = ",".join(sorted(d.strip().lower() for d in runtime.settings.blockedDomains if d.strip()))
+        cache_key = f"{validated_url}|A:{allow_fp}|B:{block_fp}"
+        now_mono = time.monotonic()
+        expired_keys = [k for k, (exp, _) in runtime._playlist_cache.items() if exp <= now_mono]
+        for k in expired_keys:
+            runtime._playlist_cache.pop(k, None)
+
+        cached = runtime._playlist_cache.get(cache_key)
+        if cached is not None and cached[0] > now_mono:
+            runtime._playlist_cache.move_to_end(cache_key)
+            return JSONResponse(content=cached[1], headers={"Cache-Control": "no-store"})
+
+        try:
+            entries = await runtime.resolver.expand_playlist(
+                validated_url,
+                runtime.settings,
+                max_items=MAX_PLAYLIST_RESOLVE_ITEMS,
+            )
+        except UnsafeUrlError as exc:
+            return _error_response(400, "INVALID_URL", str(exc))
+        except ExtractionError as exc:
+            return _error_response(502, "EXTRACTION_FAILED", str(exc))
+
+        tracks = [
+            {
+                "url": entry.url,
+                "title": entry.title,
+                "artist": entry.artist,
+                "duration": round(float(entry.duration or 0.0), 2),
+                "mediaType": entry.mediaType or "video",
+                "thumbnailUrl": entry.thumbnailUrl,
+            }
+            for entry in entries[:MAX_PLAYLIST_RESOLVE_ITEMS]
+        ]
+        response_payload: dict[str, Any] = {
+            "ok": True,
+            "url": validated_url,
+            "count": len(tracks),
+            "tracks": tracks,
+        }
+        while len(runtime._playlist_cache) >= MAX_PLAYLIST_CACHE_ENTRIES:
+            runtime._playlist_cache.popitem(last=False)
+        runtime._playlist_cache[cache_key] = (
+            time.monotonic() + PLAYLIST_RESOLVE_CACHE_TTL_SECONDS,
+            response_payload,
+        )
+        runtime._playlist_cache.move_to_end(cache_key)
+        return JSONResponse(content=response_payload, headers={"Cache-Control": "no-store"})
+
+    # ------------------------------------------------------------------
+    # Live Search (v1.4/v1.9): Jellyfin + Catalog + YouTube + Twitch + SoundCloud + Radio
     # ------------------------------------------------------------------
 
     @app.get("/api/v1/search")
@@ -1588,6 +1955,9 @@ def create_app(
     ) -> JSONResponse:
         if not runtime.settings.enablePublicSearch:
             return _error_response(403, "INVALID_URL", "Public live search is disabled on this server.")
+        norm_source = LiveSearchService._normalize_source_filter(source)
+        if norm_source == "radio" and not runtime.settings.enableRadioDirectory:
+            return _error_response(403, "INVALID_URL", "Radio directory is disabled on this server.")
         client_ip = _get_client_ip(request)
         if not runtime.search_rate_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Search rate limit exceeded. Please retry shortly.")
@@ -1679,9 +2049,19 @@ def create_app(
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
 
-        if not runtime.room_manager.verify_pin(room, body.pin):
-            runtime.room_pin_fail_limiter.record(client_ip)
-            return _error_response(403, "INVALID_URL", "Invalid room PIN.")
+        pin_ok = runtime.room_manager.verify_pin(room, body.pin)
+        if not pin_ok:
+            if not runtime.room_manager.is_host_only_control(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+                return _error_response(403, "INVALID_URL", "Invalid room PIN.")
+            if body.pin.strip():
+                runtime.room_pin_fail_limiter.record(client_ip)
+            if body.playNow:
+                return _error_response(
+                    403,
+                    "INVALID_URL",
+                    "Host mode active: guests can only add to the queue.",
+                )
 
         enq_title = body.title
         enq_artist = body.artist
@@ -1792,6 +2172,7 @@ def create_app(
             "avpro" if (detected_type == "live" and body.preferredBackend == "auto") else body.preferredBackend
         )
 
+        client_key = runtime.make_client_key(client_ip)
         try:
             target = runtime.room_manager.enqueue(
                 room,
@@ -1807,13 +2188,19 @@ def create_app(
                 thumbnail_url=validated_thumb,
                 has_subtitles=enq_has_subs,
                 play_now=body.playNow,
+                vocal_reduce=bool(body.vocalReduce),
+                client_key=client_key,
             )
         except RoomPinError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
         except RoomError as exc:
-            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+            err_code_room: ErrorCode = "RATE_LIMITED" if exc.status_code == 429 else "INVALID_URL"
+            return _error_response(exc.status_code, err_code_room, str(exc))
+
+        runtime.increment_community_play_count(public_url or validated_internal)
+        runtime.analytics.record_room_enqueue(source="spotify" if spotify_bridged else "")
 
         state = runtime.room_manager.get_state(room, mark_polled=False)
         return JSONResponse(
@@ -1831,6 +2218,75 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.delete("/api/v1/rooms/{room}/items/{seq}")
+    async def delete_room_queue_item(
+        room: int,
+        seq: int,
+        request: Request,
+        pin: str = Query(default="", max_length=16),
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        try:
+            removed = runtime.room_manager.remove_item(room, seq, pin=pin)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403:
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        if not removed:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Queue item seq {seq} not found in room {room}.",
+                details={"room": room, "seq": seq},
+            )
+        return JSONResponse(
+            content={"ok": True, "room": room, "seq": seq, "removed": True},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/items/{seq}/move")
+    async def move_room_queue_item(
+        room: int,
+        seq: int,
+        body: RoomMoveItemRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room queue rate limit exceeded. Please retry shortly.")
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        try:
+            moved = runtime.room_manager.move_item(room, seq, body.direction, pin=body.pin)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403:
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        if not moved:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Queue item seq {seq} not found in room {room}.",
+                details={"room": room, "seq": seq},
+            )
+        state = runtime.room_manager.get_state(room, mark_polled=False)
+        return JSONResponse(
+            content={"ok": True, "room": room, "seq": seq, "revision": state["revision"]},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.post("/api/v1/rooms/{room}/meta")
     async def set_room_meta(room: int, body: RoomMetaRequest, request: Request) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
@@ -1841,15 +2297,42 @@ def create_app(
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
         try:
-            clean_label = runtime.room_manager.set_room_label(room, body.label, pin=body.pin)
+            has_policy_fields = (
+                body.hostOnlyControl is not None
+                or body.guestMaxItems is not None
+                or body.eventSyncEnabled is not None
+            )
+            if has_policy_fields:
+                runtime.room_manager.configure_room_policy(
+                    room,
+                    host_only_control=body.hostOnlyControl,
+                    guest_max_items=body.guestMaxItems,
+                    event_sync_enabled=body.eventSyncEnabled,
+                    pin=body.pin,
+                )
+            if body.label is not None:
+                runtime.room_manager.set_room_label(room, body.label, pin=body.pin)
+            elif not has_policy_fields:
+                # Validate room ID and PIN even on empty meta payload
+                runtime.room_manager.configure_room_policy(room, pin=body.pin)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
         except RoomPinError as exc:
             if exc.status_code == 403:
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        state = runtime.room_manager.get_state(room, mark_polled=False)
         return JSONResponse(
-            content={"ok": True, "room": room, "roomLabel": clean_label},
+            content={
+                "ok": True,
+                "room": room,
+                "roomLabel": state["roomLabel"],
+                "hostOnlyControl": state["hostOnlyControl"],
+                "guestMaxItems": state["guestMaxItems"],
+                "eventSyncEnabled": state["eventSyncEnabled"],
+            },
             headers={"Cache-Control": "no-store"},
         )
 
@@ -1870,6 +2353,139 @@ def create_app(
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
         return JSONResponse(
             content={"ok": True, "room": room, "cleared": cleared},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    # ------------------------------------------------------------------
+    # Privacy-Safe Analytics, Dead-Link Checker & Idle Branding (v1.9)
+    # ------------------------------------------------------------------
+
+    @app.get("/api/v1/internal/analytics")
+    async def internal_get_analytics(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        return JSONResponse(
+            content=runtime.analytics.summary(),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/community/check-links")
+    async def internal_check_community_links(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        snapshot = [entry.model_copy() for entry in runtime.community_entries]
+        report = await check_community_links(
+            snapshot,
+            settings=runtime.settings,
+            http_client=runtime._http_client,
+            max_check=200,
+            dns_resolver=runtime.resolver._dns_resolver,
+            resolve_dns=runtime.resolver._resolve_dns,
+        )
+        updates_by_id = {entry.id: (entry.linkStatus, entry.lastCheckedAt) for entry in snapshot}
+        async with runtime.community_lock:
+            for item in runtime.community_entries:
+                upd = updates_by_id.get(item.id)
+                if upd is not None:
+                    item.linkStatus, item.lastCheckedAt = upd
+            runtime.store.save_community_entries(runtime.community_entries)
+            runtime.store.has_config_changed()
+            runtime._community_playcount_dirty = False
+        return JSONResponse(
+            content={
+                "ok": True,
+                "checked": report["checked"],
+                "alive": report["alive"],
+                "dead": report["dead"],
+                "unknown": report["unknown"],
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/community/prune-dead")
+    async def internal_prune_dead_community_links(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        async with runtime.community_lock:
+            before = len(runtime.community_entries)
+            kept = [item for item in runtime.community_entries if item.linkStatus != "dead"]
+            removed = before - len(kept)
+            runtime.community_entries = kept
+            runtime.store.save_community_entries(kept)
+            runtime.store.has_config_changed()
+            runtime._community_playcount_dirty = False
+            runtime.search_service.clear_cache()
+            await runtime.rebuild_catalog_with_community()
+        return JSONResponse(
+            content={"ok": True, "removed": removed, "remaining": len(kept)},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/branding/idle.jpg", methods=["GET", "HEAD"])
+    async def get_idle_branding_image(request: Request) -> Response:
+        has_branding, version = runtime.get_idle_branding_info()
+        if not has_branding:
+            return _error_response(404, "SLOT_NOT_FOUND", "No custom idle branding image configured.")
+        etag = f'"{version}"'
+        headers = {
+            "ETag": etag,
+            "Cache-Control": "public, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        }
+        inm = (request.headers.get("if-none-match") or "").strip()
+        if inm and inm == etag:
+            return Response(status_code=304, headers=headers)
+        if request.method == "HEAD":
+            return Response(status_code=200, media_type="image/jpeg", headers=headers)
+        try:
+            data = runtime.idle_branding_path.read_bytes()
+        except OSError:
+            return _error_response(404, "SLOT_NOT_FOUND", "Idle branding image is no longer available.")
+        return Response(content=data, media_type="image/jpeg", headers=headers)
+
+    @app.post("/api/v1/internal/branding/idle")
+    async def internal_upload_idle_branding(body: BrandingUploadRequest, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        raw_b64 = re.sub(r"\s+", "", _DATA_URI_IMAGE_RE.sub("", body.imageBase64.strip()))
+        # Quick upper-bound check before base64 decoding to reject huge payloads early with 413
+        if not raw_b64:
+            return _error_response(400, "INVALID_URL", "Invalid base64 image payload.")
+        if len(raw_b64) > int(MAX_BRANDING_IMAGE_BYTES * 4 / 3) + 64:
+            return _error_response(413, "INVALID_URL", "Image exceeds the 2 MB maximum size limit.")
+        try:
+            decoded = base64.b64decode(raw_b64, validate=True)
+        except (binascii.Error, ValueError):
+            return _error_response(400, "INVALID_URL", "Invalid base64 image payload.")
+        if len(decoded) > MAX_BRANDING_IMAGE_BYTES:
+            return _error_response(413, "INVALID_URL", "Image exceeds the 2 MB maximum size limit.")
+
+        try:
+            jpeg_bytes = await _normalize_branding_image_to_jpeg(
+                decoded,
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except _BrandingValidationError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        version = runtime.save_idle_branding_bytes(jpeg_bytes)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "hasIdleBranding": True,
+                "idleBrandingVersion": version,
+                "sizeBytes": len(jpeg_bytes),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/internal/branding/idle")
+    async def internal_delete_idle_branding(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        runtime.delete_idle_branding()
+        return JSONResponse(
+            content={"ok": True, "hasIdleBranding": False},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -1966,6 +2582,7 @@ def create_app(
             mode=mode,
             audio_lang=audioLang,
             direct_passthrough=is_direct_server_stream,
+            vocal_reduce=target.vocal_reduce,
         )
 
     @app.api_route("/api/v1/rooms/{room}/{platform}/{slot}", methods=["GET", "HEAD"])
@@ -2015,16 +2632,17 @@ def create_app(
             mode=mode,
             audio_lang=audioLang,
             direct_passthrough=is_direct_server_stream,
+            vocal_reduce=target.vocal_reduce,
         )
 
     # ------------------------------------------------------------------
-    # Stage 2 Mobile HLS Transcode Output (opt-in)
+    # Stage 2 Mobile HLS & Vocal-Reduction Transcode Output (opt-in)
     # ------------------------------------------------------------------
 
     @app.api_route("/api/v1/transcode/{job_key}/{filename}", methods=["GET", "HEAD"])
     async def serve_transcoded_hls_asset(job_key: str, filename: str, request: Request) -> Response:
-        if not runtime.settings.enableMobileTranscode:
-            return _error_response(403, "INVALID_URL", "Mobile transcoding is disabled on this server.")
+        if not (runtime.settings.enableMobileTranscode or runtime.settings.enableVocalReduction):
+            return _error_response(403, "INVALID_URL", "Transcoding is disabled on this server.")
         file_path = runtime.transcode_manager.get_hls_file(job_key, filename)
         if file_path is None:
             return _error_response(404, "SLOT_NOT_FOUND", "Transcoded HLS asset not found.")
@@ -2237,6 +2855,7 @@ def create_app(
             return _error_response(429, "RATE_LIMITED", "Too many relay requests. Please try again shortly.")
 
         typed_platform: Platform = platform  # type: ignore[assignment]
+        relay_source = classify_media_source(u)
         try:
             resolved = await runtime.resolver.resolve_stream(
                 u,
@@ -2244,9 +2863,19 @@ def create_app(
                 runtime.settings,
                 audio_only=(media == "audio"),
             )
+            runtime.analytics.record_resolve(
+                source=relay_source,
+                cache_hit=resolved.from_cache,
+                ytdlp_error=False,
+            )
         except UnsafeUrlError as exc:
             return _error_response(400, "INVALID_URL", str(exc))
         except ExtractionError as exc:
+            runtime.analytics.record_resolve(
+                source=relay_source,
+                cache_hit=False,
+                ytdlp_error=True,
+            )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
         if is_hls_resolved(resolved):

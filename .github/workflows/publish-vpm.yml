@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build-vpm:
-    name: Build VPM Archive & VCC index.json
+    name: Build VPM Archive, Multi-Version index.json & Listing Page
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.pkg.outputs.version }}
@@ -30,13 +30,37 @@ jobs:
         run: |
           VER=$(python3 -c "import json; print(json.load(open('packages/com.vrvideo.player/package.json'))['version'])")
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
-      - name: Build VPM repository bundle
+      - name: Fetch existing live VPM index.json (fail-open)
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
-          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          OWNER_LOWER=$(echo "${REPO_OWNER}" | tr '[:upper:]' '[:lower:]')
           REPO_NAME="${GITHUB_REPOSITORY#*/}"
-          python3 scripts/build_vpm_repo.py \
-            --output dist/vpm \
-            --repo-url "https://${OWNER_LOWER}.github.io/${REPO_NAME}"
+          PAGES_URL="https://${OWNER_LOWER}.github.io/${REPO_NAME}"
+          EXISTING_INDEX="${RUNNER_TEMP}/existing-vpm-index.json"
+          rm -f "${EXISTING_INDEX}"
+          if curl -fsSL --max-time 15 "${PAGES_URL}/index.json" -o "${EXISTING_INDEX}"; then
+            echo "Fetched existing live index.json from ${PAGES_URL}/index.json"
+          else
+            rm -f "${EXISTING_INDEX}"
+            echo "No existing live index.json at ${PAGES_URL}/index.json (proceeding with fresh VPM repo build)"
+          fi || true
+      - name: Build VPM repository bundle
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          OWNER_LOWER=$(echo "${REPO_OWNER}" | tr '[:upper:]' '[:lower:]')
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          PAGES_URL="https://${OWNER_LOWER}.github.io/${REPO_NAME}"
+          EXISTING_INDEX="${RUNNER_TEMP}/existing-vpm-index.json"
+          BUILD_ARGS=(--output dist/vpm --repo-url "${PAGES_URL}")
+          if [ -s "${EXISTING_INDEX}" ]; then
+            BUILD_ARGS+=(--existing-index "${EXISTING_INDEX}")
+          fi
+          python3 scripts/build_vpm_repo.py "${BUILD_ARGS[@]}"
+          test -f dist/vpm/index.json
+          test -f dist/vpm/index.html
+          ls -la dist/vpm
       - name: Upload VPM artifact
         uses: actions/upload-artifact@v4
         with:
@@ -50,6 +74,7 @@ jobs:
           files: |
             dist/vpm/com.vrvideo.player-*.zip
             dist/vpm/index.json
+            dist/vpm/index.html
 
   deploy-pages:
     name: Deploy VCC VPM Repo to GitHub Pages
@@ -64,6 +89,56 @@ jobs:
         with:
           name: vpm-repo
           path: dist/vpm
+      - name: Preserve historical version zips from live GitHub Pages (fail-open)
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          OWNER_LOWER=$(echo "${REPO_OWNER}" | tr '[:upper:]' '[:lower:]')
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          PAGES_URL="https://${OWNER_LOWER}.github.io/${REPO_NAME}"
+          python3 - "${PAGES_URL}" <<'PYEOF' || true
+          import hashlib
+          import json
+          import re
+          import sys
+          import urllib.request
+          from pathlib import Path
+
+          pages_url = sys.argv[1].rstrip("/")
+          out_dir = Path("dist/vpm")
+          index_path = out_dir / "index.json"
+          if not index_path.is_file():
+              sys.exit(0)
+
+          zip_re = re.compile(r"^com\.vrvideo\.player-[0-9A-Za-z._-]+\.zip$")
+          data = json.loads(index_path.read_text(encoding="utf-8"))
+          for pkg in data.get("packages", {}).values():
+              for ver, entry in (pkg.get("versions") or {}).items():
+                  url = str(entry.get("url") or "")
+                  if not url.startswith(pages_url + "/"):
+                      continue
+                  fname = url[len(pages_url) + 1 :]
+                  if not zip_re.match(fname):
+                      continue
+                  dest = out_dir / fname
+                  if dest.exists():
+                      continue
+                  try:
+                      req = urllib.request.Request(url, headers={"User-Agent": "VR-Video-VPM-Pages/1.9"})
+                      with urllib.request.urlopen(req, timeout=30) as resp:
+                          blob = resp.read()
+                      expected_sha = str(entry.get("zipSHA256") or "").strip().lower()
+                      actual_sha = hashlib.sha256(blob).hexdigest().lower()
+                      if expected_sha and actual_sha != expected_sha:
+                          print(f"Skipping {fname}: SHA-256 mismatch")
+                          continue
+                      dest.write_bytes(blob)
+                      print(f"Preserved historical archive {fname} (v{ver})")
+                  except Exception as exc:
+                      print(f"Notice: could not preserve {fname} ({exc})")
+          PYEOF
+          touch dist/vpm/.nojekyll
+          ls -la dist/vpm
       - id: pages
         uses: actions/configure-pages@v5
         continue-on-error: true
@@ -78,4 +153,4 @@ jobs:
       - name: GitHub Pages setup notice
         if: steps.pages.outcome != 'success'
         run: |
-          echo "::notice::GitHub Pages is not yet enabled on this repository. Enable Settings -> Pages -> Source: GitHub Actions and re-run this workflow to host the VCC VPM repo on GitHub Pages. The GitHub Release VPM zip and index.json are already published."
+          echo "::notice::GitHub Pages is not yet enabled on this repository. Enable Settings -> Pages -> Source: GitHub Actions and re-run this workflow to host the VCC VPM repo on GitHub Pages. The GitHub Release VPM zip, index.json, and index.html are already published."

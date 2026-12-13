@@ -1396,5 +1396,108 @@ namespace VRVideo
 
             return prefix + " " + safeTitle;
         }
+
+        /// <summary>
+        /// Computes the multi-instance watch-party ("Event-Sync") target playback position in seconds
+        /// from NS8 room state Unix timestamps plus local elapsed time since the poll completed.
+        /// Returns -1f if serverNowUnix or eventStartedAtUnix are invalid or zero.
+        /// </summary>
+        public static float ComputeEventSyncTargetTime(
+            double serverNowUnix,
+            double eventStartedAtUnix,
+            float localElapsedSincePoll,
+            float duration)
+        {
+            if (double.IsNaN(serverNowUnix) || double.IsInfinity(serverNowUnix) || serverNowUnix <= 0.0)
+            {
+                return -1f;
+            }
+            if (double.IsNaN(eventStartedAtUnix) || double.IsInfinity(eventStartedAtUnix) || eventStartedAtUnix <= 0.0)
+            {
+                return -1f;
+            }
+
+            float safeLocal = localElapsedSincePoll;
+            if (float.IsNaN(safeLocal) || float.IsInfinity(safeLocal) || safeLocal < 0f)
+            {
+                safeLocal = 0f;
+            }
+
+            double target = (serverNowUnix - eventStartedAtUnix) + (double)safeLocal;
+            if (target < 0.0)
+            {
+                target = 0.0;
+            }
+
+            if (duration > 0.01f && !float.IsNaN(duration) && !float.IsInfinity(duration))
+            {
+                if (target > (double)duration)
+                {
+                    target = (double)duration;
+                }
+            }
+
+            return (float)target;
+        }
+
+        private static string SanitizeToastSegment(string raw, int maxContentLen)
+        {
+            if (string.IsNullOrEmpty(raw) || maxContentLen <= 0)
+            {
+                return "";
+            }
+
+            string s = raw.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ").Replace("\t", " ");
+            s = s.Replace("<", "").Replace(">", "").Trim();
+            while (s.IndexOf("  ") >= 0)
+            {
+                s = s.Replace("  ", " ");
+            }
+            if (s.Length == 0)
+            {
+                return "";
+            }
+
+            if (s.Length > maxContentLen)
+            {
+                if (maxContentLen > 3)
+                {
+                    s = s.Substring(0, maxContentLen - 3).Trim() + "...";
+                }
+                else
+                {
+                    s = s.Substring(0, maxContentLen);
+                }
+            }
+
+            return s;
+        }
+
+        /// <summary>
+        /// Formats a pure-ASCII 1- or 2-line Now-Playing / Up-Next screen toast string,
+        /// sanitizing markup/newlines and truncating each line safely to at most 96 characters.
+        /// Returns empty string when currentTitle is blank.
+        /// </summary>
+        public static string FormatNowPlayingToast(string currentTitle, string nextTitle)
+        {
+            const int maxLineChars = 96;
+            const string nowPrefix = "NOW PLAYING: ";
+            const string nextPrefix = "UP NEXT: ";
+
+            string cleanCurrent = SanitizeToastSegment(currentTitle, maxLineChars - nowPrefix.Length);
+            if (string.IsNullOrEmpty(cleanCurrent))
+            {
+                return "";
+            }
+
+            string line1 = nowPrefix + cleanCurrent;
+            string cleanNext = SanitizeToastSegment(nextTitle, maxLineChars - nextPrefix.Length);
+            if (string.IsNullOrEmpty(cleanNext))
+            {
+                return line1;
+            }
+
+            return line1 + "\n" + nextPrefix + cleanNext;
+        }
     }
 }

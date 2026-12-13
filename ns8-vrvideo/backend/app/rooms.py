@@ -92,6 +92,7 @@ class RoomEnqueueRequest(BaseModel):
     sourceId: str = Field(default="", max_length=64)
     jellyfinItemId: str = Field(default="", max_length=128)
     playNow: bool = False
+    vocalReduce: bool = False
 
 
 class RoomPinRequest(BaseModel):
@@ -100,7 +101,15 @@ class RoomPinRequest(BaseModel):
 
 
 class RoomMetaRequest(BaseModel):
-    label: str = Field(default="", max_length=120)
+    label: str | None = Field(default=None, max_length=120)
+    hostOnlyControl: bool | None = None
+    guestMaxItems: int | None = Field(default=None, ge=0, le=16)
+    eventSyncEnabled: bool | None = None
+    pin: str = Field(default="", max_length=16)
+
+
+class RoomMoveItemRequest(BaseModel):
+    direction: Literal["up", "down", "next"]
     pin: str = Field(default="", max_length=16)
 
 
@@ -126,6 +135,8 @@ class RoomMediaTarget:
     dyn_slot: int = -1
     enqueued_mono: float = 0.0
     pin_tag: str = ""
+    vocal_reduce: bool = False
+    client_key: str = ""
 
     def to_state_item(self) -> dict[str, Any]:
         return {
@@ -144,6 +155,7 @@ class RoomMediaTarget:
             "hasSubtitles": self.has_subtitles,
             "playNow": self.play_now,
             "pinTag": self.pin_tag,
+            "vocalReduce": self.vocal_reduce,
             "sourceUrl": self.public_source_url,
         }
 
@@ -161,6 +173,11 @@ class _RoomChannel:
     ever_polled: bool = False
     has_activity: bool = False
     slots: dict[int, RoomMediaTarget] = field(default_factory=dict)
+    ordered_seqs: list[int] = field(default_factory=list)
+    host_only_control: bool = False
+    guest_max_items: int = 2
+    event_sync_enabled: bool = False
+    event_started_at_epoch: float = 0.0
 
 
 def generate_room_qr_png(url: str, *, scale: int = 8, border: int = 2) -> bytes:
@@ -188,6 +205,7 @@ class RoomManager:
         inactivity_ttl_seconds: float = DEFAULT_INACTIVITY_TTL_SECONDS,
         abandoned_clear_seconds: float = DEFAULT_ABANDONED_CLEAR_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
     ) -> None:
         self.max_rooms = max(1, min(int(max_rooms), MAX_ROOMS))
         self.slots_per_room = max(1, min(int(slots_per_room), SLOTS_PER_ROOM))
@@ -195,6 +213,7 @@ class RoomManager:
         self._inactivity_ttl_seconds = max(1.0, float(inactivity_ttl_seconds))
         self._abandoned_clear_seconds = max(1.0, float(abandoned_clear_seconds))
         self._clock = clock
+        self._wall_clock = wall_clock
         self._rooms: dict[int, _RoomChannel] = {
             rid: _RoomChannel(room_id=rid, last_activity_mono=self._clock())
             for rid in range(self.max_rooms)
@@ -246,6 +265,39 @@ class RoomManager:
         self._dyn_cursor = (oldest + 1) % self.max_dynamic_slots
         return oldest
 
+    @staticmethod
+    def _epoch_to_iso(epoch: float) -> str:
+        return (
+            datetime.fromtimestamp(float(epoch), tz=timezone.utc)
+            .replace(microsecond=0)
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+
+    @staticmethod
+    def _sync_ordered_seqs(room: _RoomChannel) -> list[RoomMediaTarget]:
+        by_seq = {t.seq: t for t in room.slots.values()}
+        cleaned: list[int] = []
+        seen: set[int] = set()
+        for s in room.ordered_seqs:
+            if s in by_seq and s not in seen:
+                cleaned.append(s)
+                seen.add(s)
+        missing = sorted(s for s in by_seq if s not in seen)
+        cleaned.extend(missing)
+        room.ordered_seqs = cleaned
+        return [by_seq[s] for s in cleaned]
+
+    def _reset_room_policy_and_queue(self, room: _RoomChannel, *, reset_guest_limit: bool = True) -> None:
+        room.slots.clear()
+        room.ordered_seqs.clear()
+        self._release_room_dyn_slots(room.room_id)
+        room.host_only_control = False
+        if reset_guest_limit:
+            room.guest_max_items = 2
+        room.event_sync_enabled = False
+        room.event_started_at_epoch = 0.0
+
     def _check_expiry(self, room: _RoomChannel) -> bool:
         now = self._clock()
         if room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS:
@@ -257,8 +309,7 @@ class RoomManager:
             room.ever_polled = False
             room.last_poll_mono = -1e9
             if room.has_activity:
-                room.slots.clear()
-                self._release_room_dyn_slots(room.room_id)
+                self._reset_room_policy_and_queue(room, reset_guest_limit=True)
                 room.pin = ""
                 room.room_label = ""
                 room.has_activity = False
@@ -272,8 +323,7 @@ class RoomManager:
             return False
 
         if (now - room.last_activity_mono) >= self._inactivity_ttl_seconds:
-            room.slots.clear()
-            self._release_room_dyn_slots(room.room_id)
+            self._reset_room_policy_and_queue(room, reset_guest_limit=True)
             room.pin = ""
             room.room_label = ""
             room.has_activity = False
@@ -292,6 +342,12 @@ class RoomManager:
             if self._check_expiry(room):
                 expired_ids.append(rid)
         return expired_ids
+
+    def is_host_only_control(self, room_id: int) -> bool:
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        return bool(room.host_only_control and room.pin)
 
     def verify_pin(self, room_id: int, pin: str) -> bool:
         rid = self.validate_room_id(room_id)
@@ -316,9 +372,13 @@ class RoomManager:
             raise RoomPinError("Room PIN must be exactly 4 numeric digits (0000-9999).", status_code=400)
 
         room.pin = cleaned
+        if not room.pin:
+            room.host_only_control = False
         now = self._clock()
         room.last_activity_mono = now
-        room.has_activity = bool(room.slots or room.pin or room.room_label)
+        room.has_activity = bool(
+            room.slots or room.pin or room.room_label or room.host_only_control or room.event_sync_enabled
+        )
         room.revision += 1
         room.updated_at = utc_now_iso()
         return bool(room.pin)
@@ -334,10 +394,147 @@ class RoomManager:
         room.room_label = clean_label
         now = self._clock()
         room.last_activity_mono = now
-        room.has_activity = bool(room.slots or room.pin or room.room_label)
+        room.has_activity = bool(
+            room.slots or room.pin or room.room_label or room.host_only_control or room.event_sync_enabled
+        )
         room.revision += 1
         room.updated_at = utc_now_iso()
         return clean_label
+
+    def configure_room_policy(
+        self,
+        room_id: int,
+        *,
+        host_only_control: bool | None = None,
+        guest_max_items: int | None = None,
+        event_sync_enabled: bool | None = None,
+        pin: str = "",
+    ) -> dict[str, Any]:
+        """Configure Host/Guest policy and Watch-Party Event-Sync on a room (PIN-protected if locked)."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
+            raise RoomPinError("Invalid room PIN.", status_code=403)
+
+        if host_only_control is True and not room.pin:
+            raise RoomError(
+                "Enabling host-only mode requires an active room PIN.",
+                status_code=400,
+            )
+
+        if guest_max_items is not None:
+            if isinstance(guest_max_items, bool) or not isinstance(guest_max_items, int):
+                raise RoomError("guestMaxItems must be an integer between 0 and 16.", status_code=400)
+            if guest_max_items < 0 or guest_max_items > self.slots_per_room:
+                raise RoomError(
+                    f"guestMaxItems must be between 0 and {self.slots_per_room}.",
+                    status_code=400,
+                )
+            room.guest_max_items = guest_max_items
+
+        if host_only_control is not None:
+            room.host_only_control = bool(host_only_control)
+
+        if event_sync_enabled is not None:
+            was_enabled = room.event_sync_enabled
+            room.event_sync_enabled = bool(event_sync_enabled)
+            if room.event_sync_enabled and not was_enabled and room.slots and room.event_started_at_epoch <= 0.0:
+                room.event_started_at_epoch = float(self._wall_clock())
+            elif not room.event_sync_enabled:
+                room.event_started_at_epoch = 0.0
+
+        now = self._clock()
+        room.last_activity_mono = now
+        room.has_activity = bool(
+            room.slots or room.pin or room.room_label or room.host_only_control or room.event_sync_enabled
+        )
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        return {
+            "roomLabel": room.room_label,
+            "hostOnlyControl": room.host_only_control,
+            "guestMaxItems": room.guest_max_items,
+            "eventSyncEnabled": room.event_sync_enabled,
+        }
+
+    def remove_item(self, room_id: int, seq: int, *, pin: str = "") -> bool:
+        """Remove a single item by seq from the room queue, releasing its dynamic slot."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
+            raise RoomPinError("Invalid room PIN.", status_code=403)
+
+        target_slot: int | None = None
+        target_obj: RoomMediaTarget | None = None
+        for s, tgt in room.slots.items():
+            if tgt.seq == seq:
+                target_slot = s
+                target_obj = tgt
+                break
+        if target_slot is None or target_obj is None:
+            return False
+
+        del room.slots[target_slot]
+        if target_obj.dyn_slot >= 0 and self._dyn_slots.get(target_obj.dyn_slot) is target_obj:
+            del self._dyn_slots[target_obj.dyn_slot]
+            self._dyn_alloc_order.pop(target_obj.dyn_slot, None)
+        room.ordered_seqs = [s for s in room.ordered_seqs if s != seq]
+        if not room.slots:
+            room.event_started_at_epoch = 0.0
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = bool(
+            room.slots or room.pin or room.room_label or room.host_only_control or room.event_sync_enabled
+        )
+        return True
+
+    def move_item(
+        self,
+        room_id: int,
+        seq: int,
+        direction: Literal["up", "down", "next"],
+        *,
+        pin: str = "",
+    ) -> bool:
+        """Reorder an existing queue item ('up', 'down', or 'next' to top) and bump revision."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
+            raise RoomPinError("Invalid room PIN.", status_code=403)
+        if direction not in ("up", "down", "next"):
+            raise RoomError("Move direction must be 'up', 'down', or 'next'.", status_code=400)
+
+        self._sync_ordered_seqs(room)
+        if seq not in room.ordered_seqs:
+            return False
+
+        idx = room.ordered_seqs.index(seq)
+        if direction == "up":
+            if idx > 0:
+                room.ordered_seqs[idx - 1], room.ordered_seqs[idx] = (
+                    room.ordered_seqs[idx],
+                    room.ordered_seqs[idx - 1],
+                )
+        elif direction == "down":
+            if idx < len(room.ordered_seqs) - 1:
+                room.ordered_seqs[idx + 1], room.ordered_seqs[idx] = (
+                    room.ordered_seqs[idx],
+                    room.ordered_seqs[idx + 1],
+                )
+        elif direction == "next":
+            if idx > 0:
+                val = room.ordered_seqs.pop(idx)
+                room.ordered_seqs.insert(0, val)
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        return True
 
     def clear_room(self, room_id: int, *, pin: str = "") -> int:
         rid = self.validate_room_id(room_id)
@@ -346,8 +543,7 @@ class RoomManager:
         if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
             raise RoomPinError("Invalid room PIN.", status_code=403)
         cleared = len(room.slots)
-        room.slots.clear()
-        self._release_room_dyn_slots(rid)
+        self._reset_room_policy_and_queue(room, reset_guest_limit=False)
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
@@ -360,8 +556,7 @@ class RoomManager:
         room = self._rooms[rid]
         self._check_expiry(room)
         cleared = len(room.slots)
-        room.slots.clear()
-        self._release_room_dyn_slots(rid)
+        self._reset_room_policy_and_queue(room, reset_guest_limit=True)
         room.pin = ""
         room.room_label = ""
         room.has_activity = False
@@ -387,7 +582,7 @@ class RoomManager:
             if not (room.has_activity or world_connected):
                 continue
             last_poll_ago = int(max(0, round(now - room.last_poll_mono))) if room.ever_polled else None
-            ordered = sorted(room.slots.values(), key=lambda t: t.seq)
+            ordered = self._sync_ordered_seqs(room)
             latest_title = ordered[-1].title if ordered else ""
             summaries.append(
                 {
@@ -398,6 +593,8 @@ class RoomManager:
                     "lastPollAgoSeconds": last_poll_ago,
                     "queueCount": len(room.slots),
                     "pinProtected": bool(room.pin),
+                    "hostOnlyControl": room.host_only_control,
+                    "eventSyncEnabled": room.event_sync_enabled,
                     "latestTitle": latest_title,
                     "updatedAt": room.updated_at,
                     "revision": room.revision,
@@ -422,13 +619,45 @@ class RoomManager:
         thumbnail_url: str = "",
         has_subtitles: bool = False,
         play_now: bool = False,
+        vocal_reduce: bool = False,
+        client_key: str = "",
     ) -> RoomMediaTarget:
         """Push a validated media URL into the room's next rotating slot (0..15) and bump revision."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
 
-        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
+        clean_by = sanitize_text(submitted_by, 40)
+        clean_client_key = (client_key or "").strip()[:32]
+        pin_ok = (not room.pin) or hmac.compare_digest((pin or "").strip(), room.pin)
+
+        if room.host_only_control:
+            if not pin_ok:
+                if play_now:
+                    raise RoomPinError(
+                        "Host mode active: guests can only add to the queue.",
+                        status_code=403,
+                    )
+                if room.guest_max_items > 0:
+                    if clean_client_key:
+                        guest_count = sum(
+                            1 for t in room.slots.values() if t.client_key == clean_client_key
+                        )
+                    elif clean_by:
+                        sub_low = clean_by.lower()
+                        guest_count = sum(
+                            1 for t in room.slots.values() if t.submitted_by.lower() == sub_low
+                        )
+                    else:
+                        guest_count = sum(
+                            1 for t in room.slots.values() if not t.client_key and not t.submitted_by
+                        )
+                    if guest_count >= room.guest_max_items:
+                        raise RoomError(
+                            f"Guest queue limit reached (max {room.guest_max_items} items).",
+                            status_code=429,
+                        )
+        elif not pin_ok:
             raise RoomPinError("Invalid room PIN.", status_code=403)
 
         clean_source = (source_url or "").strip()
@@ -442,8 +671,8 @@ class RoomManager:
         public_url = redact_api_key(public_source_url or clean_source)[:2048]
         clean_title = sanitize_text(title, 160) or default_title_from_url(public_url)
         clean_artist = sanitize_text(artist, 120)
-        clean_by = sanitize_text(submitted_by, 40)
 
+        was_empty = len(room.slots) == 0
         seq = room.next_seq
         room.next_seq += 1
         slot = (seq - 1) % self.slots_per_room
@@ -474,12 +703,21 @@ class RoomManager:
             dyn_slot=dyn_slot,
             enqueued_mono=now_mono,
             pin_tag=pin_tag,
+            vocal_reduce=bool(vocal_reduce),
+            client_key=clean_client_key,
         )
 
+        overwritten = room.slots.get(slot)
+        if overwritten is not None:
+            room.ordered_seqs = [s for s in room.ordered_seqs if s != overwritten.seq]
+
         room.slots[slot] = target
+        room.ordered_seqs.append(seq)
         self._dyn_slots[dyn_slot] = target
         self._dyn_alloc_counter += 1
         self._dyn_alloc_order[dyn_slot] = self._dyn_alloc_counter
+        if room.event_sync_enabled and (bool(play_now) or was_empty):
+            room.event_started_at_epoch = float(self._wall_clock())
         room.revision += 1
         room.updated_at = now_iso
         room.last_activity_mono = now_mono
@@ -542,7 +780,7 @@ class RoomManager:
         )
         last_poll_ago = int(max(0, round(now - room.last_poll_mono))) if room.ever_polled else None
 
-        ordered = sorted(room.slots.values(), key=lambda t: t.seq)
+        ordered = self._sync_ordered_seqs(room)
         inactivity_remaining = max(0.0, self._inactivity_ttl_seconds - (now - room.last_activity_mono))
         if room.ever_polled and not world_connected:
             abandoned_remaining = max(0.0, self._abandoned_clear_seconds - (now - room.last_poll_mono))
@@ -551,6 +789,15 @@ class RoomManager:
             remaining = inactivity_remaining
         expires_dt = datetime.now(timezone.utc) + timedelta(seconds=remaining)
         expires_iso = expires_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+        wall_now = round(float(self._wall_clock()), 3)
+        server_now_iso = self._epoch_to_iso(wall_now)
+        if room.event_sync_enabled and room.event_started_at_epoch > 0.0:
+            event_started_unix = round(float(room.event_started_at_epoch), 3)
+            event_started_iso: str | None = self._epoch_to_iso(event_started_unix)
+        else:
+            event_started_unix = 0.0
+            event_started_iso = None
 
         return {
             "protocolVersion": 1,
@@ -564,6 +811,13 @@ class RoomManager:
             "lastPollAgoSeconds": last_poll_ago,
             "roomLabel": room.room_label,
             "abandonedClearMinutes": int(round(self._abandoned_clear_seconds / 60.0)),
+            "hostOnlyControl": room.host_only_control,
+            "guestMaxItems": room.guest_max_items,
+            "eventSyncEnabled": room.event_sync_enabled,
+            "eventStartedAt": event_started_iso,
+            "eventStartedAtUnix": event_started_unix,
+            "serverNow": server_now_iso,
+            "serverNowUnix": wall_now,
             "items": [t.to_state_item() for t in ordered],
         }
 

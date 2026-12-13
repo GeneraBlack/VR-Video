@@ -11,6 +11,7 @@ SETTINGS_FILE = STATE_DATA_DIR / "settings.json"
 PLAYLISTS_FILE = STATE_DATA_DIR / "playlists.json"
 SERVER_LISTS_FILE = STATE_DATA_DIR / "server-lists.json"
 COMMUNITY_FILE = STATE_DATA_DIR / "community.json"
+IDLE_BRANDING_FILE = STATE_DATA_DIR / "idle-branding.jpg"
 PBKDF2_ITERATIONS = 210_000
 
 DEFAULT_SETTINGS = {
@@ -43,6 +44,8 @@ DEFAULT_SETTINGS = {
     "enableSpotifyBridge": True,
     "enableKaraokeLyrics": True,
     "twitchPreferMasterHls": False,
+    "enableRadioDirectory": True,
+    "enableVocalReduction": False,
 }
 
 

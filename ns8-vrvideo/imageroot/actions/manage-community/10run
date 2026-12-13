@@ -1,9 +1,85 @@
 #!/usr/bin/env python3
-"""Moderate (delete single item or clear all) global community catalog submissions."""
+"""Moderate global community catalog submissions and run link health checks."""
+from __future__ import annotations
+
 import json
+import os
 import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
 
 from vrvideo_config import read_community_entries, write_community_entries
+
+TOKEN_FILE = Path.home() / ".config" / "state" / "data" / ".internal-token"
+
+
+def _emit(payload: dict) -> None:
+    json.dump(payload, sys.stdout)
+    sys.stdout.write("\n")
+
+
+def _read_internal_token() -> str:
+    try:
+        if not TOKEN_FILE.is_file():
+            return ""
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _parse_tcp_port() -> int:
+    raw = str(os.environ.get("TCP_PORT", "")).strip()
+    if not raw:
+        return 0
+    try:
+        port = int(raw)
+        return port if 1 <= port <= 65535 else 0
+    except ValueError:
+        return 0
+
+
+def _call_internal_post(url: str, token: str, timeout: int = 15) -> tuple[bool, dict | None, str, bool]:
+    req = urllib.request.Request(
+        url,
+        data=b"",
+        method="POST",
+        headers={
+            "X-VRVideo-Internal-Token": token,
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw_body = resp.read().decode("utf-8", errors="replace").strip()
+            payload = json.loads(raw_body) if raw_body else {}
+            if not isinstance(payload, dict):
+                payload = {"data": payload}
+            return True, payload, "", False
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace").strip()
+        except OSError:
+            err_body = ""
+        detail = f"Backend returned HTTP {exc.code}."
+        if err_body:
+            try:
+                parsed = json.loads(err_body)
+                if isinstance(parsed, dict):
+                    err_obj = parsed.get("error")
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        detail = str(err_obj["message"])
+                    elif isinstance(parsed.get("detail"), str):
+                        detail = parsed["detail"]
+            except ValueError:
+                pass
+        return False, None, detail, False
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return False, None, f"VR-Video backend is offline or unreachable ({exc}).", True
+    except ValueError:
+        return False, None, "Invalid JSON response from VR-Video backend.", False
+
 
 raw = sys.stdin.read().strip()
 data = json.loads(raw) if raw else {}
@@ -23,6 +99,29 @@ if action == "delete":
     kept = [e for e in entries if str(e.get("id", "")) != target_id]
     write_community_entries(kept)
     json.dump({"ok": True, "removed": len(entries) - len(kept), "remaining": len(kept)}, sys.stdout)
+    sys.exit(0)
+
+if action in ("check-links", "prune-dead"):
+    port = _parse_tcp_port()
+    if not port:
+        _emit({"ok": False, "offline": True, "error": "TCP_PORT is not configured."})
+        sys.exit(0)
+    token = _read_internal_token()
+    if not token:
+        _emit({"ok": False, "offline": True, "error": "Internal API token not found (backend not started yet)."})
+        sys.exit(0)
+    endpoint = (
+        f"http://127.0.0.1:{port}/api/v1/internal/community/check-links"
+        if action == "check-links"
+        else f"http://127.0.0.1:{port}/api/v1/internal/community/prune-dead"
+    )
+    ok, payload, err, offline = _call_internal_post(endpoint, token, timeout=(60 if action == "check-links" else 15))
+    if not ok or payload is None:
+        _emit({"ok": False, "offline": offline, "error": err})
+        sys.exit(0)
+    result = dict(payload)
+    result.setdefault("ok", True)
+    _emit(result)
     sys.exit(0)
 
 print(f"Unsupported manage-community action: {action}", file=sys.stderr)

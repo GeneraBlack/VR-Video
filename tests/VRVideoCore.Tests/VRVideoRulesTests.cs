@@ -612,7 +612,7 @@ namespace VRVideoCore.Tests
             Assert.Contains("ui.sideQrImage = sideQrRaw;", setupWin);
             Assert.Contains("ui.sideQrRoomLabel", setupWin);
             Assert.Contains("ui.sideQrUrlInputField", setupWin);
-            Assert.Contains("VR-Video v1.8.0", setupWin);
+            Assert.Contains("VR-Video v1.9.0", setupWin);
         }
 
         [Theory]
@@ -676,7 +676,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.8.0\"", pkgJson);
+            Assert.Contains("\"version\": \"1.9.0\"", pkgJson);
 
             string remoteClient = File.ReadAllText(remoteClientPath);
             Assert.Contains("return \"https://\" + host + \"/r/\" + (roomId + 1).ToString();", remoteClient);
@@ -701,7 +701,7 @@ namespace VRVideoCore.Tests
             Assert.Contains("if (sideQrUrlLabel != null)", uiCtrl);
 
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.8.0", setupWin);
+            Assert.Contains("VR-Video v1.9.0", setupWin);
             Assert.Contains("CreateReadOnlyCopyField(", setupWin);
             Assert.Contains("CreateSearchInputField(", setupWin);
             Assert.Contains("\"SideQrUrlInputField\"", setupWin);
@@ -722,14 +722,15 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
 
             string worldBuilder = File.ReadAllText(worldBuilderPath);
-            Assert.Contains("VR-VIDEO v1.8.0", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.9.0", worldBuilder);
             Assert.Contains("/r/1", worldBuilder);
-            Assert.Contains("com.vrvideo.player v1.8.0", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.9.0", worldBuilder);
             Assert.DoesNotContain("v1.6.3", worldBuilder);
             Assert.DoesNotContain("v1.6.4", worldBuilder);
             Assert.DoesNotContain("v1.6.5", worldBuilder);
             Assert.DoesNotContain("v1.7.0", worldBuilder);
             Assert.DoesNotContain("v1.7.1", worldBuilder);
+            Assert.DoesNotContain("v1.8.0", worldBuilder);
             Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
         }
 
@@ -744,7 +745,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.8.0\"", pkgJson);
+            Assert.Contains("\"version\": \"1.9.0\"", pkgJson);
 
             string remoteClient = File.ReadAllText(remoteClientPath);
             Assert.Contains("private const int STR_KIND_SL_SEARCH_INDEX = 7;", remoteClient);
@@ -785,7 +786,7 @@ namespace VRVideoCore.Tests
             Assert.Matches(@"public void OnNextServerListPressed\(\)[\s\S]*?_selectedServerGroupIndex = -1;", uiCtrl);
 
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.8.0", setupWin);
+            Assert.Contains("VR-Video v1.9.0", setupWin);
             Assert.Contains("remote.serverListSearchIndexUrl = new VRCUrl(cleanBase + \"/api/v1/server-lists/search-index.json\");", setupWin);
             Assert.Contains("\"ServerBackToSeriesBtn\"", setupWin);
             Assert.Contains("\"< Series\"", setupWin);
@@ -797,8 +798,8 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
 
             string worldBuilder = File.ReadAllText(worldBuilderPath);
-            Assert.Contains("VR-VIDEO v1.8.0", worldBuilder);
-            Assert.Contains("com.vrvideo.player v1.8.0", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.9.0", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.9.0", worldBuilder);
             Assert.Contains("Full 2,048-Item In-World Search", worldBuilder);
             Assert.Contains("Series -> Season -> Episode Grouping", worldBuilder);
             Assert.DoesNotContain("v1.6.4", worldBuilder);
@@ -874,7 +875,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.8.0\"", pkgJson);
+            Assert.Contains("\"version\": \"1.9.0\"", pkgJson);
 
             string rules = File.ReadAllText(rulesPath);
             Assert.Contains("public const int MAX_ROOMS = 512;", rules);
@@ -925,7 +926,7 @@ namespace VRVideoCore.Tests
             Assert.DoesNotContain("Select Room 01-16", uiCtrl);
 
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.8.0", setupWin);
+            Assert.Contains("VR-Video v1.9.0", setupWin);
             Assert.Contains("512 Rooms + 512 Shared Slots", setupWin);
             Assert.Contains("remote.dynamicPcSlots = CreateVrcUrlPool(cleanBase + \"/api/v1/dyn/pc/\", VRVideoRules.MAX_DYNAMIC_SLOTS);", setupWin);
             Assert.Contains("remote.dynamicAndroidSlots = CreateVrcUrlPool(cleanBase + \"/api/v1/dyn/android/\", VRVideoRules.MAX_DYNAMIC_SLOTS);", setupWin);
@@ -940,8 +941,8 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
 
             string worldBuilder = File.ReadAllText(worldBuilderPath);
-            Assert.Contains("VR-VIDEO v1.8.0", worldBuilder);
-            Assert.Contains("com.vrvideo.player v1.8.0", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.9.0", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.9.0", worldBuilder);
             Assert.Contains("512 Collision-Free", worldBuilder);
             Assert.Contains("512 Shared Media Pool", worldBuilder);
             Assert.Contains("FLAC-to-MP3", worldBuilder);
@@ -963,10 +964,10 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.8.0\"", pkgJson);
+            Assert.Contains("\"version\": \"1.9.0\"", pkgJson);
 
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.8.0", setupWin);
+            Assert.Contains("VR-Video v1.9.0", setupWin);
             Assert.DoesNotContain("v1.7.0", setupWin);
             Assert.DoesNotContain("v1.7.1", setupWin);
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
@@ -974,8 +975,8 @@ namespace VRVideoCore.Tests
             string worldBuilder = File.ReadAllText(worldBuilderPath);
 
             // Version, feature keywords & strict generic hygiene
-            Assert.Contains("VR-VIDEO v1.8.0", worldBuilder);
-            Assert.Contains("com.vrvideo.player v1.8.0", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.9.0", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.9.0", worldBuilder);
             Assert.Contains("Full 2,048-Item In-World Search", worldBuilder);
             Assert.Contains("Series -> Season -> Episode Grouping", worldBuilder);
             Assert.Contains("512 Collision-Free", worldBuilder);
@@ -1211,7 +1212,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.8.0\"", pkgJson);
+            Assert.Contains("\"version\": \"1.9.0\"", pkgJson);
 
             // 1. Twitch & AVPro Scaling / Aspect-Ratio Root-Cause Fix
             string shader = File.ReadAllText(shaderPath);
@@ -1280,7 +1281,7 @@ namespace VRVideoCore.Tests
 
             // 6. Setup Window & Showcase World Builder
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.8.0", setupWin);
+            Assert.Contains("VR-Video v1.9.0", setupWin);
             Assert.Contains("remote.dynamicSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + \"/api/v1/dyn/subs/\", \".json\", VRVideoRules.MAX_DYNAMIC_SLOTS);", setupWin);
             Assert.Contains("screenMgr.visualizerOnlyRenderers = visualizerOnlyArr;", setupWin);
             Assert.Contains("\"OnToggleKaraokeModePressed\"", setupWin);
@@ -1292,7 +1293,7 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
 
             string worldBuilder = File.ReadAllText(worldBuilderPath);
-            Assert.Contains("VR-VIDEO v1.8.0", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.9.0", worldBuilder);
             Assert.Contains("screenMgr.visualizerOnlyRenderers = visualizerTowers;", worldBuilder);
             Assert.Contains("\"OnToggleKaraokeModePressed\"", worldBuilder);
             Assert.Contains("\"OnToggleWorldPinPressed\"", worldBuilder);
@@ -1301,6 +1302,172 @@ namespace VRVideoCore.Tests
             Assert.Contains("Karaoke", worldBuilder);
             Assert.Contains("Auto-Aspect", worldBuilder);
             Assert.Contains("World PIN", worldBuilder);
+            Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
+        }
+
+        // ---- v1.9.0 Unit & Contract Tests ----
+
+        [Fact]
+        public void ComputeEventSyncTargetTimeCalculatesClampsAndRejectsInvalidTimestamps()
+        {
+            // Invalid / zero / negative / NaN / Infinity timestamps return -1f
+            Assert.Equal(-1f, VRVideoRules.ComputeEventSyncTargetTime(0.0, 1700000100.0, 2.0f, 180f));
+            Assert.Equal(-1f, VRVideoRules.ComputeEventSyncTargetTime(1700000120.0, 0.0, 2.0f, 180f));
+            Assert.Equal(-1f, VRVideoRules.ComputeEventSyncTargetTime(-10.0, 1700000100.0, 2.0f, 180f));
+            Assert.Equal(-1f, VRVideoRules.ComputeEventSyncTargetTime(1700000120.0, -5.0, 2.0f, 180f));
+            Assert.Equal(-1f, VRVideoRules.ComputeEventSyncTargetTime(double.NaN, 1700000100.0, 1.0f, 180f));
+            Assert.Equal(-1f, VRVideoRules.ComputeEventSyncTargetTime(1700000120.0, double.PositiveInfinity, 1.0f, 180f));
+
+            // Standard multi-instance sync calculation: (serverNow - eventStarted) + localElapsed
+            Assert.Equal(24.7f, VRVideoRules.ComputeEventSyncTargetTime(1700000120.5, 1700000100.0, 4.2f, 180f), 2);
+
+            // Clamps negative localElapsed / NaN localElapsed safely to 0
+            Assert.Equal(20.5f, VRVideoRules.ComputeEventSyncTargetTime(1700000120.5, 1700000100.0, -3.0f, 180f), 2);
+            Assert.Equal(20.5f, VRVideoRules.ComputeEventSyncTargetTime(1700000120.5, 1700000100.0, float.NaN, 180f), 2);
+
+            // Clamps negative elapsed (slight future start / skew) to 0f
+            Assert.Equal(0f, VRVideoRules.ComputeEventSyncTargetTime(1700000095.0, 1700000100.0, 1.0f, 180f), 2);
+
+            // Clamps upper bound to finite positive duration
+            Assert.Equal(180f, VRVideoRules.ComputeEventSyncTargetTime(1700000400.0, 1700000100.0, 5.0f, 180f), 2);
+
+            // Unknown/infinite duration leaves elapsed unclamped
+            Assert.Equal(305f, VRVideoRules.ComputeEventSyncTargetTime(1700000400.0, 1700000100.0, 5.0f, 0f), 2);
+            Assert.Equal(305f, VRVideoRules.ComputeEventSyncTargetTime(1700000400.0, 1700000100.0, 5.0f, float.PositiveInfinity), 2);
+        }
+
+        [Fact]
+        public void FormatNowPlayingToastFormatsSanitizesAndTruncatesTo96CharsPerLine()
+        {
+            // Blank current title returns empty string
+            Assert.Equal("", VRVideoRules.FormatNowPlayingToast(null, "Next Song"));
+            Assert.Equal("", VRVideoRules.FormatNowPlayingToast("", "Next Song"));
+            Assert.Equal("", VRVideoRules.FormatNowPlayingToast("   \t\n  ", "Next Song"));
+
+            // Single-line when no next track
+            string oneLine = VRVideoRules.FormatNowPlayingToast("[Alice] Synthwave Dreams", null);
+            Assert.Equal("NOW PLAYING: [Alice] Synthwave Dreams", oneLine);
+            Assert.DoesNotContain("\n", oneLine);
+
+            // Two-line with current + next
+            string twoLines = VRVideoRules.FormatNowPlayingToast("Track One", "Track Two");
+            Assert.Equal("NOW PLAYING: Track One\nUP NEXT: Track Two", twoLines);
+
+            // Sanitizes markup tags, newlines, tabs, and repeated spaces
+            string sanitized = VRVideoRules.FormatNowPlayingToast(
+                "<b>Hero\nSong</b>\t  Mix",
+                "<i>Next\r\nTrack</i>   Live");
+            Assert.Equal("NOW PLAYING: bHero Song/b Mix\nUP NEXT: iNext Track/i Live", sanitized);
+            Assert.DoesNotContain("<", sanitized);
+            Assert.DoesNotContain(">", sanitized);
+
+            // Long lines safely truncated to <= 96 chars per line with pure-ASCII ellipsis
+            string veryLongCurrent = new string('A', 140);
+            string veryLongNext = new string('B', 140);
+            string truncated = VRVideoRules.FormatNowPlayingToast(veryLongCurrent, veryLongNext);
+            string[] lines = truncated.Split('\n');
+            Assert.Equal(2, lines.Length);
+            Assert.True(lines[0].Length <= 96, "Line 1 exceeded 96 chars: " + lines[0].Length);
+            Assert.True(lines[1].Length <= 96, "Line 2 exceeded 96 chars: " + lines[1].Length);
+            Assert.StartsWith("NOW PLAYING: ", lines[0]);
+            Assert.EndsWith("...", lines[0]);
+            Assert.StartsWith("UP NEXT: ", lines[1]);
+            Assert.EndsWith("...", lines[1]);
+            Assert.False(Regex.IsMatch(truncated, @"[^\x00-\x7F]"), "Toast formatting must be pure ASCII");
+        }
+
+        [Fact]
+        public void V190IdleBrandingEventSyncAndScreenToastContractsAreWired()
+        {
+            string repoRoot = FindRepoRoot();
+            string pkgJsonPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "package.json");
+            string shaderPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Shaders", "VRVideoScreenVisualizer.shader");
+            string screenMgrPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoScreenManager.cs");
+            string subCtrlPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "UI", "VRVideoSubtitleController.cs");
+            string remoteClientPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoRemoteClient.cs");
+            string playerCorePath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoPlayerCore.cs");
+            string setupWinPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Editor", "VRVideoSetupWindow.cs");
+            string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
+
+            string pkgJson = File.ReadAllText(pkgJsonPath);
+            Assert.Contains("\"version\": \"1.9.0\"", pkgJson);
+
+            // 1. Swappable Idle Event Branding (Shader + ScreenManager + RemoteClient + Core)
+            string shader = File.ReadAllText(shaderPath);
+            Assert.Contains("[Toggle] _HasIdleTex (\"Has Idle Branding Texture\", Float) = 0", shader);
+            Assert.Contains("float _HasIdleTex;", shader);
+            Assert.Contains("else if (_HasIdleTex > 0.5)", shader);
+            Assert.Contains("ApplyAspectUV(i.uv, 0.0, 0.0, inBounds)", shader);
+            Assert.False(Regex.IsMatch(shader, @"[^\x00-\x7F]"), "VRVideoScreenVisualizer.shader must remain pure ASCII");
+
+            string screenMgr = File.ReadAllText(screenMgrPath);
+            Assert.Contains("_propHasIdleTex = VRCShader.PropertyToID(\"_HasIdleTex\");", screenMgr);
+            Assert.Contains("private Texture _customIdleTexture;", screenMgr);
+            Assert.Contains("public void SetIdleTexture(Texture tex)", screenMgr);
+            Assert.Contains("public void ClearCustomIdleTexture()", screenMgr);
+            Assert.Contains("return _customIdleTexture != null ? _customIdleTexture : idleTexture;", screenMgr);
+            Assert.Contains("_mpb.SetFloat(_propHasIdleTex,", screenMgr);
+
+            string remoteClient = File.ReadAllText(remoteClientPath);
+            Assert.Contains("public VRCUrl idleBrandingUrl;", remoteClient);
+            Assert.Contains("private const int IMG_KIND_BRANDING = 3;", remoteClient);
+            Assert.Contains("private IVRCImageDownload _activeBrandingDownload;", remoteClient);
+            Assert.Contains("ReadBool(root, \"hasIdleBranding\"", remoteClient);
+            Assert.Contains("ReadString(root, \"idleBrandingVersion\"", remoteClient);
+            Assert.Contains("core.OnRemoteIdleBrandingUpdated(", remoteClient);
+            Assert.Contains("public bool roomStateHostOnlyControl = false;", remoteClient);
+            Assert.Contains("public bool roomStateEventSyncEnabled = false;", remoteClient);
+            Assert.Contains("public double roomStateEventStartedAtUnix = 0.0;", remoteClient);
+            Assert.Contains("public double roomStateServerNowUnix = 0.0;", remoteClient);
+            Assert.Contains("public float roomStatePollLocalTime = 0f;", remoteClient);
+            Assert.Contains("ReadBool(root, \"hostOnlyControl\", false)", remoteClient);
+            Assert.Contains("ReadBool(root, \"eventSyncEnabled\", false)", remoteClient);
+            Assert.Contains("ReadDouble(root, \"eventStartedAtUnix\", 0.0)", remoteClient);
+            Assert.Contains("ReadDouble(root, \"serverNowUnix\", 0.0)", remoteClient);
+
+            // 2. Multi-Instance Event-Sync & Screen Toast Triggers in PlayerCore
+            string playerCore = File.ReadAllText(playerCorePath);
+            Assert.Contains("public void OnRemoteIdleBrandingUpdated(Texture tex)", playerCore);
+            Assert.Contains("screenManager.SetIdleTexture(tex);", playerCore);
+            Assert.Contains("screenManager.ClearCustomIdleTexture();", playerCore);
+            Assert.Contains("VRVideoRules.ComputeEventSyncTargetTime(", playerCore);
+            Assert.Contains("remoteClient.roomStateEventSyncEnabled", playerCore);
+            Assert.Contains("public string GetActiveTrackTitle()", playerCore);
+            Assert.Contains("public string GetNextQueueTrackTitle()", playerCore);
+            Assert.Contains("subtitleController.ShowNowPlayingToast(", playerCore);
+
+            // 3. Auto-Fading Screen Toast in SubtitleController
+            string subCtrl = File.ReadAllText(subCtrlPath);
+            Assert.Contains("public TextMeshProUGUI toastText;", subCtrl);
+            Assert.Contains("public GameObject toastBackground;", subCtrl);
+            Assert.Contains("public float toastDurationSeconds = 5.0f;", subCtrl);
+            Assert.Contains("public void ShowNowPlayingToast(string currentTitle, string nextTitle)", subCtrl);
+            Assert.Contains("public void HideNowPlayingToast()", subCtrl);
+            Assert.Contains("VRVideoRules.FormatNowPlayingToast(currentTitle, nextTitle)", subCtrl);
+
+            // 4. Setup Window & Showcase World Builder (Pure ASCII + Zero Private Blueprint IDs)
+            string setupWin = File.ReadAllText(setupWinPath);
+            Assert.Contains("VR-Video v1.9.0", setupWin);
+            Assert.Contains("remote.idleBrandingUrl = new VRCUrl(cleanBase + \"/api/v1/branding/idle.jpg\");", setupWin);
+            Assert.Contains("\"ScreenToastCanvas\"", setupWin);
+            Assert.Contains("subtitleCtrl.toastBackground = bgObj;", setupWin);
+            Assert.Contains("subtitleCtrl.toastText = tmp;", setupWin);
+            Assert.DoesNotContain("v1.8.0", setupWin);
+            Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
+
+            string worldBuilder = File.ReadAllText(worldBuilderPath);
+            Assert.Contains("VR-VIDEO v1.9.0", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.9.0", worldBuilder);
+            Assert.Contains("\"ScreenToastCanvas\"", worldBuilder);
+            Assert.Contains("Radio", worldBuilder);
+            Assert.Contains("Playlist Import", worldBuilder);
+            Assert.Contains("Host Mode", worldBuilder);
+            Assert.Contains("Event Branding", worldBuilder);
+            Assert.Contains("Watch-Party", worldBuilder);
+            Assert.Contains("Now-Playing", worldBuilder);
+            Assert.DoesNotContain("v1.8.0", worldBuilder);
+            Assert.False(worldBuilder.IndexOf("wrld_", StringComparison.OrdinalIgnoreCase) >= 0, "Showcase world must stay 100% generic");
+            Assert.False(worldBuilder.IndexOf("blueprintId", StringComparison.OrdinalIgnoreCase) >= 0, "Showcase world must stay 100% generic");
             Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
         }
     }

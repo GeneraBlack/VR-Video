@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Upload or clear the custom idle-screen event branding image via the local backend internal API."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
+TOKEN_FILE = STATE_DATA_DIR / ".internal-token"
+BRANDING_FILE = STATE_DATA_DIR / "idle-branding.jpg"
+
+
+def _emit(payload: dict) -> None:
+    json.dump(payload, sys.stdout)
+    sys.stdout.write("\n")
+
+
+def _read_internal_token() -> str:
+    try:
+        if not TOKEN_FILE.is_file():
+            return ""
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _parse_tcp_port() -> int:
+    raw = str(os.environ.get("TCP_PORT", "")).strip()
+    if not raw:
+        return 0
+    try:
+        port = int(raw)
+        return port if 1 <= port <= 65535 else 0
+    except ValueError:
+        return 0
+
+
+def _call_internal_api(
+    method: str,
+    url: str,
+    token: str,
+    body_dict: dict | None = None,
+    timeout: int = 20,
+) -> tuple[bool, dict | None, str, bool]:
+    headers = {
+        "X-VRVideo-Internal-Token": token,
+        "Accept": "application/json",
+    }
+    raw_data = None
+    if body_dict is not None:
+        raw_data = json.dumps(body_dict).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif method == "POST":
+        raw_data = b""
+
+    req = urllib.request.Request(
+        url,
+        data=raw_data,
+        method=method,
+        headers=headers,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            payload = json.loads(raw) if raw else {}
+            if not isinstance(payload, dict):
+                payload = {"data": payload}
+            return True, payload, "", False
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace").strip()
+        except OSError:
+            err_body = ""
+        detail = f"Backend returned HTTP {exc.code}."
+        if err_body:
+            try:
+                parsed = json.loads(err_body)
+                if isinstance(parsed, dict):
+                    err_obj = parsed.get("error")
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        detail = str(err_obj["message"])
+                    elif isinstance(parsed.get("detail"), str):
+                        detail = parsed["detail"]
+            except ValueError:
+                pass
+        return False, None, detail, False
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return False, None, f"VR-Video backend is offline or unreachable ({exc}).", True
+    except ValueError:
+        return False, None, "Invalid JSON response from VR-Video backend.", False
+
+
+def _clear_local_branding_file() -> None:
+    try:
+        if BRANDING_FILE.exists():
+            BRANDING_FILE.unlink()
+    except OSError:
+        pass
+
+
+def main() -> int:
+    raw_in = sys.stdin.read().strip()
+    try:
+        data = json.loads(raw_in) if raw_in else {}
+    except ValueError:
+        _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "error": "Invalid JSON input."})
+        return 0
+    if not isinstance(data, dict):
+        data = {}
+
+    action = str(data.get("action", "") or "").strip().lower()
+    if action not in ("upload", "clear"):
+        _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "error": f"Unsupported manage-branding action: {action}"})
+        return 0
+
+    port = _parse_tcp_port()
+    token = _read_internal_token()
+
+    if action == "clear":
+        if port and token:
+            ok, payload, err, offline = _call_internal_api(
+                "DELETE",
+                f"http://127.0.0.1:{port}/api/v1/internal/branding/idle",
+                token,
+                timeout=10,
+            )
+            if ok and payload is not None:
+                result = dict(payload)
+                result.setdefault("ok", True)
+                result["hasIdleBranding"] = False
+                _emit(result)
+                return 0
+            if not offline:
+                _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "error": err})
+                return 0
+        # Backend offline or not started yet: clean local file directly
+        _clear_local_branding_file()
+        _emit({"ok": True, "hasIdleBranding": BRANDING_FILE.exists(), "offlineFallback": True})
+        return 0
+
+    # action == "upload"
+    image_b64 = str(data.get("imageBase64", "") or "").strip()
+    if not image_b64:
+        _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "error": "Missing imageBase64 payload."})
+        return 0
+
+    if not port:
+        _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "offline": True, "error": "TCP_PORT is not configured."})
+        return 0
+    if not token:
+        _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "offline": True, "error": "Internal API token not found (backend not started yet)."})
+        return 0
+
+    ok, payload, err, offline = _call_internal_api(
+        "POST",
+        f"http://127.0.0.1:{port}/api/v1/internal/branding/idle",
+        token,
+        body_dict={"imageBase64": image_b64},
+        timeout=20,
+    )
+    if not ok or payload is None:
+        _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "offline": offline, "error": err})
+        return 0
+
+    result = dict(payload)
+    result.setdefault("ok", True)
+    result.setdefault("hasIdleBranding", True)
+    _emit(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -18,7 +18,9 @@
     "configure-module": "Configure VR-Video",
     "update-ytdlp": "Update yt-dlp extractors",
     "manage-community": "Moderate community catalog",
-    "manage-rooms": "Manage active VRChat rooms"
+    "manage-rooms": "Manage active VRChat rooms",
+    "get-analytics": "Get analytics",
+    "manage-branding": "Manage idle screen branding"
   },
   "task": {
     "cannot_create_task": "Cannot create task {action}"
@@ -78,7 +80,19 @@
     "room_pin_protected": "PIN",
     "clear_room": "Clear",
     "room_cleared": "Cleared {room} ({count} item(s) removed).",
-    "rooms_backend_offline": "VR-Video backend unavailable"
+    "rooms_backend_offline": "VR-Video backend unavailable",
+    "analytics_title": "Usage Analytics (Privacy-Safe)",
+    "analytics_refresh": "Refresh",
+    "analytics_privacy_note": "Privacy-first: 0 IP addresses, 0 usernames, and 0 URLs are stored — aggregate counters only.",
+    "analytics_offline": "Analytics currently unavailable (backend offline)",
+    "analytics_streams_7d": "Streams (7 days)",
+    "analytics_streams_today": "Streams today",
+    "analytics_cache_hit_rate": "Cache hit rate",
+    "analytics_ytdlp_error_rate": "yt-dlp error rate",
+    "analytics_room_enqueues_7d": "{count} room enqueues (7d)",
+    "analytics_transcode_jobs_7d": "{transcode} transcode · {vocal} vocal-reduce",
+    "analytics_sources_heading": "Sources (7 days)",
+    "analytics_error_warning": "High yt-dlp error rate — consider clicking 'Update yt-dlp now'."
   },
   "settings": {
     "title": "Settings",
@@ -116,6 +130,24 @@
     "abandoned_room_clear_hint": "Automatically wipes queue, PIN and room label when no VRChat world polls the room for this duration. Active worlds stay alive indefinitely.",
     "enable_spotify_bridge": "Enable Spotify Metadata Bridge (DRM-free audio matching)",
     "enable_spotify_bridge_hint": "Resolves public Spotify track, album and playlist metadata and matches playable YouTube/SoundCloud audio streams without login or API keys.",
+    "enable_radio_directory": "Enable 24/7 Internet Radio directory (Radio-Browser API)",
+    "enable_radio_directory_hint": "Adds a live 'Radio' chip in the Web Portal to browse and search 40,000+ free HTTPS internet radio stations.",
+    "enable_vocal_reduction": "Enable experimental Karaoke Vocal-Reduction filter (opt-in ffmpeg)",
+    "enable_vocal_reduction_hint": "Opt-in: adds an 'Instrumental (Beta)' toggle in the Web Portal that reduces center-channel vocals via ffmpeg. Shares the concurrent transcode limit below.",
+    "vocal_reduction_cpu_title": "Experimental CPU filter",
+    "vocal_reduction_cpu_notice": "Real-time vocal reduction runs ffmpeg audio transcoding on this NS8 node. Dedicated YouTube karaoke tracks always sound cleaner and use 0% CPU.",
+    "branding_title": "Idle Screen Event Branding (Zero World Re-Upload)",
+    "branding_desc": "Upload a club logo or event poster (PNG or JPEG, max. 2 MB). Automatically resized to 1920x1080 JPEG and pushed to idle VRChat world screens.",
+    "branding_status_active": "Custom idle branding active",
+    "branding_status_default": "Default world idle screen",
+    "branding_file_label": "Select image (PNG / JPEG, max. 2 MB)",
+    "branding_upload_btn": "Upload Branding Image",
+    "branding_reset_btn": "Reset to Default",
+    "branding_uploaded_ok": "Idle screen branding image uploaded and active.",
+    "branding_cleared_ok": "Idle screen branding reset to default.",
+    "branding_err_type": "Please choose a PNG or JPEG image file.",
+    "branding_err_size": "Image file exceeds the 2 MB limit.",
+    "branding_err_read": "Could not read the selected image file.",
     "notice": "In-world status banner (optional)",
     "playlists_vr_hint": "Managed playlists appear directly as 1-click buttons inside VR (Tab 1) without needing a phone.",
     "insert_live_channels_template": "Insert Live Channels Template (Twitch & YouTube)",
@@ -189,6 +221,13 @@
     "refresh": "Refresh",
     "clear_all": "Clear all",
     "saved_ok": "Community settings saved.",
-    "moderated_ok": "Community catalog updated."
+    "moderated_ok": "Community catalog updated.",
+    "check_links": "Check Links",
+    "prune_dead": "Prune Dead Links",
+    "links_checked_ok": "Checked {checked} link(s): {alive} OK, {dead} dead, {unknown} unknown.",
+    "dead_pruned_ok": "Removed {removed} dead link(s) ({remaining} remaining).",
+    "link_status_ok": "OK",
+    "link_status_dead": "DEAD",
+    "plays_count": "{count} plays"
   }
 }
