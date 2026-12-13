@@ -509,11 +509,11 @@ namespace VRVideo
             if (tabServerListsLabel == null) return;
             if (HasServerLists() && remoteClient.serverListsTotalItems > 0)
             {
-                tabServerListsLabel.text = "Server-Listen (" + remoteClient.serverListsTotalItems.ToString() + ")";
+                tabServerListsLabel.text = "Server Lists (" + remoteClient.serverListsTotalItems.ToString() + ")";
             }
             else
             {
-                tabServerListsLabel.text = "Server-Listen";
+                tabServerListsLabel.text = "Server Lists";
             }
         }
 
@@ -765,7 +765,7 @@ namespace VRVideo
                         ? "No NS8 Server Configured"
                         : "No Server Lists on " + host + " (add in NS8 Cockpit)";
                 }
-                if (serverListPageLabel != null) serverListPageLabel.text = "Seite 0 / 0";
+                if (serverListPageLabel != null) serverListPageLabel.text = "Page 0 / 0";
                 for (int r = 0; r < rowCount; r++)
                 {
                     if (serverRowButtons[r] != null) serverRowButtons[r].interactable = false;
@@ -791,8 +791,8 @@ namespace VRVideo
             if (serverListPageLabel != null)
             {
                 serverListPageLabel.text = pageReady
-                    ? ("Seite " + (_serverListUiPage + 1).ToString() + " / " + totalUiPages.ToString())
-                    : ("Lade Seite " + (_serverListUiPage + 1).ToString() + "...");
+                    ? ("Page " + (_serverListUiPage + 1).ToString() + " / " + totalUiPages.ToString())
+                    : ("Loading page " + (_serverListUiPage + 1).ToString() + "...");
             }
 
             for (int r = 0; r < rowCount; r++)
@@ -812,7 +812,7 @@ namespace VRVideo
                 }
                 if (!pageReady)
                 {
-                    serverRowLabels[r].text = "Lade aus NS8...";
+                    serverRowLabels[r].text = "Loading from NS8...";
                     continue;
                 }
 

@@ -402,7 +402,7 @@ namespace VRVideo.Editor
 
             // ---- Top 3-Tab Switcher Bar ----
             Button tabCtrlBtn;
-            CreateButtonWithRef(canvasObj.transform, "TabControlBtn", "Steuerung", new Vector2(-415, 212), new Vector2(390, 40), ui, "OnTabControlPressed", out tabCtrlBtn);
+            CreateButtonWithRef(canvasObj.transform, "TabControlBtn", "Control", new Vector2(-415, 212), new Vector2(390, 40), ui, "OnTabControlPressed", out tabCtrlBtn);
             ui.tabControlBg = tabCtrlBtn.GetComponent<Image>();
 
             Button tabPlBtn;
@@ -410,7 +410,7 @@ namespace VRVideo.Editor
             ui.tabPlaylistsBg = tabPlBtn.GetComponent<Image>();
 
             Button tabSrvBtn;
-            ui.tabServerListsLabel = CreateButtonWithRef(canvasObj.transform, "TabServerListsBtn", "Server-Listen", new Vector2(415, 212), new Vector2(390, 40), ui, "OnTabServerListsPressed", out tabSrvBtn);
+            ui.tabServerListsLabel = CreateButtonWithRef(canvasObj.transform, "TabServerListsBtn", "Server Lists", new Vector2(415, 212), new Vector2(390, 40), ui, "OnTabServerListsPressed", out tabSrvBtn);
             ui.tabServerListsBg = tabSrvBtn.GetComponent<Image>();
 
             // ---- Tab 0: Control Panel ----
@@ -436,7 +436,7 @@ namespace VRVideo.Editor
             ui.volumeSlider = CreateSlider(tabCtrl.transform, "VolumeSlider", new Vector2(-265, -52), new Vector2(370, 24), ui, "OnVolumeSliderChanged");
             CreateButton(tabCtrl.transform, "ClearQueueBtn", "Clear Queue", new Vector2(65, -52), new Vector2(170, 42), ui, "OnClearQueuePressed");
             CreateButton(tabCtrl.transform, "SyncNs8Btn", "Sync NS8", new Vector2(255, -52), new Vector2(160, 42), ui, "OnRefreshCatalogPressed");
-            CreateButton(tabCtrl.transform, "OpenServerListsShortcut", "Server-Listen >", new Vector2(465, -52), new Vector2(220, 42), ui, "OnTabServerListsPressed");
+            CreateButton(tabCtrl.transform, "OpenServerListsShortcut", "Server Lists >", new Vector2(465, -52), new Vector2(220, 42), ui, "OnTabServerListsPressed");
 
             ui.queueSummaryText = CreateLabel(tabCtrl.transform, "QueueSummary", "Queue: Empty", new Vector2(0, -135), new Vector2(1200, 32), 18);
 
@@ -478,18 +478,18 @@ namespace VRVideo.Editor
             GameObject tabSrv = CreateTabContainer(canvasObj.transform, "TabServerListsPanel");
             ui.tabServerListsPanel = tabSrv;
 
-            CreateButton(tabSrv.transform, "PrevSrvListBtn", "< Liste", new Vector2(-530, 154), new Vector2(120, 38), ui, "OnPrevServerListPressed");
-            ui.serverListHeaderLabel = CreateLabel(tabSrv.transform, "ServerListHeader", "Server-Listen", new Vector2(-110, 154), new Vector2(680, 32), 19);
+            CreateButton(tabSrv.transform, "PrevSrvListBtn", "< List", new Vector2(-530, 154), new Vector2(120, 38), ui, "OnPrevServerListPressed");
+            ui.serverListHeaderLabel = CreateLabel(tabSrv.transform, "ServerListHeader", "Server Lists", new Vector2(-110, 154), new Vector2(680, 32), 19);
             ui.serverListHeaderLabel.alignment = TextAlignmentOptions.Center;
-            CreateButton(tabSrv.transform, "NextSrvListBtn", "Liste >", new Vector2(310, 154), new Vector2(120, 38), ui, "OnNextServerListPressed");
+            CreateButton(tabSrv.transform, "NextSrvListBtn", "List >", new Vector2(310, 154), new Vector2(120, 38), ui, "OnNextServerListPressed");
             CreateButton(tabSrv.transform, "SrvModeBtn", "Play / Queue", new Vector2(445, 154), new Vector2(125, 38), ui, "OnToggleInputMode");
             CreateButton(tabSrv.transform, "SrvSyncBtn", "Sync", new Vector2(560, 154), new Vector2(85, 38), ui, "OnRefreshCatalogPressed");
 
             CreateButton(tabSrv.transform, "SrvPrev5Btn", "<< -5", new Vector2(-460, 108), new Vector2(110, 34), ui, "OnServerPagePrev5Pressed");
-            CreateButton(tabSrv.transform, "SrvPrevBtn", "< Seite", new Vector2(-335, 108), new Vector2(120, 34), ui, "OnServerPagePrevPressed");
-            ui.serverListPageLabel = CreateLabel(tabSrv.transform, "ServerListPageLabel", "Seite 1 / 1", new Vector2(0, 108), new Vector2(460, 28), 16);
+            CreateButton(tabSrv.transform, "SrvPrevBtn", "< Page", new Vector2(-335, 108), new Vector2(120, 34), ui, "OnServerPagePrevPressed");
+            ui.serverListPageLabel = CreateLabel(tabSrv.transform, "ServerListPageLabel", "Page 1 / 1", new Vector2(0, 108), new Vector2(460, 28), 16);
             ui.serverListPageLabel.alignment = TextAlignmentOptions.Center;
-            CreateButton(tabSrv.transform, "SrvNextBtn", "Seite >", new Vector2(335, 108), new Vector2(120, 34), ui, "OnServerPageNextPressed");
+            CreateButton(tabSrv.transform, "SrvNextBtn", "Page >", new Vector2(335, 108), new Vector2(120, 34), ui, "OnServerPageNextPressed");
             CreateButton(tabSrv.transform, "SrvNext5Btn", "+5 >>", new Vector2(460, 108), new Vector2(110, 34), ui, "OnServerPageNext5Pressed");
 
             ui.serverRowButtons = new Button[8];
@@ -699,6 +699,15 @@ namespace VRVideo.Editor
             rt.anchoredPosition = pos;
             rt.sizeDelta = size;
             TextMeshProUGUI tmp = obj.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
+            if (font == null && TMP_Settings.instance != null)
+            {
+                font = TMP_Settings.defaultFontAsset;
+            }
+            if (font != null)
+            {
+                tmp.font = font;
+            }
             tmp.text = text;
             tmp.fontSize = fontSize;
             tmp.color = Color.white;

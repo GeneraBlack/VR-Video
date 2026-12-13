@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UdonSharp;
 using UdonSharp.Compiler;
 using UdonSharpEditor;
@@ -7,6 +8,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 using VRC.SDK3.Components;
 using VRC.SDKBase;
 using VRVideo;
@@ -15,9 +17,10 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload VRChat Test World scene (PC, Quest/Android, iOS)
-    /// showcasing VR-Video: Multi-Screen Cinema + Wall Screen, AudioLink integration,
-    /// automatic Audio-only Screen Visualizer (MP3/Audio streams), and Control Panel.
+    /// Builds a complete, ready-to-upload English VRChat Showcase & Documentation World
+    /// (PC, Quest/Android, iOS) demonstrating VR-Video: Multi-Screen Cinema + Wall Screen,
+    /// AudioLink integration, automatic Audio-Only GPU Visualizer, Direct-First + NS8 Fallback,
+    /// 2,048-Slot Server Lists, Global Community Catalog, and Creator VPM distribution guides.
     /// </summary>
     public static class VRVideoTestWorldBuilder
     {
@@ -66,6 +69,8 @@ namespace VRVideo.TestWorld
             CreatePointLight(lightingRoot.transform, "StageAccentLeft", new Vector3(-4.2f, 4.2f, 4.5f), new Color(0.15f, 0.78f, 1f), 2.2f, 14f);
             CreatePointLight(lightingRoot.transform, "StageAccentRight", new Vector3(4.2f, 4.2f, 4.5f), new Color(0.85f, 0.25f, 0.95f), 2.2f, 14f);
             CreatePointLight(lightingRoot.transform, "LoungeWarmLight", new Vector3(0f, 4.8f, -4.5f), new Color(1f, 0.92f, 0.82f), 1.4f, 16f);
+            CreatePointLight(lightingRoot.transform, "GalleryFillLeft", new Vector3(-7.2f, 4.4f, 0f), new Color(0.86f, 0.92f, 1f), 0.9f, 14f);
+            CreatePointLight(lightingRoot.transform, "GalleryFillRight", new Vector3(7.2f, 4.4f, 0f), new Color(0.86f, 0.92f, 1f), 0.9f, 14f);
 
             // ---- Materials ----
             Material floorMat = CreateSimpleMaterial("FloorMat.mat", new Color(0.10f, 0.11f, 0.15f), 0.15f, 0.45f);
@@ -88,10 +93,13 @@ namespace VRVideo.TestWorld
             CreateBox(env.transform, "MainScreenBezel", new Vector3(0f, 3.1f, 7.62f), new Vector3(6.72f, 3.92f, 0.16f), frameMat);
             CreateBox(env.transform, "SideScreenBezel", new Vector3(10.35f, 2.65f, 0f), new Vector3(0.16f, 2.02f, 3.42f), frameMat);
 
-            // Seating Benches
+            // Seating Benches & Control Deck Stand
             CreateBox(env.transform, "BenchRowLeft", new Vector3(-3.2f, 0.35f, -5.2f), new Vector3(3.6f, 0.7f, 0.9f), benchMat);
             CreateBox(env.transform, "BenchRowRight", new Vector3(3.2f, 0.35f, -5.2f), new Vector3(3.6f, 0.7f, 0.9f), benchMat);
-            CreateBox(env.transform, "ControlStand", new Vector3(0f, 0.55f, -2.0f), new Vector3(0.35f, 1.1f, 0.35f), stageMat);
+            CreateBox(env.transform, "ControlStand", new Vector3(0f, 0.525f, -2.0f), new Vector3(0.68f, 1.05f, 0.38f), stageMat);
+
+            // ---- English Showcase, Architecture & Comparison Exhibition Boards ----
+            BuildShowcaseExhibitionBoards(env.transform, frameMat);
 
             // ---- VRCWorld / VRCSceneDescriptor + SpawnPoint ----
             GameObject spawnObj = new GameObject("SpawnPoint");
@@ -255,6 +263,24 @@ namespace VRVideo.TestWorld
             camObj.transform.LookAt(new Vector3(0f, 2.4f, 6.0f));
             camObj.AddComponent<Camera>();
 
+            // Verify all TextMeshProUGUI labels have a valid FontAsset bound so text is never invisible in VRChat
+            TMP_FontAsset defaultFont = ResolveDefaultTmpFont();
+            if (defaultFont == null)
+            {
+                throw new InvalidOperationException("TMP Essential Resources (LiberationSans SDF.asset) not found. Import TMP Essential Resources before building the test world.");
+            }
+            TextMeshProUGUI[] allTmp = UnityEngine.Object.FindObjectsOfType<TextMeshProUGUI>(true);
+            int fixedFonts = 0;
+            for (int i = 0; i < allTmp.Length; i++)
+            {
+                if (allTmp[i].font == null)
+                {
+                    allTmp[i].font = defaultFont;
+                    EditorUtility.SetDirty(allTmp[i]);
+                    fixedFonts++;
+                }
+            }
+
             // Save Scene & Register in EditorBuildSettings
             EditorSceneManager.MarkSceneDirty(scene);
             bool saved = EditorSceneManager.SaveScene(scene, ScenePath);
@@ -269,18 +295,52 @@ namespace VRVideo.TestWorld
             };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[VRVideoTestWorld] Saved Test World scene to " + ScenePath + " (AudioLink linked: " + (audioLinkBehaviour != null) + ").");
+            Debug.Log("[VRVideoTestWorld] Saved Test World scene to " + ScenePath + " (AudioLink linked: " + (audioLinkBehaviour != null) + ", TMP labels: " + allTmp.Length + ", font repairs: " + fixedFonts + ").");
+        }
+
+        private static TMP_FontAsset ResolveDefaultTmpFont()
+        {
+            TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
+            if (font != null) return font;
+            if (AssetDatabase.IsValidFolder("Assets/TextMesh Pro") && TMP_Settings.instance != null)
+            {
+                return TMP_Settings.defaultFontAsset;
+            }
+            return null;
         }
 
         private static void EnsureTmpEssentialResources()
         {
-            if (AssetDatabase.IsValidFolder("Assets/TextMesh Pro")) return;
-            string pkgPath = "Packages/com.unity.textmeshpro/Package Resources/TMP Essential Resources.unitypackage";
-            if (System.IO.File.Exists(pkgPath))
+            if (ResolveDefaultTmpFont() != null) return;
+
+            string pkgPath = null;
+            UnityEditor.PackageManager.PackageInfo tmpPkg = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.unity.textmeshpro");
+            if (tmpPkg != null && !string.IsNullOrEmpty(tmpPkg.resolvedPath))
+            {
+                string candidate = System.IO.Path.Combine(tmpPkg.resolvedPath, "Package Resources", "TMP Essential Resources.unitypackage");
+                if (System.IO.File.Exists(candidate))
+                {
+                    pkgPath = candidate;
+                }
+            }
+            if (string.IsNullOrEmpty(pkgPath))
+            {
+                string fallback = System.IO.Path.GetFullPath("Packages/com.unity.textmeshpro/Package Resources/TMP Essential Resources.unitypackage");
+                if (System.IO.File.Exists(fallback))
+                {
+                    pkgPath = fallback;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(pkgPath))
             {
                 AssetDatabase.ImportPackage(pkgPath, false);
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-                Debug.Log("[VRVideoTestWorld] Imported TextMeshPro Essential Resources.");
+                Debug.Log("[VRVideoTestWorld] Imported TextMeshPro Essential Resources from: " + pkgPath);
+            }
+            else
+            {
+                Debug.LogWarning("[VRVideoTestWorld] Could not locate TMP Essential Resources.unitypackage automatically.");
             }
         }
 
@@ -426,6 +486,512 @@ namespace VRVideo.TestWorld
             l.color = color;
             l.intensity = intensity;
             l.range = range;
+        }
+
+        // ------------------------------------------------------------------
+        // English Exhibition & Documentation Boards (Quest & PC VR Readable)
+        // ------------------------------------------------------------------
+
+        private static void BuildShowcaseExhibitionBoards(Transform envParent, Material frameMat)
+        {
+            GameObject boardsRoot = new GameObject("ShowcaseInfoBoards");
+            boardsRoot.transform.SetParent(envParent, false);
+
+            Color cyan = new Color(0.22f, 0.74f, 0.97f, 1f);
+            Color emerald = new Color(0.20f, 0.83f, 0.60f, 1f);
+            Color violet = new Color(0.66f, 0.33f, 0.97f, 1f);
+            Color amber = new Color(0.96f, 0.62f, 0.04f, 1f);
+            Color rose = new Color(0.96f, 0.25f, 0.37f, 1f);
+            Color indigo = new Color(0.51f, 0.55f, 0.97f, 1f);
+
+            // 1. Stage Header Banner above Main Cinema Screen
+            CreateCompactBanner(
+                boardsRoot.transform,
+                "StageTitleBanner",
+                new Vector3(0f, 5.48f, 7.50f),
+                Vector3.zero,
+                new Vector2(6.6f, 0.62f),
+                cyan,
+                "VR-VIDEO  |  UPDATE-STABLE VRCHAT MEDIA PLAYER & AUDIO VISUALIZER",
+                "Direct-First Playback   |   Automatic NS8 Fallback   |   GPU AudioLink Visualizer   |   PC / Quest / iOS",
+                frameMat);
+
+            // 2. Side Screen Sync Plaque above SideWallScreen
+            CreateCompactBanner(
+                boardsRoot.transform,
+                "SideScreenLabel",
+                new Vector3(10.42f, 3.98f, 0f),
+                new Vector3(0f, 90f, 0f),
+                new Vector2(3.2f, 0.42f),
+                violet,
+                "MULTI-SCREEN SYNC DEMO",
+                "Mirrors Video & Live GPU Audio Visualizer Automatically Across All Screens",
+                frameMat);
+
+            // 3. Podium Pedestal Plaque on front of ControlStand
+            CreateCompactBanner(
+                boardsRoot.transform,
+                "PodiumLabel",
+                new Vector3(0f, 0.56f, -2.21f),
+                Vector3.zero,
+                new Vector2(0.86f, 0.34f),
+                emerald,
+                "VR-VIDEO CONTROL DECK",
+                "Direct-First  |  Auto NS8 Fallback  |  3 Tabs",
+                frameMat);
+
+            // 4. Front-Left Freestanding Welcome Monolith (faces SpawnPoint directly)
+            CreateInfoBoard(
+                boardsRoot.transform,
+                "Board_Welcome",
+                new Vector3(-5.2f, 1.88f, -3.2f),
+                new Vector3(0f, -35f, 0f),
+                new Vector2(3.4f, 2.05f),
+                cyan,
+                "WELCOME  |  INTERACTIVE SHOWCASE",
+                "What Is VR-Video?",
+                "<b>VR-Video</b> is an open, modular VRChat World media player engineered to stay working for years -- without forcing world creators to re-upload their worlds whenever YouTube or streaming sites change.\n\n" +
+                "<color=#7DD3FC><b>Built around three core principles:</b></color>\n" +
+                "  <b>1. Direct-First In-World Playback</b> -- Works like any standard VRChat player with zero server required.\n" +
+                "  <b>2. Automatic NethServer 8 (NS8) Fallback</b> -- If a direct URL fails or needs extraction/transcoding, VR-Video seamlessly falls back to a self-hosted NS8 companion service.\n" +
+                "  <b>3. Built-In GPU Audio Visualizer</b> -- Playing an MP3 or audio stream turns every screen in this world into a live AudioLink-reactive visualizer.",
+                "Live Demo Portal: https://vrvideo.bls-isp.net   |   VPM Package: com.vrvideo.player",
+                frameMat,
+                true);
+
+            // 5. Front-Right Freestanding Quick-Try Monolith (faces SpawnPoint directly)
+            CreateInfoBoard(
+                boardsRoot.transform,
+                "Board_TryItNow",
+                new Vector3(5.2f, 1.88f, -3.2f),
+                new Vector3(0f, 35f, 0f),
+                new Vector2(3.4f, 2.05f),
+                emerald,
+                "LIVE DEMO  |  TEST IT RIGHT NOW",
+                "Try VR-Video at the Control Deck",
+                "Walk up to the center Control Panel and try these 4 live tests:\n\n" +
+                "  <color=#6EE7B7><b>[1] Audio-Only Visualizer:</b></color> Open the <b>Playlists</b> tab and play any <b>[AUDIO] Demo MP3</b>. Watch the Main Screen, Side Screen, and Stage Pillars react live.\n" +
+                "  <color=#6EE7B7><b>[2] Switch Visual Modes:</b></color> On the <b>Control</b> tab, click <b>Vis: Spectrum</b> to cycle between <b>Spectrum</b>, <b>Radial</b>, and <b>Wave</b> GPU shaders.\n" +
+                "  <color=#6EE7B7><b>[3] Paste Any URL (Direct-First):</b></color> Paste a YouTube, MP4, HLS, or MP3 link in the URL bar. VR-Video tries AVPro / UnityVideo directly first, then auto-falls back to NS8 if needed.\n" +
+                "  <color=#6EE7B7><b>[4] Server Lists & Public Portal:</b></color> Open <b>Server Lists</b> for paginated catalogs (up to 2,048 items), or submit your own URLs live at <b>https://vrvideo.bls-isp.net</b>.",
+                "Tip: Enable \"Allow Untrusted URLs\" in VRChat Settings -> Comfort & Safety",
+                frameMat,
+                true);
+
+            // 6. Left Wall #1 -- Direct-First + Automatic NS8 Fallback
+            CreateInfoBoard(
+                boardsRoot.transform,
+                "Board_01_DirectAndFallback",
+                new Vector3(-10.405f, 2.25f, -5.2f),
+                new Vector3(0f, -90f, 0f),
+                new Vector2(3.8f, 2.35f),
+                cyan,
+                "HOW IT WORKS  |  01 OF 03",
+                "Direct-First Playback + Auto NS8 Fallback",
+                "VR-Video never forces traffic through a server when direct playback works. Every URL runs through an automatic 3-stage pipeline:\n\n" +
+                "<color=#7DD3FC><b>STAGE 1 -- Direct In-World Playback (Zero Server)</b></color>\n" +
+                "Plays directly from the source using AVPro or UnityVideo based on platform rules (PC, Quest/Android, iOS). If one backend errors, it automatically retries on the other.\n\n" +
+                "<color=#7DD3FC><b>STAGE 2 -- Seamless NS8 Slot Fallback</b></color>\n" +
+                "If direct playback still fails (broken client yt-dlp, Quest HLS/codec mismatch, or signature changes), the player matches the URL against the live NS8 catalog and switches to a pre-baked platform slot (<b>/pc</b>, <b>/android</b>, <b>/ios</b>).\n\n" +
+                "<color=#7DD3FC><b>STAGE 3 -- Public Fallback & Submission Portal</b></color>\n" +
+                "Not indexed yet? Open <b>https://vrvideo.bls-isp.net</b> to add the URL to the global catalog or copy an instant relay link.",
+                "Result: Works 100% standalone offline AND gains server-side resilience when NS8 is online.",
+                frameMat,
+                false);
+
+            // 7. Left Wall #2 -- Automatic Audio-Only GPU Visualizer + AudioLink
+            CreateInfoBoard(
+                boardsRoot.transform,
+                "Board_02_AudioVisualizer",
+                new Vector3(-10.405f, 2.25f, -0.3f),
+                new Vector3(0f, -90f, 0f),
+                new Vector2(3.8f, 2.35f),
+                violet,
+                "HOW IT WORKS  |  02 OF 03",
+                "Automatic Audio Visualizer + AudioLink",
+                "Most VRChat video players leave your screens pitch black when playing MP3s, podcasts, or internet radio. VR-Video handles audio-only media automatically:\n\n" +
+                "  <color=#D8B4FE><b>- Smart Audio Detection:</b></color> Automatically recognizes .mp3, .ogg, .wav, .flac, .m4a, .aac, .opus, and NS8 audio-typed entries.\n" +
+                "  <color=#D8B4FE><b>- First-Class AudioLink Integration:</b></color> Routes audio tracks to UnityVideo so AudioLink receives clean real-time FFT bands (Bass, Low-Mid, High-Mid, Treble) across the entire world.\n" +
+                "  <color=#D8B4FE><b>- Multi-Screen GPU Shader:</b></color> Drives the Main Screen, Side Wall Screen, and Stage Accent Pillars simultaneously in VR Single-Pass Instanced Stereo.\n" +
+                "  <color=#D8B4FE><b>- 3 Modes + Standalone Fallback:</b></color> Switch live between <b>Spectrum Bars</b>, <b>Radial Rings</b>, and <b>Waveform</b> -- even in worlds without AudioLink installed.",
+                "Shader: VRVideo/ScreenVisualizer  |  Quest & PC Optimized  |  Zero Extra Cameras",
+                frameMat,
+                false);
+
+            // 8. Left Wall #3 -- Zero-Reupload Updates, 2,048-Slot Server Lists & Public Catalog
+            CreateInfoBoard(
+                boardsRoot.transform,
+                "Board_03_UpdatesAndLibraries",
+                new Vector3(-10.405f, 2.25f, 4.6f),
+                new Vector3(0f, -90f, 0f),
+                new Vector2(3.8f, 2.35f),
+                amber,
+                "HOW IT WORKS  |  03 OF 03",
+                "Zero-Reupload Updates & Massive Libraries",
+                "VRChat Udon cannot build dynamic VRCUrls at runtime. VR-Video solves this cleanly with versioned Protocol v1 slot pools:\n\n" +
+                "  <color=#FCD34D><b>- Central yt-dlp Auto-Updates:</b></color> The NethServer 8 backend updates yt-dlp centrally on schedule or with one click in Cockpit. Every connected world stays working -- zero Unity rebuilds.\n" +
+                "  <color=#FCD34D><b>- Dynamic Remote Policies:</b></color> Backend defaults, domain overrides, and audio rules refresh live via <b>config.json</b>.\n" +
+                "  <color=#FCD34D><b>- 2,048-Slot Server Lists (Tab 2):</b></color> Connect live Jellyfin servers (Movies, Series, Music) or JSON/CSV catalogs, delivered in compact 64-item pages for fast, Quest-safe browsing.\n" +
+                "  <color=#FCD34D><b>- Global Community Catalog:</b></color> Anyone can submit URLs at <b>https://vrvideo.bls-isp.net</b> so new playlists and fallback streams appear across all connected worlds.",
+                "Frozen Protocol v1 JSON schemas guarantee long-term backwards compatibility.",
+                frameMat,
+                false);
+
+            // 9. Right Wall #1 -- Comparison: VR-Video vs. Traditional VRChat Players
+            CreateInfoBoard(
+                boardsRoot.transform,
+                "Board_04_Comparison",
+                new Vector3(10.405f, 2.25f, -5.4f),
+                new Vector3(0f, 90f, 0f),
+                new Vector2(4.2f, 2.45f),
+                rose,
+                "COMPARISON  |  WHAT MAKES US DIFFERENT",
+                "VR-Video vs. Traditional VRChat Players",
+                "<color=#FDA4AF><b>YouTube & Streaming Site Breakages</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Worlds stay broken for months until creators update SDKs and re-upload.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Update yt-dlp once on NS8 -- all existing worlds recover automatically.\n\n" +
+                "<color=#FDA4AF><b>Audio-Only Media (MP3 / Radio / Podcasts)</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Black screen; often needs separate audio-only player rigs.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Auto-detects audio, feeds AudioLink, and drives a 3-mode GPU visualizer.\n\n" +
+                "<color=#FDA4AF><b>Quest / Android / iOS Compatibility</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Frequent AVPro or VP9/AV1 codec failures on standalone headsets.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Dedicated /pc, /android, and /ios slots serve HTTPS H.264/AAC or proxied audio.\n\n" +
+                "<color=#FDA4AF><b>Libraries, Discovery & Standalone Safety</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Small hardcoded scene lists or hard dependency on third-party web relays.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Direct-First offline safety + 2,048-slot Jellyfin lists + public Community Portal.",
+                "Best of both worlds: Standalone in-world reliability + centrally maintainable infrastructure.",
+                frameMat,
+                false);
+
+            // 10. Right Wall #2 -- For World Creators: Modular Distribution
+            CreateInfoBoard(
+                boardsRoot.transform,
+                "Board_05_ForCreators",
+                new Vector3(10.405f, 2.25f, 5.2f),
+                new Vector3(0f, 90f, 0f),
+                new Vector2(4.0f, 2.45f),
+                indigo,
+                "FOR WORLD CREATORS  |  MODULAR VPM PACKAGE",
+                "Drop-In Module & Self-Hosted NS8 Backend",
+                "VR-Video is packaged as a clean, distributable module so any creator can add it to a VRChat world in under 2 minutes:\n\n" +
+                "  <color=#A5B4FC><b>1. Install VPM Package:</b></color> Add <b>com.vrvideo.player</b> via VRChat Creator Companion (VCC) or GitHub Releases.\n" +
+                "  <color=#A5B4FC><b>2. One-Click Scene Setup:</b></color> Open <b>Tools -> VR-Video -> Player Setup & NS8 Baker</b> to spawn the synced player rig, 3-tab control deck, and screens.\n" +
+                "  <color=#A5B4FC><b>3. Auto AudioLink Wiring:</b></color> Click <b>Auto-Detect AudioLink</b> to link your world's AudioLink prefab automatically.\n" +
+                "  <color=#A5B4FC><b>4. Flexible Hosting:</b></color> Run 100% standalone, point to a shared NS8 host, or self-host the open-source NethServer 8 module (rootless Podman, Traefik TLS, Restic backups, Cockpit UI).\n\n" +
+                "<color=#A5B4FC><b>Open Source Repositories:</b></color>\n" +
+                "  GitHub:  <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge:  <b>github.com/BLS-ISP/ns8-nethforge</b>",
+                "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  AudioLink 3.x",
+                frameMat,
+                false);
+        }
+
+        private static void CreateInfoBoard(
+            Transform parent,
+            string name,
+            Vector3 pos,
+            Vector3 euler,
+            Vector2 metersSize,
+            Color accentColor,
+            string badge,
+            string headline,
+            string bodyRichText,
+            string footerText,
+            Material frameMat,
+            bool addFloorStand)
+        {
+            const float pixelsPerMeter = 400f;
+            float pxW = metersSize.x * pixelsPerMeter;
+            float pxH = metersSize.y * pixelsPerMeter;
+
+            GameObject boardRoot = new GameObject(name);
+            boardRoot.transform.SetParent(parent, false);
+            boardRoot.transform.localPosition = pos;
+            boardRoot.transform.localRotation = Quaternion.Euler(euler);
+
+            // Physical dark matte bezel mounted behind the canvas (+localZ)
+            CreateBox(
+                boardRoot.transform,
+                "Bezel",
+                new Vector3(0f, 0f, 0.055f),
+                new Vector3(metersSize.x + 0.14f, metersSize.y + 0.14f, 0.08f),
+                frameMat);
+
+            if (addFloorStand)
+            {
+                float bezelHalfH = (metersSize.y + 0.14f) * 0.5f;
+                float legHeight = Mathf.Max(0.25f, pos.y - bezelHalfH);
+                float legCenterY = -bezelHalfH - (legHeight * 0.5f);
+                float legOffsetX = metersSize.x * 0.34f;
+                CreateBox(boardRoot.transform, "StandLegLeft", new Vector3(-legOffsetX, legCenterY, 0.055f), new Vector3(0.10f, legHeight, 0.10f), frameMat);
+                CreateBox(boardRoot.transform, "StandLegRight", new Vector3(legOffsetX, legCenterY, 0.055f), new Vector3(0.10f, legHeight, 0.10f), frameMat);
+                CreateBox(boardRoot.transform, "StandBase", new Vector3(0f, -pos.y + 0.03f, 0.055f), new Vector3(metersSize.x * 0.82f, 0.06f, 0.42f), frameMat);
+            }
+
+            // WorldSpace Canvas (front surface faces local -Z)
+            GameObject canvasObj = new GameObject("Canvas");
+            canvasObj.transform.SetParent(boardRoot.transform, false);
+            canvasObj.transform.localPosition = Vector3.zero;
+            canvasObj.transform.localRotation = Quaternion.identity;
+            float scale = 1f / pixelsPerMeter;
+            canvasObj.transform.localScale = new Vector3(scale, scale, scale);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform rootRt = canvasObj.GetComponent<RectTransform>();
+            rootRt.sizeDelta = new Vector2(pxW, pxH);
+
+            // Dark-glass background panel
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.055f, 0.075f, 0.118f, 0.97f);
+
+            // Top glowing accent bar
+            CreateUiRectImage(
+                canvasObj.transform,
+                "TopAccentBar",
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(0f, -14f),
+                Vector2.zero,
+                accentColor);
+
+            // Category badge pill
+            TextMeshProUGUI badgeTmp = CreateBoardText(
+                canvasObj.transform,
+                "Badge",
+                badge,
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(56f, -68f),
+                new Vector2(-56f, -26f),
+                24f,
+                accentColor,
+                FontStyles.Bold,
+                TextAlignmentOptions.MidlineLeft,
+                false,
+                20f,
+                24f);
+            badgeTmp.characterSpacing = 4f;
+
+            // Main board headline
+            CreateBoardText(
+                canvasObj.transform,
+                "Headline",
+                headline,
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(56f, -142f),
+                new Vector2(-56f, -72f),
+                44f,
+                Color.white,
+                FontStyles.Bold,
+                TextAlignmentOptions.MidlineLeft,
+                true,
+                30f,
+                46f);
+
+            // Thin horizontal header divider
+            CreateUiRectImage(
+                canvasObj.transform,
+                "HeaderDivider",
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(56f, -158f),
+                new Vector2(-56f, -155f),
+                new Color(accentColor.r, accentColor.g, accentColor.b, 0.45f));
+
+            // Main rich-text body with auto-sizing guard against overflow
+            TextMeshProUGUI bodyTmp = CreateBoardText(
+                canvasObj.transform,
+                "Body",
+                bodyRichText,
+                new Vector2(0f, 0f),
+                new Vector2(1f, 1f),
+                new Vector2(56f, 82f),
+                new Vector2(-56f, -176f),
+                27f,
+                new Color(0.89f, 0.92f, 0.96f, 1f),
+                FontStyles.Normal,
+                TextAlignmentOptions.TopLeft,
+                true,
+                19f,
+                28f);
+            bodyTmp.lineSpacing = 8f;
+
+            // Subtle footer strip
+            CreateUiRectImage(
+                canvasObj.transform,
+                "FooterBar",
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                Vector2.zero,
+                new Vector2(0f, 64f),
+                new Color(0.09f, 0.12f, 0.19f, 1f));
+
+            CreateBoardText(
+                canvasObj.transform,
+                "Footer",
+                footerText,
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(56f, 10f),
+                new Vector2(-56f, 54f),
+                21f,
+                new Color(0.68f, 0.78f, 0.90f, 1f),
+                FontStyles.Bold,
+                TextAlignmentOptions.MidlineLeft,
+                true,
+                15f,
+                22f);
+        }
+
+        private static void CreateCompactBanner(
+            Transform parent,
+            string name,
+            Vector3 pos,
+            Vector3 euler,
+            Vector2 metersSize,
+            Color accentColor,
+            string title,
+            string subtitle,
+            Material frameMat)
+        {
+            const float pixelsPerMeter = 400f;
+            float pxW = metersSize.x * pixelsPerMeter;
+            float pxH = metersSize.y * pixelsPerMeter;
+
+            GameObject bannerRoot = new GameObject(name);
+            bannerRoot.transform.SetParent(parent, false);
+            bannerRoot.transform.localPosition = pos;
+            bannerRoot.transform.localRotation = Quaternion.Euler(euler);
+
+            CreateBox(
+                bannerRoot.transform,
+                "Bezel",
+                new Vector3(0f, 0f, 0.045f),
+                new Vector3(metersSize.x + 0.08f, metersSize.y + 0.08f, 0.06f),
+                frameMat);
+
+            GameObject canvasObj = new GameObject("Canvas");
+            canvasObj.transform.SetParent(bannerRoot.transform, false);
+            canvasObj.transform.localPosition = Vector3.zero;
+            canvasObj.transform.localRotation = Quaternion.identity;
+            float scale = 1f / pixelsPerMeter;
+            canvasObj.transform.localScale = new Vector3(scale, scale, scale);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform rootRt = canvasObj.GetComponent<RectTransform>();
+            rootRt.sizeDelta = new Vector2(pxW, pxH);
+
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.055f, 0.075f, 0.125f, 0.96f);
+
+            CreateUiRectImage(
+                canvasObj.transform,
+                "AccentStrip",
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(0f, -8f),
+                Vector2.zero,
+                accentColor);
+
+            CreateBoardText(
+                canvasObj.transform,
+                "Title",
+                title,
+                new Vector2(0f, 0.46f),
+                new Vector2(1f, 1f),
+                new Vector2(24f, 0f),
+                new Vector2(-24f, -12f),
+                38f,
+                Color.white,
+                FontStyles.Bold,
+                TextAlignmentOptions.Center,
+                true,
+                18f,
+                46f);
+
+            CreateBoardText(
+                canvasObj.transform,
+                "Subtitle",
+                subtitle,
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0.48f),
+                new Vector2(24f, 8f),
+                new Vector2(-24f, 0f),
+                24f,
+                new Color(0.75f, 0.86f, 0.98f, 1f),
+                FontStyles.Normal,
+                TextAlignmentOptions.Center,
+                true,
+                14f,
+                28f);
+        }
+
+        private static void CreateUiRectImage(
+            Transform parent,
+            string name,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 offsetMin,
+            Vector2 offsetMax,
+            Color color)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = offsetMin;
+            rt.offsetMax = offsetMax;
+            Image img = go.AddComponent<Image>();
+            img.color = color;
+        }
+
+        private static TextMeshProUGUI CreateBoardText(
+            Transform parent,
+            string name,
+            string text,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 offsetMin,
+            Vector2 offsetMax,
+            float fontSize,
+            Color color,
+            FontStyles style,
+            TextAlignmentOptions alignment,
+            bool autoSize,
+            float minSize,
+            float maxSize)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = offsetMin;
+            rt.offsetMax = offsetMax;
+
+            TextMeshProUGUI tmp = go.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset defaultFont = ResolveDefaultTmpFont();
+            if (defaultFont != null)
+            {
+                tmp.font = defaultFont;
+            }
+            tmp.text = text;
+            tmp.fontSize = fontSize;
+            tmp.color = color;
+            tmp.fontStyle = style;
+            tmp.alignment = alignment;
+            tmp.richText = true;
+            tmp.enableWordWrapping = true;
+            tmp.enableAutoSizing = autoSize;
+            if (autoSize)
+            {
+                tmp.fontSizeMin = minSize;
+                tmp.fontSizeMax = maxSize;
+            }
+            return tmp;
         }
     }
 }
