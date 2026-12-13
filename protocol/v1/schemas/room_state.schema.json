@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrvideo.local/protocol/v1/schemas/room_state.schema.json",
+  "title": "VR-Video v1 Web-Remote Room State",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "room",
+    "revision",
+    "updatedAt",
+    "items"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "protocolVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "room": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 15
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "maxSlots": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16
+    },
+    "pinProtected": {
+      "type": "boolean"
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "required": ["slot", "title", "mediaType"],
+        "additionalProperties": true,
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 15
+          },
+          "globalSlot": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "artist": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "duration": {
+            "type": "number",
+            "minimum": 0
+          },
+          "mediaType": {
+            "type": "string",
+            "enum": ["video", "audio", "live"]
+          },
+          "preferredBackend": {
+            "type": "string",
+            "enum": ["auto", "avpro", "unity"]
+          },
+          "submittedBy": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "addedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hasThumbnail": {
+            "type": "boolean"
+          },
+          "hasSubtitles": {
+            "type": "boolean"
+          },
+          "sourceUrl": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        }
+      }
+    }
+  }
+}

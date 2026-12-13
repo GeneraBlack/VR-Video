@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 Platform = Literal["pc", "android", "ios"]
 BackendChoice = Literal["avpro", "unity"]
 PreferredBackend = Literal["auto", "avpro", "unity"]
+PreferredAudioLang = Literal["auto", "deu", "eng"]
 MediaType = Literal["video", "audio", "live"]
 PlaylistKind = Literal["playlist", "live", "radio"]
 ServerListKind = Literal["jellyfin", "json_catalog", "manual"]
@@ -62,6 +63,18 @@ class RemoteConfigPayload(BaseModel):
     notice: str = Field(default="", max_length=240)
     defaults: ClientDefaults = Field(default_factory=ClientDefaults)
     domainBackendOverrides: dict[str, BackendChoice] = Field(default_factory=dict)
+    remoteRoomsCount: int = Field(default=16, ge=0, le=16)
+    subtitlesEnabled: bool = True
+    sponsorBlockEnabled: bool = False
+    mobileTranscodeEnabled: bool = False
+    preferredAudioLang: PreferredAudioLang = "auto"
+
+
+class ChapterItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    t: float = Field(ge=0.0)
+    title: str = Field(min_length=1, max_length=120)
 
 
 class CatalogItem(BaseModel):
@@ -75,6 +88,13 @@ class CatalogItem(BaseModel):
     preferredBackend: PreferredBackend = "auto"
     sourceId: str = Field(default="", max_length=128)
     sourceUrl: str = Field(default="", max_length=2048)
+    hasThumbnail: bool = False
+    hasSubtitles: bool = False
+    chapters: list[ChapterItem] = Field(default_factory=list)
+    skipSegments: list[list[float]] = Field(default_factory=list)
+
+
+CatalogTrack = CatalogItem
 
 
 class CatalogPlaylist(BaseModel):
@@ -112,6 +132,10 @@ class PlaylistEntrySource(BaseModel):
     duration: float = 0.0
     mediaType: MediaType | None = None
     preferredBackend: PreferredBackend = "auto"
+    thumbnailUrl: str = ""
+    hasSubtitles: bool = False
+    chapters: list[ChapterItem] = Field(default_factory=list)
+    skipSegments: list[list[float]] = Field(default_factory=list)
 
 
 class PlaylistSourceConfig(BaseModel):
@@ -142,6 +166,13 @@ class ServerSettings(BaseModel):
     communityMaxEntries: int = Field(default=100, ge=1, le=200)
     communityRateLimitPerHour: int = Field(default=10, ge=1, le=120)
     communityPasscodeHash: str = Field(default="", max_length=256)
+    enableSubtitles: bool = True
+    enableSponsorBlock: bool = False
+    enableMobileTranscode: bool = False
+    maxConcurrentTranscodes: int = Field(default=2, ge=1, le=4)
+    preferredAudioLang: PreferredAudioLang = "auto"
+    enablePublicSearch: bool = True
+    enableWebRemoteRooms: bool = True
     defaults: ClientDefaults = Field(default_factory=ClientDefaults)
     domainBackendOverrides: dict[str, BackendChoice] = Field(
         default_factory=lambda: {
@@ -161,6 +192,12 @@ class ResolvedSlotTarget(BaseModel):
     mediaType: MediaType = "video"
     preferredBackend: PreferredBackend = "auto"
     sourceId: str = ""
+    thumbnailUrl: str = ""
+    hasSubtitles: bool = False
+    jellyfinItemId: str = ""
+    jellyfinBaseUrl: str = ""
+    jellyfinApiKey: str = ""
+    mediaSource: dict[str, Any] | None = None
 
 
 class ServerListEntrySource(BaseModel):
@@ -170,6 +207,12 @@ class ServerListEntrySource(BaseModel):
     duration: float = 0.0
     mediaType: MediaType | None = None
     preferredBackend: PreferredBackend = "auto"
+    thumbnailUrl: str = ""
+    hasSubtitles: bool = False
+    jellyfinItemId: str = ""
+    jellyfinBaseUrl: str = ""
+    jellyfinApiKey: str = ""
+    mediaSource: dict[str, Any] | None = None
 
 
 class ServerListSourceConfig(BaseModel):
@@ -227,6 +270,8 @@ class ServerListItem(BaseModel):
     mediaType: MediaType = "video"
     preferredBackend: PreferredBackend = "auto"
     sourceUrl: str = Field(default="", max_length=2048)
+    hasThumbnail: bool = False
+    hasSubtitles: bool = False
 
 
 class ServerListPagePayload(BaseModel):
@@ -250,6 +295,12 @@ class ResolvedServerListTarget(BaseModel):
     duration: float = 0.0
     mediaType: MediaType = "video"
     preferredBackend: PreferredBackend = "auto"
+    thumbnailUrl: str = ""
+    hasSubtitles: bool = False
+    jellyfinItemId: str = ""
+    jellyfinBaseUrl: str = ""
+    jellyfinApiKey: str = ""
+    mediaSource: dict[str, Any] | None = None
 
 
 class CommunitySubmission(BaseModel):

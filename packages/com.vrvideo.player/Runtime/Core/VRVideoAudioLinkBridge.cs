@@ -32,6 +32,13 @@ namespace VRVideo
         public float volume = 0.7f;
         public bool isMuted = false;
 
+        [Header("Spatial Audio")]
+        [Tooltip("False = Global 2D audio (spatialBlend 0.0), True = 3D spatialized audio (spatialBlend 0.85).")]
+        public bool spatialAudio = false;
+
+        private const float SPATIAL_BLEND_2D = 0f;
+        private const float SPATIAL_BLEND_3D = 0.85f;
+
         private AudioSource _activeSource;
 
         private void Start()
@@ -41,6 +48,7 @@ namespace VRVideo
                 _activeSource = unityVideoAudioSource != null ? unityVideoAudioSource : avProAudioSource;
             }
             ApplyVolume();
+            ApplySpatialAudio();
             SyncAudioLinkSource();
         }
 
@@ -99,6 +107,23 @@ namespace VRVideo
             ApplyVolume();
         }
 
+        public void SetSpatialAudio(bool spatial)
+        {
+            spatialAudio = spatial;
+            ApplySpatialAudio();
+        }
+
+        public bool IsSpatialAudio()
+        {
+            return spatialAudio;
+        }
+
+        public void ToggleSpatialAudio()
+        {
+            spatialAudio = !spatialAudio;
+            ApplySpatialAudio();
+        }
+
         private void ApplyVolume()
         {
             float effective = isMuted ? 0f : volume;
@@ -123,6 +148,32 @@ namespace VRVideo
                     {
                         extraSpeakers[i].volume = effective;
                         extraSpeakers[i].mute = isMuted;
+                    }
+                }
+            }
+        }
+
+        private void ApplySpatialAudio()
+        {
+            float blend = spatialAudio ? SPATIAL_BLEND_3D : SPATIAL_BLEND_2D;
+
+            if (unityVideoAudioSource != null)
+            {
+                unityVideoAudioSource.spatialBlend = blend;
+            }
+
+            if (avProAudioSource != null)
+            {
+                avProAudioSource.spatialBlend = blend;
+            }
+
+            if (extraSpeakers != null)
+            {
+                for (int i = 0; i < extraSpeakers.Length; i++)
+                {
+                    if (extraSpeakers[i] != null)
+                    {
+                        extraSpeakers[i].spatialBlend = blend;
                     }
                 }
             }

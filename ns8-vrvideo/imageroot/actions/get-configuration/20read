@@ -12,6 +12,14 @@ server_lists = read_server_lists()
 community_entries = read_community_entries()
 host = os.environ.get("TRAEFIK_HOST", "")
 
+try:
+    max_concurrent_transcodes = max(1, min(4, int(settings.get("maxConcurrentTranscodes", 2))))
+except (TypeError, ValueError):
+    max_concurrent_transcodes = 2
+
+raw_audio_lang = str(settings.get("preferredAudioLang", "auto") or "auto").strip().lower()
+preferred_audio_lang = raw_audio_lang if raw_audio_lang in ("auto", "deu", "eng") else "auto"
+
 config = {
     "host": host,
     "lets_encrypt": os.environ.get("TRAEFIK_LETS_ENCRYPT", "False").lower() == "true",
@@ -33,6 +41,13 @@ config = {
     "communityMaxEntries": int(settings.get("communityMaxEntries", 100)),
     "communityRateLimitPerHour": int(settings.get("communityRateLimitPerHour", 10)),
     "hasCommunityPasscode": bool(settings.get("communityPasscodeHash", "")),
+    "enableSubtitles": bool(settings.get("enableSubtitles", True)),
+    "enableSponsorBlock": bool(settings.get("enableSponsorBlock", False)),
+    "enableMobileTranscode": bool(settings.get("enableMobileTranscode", False)),
+    "maxConcurrentTranscodes": max_concurrent_transcodes,
+    "preferredAudioLang": preferred_audio_lang,
+    "enablePublicSearch": bool(settings.get("enablePublicSearch", True)),
+    "enableWebRemoteRooms": bool(settings.get("enableWebRemoteRooms", True)),
     "playlists": playlists,
     "serverLists": server_lists,
     "communityEntries": community_entries,

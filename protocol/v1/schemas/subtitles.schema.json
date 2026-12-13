@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrvideo.local/protocol/v1/schemas/subtitles.schema.json",
+  "title": "VR-Video v1 Compact Subtitles",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "lang",
+    "cues"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "protocolVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "lang": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "source": {
+      "type": "string",
+      "enum": ["jellyfin", "ytdlp", "direct", "manual"]
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "cues": {
+      "type": "array",
+      "maxItems": 2500,
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          { "type": "number", "minimum": 0 },
+          { "type": "number", "minimum": 0 },
+          { "type": "string", "minLength": 1, "maxLength": 512 }
+        ],
+        "minItems": 3,
+        "maxItems": 3,
+        "items": false
+      }
+    }
+  }
+}

@@ -3,12 +3,25 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
-from urllib.parse import urlparse
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
-from .models import DEFAULT_AUDIO_EXTENSIONS, MediaType, Platform, PlaylistEntrySource, ServerSettings
+import httpx
+
+from .community import sanitize_text
+from .models import (
+    DEFAULT_AUDIO_EXTENSIONS,
+    ChapterItem,
+    MediaType,
+    Platform,
+    PlaylistEntrySource,
+    ServerSettings,
+)
 from .security import DnsResolver, validate_external_url_async
 from .updater import YtdlpUpdater
 
@@ -17,6 +30,90 @@ logger = logging.getLogger(__name__)
 DIRECT_VIDEO_EXTENSIONS = (".mp4", ".m4v", ".webm", ".m3u8")
 MAX_CACHE_ENTRIES = 1024
 MAX_CONCURRENT_EXTRACTIONS = 4
+MAX_CHAPTERS_PER_TRACK = 24
+MAX_SKIP_SEGMENTS_PER_TRACK = 32
+SPONSORBLOCK_API_URL = "https://sponsor.ajay.app/api/skipSegments"
+SPONSORBLOCK_TIMEOUT_SECONDS = 2.0
+SPONSORBLOCK_CACHE_TTL_SECONDS = 24 * 3600
+MAX_SPONSORBLOCK_CACHE_ENTRIES = 1024
+_YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
+
+
+def extract_youtube_video_id(url: str) -> str | None:
+    """Extract canonical YouTube video ID from watch, youtu.be, shorts, live, or embed URLs."""
+    parsed = urlparse((url or "").strip())
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or ""
+    candidate = ""
+    if host in ("youtu.be", "www.youtu.be"):
+        candidate = path.lstrip("/").split("/", 1)[0]
+    elif host == "youtube.com" or host.endswith(".youtube.com"):
+        if path.startswith(("/shorts/", "/live/", "/embed/")):
+            parts = path.strip("/").split("/")
+            if len(parts) >= 2:
+                candidate = parts[1]
+        else:
+            qs = parse_qs(parsed.query)
+            vals = qs.get("v")
+            if vals:
+                candidate = vals[0]
+    if candidate and _YOUTUBE_ID_RE.match(candidate):
+        return candidate
+    return None
+
+
+def extract_thumbnail_from_info(info: dict[str, Any], *, fallback_url: str = "") -> str:
+    """Extract a valid http(s) thumbnail URL from yt-dlp metadata, with YouTube hqdefault fallback."""
+    raw_thumb = info.get("thumbnail")
+    if isinstance(raw_thumb, str) and raw_thumb.strip().lower().startswith(("http://", "https://")):
+        return raw_thumb.strip()[:2048]
+    thumbs = info.get("thumbnails")
+    if isinstance(thumbs, list):
+        for cand in reversed(thumbs):
+            if isinstance(cand, dict) and isinstance(cand.get("url"), str):
+                u = cand["url"].strip()
+                if u.lower().startswith(("http://", "https://")):
+                    return u[:2048]
+    vid = extract_youtube_video_id(fallback_url)
+    if vid:
+        return f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+    return ""
+
+
+def extract_chapters_from_info(
+    info: dict[str, Any],
+    *,
+    max_chapters: int = MAX_CHAPTERS_PER_TRACK,
+) -> list[ChapterItem]:
+    """Parse up to 24 sanitized chapters ({t, title}) from yt-dlp metadata."""
+    raw = info.get("chapters")
+    if not isinstance(raw, list):
+        return []
+    out: list[ChapterItem] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        start_raw = entry.get("start_time")
+        if start_raw is None:
+            start_raw = entry.get("t")
+        if not isinstance(start_raw, (int, float)) or start_raw < 0:
+            continue
+        title = sanitize_text(str(entry.get("title") or ""), 120)
+        if not title:
+            continue
+        out.append(ChapterItem(t=round(float(start_raw), 2), title=title))
+    out.sort(key=lambda c: c.t)
+    return out[: max(1, min(int(max_chapters), 64))]
+
+
+def detect_has_subtitles_from_info(info: dict[str, Any], url: str = "") -> bool:
+    subs = info.get("subtitles")
+    if isinstance(subs, dict) and any(subs.values()):
+        return True
+    auto_subs = info.get("automatic_captions")
+    if isinstance(auto_subs, dict) and any(auto_subs.values()):
+        return True
+    return extract_youtube_video_id(url) is not None
 
 
 class ExtractionError(RuntimeError):
@@ -32,6 +129,9 @@ class ResolvedStream:
     title: str
     expires_at: float
     http_headers: dict[str, str]
+    thumbnail_url: str = ""
+    has_subtitles: bool = False
+    chapters: list[ChapterItem] = field(default_factory=list)
 
 
 def detect_media_type_from_url(
@@ -109,17 +209,92 @@ class MediaResolver:
         resolve_dns: bool = True,
         max_cache_entries: int = MAX_CACHE_ENTRIES,
         max_concurrent_extractions: int = MAX_CONCURRENT_EXTRACTIONS,
+        http_client: httpx.AsyncClient | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.updater = updater
         self._dns_resolver = dns_resolver
         self._resolve_dns = resolve_dns
         self._max_cache_entries = max(16, max_cache_entries)
+        self._http_client = http_client
+        self._clock = clock
         self._cache: OrderedDict[tuple[str, Platform, bool], ResolvedStream] = OrderedDict()
         self._inflight: dict[tuple[str, Platform, bool], asyncio.Task[ResolvedStream]] = {}
         self._semaphore = asyncio.Semaphore(max(1, max_concurrent_extractions))
+        self._sb_cache: OrderedDict[str, tuple[float, list[list[float]]]] = OrderedDict()
+
+    def set_http_client(self, client: httpx.AsyncClient | None) -> None:
+        self._http_client = client
 
     def clear_cache(self) -> None:
         self._cache.clear()
+
+    def clear_sponsorblock_cache(self) -> None:
+        self._sb_cache.clear()
+
+    async def fetch_sponsorblock_segments(self, video_id: str) -> list[list[float]]:
+        """Query public SponsorBlock API for skip segments (fail-open, 2s timeout, 24h cache)."""
+        clean_id = (video_id or "").strip()
+        if not clean_id or not _YOUTUBE_ID_RE.match(clean_id):
+            return []
+
+        now = self._clock()
+        expired = [k for k, (exp, _) in self._sb_cache.items() if exp <= now]
+        for k in expired:
+            self._sb_cache.pop(k, None)
+
+        hit = self._sb_cache.get(clean_id)
+        if hit is not None and hit[0] > now:
+            self._sb_cache.move_to_end(clean_id)
+            return [list(seg) for seg in hit[1]]
+
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(
+            follow_redirects=False,
+            timeout=httpx.Timeout(SPONSORBLOCK_TIMEOUT_SECONDS, read=SPONSORBLOCK_TIMEOUT_SECONDS),
+        )
+        segments: list[list[float]] = []
+        try:
+            query = urlencode(
+                {
+                    "videoID": clean_id,
+                    "categories": json.dumps(["sponsor", "selfpromo", "interaction", "intro", "outro"]),
+                }
+            )
+            req_url = f"{SPONSORBLOCK_API_URL}?{query}"
+            resp = await asyncio.wait_for(
+                client.get(req_url, headers={"Accept": "application/json"}),
+                timeout=SPONSORBLOCK_TIMEOUT_SECONDS,
+            )
+            if resp.status_code == 200:
+                raw = resp.json()
+                if isinstance(raw, list):
+                    for item in raw:
+                        if not isinstance(item, dict):
+                            continue
+                        seg = item.get("segment")
+                        if (
+                            isinstance(seg, list)
+                            and len(seg) == 2
+                            and isinstance(seg[0], (int, float))
+                            and isinstance(seg[1], (int, float))
+                            and 0.0 <= float(seg[0]) < float(seg[1])
+                        ):
+                            segments.append([round(float(seg[0]), 2), round(float(seg[1]), 2)])
+                    segments.sort(key=lambda s: (s[0], s[1]))
+                    segments = segments[:MAX_SKIP_SEGMENTS_PER_TRACK]
+        except Exception as exc:
+            logger.debug("SponsorBlock lookup failed (fail-open) for %s: %s", clean_id, exc)
+            segments = []
+        finally:
+            if own_client:
+                await client.aclose()
+
+        while len(self._sb_cache) >= MAX_SPONSORBLOCK_CACHE_ENTRIES:
+            self._sb_cache.popitem(last=False)
+        self._sb_cache[clean_id] = (self._clock() + SPONSORBLOCK_CACHE_TTL_SECONDS, segments)
+        self._sb_cache.move_to_end(clean_id)
+        return [list(seg) for seg in segments]
 
     def _prune_cache(self, now: float) -> None:
         expired = [k for k, v in self._cache.items() if v.expires_at <= now]
@@ -306,6 +481,9 @@ class MediaResolver:
             title=str(info.get("title") or source_url)[:160],
             expires_at=time.monotonic() + ttl,
             http_headers=headers,
+            thumbnail_url=extract_thumbnail_from_info(info, fallback_url=source_url),
+            has_subtitles=detect_has_subtitles_from_info(info, source_url),
+            chapters=extract_chapters_from_info(info),
         )
 
     async def expand_playlist(
@@ -375,13 +553,27 @@ class MediaResolver:
                 if is_live
                 else (detect_media_type_from_url(str(item_url), settings.defaults.audioExtensions) or "video")
             )
+            item_url_str = str(item_url)
+            thumb_url = extract_thumbnail_from_info(entry, fallback_url=item_url_str)
+            chapters = extract_chapters_from_info(entry)
+            has_subs = settings.enableSubtitles and detect_has_subtitles_from_info(entry, item_url_str)
+            skip_segs: list[list[float]] = []
+            if settings.enableSponsorBlock:
+                vid = extract_youtube_video_id(item_url_str)
+                if vid:
+                    skip_segs = await self.fetch_sponsorblock_segments(vid)
+
             results.append(
                 PlaylistEntrySource(
-                    url=str(item_url),
-                    title=str(entry.get("title") or item_url)[:160],
+                    url=item_url_str,
+                    title=str(entry.get("title") or item_url_str)[:160],
                     artist=str(entry.get("uploader") or entry.get("channel") or "")[:120],
                     duration=duration,
                     mediaType=detected,
+                    thumbnailUrl=thumb_url,
+                    hasSubtitles=has_subs,
+                    chapters=chapters,
+                    skipSegments=skip_segs,
                 )
             )
         return results

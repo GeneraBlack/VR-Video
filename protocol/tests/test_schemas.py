@@ -1,0 +1,243 @@
+import json
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator, ValidationError
+
+ROOT = Path(__file__).resolve().parents[1] / "v1"
+SCHEMAS_DIR = ROOT / "schemas"
+FIXTURES_DIR = ROOT / "fixtures"
+
+ALL_SCHEMA_NAMES = [
+    "config",
+    "catalog",
+    "error",
+    "server_lists_index",
+    "server_lists_page",
+    "room_state",
+    "subtitles",
+]
+
+
+def _load_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _validator(schema_name: str) -> Draft202012Validator:
+    schema = _load_json(SCHEMAS_DIR / f"{schema_name}.schema.json")
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+@pytest.mark.parametrize("schema_name", ALL_SCHEMA_NAMES)
+def test_all_v1_schemas_are_valid_draft_2020_12_and_allow_additional_props(schema_name: str) -> None:
+    schema = _load_json(SCHEMAS_DIR / f"{schema_name}.schema.json")
+    Draft202012Validator.check_schema(schema)
+    assert schema.get("additionalProperties") is True
+    if schema_name != "error":
+        assert schema["properties"]["protocolVersion"]["const"] == 1
+
+
+def test_catalog_additive_fields_validate_and_stay_backwards_compatible() -> None:
+    validator = _validator("catalog")
+    # Existing v1.0 fixture without new fields MUST still pass
+    base = _load_json(FIXTURES_DIR / "catalog.valid.json")
+    validator.validate(base)
+
+    # Enriched v1.3-v1.5 catalog item with thumbnails, subtitles, chapters, and skipSegments
+    enriched = _load_json(FIXTURES_DIR / "catalog.valid.json")
+    enriched["playlists"][0]["items"][0].update(
+        {
+            "hasThumbnail": True,
+            "hasSubtitles": True,
+            "chapters": [
+                {"t": 0.0, "title": "Intro"},
+                {"t": 45.5, "title": "Main Set"},
+            ],
+            "skipSegments": [[10.0, 22.5], [120.0, 135.2]],
+            "futureClientField": "ignored-safely",
+        }
+    )
+    validator.validate(enriched)
+
+
+def test_catalog_rejects_malformed_chapters_or_skip_segments() -> None:
+    validator = _validator("catalog")
+
+    bad_chapters = _load_json(FIXTURES_DIR / "catalog.valid.json")
+    bad_chapters["playlists"][0]["items"][0]["chapters"] = [{"t": -5, "title": "Negative"}]
+    with pytest.raises(ValidationError):
+        validator.validate(bad_chapters)
+
+    bad_skip = _load_json(FIXTURES_DIR / "catalog.valid.json")
+    bad_skip["playlists"][0]["items"][0]["skipSegments"] = [[1.0, 2.0, 3.0]]
+    with pytest.raises(ValidationError):
+        validator.validate(bad_skip)
+
+    bad_thumb_type = _load_json(FIXTURES_DIR / "catalog.valid.json")
+    bad_thumb_type["playlists"][0]["items"][0]["hasThumbnail"] = "yes"
+    with pytest.raises(ValidationError):
+        validator.validate(bad_thumb_type)
+
+
+def test_server_lists_page_additive_thumbnail_and_subtitle_flags() -> None:
+    validator = _validator("server_lists_page")
+    payload = {
+        "protocolVersion": 1,
+        "revision": 3,
+        "page": 0,
+        "pageSize": 64,
+        "totalPages": 1,
+        "items": [
+            {
+                "slot": 0,
+                "listId": "movies",
+                "title": "Sample Film (2024)",
+                "subtitle": "Sci-Fi · 1h 45m",
+                "duration": 6300,
+                "mediaType": "video",
+                "preferredBackend": "auto",
+                "sourceUrl": "https://cdn.example.com/Videos/abc/stream.mp4?Static=true",
+                "hasThumbnail": True,
+                "hasSubtitles": True,
+            },
+            {
+                # Legacy item omitting optional flags MUST remain valid
+                "slot": 1,
+                "listId": "movies",
+                "title": "Legacy Entry",
+                "duration": 120,
+                "mediaType": "audio",
+            },
+        ],
+    }
+    validator.validate(payload)
+
+    payload["items"][0]["hasSubtitles"] = 1
+    with pytest.raises(ValidationError):
+        validator.validate(payload)
+
+
+def test_config_additive_feature_flags_and_nested_features() -> None:
+    validator = _validator("config")
+    # Existing v1.0 fixture MUST still pass
+    validator.validate(_load_json(FIXTURES_DIR / "config.valid.json"))
+
+    # Top-level optional flags
+    top_level = _load_json(FIXTURES_DIR / "config.valid.json")
+    top_level.update(
+        {
+            "remoteRoomsCount": 16,
+            "subtitlesEnabled": True,
+            "sponsorBlockEnabled": False,
+            "mobileTranscodeEnabled": False,
+            "preferredAudioLang": "deu",
+        }
+    )
+    validator.validate(top_level)
+
+    # Nested features object
+    nested = _load_json(FIXTURES_DIR / "config.valid.json")
+    nested["features"] = {
+        "remoteRoomsCount": 16,
+        "subtitlesEnabled": True,
+        "sponsorBlockEnabled": True,
+        "mobileTranscodeEnabled": True,
+        "preferredAudioLang": "auto",
+    }
+    validator.validate(nested)
+
+    # Reject out-of-range remoteRoomsCount
+    bad_rooms = _load_json(FIXTURES_DIR / "config.valid.json")
+    bad_rooms["remoteRoomsCount"] = 32
+    with pytest.raises(ValidationError):
+        validator.validate(bad_rooms)
+
+    # Reject invalid preferredAudioLang
+    bad_lang = _load_json(FIXTURES_DIR / "config.valid.json")
+    bad_lang["preferredAudioLang"] = "INVALID_999"
+    with pytest.raises(ValidationError):
+        validator.validate(bad_lang)
+
+
+def test_room_state_schema_validates_valid_and_rejects_invalid() -> None:
+    validator = _validator("room_state")
+    valid = {
+        "protocolVersion": 1,
+        "room": 4,
+        "revision": 7,
+        "updatedAt": "2026-12-13T10:00:00Z",
+        "expiresAt": "2026-12-13T22:00:00Z",
+        "maxSlots": 16,
+        "pinProtected": False,
+        "items": [
+            {
+                "slot": 0,
+                "globalSlot": 64,
+                "seq": 1,
+                "title": "Sample Stream",
+                "artist": "Creator",
+                "duration": 180.5,
+                "mediaType": "video",
+                "preferredBackend": "auto",
+                "submittedBy": "Guest",
+                "addedAt": "2026-12-13T10:00:00Z",
+                "hasThumbnail": True,
+                "hasSubtitles": False,
+                "sourceUrl": "https://media.example.com/video.mp4",
+            }
+        ],
+        "extraForwardCompatField": True,
+    }
+    validator.validate(valid)
+
+    # Out-of-range room id (must be 0..15)
+    bad_room = dict(valid, room=16)
+    with pytest.raises(ValidationError):
+        validator.validate(bad_room)
+
+    # Out-of-range slot id (must be 0..15)
+    bad_slot = dict(valid, items=[dict(valid["items"][0], slot=16)])
+    with pytest.raises(ValidationError):
+        validator.validate(bad_slot)
+
+    # Wrong protocol version
+    bad_ver = dict(valid, protocolVersion=2)
+    with pytest.raises(ValidationError):
+        validator.validate(bad_ver)
+
+
+def test_subtitles_schema_validates_valid_and_rejects_invalid() -> None:
+    validator = _validator("subtitles")
+    valid = {
+        "protocolVersion": 1,
+        "lang": "de",
+        "label": "Deutsch",
+        "source": "jellyfin",
+        "truncated": False,
+        "cues": [
+            [1.25, 4.5, "Hallo Welt"],
+            [5.0, 8.2, "Zweite Zeile\nFortsetzung"],
+        ],
+    }
+    validator.validate(valid)
+
+    # Reject wrong tuple length
+    bad_tuple = dict(valid, cues=[[1.0, 2.0]])
+    with pytest.raises(ValidationError):
+        validator.validate(bad_tuple)
+
+    # Reject negative timestamp
+    bad_time = dict(valid, cues=[[-0.5, 2.0, "Oops"]])
+    with pytest.raises(ValidationError):
+        validator.validate(bad_time)
+
+    # Reject empty cue text
+    bad_empty = dict(valid, cues=[[0.0, 2.0, ""]])
+    with pytest.raises(ValidationError):
+        validator.validate(bad_empty)
+
+    # Reject > 2500 cues
+    too_many = dict(valid, cues=[[float(i), float(i) + 0.5, "x"] for i in range(2501)])
+    with pytest.raises(ValidationError):
+        validator.validate(too_many)

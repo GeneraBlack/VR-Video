@@ -25,6 +25,8 @@ from .models import (
 from .resolver import MediaResolver, detect_media_type_from_url
 from .security import validate_external_url_async
 from .store import StateStore
+from .subtitles import select_jellyfin_subtitle_stream
+from .thumbnails import extract_jellyfin_thumbnail_url
 
 logger = logging.getLogger(__name__)
 MAX_REMOTE_CATALOG_BYTES = 16 * 1024 * 1024
@@ -129,6 +131,21 @@ def parse_cdnbean_or_generic_items(
         pref_raw = str(raw.get("preferredBackend") or "auto").strip().lower()
         pref = pref_raw if pref_raw in ("auto", "avpro", "unity") else "auto"
 
+        raw_thumb = str(
+            raw.get("thumbnailUrl")
+            or raw.get("ThumbnailUrl")
+            or raw.get("ImageUrl")
+            or raw.get("imageUrl")
+            or raw.get("PosterUrl")
+            or ""
+        ).strip()
+        thumb_url = raw_thumb[:2048] if raw_thumb.lower().startswith(("http://", "https://")) else ""
+        has_subs = bool(raw.get("hasSubtitles") or raw.get("HasSubtitles"))
+        jf_item_id = str(raw.get("jellyfinItemId") or "").strip()[:128]
+        jf_base_url = str(raw.get("jellyfinBaseUrl") or "").strip()[:2048]
+        jf_api_key = str(raw.get("jellyfinApiKey") or "").strip()[:256]
+        media_source = raw.get("mediaSource") if isinstance(raw.get("mediaSource"), dict) else None
+
         out.append(
             ServerListEntrySource(
                 url=url,
@@ -137,6 +154,12 @@ def parse_cdnbean_or_generic_items(
                 duration=max(0.0, dur_seconds),
                 mediaType=media_type,
                 preferredBackend=pref,  # type: ignore[arg-type]
+                thumbnailUrl=thumb_url,
+                hasSubtitles=has_subs,
+                jellyfinItemId=jf_item_id,
+                jellyfinBaseUrl=jf_base_url,
+                jellyfinApiKey=jf_api_key,
+                mediaSource=media_source,
             )
         )
     return out
@@ -283,6 +306,12 @@ class ServerListManager:
                         duration=duration,
                         mediaType=media_type,
                         preferredBackend=preferred,
+                        thumbnailUrl=entry.thumbnailUrl[:2048],
+                        hasSubtitles=bool(entry.hasSubtitles),
+                        jellyfinItemId=entry.jellyfinItemId,
+                        jellyfinBaseUrl=entry.jellyfinBaseUrl,
+                        jellyfinApiKey=entry.jellyfinApiKey,
+                        mediaSource=entry.mediaSource,
                     )
 
                     page_idx = slot // SERVER_LIST_PAGE_SIZE
@@ -296,6 +325,8 @@ class ServerListManager:
                             mediaType=media_type,
                             preferredBackend=preferred,
                             sourceUrl=public_url[:2048],
+                            hasThumbnail=bool(entry.thumbnailUrl),
+                            hasSubtitles=bool(entry.hasSubtitles),
                         )
                     )
 
@@ -370,7 +401,7 @@ class ServerListManager:
                     "sortOrder": source.sortOrder or "Ascending",
                     "startIndex": start_index,
                     "limit": batch_limit,
-                    "fields": "Genres,RunTimeTicks,ProductionYear,SeriesName,ParentIndexNumber,IndexNumber,Artists",
+                    "fields": "Genres,RunTimeTicks,ProductionYear,SeriesName,ParentIndexNumber,IndexNumber,Artists,ImageTags,MediaSources",
                 }
                 if source.parentId:
                     params["parentId"] = source.parentId
@@ -409,6 +440,31 @@ class ServerListManager:
 
                     artists = item.get("Artists")
                     artist_str = ", ".join(str(a) for a in artists[:2]) if isinstance(artists, list) else ""
+
+                    image_tags = item.get("ImageTags")
+                    has_thumb = bool(
+                        (isinstance(image_tags, dict) and image_tags.get("Primary"))
+                        or item.get("PrimaryImageTag")
+                        or item.get("SeriesPrimaryImageTag")
+                    )
+                    thumb_url = (
+                        extract_jellyfin_thumbnail_url(base, item_id)
+                        if has_thumb
+                        else ""
+                    )
+
+                    media_sources = item.get("MediaSources")
+                    primary_ms = (
+                        media_sources[0]
+                        if isinstance(media_sources, list) and media_sources and isinstance(media_sources[0], dict)
+                        else None
+                    )
+                    ms_streams = primary_ms.get("MediaStreams") if primary_ms else None
+                    has_subs = bool(
+                        isinstance(ms_streams, list)
+                        and select_jellyfin_subtitle_stream(ms_streams, preferred_lang=settings.preferredAudioLang) is not None
+                    )
+
                     normalized = {
                         "url": stream_url,
                         "Name": item.get("Name", ""),
@@ -421,6 +477,12 @@ class ServerListManager:
                         "RunTimeTicks": item.get("RunTimeTicks"),
                         "Artist": artist_str,
                         "mediaType": media_type,
+                        "thumbnailUrl": thumb_url,
+                        "hasSubtitles": has_subs,
+                        "jellyfinItemId": item_id,
+                        "jellyfinBaseUrl": base,
+                        "jellyfinApiKey": source.apiKey,
+                        "mediaSource": primary_ms,
                     }
                     parsed = parse_cdnbean_or_generic_items(
                         [normalized],

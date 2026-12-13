@@ -20,6 +20,7 @@ namespace VRVideo
         public const int LOCK_EVERYONE = 0;
         public const int LOCK_MASTER = 1;
         public const int LOCK_INSTANCE_OWNER = 2;
+        public const int LOCK_APPROVAL = 3;
 
         public const int PLATFORM_PC = 0;
         public const int PLATFORM_ANDROID = 1;
@@ -30,6 +31,19 @@ namespace VRVideo
         public const int SERVER_LIST_PAGE_SIZE = 64;
         public const int MAX_SERVER_LIST_PAGES = 32;
         public const int MAX_QUEUE_SIZE = 32;
+        public const int MAX_ROOMS = 16;
+        public const int MAX_ROOM_SLOTS = 16;
+        public const int MAX_PENDING_QUEUE = 8;
+
+        public const int STEREO_2D = 0;
+        public const int STEREO_SBS = 1;
+        public const int STEREO_OU = 2;
+
+        public const int ASPECT_16_9 = 0;
+        public const int ASPECT_21_9 = 1;
+        public const int ASPECT_4_3 = 2;
+
+        public const int VIS_MODE_COUNT = 5;
 
         public static string[] GetDefaultAudioExtensions()
         {
@@ -379,7 +393,17 @@ namespace VRVideo
                 return isInstanceOwner;
             }
 
+            if (lockMode == LOCK_APPROVAL)
+            {
+                return isMaster || isInstanceOwner;
+            }
+
             return false;
+        }
+
+        public static bool CanSubmitPending(int lockMode, bool isMaster, bool isInstanceOwner)
+        {
+            return lockMode == LOCK_APPROVAL && !isMaster && !isInstanceOwner;
         }
 
         public static float ClampVolume(float value)
@@ -631,6 +655,305 @@ namespace VRVideo
                 }
             }
             return -1;
+        }
+
+        /// <summary>
+        /// Selects the next queue index to play.
+        /// When fairQueueEnabled is false, always returns 0 (FIFO).
+        /// When fairQueueEnabled is true, performs deterministic round-robin across unique
+        /// owner player IDs (ordered circularly after lastOwnerId), preserving FIFO order
+        /// among items owned by the same player.
+        /// </summary>
+        public static int SelectNextQueueIndex(int[] ownerIds, int count, int lastOwnerId, bool fairQueueEnabled)
+        {
+            if (count <= 0)
+            {
+                return -1;
+            }
+
+            if (!fairQueueEnabled || ownerIds == null || ownerIds.Length == 0)
+            {
+                return 0;
+            }
+
+            int limit = count < ownerIds.Length ? count : ownerIds.Length;
+            if (limit <= 1 || lastOwnerId < 0)
+            {
+                return 0;
+            }
+
+            int bestAboveIdx = -1;
+            int bestAboveOwner = int.MaxValue;
+            int bestWrapIdx = -1;
+            int bestWrapOwner = int.MaxValue;
+
+            for (int i = 0; i < limit; i++)
+            {
+                int oid = ownerIds[i];
+                if (oid > lastOwnerId)
+                {
+                    if (bestAboveIdx < 0 || oid < bestAboveOwner)
+                    {
+                        bestAboveOwner = oid;
+                        bestAboveIdx = i;
+                    }
+                }
+                else if (oid < lastOwnerId)
+                {
+                    if (bestWrapIdx < 0 || oid < bestWrapOwner)
+                    {
+                        bestWrapOwner = oid;
+                        bestWrapIdx = i;
+                    }
+                }
+            }
+
+            if (bestAboveIdx >= 0)
+            {
+                return bestAboveIdx;
+            }
+
+            if (bestWrapIdx >= 0)
+            {
+                return bestWrapIdx;
+            }
+
+            return 0;
+        }
+
+        /// <summary>
+        /// Computes the minimum number of skip votes needed (at least 1, rounded up via ceil).
+        /// </summary>
+        public static int ComputeSkipVotesNeeded(int activePlayerCount, float ratio)
+        {
+            if (activePlayerCount <= 1)
+            {
+                return 1;
+            }
+
+            float r = ratio;
+            if (float.IsNaN(r) || float.IsInfinity(r) || r <= 0f)
+            {
+                r = 0.5f;
+            }
+            else if (r > 1f)
+            {
+                r = 1f;
+            }
+
+            float exact = (float)activePlayerCount * r;
+            int floorVal = (int)exact;
+            int needed = (exact - (float)floorVal > 0.0001f) ? (floorVal + 1) : floorVal;
+            if (needed < 1) needed = 1;
+            if (needed > activePlayerCount) needed = activePlayerCount;
+            return needed;
+        }
+
+        /// <summary>
+        /// Counts unique voter IDs that are currently present in the active player ID list.
+        /// Automatically excludes disconnected voters and duplicate entries.
+        /// </summary>
+        public static int CountActiveVoters(int[] voterIds, int voterCount, int[] activePlayerIds, int activeCount)
+        {
+            if (voterIds == null || activePlayerIds == null || voterCount <= 0 || activeCount <= 0)
+            {
+                return 0;
+            }
+
+            int vLimit = voterCount < voterIds.Length ? voterCount : voterIds.Length;
+            int aLimit = activeCount < activePlayerIds.Length ? activeCount : activePlayerIds.Length;
+            int valid = 0;
+
+            for (int i = 0; i < vLimit; i++)
+            {
+                int vid = voterIds[i];
+
+                bool duplicate = false;
+                for (int prev = 0; prev < i; prev++)
+                {
+                    if (voterIds[prev] == vid)
+                    {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (duplicate)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < aLimit; j++)
+                {
+                    if (activePlayerIds[j] == vid)
+                    {
+                        valid++;
+                        break;
+                    }
+                }
+            }
+
+            return valid;
+        }
+
+        /// <summary>
+        /// Finds the active subtitle cue index for currentTime using an O(1) hint check
+        /// followed by O(log N) binary search over ascending start times. Returns -1 if none active.
+        /// </summary>
+        public static int FindSubtitleCueIndex(float[] starts, float[] ends, int count, float currentTime, int hintIndex)
+        {
+            if (starts == null || ends == null || count <= 0 || float.IsNaN(currentTime) || float.IsInfinity(currentTime))
+            {
+                return -1;
+            }
+
+            int limit = count;
+            if (starts.Length < limit) limit = starts.Length;
+            if (ends.Length < limit) limit = ends.Length;
+            if (limit <= 0)
+            {
+                return -1;
+            }
+
+            if (hintIndex >= 0 && hintIndex < limit)
+            {
+                if (currentTime >= starts[hintIndex] && currentTime < ends[hintIndex])
+                {
+                    if (hintIndex + 1 >= limit || currentTime < starts[hintIndex + 1])
+                    {
+                        return hintIndex;
+                    }
+                }
+
+                int next = hintIndex + 1;
+                if (next < limit)
+                {
+                    if (currentTime >= starts[next] && currentTime < ends[next])
+                    {
+                        if (next + 1 >= limit || currentTime < starts[next + 1])
+                        {
+                            return next;
+                        }
+                    }
+
+                    if (currentTime >= ends[hintIndex] && currentTime < starts[next])
+                    {
+                        return -1;
+                    }
+                }
+            }
+
+            int lo = 0;
+            int hi = limit - 1;
+            int candidate = -1;
+            while (lo <= hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (starts[mid] <= currentTime)
+                {
+                    candidate = mid;
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+
+            if (candidate < 0)
+            {
+                return -1;
+            }
+
+            if (currentTime < ends[candidate])
+            {
+                return candidate;
+            }
+
+            // Bounded lookback in case a preceding cue spans over a shorter nested cue
+            int lookback = candidate - 4;
+            if (lookback < 0) lookback = 0;
+            for (int i = candidate - 1; i >= lookback; i--)
+            {
+                if (currentTime >= starts[i] && currentTime < ends[i])
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// Finds the active chapter index (largest index i with chapterTimes[i] <= currentTime).
+        /// Returns -1 if no chapters exist or currentTime is before the first chapter.
+        /// </summary>
+        public static int FindChapterIndex(float[] chapterTimes, int count, float currentTime)
+        {
+            if (chapterTimes == null || count <= 0 || float.IsNaN(currentTime) || float.IsInfinity(currentTime))
+            {
+                return -1;
+            }
+
+            int limit = count < chapterTimes.Length ? count : chapterTimes.Length;
+            if (limit <= 0)
+            {
+                return -1;
+            }
+
+            int lo = 0;
+            int hi = limit - 1;
+            int result = -1;
+            while (lo <= hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (chapterTimes[mid] <= currentTime)
+                {
+                    result = mid;
+                    lo = mid + 1;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Checks whether currentTime falls inside any SponsorBlock skip segment [start, end).
+        /// Returns the segment end time (> 0) to seek to, or -1f if not inside any skip segment.
+        /// </summary>
+        public static float FindActiveSkipSegment(float[] segStarts, float[] segEnds, int count, float currentTime)
+        {
+            if (segStarts == null || segEnds == null || count <= 0 || float.IsNaN(currentTime) || float.IsInfinity(currentTime))
+            {
+                return -1f;
+            }
+
+            int limit = count;
+            if (segStarts.Length < limit) limit = segStarts.Length;
+            if (segEnds.Length < limit) limit = segEnds.Length;
+            if (limit <= 0)
+            {
+                return -1f;
+            }
+
+            float targetEnd = -1f;
+            for (int i = 0; i < limit; i++)
+            {
+                float s = segStarts[i];
+                float e = segEnds[i];
+                if (e > s && e > 0f && currentTime >= s && currentTime < e)
+                {
+                    if (e > targetEnd)
+                    {
+                        targetEnd = e;
+                    }
+                }
+            }
+
+            return targetEnd;
         }
     }
 }

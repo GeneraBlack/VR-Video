@@ -1,0 +1,1529 @@
+"""Mobile-first, XSS-safe Public Web Portal HTML for VR-Video NS8 Relay."""
+from __future__ import annotations
+
+PORTAL_HTML = r"""<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>VR-Video — Globaler Katalog &amp; Web-Remote</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #161616;
+      --surface: #262626;
+      --surface-alt: #1e1e1e;
+      --border: #393939;
+      --border-strong: #525252;
+      --text: #f4f4f4;
+      --muted: #c6c6c6;
+      --subtle: #a8a8a8;
+      --accent: #0f62fe;
+      --accent-hover: #0353e9;
+      --green: #198038;
+      --green-text: #42be65;
+      --red-text: #ff8389;
+      --purple: #8a3ffc;
+      --teal: #005d5d;
+      --red: #da1e28;
+      --warn: #f1c21b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px 14px 48px;
+      line-height: 1.4;
+    }
+    .wrap { width: 100%; max-width: 880px; margin: 0 auto; }
+    .hero {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .hero-title { display: flex; flex-direction: column; gap: 2px; }
+    h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.01em; }
+    .hero-sub { margin: 0; font-size: 0.84rem; color: var(--subtle); }
+    .hero-badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--green);
+      color: #fff;
+      font-weight: 600;
+      font-size: 0.78rem;
+      white-space: nowrap;
+    }
+    .badge.room { background: var(--accent); }
+    .badge.off { background: #6f6f6f; }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 640px) {
+      .tabs { grid-template-columns: 1fr; }
+    }
+    .tab-btn {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 14px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 44px;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .tab-btn:hover { background: #303030; color: #fff; }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+      margin-bottom: 16px;
+    }
+    @media (max-width: 620px) {
+      .card { padding: 16px; }
+    }
+    .card h2 { margin: 0 0 8px; font-size: 1.12rem; }
+    p.sub { margin: 0 0 14px; color: var(--muted); line-height: 1.45; font-size: 0.92rem; }
+    label { display: block; font-size: 0.83rem; color: var(--muted); margin: 10px 0 6px; }
+    input[type="url"],
+    input[type="text"],
+    input[type="search"],
+    input[type="password"],
+    select {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.96rem;
+      min-height: 44px;
+    }
+    input:focus, select:focus, button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .row-3 { display: grid; grid-template-columns: 1.1fr 1fr auto; gap: 10px; align-items: end; }
+    @media (max-width: 640px) {
+      .row, .row-3 { grid-template-columns: 1fr; }
+    }
+
+    .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 16px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 42px;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button.primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.sec {
+      background: #393939;
+      color: #fff;
+      border: 1px solid #4c4c4c;
+      border-radius: 6px;
+      padding: 9px 14px;
+      font-size: 0.88rem;
+      font-weight: 500;
+      cursor: pointer;
+      min-height: 40px;
+    }
+    button.sec:hover { background: #4c4c4c; }
+    button.sec:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.sm { padding: 8px 12px; font-size: 0.84rem; min-height: 36px; }
+
+    .room-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(15, 98, 254, 0.16);
+      border: 1px solid rgba(69, 137, 255, 0.45);
+      margin-bottom: 14px;
+      font-size: 0.9rem;
+    }
+    .room-banner strong { color: #78a9ff; }
+    .pin-note { font-size: 0.8rem; color: var(--warn); margin-top: 6px; }
+
+    .search-bar {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+    .search-bar input { flex: 1; min-width: 0; }
+    @media (max-width: 480px) {
+      .search-bar { flex-direction: column; }
+    }
+
+    .chips {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+    .chip {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 36px;
+    }
+    .chip:hover { border-color: #78a9ff; color: #fff; }
+    .chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .direct-bar {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border-strong);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .direct-bar-text { font-size: 0.86rem; color: var(--muted); word-break: break-all; flex: 1; min-width: 180px; }
+
+    .results-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .result-card {
+      display: flex;
+      gap: 12px;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      align-items: center;
+    }
+    @media (max-width: 620px) {
+      .result-card { flex-direction: column; align-items: stretch; }
+    }
+    .result-thumb {
+      width: 112px;
+      height: 68px;
+      border-radius: 6px;
+      background: #1f1f1f;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--subtle);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    @media (max-width: 620px) {
+      .result-thumb { width: 100%; height: 150px; }
+    }
+    .result-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .result-body { flex: 1; min-width: 0; }
+    .result-title {
+      font-weight: 600;
+      font-size: 0.96rem;
+      word-break: break-word;
+      margin-bottom: 4px;
+    }
+    .result-sub {
+      font-size: 0.83rem;
+      color: var(--subtle);
+      word-break: break-word;
+      margin-bottom: 6px;
+    }
+    .result-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .result-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+      min-width: 158px;
+    }
+    @media (max-width: 620px) {
+      .result-actions { flex-direction: row; flex-wrap: wrap; min-width: 0; }
+      .result-actions button { flex: 1; }
+    }
+
+    .room-queue {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .room-queue-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+    .queue-chips { display: flex; flex-direction: column; gap: 6px; }
+    .queue-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 0.84rem;
+    }
+
+    .msg { margin-top: 12px; font-size: 0.9rem; min-height: 1.3em; }
+    .msg.ok { color: var(--green-text); }
+    .msg.err { color: var(--red-text); }
+    .msg.info { color: #78a9ff; }
+    .hidden { display: none; }
+
+    .list-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .list-head h2 { margin: 0; font-size: 1.1rem; }
+    .search-box { max-width: 280px; }
+    .items { display: flex; flex-direction: column; gap: 8px; }
+    .item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .item-main { min-width: 0; flex: 1; }
+    .item-title { font-weight: 600; font-size: 0.95rem; word-break: break-word; }
+    .item-meta { font-size: 0.82rem; color: var(--subtle); margin-top: 4px; word-break: break-all; }
+    .item-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      margin-right: 4px;
+      background: #393939;
+      color: var(--text);
+      letter-spacing: 0.02em;
+    }
+    .pill.audio { background: var(--purple); }
+    .pill.live { background: var(--red); }
+    .pill.slot { background: var(--teal); }
+    .pill.youtube { background: #a2191f; }
+    .pill.jellyfin { background: #0043ce; }
+    .pill.duration { background: #2d2d2d; color: var(--muted); }
+
+    .out-wrap {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .footer {
+      margin-top: 14px;
+      font-size: 0.82rem;
+      color: var(--subtle);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <div class="hero">
+      <div class="hero-title">
+        <h1>VR-Video — Globaler Katalog</h1>
+        <p class="hero-sub">Live-Suche, Smartphone-Remote f&uuml;r VRChat-R&auml;ume &amp; Community-Katalog</p>
+      </div>
+      <div class="hero-badges">
+        <span class="badge room hidden" id="roomBadge">Room 01</span>
+        <span class="badge" id="verBadge">NS8 Relay</span>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" id="tabBtnRemote" role="tab" aria-selected="true">Live-Suche &amp; Remote</button>
+      <button type="button" class="tab-btn" id="tabBtnCatalog" role="tab" aria-selected="false">Globaler Katalog</button>
+      <button type="button" class="tab-btn" id="tabBtnRelay" role="tab" aria-selected="false">Direkt-Fallback-Link</button>
+    </div>
+
+    <!-- TAB 1: Live Search & Web Remote -->
+    <section id="tabRemote" role="tabpanel">
+      <div class="card">
+        <div id="roomBoundBanner" class="room-banner hidden">
+          <span>QR-Remote aktiv: verbunden mit <strong id="roomBoundLabel">Room 01</strong></span>
+          <span id="roomBoundHint">Treffer landen in wenigen Sekunden direkt in deiner VRChat-Instanz.</span>
+        </div>
+
+        <div id="roomsDisabledNotice" class="msg err hidden">Web-Remote-R&auml;ume sind vom Administrator aktuell deaktiviert.</div>
+
+        <div class="row-3">
+          <div>
+            <label for="roomSelect">Ziel-Raum in VRChat (Room 01&ndash;16)</label>
+            <select id="roomSelect"></select>
+          </div>
+          <div>
+            <label for="roomPin">Raum-PIN (optional, 4 Ziffern)</label>
+            <input id="roomPin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{0,4}" placeholder="z. B. 1234" autocomplete="off" />
+          </div>
+          <div>
+            <button id="refreshRoomBtn" type="button" class="sec" style="width:100%">Raum aktualisieren</button>
+          </div>
+        </div>
+        <div id="pinRequiredNote" class="pin-note hidden">Dieser Raum erfordert eine 4-stellige PIN aus dem In-World-Panel.</div>
+
+        <div class="room-queue">
+          <div class="room-queue-head">
+            <span id="roomStatusText">Raum-Status wird gepr&uuml;ft&hellip;</span>
+            <span id="roomRevText"></span>
+          </div>
+          <div id="roomQueueItems" class="queue-chips"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Live-Suche (Medienserver &amp; YouTube)</h2>
+        <p class="sub">Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken und YouTube direkt vom Smartphone oder PC und sende Treffer mit einem Klick an den gew&auml;hlten VRChat-Raum oder in den globalen Katalog.</p>
+
+        <div id="searchDisabledNotice" class="msg err hidden">Die &ouml;ffentliche Live-Suche ist vom Administrator aktuell deaktiviert.</div>
+
+        <form id="liveSearchForm">
+          <div class="search-bar">
+            <input id="liveQuery" type="search" maxlength="200" placeholder="Titel, Serie, K&uuml;nstler suchen oder direkte https://-URL einf&uuml;gen&hellip;" autocomplete="off" />
+            <button id="liveSearchBtn" type="submit" class="primary">Suchen</button>
+          </div>
+          <div class="chips" role="group" aria-label="Suchfilter" id="filterChips">
+            <button type="button" class="chip active" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" class="chip" data-filter="movies" aria-pressed="false">Movies</button>
+            <button type="button" class="chip" data-filter="series" aria-pressed="false">Series</button>
+            <button type="button" class="chip" data-filter="music" aria-pressed="false">Music</button>
+            <button type="button" class="chip" data-filter="youtube" aria-pressed="false">YouTube</button>
+          </div>
+        </form>
+
+        <div id="directUrlBar" class="direct-bar hidden">
+          <div class="direct-bar-text">Direkte URL erkannt: <strong id="directUrlPreview"></strong></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="directSendRoomBtn" type="button" class="primary sm">An Raum senden</button>
+            <button id="directAddCatalogBtn" type="button" class="sec sm">Zum Katalog</button>
+          </div>
+        </div>
+
+        <div id="remoteMsg" class="msg"></div>
+        <div id="searchResults" class="results-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Community Catalog Submission & Live Browser -->
+    <section id="tabCatalog" class="hidden" role="tabpanel">
+      <div class="card">
+        <p class="sub">F&uuml;ge hier YouTube-, Audio- (MP3/OGG/WAV/FLAC mit automatischem Visualizer), Video- oder Stream-URLs hinzu. Eingereichte Links landen sofort im globalen Katalog und sind in allen VRChat-Welten mit dem VR-Video-Player (PC, Quest &amp; iOS) unter <strong>Playlists &rarr; <span id="plTitleSpan">Community (Global)</span></strong> abspielbar.</p>
+
+        <div id="disabledNotice" class="msg err hidden">Das &ouml;ffentliche Einreichen ist vom Administrator aktuell deaktiviert.</div>
+
+        <form id="submitForm">
+          <label for="subUrl">Medien-URL (YouTube, MP3, MP4, Stream &hellip;) *</label>
+          <input id="subUrl" type="url" required placeholder="https://www.youtube.com/watch?v=... oder https://.../song.mp3" autocomplete="off" />
+
+          <div class="row">
+            <div>
+              <label for="subTitle">Titel (optional — wird sonst aus der URL abgeleitet)</label>
+              <input id="subTitle" type="text" maxlength="120" placeholder="z. B. Lo-Fi Beats Mix" />
+            </div>
+            <div>
+              <label for="subArtist">K&uuml;nstler / Kanal (optional)</label>
+              <input id="subArtist" type="text" maxlength="80" placeholder="z. B. Synthwave Radio" />
+            </div>
+          </div>
+
+          <div class="row">
+            <div>
+              <label for="subMedia">Medientyp</label>
+              <select id="subMedia">
+                <option value="auto">Automatisch erkennen</option>
+                <option value="video">Video</option>
+                <option value="audio">Nur Audio (Screen-Visualizer)</option>
+                <option value="live">Livestream</option>
+              </select>
+            </div>
+            <div>
+              <label for="subBy">Dein Name / Nickname (optional)</label>
+              <input id="subBy" type="text" maxlength="40" placeholder="VRChat-Name" />
+            </div>
+          </div>
+
+          <div id="passcodeWrap" class="hidden">
+            <label for="subPasscode">Community-Passcode *</label>
+            <input id="subPasscode" type="password" maxlength="128" placeholder="Passcode vom Server-Admin" autocomplete="off" />
+          </div>
+
+          <div class="actions">
+            <button id="submitBtn" type="submit" class="primary">Zum globalen Katalog hinzuf&uuml;gen</button>
+            <button id="refreshBtn" type="button" class="sec">Katalog aktualisieren</button>
+          </div>
+          <div id="subMsg" class="msg"></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="list-head">
+          <h2>Aktueller Community-Katalog (<span id="countSpan">0</span>/<span id="maxSpan">100</span>)</h2>
+          <input id="searchBox" class="search-box" type="text" placeholder="Suchen..." />
+        </div>
+        <div id="itemsContainer" class="items"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Direct Ad-hoc Fallback Helper -->
+    <section id="tabRelay" class="hidden" role="tabpanel">
+      <div class="card">
+        <p class="sub">F&uuml;r einmalige Links ohne Eintrag im globalen Katalog: wandle hier eine URL in einen direkten VRChat-Fallback-Link um und f&uuml;ge ihn direkt in das URL-Feld im Player ein.</p>
+
+        <label for="srcUrl">Medien-URL</label>
+        <input id="srcUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" />
+
+        <div class="row">
+          <div>
+            <label for="platform">Zielplattform</label>
+            <select id="platform">
+              <option value="pc">PC (Standard / 1080p)</option>
+              <option value="android">Quest / Android (HTTPS H.264)</option>
+              <option value="ios">iOS (HTTPS H.264 / HLS)</option>
+            </select>
+          </div>
+          <div>
+            <label for="media">Modus</label>
+            <select id="media">
+              <option value="auto">Automatisch (Video / Audio-Visualizer)</option>
+              <option value="audio">Nur Audio (Visualizer erzwingen)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="out-wrap">
+          <label for="outUrl" style="margin-top:0">Fertiger VRChat-Fallback-Link</label>
+          <input id="outUrl" type="text" readonly placeholder="URL oben einf&uuml;gen..." />
+          <div class="actions">
+            <button id="copyBtn" type="button" class="primary">Link kopieren</button>
+            <button id="clearBtn" type="button" class="sec">Leeren</button>
+          </div>
+          <div id="msg" class="msg"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="footer">
+      <span id="srvInfo">Pr&uuml;fe Serverstatus&hellip;</span>
+      <span>Protokoll v1 &middot; Direkt in VRChat syncbar</span>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var tabBtnRemote = document.getElementById("tabBtnRemote");
+      var tabBtnCatalog = document.getElementById("tabBtnCatalog");
+      var tabBtnRelay = document.getElementById("tabBtnRelay");
+      var tabRemote = document.getElementById("tabRemote");
+      var tabCatalog = document.getElementById("tabCatalog");
+      var tabRelay = document.getElementById("tabRelay");
+
+      function setTab(which) {
+        var isRem = which === "remote";
+        var isCat = which === "catalog";
+        var isRel = which === "relay";
+        tabBtnRemote.classList.toggle("active", isRem);
+        tabBtnCatalog.classList.toggle("active", isCat);
+        tabBtnRelay.classList.toggle("active", isRel);
+        tabBtnRemote.setAttribute("aria-selected", isRem ? "true" : "false");
+        tabBtnCatalog.setAttribute("aria-selected", isCat ? "true" : "false");
+        tabBtnRelay.setAttribute("aria-selected", isRel ? "true" : "false");
+        tabRemote.classList.toggle("hidden", !isRem);
+        tabCatalog.classList.toggle("hidden", !isCat);
+        tabRelay.classList.toggle("hidden", !isRel);
+      }
+      tabBtnRemote.addEventListener("click", function () { setTab("remote"); });
+      tabBtnCatalog.addEventListener("click", function () { setTab("catalog"); });
+      tabBtnRelay.addEventListener("click", function () { setTab("relay"); });
+
+      // ---- Shared Helpers (strictly DOM-safe, textContent only) ----
+      function pad2(n) {
+        return n < 10 ? "0" + String(n) : String(n);
+      }
+
+      function formatRoomLabel(roomId) {
+        var n = Math.max(0, Math.min(15, Number(roomId) || 0));
+        return "Room " + pad2(n + 1);
+      }
+
+      function clearNode(node) {
+        while (node.firstChild) {
+          node.removeChild(node.firstChild);
+        }
+      }
+
+      function formatDuration(seconds) {
+        var s = Math.floor(Number(seconds) || 0);
+        if (s <= 0) return "";
+        var hrs = Math.floor(s / 3600);
+        var mins = Math.floor((s % 3600) / 60);
+        var secs = s % 60;
+        if (hrs > 0) {
+          return String(hrs) + ":" + pad2(mins) + ":" + pad2(secs);
+        }
+        return String(mins) + ":" + pad2(secs);
+      }
+
+      function isSafeImageUrl(url) {
+        if (!url || typeof url !== "string") return false;
+        var trimmed = url.trim();
+        if (trimmed.indexOf("/") === 0 && trimmed.indexOf("//") !== 0) return true;
+        return /^https?:\/\//i.test(trimmed);
+      }
+
+      function normalizeMediaType(rawType) {
+        var t = String(rawType || "").toLowerCase().trim();
+        if (t === "audio" || t === "music") return "audio";
+        if (t === "live" || t === "livestream") return "live";
+        if (t === "video" || t === "movie" || t === "episode") return "video";
+        return "auto";
+      }
+
+      function copyText(text, feedbackEl, okText) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            if (feedbackEl) {
+              feedbackEl.className = "msg ok";
+              feedbackEl.textContent = okText;
+            }
+          }).catch(function () {});
+        }
+      }
+
+      function readJsonSafe(response) {
+        return response.text().then(function (txt) {
+          var body = {};
+          if (txt) {
+            try {
+              body = JSON.parse(txt);
+            } catch (_e) {
+              body = {};
+            }
+          }
+          return { status: response.status, body: body };
+        });
+      }
+
+      function extractErrorMsg(body, fallback) {
+        if (body && body.error && body.error.message) return String(body.error.message);
+        if (body && typeof body.detail === "string") return body.detail;
+        return fallback;
+      }
+
+      // ---- Tab 1: Live Search & Web Remote ----
+      var roomSelect = document.getElementById("roomSelect");
+      var roomPin = document.getElementById("roomPin");
+      var roomBadge = document.getElementById("roomBadge");
+      var roomBoundBanner = document.getElementById("roomBoundBanner");
+      var roomBoundLabel = document.getElementById("roomBoundLabel");
+      var pinRequiredNote = document.getElementById("pinRequiredNote");
+      var roomsDisabledNotice = document.getElementById("roomsDisabledNotice");
+      var searchDisabledNotice = document.getElementById("searchDisabledNotice");
+      var roomStatusText = document.getElementById("roomStatusText");
+      var roomRevText = document.getElementById("roomRevText");
+      var roomQueueItems = document.getElementById("roomQueueItems");
+      var refreshRoomBtn = document.getElementById("refreshRoomBtn");
+      var liveSearchForm = document.getElementById("liveSearchForm");
+      var liveQuery = document.getElementById("liveQuery");
+      var liveSearchBtn = document.getElementById("liveSearchBtn");
+      var filterChips = document.getElementById("filterChips");
+      var directUrlBar = document.getElementById("directUrlBar");
+      var directUrlPreview = document.getElementById("directUrlPreview");
+      var directSendRoomBtn = document.getElementById("directSendRoomBtn");
+      var directAddCatalogBtn = document.getElementById("directAddCatalogBtn");
+      var remoteMsg = document.getElementById("remoteMsg");
+      var searchResults = document.getElementById("searchResults");
+
+      var activeFilter = "all";
+      var searchDebounceTimer = null;
+      var lastSearchSeq = 0;
+      var roomsEnabled = true;
+      var searchEnabled = true;
+      var communityPasscodeRequired = false;
+
+      // Populate Room 01..16 (room_id 0..15)
+      for (var ri = 0; ri < 16; ri++) {
+        var opt = document.createElement("option");
+        opt.value = String(ri);
+        opt.textContent = formatRoomLabel(ri);
+        roomSelect.appendChild(opt);
+      }
+
+      function getSelectedRoom() {
+        var parsed = parseInt(roomSelect.value, 10);
+        if (isNaN(parsed) || parsed < 0 || parsed > 15) return 0;
+        return parsed;
+      }
+
+      function getCleanPin() {
+        return String(roomPin.value || "").replace(/\D+/g, "").slice(0, 4);
+      }
+
+      roomPin.addEventListener("input", function () {
+        var cleaned = getCleanPin();
+        if (roomPin.value !== cleaned) roomPin.value = cleaned;
+      });
+
+      function parseRoomNumberParam(rawVal) {
+        if (rawVal === null || rawVal === undefined) return null;
+        var s = String(rawVal).trim();
+        if (!/^\d{1,2}$/.test(s)) return null;
+        var n = parseInt(s, 10);
+        if (n === 16) return 15;
+        if (n >= 0 && n <= 15) return n;
+        return null;
+      }
+
+      function updateRoomLabels() {
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        roomBoundLabel.textContent = rLabel;
+        roomBadge.textContent = rLabel;
+        directSendRoomBtn.textContent = "An " + rLabel + " senden";
+      }
+
+      function initRouteBinding() {
+        var boundRoom = null;
+        var pathMatch = /^\/remote\/(\d{1,2})\/?$/i.exec(window.location.pathname || "");
+        if (pathMatch) {
+          boundRoom = parseRoomNumberParam(pathMatch[1]);
+        }
+        var params = new URLSearchParams(window.location.search || "");
+        if (boundRoom === null && params.has("room")) {
+          boundRoom = parseRoomNumberParam(params.get("room"));
+        }
+        if (params.has("pin")) {
+          roomPin.value = String(params.get("pin") || "").replace(/\D+/g, "").slice(0, 4);
+        }
+
+        if (boundRoom !== null) {
+          roomSelect.value = String(boundRoom);
+          roomBoundBanner.classList.remove("hidden");
+          roomBadge.classList.remove("hidden");
+          setTab("remote");
+        } else {
+          var tabParam = String(params.get("tab") || "").toLowerCase();
+          if (tabParam === "catalog") {
+            setTab("catalog");
+          } else if (tabParam === "relay") {
+            setTab("relay");
+          } else {
+            setTab("remote");
+          }
+        }
+        updateRoomLabels();
+      }
+
+      function renderRoomQueue(data) {
+        clearNode(roomQueueItems);
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        var items = Array.isArray(data && data.items) ? data.items : [];
+        var rev = typeof (data && data.revision) === "number" ? data.revision : 0;
+        var pinReq = Boolean(data && (data.pinProtected || data.pinRequired));
+        pinRequiredNote.classList.toggle("hidden", !pinReq);
+
+        roomStatusText.textContent = rLabel + " \u00b7 " + items.length + " Eintr\u00e4ge in Warteschlange";
+        roomRevText.textContent = "Rev #" + rev;
+
+        if (!items.length) {
+          var empty = document.createElement("div");
+          empty.className = "item-meta";
+          empty.textContent = "Noch keine Eintr\u00e4ge in diesem Raum — suche unten nach Medien und klicke auf \u201eAn " + rLabel + " senden\u201c.";
+          roomQueueItems.appendChild(empty);
+          return;
+        }
+
+        var shown = items.slice(-4).reverse();
+        shown.forEach(function (it) {
+          var row = document.createElement("div");
+          row.className = "queue-item";
+
+          var left = document.createElement("span");
+          if (typeof it.slot === "number") {
+            var sp = document.createElement("span");
+            sp.className = "pill slot";
+            sp.textContent = "#" + it.slot;
+            left.appendChild(sp);
+          }
+          var tp = document.createElement("span");
+          var mt = String(it.mediaType || "video").toLowerCase();
+          tp.className = "pill " + (mt === "audio" ? "audio" : (mt === "live" ? "live" : ""));
+          tp.textContent = mt.toUpperCase();
+          left.appendChild(tp);
+          left.appendChild(document.createTextNode(it.title || it.url || "Medium"));
+          row.appendChild(left);
+
+          roomQueueItems.appendChild(row);
+        });
+      }
+
+      function loadRoomState() {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        roomStatusText.textContent = "Lade " + rLabel + "\u2026";
+        fetch("/api/v1/rooms/" + roomId + "/state.json")
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (res.status === 403) {
+              roomsEnabled = false;
+              roomsDisabledNotice.classList.remove("hidden");
+              roomStatusText.textContent = rLabel + " deaktiviert.";
+              clearNode(roomQueueItems);
+              return;
+            }
+            if (res.status >= 200 && res.status < 300) {
+              roomsEnabled = true;
+              roomsDisabledNotice.classList.add("hidden");
+              renderRoomQueue(res.body);
+            } else {
+              roomStatusText.textContent = rLabel + " bereit.";
+              clearNode(roomQueueItems);
+            }
+          })
+          .catch(function () {
+            roomStatusText.textContent = rLabel + " Status derzeit nicht verf\u00fcgbar.";
+          });
+      }
+
+      roomSelect.addEventListener("change", function () {
+        updateRoomLabels();
+        roomBadge.classList.remove("hidden");
+        loadRoomState();
+        // Update send button labels on currently visible cards
+        var sendBtns = searchResults.querySelectorAll("button[data-role='send-room']");
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        for (var i = 0; i < sendBtns.length; i++) {
+          sendBtns[i].textContent = "An " + rLabel + " senden";
+        }
+        renderItems();
+      });
+      refreshRoomBtn.addEventListener("click", loadRoomState);
+
+      function filterParams(filterName) {
+        if (filterName === "movies") return { source: "all", mediaType: "movie" };
+        if (filterName === "series") return { source: "all", mediaType: "episode" };
+        if (filterName === "music") return { source: "all", mediaType: "audio" };
+        if (filterName === "youtube") return { source: "youtube", mediaType: "all" };
+        return { source: "all", mediaType: "all" };
+      }
+
+      function sendToRoom(entry, triggerBtn, feedbackEl) {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        var outEl = feedbackEl || remoteMsg;
+        if (!roomsEnabled) {
+          outEl.className = "msg err";
+          outEl.textContent = "Web-Remote-R\u00e4ume sind auf diesem Server deaktiviert.";
+          return;
+        }
+        var targetUrl = String(entry.url || "").trim();
+        if (!targetUrl) {
+          outEl.className = "msg err";
+          outEl.textContent = "Dieser Treffer enth\u00e4lt keine abspielbare URL.";
+          return;
+        }
+
+        var prevText = triggerBtn ? triggerBtn.textContent : "";
+        if (triggerBtn) {
+          triggerBtn.disabled = true;
+          triggerBtn.textContent = "Sende\u2026";
+        }
+        outEl.className = "msg info";
+        outEl.textContent = "Sende an " + rLabel + "\u2026";
+
+        var payload = {
+          url: targetUrl,
+          title: String(entry.title || "").slice(0, 160),
+          artist: String(entry.artist || "").slice(0, 120),
+          mediaType: normalizeMediaType(entry.mediaType),
+          pin: getCleanPin(),
+          duration: Number(entry.duration || 0) || 0,
+          thumbnailUrl: isSafeImageUrl(entry.thumbnailUrl) ? entry.thumbnailUrl : "",
+          submittedBy: (document.getElementById("subBy").value || "").trim(),
+          sourceId: String(entry.sourceId || "").slice(0, 64),
+          jellyfinItemId: String(entry.jellyfinItemId || "").slice(0, 128)
+        };
+
+        fetch("/api/v1/rooms/" + roomId + "/enqueue", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (res.status >= 200 && res.status < 300) {
+              outEl.className = "msg ok";
+              var slotInfo = (res.body && typeof res.body.slot === "number")
+                ? (" (Slot #" + res.body.slot + ")")
+                : "";
+              outEl.textContent = "An " + rLabel + " gesendet" + slotInfo + " — startet in VRChat!";
+              if (triggerBtn) {
+                triggerBtn.textContent = "Gesendet \u2713";
+                setTimeout(function () {
+                  triggerBtn.disabled = false;
+                  triggerBtn.textContent = prevText || ("An " + rLabel + " senden");
+                }, 1600);
+              }
+              loadRoomState();
+            } else {
+              if (triggerBtn) {
+                triggerBtn.disabled = false;
+                triggerBtn.textContent = prevText;
+              }
+              outEl.className = "msg err";
+              outEl.textContent = extractErrorMsg(res.body, "Konnte nicht an " + rLabel + " senden (HTTP " + res.status + ").");
+            }
+          })
+          .catch(function () {
+            if (triggerBtn) {
+              triggerBtn.disabled = false;
+              triggerBtn.textContent = prevText;
+            }
+            outEl.className = "msg err";
+            outEl.textContent = "Netzwerkfehler beim Senden an " + rLabel + ".";
+          });
+      }
+
+      function addSearchEntryToCatalog(entry, triggerBtn) {
+        var targetUrl = String(entry.url || "").trim();
+        if (!targetUrl) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = "Keine g\u00fcltige URL f\u00fcr den Katalog vorhanden.";
+          return;
+        }
+        var passcodeEl = document.getElementById("subPasscode");
+        if (communityPasscodeRequired && !(passcodeEl.value || "").trim()) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = "Bitte zuerst den Community-Passcode im Tab \u201eGlobaler Katalog\u201c eingeben.";
+          return;
+        }
+
+        var prevText = triggerBtn ? triggerBtn.textContent : "";
+        if (triggerBtn) {
+          triggerBtn.disabled = true;
+          triggerBtn.textContent = "Speichere\u2026";
+        }
+        remoteMsg.className = "msg info";
+        remoteMsg.textContent = "F\u00fcge zum globalen Katalog hinzu\u2026";
+
+        var payload = {
+          url: targetUrl,
+          title: String(entry.title || "").slice(0, 120),
+          artist: String(entry.artist || "").slice(0, 80),
+          mediaType: normalizeMediaType(entry.mediaType),
+          submittedBy: (document.getElementById("subBy").value || "").trim(),
+          passcode: passcodeEl.value || ""
+        };
+
+        fetch("/api/v1/community/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (res.status >= 200 && res.status < 300) {
+              var slotTxt = (res.body && typeof res.body.slot === "number" && res.body.slot >= 0)
+                ? (" (Slot #" + res.body.slot + ")")
+                : "";
+              remoteMsg.className = "msg ok";
+              remoteMsg.textContent = "Zum globalen Katalog hinzugef\u00fcgt" + slotTxt + ".";
+              if (triggerBtn) {
+                triggerBtn.textContent = "Im Katalog \u2713";
+                setTimeout(function () {
+                  triggerBtn.disabled = false;
+                  triggerBtn.textContent = prevText;
+                }, 1600);
+              }
+              loadCommunity();
+              loadHealth();
+            } else {
+              if (triggerBtn) {
+                triggerBtn.disabled = false;
+                triggerBtn.textContent = prevText;
+              }
+              remoteMsg.className = "msg err";
+              remoteMsg.textContent = extractErrorMsg(res.body, "Konnte nicht zum Katalog hinzuf\u00fcgen.");
+            }
+          })
+          .catch(function () {
+            if (triggerBtn) {
+              triggerBtn.disabled = false;
+              triggerBtn.textContent = prevText;
+            }
+            remoteMsg.className = "msg err";
+            remoteMsg.textContent = "Netzwerkfehler beim Speichern im Katalog.";
+          });
+      }
+
+      function renderSearchResults(items, queryText) {
+        clearNode(searchResults);
+        if (!items.length) {
+          var empty = document.createElement("p");
+          empty.className = "sub";
+          empty.textContent = queryText
+            ? "Keine Treffer f\u00fcr \u201e" + queryText + "\u201c gefunden."
+            : "Gib oben einen Suchbegriff ein (z. B. Filmtitel, Serie, Song oder YouTube-Suche).";
+          searchResults.appendChild(empty);
+          return;
+        }
+
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        items.forEach(function (raw) {
+          var itemUrl = raw.url || raw.streamUrl || raw.sourceUrl || "";
+          var itemTitle = raw.title || raw.name || itemUrl || "Unbekannter Titel";
+          var itemSub = raw.subtitle || raw.artist || raw.channel || raw.seriesName || "";
+          var itemType = String(raw.mediaType || "video").toLowerCase();
+          var displayType = String(raw.itemType || raw.mediaType || "video").toLowerCase();
+          var itemSource = String(raw.source || "").toLowerCase();
+          var sourceLabel = String(raw.sourceName || raw.source || "").trim();
+          var itemThumb = raw.thumbnailUrl || raw.thumbUrl || raw.thumbnail || raw.imageUrl || "";
+          var itemDuration = Number(raw.duration || 0) || 0;
+
+          var card = document.createElement("article");
+          card.className = "result-card";
+
+          var thumbBox = document.createElement("div");
+          thumbBox.className = "result-thumb";
+          var fallbackLabel = itemType === "audio" ? "AUDIO" : (itemSource === "youtube" ? "YOUTUBE" : "VIDEO");
+          if (isSafeImageUrl(itemThumb)) {
+            var img = document.createElement("img");
+            img.src = itemThumb;
+            img.alt = "";
+            img.loading = "lazy";
+            img.referrerPolicy = "no-referrer";
+            img.addEventListener("error", function () {
+              clearNode(thumbBox);
+              thumbBox.textContent = fallbackLabel;
+            });
+            thumbBox.appendChild(img);
+          } else {
+            thumbBox.textContent = fallbackLabel;
+          }
+          card.appendChild(thumbBox);
+
+          var body = document.createElement("div");
+          body.className = "result-body";
+
+          var titleEl = document.createElement("div");
+          titleEl.className = "result-title";
+          titleEl.textContent = itemTitle;
+          body.appendChild(titleEl);
+
+          if (itemSub) {
+            var subEl = document.createElement("div");
+            subEl.className = "result-sub";
+            subEl.textContent = itemSub;
+            body.appendChild(subEl);
+          }
+
+          var badges = document.createElement("div");
+          badges.className = "result-badges";
+
+          if (sourceLabel) {
+            var srcPill = document.createElement("span");
+            srcPill.className = "pill " + (itemSource === "youtube" ? "youtube" : (itemSource === "jellyfin" ? "jellyfin" : ""));
+            srcPill.textContent = sourceLabel.toUpperCase();
+            badges.appendChild(srcPill);
+          }
+
+          var typePill = document.createElement("span");
+          typePill.className = "pill " + (itemType === "audio" ? "audio" : (itemType === "live" ? "live" : ""));
+          typePill.textContent = displayType.toUpperCase();
+          badges.appendChild(typePill);
+
+          var durStr = formatDuration(itemDuration);
+          if (durStr) {
+            var durPill = document.createElement("span");
+            durPill.className = "pill duration";
+            durPill.textContent = durStr;
+            badges.appendChild(durPill);
+          }
+
+          body.appendChild(badges);
+          card.appendChild(body);
+
+          var actions = document.createElement("div");
+          actions.className = "result-actions";
+
+          var entryObj = {
+            url: itemUrl,
+            title: itemTitle,
+            artist: raw.artist || itemSub,
+            mediaType: itemType,
+            duration: itemDuration,
+            thumbnailUrl: itemThumb,
+            sourceId: raw.sourceId || "",
+            jellyfinItemId: raw.jellyfinItemId || ""
+          };
+
+          var sendBtn = document.createElement("button");
+          sendBtn.type = "button";
+          sendBtn.className = "primary sm";
+          sendBtn.setAttribute("data-role", "send-room");
+          sendBtn.textContent = "An " + rLabel + " senden";
+          sendBtn.addEventListener("click", function () {
+            sendToRoom(entryObj, sendBtn, remoteMsg);
+          });
+          actions.appendChild(sendBtn);
+
+          var catBtn = document.createElement("button");
+          catBtn.type = "button";
+          catBtn.className = "sec sm";
+          catBtn.textContent = "Zum Globalen Katalog";
+          catBtn.addEventListener("click", function () {
+            addSearchEntryToCatalog(entryObj, catBtn);
+          });
+          actions.appendChild(catBtn);
+
+          card.appendChild(actions);
+          searchResults.appendChild(card);
+        });
+      }
+
+      function updateDirectUrlBar() {
+        var val = (liveQuery.value || "").trim();
+        if (/^https?:\/\/\S+/i.test(val)) {
+          directUrlPreview.textContent = val;
+          directUrlBar.classList.remove("hidden");
+        } else {
+          directUrlBar.classList.add("hidden");
+        }
+      }
+
+      directSendRoomBtn.addEventListener("click", function () {
+        var val = (liveQuery.value || "").trim();
+        if (!/^https?:\/\/\S+/i.test(val)) return;
+        sendToRoom({ url: val, title: "", artist: "", mediaType: "auto", duration: 0, thumbnailUrl: "" }, directSendRoomBtn, remoteMsg);
+      });
+
+      directAddCatalogBtn.addEventListener("click", function () {
+        var val = (liveQuery.value || "").trim();
+        if (!/^https?:\/\/\S+/i.test(val)) return;
+        addSearchEntryToCatalog({ url: val, title: "", artist: "", mediaType: "auto" }, directAddCatalogBtn);
+      });
+
+      function executeLiveSearch(forceImmediate) {
+        var q = (liveQuery.value || "").trim();
+        updateDirectUrlBar();
+        if (!q) {
+          remoteMsg.className = "msg";
+          remoteMsg.textContent = "";
+          renderSearchResults([], "");
+          return;
+        }
+        if (/^https?:\/\/\S+/i.test(q) && !forceImmediate) {
+          return;
+        }
+        if (!searchEnabled) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = "Die \u00f6ffentliche Live-Suche ist aktuell deaktiviert.";
+          return;
+        }
+
+        var seq = ++lastSearchSeq;
+        var fp = filterParams(activeFilter);
+        var endpoint = "/api/v1/search?q=" + encodeURIComponent(q)
+          + "&source=" + encodeURIComponent(fp.source)
+          + "&mediaType=" + encodeURIComponent(fp.mediaType);
+
+        liveSearchBtn.disabled = true;
+        remoteMsg.className = "msg info";
+        remoteMsg.textContent = "Suche nach \u201e" + q + "\u201c\u2026";
+
+        fetch(endpoint)
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (seq !== lastSearchSeq) return;
+            liveSearchBtn.disabled = false;
+            if (res.status === 403) {
+              searchEnabled = false;
+              searchDisabledNotice.classList.remove("hidden");
+              remoteMsg.className = "msg err";
+              remoteMsg.textContent = extractErrorMsg(res.body, "Live-Suche ist auf diesem Server deaktiviert.");
+              renderSearchResults([], q);
+              return;
+            }
+            if (res.status >= 200 && res.status < 300) {
+              var list = Array.isArray(res.body && res.body.items)
+                ? res.body.items
+                : (Array.isArray(res.body && res.body.results) ? res.body.results : []);
+              var warns = Array.isArray(res.body && res.body.warnings) ? res.body.warnings.filter(Boolean) : [];
+              remoteMsg.className = warns.length ? "msg info" : "msg";
+              var summary = list.length ? (String(list.length) + " Treffer gefunden.") : "";
+              if (warns.length) {
+                summary = (summary ? summary + " " : "") + "(" + warns.join("; ") + ")";
+              }
+              remoteMsg.textContent = summary;
+              renderSearchResults(list, q);
+            } else {
+              remoteMsg.className = "msg err";
+              remoteMsg.textContent = extractErrorMsg(res.body, "Suche fehlgeschlagen (HTTP " + res.status + ").");
+              clearNode(searchResults);
+            }
+          })
+          .catch(function () {
+            if (seq !== lastSearchSeq) return;
+            liveSearchBtn.disabled = false;
+            remoteMsg.className = "msg err";
+            remoteMsg.textContent = "Netzwerkfehler bei der Live-Suche.";
+          });
+      }
+
+      liveSearchForm.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (searchDebounceTimer) {
+          clearTimeout(searchDebounceTimer);
+          searchDebounceTimer = null;
+        }
+        executeLiveSearch(true);
+      });
+
+      liveQuery.addEventListener("input", function () {
+        updateDirectUrlBar();
+        if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+        var val = (liveQuery.value || "").trim();
+        if (!val) {
+          executeLiveSearch(false);
+          return;
+        }
+        if (/^https?:\/\/\S+/i.test(val) || val.length < 2) return;
+        searchDebounceTimer = setTimeout(function () {
+          executeLiveSearch(false);
+        }, 450);
+      });
+
+      filterChips.addEventListener("click", function (ev) {
+        var btn = ev.target;
+        if (!btn || !btn.getAttribute) return;
+        var f = btn.getAttribute("data-filter");
+        if (!f) return;
+        activeFilter = f;
+        var allBtns = filterChips.querySelectorAll("button[data-filter]");
+        for (var i = 0; i < allBtns.length; i++) {
+          var isAct = allBtns[i].getAttribute("data-filter") === activeFilter;
+          allBtns[i].classList.toggle("active", isAct);
+          allBtns[i].setAttribute("aria-pressed", isAct ? "true" : "false");
+        }
+        if ((liveQuery.value || "").trim().length >= 2) {
+          executeLiveSearch(true);
+        }
+      });
+
+      // ---- Tab 2: Community Catalog Logic (XSS-safe DOM creation via textContent only) ----
+      var allItems = [];
+      var itemsContainer = document.getElementById("itemsContainer");
+      var searchBox = document.getElementById("searchBox");
+      var subForm = document.getElementById("submitForm");
+      var subUrl = document.getElementById("subUrl");
+      var subTitle = document.getElementById("subTitle");
+      var subArtist = document.getElementById("subArtist");
+      var subMedia = document.getElementById("subMedia");
+      var subBy = document.getElementById("subBy");
+      var subPasscode = document.getElementById("subPasscode");
+      var passcodeWrap = document.getElementById("passcodeWrap");
+      var disabledNotice = document.getElementById("disabledNotice");
+      var submitBtn = document.getElementById("submitBtn");
+      var subMsg = document.getElementById("subMsg");
+      var plTitleSpan = document.getElementById("plTitleSpan");
+      var countSpan = document.getElementById("countSpan");
+      var maxSpan = document.getElementById("maxSpan");
+
+      function renderItems() {
+        var q = (searchBox.value || "").trim().toLowerCase();
+        clearNode(itemsContainer);
+        var filtered = allItems.filter(function (it) {
+          if (!q) return true;
+          return ((it.title || "") + " " + (it.artist || "") + " " + (it.submittedBy || "")).toLowerCase().indexOf(q) >= 0;
+        });
+        if (!filtered.length) {
+          var empty = document.createElement("p");
+          empty.className = "sub";
+          empty.textContent = allItems.length ? "Keine passenden Eintr\u00e4ge gefunden." : "Noch keine Community-Eintr\u00e4ge vorhanden — reiche oben den ersten Link ein!";
+          itemsContainer.appendChild(empty);
+          return;
+        }
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        filtered.forEach(function (it) {
+          var row = document.createElement("div");
+          row.className = "item";
+
+          var main = document.createElement("div");
+          main.className = "item-main";
+
+          var titleRow = document.createElement("div");
+          titleRow.className = "item-title";
+
+          if (typeof it.slot === "number" && it.slot >= 0) {
+            var slotPill = document.createElement("span");
+            slotPill.className = "pill slot";
+            slotPill.textContent = "Slot #" + it.slot;
+            titleRow.appendChild(slotPill);
+          }
+
+          var typePill = document.createElement("span");
+          var mt = it.mediaType || "video";
+          typePill.className = "pill " + (mt === "audio" ? "audio" : (mt === "live" ? "live" : ""));
+          typePill.textContent = mt.toUpperCase();
+          titleRow.appendChild(typePill);
+
+          var titleTxt = document.createTextNode(it.title || it.url);
+          titleRow.appendChild(titleTxt);
+          main.appendChild(titleRow);
+
+          var meta = document.createElement("div");
+          meta.className = "item-meta";
+          var parts = [];
+          if (it.artist) parts.push(it.artist);
+          if (it.submittedBy) parts.push("eingereicht von " + it.submittedBy);
+          if (it.submittedAt) parts.push(it.submittedAt.replace("T", " ").replace("Z", " UTC"));
+          meta.textContent = parts.join(" \u00b7 ");
+          main.appendChild(meta);
+
+          row.appendChild(main);
+
+          var btnGroup = document.createElement("div");
+          btnGroup.className = "item-actions";
+
+          var roomBtn = document.createElement("button");
+          roomBtn.type = "button";
+          roomBtn.className = "primary sm";
+          roomBtn.textContent = "An " + rLabel;
+          roomBtn.addEventListener("click", function () {
+            sendToRoom({
+              url: it.url || "",
+              title: it.title || "",
+              artist: it.artist || "",
+              mediaType: it.mediaType || "video",
+              duration: 0,
+              thumbnailUrl: ""
+            }, roomBtn, subMsg);
+          });
+          btnGroup.appendChild(roomBtn);
+
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "sec sm";
+          btn.textContent = "URL kopieren";
+          btn.addEventListener("click", function () {
+            var targetUrl = (typeof it.slot === "number" && it.slot >= 0)
+              ? (window.location.origin + "/api/v1/m/pc/" + it.slot)
+              : (it.url || "");
+            copyText(targetUrl, subMsg, "Slot-Link kopiert: " + targetUrl);
+          });
+          btnGroup.appendChild(btn);
+
+          row.appendChild(btnGroup);
+          itemsContainer.appendChild(row);
+        });
+      }
+
+      function loadCommunity() {
+        fetch("/api/v1/community")
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            plTitleSpan.textContent = data.playlistTitle || "Community (Global)";
+            countSpan.textContent = String(data.count || 0);
+            maxSpan.textContent = String(data.maxEntries || 100);
+            allItems = Array.isArray(data.items) ? data.items : [];
+            communityPasscodeRequired = Boolean(data.passcodeRequired);
+            passcodeWrap.classList.toggle("hidden", !communityPasscodeRequired);
+            subPasscode.required = communityPasscodeRequired;
+            var enabled = Boolean(data.enabled);
+            disabledNotice.classList.toggle("hidden", enabled);
+            submitBtn.disabled = !enabled;
+            renderItems();
+          })
+          .catch(function () {
+            subMsg.className = "msg err";
+            subMsg.textContent = "Community-Katalog konnte nicht geladen werden.";
+          });
+      }
+
+      searchBox.addEventListener("input", renderItems);
+      document.getElementById("refreshBtn").addEventListener("click", loadCommunity);
+
+      subForm.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        subMsg.className = "msg";
+        subMsg.textContent = "Pr\u00fcfe & speichere URL...";
+        submitBtn.disabled = true;
+
+        var payload = {
+          url: (subUrl.value || "").trim(),
+          title: (subTitle.value || "").trim(),
+          artist: (subArtist.value || "").trim(),
+          mediaType: subMedia.value || "auto",
+          submittedBy: (subBy.value || "").trim(),
+          passcode: subPasscode.value || ""
+        };
+
+        fetch("/api/v1/community/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            submitBtn.disabled = false;
+            if (res.status >= 200 && res.status < 300) {
+              subMsg.className = "msg ok";
+              var slotTxt = typeof res.body.slot === "number" && res.body.slot >= 0 ? (" (Slot #" + res.body.slot + ")") : "";
+              subMsg.textContent = res.body.alreadyExisted
+                ? "URL war bereits im Katalog und wurde nach oben ger\u00fcckt" + slotTxt + "."
+                : "Gespeichert! Jetzt in allen VRChat-Welten im Katalog verf\u00fcgbar" + slotTxt + ".";
+              subUrl.value = "";
+              subTitle.value = "";
+              subArtist.value = "";
+              loadCommunity();
+              loadHealth();
+            } else {
+              subMsg.className = "msg err";
+              subMsg.textContent = extractErrorMsg(res.body, "Fehler beim Speichern.");
+            }
+          })
+          .catch(function () {
+            submitBtn.disabled = false;
+            subMsg.className = "msg err";
+            subMsg.textContent = "Netzwerkfehler beim Senden.";
+          });
+      });
+
+      // ---- Tab 3: Relay Fallback Helper ----
+      var srcEl = document.getElementById("srcUrl");
+      var platEl = document.getElementById("platform");
+      var mediaEl = document.getElementById("media");
+      var outEl = document.getElementById("outUrl");
+      var msgEl = document.getElementById("msg");
+
+      function rebuild() {
+        msgEl.textContent = "";
+        var raw = (srcEl.value || "").trim();
+        if (!raw) { outEl.value = ""; return; }
+        if (!/^https?:\/\//i.test(raw)) {
+          outEl.value = "";
+          msgEl.className = "msg err";
+          msgEl.textContent = "Bitte eine vollst\u00e4ndige http:// oder https:// URL eingeben.";
+          return;
+        }
+        var base = window.location.origin + "/api/v1/r/" + encodeURIComponent(platEl.value) + "?u=" + encodeURIComponent(raw);
+        if (mediaEl.value === "audio") { base += "&media=audio"; }
+        outEl.value = base;
+      }
+      srcEl.addEventListener("input", rebuild);
+      platEl.addEventListener("change", rebuild);
+      mediaEl.addEventListener("change", rebuild);
+      document.getElementById("copyBtn").addEventListener("click", function () {
+        rebuild();
+        if (!outEl.value) return;
+        copyText(outEl.value, msgEl, "Fallback-Link kopiert — jetzt im VRChat-Player einf\u00fcgen!");
+      });
+      document.getElementById("clearBtn").addEventListener("click", function () {
+        srcEl.value = ""; outEl.value = ""; msgEl.textContent = "";
+      });
+
+      // ---- Health & Init ----
+      var srvEl = document.getElementById("srvInfo");
+      var verEl = document.getElementById("verBadge");
+      function loadHealth() {
+        fetch("/api/v1/health")
+          .then(function (r) { return r.json(); })
+          .then(function (h) {
+            srvEl.textContent =
+              "yt-dlp " + (h.ytdlpVersion || "?") +
+              " \u00b7 " + (h.assignedSlots || 0) + " Katalog-Slots" +
+              " \u00b7 " + (h.serverListSlots || 0) + " Server-Listen-Slots";
+            verEl.textContent = "v" + (h.serverVersion || "1");
+            if (h.enablePublicSearch === false) {
+              searchEnabled = false;
+              searchDisabledNotice.classList.remove("hidden");
+            }
+            if (h.enableWebRemoteRooms === false) {
+              roomsEnabled = false;
+              roomsDisabledNotice.classList.remove("hidden");
+            }
+          })
+          .catch(function () {
+            srvEl.textContent = "Serverstatus nicht erreichbar";
+          });
+      }
+
+      initRouteBinding();
+      renderSearchResults([], "");
+      loadHealth();
+      loadRoomState();
+      loadCommunity();
+    })();
+  </script>
+</body>
+</html>
+"""

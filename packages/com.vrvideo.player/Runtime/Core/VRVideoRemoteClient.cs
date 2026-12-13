@@ -1,6 +1,7 @@
 using UdonSharp;
 using UnityEngine;
 using VRC.SDK3.Data;
+using VRC.SDK3.Image;
 using VRC.SDK3.StringLoading;
 using VRC.SDKBase;
 using VRC.Udon.Common.Interfaces;
@@ -9,15 +10,43 @@ namespace VRVideo
 {
     /// <summary>
     /// Update-stable v1 protocol client for the optional NethServer 8 media relay.
-    /// Uses VRCStringDownloader + VRCJson (VRChat SDK3) to fetch remote config and
-    /// live playlists, and resolves pre-baked platform-specific VRCUrl slots (0..255)
-    /// selected at Unity build time (#if UNITY_ANDROID / #if UNITY_IOS / PC).
+    /// Uses centralized 5.2s prioritized schedulers for VRCStringDownloader and
+    /// VRCImageDownloader (with strict IVRCImageDownload.Dispose() cleanup) so config,
+    /// catalog, server-list pages, subtitles, web-remote rooms, covers, and QR codes
+    /// never collide with VRChat's 5-second rate limits or leak Quest VRAM.
     /// Source: https://creators.vrchat.com/worlds/udon/string-loading/
+    /// Source: https://creators.vrchat.com/worlds/udon/image-loading/
     /// Source: https://creators.vrchat.com/worlds/udon/data-containers/vrcjson/
     /// </summary>
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
     public class VRVideoRemoteClient : UdonSharpBehaviour
     {
+        private const float STRING_DOWNLOAD_INTERVAL = 5.2f;
+        private const float IMAGE_DOWNLOAD_INTERVAL = 5.2f;
+        private const float INFLIGHT_SAFETY_TIMEOUT = 25.0f;
+
+        private const int STRING_QUEUE_CAPACITY = 16;
+        private const int IMAGE_QUEUE_CAPACITY = 4;
+
+        private const int STR_KIND_NONE = 0;
+        private const int STR_KIND_CONFIG = 1;
+        private const int STR_KIND_CATALOG = 2;
+        private const int STR_KIND_SL_INDEX = 3;
+        private const int STR_KIND_SL_PAGE = 4;
+        private const int STR_KIND_SUBTITLES = 5;
+        private const int STR_KIND_ROOM_STATE = 6;
+
+        private const int STR_PRIO_INTERACTIVE = 1; // Active room poll / server-list page
+        private const int STR_PRIO_PLAYBACK = 2;    // Subtitles for active track
+        private const int STR_PRIO_BACKGROUND = 3;  // Config / catalog / server-list index
+
+        private const int IMG_KIND_NONE = 0;
+        private const int IMG_KIND_COVER = 1;
+        private const int IMG_KIND_QR = 2;
+
+        private const int IMG_PRIO_COVER = 1;
+        private const int IMG_PRIO_QR = 2;
+
         [Header("NS8 Service Endpoints (Baked by Editor Tool)")]
         public bool enableRemoteService = false;
         public string fallbackHelperHost = "";
@@ -35,6 +64,19 @@ namespace VRVideo
         public VRCUrl[] serverListPcSlots;
         public VRCUrl[] serverListAndroidSlots;
         public VRCUrl[] serverListIosSlots;
+
+        [Header("Optional Pre-Baked Thumbnails & Subtitles (v1.3+ / v1.5+)")]
+        public VRCUrl[] thumbnailSlotUrls;
+        public VRCUrl[] serverListThumbnailSlotUrls;
+        public VRCUrl[] subtitleSlotUrls;
+        public VRCUrl[] serverListSubtitleSlotUrls;
+
+        [Header("Optional Pre-Baked Web-Remote Rooms (16 Rooms x 16 Slots, v1.4+)")]
+        public VRCUrl[] roomStateUrls;
+        public VRCUrl[] roomQrUrls;
+        public VRCUrl[] roomPcSlots;
+        public VRCUrl[] roomAndroidSlots;
+        public VRCUrl[] roomIosSlots;
 
         [Header("Connected Core Controller")]
         public VRVideoPlayerCore core;
@@ -58,6 +100,13 @@ namespace VRVideo
         [HideInInspector] public string[] domainOverrideKeys;
         [HideInInspector] public int[] domainOverrideBackends;
 
+        // Additive remote feature flags (v1.3-v1.5)
+        [HideInInspector] public int remoteRoomsCount = VRVideoRules.MAX_ROOMS;
+        [HideInInspector] public bool remoteSubtitlesEnabled = true;
+        [HideInInspector] public bool remoteSponsorBlockEnabled = false;
+        [HideInInspector] public bool remoteMobileTranscodeEnabled = false;
+        [HideInInspector] public string remotePreferredAudioLang = "auto";
+
         // Flattened live catalog state (zero-GC Udon-friendly arrays)
         [HideInInspector] public int catalogRevision = -1;
         [HideInInspector] public string catalogUpdatedAt = "";
@@ -75,6 +124,19 @@ namespace VRVideo
         [HideInInspector] public int[] trackPreferredBackends = new int[0];
         [HideInInspector] public int[] trackPlaylistIndices = new int[0];
         [HideInInspector] public string[] trackSourceUrls = new string[0];
+        [HideInInspector] public bool[] trackHasThumbnails = new bool[0];
+        [HideInInspector] public bool[] trackHasSubtitles = new bool[0];
+
+        // Flattened per-track chapters & SponsorBlock skip segments (CSR offsets/counts)
+        [HideInInspector] public int[] trackChapterOffsets = new int[0];
+        [HideInInspector] public int[] trackChapterCounts = new int[0];
+        [HideInInspector] public float[] allChapterTimes = new float[0];
+        [HideInInspector] public string[] allChapterTitles = new string[0];
+
+        [HideInInspector] public int[] trackSkipOffsets = new int[0];
+        [HideInInspector] public int[] trackSkipCounts = new int[0];
+        [HideInInspector] public float[] allSkipStarts = new float[0];
+        [HideInInspector] public float[] allSkipEnds = new float[0];
 
         // Server Lists index state (lightweight metadata)
         [HideInInspector] public bool serverListsLoaded = false;
@@ -99,9 +161,87 @@ namespace VRVideo
         [HideInInspector] public int[] pageItemMediaTypes = new int[0];
         [HideInInspector] public int[] pageItemPreferredBackends = new int[0];
         [HideInInspector] public string[] pageItemSourceUrls = new string[0];
+        [HideInInspector] public bool[] pageItemHasThumbnails = new bool[0];
+        [HideInInspector] public bool[] pageItemHasSubtitles = new bool[0];
+
+        // Active Web-Remote Room state (last parsed /api/v1/rooms/{id}/state.json)
+        [HideInInspector] public int roomStateId = -1;
+        [HideInInspector] public int roomStateRevision = -1;
+        [HideInInspector] public bool roomStatePinProtected = false;
+        [HideInInspector] public int roomStateItemCount = 0;
+        [HideInInspector] public int[] roomStateItemSlots = new int[0];
+        [HideInInspector] public int[] roomStateItemSeqs = new int[0];
+        [HideInInspector] public string[] roomStateItemTitles = new string[0];
+        [HideInInspector] public int[] roomStateItemMediaTypes = new int[0];
+        [HideInInspector] public int[] roomStateItemPreferredBackends = new int[0];
+        [HideInInspector] public bool[] roomStateItemHasThumbnails = new bool[0];
+        [HideInInspector] public bool[] roomStateItemHasSubtitles = new bool[0];
+        [HideInInspector] public string[] roomStateItemSubmitters = new string[0];
+
+        // Active track subtitle cues (parsed from /api/v1/subs/{slot}.json or /api/v1/server-lists/subs/{slot}.json)
+        [HideInInspector] public string activeSubLang = "";
+        [HideInInspector] public int activeSubSlot = -1;
+        [HideInInspector] public bool activeSubIsServerList = false;
+        [HideInInspector] public float[] activeSubStarts = new float[0];
+        [HideInInspector] public float[] activeSubEnds = new float[0];
+        [HideInInspector] public string[] activeSubTexts = new string[0];
+        [HideInInspector] public int activeSubCount = 0;
+
+        // ---- Centralized 5.2s VRCStringDownloader Priority Queue ----
+        private bool _schedulersInitialized = false;
+        private VRCUrl[] _strQueueUrls;
+        private int[] _strQueueKinds;
+        private int[] _strQueuePrios;
+        private int[] _strQueueMeta;
+        private bool[] _strQueueIsServerList;
+        private int[] _strQueueGens;
+        private int _strQueueCount = 0;
+
+        private bool _strInFlight = false;
+        private int _strInFlightKind = STR_KIND_NONE;
+        private int _strInFlightMeta = -1;
+        private bool _strInFlightIsServerList = false;
+        private int _strInFlightGen = 0;
+        private string _strInFlightUrlStr = "";
+        private float _strInFlightStartTime = 0f;
+        private float _strLastSendTime = -100f;
+        private bool _strPumpScheduled = false;
+        private int _subRequestGen = 0;
+
+        // ---- Centralized 5.2s VRCImageDownloader Queue & Texture Lifetime Management ----
+        private VRCImageDownloader _imageDownloader;
+        private VRCUrl[] _imgQueueUrls;
+        private int[] _imgQueueKinds;
+        private int[] _imgQueuePrios;
+        private int[] _imgQueueMeta;
+        private bool[] _imgQueueIsServerList;
+        private int[] _imgQueueGens;
+        private int _imgQueueCount = 0;
+
+        private bool _imgInFlight = false;
+        private int _imgInFlightKind = IMG_KIND_NONE;
+        private int _imgInFlightMeta = -1;
+        private bool _imgInFlightIsServerList = false;
+        private int _imgInFlightGen = 0;
+        private float _imgInFlightStartTime = 0f;
+        private float _imgLastSendTime = -100f;
+        private bool _imgPumpScheduled = false;
+        private IVRCImageDownload _inFlightImageDownload;
+
+        private Texture2D _currentCoverTexture;
+        private IVRCImageDownload _activeCoverDownload;
+        private int _currentCoverSlot = -1;
+        private bool _currentCoverIsServerList = false;
+        private int _coverRequestGen = 0;
+
+        private Texture2D _currentRoomQrTexture;
+        private IVRCImageDownload _activeRoomQrDownload;
+        private int _currentRoomQrId = -1;
+        private int _qrRequestGen = 0;
 
         private void Start()
         {
+            EnsureSchedulersInitialized();
             remoteAudioExtensions = VRVideoRules.GetDefaultAudioExtensions();
             domainOverrideKeys = new string[0];
             domainOverrideBackends = new int[0];
@@ -114,6 +254,64 @@ namespace VRVideo
                 ScheduleNextRefresh();
             }
         }
+
+        private void OnDestroy()
+        {
+            _currentCoverTexture = null;
+            _currentRoomQrTexture = null;
+
+            if (_activeCoverDownload != null)
+            {
+                _activeCoverDownload.Dispose();
+                _activeCoverDownload = null;
+            }
+            if (_activeRoomQrDownload != null)
+            {
+                _activeRoomQrDownload.Dispose();
+                _activeRoomQrDownload = null;
+            }
+            if (_inFlightImageDownload != null)
+            {
+                _inFlightImageDownload.Dispose();
+                _inFlightImageDownload = null;
+            }
+            if (_imageDownloader != null)
+            {
+                _imageDownloader.Dispose();
+                _imageDownloader = null;
+            }
+        }
+
+        private void EnsureSchedulersInitialized()
+        {
+            if (_schedulersInitialized) return;
+            _schedulersInitialized = true;
+
+            _strQueueUrls = new VRCUrl[STRING_QUEUE_CAPACITY];
+            _strQueueKinds = new int[STRING_QUEUE_CAPACITY];
+            _strQueuePrios = new int[STRING_QUEUE_CAPACITY];
+            _strQueueMeta = new int[STRING_QUEUE_CAPACITY];
+            _strQueueIsServerList = new bool[STRING_QUEUE_CAPACITY];
+            _strQueueGens = new int[STRING_QUEUE_CAPACITY];
+
+            _imgQueueUrls = new VRCUrl[IMAGE_QUEUE_CAPACITY];
+            _imgQueueKinds = new int[IMAGE_QUEUE_CAPACITY];
+            _imgQueuePrios = new int[IMAGE_QUEUE_CAPACITY];
+            _imgQueueMeta = new int[IMAGE_QUEUE_CAPACITY];
+            _imgQueueIsServerList = new bool[IMAGE_QUEUE_CAPACITY];
+            _imgQueueGens = new int[IMAGE_QUEUE_CAPACITY];
+        }
+
+        private void EnsureImageDownloader()
+        {
+            EnsureSchedulersInitialized();
+            if (_imageDownloader == null)
+            {
+                _imageDownloader = new VRCImageDownloader();
+            }
+        }
+
+        // ---- Platform & Slot Accessors ----
 
         public int GetCurrentPlatformId()
         {
@@ -232,30 +430,52 @@ namespace VRVideo
             return enableRemoteService && pool != null && pool.Length > 0;
         }
 
+        public VRCUrl GetRoomSlotUrl(int roomId, int roomSlot)
+        {
+            if (roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS) return VRCUrl.Empty;
+            if (roomSlot < 0 || roomSlot >= VRVideoRules.MAX_ROOM_SLOTS) return VRCUrl.Empty;
+
+            VRCUrl[] activePool = GetActiveRoomSlotPool();
+            int flatIdx = roomId * VRVideoRules.MAX_ROOM_SLOTS + roomSlot;
+            if (activePool == null || flatIdx < 0 || flatIdx >= activePool.Length)
+            {
+                return VRCUrl.Empty;
+            }
+            return activePool[flatIdx] != null ? activePool[flatIdx] : VRCUrl.Empty;
+        }
+
+        private VRCUrl[] GetActiveRoomSlotPool()
+        {
+#if UNITY_ANDROID
+            if (roomAndroidSlots != null && roomAndroidSlots.Length > 0) return roomAndroidSlots;
+            return roomPcSlots;
+#elif UNITY_IOS
+            if (roomIosSlots != null && roomIosSlots.Length > 0) return roomIosSlots;
+            return roomPcSlots;
+#else
+            return roomPcSlots;
+#endif
+        }
+
+        public bool HasBakedRoomSlots()
+        {
+            VRCUrl[] pool = GetActiveRoomSlotPool();
+            return enableRemoteService &&
+                   pool != null && pool.Length > 0 &&
+                   roomStateUrls != null && roomStateUrls.Length > 0;
+        }
+
+        public string GetRoomPortalUrlDisplay(int roomId)
+        {
+            if (roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS) return "";
+            string host = GetFallbackHostDisplay();
+            if (string.IsNullOrEmpty(host)) return "";
+            return "https://" + host + "/remote/" + roomId.ToString();
+        }
+
         public int FindPageItemIndexBySlot(int slotIndex)
         {
             return VRVideoRules.FindServerListItemIndexBySlot(pageItemSlots, pageItemCount, slotIndex);
-        }
-
-        public void FetchServerListIndex()
-        {
-            if (!enableRemoteService || serverListIndexUrl == null || string.IsNullOrEmpty(serverListIndexUrl.Get()))
-            {
-                return;
-            }
-            VRCStringDownloader.LoadUrl(serverListIndexUrl, (IUdonEventReceiver)this);
-        }
-
-        public void FetchServerListPage(int pageIndex)
-        {
-            if (!enableRemoteService || serverListPageUrls == null) return;
-            if (pageIndex < 0 || pageIndex >= serverListPageUrls.Length) return;
-            VRCUrl pageUrl = serverListPageUrls[pageIndex];
-            if (pageUrl == null || string.IsNullOrEmpty(pageUrl.Get())) return;
-
-            requestedServerListPage = pageIndex;
-            isLoadingServerListPage = true;
-            VRCStringDownloader.LoadUrl(pageUrl, (IUdonEventReceiver)this);
         }
 
         public bool HasBakedSlots()
@@ -277,14 +497,149 @@ namespace VRVideo
             return "";
         }
 
+        // ---- Track Metadata Accessors (Chapters, Skip Segments, Thumbnails, Subtitles) ----
+
+        public bool HasThumbnailForSlot(int slot, bool isServerList)
+        {
+            if (!enableRemoteService || slot < 0) return false;
+            VRCUrl[] pool = isServerList ? serverListThumbnailSlotUrls : thumbnailSlotUrls;
+            if (pool == null || slot >= pool.Length || pool[slot] == null || string.IsNullOrEmpty(pool[slot].Get()))
+            {
+                return false;
+            }
+
+            if (isServerList)
+            {
+                int pageIdx = FindPageItemIndexBySlot(slot);
+                if (pageIdx >= 0 && pageItemHasThumbnails != null && pageIdx < pageItemHasThumbnails.Length)
+                {
+                    return pageItemHasThumbnails[pageIdx];
+                }
+                return true;
+            }
+
+            int trackIdx = FindTrackIndexBySlot(slot);
+            if (trackIdx >= 0 && trackHasThumbnails != null && trackIdx < trackHasThumbnails.Length)
+            {
+                return trackHasThumbnails[trackIdx];
+            }
+            return true;
+        }
+
+        public bool HasSubtitlesForSlot(int slot, bool isServerList)
+        {
+            if (!enableRemoteService || !remoteSubtitlesEnabled || slot < 0) return false;
+            VRCUrl[] pool = isServerList ? serverListSubtitleSlotUrls : subtitleSlotUrls;
+            if (pool == null || slot >= pool.Length || pool[slot] == null || string.IsNullOrEmpty(pool[slot].Get()))
+            {
+                return false;
+            }
+
+            if (isServerList)
+            {
+                int pageIdx = FindPageItemIndexBySlot(slot);
+                if (pageIdx >= 0 && pageItemHasSubtitles != null && pageIdx < pageItemHasSubtitles.Length)
+                {
+                    return pageItemHasSubtitles[pageIdx];
+                }
+                return true;
+            }
+
+            int trackIdx = FindTrackIndexBySlot(slot);
+            if (trackIdx >= 0 && trackHasSubtitles != null && trackIdx < trackHasSubtitles.Length)
+            {
+                return trackHasSubtitles[trackIdx];
+            }
+            return true;
+        }
+
+        public int GetTrackChapterCount(int trackIdx)
+        {
+            if (trackIdx < 0 || trackIdx >= trackCount || trackChapterCounts == null || trackIdx >= trackChapterCounts.Length)
+            {
+                return 0;
+            }
+            return trackChapterCounts[trackIdx];
+        }
+
+        public float[] GetTrackChapterTimes(int trackIdx)
+        {
+            int count = GetTrackChapterCount(trackIdx);
+            if (count <= 0 || trackChapterOffsets == null || allChapterTimes == null) return new float[0];
+            int offset = trackChapterOffsets[trackIdx];
+            if (offset < 0 || offset + count > allChapterTimes.Length) return new float[0];
+
+            float[] result = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                result[i] = allChapterTimes[offset + i];
+            }
+            return result;
+        }
+
+        public string[] GetTrackChapterTitles(int trackIdx)
+        {
+            int count = GetTrackChapterCount(trackIdx);
+            if (count <= 0 || trackChapterOffsets == null || allChapterTitles == null) return new string[0];
+            int offset = trackChapterOffsets[trackIdx];
+            if (offset < 0 || offset + count > allChapterTitles.Length) return new string[0];
+
+            string[] result = new string[count];
+            for (int i = 0; i < count; i++)
+            {
+                result[i] = allChapterTitles[offset + i];
+            }
+            return result;
+        }
+
+        public int GetTrackSkipCount(int trackIdx)
+        {
+            if (trackIdx < 0 || trackIdx >= trackCount || trackSkipCounts == null || trackIdx >= trackSkipCounts.Length)
+            {
+                return 0;
+            }
+            return trackSkipCounts[trackIdx];
+        }
+
+        public float[] GetTrackSkipStarts(int trackIdx)
+        {
+            int count = GetTrackSkipCount(trackIdx);
+            if (count <= 0 || trackSkipOffsets == null || allSkipStarts == null) return new float[0];
+            int offset = trackSkipOffsets[trackIdx];
+            if (offset < 0 || offset + count > allSkipStarts.Length) return new float[0];
+
+            float[] result = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                result[i] = allSkipStarts[offset + i];
+            }
+            return result;
+        }
+
+        public float[] GetTrackSkipEnds(int trackIdx)
+        {
+            int count = GetTrackSkipCount(trackIdx);
+            if (count <= 0 || trackSkipOffsets == null || allSkipEnds == null) return new float[0];
+            int offset = trackSkipOffsets[trackIdx];
+            if (offset < 0 || offset + count > allSkipEnds.Length) return new float[0];
+
+            float[] result = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                result[i] = allSkipEnds[offset + i];
+            }
+            return result;
+        }
+
+        // ---- Public String-Download Request APIs (Routed Through 5.2s Priority Queue) ----
+
         public void FetchConfig()
         {
             if (!enableRemoteService || configUrl == null || string.IsNullOrEmpty(configUrl.Get()))
             {
                 return;
             }
-
-            VRCStringDownloader.LoadUrl(configUrl, (IUdonEventReceiver)this);
+            EnqueueStringRequest(configUrl, STR_KIND_CONFIG, STR_PRIO_BACKGROUND, 0, false, 0, false);
         }
 
         public void FetchCatalog()
@@ -293,14 +648,194 @@ namespace VRVideo
             {
                 return;
             }
-
-            VRCStringDownloader.LoadUrl(catalogUrl, (IUdonEventReceiver)this);
+            EnqueueStringRequest(catalogUrl, STR_KIND_CATALOG, STR_PRIO_BACKGROUND, 0, false, 0, false);
         }
+
+        public void FetchServerListIndex()
+        {
+            if (!enableRemoteService || serverListIndexUrl == null || string.IsNullOrEmpty(serverListIndexUrl.Get()))
+            {
+                return;
+            }
+            EnqueueStringRequest(serverListIndexUrl, STR_KIND_SL_INDEX, STR_PRIO_BACKGROUND, 0, false, 0, false);
+        }
+
+        public void FetchServerListPage(int pageIndex)
+        {
+            if (!enableRemoteService || serverListPageUrls == null) return;
+            if (pageIndex < 0 || pageIndex >= serverListPageUrls.Length) return;
+            VRCUrl pageUrl = serverListPageUrls[pageIndex];
+            if (pageUrl == null || string.IsNullOrEmpty(pageUrl.Get())) return;
+
+            requestedServerListPage = pageIndex;
+            isLoadingServerListPage = true;
+            EnqueueStringRequest(pageUrl, STR_KIND_SL_PAGE, STR_PRIO_INTERACTIVE, pageIndex, false, 0, true);
+        }
+
+        public void RequestSubtitlesForSlot(int slot, bool isServerList)
+        {
+            if (!enableRemoteService || !remoteSubtitlesEnabled || slot < 0)
+            {
+                ClearActiveSubtitles();
+                return;
+            }
+
+            VRCUrl[] pool = isServerList ? serverListSubtitleSlotUrls : subtitleSlotUrls;
+            if (pool == null || slot >= pool.Length || pool[slot] == null || string.IsNullOrEmpty(pool[slot].Get()))
+            {
+                ClearActiveSubtitles();
+                return;
+            }
+
+            if (activeSubCount > 0 && activeSubSlot == slot && activeSubIsServerList == isServerList)
+            {
+                if (core != null) core.HandleRemoteSubtitlesUpdated();
+                return;
+            }
+
+            _subRequestGen++;
+            EnqueueStringRequest(pool[slot], STR_KIND_SUBTITLES, STR_PRIO_PLAYBACK, slot, isServerList, _subRequestGen, true);
+        }
+
+        public void ClearActiveSubtitles()
+        {
+            _subRequestGen++;
+            RemoveQueuedStringKind(STR_KIND_SUBTITLES);
+
+            bool hadSubs = activeSubCount > 0 || activeSubSlot >= 0 || !string.IsNullOrEmpty(activeSubLang);
+            activeSubLang = "";
+            activeSubSlot = -1;
+            activeSubIsServerList = false;
+            activeSubStarts = new float[0];
+            activeSubEnds = new float[0];
+            activeSubTexts = new string[0];
+            activeSubCount = 0;
+
+            if (hadSubs && core != null)
+            {
+                core.HandleRemoteSubtitlesUpdated();
+            }
+        }
+
+        public void RequestRoomState(int roomId)
+        {
+            if (!enableRemoteService || roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS) return;
+            if (roomStateUrls == null || roomId >= roomStateUrls.Length) return;
+            VRCUrl stateUrl = roomStateUrls[roomId];
+            if (stateUrl == null || string.IsNullOrEmpty(stateUrl.Get())) return;
+
+            EnqueueStringRequest(stateUrl, STR_KIND_ROOM_STATE, STR_PRIO_INTERACTIVE, roomId, false, 0, true);
+        }
+
+        // ---- Public Image-Download Request APIs (Routed Through 5.2s Image Queue) ----
+
+        public Texture2D GetCurrentCoverTexture()
+        {
+            return _currentCoverTexture;
+        }
+
+        public Texture2D GetCurrentRoomQrTexture()
+        {
+            return _currentRoomQrTexture;
+        }
+
+        public void RequestCoverForSlot(int slot, bool isServerList)
+        {
+            if (!enableRemoteService || slot < 0)
+            {
+                ClearCoverTexture();
+                return;
+            }
+
+            VRCUrl[] pool = isServerList ? serverListThumbnailSlotUrls : thumbnailSlotUrls;
+            if (pool == null || slot >= pool.Length || pool[slot] == null || string.IsNullOrEmpty(pool[slot].Get()))
+            {
+                ClearCoverTexture();
+                return;
+            }
+
+            if (_currentCoverTexture != null && _currentCoverSlot == slot && _currentCoverIsServerList == isServerList)
+            {
+                return;
+            }
+
+            _coverRequestGen++;
+            EnqueueImageRequest(pool[slot], IMG_KIND_COVER, IMG_PRIO_COVER, slot, isServerList, _coverRequestGen);
+        }
+
+        public void ClearCoverTexture()
+        {
+            _coverRequestGen++;
+            RemoveQueuedImageKind(IMG_KIND_COVER);
+
+            bool hadCover = _currentCoverTexture != null || _currentCoverSlot >= 0;
+            _currentCoverTexture = null;
+            _currentCoverSlot = -1;
+            _currentCoverIsServerList = false;
+
+            if (hadCover && core != null)
+            {
+                core.HandleRemoteCoverUpdated();
+            }
+
+            if (_activeCoverDownload != null)
+            {
+                _activeCoverDownload.Dispose();
+                _activeCoverDownload = null;
+            }
+        }
+
+        public void RequestRoomQr(int roomId)
+        {
+            if (!enableRemoteService || roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS)
+            {
+                ClearRoomQrTexture();
+                return;
+            }
+
+            if (roomQrUrls == null || roomId >= roomQrUrls.Length || roomQrUrls[roomId] == null || string.IsNullOrEmpty(roomQrUrls[roomId].Get()))
+            {
+                ClearRoomQrTexture();
+                return;
+            }
+
+            if (_currentRoomQrTexture != null && _currentRoomQrId == roomId)
+            {
+                if (core != null) core.HandleRemoteRoomQrUpdated();
+                return;
+            }
+
+            _qrRequestGen++;
+            EnqueueImageRequest(roomQrUrls[roomId], IMG_KIND_QR, IMG_PRIO_QR, roomId, false, _qrRequestGen);
+        }
+
+        public void ClearRoomQrTexture()
+        {
+            _qrRequestGen++;
+            RemoveQueuedImageKind(IMG_KIND_QR);
+
+            bool hadQr = _currentRoomQrTexture != null || _currentRoomQrId >= 0;
+            _currentRoomQrTexture = null;
+            _currentRoomQrId = -1;
+
+            if (hadQr && core != null)
+            {
+                core.HandleRemoteRoomQrUpdated();
+            }
+
+            if (_activeRoomQrDownload != null)
+            {
+                _activeRoomQrDownload.Dispose();
+                _activeRoomQrDownload = null;
+            }
+        }
+
+        // ---- Periodic Refresh ----
 
         public void _ScheduledRefresh()
         {
             if (!enableRemoteService) return;
-            // Refresh config.json, catalog.json, and server-lists index so NS8 changes take effect live
+            // Enqueued via 5.2s scheduler at Priority 3 so background refreshes never collide
             FetchConfig();
             FetchCatalog();
             FetchServerListIndex();
@@ -313,45 +848,565 @@ namespace VRVideo
             SendCustomEventDelayedSeconds(nameof(_ScheduledRefresh), delay);
         }
 
-        public override void OnStringLoadSuccess(IVRCStringDownload result)
+        // ---- Centralized 5.2s String Scheduler Internals ----
+
+        private void EnqueueStringRequest(VRCUrl url, int kind, int prio, int meta, bool isServerList, int gen, bool replaceExistingKind)
         {
-            if (result == null || string.IsNullOrEmpty(result.Result))
+            EnsureSchedulersInitialized();
+            if (url == null || string.IsNullOrEmpty(url.Get())) return;
+
+            for (int i = 0; i < _strQueueCount; i++)
+            {
+                if (_strQueueKinds[i] == kind)
+                {
+                    if (replaceExistingKind)
+                    {
+                        _strQueueUrls[i] = url;
+                        _strQueuePrios[i] = prio;
+                        _strQueueMeta[i] = meta;
+                        _strQueueIsServerList[i] = isServerList;
+                        _strQueueGens[i] = gen;
+                    }
+                    ScheduleStringPump();
+                    return;
+                }
+            }
+
+            if (_strQueueCount >= STRING_QUEUE_CAPACITY)
+            {
+                // Evict lowest-priority (highest prio number) tail item if incoming has strictly higher priority
+                int worstIdx = -1;
+                int worstPrio = prio;
+                for (int i = 0; i < _strQueueCount; i++)
+                {
+                    if (_strQueuePrios[i] > worstPrio)
+                    {
+                        worstPrio = _strQueuePrios[i];
+                        worstIdx = i;
+                    }
+                }
+                if (worstIdx < 0)
+                {
+                    return;
+                }
+                _strQueueUrls[worstIdx] = url;
+                _strQueueKinds[worstIdx] = kind;
+                _strQueuePrios[worstIdx] = prio;
+                _strQueueMeta[worstIdx] = meta;
+                _strQueueIsServerList[worstIdx] = isServerList;
+                _strQueueGens[worstIdx] = gen;
+                ScheduleStringPump();
+                return;
+            }
+
+            int idx = _strQueueCount;
+            _strQueueUrls[idx] = url;
+            _strQueueKinds[idx] = kind;
+            _strQueuePrios[idx] = prio;
+            _strQueueMeta[idx] = meta;
+            _strQueueIsServerList[idx] = isServerList;
+            _strQueueGens[idx] = gen;
+            _strQueueCount++;
+
+            ScheduleStringPump();
+        }
+
+        private void RemoveQueuedStringKind(int kind)
+        {
+            if (!_schedulersInitialized || _strQueueCount <= 0) return;
+            for (int i = _strQueueCount - 1; i >= 0; i--)
+            {
+                if (_strQueueKinds[i] == kind)
+                {
+                    RemoveStringQueueAt(i);
+                }
+            }
+        }
+
+        private void RemoveStringQueueAt(int index)
+        {
+            if (index < 0 || index >= _strQueueCount) return;
+            for (int i = index + 1; i < _strQueueCount; i++)
+            {
+                _strQueueUrls[i - 1] = _strQueueUrls[i];
+                _strQueueKinds[i - 1] = _strQueueKinds[i];
+                _strQueuePrios[i - 1] = _strQueuePrios[i];
+                _strQueueMeta[i - 1] = _strQueueMeta[i];
+                _strQueueIsServerList[i - 1] = _strQueueIsServerList[i];
+                _strQueueGens[i - 1] = _strQueueGens[i];
+            }
+            _strQueueCount--;
+            _strQueueUrls[_strQueueCount] = null;
+            _strQueueKinds[_strQueueCount] = STR_KIND_NONE;
+            _strQueuePrios[_strQueueCount] = STR_PRIO_BACKGROUND;
+            _strQueueMeta[_strQueueCount] = 0;
+            _strQueueIsServerList[_strQueueCount] = false;
+            _strQueueGens[_strQueueCount] = 0;
+        }
+
+        private void ScheduleStringPump()
+        {
+            if (_strQueueCount <= 0) return;
+
+            float elapsed = Time.realtimeSinceStartup - _strLastSendTime;
+            float wait = STRING_DOWNLOAD_INTERVAL - elapsed;
+            if (!_strInFlight && wait <= 0.05f)
+            {
+                _PumpStringQueue();
+                return;
+            }
+
+            if (_strPumpScheduled) return;
+            _strPumpScheduled = true;
+            float delay = wait > 0.1f ? wait : 0.25f;
+            SendCustomEventDelayedSeconds(nameof(_PumpStringQueue), delay);
+        }
+
+        public void _PumpStringQueue()
+        {
+            _strPumpScheduled = false;
+            if (!enableRemoteService || _strQueueCount <= 0) return;
+
+            if (_strInFlight)
+            {
+                if (Time.realtimeSinceStartup - _strInFlightStartTime < INFLIGHT_SAFETY_TIMEOUT)
+                {
+                    if (!_strPumpScheduled)
+                    {
+                        _strPumpScheduled = true;
+                        SendCustomEventDelayedSeconds(nameof(_PumpStringQueue), 1.0f);
+                    }
+                    return;
+                }
+                _strInFlight = false;
+            }
+
+            float wait = STRING_DOWNLOAD_INTERVAL - (Time.realtimeSinceStartup - _strLastSendTime);
+            if (wait > 0.05f)
+            {
+                if (!_strPumpScheduled)
+                {
+                    _strPumpScheduled = true;
+                    SendCustomEventDelayedSeconds(nameof(_PumpStringQueue), wait);
+                }
+                return;
+            }
+
+            // Pick highest-priority (lowest numeric prio; FIFO on tie)
+            int bestIdx = 0;
+            int bestPrio = _strQueuePrios[0];
+            for (int i = 1; i < _strQueueCount; i++)
+            {
+                if (_strQueuePrios[i] < bestPrio)
+                {
+                    bestPrio = _strQueuePrios[i];
+                    bestIdx = i;
+                }
+            }
+
+            VRCUrl url = _strQueueUrls[bestIdx];
+            int kind = _strQueueKinds[bestIdx];
+            int meta = _strQueueMeta[bestIdx];
+            bool isSl = _strQueueIsServerList[bestIdx];
+            int gen = _strQueueGens[bestIdx];
+            RemoveStringQueueAt(bestIdx);
+
+            if (url == null || string.IsNullOrEmpty(url.Get()))
+            {
+                if (_strQueueCount > 0) ScheduleStringPump();
+                return;
+            }
+
+            _strInFlight = true;
+            _strInFlightKind = kind;
+            _strInFlightMeta = meta;
+            _strInFlightIsServerList = isSl;
+            _strInFlightGen = gen;
+            _strInFlightUrlStr = url.Get();
+            _strInFlightStartTime = Time.realtimeSinceStartup;
+            _strLastSendTime = Time.realtimeSinceStartup;
+
+            VRCStringDownloader.LoadUrl(url, (IUdonEventReceiver)this);
+
+            if (_strQueueCount > 0 && !_strPumpScheduled)
+            {
+                _strPumpScheduled = true;
+                SendCustomEventDelayedSeconds(nameof(_PumpStringQueue), STRING_DOWNLOAD_INTERVAL);
+            }
+        }
+
+        // ---- Centralized 5.2s Image Scheduler Internals ----
+
+        private void EnqueueImageRequest(VRCUrl url, int kind, int prio, int meta, bool isServerList, int gen)
+        {
+            EnsureImageDownloader();
+            if (url == null || string.IsNullOrEmpty(url.Get())) return;
+
+            for (int i = 0; i < _imgQueueCount; i++)
+            {
+                if (_imgQueueKinds[i] == kind)
+                {
+                    _imgQueueUrls[i] = url;
+                    _imgQueuePrios[i] = prio;
+                    _imgQueueMeta[i] = meta;
+                    _imgQueueIsServerList[i] = isServerList;
+                    _imgQueueGens[i] = gen;
+                    ScheduleImagePump();
+                    return;
+                }
+            }
+
+            if (_imgQueueCount >= IMAGE_QUEUE_CAPACITY)
             {
                 return;
             }
 
-            string loadedUrl = result.Url != null ? result.Url.Get() : "";
-            if (configUrl != null && loadedUrl == configUrl.Get())
+            int idx = _imgQueueCount;
+            _imgQueueUrls[idx] = url;
+            _imgQueueKinds[idx] = kind;
+            _imgQueuePrios[idx] = prio;
+            _imgQueueMeta[idx] = meta;
+            _imgQueueIsServerList[idx] = isServerList;
+            _imgQueueGens[idx] = gen;
+            _imgQueueCount++;
+
+            ScheduleImagePump();
+        }
+
+        private void RemoveQueuedImageKind(int kind)
+        {
+            if (!_schedulersInitialized || _imgQueueCount <= 0) return;
+            for (int i = _imgQueueCount - 1; i >= 0; i--)
             {
-                ParseConfigJson(result.Result);
-            }
-            else if (catalogUrl != null && loadedUrl == catalogUrl.Get())
-            {
-                ParseCatalogJson(result.Result);
-            }
-            else if (serverListIndexUrl != null && loadedUrl == serverListIndexUrl.Get())
-            {
-                ParseServerListIndexJson(result.Result);
-            }
-            else if (serverListPageUrls != null)
-            {
-                for (int p = 0; p < serverListPageUrls.Length; p++)
+                if (_imgQueueKinds[i] == kind)
                 {
-                    if (serverListPageUrls[p] != null && loadedUrl == serverListPageUrls[p].Get())
+                    RemoveImageQueueAt(i);
+                }
+            }
+        }
+
+        private void RemoveImageQueueAt(int index)
+        {
+            if (index < 0 || index >= _imgQueueCount) return;
+            for (int i = index + 1; i < _imgQueueCount; i++)
+            {
+                _imgQueueUrls[i - 1] = _imgQueueUrls[i];
+                _imgQueueKinds[i - 1] = _imgQueueKinds[i];
+                _imgQueuePrios[i - 1] = _imgQueuePrios[i];
+                _imgQueueMeta[i - 1] = _imgQueueMeta[i];
+                _imgQueueIsServerList[i - 1] = _imgQueueIsServerList[i];
+                _imgQueueGens[i - 1] = _imgQueueGens[i];
+            }
+            _imgQueueCount--;
+            _imgQueueUrls[_imgQueueCount] = null;
+            _imgQueueKinds[_imgQueueCount] = IMG_KIND_NONE;
+            _imgQueuePrios[_imgQueueCount] = IMG_PRIO_QR;
+            _imgQueueMeta[_imgQueueCount] = -1;
+            _imgQueueIsServerList[_imgQueueCount] = false;
+            _imgQueueGens[_imgQueueCount] = 0;
+        }
+
+        private void ScheduleImagePump()
+        {
+            if (_imgQueueCount <= 0) return;
+
+            float elapsed = Time.realtimeSinceStartup - _imgLastSendTime;
+            float wait = IMAGE_DOWNLOAD_INTERVAL - elapsed;
+            if (!_imgInFlight && wait <= 0.05f)
+            {
+                _PumpImageQueue();
+                return;
+            }
+
+            if (_imgPumpScheduled) return;
+            _imgPumpScheduled = true;
+            float delay = wait > 0.1f ? wait : 0.25f;
+            SendCustomEventDelayedSeconds(nameof(_PumpImageQueue), delay);
+        }
+
+        public void _PumpImageQueue()
+        {
+            _imgPumpScheduled = false;
+            if (!enableRemoteService || _imgQueueCount <= 0) return;
+
+            EnsureImageDownloader();
+
+            if (_imgInFlight)
+            {
+                if (Time.realtimeSinceStartup - _imgInFlightStartTime < INFLIGHT_SAFETY_TIMEOUT)
+                {
+                    if (!_imgPumpScheduled)
                     {
-                        ParseServerListPageJson(result.Result, p);
-                        return;
+                        _imgPumpScheduled = true;
+                        SendCustomEventDelayedSeconds(nameof(_PumpImageQueue), 1.0f);
+                    }
+                    return;
+                }
+                if (_inFlightImageDownload != null)
+                {
+                    _inFlightImageDownload.Dispose();
+                    _inFlightImageDownload = null;
+                }
+                _imgInFlight = false;
+            }
+
+            float wait = IMAGE_DOWNLOAD_INTERVAL - (Time.realtimeSinceStartup - _imgLastSendTime);
+            if (wait > 0.05f)
+            {
+                if (!_imgPumpScheduled)
+                {
+                    _imgPumpScheduled = true;
+                    SendCustomEventDelayedSeconds(nameof(_PumpImageQueue), wait);
+                }
+                return;
+            }
+
+            // Pick highest-priority (lowest numeric prio)
+            int bestIdx = 0;
+            int bestPrio = _imgQueuePrios[0];
+            for (int i = 1; i < _imgQueueCount; i++)
+            {
+                if (_imgQueuePrios[i] < bestPrio)
+                {
+                    bestPrio = _imgQueuePrios[i];
+                    bestIdx = i;
+                }
+            }
+
+            VRCUrl url = _imgQueueUrls[bestIdx];
+            int kind = _imgQueueKinds[bestIdx];
+            int meta = _imgQueueMeta[bestIdx];
+            bool isSl = _imgQueueIsServerList[bestIdx];
+            int gen = _imgQueueGens[bestIdx];
+            RemoveImageQueueAt(bestIdx);
+
+            if (url == null || string.IsNullOrEmpty(url.Get()))
+            {
+                if (_imgQueueCount > 0) ScheduleImagePump();
+                return;
+            }
+
+            TextureInfo texInfo = new TextureInfo();
+            texInfo.GenerateMipMaps = false;
+            texInfo.FilterMode = (kind == IMG_KIND_QR) ? FilterMode.Point : FilterMode.Bilinear;
+            texInfo.WrapModeU = TextureWrapMode.Clamp;
+            texInfo.WrapModeV = TextureWrapMode.Clamp;
+            texInfo.WrapModeW = TextureWrapMode.Clamp;
+
+            _imgInFlight = true;
+            _imgInFlightKind = kind;
+            _imgInFlightMeta = meta;
+            _imgInFlightIsServerList = isSl;
+            _imgInFlightGen = gen;
+            _imgInFlightStartTime = Time.realtimeSinceStartup;
+            _imgLastSendTime = Time.realtimeSinceStartup;
+
+            _inFlightImageDownload = _imageDownloader.DownloadImage(url, null, (IUdonEventReceiver)this, texInfo);
+
+            if (_imgQueueCount > 0 && !_imgPumpScheduled)
+            {
+                _imgPumpScheduled = true;
+                SendCustomEventDelayedSeconds(nameof(_PumpImageQueue), IMAGE_DOWNLOAD_INTERVAL);
+            }
+        }
+
+        // ---- VRCStringDownloader Callbacks ----
+
+        public override void OnStringLoadSuccess(IVRCStringDownload result)
+        {
+            int inFlightKind = _strInFlightKind;
+            int inFlightMeta = _strInFlightMeta;
+            bool inFlightIsSl = _strInFlightIsServerList;
+            int inFlightGen = _strInFlightGen;
+            string expectedUrl = _strInFlightUrlStr;
+
+            _strInFlight = false;
+            _strInFlightKind = STR_KIND_NONE;
+            _strInFlightUrlStr = "";
+
+            if (result != null && !string.IsNullOrEmpty(result.Result))
+            {
+                string loadedUrl = result.Url != null ? result.Url.Get() : "";
+
+                if (inFlightKind == STR_KIND_SUBTITLES && (string.IsNullOrEmpty(loadedUrl) || loadedUrl == expectedUrl))
+                {
+                    if (inFlightGen == _subRequestGen)
+                    {
+                        ParseSubtitlesJson(result.Result, inFlightMeta, inFlightIsSl);
                     }
                 }
+                else if (inFlightKind == STR_KIND_ROOM_STATE && (string.IsNullOrEmpty(loadedUrl) || loadedUrl == expectedUrl))
+                {
+                    ParseRoomStateJson(result.Result, inFlightMeta);
+                }
+                else if (configUrl != null && loadedUrl == configUrl.Get())
+                {
+                    ParseConfigJson(result.Result);
+                }
+                else if (catalogUrl != null && loadedUrl == catalogUrl.Get())
+                {
+                    ParseCatalogJson(result.Result);
+                }
+                else if (serverListIndexUrl != null && loadedUrl == serverListIndexUrl.Get())
+                {
+                    ParseServerListIndexJson(result.Result);
+                }
+                else if (inFlightKind == STR_KIND_SL_PAGE && (string.IsNullOrEmpty(loadedUrl) || loadedUrl == expectedUrl))
+                {
+                    ParseServerListPageJson(result.Result, inFlightMeta);
+                }
+                else
+                {
+                    bool handled = false;
+                    if (serverListPageUrls != null)
+                    {
+                        for (int p = 0; p < serverListPageUrls.Length; p++)
+                        {
+                            if (serverListPageUrls[p] != null && loadedUrl == serverListPageUrls[p].Get())
+                            {
+                                ParseServerListPageJson(result.Result, p);
+                                handled = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!handled && roomStateUrls != null)
+                    {
+                        for (int r = 0; r < roomStateUrls.Length; r++)
+                        {
+                            if (roomStateUrls[r] != null && loadedUrl == roomStateUrls[r].Get())
+                            {
+                                ParseRoomStateJson(result.Result, r);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (_strQueueCount > 0)
+            {
+                ScheduleStringPump();
             }
         }
 
         public override void OnStringLoadError(IVRCStringDownload result)
         {
-            isLoadingServerListPage = false;
+            int failedKind = _strInFlightKind;
+            _strInFlight = false;
+            _strInFlightKind = STR_KIND_NONE;
+            _strInFlightUrlStr = "";
+
+            if (failedKind == STR_KIND_SL_PAGE)
+            {
+                isLoadingServerListPage = false;
+            }
+
             Debug.LogWarning("[VRVideo] Remote service request failed (" +
-                (result != null ? result.Error : "unknown") + "). Continuing in standalone mode.");
+                (result != null ? result.Error : "unknown") + "). Continuing gracefully.");
+
+            if (_strQueueCount > 0)
+            {
+                ScheduleStringPump();
+            }
         }
+
+        // ---- VRCImageDownloader Callbacks ----
+
+        public override void OnImageLoadSuccess(IVRCImageDownload result)
+        {
+            int kind = _imgInFlightKind;
+            int meta = _imgInFlightMeta;
+            bool isSl = _imgInFlightIsServerList;
+            int gen = _imgInFlightGen;
+
+            _imgInFlight = false;
+            _imgInFlightKind = IMG_KIND_NONE;
+            if (_inFlightImageDownload == result)
+            {
+                _inFlightImageDownload = null;
+            }
+
+            if (result != null)
+            {
+                if (kind == IMG_KIND_COVER && gen == _coverRequestGen && result.Result != null)
+                {
+                    IVRCImageDownload previous = _activeCoverDownload;
+                    _activeCoverDownload = result;
+                    _currentCoverTexture = result.Result;
+                    _currentCoverSlot = meta;
+                    _currentCoverIsServerList = isSl;
+
+                    if (core != null)
+                    {
+                        core.HandleRemoteCoverUpdated();
+                    }
+
+                    if (previous != null && previous != result)
+                    {
+                        previous.Dispose();
+                    }
+                }
+                else if (kind == IMG_KIND_QR && gen == _qrRequestGen && result.Result != null)
+                {
+                    IVRCImageDownload previous = _activeRoomQrDownload;
+                    _activeRoomQrDownload = result;
+                    _currentRoomQrTexture = result.Result;
+                    _currentRoomQrId = meta;
+
+                    if (core != null)
+                    {
+                        core.HandleRemoteRoomQrUpdated();
+                    }
+
+                    if (previous != null && previous != result)
+                    {
+                        previous.Dispose();
+                    }
+                }
+                else
+                {
+                    // Stale or superseded download: immediately release texture memory
+                    result.Dispose();
+                }
+            }
+
+            if (_imgQueueCount > 0)
+            {
+                ScheduleImagePump();
+            }
+        }
+
+        public override void OnImageLoadError(IVRCImageDownload result)
+        {
+            int kind = _imgInFlightKind;
+            int gen = _imgInFlightGen;
+
+            _imgInFlight = false;
+            _imgInFlightKind = IMG_KIND_NONE;
+            if (_inFlightImageDownload == result)
+            {
+                _inFlightImageDownload = null;
+            }
+
+            if (result != null)
+            {
+                Debug.LogWarning("[VRVideo] Image load failed (" + result.Error.ToString() + "): " + result.ErrorMessage);
+                result.Dispose();
+            }
+
+            if (kind == IMG_KIND_COVER && gen == _coverRequestGen)
+            {
+                ClearCoverTexture();
+            }
+
+            if (_imgQueueCount > 0)
+            {
+                ScheduleImagePump();
+            }
+        }
+
+        // ---- JSON Parsers (Protocol v1 Strictly Additive) ----
 
         private void ParseConfigJson(string json)
         {
@@ -370,6 +1425,24 @@ namespace VRVideo
             remoteServerVersion = ReadString(root, "serverVersion", remoteServerVersion);
             remoteYtdlpVersion = ReadString(root, "ytdlpVersion", remoteYtdlpVersion);
             remoteNotice = ReadString(root, "notice", "");
+
+            // Optional top-level and/or nested features flags (Protocol v1 additive)
+            remoteRoomsCount = ReadInt(root, "remoteRoomsCount", remoteRoomsCount, 0, VRVideoRules.MAX_ROOMS);
+            remoteSubtitlesEnabled = ReadBool(root, "subtitlesEnabled", remoteSubtitlesEnabled);
+            remoteSponsorBlockEnabled = ReadBool(root, "sponsorBlockEnabled", remoteSponsorBlockEnabled);
+            remoteMobileTranscodeEnabled = ReadBool(root, "mobileTranscodeEnabled", remoteMobileTranscodeEnabled);
+            remotePreferredAudioLang = ReadString(root, "preferredAudioLang", remotePreferredAudioLang);
+
+            DataToken featToken;
+            if (root.TryGetValue("features", out featToken) && featToken.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary feats = featToken.DataDictionary;
+                remoteRoomsCount = ReadInt(feats, "remoteRoomsCount", remoteRoomsCount, 0, VRVideoRules.MAX_ROOMS);
+                remoteSubtitlesEnabled = ReadBool(feats, "subtitlesEnabled", remoteSubtitlesEnabled);
+                remoteSponsorBlockEnabled = ReadBool(feats, "sponsorBlockEnabled", remoteSponsorBlockEnabled);
+                remoteMobileTranscodeEnabled = ReadBool(feats, "mobileTranscodeEnabled", remoteMobileTranscodeEnabled);
+                remotePreferredAudioLang = ReadString(feats, "preferredAudioLang", remotePreferredAudioLang);
+            }
 
             DataToken defaultsToken;
             if (root.TryGetValue("defaults", out defaultsToken) && defaultsToken.TokenType == TokenType.DataDictionary)
@@ -477,7 +1550,10 @@ namespace VRVideo
             string[] pTitles = new string[pCount];
             string[] pKinds = new string[pCount];
 
+            // Pass 1: count tracks, chapters, and skip segments for exact zero-resize allocation
             int totalTracks = 0;
+            int totalChapters = 0;
+            int totalSkips = 0;
             for (int p = 0; p < pCount; p++)
             {
                 DataToken pItem = plList[p];
@@ -490,7 +1566,26 @@ namespace VRVideo
                 DataToken itemsToken;
                 if (pDict.TryGetValue("items", out itemsToken) && itemsToken.TokenType == TokenType.DataList)
                 {
-                    totalTracks += itemsToken.DataList.Count;
+                    DataList items = itemsToken.DataList;
+                    totalTracks += items.Count;
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        DataToken itemTok = items[i];
+                        if (itemTok.TokenType != TokenType.DataDictionary) continue;
+                        DataDictionary item = itemTok.DataDictionary;
+
+                        DataToken chTok;
+                        if (item.TryGetValue("chapters", out chTok) && chTok.TokenType == TokenType.DataList)
+                        {
+                            totalChapters += chTok.DataList.Count;
+                        }
+
+                        DataToken skTok;
+                        if (item.TryGetValue("skipSegments", out skTok) && skTok.TokenType == TokenType.DataList)
+                        {
+                            totalSkips += skTok.DataList.Count;
+                        }
+                    }
                 }
             }
 
@@ -502,8 +1597,23 @@ namespace VRVideo
             int[] tBackends = new int[totalTracks];
             int[] tPlIndices = new int[totalTracks];
             string[] tSourceUrls = new string[totalTracks];
+            bool[] tHasThumbs = new bool[totalTracks];
+            bool[] tHasSubs = new bool[totalTracks];
+
+            int[] tChOffsets = new int[totalTracks];
+            int[] tChCounts = new int[totalTracks];
+            float[] flatChTimes = new float[totalChapters];
+            string[] flatChTitles = new string[totalChapters];
+
+            int[] tSkOffsets = new int[totalTracks];
+            int[] tSkCounts = new int[totalTracks];
+            float[] flatSkStarts = new float[totalSkips];
+            float[] flatSkEnds = new float[totalSkips];
 
             int cursor = 0;
+            int chCursor = 0;
+            int skCursor = 0;
+
             for (int p = 0; p < pCount; p++)
             {
                 DataToken pItem = plList[p];
@@ -534,6 +1644,59 @@ namespace VRVideo
                     tBackends[cursor] = VRVideoRules.ParseBackendString(ReadString(item, "preferredBackend", "auto"), VRVideoRules.BACKEND_AUTO);
                     tPlIndices[cursor] = p;
                     tSourceUrls[cursor] = ReadString(item, "sourceUrl", "");
+                    tHasThumbs[cursor] = ReadBool(item, "hasThumbnail", false);
+                    tHasSubs[cursor] = ReadBool(item, "hasSubtitles", false);
+
+                    // Parse optional chapters: [{"t": number, "title": string}]
+                    tChOffsets[cursor] = chCursor;
+                    int chAdded = 0;
+                    DataToken chTok;
+                    if (item.TryGetValue("chapters", out chTok) && chTok.TokenType == TokenType.DataList)
+                    {
+                        DataList chList = chTok.DataList;
+                        for (int c = 0; c < chList.Count && chCursor < totalChapters; c++)
+                        {
+                            DataToken cItem = chList[c];
+                            if (cItem.TokenType != TokenType.DataDictionary) continue;
+                            DataDictionary cDict = cItem.DataDictionary;
+                            float ct = ReadFloat(cDict, "t", -1f, -1f, 86400f);
+                            if (ct < 0f) continue;
+                            string cTitle = ReadString(cDict, "title", "Chapter " + (chAdded + 1).ToString());
+                            flatChTimes[chCursor] = ct;
+                            flatChTitles[chCursor] = cTitle;
+                            chCursor++;
+                            chAdded++;
+                        }
+                    }
+                    tChCounts[cursor] = chAdded;
+
+                    // Parse optional skipSegments: [[start, end], ...]
+                    tSkOffsets[cursor] = skCursor;
+                    int skAdded = 0;
+                    DataToken skTok;
+                    if (item.TryGetValue("skipSegments", out skTok) && skTok.TokenType == TokenType.DataList)
+                    {
+                        DataList skList = skTok.DataList;
+                        for (int s = 0; s < skList.Count && skCursor < totalSkips; s++)
+                        {
+                            DataToken pairTok = skList[s];
+                            if (pairTok.TokenType != TokenType.DataList) continue;
+                            DataList pair = pairTok.DataList;
+                            if (pair.Count < 2) continue;
+                            if (pair[0].TokenType != TokenType.Double || pair[1].TokenType != TokenType.Double) continue;
+                            float segS = (float)pair[0].Double;
+                            float segE = (float)pair[1].Double;
+                            if (segE > segS && segE > 0f)
+                            {
+                                flatSkStarts[skCursor] = segS < 0f ? 0f : segS;
+                                flatSkEnds[skCursor] = segE;
+                                skCursor++;
+                                skAdded++;
+                            }
+                        }
+                    }
+                    tSkCounts[cursor] = skAdded;
+
                     cursor++;
                 }
             }
@@ -552,6 +1715,18 @@ namespace VRVideo
             trackPreferredBackends = tBackends;
             trackPlaylistIndices = tPlIndices;
             trackSourceUrls = tSourceUrls;
+            trackHasThumbnails = tHasThumbs;
+            trackHasSubtitles = tHasSubs;
+
+            trackChapterOffsets = tChOffsets;
+            trackChapterCounts = tChCounts;
+            allChapterTimes = flatChTimes;
+            allChapterTitles = flatChTitles;
+
+            trackSkipOffsets = tSkOffsets;
+            trackSkipCounts = tSkCounts;
+            allSkipStarts = flatSkStarts;
+            allSkipEnds = flatSkEnds;
 
             catalogRevision = rev;
             catalogUpdatedAt = updatedAt;
@@ -657,6 +1832,8 @@ namespace VRVideo
             int[] mTypes = new int[count];
             int[] backends = new int[count];
             string[] srcUrls = new string[count];
+            bool[] hasThumbs = new bool[count];
+            bool[] hasSubs = new bool[count];
 
             int cursor = 0;
             for (int i = 0; i < count; i++)
@@ -673,6 +1850,8 @@ namespace VRVideo
                 mTypes[cursor] = VRVideoRules.ParseMediaTypeString(ReadString(d, "mediaType", "video"));
                 backends[cursor] = VRVideoRules.ParseBackendString(ReadString(d, "preferredBackend", "auto"), VRVideoRules.BACKEND_AUTO);
                 srcUrls[cursor] = ReadString(d, "sourceUrl", "");
+                hasThumbs[cursor] = ReadBool(d, "hasThumbnail", false);
+                hasSubs[cursor] = ReadBool(d, "hasSubtitles", false);
                 cursor++;
             }
 
@@ -683,6 +1862,8 @@ namespace VRVideo
             pageItemMediaTypes = mTypes;
             pageItemPreferredBackends = backends;
             pageItemSourceUrls = srcUrls;
+            pageItemHasThumbnails = hasThumbs;
+            pageItemHasSubtitles = hasSubs;
             loadedServerListPage = pageIdx;
 
             if (core != null)
@@ -690,6 +1871,146 @@ namespace VRVideo
                 core.HandleRemoteServerListsUpdated();
             }
         }
+
+        private void ParseRoomStateJson(string json, int fallbackRoomId)
+        {
+            DataToken rootToken;
+            if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
+            {
+                return;
+            }
+
+            DataDictionary root = rootToken.DataDictionary;
+            if (!IsSupportedProtocolV1(root)) return;
+
+            int room = ReadInt(root, "room", fallbackRoomId, 0, VRVideoRules.MAX_ROOMS - 1);
+            int rev = ReadInt(root, "revision", 0, 0, 2000000000);
+            bool pinProtected = ReadBool(root, "pinProtected", false);
+
+            DataToken itemsTok;
+            if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
+            {
+                return;
+            }
+
+            DataList items = itemsTok.DataList;
+            int count = items.Count;
+            if (count > VRVideoRules.MAX_ROOM_SLOTS) count = VRVideoRules.MAX_ROOM_SLOTS;
+
+            int[] slots = new int[count];
+            int[] seqs = new int[count];
+            string[] titles = new string[count];
+            int[] mTypes = new int[count];
+            int[] backends = new int[count];
+            bool[] hasThumbs = new bool[count];
+            bool[] hasSubs = new bool[count];
+            string[] submitters = new string[count];
+
+            int cursor = 0;
+            for (int i = 0; i < count; i++)
+            {
+                DataToken tok = items[i];
+                if (tok.TokenType != TokenType.DataDictionary) continue;
+                DataDictionary d = tok.DataDictionary;
+                int slot = ReadInt(d, "slot", -1, -1, VRVideoRules.MAX_ROOM_SLOTS - 1);
+                if (slot < 0) continue;
+
+                slots[cursor] = slot;
+                seqs[cursor] = ReadInt(d, "seq", 0, 0, 2000000000);
+                titles[cursor] = ReadString(d, "title", "Room #" + (room + 1).ToString() + " Slot " + slot.ToString());
+                mTypes[cursor] = VRVideoRules.ParseMediaTypeString(ReadString(d, "mediaType", "video"));
+                backends[cursor] = VRVideoRules.ParseBackendString(ReadString(d, "preferredBackend", "auto"), VRVideoRules.BACKEND_AUTO);
+                hasThumbs[cursor] = ReadBool(d, "hasThumbnail", false);
+                hasSubs[cursor] = ReadBool(d, "hasSubtitles", false);
+                submitters[cursor] = ReadString(d, "submittedBy", "");
+                cursor++;
+            }
+
+            roomStateId = room;
+            roomStateRevision = rev;
+            roomStatePinProtected = pinProtected;
+            roomStateItemCount = cursor;
+            roomStateItemSlots = slots;
+            roomStateItemSeqs = seqs;
+            roomStateItemTitles = titles;
+            roomStateItemMediaTypes = mTypes;
+            roomStateItemPreferredBackends = backends;
+            roomStateItemHasThumbnails = hasThumbs;
+            roomStateItemHasSubtitles = hasSubs;
+            roomStateItemSubmitters = submitters;
+
+            if (core != null)
+            {
+                core.HandleRemoteRoomStateUpdated();
+            }
+        }
+
+        private void ParseSubtitlesJson(string json, int slot, bool isServerList)
+        {
+            DataToken rootToken;
+            if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
+            {
+                return;
+            }
+
+            DataDictionary root = rootToken.DataDictionary;
+            if (!IsSupportedProtocolV1(root)) return;
+
+            string lang = ReadString(root, "lang", "");
+            DataToken cuesTok;
+            if (!root.TryGetValue("cues", out cuesTok) || cuesTok.TokenType != TokenType.DataList)
+            {
+                return;
+            }
+
+            DataList cueList = cuesTok.DataList;
+            int rawCount = cueList.Count;
+            if (rawCount > 2500) rawCount = 2500;
+
+            float[] starts = new float[rawCount];
+            float[] ends = new float[rawCount];
+            string[] texts = new string[rawCount];
+
+            int cursor = 0;
+            for (int i = 0; i < rawCount; i++)
+            {
+                DataToken rowTok = cueList[i];
+                if (rowTok.TokenType != TokenType.DataList) continue;
+                DataList row = rowTok.DataList;
+                if (row.Count < 3) continue;
+                if (row[0].TokenType != TokenType.Double ||
+                    row[1].TokenType != TokenType.Double ||
+                    row[2].TokenType != TokenType.String)
+                {
+                    continue;
+                }
+
+                float s = (float)row[0].Double;
+                float e = (float)row[1].Double;
+                string txt = row[2].String;
+                if (e <= s || string.IsNullOrEmpty(txt)) continue;
+
+                starts[cursor] = s < 0f ? 0f : s;
+                ends[cursor] = e;
+                texts[cursor] = txt;
+                cursor++;
+            }
+
+            activeSubLang = lang;
+            activeSubSlot = slot;
+            activeSubIsServerList = isServerList;
+            activeSubStarts = starts;
+            activeSubEnds = ends;
+            activeSubTexts = texts;
+            activeSubCount = cursor;
+
+            if (core != null)
+            {
+                core.HandleRemoteSubtitlesUpdated();
+            }
+        }
+
+        // ---- DataDictionary Helpers ----
 
         private static bool IsSupportedProtocolV1(DataDictionary root)
         {

@@ -50,6 +50,27 @@ for key in (
     if key in data:
         settings[key] = data[key]
 
+for bool_key in (
+    "enableSubtitles",
+    "enableSponsorBlock",
+    "enableMobileTranscode",
+    "enablePublicSearch",
+    "enableWebRemoteRooms",
+):
+    if bool_key in data:
+        settings[bool_key] = bool(data[bool_key])
+
+if "maxConcurrentTranscodes" in data:
+    try:
+        transcodes = int(data["maxConcurrentTranscodes"])
+    except (TypeError, ValueError):
+        transcodes = 2
+    settings["maxConcurrentTranscodes"] = max(1, min(4, transcodes))
+
+if "preferredAudioLang" in data:
+    lang = str(data["preferredAudioLang"]).strip().lower()
+    settings["preferredAudioLang"] = lang if lang in ("auto", "deu", "eng") else "auto"
+
 if data.get("clearCommunityPasscode"):
     settings["communityPasscodeHash"] = ""
 elif data.get("communityPasscode"):

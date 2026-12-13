@@ -32,8 +32,17 @@ def test_build_vpm_repo_produces_valid_zip_and_matching_sha256(tmp_path: Path) -
         assert "package.json" in names
         assert "Runtime/Core/VRVideoPlayerCore.cs" in names
         assert "Runtime/Core/VRVideoRemoteClient.cs" in names
-        assert "Runtime/Shaders/VRVideoScreenVisualizer.shader" in names
+        assert "Runtime/Core/VRVideoScreenManager.cs" in names
+        assert "Runtime/Core/VRVideoAudioLinkBridge.cs" in names
+        assert "Runtime/Visualizer/VRVideoVisualizerDriver.cs" in names
+        assert "Runtime/Visualizer/VRVideoAmbilightDriver.cs" in names
         assert "Runtime/UI/VRVideoUIController.cs" in names
+        assert "Runtime/UI/VRVideoSubtitleController.cs" in names
+        assert "Runtime/Shaders/VRVideoScreenVisualizer.shader" in names
+        assert "Runtime/Shaders/VRVideoAmbilight.shader" in names
+        assert "Runtime/Prefabs/VRVideo_ModernGlass.prefab" in names
+        assert "Runtime/Prefabs/VRVideo_CinemaConsole.prefab" in names
+        assert "Runtime/Prefabs/VRVideo_ClubDJDeck.prefab" in names
         assert "Editor/VRVideoSetupWindow.cs" in names
 
     written_index = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))

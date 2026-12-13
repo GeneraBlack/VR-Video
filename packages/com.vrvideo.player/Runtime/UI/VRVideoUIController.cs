@@ -8,10 +8,12 @@ using VRC.SDKBase;
 namespace VRVideo
 {
     /// <summary>
-    /// Quest/iOS-friendly 3-Tab In-World UI controller for VRVideoPlayerCore:
-    /// - Tab 0 (Control): Standard VRChat video player controls, direct URL bar, AudioLink/Visualizer
+    /// Quest/iOS-friendly 4-Tab In-World UI controller for VRVideoPlayerCore:
+    /// - Tab 0 (Control): Playback controls, direct URL bar, Fair Queue, Vote-to-Skip, Chapters, SponsorBlock, Approval bar
     /// - Tab 1 (Playlists): Local baked playlists & managed NS8 playlists
-    /// - Tab 2 (Server Lists): Paginated NS8 media server lists (Jellyfin / CDNBean / JSON catalogs, up to 2,048 slots)
+    /// - Tab 2 (Server Lists): Paginated NS8 media server lists (Jellyfin / JSON catalogs, up to 2,048 slots)
+    /// - Tab 3 (Display & Remote): 5 Visualizer modes, 3D Stereo, Aspect, Brightness/Gamma, Ambilight, Spatial Audio, CC Subtitles & QR Web Remote
+    /// All new Inspector references are optional and null-safe so existing 3-tab scenes keep working cleanly.
     /// Uses fixed pooled rows (zero runtime Instantiate) for optimal mobile/VR frame times.
     /// </summary>
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
@@ -21,15 +23,20 @@ namespace VRVideo
         public VRVideoPlayerCore core;
         public VRVideoRemoteClient remoteClient;
         public VRVideoAudioLinkBridge audioLinkBridge;
+        public VRVideoScreenManager screenManager;
+        public VRVideoAmbilightDriver ambilightDriver;
+        public VRVideoSubtitleController subtitleController;
         public Renderer[] visualizerTargetRenderers;
 
-        [Header("Tabs (0 = Control, 1 = Playlists, 2 = Server Lists)")]
+        [Header("Tabs (0 = Control, 1 = Playlists, 2 = Server Lists, 3 = Display & Remote)")]
         public GameObject tabControlPanel;
         public GameObject tabPlaylistsPanel;
         public GameObject tabServerListsPanel;
+        public GameObject tabDisplayRemotePanel;
         public Image tabControlBg;
         public Image tabPlaylistsBg;
         public Image tabServerListsBg;
+        public Image tabDisplayRemoteBg;
         public TextMeshProUGUI tabServerListsLabel;
 
         [Header("URL Input")]
@@ -49,6 +56,14 @@ namespace VRVideo
         public TextMeshProUGUI queueSummaryText;
         public TextMeshProUGUI pageLabel;
 
+        [Header("Tab 0: Fair-Play, Chapters & Approval Queue")]
+        public TextMeshProUGUI fairQueueLabel;
+        public TextMeshProUGUI voteSkipLabel;
+        public TextMeshProUGUI sponsorSkipLabel;
+        public TextMeshProUGUI chapterLabel;
+        public GameObject pendingApprovalBar;
+        public TextMeshProUGUI pendingApprovalLabel;
+
         [Header("Sliders")]
         public Slider seekSlider;
         public Slider volumeSlider;
@@ -62,6 +77,19 @@ namespace VRVideo
         public TextMeshProUGUI serverListPageLabel;
         public Button[] serverRowButtons;
         public TextMeshProUGUI[] serverRowLabels;
+
+        [Header("Tab 3: Display, Comfort & Web-Remote")]
+        public TextMeshProUGUI stereoModeLabel;
+        public TextMeshProUGUI aspectModeLabel;
+        public TextMeshProUGUI ambilightLabel;
+        public TextMeshProUGUI spatialAudioLabel;
+        public TextMeshProUGUI ccLabel;
+        public TextMeshProUGUI ccFontSizeLabel;
+        public Slider brightnessSlider;
+        public Slider gammaSlider;
+        public TextMeshProUGUI remoteRoomLabel;
+        public TextMeshProUGUI remoteUrlLabel;
+        public RawImage remoteQrImage;
 
         private int _activeTab = 0;
         private int _currentPage = 0;
@@ -80,12 +108,25 @@ namespace VRVideo
             _visMpb = new MaterialPropertyBlock();
             _propVisualizerMode = VRCShader.PropertyToID("_VisualizerMode");
 
+            if (screenManager != null)
+            {
+                _visualizerMode = screenManager.GetVisualizerMode();
+            }
+
+            _updatingSliders = true;
             if (volumeSlider != null && audioLinkBridge != null)
             {
-                _updatingSliders = true;
                 volumeSlider.value = audioLinkBridge.volume;
-                _updatingSliders = false;
             }
+            if (brightnessSlider != null && screenManager != null)
+            {
+                brightnessSlider.value = screenManager.GetBrightness();
+            }
+            if (gammaSlider != null && screenManager != null)
+            {
+                gammaSlider.value = screenManager.GetGamma();
+            }
+            _updatingSliders = false;
 
             ApplyActiveTab();
             RefreshAllUI();
@@ -96,6 +137,7 @@ namespace VRVideo
             if (core == null || Time.time < _nextTimeRefresh) return;
             _nextTimeRefresh = Time.time + 0.5f;
             RefreshTimeAndSeek();
+            RefreshChapterLabel();
         }
 
         // ---- Events Invoked by VRVideoPlayerCore ----
@@ -111,6 +153,7 @@ namespace VRVideo
             ClampSelectedPlaylist();
             RefreshTrackBrowser();
             RefreshNotice();
+            RefreshChapterLabel();
         }
 
         public void OnVRVideoServerListsUpdated()
@@ -118,6 +161,21 @@ namespace VRVideo
             ClampSelectedServerList();
             RefreshServerListBrowser();
             RefreshTabBadge();
+        }
+
+        public void OnVRVideoCoverUpdated()
+        {
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnVRVideoSubtitlesUpdated()
+        {
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnVRVideoRoomQrUpdated()
+        {
+            RefreshRemoteRoomUI();
         }
 
         // ---- Tab Switching ----
@@ -147,20 +205,29 @@ namespace VRVideo
             RefreshServerListBrowser();
         }
 
+        public void OnTabDisplayRemotePressed()
+        {
+            _activeTab = 3;
+            ApplyActiveTab();
+            RefreshDisplayAndRemoteUI();
+        }
+
         private void ApplyActiveTab()
         {
             if (tabControlPanel != null) tabControlPanel.SetActive(_activeTab == 0);
             if (tabPlaylistsPanel != null) tabPlaylistsPanel.SetActive(_activeTab == 1);
             if (tabServerListsPanel != null) tabServerListsPanel.SetActive(_activeTab == 2);
+            if (tabDisplayRemotePanel != null) tabDisplayRemotePanel.SetActive(_activeTab == 3);
 
             Color activeColor = new Color(0.11f, 0.45f, 0.88f, 1f);
             Color inactiveColor = new Color(0.13f, 0.17f, 0.24f, 1f);
             if (tabControlBg != null) tabControlBg.color = _activeTab == 0 ? activeColor : inactiveColor;
             if (tabPlaylistsBg != null) tabPlaylistsBg.color = _activeTab == 1 ? activeColor : inactiveColor;
             if (tabServerListsBg != null) tabServerListsBg.color = _activeTab == 2 ? activeColor : inactiveColor;
+            if (tabDisplayRemoteBg != null) tabDisplayRemoteBg.color = _activeTab == 3 ? activeColor : inactiveColor;
         }
 
-        // ---- User Input Callbacks (Control Tab) ----
+        // ---- User Input Callbacks (Tab 0: Control, Fair-Play, Chapters & Approval) ----
 
         public void OnUrlSubmitted()
         {
@@ -235,8 +302,17 @@ namespace VRVideo
 
         public void OnCycleVisualizerModePressed()
         {
-            _visualizerMode = (_visualizerMode + 1) % 3;
-            ApplyVisualizerModeToScreens();
+            if (screenManager != null)
+            {
+                screenManager.CycleVisualizerMode();
+                _visualizerMode = screenManager.GetVisualizerMode();
+            }
+            else
+            {
+                _visualizerMode = (_visualizerMode + 1) % VRVideoRules.VIS_MODE_COUNT;
+                ApplyVisualizerModeToScreens();
+            }
+
             RefreshVisualizerLabel();
         }
 
@@ -267,6 +343,139 @@ namespace VRVideo
                 remoteClient.FetchCatalog();
                 remoteClient.FetchServerListIndex();
             }
+        }
+
+        public void OnToggleFairQueuePressed()
+        {
+            if (core != null) core.ToggleFairQueue();
+        }
+
+        public void OnVoteSkipPressed()
+        {
+            if (core != null) core.VoteSkip();
+        }
+
+        public void OnToggleSponsorSkipPressed()
+        {
+            if (core != null) core.ToggleAutoSkipSponsors();
+        }
+
+        public void OnPrevChapterPressed()
+        {
+            if (core == null) return;
+            core.PrevChapter();
+            RefreshChapterLabel();
+        }
+
+        public void OnNextChapterPressed()
+        {
+            if (core == null) return;
+            core.NextChapter();
+            RefreshChapterLabel();
+        }
+
+        public void OnApprovePendingPressed()
+        {
+            if (core != null) core.ApprovePending(0);
+        }
+
+        public void OnRejectPendingPressed()
+        {
+            if (core != null) core.RejectPending(0);
+        }
+
+        // ---- User Input Callbacks (Tab 3: Display, Comfort, Subtitles & Web-Remote) ----
+
+        public void OnCycleStereoModePressed()
+        {
+            if (screenManager == null) return;
+            screenManager.CycleStereoMode();
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnCycleAspectModePressed()
+        {
+            if (screenManager == null) return;
+            screenManager.CycleAspectMode();
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnCycleAmbilightPressed()
+        {
+            VRVideoAmbilightDriver drv = ResolveAmbilightDriver();
+            if (drv == null) return;
+            drv.CycleAmbilightPreset();
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnToggleSpatialAudioPressed()
+        {
+            if (audioLinkBridge == null) return;
+            audioLinkBridge.ToggleSpatialAudio();
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnToggleSubtitlesPressed()
+        {
+            VRVideoSubtitleController sub = ResolveSubtitleController();
+            if (sub == null) return;
+            sub.ToggleSubtitles();
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnCycleCcFontSizePressed()
+        {
+            VRVideoSubtitleController sub = ResolveSubtitleController();
+            if (sub == null) return;
+            sub.CycleFontSize();
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnBrightnessSliderChanged()
+        {
+            if (_updatingSliders || screenManager == null || brightnessSlider == null) return;
+            screenManager.SetBrightness(brightnessSlider.value);
+        }
+
+        public void OnGammaSliderChanged()
+        {
+            if (_updatingSliders || screenManager == null || gammaSlider == null) return;
+            screenManager.SetGamma(gammaSlider.value);
+        }
+
+        public void OnPrevRemoteRoomPressed()
+        {
+            if (core == null) return;
+            int maxRooms = (remoteClient != null && remoteClient.remoteRoomsCount > 0)
+                ? remoteClient.remoteRoomsCount
+                : VRVideoRules.MAX_ROOMS;
+            if (maxRooms > VRVideoRules.MAX_ROOMS) maxRooms = VRVideoRules.MAX_ROOMS;
+
+            int current = core.GetRemoteRoom();
+            if (current < 0)
+            {
+                core.SetRemoteRoom(maxRooms - 1);
+            }
+            else if (current == 0)
+            {
+                core.SetRemoteRoom(-1);
+            }
+            else
+            {
+                core.SetRemoteRoom(current - 1);
+            }
+        }
+
+        public void OnNextRemoteRoomPressed()
+        {
+            if (core == null) return;
+            core.CycleRemoteRoom();
+        }
+
+        public void OnDisableRemoteRoomPressed()
+        {
+            if (core == null) return;
+            core.SetRemoteRoom(-1);
         }
 
         // ---- Playlist Tab Navigation ----
@@ -439,6 +648,20 @@ namespace VRVideo
 
         // ---- UI Refresh Helpers ----
 
+        private VRVideoAmbilightDriver ResolveAmbilightDriver()
+        {
+            if (ambilightDriver != null) return ambilightDriver;
+            if (screenManager != null) return screenManager.ambilightDriver;
+            return null;
+        }
+
+        private VRVideoSubtitleController ResolveSubtitleController()
+        {
+            if (subtitleController != null) return subtitleController;
+            if (core != null) return core.subtitleController;
+            return null;
+        }
+
         private void RefreshAllUI()
         {
             if (core == null) return;
@@ -467,6 +690,7 @@ namespace VRVideo
                 int lm = core.GetLockMode();
                 if (lm == VRVideoRules.LOCK_MASTER) lockLabel.text = "Lock: Master";
                 else if (lm == VRVideoRules.LOCK_INSTANCE_OWNER) lockLabel.text = "Lock: Owner";
+                else if (lm == VRVideoRules.LOCK_APPROVAL) lockLabel.text = "Lock: Approval";
                 else lockLabel.text = "Lock: Everyone";
             }
 
@@ -496,12 +720,195 @@ namespace VRVideo
                 }
             }
 
+            RefreshFairPlayAndApprovalUI();
+            RefreshChapterLabel();
             RefreshNotice();
             RefreshVisualizerLabel();
             RefreshTimeAndSeek();
             RefreshTabBadge();
             RefreshTrackBrowser();
             RefreshServerListBrowser();
+            RefreshDisplayAndRemoteUI();
+        }
+
+        private void RefreshFairPlayAndApprovalUI()
+        {
+            if (core == null) return;
+
+            if (fairQueueLabel != null)
+            {
+                fairQueueLabel.text = core.IsFairQueueEnabled() ? "Fair Queue: On" : "Fair Queue: Off";
+            }
+
+            if (voteSkipLabel != null)
+            {
+                int votes = core.GetSkipVoteCount();
+                int needed = core.GetSkipVotesNeeded();
+                voteSkipLabel.text = core.HasLocalPlayerVotedSkip()
+                    ? ("Voted Skip (" + votes.ToString() + "/" + needed.ToString() + ")")
+                    : ("Vote Skip (" + votes.ToString() + "/" + needed.ToString() + ")");
+            }
+
+            if (sponsorSkipLabel != null)
+            {
+                sponsorSkipLabel.text = core.IsAutoSkipSponsorsEnabled() ? "Sponsors: Auto-Skip" : "Sponsors: Off";
+            }
+
+            int pendingCount = core.GetPendingCount();
+            if (pendingApprovalBar != null)
+            {
+                pendingApprovalBar.SetActive(pendingCount > 0);
+            }
+            if (pendingApprovalLabel != null)
+            {
+                if (pendingCount > 0)
+                {
+                    string title = core.GetPendingTitle(0);
+                    string submitter = core.GetPendingSubmitter(0);
+                    string line = "Pending (" + pendingCount.ToString() + "): " + title;
+                    if (!string.IsNullOrEmpty(submitter))
+                    {
+                        line = line + " [" + submitter + "]";
+                    }
+                    pendingApprovalLabel.text = line;
+                }
+                else
+                {
+                    pendingApprovalLabel.text = "Pending: None";
+                }
+            }
+        }
+
+        private void RefreshChapterLabel()
+        {
+            if (chapterLabel == null || core == null) return;
+            if (core.GetChapterCount() <= 0)
+            {
+                chapterLabel.text = "Chapters: None";
+                return;
+            }
+            string ch = core.GetCurrentChapterTitle();
+            chapterLabel.text = string.IsNullOrEmpty(ch) ? "Chapter: -" : ("Chapter: " + ch);
+        }
+
+        private void RefreshDisplayAndRemoteUI()
+        {
+            if (screenManager != null)
+            {
+                _visualizerMode = screenManager.GetVisualizerMode();
+            }
+            RefreshVisualizerLabel();
+
+            if (stereoModeLabel != null)
+            {
+                int sm = screenManager != null ? screenManager.GetStereoMode() : VRVideoRules.STEREO_2D;
+                if (sm == VRVideoRules.STEREO_SBS) stereoModeLabel.text = "3D: SBS";
+                else if (sm == VRVideoRules.STEREO_OU) stereoModeLabel.text = "3D: Over-Under";
+                else stereoModeLabel.text = "3D: 2D";
+            }
+
+            if (aspectModeLabel != null)
+            {
+                int am = screenManager != null ? screenManager.GetAspectMode() : VRVideoRules.ASPECT_16_9;
+                if (am == VRVideoRules.ASPECT_21_9) aspectModeLabel.text = "Aspect: 21:9";
+                else if (am == VRVideoRules.ASPECT_4_3) aspectModeLabel.text = "Aspect: 4:3";
+                else aspectModeLabel.text = "Aspect: 16:9";
+            }
+
+            if (ambilightLabel != null)
+            {
+                VRVideoAmbilightDriver drv = ResolveAmbilightDriver();
+                ambilightLabel.text = drv != null
+                    ? ("Ambilight: " + drv.GetAmbilightPresetLabel())
+                    : "Ambilight: Off";
+            }
+
+            if (spatialAudioLabel != null)
+            {
+                bool spatial = audioLinkBridge != null && audioLinkBridge.IsSpatialAudio();
+                spatialAudioLabel.text = spatial ? "Audio: 3D Spatial" : "Audio: 2D Global";
+            }
+
+            VRVideoSubtitleController sub = ResolveSubtitleController();
+            if (ccLabel != null)
+            {
+                if (sub != null && sub.IsSubtitlesEnabled())
+                {
+                    string lang = sub.GetActiveLanguage();
+                    ccLabel.text = !string.IsNullOrEmpty(lang)
+                        ? ("CC: On (" + lang.ToUpper() + ")")
+                        : "CC: On";
+                }
+                else
+                {
+                    ccLabel.text = "CC: Off";
+                }
+            }
+
+            if (ccFontSizeLabel != null)
+            {
+                ccFontSizeLabel.text = sub != null
+                    ? ("CC Size: " + sub.GetFontSizeLabel())
+                    : "CC Size: M";
+            }
+
+            if (screenManager != null)
+            {
+                _updatingSliders = true;
+                if (brightnessSlider != null) brightnessSlider.value = screenManager.GetBrightness();
+                if (gammaSlider != null) gammaSlider.value = screenManager.GetGamma();
+                _updatingSliders = false;
+            }
+
+            RefreshRemoteRoomUI();
+        }
+
+        private void RefreshRemoteRoomUI()
+        {
+            int room = core != null ? core.GetRemoteRoom() : -1;
+
+            if (remoteRoomLabel != null)
+            {
+                if (room < 0)
+                {
+                    remoteRoomLabel.text = "Web Remote: Off";
+                }
+                else
+                {
+                    int displayNum = room + 1;
+                    string numStr = displayNum < 10 ? ("0" + displayNum.ToString()) : displayNum.ToString();
+                    string pinBadge = (remoteClient != null && remoteClient.roomStateId == room && remoteClient.roomStatePinProtected)
+                        ? " [PIN]"
+                        : "";
+                    remoteRoomLabel.text = "Web Remote: Room " + numStr + pinBadge;
+                }
+            }
+
+            if (remoteUrlLabel != null)
+            {
+                if (room < 0)
+                {
+                    remoteUrlLabel.text = (remoteClient != null && remoteClient.HasBakedRoomSlots())
+                        ? "Select Room 01-16 to connect phone remote"
+                        : "NS8 Web Remote unavailable";
+                }
+                else
+                {
+                    string urlDisp = remoteClient != null ? remoteClient.GetRoomPortalUrlDisplay(room) : "";
+                    remoteUrlLabel.text = !string.IsNullOrEmpty(urlDisp)
+                        ? urlDisp
+                        : ("Room " + (room + 1).ToString() + " Active");
+                }
+            }
+
+            if (remoteQrImage != null)
+            {
+                Texture2D qrTex = (room >= 0 && remoteClient != null)
+                    ? remoteClient.GetCurrentRoomQrTexture()
+                    : null;
+                remoteQrImage.texture = qrTex;
+                remoteQrImage.enabled = (qrTex != null);
+            }
         }
 
         private void RefreshTabBadge()
@@ -568,9 +975,12 @@ namespace VRVideo
         private void RefreshVisualizerLabel()
         {
             if (visualizerModeLabel == null) return;
-            if (_visualizerMode == 0) visualizerModeLabel.text = "Vis: Spectrum";
-            else if (_visualizerMode == 1) visualizerModeLabel.text = "Vis: Radial";
-            else visualizerModeLabel.text = "Vis: Wave";
+            int mode = screenManager != null ? screenManager.GetVisualizerMode() : _visualizerMode;
+            if (mode == 0) visualizerModeLabel.text = "Vis: Spectrum";
+            else if (mode == 1) visualizerModeLabel.text = "Vis: Radial";
+            else if (mode == 2) visualizerModeLabel.text = "Vis: Wave";
+            else if (mode == 3) visualizerModeLabel.text = "Vis: Synthwave";
+            else visualizerModeLabel.text = "Vis: Plasma";
         }
 
         private void ApplyVisualizerModeToScreens()

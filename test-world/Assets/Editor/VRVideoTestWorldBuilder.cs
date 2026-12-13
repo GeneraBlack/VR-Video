@@ -17,10 +17,12 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat Showcase & Documentation World
-    /// (PC, Quest/Android, iOS) demonstrating VR-Video: Multi-Screen Cinema + Wall Screen,
-    /// AudioLink integration, automatic Audio-Only GPU Visualizer, Direct-First + NS8 Fallback,
-    /// 2,048-Slot Server Lists, Global Community Catalog, and Creator VPM distribution guides.
+    /// Builds a complete, ready-to-upload English VRChat Showcase & Documentation World (v1.6.0)
+    /// (PC, Quest/Android, iOS) demonstrating all 10 VR-Video differentiation features:
+    /// Cover-Art + 5 GPU Visualizer themes, Real-Time GPU Ambilight, 3D SBS/OU Cinema & Comfort,
+    /// Smartphone QR Web-Remote + Live Search across unlimited libraries, Synced SRT/VTT Subtitles,
+    /// YouTube Chapters & SponsorBlock, Quest/iOS Smart-Transcode, Fair-Queue / Vote-to-Skip / Approval,
+    /// and 3 Drop-In Creator Prefab Skins.
     /// </summary>
     public static class VRVideoTestWorldBuilder
     {
@@ -56,6 +58,11 @@ namespace VRVideo.TestWorld
             EnsureTmpEssentialResources();
             EnsureVRVideoProgramAssetsAndCompile();
 
+            // Build all 3 self-contained VPM Creator Prefab Skins with freshly compiled UdonSharp bytecode
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            VRVideoSetupWindow.GenerateCreatorPrefabs();
+
+            // Start fresh scene for VRVideoTestWorld.unity
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // ---- Lighting & Atmosphere ----
@@ -78,6 +85,7 @@ namespace VRVideo.TestWorld
             Material stageMat = CreateSimpleMaterial("StageMat.mat", new Color(0.07f, 0.08f, 0.11f), 0.2f, 0.6f);
             Material benchMat = CreateSimpleMaterial("BenchMat.mat", new Color(0.18f, 0.20f, 0.27f), 0.1f, 0.35f);
             Material frameMat = CreateSimpleMaterial("ScreenFrameMat.mat", new Color(0.03f, 0.04f, 0.06f), 0.3f, 0.7f);
+            Material stageAmbilightMat = CreateAmbilightMaterial("StageAmbilightMat.mat");
 
             // ---- Environment Geometry ----
             GameObject env = new GameObject("Environment");
@@ -146,8 +154,8 @@ namespace VRVideo.TestWorld
                 }
             }
 
-            // ---- Spawn VR-Video Player Rig via our Official Editor Setup API ----
-            GameObject rig = VRVideoSetupWindow.CreateRigInActiveScene();
+            // ---- Spawn VR-Video Player Rig via Official Editor Setup API ----
+            GameObject rig = VRVideoSetupWindow.CreateRigInActiveScene(VRVideoSetupWindow.SKIN_MODERN_GLASS);
             rig.name = "VRVideoPlayerRig";
             rig.transform.position = Vector3.zero;
 
@@ -155,12 +163,21 @@ namespace VRVideo.TestWorld
             VRVideoRemoteClient remote = rig.GetComponent<VRVideoRemoteClient>();
             VRVideoScreenManager screenMgr = rig.GetComponent<VRVideoScreenManager>();
             VRVideoAudioLinkBridge audioBridge = rig.GetComponent<VRVideoAudioLinkBridge>();
+            VRVideoAmbilightDriver ambilightDriver = rig.GetComponent<VRVideoAmbilightDriver>();
+            VRVideoSubtitleController subtitleCtrl = rig.GetComponent<VRVideoSubtitleController>();
             VRVideoUIController uiCtrl = rig.GetComponentInChildren<VRVideoUIController>(true);
 
-            // Bake https://vrvideo.bls-isp.net as automatic NS8 fallback + 2,048 Server-List slots (player stays Direct-First)
+            // Bake https://vrvideo.bls-isp.net as automatic NS8 fallback + 2,048 Server-List slots + thumbs/subs/16 remote rooms
             if (remote != null)
             {
                 VRVideoSetupWindow.BakeNs8Slots(remote, "https://vrvideo.bls-isp.net", VRVideoRules.MAX_SLOTS, VRVideoRules.MAX_SERVER_LIST_SLOTS);
+            }
+
+            // Remove default compact AmbilightRim from skin 0 and replace with full-stage cinema Ambilight surfaces
+            Transform defaultRim = rig.transform.Find("AmbilightRim");
+            if (defaultRim != null)
+            {
+                UnityEngine.Object.DestroyImmediate(defaultRim.gameObject);
             }
 
             // Reposition Main Cinema Screen onto the stage bezel
@@ -173,7 +190,42 @@ namespace VRVideo.TestWorld
                 mainScreenRenderer = mainScreenTf.GetComponent<Renderer>();
             }
 
-            // Add Secondary Side Screen (proves Multi-Screen video + synced Audio-Only Screen Visualizer!)
+            // Position World-Space Subtitle Overlay cleanly below MainScreen
+            Transform subtitleCanvasTf = rig.transform.Find("SubtitleOverlayCanvas");
+            if (subtitleCanvasTf != null)
+            {
+                RectTransform subRt = subtitleCanvasTf.GetComponent<RectTransform>();
+                if (subRt != null)
+                {
+                    subRt.anchoredPosition3D = new Vector3(0f, 0.88f, 7.42f);
+                    subRt.localRotation = Quaternion.identity;
+                    subRt.localScale = new Vector3(0.0042f, 0.0042f, 0.0042f);
+                    EditorUtility.SetDirty(subRt);
+                }
+                else
+                {
+                    subtitleCanvasTf.localPosition = new Vector3(0f, 0.88f, 7.42f);
+                    subtitleCanvasTf.localRotation = Quaternion.identity;
+                    subtitleCanvasTf.localScale = new Vector3(0.0042f, 0.0042f, 0.0042f);
+                }
+            }
+
+            // Add GPU Ambilight stage & wall glow surfaces wired to VRVideoAmbilightDriver (default: Subtle)
+            GameObject ambRoot = new GameObject("StageAmbilightSurfaces");
+            ambRoot.transform.SetParent(rig.transform, false);
+            Renderer ambBackdrop = CreateAmbilightQuad(ambRoot.transform, "AmbilightStageBackdrop", new Vector3(0f, 3.1f, 7.72f), Vector3.zero, new Vector3(8.2f, 4.7f, 1f), stageAmbilightMat);
+            Renderer ambLeftCove = CreateAmbilightQuad(ambRoot.transform, "AmbilightWallCoveLeft", new Vector3(-6.2f, 3.0f, 7.75f), Vector3.zero, new Vector3(1.5f, 4.6f, 1f), stageAmbilightMat);
+            Renderer ambRightCove = CreateAmbilightQuad(ambRoot.transform, "AmbilightWallCoveRight", new Vector3(6.2f, 3.0f, 7.75f), Vector3.zero, new Vector3(1.5f, 4.6f, 1f), stageAmbilightMat);
+            Renderer ambFloorStrip = CreateAmbilightQuad(ambRoot.transform, "AmbilightStageFloorStrip", new Vector3(0f, 0.41f, 4.24f), Vector3.zero, new Vector3(10.8f, 0.14f, 1f), stageAmbilightMat);
+
+            if (ambilightDriver != null)
+            {
+                ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_SUBTLE;
+                ambilightDriver.ambilightRenderers = new Renderer[] { ambBackdrop, ambLeftCove, ambRightCove, ambFloorStrip };
+                EditorUtility.SetDirty(ambilightDriver);
+            }
+
+            // Add Secondary Side Screen (proves Multi-Screen video + synced 5-Mode Audio-Only Screen Visualizer!)
             GameObject sideScreen = GameObject.CreatePrimitive(PrimitiveType.Quad);
             sideScreen.name = "SideWallScreen";
             sideScreen.transform.SetParent(rig.transform, false);
@@ -209,12 +261,17 @@ namespace VRVideo.TestWorld
             if (screenMgr != null)
             {
                 screenMgr.screenRenderers = allScreens;
+                screenMgr.ambilightDriver = ambilightDriver;
                 EditorUtility.SetDirty(screenMgr);
             }
             if (uiCtrl != null)
             {
+                uiCtrl.screenManager = screenMgr;
+                uiCtrl.ambilightDriver = ambilightDriver;
+                uiCtrl.subtitleController = subtitleCtrl;
                 uiCtrl.visualizerTargetRenderers = allScreens;
-                // Place interactive Control Panel cleanly above the ControlStand (RectTransform requires anchoredPosition3D!)
+
+                // Place interactive 4-Tab Control Panel strictly above the ControlStand (RectTransform requires anchoredPosition3D!)
                 RectTransform panelRt = uiCtrl.GetComponent<RectTransform>();
                 if (panelRt != null)
                 {
@@ -242,6 +299,7 @@ namespace VRVideo.TestWorld
             // Pre-populate Demo Local Playlist with verified HTTP 200 Direct HTTPS MP3 & H.264 MP4 URLs
             if (core != null)
             {
+                core.subtitleController = subtitleCtrl;
                 List<string> demoUrls = new List<string>
                 {
                     "https://download.samplelib.com/mp3/sample-15s.mp3",
@@ -267,7 +325,18 @@ namespace VRVideo.TestWorld
                 VRVideoSetupWindow.ApplyLocalPlaylistPublic(core, demoUrls, demoTitles, demoTypes);
             }
 
-            // Add Preview Camera for Unity Editor inspection (disabled in build or standard MainCamera)
+            // Flush all UdonSharp proxy references to backing UdonBehaviours before saving scene
+            UdonSharpBehaviour[] rigBehaviours = rig.GetComponentsInChildren<UdonSharpBehaviour>(true);
+            for (int i = 0; i < rigBehaviours.Length; i++)
+            {
+                if (rigBehaviours[i] != null)
+                {
+                    UdonSharpEditorUtility.CopyProxyToUdon(rigBehaviours[i]);
+                    EditorUtility.SetDirty(rigBehaviours[i]);
+                }
+            }
+
+            // Add Preview Camera for Unity Editor inspection
             GameObject camObj = new GameObject("EditorPreviewCamera");
             camObj.tag = "MainCamera";
             camObj.transform.position = new Vector3(0f, 2.2f, -6.5f);
@@ -365,7 +434,9 @@ namespace VRVideo.TestWorld
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoAudioLinkBridge.cs",
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoBackendBridge.cs",
                 "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoVisualizerDriver.cs",
-                "Packages/com.vrvideo.player/Runtime/UI/VRVideoUIController.cs"
+                "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoAmbilightDriver.cs",
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoUIController.cs",
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoSubtitleController.cs"
             };
 
             bool createdAny = false;
@@ -374,7 +445,16 @@ namespace VRVideo.TestWorld
                 string csPath = scriptPaths[i];
                 string assetPath = csPath.Substring(0, csPath.Length - 3) + ".asset";
                 UdonSharpProgramAsset existing = AssetDatabase.LoadAssetAtPath<UdonSharpProgramAsset>(assetPath);
-                if (existing != null) continue;
+                if (existing != null)
+                {
+                    if (existing.ScriptVersion < UdonSharpProgramVersion.CurrentVersion)
+                    {
+                        existing.ScriptVersion = UdonSharpProgramVersion.CurrentVersion;
+                        EditorUtility.SetDirty(existing);
+                        createdAny = true;
+                    }
+                    continue;
+                }
 
                 MonoScript monoScript = AssetDatabase.LoadAssetAtPath<MonoScript>(csPath);
                 if (monoScript == null)
@@ -384,6 +464,7 @@ namespace VRVideo.TestWorld
 
                 UdonSharpProgramAsset prog = ScriptableObject.CreateInstance<UdonSharpProgramAsset>();
                 prog.sourceCsScript = monoScript;
+                prog.ScriptVersion = UdonSharpProgramVersion.CurrentVersion;
                 string tempPath = "Assets/pkgUdon_" + Guid.NewGuid().ToString("N") + ".asset";
                 AssetDatabase.CreateAsset(prog, tempPath);
                 string moveErr = AssetDatabase.MoveAsset(tempPath, assetPath);
@@ -414,6 +495,14 @@ namespace VRVideo.TestWorld
                 {
                     throw new InvalidOperationException("Missing compiled UdonSharpProgramAsset at " + assetPath);
                 }
+                if (prog.ScriptVersion < UdonSharpProgramVersion.CurrentVersion)
+                {
+                    prog.ScriptVersion = UdonSharpProgramVersion.CurrentVersion;
+                }
+                if (prog.CompiledVersion < UdonSharpProgramVersion.CurrentVersion)
+                {
+                    throw new InvalidOperationException("UdonSharpProgramAsset has outdated CompiledVersion (" + prog.CompiledVersion + ") at " + assetPath);
+                }
                 SerializedObject progSo = new SerializedObject(prog);
                 SerializedProperty errProp = progSo.FindProperty("assemblyError");
                 if (errProp != null && !string.IsNullOrEmpty(errProp.stringValue))
@@ -425,8 +514,10 @@ namespace VRVideo.TestWorld
                 {
                     throw new InvalidOperationException("UdonSharp produced no compiled Udon program for " + assetPath);
                 }
+                EditorUtility.SetDirty(prog);
             }
-            Debug.Log("[VRVideoTestWorld] All 7 VR-Video UdonSharpProgramAssets compiled cleanly to Udon bytecode!");
+            AssetDatabase.SaveAssets();
+            Debug.Log("[VRVideoTestWorld] All " + scriptPaths.Length + " VR-Video UdonSharpProgramAssets compiled cleanly to Udon bytecode!");
         }
 
         private static void EnsureFolders()
@@ -458,6 +549,33 @@ namespace VRVideo.TestWorld
             if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
             AssetDatabase.CreateAsset(mat, path);
             return mat;
+        }
+
+        private static Material CreateAmbilightMaterial(string fileName)
+        {
+            string path = MaterialsDir + "/" + fileName;
+            Material existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null) return existing;
+
+            Shader shader = Shader.Find("VRVideo/Ambilight") ?? Shader.Find("Unlit/Color");
+            Material mat = new Material(shader);
+            AssetDatabase.CreateAsset(mat, path);
+            return mat;
+        }
+
+        private static Renderer CreateAmbilightQuad(Transform parent, string name, Vector3 pos, Vector3 euler, Vector3 scale, Material mat)
+        {
+            GameObject quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            quad.name = name;
+            quad.transform.SetParent(parent, false);
+            quad.transform.localPosition = pos;
+            quad.transform.localRotation = Quaternion.Euler(euler);
+            quad.transform.localScale = scale;
+            Collider col = quad.GetComponent<Collider>();
+            if (col != null) UnityEngine.Object.DestroyImmediate(col);
+            Renderer r = quad.GetComponent<Renderer>();
+            if (mat != null) r.sharedMaterial = mat;
+            return r;
         }
 
         private static GameObject CreateBox(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)
@@ -500,7 +618,7 @@ namespace VRVideo.TestWorld
         }
 
         // ------------------------------------------------------------------
-        // English Exhibition & Documentation Boards (Quest & PC VR Readable)
+        // English Exhibition & Documentation Boards (Strictly Pure ASCII)
         // ------------------------------------------------------------------
 
         private static void BuildShowcaseExhibitionBoards(Transform envParent, Material frameMat)
@@ -523,8 +641,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(6.6f, 0.62f),
                 cyan,
-                "VR-VIDEO  |  UPDATE-STABLE VRCHAT MEDIA PLAYER & AUDIO VISUALIZER",
-                "Direct-First Playback   |   Automatic NS8 Fallback   |   GPU AudioLink Visualizer   |   PC / Quest / iOS",
+                "VR-VIDEO v1.6  |  NEXT-GEN VRCHAT CINEMA, VISUALIZER & WEB-REMOTE",
+                "Cover-Art + 5 GPU Themes  |  GPU Ambilight  |  3D SBS/OU  |  QR Remote  |  Subtitles  |  Fair-Play",
                 frameMat);
 
             // 2. Side Screen Sync Plaque above SideWallScreen
@@ -535,8 +653,8 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(3.2f, 0.42f),
                 violet,
-                "MULTI-SCREEN SYNC DEMO",
-                "Mirrors Video & Live GPU Audio Visualizer Automatically Across All Screens",
+                "MULTI-SCREEN + AMBILIGHT SYNC",
+                "Mirrors Video, Cover-Art & All 5 GPU Visualizer Modes Across Every Surface",
                 frameMat);
 
             // 3. Podium Pedestal Plaque on front of ControlStand
@@ -547,8 +665,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(0.86f, 0.34f),
                 emerald,
-                "VR-VIDEO CONTROL DECK",
-                "Direct-First  |  Auto NS8 Fallback  |  3 Tabs",
+                "VR-VIDEO v1.6 CONTROL DECK",
+                "4 Tabs  |  QR Remote  |  Fair-Play",
                 frameMat);
 
             // 4. Front-Left Freestanding Welcome Monolith (faces SpawnPoint directly)
@@ -559,14 +677,13 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -35f, 0f),
                 new Vector2(3.4f, 2.05f),
                 cyan,
-                "WELCOME  |  INTERACTIVE SHOWCASE",
-                "What Is VR-Video?",
-                "<b>VR-Video</b> is an open, modular VRChat World media player engineered to stay working for years -- without forcing world creators to re-upload their worlds whenever YouTube or streaming sites change.\n\n" +
-                "<color=#7DD3FC><b>Built around three core principles:</b></color>\n" +
-                "  <b>1. Direct-First In-World Playback</b> -- Works like any standard VRChat player with zero server required.\n" +
-                "  <b>2. Automatic NethServer 8 (NS8) Fallback</b> -- If a direct URL fails or needs extraction/transcoding, VR-Video seamlessly falls back to a self-hosted NS8 companion service.\n" +
-                "  <b>3. Built-In GPU Audio Visualizer</b> -- Playing an MP3 or audio stream turns every screen in this world into a live AudioLink-reactive visualizer.",
-                "Live Demo Portal: https://vrvideo.bls-isp.net   |   VPM Package: com.vrvideo.player",
+                "WELCOME  |  VR-VIDEO v1.6 SHOWCASE",
+                "All 10 Next-Gen VRChat Media Features",
+                "<b>VR-Video v1.6</b> is an open, update-stable VRChat cinema and club player built for PC, Quest/Android, and iOS -- running Direct-First offline with optional NethServer 8 (NS8) superpowers:\n\n" +
+                "  <color=#7DD3FC><b>- Visual Wow:</b></color> Rounded Cover-Art cards, <b>5 GPU Visualizer modes</b>, real-time <b>GPU Ambilight</b>, 3D SBS/Over-Under cinema, 21:9/4:3 aspect, brightness, gamma & 2D/3D spatial audio.\n" +
+                "  <color=#7DD3FC><b>- Smartphone QR Remote & Live Search:</b></color> Scan a Room 01-16 QR code to search unlimited Jellyfin libraries & YouTube from your phone.\n" +
+                "  <color=#7DD3FC><b>- Smart Cinema & Social Fair-Play:</b></color> Synced SRT/VTT subtitles, YouTube chapters, SponsorBlock skip, Quest smart-transcode, Round-Robin Fair Queue, Vote-to-Skip & Approval mode.",
+                "Live Demo Portal: https://vrvideo.bls-isp.net   |   VPM Package: com.vrvideo.player v1.6.0",
                 frameMat,
                 true);
 
@@ -578,18 +695,18 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 35f, 0f),
                 new Vector2(3.4f, 2.05f),
                 emerald,
-                "LIVE DEMO  |  TEST IT RIGHT NOW",
-                "Try VR-Video at the Control Deck",
-                "Walk up to the center Control Panel and try these 4 live tests:\n\n" +
-                "  <color=#6EE7B7><b>[1] Audio-Only Visualizer:</b></color> Open the <b>Playlists</b> tab and play any <b>[AUDIO] Demo MP3</b>. Watch the Main Screen, Side Screen, and Stage Pillars react live.\n" +
-                "  <color=#6EE7B7><b>[2] Switch Visual Modes:</b></color> On the <b>Control</b> tab, click <b>Vis: Spectrum</b> to cycle between <b>Spectrum</b>, <b>Radial</b>, and <b>Wave</b> GPU shaders.\n" +
-                "  <color=#6EE7B7><b>[3] Paste Any URL (Direct-First):</b></color> Paste a YouTube, MP4, HLS, or MP3 link in the URL bar. VR-Video tries AVPro / UnityVideo directly first, then auto-falls back to NS8 if needed.\n" +
-                "  <color=#6EE7B7><b>[4] Server Lists & Public Portal:</b></color> Open <b>Server Lists</b> for paginated catalogs (up to 2,048 items), or submit your own URLs live at <b>https://vrvideo.bls-isp.net</b>.",
+                "LIVE DEMO  |  TEST ALL 4 TABS NOW",
+                "Try VR-Video v1.6 at the Control Deck",
+                "Walk up to the center 4-Tab Control Deck and test these live features:\n\n" +
+                "  <color=#6EE7B7><b>[1] Cover-Art, 5 Visualizer Modes & Ambilight:</b></color> Play any <b>[AUDIO] Demo MP3</b> in <b>Playlists</b>, then click <b>Vis</b> on <b>Control</b> to cycle Spectrum, Radial, Wave, Synthwave Grid & Club Plasma while the stage glows live.\n" +
+                "  <color=#6EE7B7><b>[2] Display, 3D Cinema & Subtitles (Tab 3):</b></color> Open <b>Display & Remote</b> to toggle 3D SBS/OU, 21:9/4:3 Aspect, Ambilight Off/Subtle/Vivid, 2D/3D Spatial Audio, Brightness/Gamma & <b>CC Subtitles</b>.\n" +
+                "  <color=#6EE7B7><b>[3] Smartphone QR Remote (Tab 3):</b></color> Pick <b>Room 01-16</b>, scan the QR code on your phone, live-search Jellyfin or YouTube, and tap <b>Send to Room</b>.\n" +
+                "  <color=#6EE7B7><b>[4] Fair-Play & Chapters (Tab 0):</b></color> Toggle <b>Fair Queue</b>, cast a <b>Vote Skip</b>, test <b>Lock: Approval</b>, or jump chapters & auto-skip sponsors.",
                 "Tip: Enable \"Allow Untrusted URLs\" in VRChat Settings -> Comfort & Safety",
                 frameMat,
                 true);
 
-            // 6. Left Wall #1 -- Direct-First + Automatic NS8 Fallback
+            // 6. Left Wall #1 -- Direct-First, NS8 Fallback & Quest/iOS Smart-Transcode
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_01_DirectAndFallback",
@@ -597,20 +714,20 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -90f, 0f),
                 new Vector2(3.8f, 2.35f),
                 cyan,
-                "HOW IT WORKS  |  01 OF 03",
-                "Direct-First Playback + Auto NS8 Fallback",
-                "VR-Video never forces traffic through a server when direct playback works. Every URL runs through an automatic 3-stage pipeline:\n\n" +
-                "<color=#7DD3FC><b>STAGE 1 -- Direct In-World Playback (Zero Server)</b></color>\n" +
-                "Plays directly from the source using AVPro or UnityVideo based on platform rules (PC, Quest/Android, iOS). If one backend errors, it automatically retries on the other.\n\n" +
-                "<color=#7DD3FC><b>STAGE 2 -- Seamless NS8 Slot Fallback</b></color>\n" +
-                "If direct playback still fails (broken client yt-dlp, Quest HLS/codec mismatch, or signature changes), the player matches the URL against the live NS8 catalog and switches to a pre-baked platform slot (<b>/pc</b>, <b>/android</b>, <b>/ios</b>).\n\n" +
-                "<color=#7DD3FC><b>STAGE 3 -- Public Fallback & Submission Portal</b></color>\n" +
-                "Not indexed yet? Open <b>https://vrvideo.bls-isp.net</b> to add the URL to the global catalog or copy an instant relay link.",
-                "Result: Works 100% standalone offline AND gains server-side resilience when NS8 is online.",
+                "ARCHITECTURE  |  01 OF 03",
+                "Direct-First + NS8 Fallback + Quest Transcode",
+                "VR-Video stays 100% standalone when direct playback works, while eliminating broken links and Quest codec errors when NS8 is connected:\n\n" +
+                "<color=#7DD3FC><b>1. Direct-First + Automatic Fallback</b></color>\n" +
+                "Tries AVPro / UnityVideo directly first, switches backends automatically on error, and matches broken YouTube or stream URLs to central NS8 platform slots (<b>/pc</b>, <b>/android</b>, <b>/ios</b>).\n\n" +
+                "<color=#7DD3FC><b>2. Quest & iOS Smart-Transcode (0% CPU Passthrough)</b></color>\n" +
+                "Standard H.264/AAC MP4s pass through at 0% server CPU. Incompatible HEVC/MKV/VP9/AC3/DTS streams automatically use Jellyfin native HLS or opt-in bounded NS8 ffmpeg 720p H.264/AAC HLS with preferred audio language selection.\n\n" +
+                "<color=#7DD3FC><b>3. Centralized 5.2s VRChat Download Scheduler</b></color>\n" +
+                "Prioritizes Room polls, Server-List pages, Subtitles, Cover-Art & QR downloads without hitting VRChat's 5-second rate limit or leaking Quest VRAM.",
+                "Protocol v1 stays 100% backwards compatible -- older worlds keep working without re-upload.",
                 frameMat,
                 false);
 
-            // 7. Left Wall #2 -- Automatic Audio-Only GPU Visualizer + AudioLink
+            // 7. Left Wall #2 -- Visuals, Cover-Art, Ambilight, 3D Cinema & Comfort
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_02_AudioVisualizer",
@@ -618,18 +735,18 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -90f, 0f),
                 new Vector2(3.8f, 2.35f),
                 violet,
-                "HOW IT WORKS  |  02 OF 03",
-                "Automatic Audio Visualizer + AudioLink",
-                "Most VRChat video players leave your screens pitch black when playing MP3s, podcasts, or internet radio. VR-Video handles audio-only media automatically:\n\n" +
-                "  <color=#D8B4FE><b>- Smart Audio Detection:</b></color> Automatically recognizes .mp3, .ogg, .wav, .flac, .m4a, .aac, .opus, and NS8 audio-typed entries.\n" +
-                "  <color=#D8B4FE><b>- First-Class AudioLink Integration:</b></color> Routes stereo audio straight into AudioLink so the entire world receives clean real-time FFT bands (Bass, Low-Mid, High-Mid, Treble) on PC, Quest, and iOS.\n" +
-                "  <color=#D8B4FE><b>- Multi-Screen GPU Shader:</b></color> Drives the Main Screen, Side Wall Screen, and Stage Accent Pillars simultaneously in VR Single-Pass Instanced Stereo.\n" +
-                "  <color=#D8B4FE><b>- 3 Modes + Standalone Fallback:</b></color> Switch live between <b>Spectrum Bars</b>, <b>Radial Rings</b>, and <b>Waveform</b> -- even in worlds without AudioLink installed.",
-                "Shader: VRVideo/ScreenVisualizer  |  Quest & PC Optimized  |  Zero Extra Cameras",
+                "VISUALS & COMFORT  |  02 OF 03",
+                "Cover-Art, 5 GPU Themes, Ambilight & 3D Cinema",
+                "Every visual comfort and atmosphere control runs locally per player on the GPU -- Quest GLES3 & PC Single-Pass Instanced Stereo safe:\n\n" +
+                "  <color=#D8B4FE><b>- Rounded Cover-Art Card:</b></color> Displays album covers and movie posters cleanly inside the audio visualizer via our SSRF-safe JPEG thumbnail proxy.\n" +
+                "  <color=#D8B4FE><b>- 5 AudioLink GPU Themes:</b></color> Switch live between <b>Spectrum Bars</b>, <b>Radial Pulse</b>, <b>Ambient Wave</b>, <b>Synthwave Grid</b> (neon horizon + beat sun), and <b>Club Plasma</b> (volumetric laser fans).\n" +
+                "  <color=#D8B4FE><b>- Real-Time GPU Ambilight:</b></color> 9-tap room-glow shader lights walls and stage strips from live video or AudioLink colors -- zero ReadPixels, zero extra cameras (Off / Subtle / Vivid).\n" +
+                "  <color=#D8B4FE><b>- Cinema Comfort:</b></color> Local <b>3D SBS / Over-Under</b> eye split, <b>16:9 / 21:9 / 4:3</b> aspect ratios, <b>Brightness & Gamma</b> sliders, and <b>2D Global / 3D Spatial</b> audio toggle.",
+                "Shaders: VRVideo/ScreenVisualizer & VRVideo/Ambilight  |  Zero Extra Cameras",
                 frameMat,
                 false);
 
-            // 8. Left Wall #3 -- Zero-Reupload Updates, 2,048-Slot Server Lists & Public Catalog
+            // 8. Left Wall #3 -- QR Web-Remote, Unlimited Live Search, Subtitles, Chapters & Fair-Play
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_03_UpdatesAndLibraries",
@@ -637,18 +754,18 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -90f, 0f),
                 new Vector2(3.8f, 2.35f),
                 amber,
-                "HOW IT WORKS  |  03 OF 03",
-                "Zero-Reupload Updates & Massive Libraries",
-                "VRChat Udon cannot build dynamic VRCUrls at runtime. VR-Video solves this cleanly with versioned Protocol v1 slot pools:\n\n" +
-                "  <color=#FCD34D><b>- Central yt-dlp Auto-Updates:</b></color> The NethServer 8 backend updates yt-dlp centrally on schedule or with one click in Cockpit. Every connected world stays working -- zero Unity rebuilds.\n" +
-                "  <color=#FCD34D><b>- Dynamic Remote Policies:</b></color> Backend defaults, domain overrides, and audio rules refresh live via <b>config.json</b>.\n" +
-                "  <color=#FCD34D><b>- 2,048-Slot Server Lists (Tab 2):</b></color> Connect live Jellyfin servers (Movies, Series, Music) or JSON/CSV catalogs, delivered in compact 64-item pages for fast, Quest-safe browsing.\n" +
-                "  <color=#FCD34D><b>- Global Community Catalog:</b></color> Anyone can submit URLs at <b>https://vrvideo.bls-isp.net</b> so new playlists and fallback streams appear across all connected worlds.",
-                "Frozen Protocol v1 JSON schemas guarantee long-term backwards compatibility.",
+                "REMOTE, SUBTITLES & FAIR-PLAY  |  03 OF 03",
+                "QR Smartphone Remote, Subtitles & Moderation",
+                "Designed for lively public hangouts, cinema nights, and DJ clubs without chaos:\n\n" +
+                "  <color=#FCD34D><b>- QR Web-Remote (16 Isolated Rooms):</b></color> Select Room 01-16 on Tab 3 to display an instant QR code. Guests scan on their phone to live-search unlimited Jellyfin catalogs & YouTube and send tracks straight to this instance.\n" +
+                "  <color=#FCD34D><b>- Synced SRT/VTT Subtitles (CC):</b></color> Optional local subtitle overlay below the main screen with S / M / L font sizes and O(log N) binary-search sync.\n" +
+                "  <color=#FCD34D><b>- YouTube Chapters & SponsorBlock:</b></color> Skip cleanly between chapters or enable synced owner auto-skip for sponsor segments.\n" +
+                "  <color=#FCD34D><b>- Social Fair-Play:</b></color> Toggle <b>Round-Robin Fair Queue</b> so nobody hogs the playlist, <b>Vote-to-Skip</b> (50% quorum), and <b>Lock: Approval</b> (guests propose, hosts Approve/Reject).",
+                "Portal: https://vrvideo.bls-isp.net   |   2,048-Slot Server Lists + Unlimited Live Search",
                 frameMat,
                 false);
 
-            // 9. Right Wall #1 -- Comparison: VR-Video vs. Traditional VRChat Players
+            // 9. Right Wall #1 -- Comparison: VR-Video v1.6 vs. Traditional VRChat Players
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_04_Comparison",
@@ -656,25 +773,25 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.2f, 2.45f),
                 rose,
-                "COMPARISON  |  WHAT MAKES US DIFFERENT",
-                "VR-Video vs. Traditional VRChat Players",
-                "<color=#FDA4AF><b>YouTube & Streaming Site Breakages</b></color>\n" +
-                "  <color=#94A3B8>[Traditional]</color> Worlds stay broken for months until creators update SDKs and re-upload.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> Update yt-dlp once on NS8 -- all existing worlds recover automatically.\n\n" +
-                "<color=#FDA4AF><b>Audio-Only Media (MP3 / Radio / Podcasts)</b></color>\n" +
-                "  <color=#94A3B8>[Traditional]</color> Black screen; often needs separate audio-only player rigs.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> Auto-detects audio, feeds AudioLink, and drives a 3-mode GPU visualizer.\n\n" +
-                "<color=#FDA4AF><b>Quest / Android / iOS Compatibility</b></color>\n" +
-                "  <color=#94A3B8>[Traditional]</color> Frequent AVPro or VP9/AV1 codec failures on standalone headsets.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> Dedicated /pc, /android, and /ios slots serve HTTPS H.264/AAC or proxied audio.\n\n" +
-                "<color=#FDA4AF><b>Libraries, Discovery & Standalone Safety</b></color>\n" +
-                "  <color=#94A3B8>[Traditional]</color> Small hardcoded scene lists or hard dependency on third-party web relays.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> Direct-First offline safety + 2,048-slot Jellyfin lists + public Community Portal.",
-                "Best of both worlds: Standalone in-world reliability + centrally maintainable infrastructure.",
+                "COMPARISON  |  WHY VR-VIDEO v1.6 STANDS OUT",
+                "VR-Video v1.6 vs. Traditional VRChat Players",
+                "<color=#FDA4AF><b>Zero-Reupload Resilience & Quest Codec Support</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Worlds break on YouTube changes; Quest fails on HEVC/MKV/AC3.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Central NS8 yt-dlp updates + Jellyfin/ffmpeg Quest Smart-Transcode.\n\n" +
+                "<color=#FDA4AF><b>Visuals, Cover-Art, Ambilight & 3D Comfort</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Black audio screens; no GPU room glow, 3D SBS/OU, or gamma.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Cover-Art card + 5 AudioLink GPU themes + 9-tap GPU Ambilight + 3D/Aspect.\n\n" +
+                "<color=#FDA4AF><b>Discovery, Smartphone Remote & Subtitles</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Typing URLs in VR keyboards; no synced subtitles or chapters.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> 16-Room QR Web-Remote + live Jellyfin/YouTube search + CC + SponsorBlock.\n\n" +
+                "<color=#FDA4AF><b>Public Instance Fair-Play & Moderation</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> All-or-nothing lock; one user floods the queue.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Round-Robin Fair Queue, Vote-to-Skip quorum & Approval submission queue.",
+                "Direct-First offline safety combined with studio-grade cinema & club features.",
                 frameMat,
                 false);
 
-            // 10. Right Wall #2 -- For World Creators: Modular Distribution
+            // 10. Right Wall #2 -- For World Creators: 3 Drop-In Prefab Skins & VPM Package
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_05_ForCreators",
@@ -682,16 +799,16 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.0f, 2.45f),
                 indigo,
-                "FOR WORLD CREATORS  |  MODULAR VPM PACKAGE",
-                "Drop-In Module & Self-Hosted NS8 Backend",
-                "VR-Video is packaged as a clean, distributable module so any creator can add it to a VRChat world in under 2 minutes:\n\n" +
-                "  <color=#A5B4FC><b>1. Install VPM Package:</b></color> Add <b>com.vrvideo.player</b> via VRChat Creator Companion (VCC) or GitHub Releases.\n" +
-                "  <color=#A5B4FC><b>2. One-Click Scene Setup:</b></color> Open <b>Tools -> VR-Video -> Player Setup & NS8 Baker</b> to spawn the synced player rig, 3-tab control deck, and screens.\n" +
-                "  <color=#A5B4FC><b>3. Auto AudioLink Wiring:</b></color> Click <b>Auto-Detect AudioLink</b> to link your world's AudioLink prefab automatically.\n" +
-                "  <color=#A5B4FC><b>4. Flexible Hosting:</b></color> Run 100% standalone, point to a shared NS8 host, or self-host the open-source NethServer 8 module (rootless Podman, Traefik TLS, Restic backups, Cockpit UI).\n\n" +
-                "<color=#A5B4FC><b>Open Source Repositories:</b></color>\n" +
-                "  GitHub:  <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge:  <b>github.com/BLS-ISP/ns8-nethforge</b>",
-                "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  AudioLink 3.x",
+                "FOR WORLD CREATORS  |  3 DROP-IN PREFAB SKINS",
+                "Install in 60 Seconds via VCC / VPM",
+                "Add <b>com.vrvideo.player v1.6.0</b> via VRChat Creator Companion (VCC) and drag in one of <b>3 self-contained Creator Prefab Skins</b>:\n\n" +
+                "  <color=#A5B4FC><b>1. VRVideo_ModernGlass.prefab:</b></color> Sleek floating dark-glass 4-tab panel + 16:9 screen + subtle Ambilight rim + subtitle bar.\n" +
+                "  <color=#A5B4FC><b>2. VRVideo_CinemaConsole.prefab:</b></color> Tilted cinema podium + widescreen bezel + room Ambilight panels + subtitle bar.\n" +
+                "  <color=#A5B4FC><b>3. VRVideo_ClubDJDeck.prefab:</b></color> Compact DJ desk + 2 AudioLink visualizer pillars + Club Plasma & Vivid Ambilight preset.\n\n" +
+                "<color=#A5B4FC><b>1-Click Setup & Optional Self-Hosted NS8 Backend:</b></color>\n" +
+                "  Open <b>Tools -> VR-Video -> Player Setup & NS8 Baker</b> to pick a skin, auto-link AudioLink, wire Ambilight/Subtitles, or bake your own NethServer 8 relay.\n" +
+                "  GitHub: <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge: <b>github.com/BLS-ISP/ns8-nethforge</b>",
+                "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  AudioLink Ready",
                 frameMat,
                 false);
         }
@@ -797,7 +914,7 @@ namespace VRVideo.TestWorld
                 FontStyles.Bold,
                 TextAlignmentOptions.MidlineLeft,
                 true,
-                30f,
+                28f,
                 46f);
 
             // Thin horizontal header divider
@@ -819,14 +936,14 @@ namespace VRVideo.TestWorld
                 new Vector2(1f, 1f),
                 new Vector2(56f, 82f),
                 new Vector2(-56f, -176f),
-                27f,
+                26f,
                 new Color(0.89f, 0.92f, 0.96f, 1f),
                 FontStyles.Normal,
                 TextAlignmentOptions.TopLeft,
                 true,
-                19f,
-                28f);
-            bodyTmp.lineSpacing = 8f;
+                18f,
+                27f);
+            bodyTmp.lineSpacing = 7f;
 
             // Subtle footer strip
             CreateUiRectImage(

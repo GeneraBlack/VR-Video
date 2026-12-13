@@ -1,0 +1,764 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import re
+import time
+from collections import OrderedDict
+from collections.abc import Callable
+from typing import Any, Literal
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+
+import httpx
+from pydantic import BaseModel, Field
+
+from .community import sanitize_text
+from .models import MediaType, ResolvedServerListTarget, ServerListSourceConfig, ServerSettings
+from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
+from .updater import YtdlpUpdater
+
+logger = logging.getLogger(__name__)
+
+SearchSourceFilter = Literal["all", "jellyfin", "catalog", "youtube"]
+SearchMediaTypeFilter = Literal["all", "movie", "episode", "audio", "video"]
+
+DEFAULT_SEARCH_CACHE_TTL_SECONDS = 600.0  # 10 minutes
+DEFAULT_MAX_CACHE_ENTRIES = 256
+DEFAULT_MAX_CONCURRENT_YTDLP = 2
+DEFAULT_JELLYFIN_LIMIT = 25
+DEFAULT_YOUTUBE_LIMIT = 10
+MAX_SEARCH_QUERY_LENGTH = 120
+YTDLP_SEARCH_TIMEOUT_SECONDS = 20.0
+
+_REDACTED_QUERY_KEYS: frozenset[str] = frozenset({"api_key", "apikey", "token", "x-emby-token"})
+_EPISODE_PATTERN = re.compile(r"\bS\d{1,2}E\d{1,3}\b", re.IGNORECASE)
+
+
+def redact_api_key(url: str) -> str:
+    """Remove sensitive API key / token query parameters from any URL before returning it publicly."""
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return ""
+    if not parts.query:
+        return raw
+    kept = [
+        (k, v)
+        for k, v in parse_qsl(parts.query, keep_blank_values=True)
+        if k.lower() not in _REDACTED_QUERY_KEYS
+    ]
+    new_query = urlencode(kept, doseq=True)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, new_query, parts.fragment))
+
+
+def sanitize_search_query(raw_query: str) -> str:
+    """Clean a user search query against control characters and excessive length."""
+    cleaned = sanitize_text(raw_query, MAX_SEARCH_QUERY_LENGTH)
+    return cleaned.strip()
+
+
+def _format_duration_label(seconds: float) -> str:
+    if seconds <= 0:
+        return ""
+    mins = int(round(seconds / 60.0))
+    if mins <= 0:
+        return f"{int(round(seconds))}s"
+    if mins >= 60:
+        return f"{mins // 60}h {mins % 60:02d}m"
+    return f"{mins}m"
+
+
+class SearchResultItem(BaseModel):
+    id: str = Field(min_length=1, max_length=128)
+    source: Literal["jellyfin", "catalog", "youtube"]
+    sourceId: str = Field(default="", max_length=64)
+    sourceName: str = Field(default="", max_length=120)
+    title: str = Field(min_length=1, max_length=160)
+    subtitle: str = Field(default="", max_length=160)
+    artist: str = Field(default="", max_length=120)
+    duration: float = Field(default=0.0, ge=0.0)
+    mediaType: MediaType = "video"
+    itemType: Literal["movie", "episode", "audio", "video", "live"] = "video"
+    url: str = Field(min_length=1, max_length=2048)
+    thumbnailUrl: str = Field(default="", max_length=2048)
+    hasThumbnail: bool = False
+    slot: int | None = None
+    jellyfinItemId: str = Field(default="", max_length=128)
+
+
+class SearchResponsePayload(BaseModel):
+    query: str
+    source: str
+    mediaType: str
+    cached: bool = False
+    count: int = 0
+    results: list[SearchResultItem] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class LiveSearchService:
+    """Live media search across Jellyfin libraries, cached JSON catalogs, and YouTube (yt-dlp)."""
+
+    def __init__(
+        self,
+        updater: YtdlpUpdater,
+        *,
+        http_client: httpx.AsyncClient | None = None,
+        dns_resolver: DnsResolver | None = None,
+        resolve_dns: bool = True,
+        cache_ttl_seconds: float = DEFAULT_SEARCH_CACHE_TTL_SECONDS,
+        max_cache_entries: int = DEFAULT_MAX_CACHE_ENTRIES,
+        max_concurrent_ytdlp: int = DEFAULT_MAX_CONCURRENT_YTDLP,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.updater = updater
+        self._http_client = http_client
+        self._dns_resolver = dns_resolver
+        self._resolve_dns = resolve_dns
+        self._cache_ttl_seconds = max(5.0, float(cache_ttl_seconds))
+        self._max_cache_entries = max(16, int(max_cache_entries))
+        self._yt_semaphore = asyncio.Semaphore(max(1, int(max_concurrent_ytdlp)))
+        self._clock = clock
+        self._cache: OrderedDict[str, tuple[float, SearchResponsePayload]] = OrderedDict()
+
+    def set_http_client(self, client: httpx.AsyncClient | None) -> None:
+        self._http_client = client
+
+    def clear_cache(self) -> None:
+        self._cache.clear()
+
+    def _prune_cache(self, now: float) -> None:
+        expired = [k for k, (exp, _) in self._cache.items() if exp <= now]
+        for k in expired:
+            self._cache.pop(k, None)
+        while len(self._cache) > self._max_cache_entries:
+            self._cache.popitem(last=False)
+
+    @staticmethod
+    def _normalize_source_filter(source: str) -> SearchSourceFilter:
+        val = (source or "all").strip().lower()
+        if val in ("jellyfin", "youtube", "catalog", "all"):
+            return val  # type: ignore[return-value]
+        if val in ("json_catalog", "manual", "server_lists"):
+            return "catalog"
+        return "all"
+
+    @staticmethod
+    def _normalize_media_type(media_type: str) -> SearchMediaTypeFilter:
+        val = (media_type or "all").strip().lower()
+        if val in ("all", "movie", "episode", "audio", "video"):
+            return val  # type: ignore[return-value]
+        if val in ("movies", "film", "films"):
+            return "movie"
+        if val in ("series", "episodes", "show", "shows"):
+            return "episode"
+        if val in ("music", "track", "song"):
+            return "audio"
+        return "all"
+
+    @staticmethod
+    def _sources_fingerprint(sources: list[ServerListSourceConfig], cached_count: int) -> str:
+        parts = [f"{s.id}:{s.kind}:{(s.baseUrl or '')}:{s.parentId}" for s in sources]
+        raw = "|".join(parts) + f"#{cached_count}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+
+    async def search(
+        self,
+        query: str,
+        *,
+        source: str = "all",
+        media_type: str = "all",
+        limit: int = DEFAULT_JELLYFIN_LIMIT,
+        settings: ServerSettings | None = None,
+        server_list_sources: list[ServerListSourceConfig] | None = None,
+        cached_entries: list[ResolvedServerListTarget] | None = None,
+    ) -> SearchResponsePayload:
+        clean_query = sanitize_search_query(query)
+        norm_source = self._normalize_source_filter(source)
+        norm_media = self._normalize_media_type(media_type)
+        capped_limit = max(1, min(int(limit), 50))
+        active_settings = settings or ServerSettings()
+        sources_list = list(server_list_sources or [])
+        cached_list = list(cached_entries or [])
+
+        if not clean_query:
+            return SearchResponsePayload(
+                query="",
+                source=norm_source,
+                mediaType=norm_media,
+                cached=False,
+                count=0,
+                results=[],
+            )
+
+        fp = self._sources_fingerprint(sources_list, len(cached_list))
+        cache_key = f"{clean_query.lower()}|{norm_source}|{norm_media}|{capped_limit}|{fp}"
+        now = self._clock()
+        self._prune_cache(now)
+        hit = self._cache.get(cache_key)
+        if hit is not None and hit[0] > now:
+            self._cache.move_to_end(cache_key)
+            return hit[1].model_copy(update={"cached": True})
+
+        results: list[SearchResultItem] = []
+        warnings: list[str] = []
+
+        tasks: list[tuple[str, Any]] = []
+        if norm_source in ("all", "jellyfin"):
+            tasks.append(
+                (
+                    "jellyfin",
+                    self._search_jellyfin_sources(
+                        clean_query,
+                        sources_list,
+                        active_settings,
+                        media_type=norm_media,
+                        limit=min(capped_limit, DEFAULT_JELLYFIN_LIMIT),
+                    ),
+                )
+            )
+        if norm_source in ("all", "youtube"):
+            tasks.append(
+                (
+                    "youtube",
+                    self._search_youtube(
+                        clean_query,
+                        active_settings,
+                        media_type=norm_media,
+                        limit=min(capped_limit, DEFAULT_YOUTUBE_LIMIT),
+                    ),
+                )
+            )
+
+        # Cached json_catalog / manual entries are searched synchronously in-memory
+        if norm_source in ("all", "catalog") and cached_list:
+            catalog_hits = self._search_cached_entries(
+                clean_query,
+                cached_list,
+                sources_list,
+                media_type=norm_media,
+                limit=capped_limit,
+            )
+            results.extend(catalog_hits)
+
+        if tasks:
+            gathered = await asyncio.gather(*(t[1] for t in tasks), return_exceptions=True)
+            for (label, _), outcome in zip(tasks, gathered):
+                if isinstance(outcome, Exception):
+                    logger.warning("Live search backend '%s' failed: %s", label, outcome)
+                    warnings.append(f"{label} search temporarily unavailable")
+                else:
+                    results.extend(outcome)
+
+        # Deduplicate results by canonical redacted URL while preserving order
+        deduped: list[SearchResultItem] = []
+        seen_urls: set[str] = set()
+        for item in results:
+            key_url = item.url.strip()
+            if key_url in seen_urls:
+                continue
+            seen_urls.add(key_url)
+            deduped.append(item)
+
+        payload = SearchResponsePayload(
+            query=clean_query,
+            source=norm_source,
+            mediaType=norm_media,
+            cached=False,
+            count=len(deduped),
+            results=deduped,
+            warnings=warnings,
+        )
+        # Only cache clean responses without upstream failure warnings
+        if not warnings:
+            self._prune_cache(self._clock())
+            self._cache[cache_key] = (self._clock() + self._cache_ttl_seconds, payload)
+            self._cache.move_to_end(cache_key)
+        return payload
+
+    async def _search_jellyfin_sources(
+        self,
+        query: str,
+        sources: list[ServerListSourceConfig],
+        settings: ServerSettings,
+        *,
+        media_type: SearchMediaTypeFilter,
+        limit: int,
+    ) -> list[SearchResultItem]:
+        jf_sources = [s for s in sources if s.kind == "jellyfin" and s.baseUrl]
+        if not jf_sources:
+            return []
+
+        if media_type == "movie":
+            include_types = "Movie"
+        elif media_type == "episode":
+            include_types = "Episode"
+        elif media_type == "audio":
+            include_types = "Audio"
+        elif media_type == "video":
+            include_types = "Movie,Episode"
+        else:
+            include_types = "Movie,Episode,Audio"
+
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(
+            follow_redirects=False,
+            timeout=httpx.Timeout(10.0, read=20.0),
+        )
+        items_out: list[SearchResultItem] = []
+        queried_roots: set[tuple[str, str, str]] = set()
+        seen_item_ids: set[tuple[str, str]] = set()
+
+        try:
+            for src in jf_sources:
+                assert src.baseUrl is not None
+                raw_base = src.baseUrl.strip().rstrip("/")
+                root_key = (raw_base.lower(), src.parentId.strip(), src.apiKey)
+                if root_key in queried_roots:
+                    continue
+                queried_roots.add(root_key)
+
+                try:
+                    base = (
+                        await validate_external_url_async(
+                            raw_base,
+                            allowed_domains=settings.allowedDomains or None,
+                            blocked_domains=settings.blockedDomains or None,
+                            dns_resolver=self._dns_resolver,
+                            resolve_dns=self._resolve_dns,
+                        )
+                    ).rstrip("/")
+                except UnsafeUrlError as exc:
+                    logger.warning("Skipping unsafe Jellyfin source %s: %s", src.id, exc)
+                    continue
+
+                headers: dict[str, str] = {"Accept": "application/json"}
+                if src.apiKey:
+                    headers["X-Emby-Token"] = src.apiKey
+
+                params: dict[str, str | int] = {
+                    "searchTerm": query,
+                    "recursive": "true",
+                    "includeItemTypes": include_types,
+                    "limit": max(1, min(limit, DEFAULT_JELLYFIN_LIMIT)),
+                    "fields": "Genres,RunTimeTicks,ProductionYear,SeriesName,ParentIndexNumber,IndexNumber,Artists,ImageTags",
+                }
+                if src.parentId:
+                    params["parentId"] = src.parentId
+
+                req_url = f"{base}/Items?{urlencode(params)}"
+                resp = await client.get(req_url, headers=headers)
+                if resp.status_code != 200:
+                    raise RuntimeError(f"Jellyfin search returned HTTP {resp.status_code}")
+
+                data = resp.json()
+                raw_items = data.get("Items") if isinstance(data, dict) else None
+                if not isinstance(raw_items, list):
+                    continue
+
+                for raw in raw_items:
+                    if not isinstance(raw, dict):
+                        continue
+                    item_id = sanitize_text(str(raw.get("Id") or ""), 128)
+                    if not item_id or (base, item_id) in seen_item_ids:
+                        continue
+                    seen_item_ids.add((base, item_id))
+
+                    safe_id = quote(item_id, safe="")
+                    raw_type = str(raw.get("Type") or "").strip().lower()
+                    if raw_type == "audio":
+                        public_stream = redact_api_key(f"{base}/Audio/{safe_id}/stream?Static=true")
+                        mt: MediaType = "audio"
+                        item_type: Literal["movie", "episode", "audio", "video", "live"] = "audio"
+                    elif raw_type == "episode":
+                        public_stream = redact_api_key(f"{base}/Videos/{safe_id}/stream.mp4?Static=true")
+                        mt = "video"
+                        item_type = "episode"
+                    else:
+                        public_stream = redact_api_key(f"{base}/Videos/{safe_id}/stream.mp4?Static=true")
+                        mt = "video"
+                        item_type = "movie" if raw_type == "movie" else "video"
+
+                    series_name = sanitize_text(str(raw.get("SeriesName") or ""), 80)
+                    base_name = sanitize_text(str(raw.get("Name") or ""), 120)
+                    year = raw.get("ProductionYear")
+                    season_num = raw.get("ParentIndexNumber")
+                    ep_num = raw.get("IndexNumber")
+
+                    if series_name and raw_type == "episode":
+                        code = ""
+                        if isinstance(season_num, int) and isinstance(ep_num, int):
+                            code = f" S{season_num:02d}E{ep_num:02d}"
+                        elif isinstance(ep_num, int):
+                            code = f" E{ep_num:02d}"
+                        title = f"{series_name}{code}"
+                        if base_name and base_name.lower() not in title.lower():
+                            title = f"{title} - {base_name}"
+                    else:
+                        title = base_name or item_id
+                        if isinstance(year, int) and year > 1800 and f"({year})" not in title:
+                            title = f"{title} ({year})"
+
+                    ticks = raw.get("RunTimeTicks")
+                    duration = float(ticks) / 10_000_000.0 if isinstance(ticks, (int, float)) and ticks > 0 else 0.0
+
+                    artists = raw.get("Artists")
+                    artist_str = (
+                        sanitize_text(", ".join(str(a) for a in artists[:2]), 120)
+                        if isinstance(artists, list)
+                        else ""
+                    )
+
+                    sub_parts: list[str] = []
+                    genres = raw.get("Genres")
+                    if isinstance(genres, list):
+                        g_str = sanitize_text(", ".join(str(g) for g in genres[:3]), 70)
+                        if g_str:
+                            sub_parts.append(g_str)
+                    if artist_str:
+                        sub_parts.append(artist_str[:60])
+                    dur_lbl = _format_duration_label(duration)
+                    if dur_lbl:
+                        sub_parts.append(dur_lbl)
+
+                    image_tags = raw.get("ImageTags")
+                    has_thumb = bool(
+                        (isinstance(image_tags, dict) and image_tags.get("Primary"))
+                        or raw.get("PrimaryImageTag")
+                        or raw.get("SeriesPrimaryImageTag")
+                    )
+                    # Redacted public thumbnail URL (never contains api_key!)
+                    thumb_url = (
+                        redact_api_key(f"{base}/Items/{safe_id}/Images/Primary?maxWidth=512&quality=80")
+                        if has_thumb
+                        else ""
+                    )
+
+                    items_out.append(
+                        SearchResultItem(
+                            id=f"jf:{src.id}:{item_id}"[:128],
+                            source="jellyfin",
+                            sourceId=src.id,
+                            sourceName=sanitize_text(src.title, 120) or src.id,
+                            title=sanitize_text(title, 160) or item_id,
+                            subtitle=sanitize_text(" · ".join(sub_parts), 160),
+                            artist=artist_str,
+                            duration=max(0.0, duration),
+                            mediaType=mt,
+                            itemType=item_type,
+                            url=public_stream[:2048],
+                            thumbnailUrl=thumb_url[:2048],
+                            hasThumbnail=has_thumb,
+                            jellyfinItemId=item_id,
+                        )
+                    )
+        finally:
+            if own_client:
+                await client.aclose()
+
+        return items_out[:limit]
+
+    def _search_cached_entries(
+        self,
+        query: str,
+        cached_entries: list[ResolvedServerListTarget],
+        sources: list[ServerListSourceConfig],
+        *,
+        media_type: SearchMediaTypeFilter,
+        limit: int,
+    ) -> list[SearchResultItem]:
+        source_by_id = {s.id: s for s in sources}
+        tokens = [t for t in query.lower().split() if t]
+        if not tokens:
+            return []
+
+        scored: list[tuple[int, SearchResultItem]] = []
+        for entry in cached_entries:
+            src = source_by_id.get(entry.listId)
+            # Only search json_catalog & manual here (Jellyfin is searched live unless explicitly in catalog)
+            if src is not None and src.kind == "jellyfin":
+                continue
+
+            title_low = entry.title.lower()
+            haystack = f"{title_low} {entry.subtitle.lower()} {entry.listId.lower()}"
+            if not all(tok in haystack for tok in tokens):
+                continue
+
+            is_episode = bool(_EPISODE_PATTERN.search(entry.title))
+            if media_type == "audio" and entry.mediaType != "audio":
+                continue
+            if media_type == "episode" and (entry.mediaType != "video" or not is_episode):
+                continue
+            if media_type == "movie" and (entry.mediaType != "video" or is_episode):
+                continue
+            if media_type == "video" and entry.mediaType != "video":
+                continue
+
+            public_url = redact_api_key(entry.publicSourceUrl or entry.sourceUrl)
+            if not public_url.lower().startswith(("http://", "https://")):
+                continue
+
+            if entry.mediaType == "audio":
+                itype: Literal["movie", "episode", "audio", "video", "live"] = "audio"
+            elif entry.mediaType == "live":
+                itype = "live"
+            elif is_episode:
+                itype = "episode"
+            else:
+                itype = "movie"
+
+            score = 0 if title_low.startswith(tokens[0]) else (1 if tokens[0] in title_low else 2)
+            scored.append(
+                (
+                    score,
+                    SearchResultItem(
+                        id=f"cat:{entry.listId}:{entry.slot}"[:128],
+                        source="catalog",
+                        sourceId=entry.listId,
+                        sourceName=sanitize_text(src.title, 120) if src else entry.listId,
+                        title=sanitize_text(entry.title, 160) or public_url,
+                        subtitle=sanitize_text(entry.subtitle, 160),
+                        artist="",
+                        duration=max(0.0, float(entry.duration or 0.0)),
+                        mediaType=entry.mediaType,
+                        itemType=itype,
+                        url=public_url[:2048],
+                        thumbnailUrl="",
+                        hasThumbnail=False,
+                        slot=entry.slot,
+                    ),
+                )
+            )
+
+        scored.sort(key=lambda pair: (pair[0], pair[1].title.lower()))
+        return [item for _, item in scored[:limit]]
+
+    async def _search_youtube(
+        self,
+        query: str,
+        settings: ServerSettings,
+        *,
+        media_type: SearchMediaTypeFilter,
+        limit: int,
+    ) -> list[SearchResultItem]:
+        # Respect blockedDomains and allowedDomains policy for YouTube
+        if settings.blockedDomains or settings.allowedDomains:
+            try:
+                await validate_external_url_async(
+                    "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                    allowed_domains=settings.allowedDomains or None,
+                    blocked_domains=settings.blockedDomains or None,
+                    dns_resolver=self._dns_resolver,
+                    resolve_dns=False,
+                )
+            except UnsafeUrlError:
+                return []
+
+        yt_limit = max(1, min(int(limit), DEFAULT_YOUTUBE_LIMIT))
+        search_expr = f"ytsearch{yt_limit}:{query}"
+        args = [
+            "--no-config",
+            "--no-warnings",
+            "--flat-playlist",
+            "--dump-single-json",
+            "--socket-timeout",
+            "12",
+            "--",
+            search_expr,
+        ]
+
+        async with self._yt_semaphore:
+            data = await self._run_ytdlp_search_json(args)
+
+        raw_entries = data.get("entries")
+        if not isinstance(raw_entries, list):
+            return []
+
+        out: list[SearchResultItem] = []
+        for entry in raw_entries[:yt_limit]:
+            if not isinstance(entry, dict):
+                continue
+            vid_id = sanitize_text(str(entry.get("id") or ""), 32)
+            raw_url = str(entry.get("webpage_url") or entry.get("url") or "").strip()
+            if raw_url and not raw_url.lower().startswith(("http://", "https://")):
+                if vid_id:
+                    raw_url = f"https://www.youtube.com/watch?v={quote(vid_id, safe='')}"
+                else:
+                    raw_url = f"https://www.youtube.com/watch?v={quote(raw_url, safe='')}"
+            elif not raw_url and vid_id:
+                raw_url = f"https://www.youtube.com/watch?v={quote(vid_id, safe='')}"
+
+            if not raw_url.lower().startswith(("http://", "https://")):
+                continue
+
+            is_live = bool(entry.get("live_status") == "is_live" or entry.get("is_live"))
+            if media_type == "audio":
+                mt: MediaType = "audio"
+                itype: Literal["movie", "episode", "audio", "video", "live"] = "audio"
+            elif is_live:
+                mt = "live"
+                itype = "live"
+            else:
+                mt = "video"
+                itype = "video"
+
+            title = sanitize_text(str(entry.get("title") or ""), 160) or raw_url
+            channel = sanitize_text(str(entry.get("uploader") or entry.get("channel") or ""), 120)
+            dur_raw = entry.get("duration")
+            duration = float(dur_raw) if isinstance(dur_raw, (int, float)) and dur_raw >= 0 else 0.0
+
+            sub_parts: list[str] = []
+            if channel:
+                sub_parts.append(channel[:80])
+            dur_lbl = "LIVE" if is_live else _format_duration_label(duration)
+            if dur_lbl:
+                sub_parts.append(dur_lbl)
+
+            thumb = ""
+            raw_thumb = entry.get("thumbnail")
+            if isinstance(raw_thumb, str) and raw_thumb.lower().startswith(("http://", "https://")):
+                thumb = raw_thumb.strip()
+            elif isinstance(entry.get("thumbnails"), list) and entry["thumbnails"]:
+                for cand in reversed(entry["thumbnails"]):
+                    if isinstance(cand, dict) and isinstance(cand.get("url"), str):
+                        u = cand["url"].strip()
+                        if u.lower().startswith(("http://", "https://")):
+                            thumb = u
+                            break
+
+            out.append(
+                SearchResultItem(
+                    id=f"yt:{vid_id or hashlib.sha256(raw_url.encode('utf-8')).hexdigest()[:12]}"[:128],
+                    source="youtube",
+                    sourceId="youtube",
+                    sourceName="YouTube",
+                    title=title,
+                    subtitle=sanitize_text(" · ".join(sub_parts), 160),
+                    artist=channel,
+                    duration=duration,
+                    mediaType=mt,
+                    itemType=itype,
+                    url=raw_url[:2048],
+                    thumbnailUrl=thumb[:2048],
+                    hasThumbnail=bool(thumb),
+                )
+            )
+        return out
+
+    async def _run_ytdlp_search_json(self, args: list[str]) -> dict[str, Any]:
+        cmd, env = self.updater.build_ytdlp_command(args)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+            )
+        except OSError as exc:
+            raise RuntimeError("Failed to spawn yt-dlp for live search.") from exc
+
+        try:
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(),
+                timeout=YTDLP_SEARCH_TIMEOUT_SECONDS,
+            )
+        except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+            proc.kill()
+            await proc.wait()
+            if isinstance(exc, asyncio.TimeoutError):
+                raise RuntimeError("YouTube live search timed out.") from exc
+            raise
+
+        if proc.returncode != 0:
+            err_tail = stderr.decode("utf-8", errors="replace").strip().splitlines()
+            raise RuntimeError(f"yt-dlp search failed: {err_tail[-1] if err_tail else proc.returncode}")
+
+        try:
+            parsed = json.loads(stdout.decode("utf-8"))
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("yt-dlp returned malformed search JSON.") from exc
+
+        if not isinstance(parsed, dict):
+            raise RuntimeError("yt-dlp search returned unexpected payload.")
+        return parsed
+
+    @staticmethod
+    def resolve_jellyfin_playable_url(
+        source_id: str,
+        item_id: str,
+        media_type: MediaType,
+        server_list_sources: list[ServerListSourceConfig],
+    ) -> tuple[str, str] | None:
+        """Re-construct an internal playable Jellyfin URL (with apiKey) and its redacted public URL."""
+        clean_item_id = sanitize_text(item_id, 128)
+        if not clean_item_id:
+            return None
+        for src in server_list_sources:
+            if src.id == source_id and src.kind == "jellyfin" and src.baseUrl:
+                base = src.baseUrl.strip().rstrip("/")
+                safe_id = quote(clean_item_id, safe="")
+                if media_type == "audio":
+                    public_url = f"{base}/Audio/{safe_id}/stream?Static=true"
+                else:
+                    public_url = f"{base}/Videos/{safe_id}/stream.mp4?Static=true"
+                if src.apiKey:
+                    internal_url = f"{public_url}&api_key={quote(src.apiKey, safe='')}"
+                else:
+                    internal_url = public_url
+                return internal_url, redact_api_key(public_url)
+        return None
+
+    @staticmethod
+    def attach_jellyfin_api_key(
+        url: str,
+        server_list_sources: list[ServerListSourceConfig],
+    ) -> str:
+        """If a public URL targets a configured Jellyfin server with an apiKey, re-attach it internally."""
+        raw = (url or "").strip()
+        if not raw:
+            return raw
+        try:
+            target_parts = urlsplit(raw)
+        except ValueError:
+            return raw
+        if target_parts.scheme.lower() not in ("http", "https") or not target_parts.netloc:
+            return raw
+
+        existing_params = parse_qsl(target_parts.query, keep_blank_values=True)
+        if any(k.lower() in _REDACTED_QUERY_KEYS for k, _ in existing_params):
+            return raw
+
+        target_origin = (target_parts.scheme.lower(), target_parts.netloc.lower())
+        target_path = target_parts.path or "/"
+
+        for src in server_list_sources:
+            if src.kind != "jellyfin" or not src.baseUrl or not src.apiKey:
+                continue
+            try:
+                base_parts = urlsplit(src.baseUrl.strip())
+            except ValueError:
+                continue
+            base_origin = (base_parts.scheme.lower(), base_parts.netloc.lower())
+            base_path = (base_parts.path or "").rstrip("/")
+            if target_origin != base_origin:
+                continue
+            if base_path and not (target_path == base_path or target_path.startswith(base_path + "/")):
+                continue
+            rel_path = target_path[len(base_path) :] if base_path else target_path
+            if any(rel_path.startswith(seg) for seg in ("/Videos/", "/Audio/", "/Items/")):
+                updated_params = [*existing_params, ("api_key", src.apiKey)]
+                return urlunsplit(
+                    (
+                        target_parts.scheme,
+                        target_parts.netloc,
+                        target_parts.path,
+                        urlencode(updated_params, doseq=True),
+                        target_parts.fragment,
+                    )
+                )
+        return raw

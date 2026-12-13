@@ -32,7 +32,9 @@
           "duration": { "type": "number", "minimum": 0 },
           "mediaType": { "type": "string", "enum": ["video", "audio", "live"] },
           "preferredBackend": { "type": "string", "enum": ["auto", "avpro", "unity"] },
-          "sourceUrl": { "type": "string", "maxLength": 2048 }
+          "sourceUrl": { "type": "string", "maxLength": 2048 },
+          "hasThumbnail": { "type": "boolean" },
+          "hasSubtitles": { "type": "boolean" }
         }
       }
     }

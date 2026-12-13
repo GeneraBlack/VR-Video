@@ -131,6 +131,34 @@ namespace VRVideoCore.Tests
             Assert.True(VRVideoRules.CanControl(VRVideoRules.LOCK_MASTER, false, true));
             Assert.False(VRVideoRules.CanControl(VRVideoRules.LOCK_INSTANCE_OWNER, true, false));
             Assert.True(VRVideoRules.CanControl(VRVideoRules.LOCK_INSTANCE_OWNER, false, true));
+
+            // Approval mode: Master/InstanceOwner control directly, guests submit to pending queue
+            Assert.False(VRVideoRules.CanControl(VRVideoRules.LOCK_APPROVAL, false, false));
+            Assert.True(VRVideoRules.CanControl(VRVideoRules.LOCK_APPROVAL, true, false));
+            Assert.True(VRVideoRules.CanControl(VRVideoRules.LOCK_APPROVAL, false, true));
+
+            Assert.True(VRVideoRules.CanSubmitPending(VRVideoRules.LOCK_APPROVAL, false, false));
+            Assert.False(VRVideoRules.CanSubmitPending(VRVideoRules.LOCK_APPROVAL, true, false));
+            Assert.False(VRVideoRules.CanSubmitPending(VRVideoRules.LOCK_APPROVAL, false, true));
+            Assert.False(VRVideoRules.CanSubmitPending(VRVideoRules.LOCK_EVERYONE, false, false));
+            Assert.False(VRVideoRules.CanSubmitPending(VRVideoRules.LOCK_MASTER, false, false));
+            Assert.False(VRVideoRules.CanSubmitPending(VRVideoRules.LOCK_INSTANCE_OWNER, false, false));
+        }
+
+        [Fact]
+        public void FeatureConstantsHaveExpectedValues()
+        {
+            Assert.Equal(3, VRVideoRules.LOCK_APPROVAL);
+            Assert.Equal(16, VRVideoRules.MAX_ROOMS);
+            Assert.Equal(16, VRVideoRules.MAX_ROOM_SLOTS);
+            Assert.Equal(8, VRVideoRules.MAX_PENDING_QUEUE);
+            Assert.Equal(0, VRVideoRules.STEREO_2D);
+            Assert.Equal(1, VRVideoRules.STEREO_SBS);
+            Assert.Equal(2, VRVideoRules.STEREO_OU);
+            Assert.Equal(0, VRVideoRules.ASPECT_16_9);
+            Assert.Equal(1, VRVideoRules.ASPECT_21_9);
+            Assert.Equal(2, VRVideoRules.ASPECT_4_3);
+            Assert.Equal(5, VRVideoRules.VIS_MODE_COUNT);
         }
 
         [Fact]
@@ -180,6 +208,185 @@ namespace VRVideoCore.Tests
             int[] slots = new int[] { 64, 65, 72 };
             Assert.Equal(2, VRVideoRules.FindServerListItemIndexBySlot(slots, 3, 72));
             Assert.Equal(-1, VRVideoRules.FindServerListItemIndexBySlot(slots, 3, 99));
+        }
+
+        [Fact]
+        public void SelectNextQueueIndexPerformsRoundRobinWhenFairQueueEnabled()
+        {
+            // Empty queue
+            Assert.Equal(-1, VRVideoRules.SelectNextQueueIndex(new int[0], 0, -1, true));
+            Assert.Equal(-1, VRVideoRules.SelectNextQueueIndex(null, 0, 1, false));
+
+            // Disabled fair queue always picks FIFO index 0
+            int[] owners = new int[] { 10, 10, 20, 30 };
+            Assert.Equal(0, VRVideoRules.SelectNextQueueIndex(owners, 4, 10, false));
+
+            // No prior owner starts at index 0
+            Assert.Equal(0, VRVideoRules.SelectNextQueueIndex(owners, 4, -1, true));
+
+            // Full round-robin simulation: Player 10 queued 3 tracks, Player 20 queued 2, Player 30 queued 1
+            int[] simOwners = new int[] { 10, 10, 10, 20, 20, 30 };
+            int[] simTrackIds = new int[] { 101, 102, 103, 201, 202, 301 };
+            int simCount = 6;
+            int lastOwner = 10; // Assume Player 10 just finished a track
+
+            int[] expectedPlayOrder = new int[] { 201, 301, 101, 202, 102, 103 };
+            for (int step = 0; step < expectedPlayOrder.Length; step++)
+            {
+                int pick = VRVideoRules.SelectNextQueueIndex(simOwners, simCount, lastOwner, true);
+                Assert.True(pick >= 0 && pick < simCount);
+                Assert.Equal(expectedPlayOrder[step], simTrackIds[pick]);
+
+                lastOwner = simOwners[pick];
+                for (int i = pick + 1; i < simCount; i++)
+                {
+                    simOwners[i - 1] = simOwners[i];
+                    simTrackIds[i - 1] = simTrackIds[i];
+                }
+                simCount--;
+            }
+
+            // Single owner remaining falls back to FIFO index 0
+            int[] singleOwner = new int[] { 7, 7, 7 };
+            Assert.Equal(0, VRVideoRules.SelectNextQueueIndex(singleOwner, 3, 7, true));
+
+            // Unsorted player IDs still cycle fairly and wrap cleanly
+            int[] unsorted = new int[] { 50, 10, 50, 30 };
+            Assert.Equal(0, VRVideoRules.SelectNextQueueIndex(unsorted, 4, 30, true)); // 50 > 30
+            Assert.Equal(1, VRVideoRules.SelectNextQueueIndex(unsorted, 4, 50, true)); // wrap to 10
+        }
+
+        [Theory]
+        [InlineData(0, 0.5f, 1)]
+        [InlineData(1, 0.5f, 1)]
+        [InlineData(2, 0.5f, 1)]
+        [InlineData(3, 0.5f, 2)]
+        [InlineData(4, 0.5f, 2)]
+        [InlineData(5, 0.5f, 3)]
+        [InlineData(10, 0.5f, 5)]
+        [InlineData(10, 0.51f, 6)]
+        [InlineData(5, 1.0f, 5)]
+        [InlineData(5, 2.0f, 5)]
+        [InlineData(5, 0.0f, 3)]
+        [InlineData(10, 0.01f, 1)]
+        public void ComputeSkipVotesNeededUsesCeilWithMinimumOne(int activePlayers, float ratio, int expected)
+        {
+            Assert.Equal(expected, VRVideoRules.ComputeSkipVotesNeeded(activePlayers, ratio));
+        }
+
+        [Fact]
+        public void ComputeSkipVotesNeededHandlesNaNAndInfinitySafely()
+        {
+            Assert.Equal(3, VRVideoRules.ComputeSkipVotesNeeded(5, float.NaN));
+            Assert.Equal(3, VRVideoRules.ComputeSkipVotesNeeded(5, float.PositiveInfinity));
+        }
+
+        [Fact]
+        public void CountActiveVotersFiltersDisconnectedAndDuplicateVoters()
+        {
+            int[] activePlayers = new int[] { 1, 2, 4, 7, 99 };
+
+            // Voter 3 left the instance, voter 2 appears twice, tail element 99 beyond voterCount=4 is ignored
+            int[] voters = new int[] { 1, 2, 3, 2, 99 };
+            Assert.Equal(2, VRVideoRules.CountActiveVoters(voters, 4, activePlayers, 4));
+
+            // All active unique voters counted
+            int[] allActive = new int[] { 1, 4, 7 };
+            Assert.Equal(3, VRVideoRules.CountActiveVoters(allActive, 3, activePlayers, 4));
+
+            // Null / empty safety
+            Assert.Equal(0, VRVideoRules.CountActiveVoters(null, 3, activePlayers, 4));
+            Assert.Equal(0, VRVideoRules.CountActiveVoters(voters, 0, activePlayers, 4));
+            Assert.Equal(0, VRVideoRules.CountActiveVoters(voters, 3, null, 4));
+            Assert.Equal(0, VRVideoRules.CountActiveVoters(voters, 3, activePlayers, 0));
+        }
+
+        [Fact]
+        public void FindSubtitleCueIndexSupportsHintBinarySearchAndEdgeCases()
+        {
+            float[] starts = new float[] { 1.0f, 3.0f, 5.0f, 10.0f };
+            float[] ends = new float[] { 2.5f, 5.0f, 7.0f, 12.0f };
+
+            // Null / empty / NaN / Infinity
+            Assert.Equal(-1, VRVideoRules.FindSubtitleCueIndex(null, ends, 4, 1.5f, -1));
+            Assert.Equal(-1, VRVideoRules.FindSubtitleCueIndex(starts, null, 4, 1.5f, -1));
+            Assert.Equal(-1, VRVideoRules.FindSubtitleCueIndex(starts, ends, 0, 1.5f, -1));
+            Assert.Equal(-1, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, float.NaN, 0));
+            Assert.Equal(-1, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, float.PositiveInfinity, 0));
+
+            // Boundaries: before first, exact start, mid, gap, back-to-back seam, after last
+            Assert.Equal(-1, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 0.5f, -1));
+            Assert.Equal(0, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 1.0f, -1));
+            Assert.Equal(0, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 2.49f, 0));
+            Assert.Equal(-1, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 2.5f, 0)); // Gap [2.5, 3.0)
+            Assert.Equal(1, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 3.0f, 0)); // Hint + 1 hit
+            Assert.Equal(2, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 5.0f, 1)); // Adjacent [3,5) -> [5,7)
+            Assert.Equal(-1, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 12.0f, 3));
+            Assert.Equal(-1, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 25.0f, 3));
+
+            // Seek forward & backward with stale or out-of-range hint
+            Assert.Equal(3, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 11.2f, 0));
+            Assert.Equal(0, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 1.2f, 3));
+            Assert.Equal(2, VRVideoRules.FindSubtitleCueIndex(starts, ends, 4, 6.0f, 999));
+
+            // Large 2,500-cue binary search accuracy
+            int n = 2500;
+            float[] bigStarts = new float[n];
+            float[] bigEnds = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                bigStarts[i] = i * 3.0f;
+                bigEnds[i] = i * 3.0f + 2.0f;
+            }
+            Assert.Equal(1987, VRVideoRules.FindSubtitleCueIndex(bigStarts, bigEnds, n, 1987 * 3.0f + 1.0f, 0));
+            Assert.Equal(-1, VRVideoRules.FindSubtitleCueIndex(bigStarts, bigEnds, n, 1987 * 3.0f + 2.5f, 1987));
+
+            // Overlapping nested cue edge case: [0, 10) contains [2, 4)
+            float[] ovStarts = new float[] { 0.0f, 2.0f };
+            float[] ovEnds = new float[] { 10.0f, 4.0f };
+            Assert.Equal(1, VRVideoRules.FindSubtitleCueIndex(ovStarts, ovEnds, 2, 2.5f, 0));
+            Assert.Equal(0, VRVideoRules.FindSubtitleCueIndex(ovStarts, ovEnds, 2, 6.0f, 1));
+        }
+
+        [Fact]
+        public void FindChapterIndexMatchesBinarySearchBoundaries()
+        {
+            float[] chapters = new float[] { 10.0f, 65.5f, 180.0f, 360.0f };
+
+            Assert.Equal(-1, VRVideoRules.FindChapterIndex(null, 4, 20.0f));
+            Assert.Equal(-1, VRVideoRules.FindChapterIndex(chapters, 0, 20.0f));
+            Assert.Equal(-1, VRVideoRules.FindChapterIndex(chapters, 4, float.NaN));
+            Assert.Equal(-1, VRVideoRules.FindChapterIndex(chapters, 4, 5.0f));
+            Assert.Equal(0, VRVideoRules.FindChapterIndex(chapters, 4, 10.0f));
+            Assert.Equal(0, VRVideoRules.FindChapterIndex(chapters, 4, 65.4f));
+            Assert.Equal(1, VRVideoRules.FindChapterIndex(chapters, 4, 65.5f));
+            Assert.Equal(2, VRVideoRules.FindChapterIndex(chapters, 4, 250.0f));
+            Assert.Equal(3, VRVideoRules.FindChapterIndex(chapters, 4, 999.0f));
+            Assert.Equal(1, VRVideoRules.FindChapterIndex(chapters, 2, 999.0f));
+        }
+
+        [Fact]
+        public void FindActiveSkipSegmentDetectsSponsorIntervalsCleanly()
+        {
+            float[] starts = new float[] { 15.0f, 120.0f, 200.0f };
+            float[] ends = new float[] { 45.0f, 150.0f, 180.0f }; // 3rd entry invalid (end < start)
+
+            Assert.Equal(-1f, VRVideoRules.FindActiveSkipSegment(null, ends, 3, 20.0f));
+            Assert.Equal(-1f, VRVideoRules.FindActiveSkipSegment(starts, null, 3, 20.0f));
+            Assert.Equal(-1f, VRVideoRules.FindActiveSkipSegment(starts, ends, 0, 20.0f));
+            Assert.Equal(-1f, VRVideoRules.FindActiveSkipSegment(starts, ends, 3, float.NaN));
+
+            Assert.Equal(-1f, VRVideoRules.FindActiveSkipSegment(starts, ends, 3, 14.9f));
+            Assert.Equal(45.0f, VRVideoRules.FindActiveSkipSegment(starts, ends, 3, 15.0f), 2);
+            Assert.Equal(45.0f, VRVideoRules.FindActiveSkipSegment(starts, ends, 3, 30.0f), 2);
+            Assert.Equal(-1f, VRVideoRules.FindActiveSkipSegment(starts, ends, 3, 45.0f)); // Half-open exit prevents seek loop
+            Assert.Equal(150.0f, VRVideoRules.FindActiveSkipSegment(starts, ends, 3, 135.0f), 2);
+            Assert.Equal(-1f, VRVideoRules.FindActiveSkipSegment(starts, ends, 3, 190.0f));
+
+            // Overlapping skip segments return furthest end time
+            float[] ovS = new float[] { 10.0f, 25.0f };
+            float[] ovE = new float[] { 30.0f, 55.0f };
+            Assert.Equal(55.0f, VRVideoRules.FindActiveSkipSegment(ovS, ovE, 2, 27.0f), 2);
         }
 
         internal static string FindRepoRoot()

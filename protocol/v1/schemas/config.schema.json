@@ -105,6 +105,48 @@
         "type": "string",
         "enum": ["avpro", "unity"]
       }
+    },
+    "remoteRoomsCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16
+    },
+    "subtitlesEnabled": {
+      "type": "boolean"
+    },
+    "sponsorBlockEnabled": {
+      "type": "boolean"
+    },
+    "mobileTranscodeEnabled": {
+      "type": "boolean"
+    },
+    "preferredAudioLang": {
+      "type": "string",
+      "pattern": "^(auto|[a-z]{2,3})$"
+    },
+    "features": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "remoteRoomsCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16
+        },
+        "subtitlesEnabled": {
+          "type": "boolean"
+        },
+        "sponsorBlockEnabled": {
+          "type": "boolean"
+        },
+        "mobileTranscodeEnabled": {
+          "type": "boolean"
+        },
+        "preferredAudioLang": {
+          "type": "string",
+          "pattern": "^(auto|[a-z]{2,3})$"
+        }
+      }
     }
   }
 }

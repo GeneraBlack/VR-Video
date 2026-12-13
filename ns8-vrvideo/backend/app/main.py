@@ -19,6 +19,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (
+    MAX_ROOM_SLOTS,
+    MAX_ROOMS,
     MAX_SERVER_LIST_PAGES,
     MAX_SERVER_LIST_SLOTS,
     MAX_SLOTS,
@@ -27,7 +29,6 @@ from . import (
 )
 from .catalog import CatalogManager
 from .community import (
-    PORTAL_HTML,
     build_community_playlist_source,
     canonical_dedupe_key,
     default_title_from_url,
@@ -43,13 +44,33 @@ from .models import (
     MediaType,
     Platform,
     RemoteConfigPayload,
+    ServerListSourceConfig,
     ServerSettings,
     utc_now_iso,
 )
+from .portal_html import PORTAL_HTML
 from .resolver import ExtractionError, MediaResolver, ResolvedStream, detect_media_type_from_url
+from .rooms import (
+    RoomEnqueueRequest,
+    RoomError,
+    RoomManager,
+    RoomNotFoundError,
+    RoomPinError,
+    RoomPinRequest,
+    RoomSlotNotFoundError,
+)
+from .search import LiveSearchService, redact_api_key
 from .security import UnsafeUrlError, validate_external_url_async
 from .server_lists import ServerListManager
 from .store import StateStore
+from .subtitles import SubtitleError, SubtitleManager
+from .thumbnails import ThumbnailError, ThumbnailProxy
+from .transcoder import (
+    TranscodeBusyError,
+    TranscodeError,
+    TranscodeManager,
+    decide_jellyfin_mobile_strategy,
+)
 from .updater import YtdlpUpdater
 
 logger = logging.getLogger(__name__)
@@ -74,6 +95,38 @@ def _get_client_ip(request: Request) -> str:
             if first:
                 return first
     return peer
+
+
+def _get_public_base_url(request: Request) -> str:
+    peer = request.client.host if request.client else ""
+    if peer in ("127.0.0.1", "::1"):
+        xf_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+        xf_host = request.headers.get("x-forwarded-host", "").split(",", 1)[0].strip()
+        if (
+            xf_proto in ("http", "https")
+            and xf_host
+            and not any(ch.isspace() or ch in "/\\@" for ch in xf_host)
+        ):
+            return f"{xf_proto}://{xf_host}"
+    return str(request.base_url).rstrip("/")
+
+
+def _portal_html_response() -> HTMLResponse:
+    return HTMLResponse(
+        content=PORTAL_HTML,
+        headers={
+            "Cache-Control": "public, max-age=60",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Content-Security-Policy": (
+                "default-src 'self'; "
+                "script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' https: data:; "
+                "frame-ancestors 'none'"
+            ),
+        },
+    )
 
 
 def _error_response(status_code: int, code: ErrorCode, message: str, details: object = None) -> JSONResponse:
@@ -148,15 +201,52 @@ class AppRuntime:
         enable_background_tasks: bool = True,
         http_client: httpx.AsyncClient | None = None,
         relay_rate_limit_per_min: int = 30,
+        search_rate_limit_per_min: int = 10,
+        room_rate_limit_per_min: int = 20,
+        thumbnail_proxy: ThumbnailProxy | None = None,
+        search_service: LiveSearchService | None = None,
+        room_manager: RoomManager | None = None,
+        subtitle_manager: SubtitleManager | None = None,
+        transcode_manager: TranscodeManager | None = None,
     ) -> None:
         self.store = StateStore(data_dir)
         self.updater = updater or YtdlpUpdater(ytdlp_dir)
-        self.resolver = resolver or MediaResolver(self.updater)
+        self.resolver = resolver or MediaResolver(self.updater, http_client=http_client)
         self.catalog_manager = CatalogManager(self.store, self.resolver)
         self.server_list_manager = ServerListManager(self.store, self.resolver, http_client=http_client)
         self.settings: ServerSettings = self.store.load_settings()
+        self.server_list_sources: list[ServerListSourceConfig] = []
+        self.thumbnail_proxy = thumbnail_proxy or ThumbnailProxy(
+            http_client=http_client,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
+        )
+        self.search_service = search_service or LiveSearchService(
+            self.updater,
+            http_client=http_client,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
+        )
+        self.room_manager = room_manager or RoomManager(
+            max_rooms=MAX_ROOMS,
+            slots_per_room=MAX_ROOM_SLOTS,
+        )
+        self.subtitle_manager = subtitle_manager or SubtitleManager(
+            self.updater,
+            http_client=http_client,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
+        )
+        self.transcode_manager = transcode_manager or TranscodeManager(
+            max_concurrent_transcodes=self.settings.maxConcurrentTranscodes,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
+        )
         self.enable_background_tasks = enable_background_tasks
         self.rate_limiter = SimpleRateLimiter(max_requests=relay_rate_limit_per_min, window_seconds=60.0)
+        self.search_rate_limiter = SimpleRateLimiter(max_requests=search_rate_limit_per_min, window_seconds=60.0)
+        self.room_enqueue_limiter = SimpleRateLimiter(max_requests=room_rate_limit_per_min, window_seconds=60.0)
+        self.room_pin_fail_limiter = SimpleRateLimiter(max_requests=5, window_seconds=900.0)
         self.community_submit_limiter = SimpleRateLimiter(max_requests=10, window_seconds=3600.0)
         self.community_auth_fail_limiter = SimpleRateLimiter(max_requests=5, window_seconds=900.0)
         self.community_lock = asyncio.Lock()
@@ -175,7 +265,11 @@ class AppRuntime:
                 follow_redirects=False,
                 timeout=httpx.Timeout(20.0, read=60.0),
             )
+        self.resolver.set_http_client(self._http_client)
         self.server_list_manager.set_http_client(self._http_client)
+        self.thumbnail_proxy.set_http_client(self._http_client)
+        self.search_service.set_http_client(self._http_client)
+        self.subtitle_manager.set_http_client(self._http_client)
         await self.reload_from_disk()
         if self.enable_background_tasks:
             self._tasks.append(asyncio.create_task(self._config_watch_loop(), name="config-watch"))
@@ -188,6 +282,7 @@ class AppRuntime:
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
+        await self.transcode_manager.shutdown()
         if self._http_client is not None and not self._external_http_client:
             await self._http_client.aclose()
             self._http_client = None
@@ -206,11 +301,13 @@ class AppRuntime:
 
     async def reload_from_disk(self) -> None:
         self.settings = self.store.load_settings()
+        self.transcode_manager.configure_concurrency(self.settings.maxConcurrentTranscodes)
         self.community_entries = self.store.load_community_entries()[: self.settings.communityMaxEntries]
-        server_list_sources = self.store.load_server_list_sources()
+        self.server_list_sources = self.store.load_server_list_sources()
+        self.search_service.clear_cache()
         self.store.has_config_changed()
         await self.rebuild_catalog_with_community()
-        await self.server_list_manager.rebuild(self.settings, server_list_sources)
+        await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
 
     async def _config_watch_loop(self) -> None:
         while True:
@@ -235,9 +332,10 @@ class AppRuntime:
             interval_s = max(300, self.settings.playlistRefreshMinutes * 60)
             await asyncio.sleep(interval_s)
             try:
-                server_list_sources = self.store.load_server_list_sources()
+                self.server_list_sources = self.store.load_server_list_sources()
                 await self.rebuild_catalog_with_community()
-                await self.server_list_manager.rebuild(self.settings, server_list_sources)
+                await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
+                self.room_manager.cleanup_expired()
             except Exception as exc:
                 logger.exception("Error refreshing playlists: %s", exc)
 
@@ -354,6 +452,139 @@ async def _proxy_stream_response(
     )
 
 
+async def _resolve_and_respond_media(
+    runtime: AppRuntime,
+    request: Request,
+    *,
+    source_url: str,
+    title: str,
+    media_type: MediaType,
+    platform: Platform,
+    mode: Literal["auto", "redirect", "proxy"],
+    audio_lang: str = "auto",
+    direct_passthrough: bool = False,
+    jellyfin_base_url: str = "",
+    jellyfin_item_id: str = "",
+    jellyfin_api_key: str = "",
+    media_source: dict[str, object] | None = None,
+) -> Response:
+    eff_lang = audio_lang if audio_lang and audio_lang != "auto" else runtime.settings.preferredAudioLang
+    transcode_tag = ""
+    resolved: ResolvedStream | None = None
+
+    # Stage 1 (0% NS8 CPU): Jellyfin native HLS transcode / AudioStreamIndex selection
+    if (
+        media_type != "audio"
+        and media_source is not None
+        and jellyfin_base_url
+        and jellyfin_item_id
+    ):
+        jf_decision = decide_jellyfin_mobile_strategy(
+            jellyfin_base_url,
+            jellyfin_item_id,
+            media_source,
+            platform=platform,
+            preferred_audio_lang=eff_lang,
+            max_height=runtime.settings.maxVideoHeightMobile,
+            api_key=jellyfin_api_key,
+        )
+        if jf_decision.use_hls and jf_decision.hls_url:
+            try:
+                validated_hls = await validate_external_url_async(
+                    jf_decision.hls_url,
+                    allowed_domains=runtime.settings.allowedDomains or None,
+                    blocked_domains=runtime.settings.blockedDomains or None,
+                    dns_resolver=runtime.resolver._dns_resolver,
+                    resolve_dns=runtime.resolver._resolve_dns,
+                    require_https=(platform in ("android", "ios")),
+                )
+            except UnsafeUrlError as exc:
+                return _error_response(400, "INVALID_URL", str(exc))
+            resolved = ResolvedStream(
+                stream_url=validated_hls,
+                media_type="video",
+                content_type="application/vnd.apple.mpegurl",
+                is_live=False,
+                title=title,
+                expires_at=time.monotonic() + runtime.settings.streamCacheTtlSeconds,
+                http_headers={},
+            )
+            transcode_tag = "jellyfin-hls"
+
+    if resolved is None:
+        try:
+            resolved = await runtime.resolver.resolve_stream(
+                source_url,
+                platform,
+                runtime.settings,
+                audio_only=(media_type == "audio"),
+                direct_passthrough=direct_passthrough,
+            )
+        except UnsafeUrlError as exc:
+            return _error_response(400, "INVALID_URL", str(exc))
+        except ExtractionError as exc:
+            return _error_response(502, "EXTRACTION_FAILED", str(exc))
+
+    # Stage 2 (opt-in NS8 ffmpeg HLS): only for mobile platforms & incompatible non-HLS video
+    if (
+        not transcode_tag
+        and runtime.settings.enableMobileTranscode
+        and platform in ("android", "ios")
+        and resolved.media_type == "video"
+        and not resolved.is_live
+        and not resolved.stream_url.lower().split("?", 1)[0].endswith(".m3u8")
+    ):
+        try:
+            tc_decision = await runtime.transcode_manager.evaluate_mobile_stream(
+                resolved.stream_url,
+                platform=platform,
+                enable_mobile_transcode=True,
+                preferred_audio_lang=eff_lang,
+                max_height=runtime.settings.maxVideoHeightMobile,
+                settings=runtime.settings,
+            )
+            if tc_decision.needs_transcode:
+                job = await runtime.transcode_manager.ensure_hls_job(
+                    resolved.stream_url,
+                    target_height=runtime.settings.maxVideoHeightMobile,
+                    audio_lang=eff_lang,
+                    audio_stream_index=tc_decision.audio_stream_index,
+                    settings=runtime.settings,
+                )
+                hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{job.job_key}/index.m3u8"
+                return RedirectResponse(
+                    url=hls_url,
+                    status_code=302,
+                    headers={
+                        "Cache-Control": "no-store",
+                        "X-VRVideo-Media-Type": "video",
+                        "X-VRVideo-Transcode": "ffmpeg-hls",
+                    },
+                )
+        except TranscodeBusyError as exc:
+            return _error_response(503, "RATE_LIMITED", str(exc))
+        except TranscodeError as exc:
+            logger.warning("Mobile transcode probe/start skipped (fail-open): %s", exc)
+
+    use_proxy = runtime.settings.proxyMode and mode != "redirect"
+    if use_proxy:
+        return await _proxy_stream_response(
+            runtime,
+            resolved,
+            request,
+            platform=platform,
+            head_only=(request.method == "HEAD"),
+        )
+
+    out_headers: dict[str, str] = {
+        "Cache-Control": "no-store",
+        "X-VRVideo-Media-Type": resolved.media_type,
+    }
+    if transcode_tag:
+        out_headers["X-VRVideo-Transcode"] = transcode_tag
+    return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
+
+
 def create_app(
     *,
     data_dir: Path | None = None,
@@ -363,6 +594,13 @@ def create_app(
     enable_background_tasks: bool = True,
     http_client: httpx.AsyncClient | None = None,
     relay_rate_limit_per_min: int = 30,
+    search_rate_limit_per_min: int = 10,
+    room_rate_limit_per_min: int = 20,
+    thumbnail_proxy: ThumbnailProxy | None = None,
+    search_service: LiveSearchService | None = None,
+    room_manager: RoomManager | None = None,
+    subtitle_manager: SubtitleManager | None = None,
+    transcode_manager: TranscodeManager | None = None,
 ) -> FastAPI:
     resolved_data = data_dir or Path(os.environ.get("VRVIDEO_DATA_DIR", "/data/state"))
     resolved_ytdlp = ytdlp_dir or Path(os.environ.get("VRVIDEO_YTDLP_DIR", "/data/ytdlp"))
@@ -374,6 +612,13 @@ def create_app(
         enable_background_tasks=enable_background_tasks,
         http_client=http_client,
         relay_rate_limit_per_min=relay_rate_limit_per_min,
+        search_rate_limit_per_min=search_rate_limit_per_min,
+        room_rate_limit_per_min=room_rate_limit_per_min,
+        thumbnail_proxy=thumbnail_proxy,
+        search_service=search_service,
+        room_manager=room_manager,
+        subtitle_manager=subtitle_manager,
+        transcode_manager=transcode_manager,
     )
 
     @asynccontextmanager
@@ -407,15 +652,18 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     async def get_public_portal() -> HTMLResponse:
-        return HTMLResponse(
-            content=PORTAL_HTML,
-            headers={
-                "Cache-Control": "public, max-age=60",
-                "X-Content-Type-Options": "nosniff",
-                "X-Frame-Options": "DENY",
-                "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
-            },
-        )
+        return _portal_html_response()
+
+    @app.get("/remote/{room}", response_class=HTMLResponse)
+    async def get_remote_room_portal(room: int) -> Response:
+        if room < 0 or room > MAX_ROOMS:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Remote room {room} is out of valid range 0..{MAX_ROOMS - 1}.",
+                details={"room": room},
+            )
+        return _portal_html_response()
 
     @app.get("/api/v1/community")
     async def list_community_catalog() -> JSONResponse:
@@ -565,6 +813,12 @@ def create_app(
             "serverListSlots": runtime.server_list_manager.slot_count,
             "communityEnabled": runtime.settings.communityEnabled,
             "communityCount": len(runtime.community_entries),
+            "enablePublicSearch": runtime.settings.enablePublicSearch,
+            "enableWebRemoteRooms": runtime.settings.enableWebRemoteRooms,
+            "activeRooms": runtime.room_manager.active_room_count(),
+            "subtitlesEnabled": runtime.settings.enableSubtitles,
+            "sponsorBlockEnabled": runtime.settings.enableSponsorBlock,
+            "mobileTranscodeEnabled": runtime.settings.enableMobileTranscode,
         }
 
     @app.get("/api/v1/config.json")
@@ -577,6 +831,11 @@ def create_app(
             notice=runtime.settings.notice[:240],
             defaults=runtime.settings.defaults,
             domainBackendOverrides=runtime.settings.domainBackendOverrides,
+            remoteRoomsCount=MAX_ROOMS if runtime.settings.enableWebRemoteRooms else 0,
+            subtitlesEnabled=runtime.settings.enableSubtitles,
+            sponsorBlockEnabled=runtime.settings.enableSponsorBlock,
+            mobileTranscodeEnabled=runtime.settings.enableMobileTranscode,
+            preferredAudioLang=runtime.settings.preferredAudioLang,
         )
         return JSONResponse(
             content=payload.model_dump(mode="json"),
@@ -617,6 +876,7 @@ def create_app(
         slot: int,
         request: Request,
         mode: Literal["auto", "redirect", "proxy"] = Query(default="auto"),
+        audioLang: str = Query(default="auto", max_length=16),
     ):
         if platform not in VALID_PLATFORMS:
             return _error_response(
@@ -647,36 +907,20 @@ def create_app(
         is_direct_server_stream = any(
             marker in target.sourceUrl for marker in ("/Videos/", "/Audio/", "/Items/")
         )
-        try:
-            resolved = await runtime.resolver.resolve_stream(
-                target.sourceUrl,
-                typed_platform,
-                runtime.settings,
-                audio_only=(target.mediaType == "audio"),
-                direct_passthrough=is_direct_server_stream,
-            )
-        except UnsafeUrlError as exc:
-            return _error_response(400, "INVALID_URL", str(exc))
-        except ExtractionError as exc:
-            return _error_response(502, "EXTRACTION_FAILED", str(exc))
-
-        use_proxy = runtime.settings.proxyMode and mode != "redirect"
-        if use_proxy:
-            return await _proxy_stream_response(
-                runtime,
-                resolved,
-                request,
-                platform=typed_platform,
-                head_only=(request.method == "HEAD"),
-            )
-
-        return RedirectResponse(
-            url=resolved.stream_url,
-            status_code=302,
-            headers={
-                "Cache-Control": "no-store",
-                "X-VRVideo-Media-Type": resolved.media_type,
-            },
+        return await _resolve_and_respond_media(
+            runtime,
+            request,
+            source_url=target.sourceUrl,
+            title=target.title,
+            media_type=target.mediaType,
+            platform=typed_platform,
+            mode=mode,
+            audio_lang=audioLang,
+            direct_passthrough=is_direct_server_stream,
+            jellyfin_base_url=target.jellyfinBaseUrl,
+            jellyfin_item_id=target.jellyfinItemId,
+            jellyfin_api_key=target.jellyfinApiKey,
+            media_source=target.mediaSource,
         )
 
     @app.api_route("/api/v1/m/{platform}/{slot}", methods=["GET", "HEAD"])
@@ -685,6 +929,7 @@ def create_app(
         slot: int,
         request: Request,
         mode: Literal["auto", "redirect", "proxy"] = Query(default="auto"),
+        audioLang: str = Query(default="auto", max_length=16),
     ):
         if platform not in VALID_PLATFORMS:
             return _error_response(
@@ -712,36 +957,432 @@ def create_app(
             )
 
         typed_platform: Platform = platform  # type: ignore[assignment]
+        return await _resolve_and_respond_media(
+            runtime,
+            request,
+            source_url=target.sourceUrl,
+            title=target.title,
+            media_type=target.mediaType,
+            platform=typed_platform,
+            mode=mode,
+            audio_lang=audioLang,
+            jellyfin_base_url=target.jellyfinBaseUrl,
+            jellyfin_item_id=target.jellyfinItemId,
+            jellyfin_api_key=target.jellyfinApiKey,
+            media_source=target.mediaSource,
+        )
+
+    # ------------------------------------------------------------------
+    # Thumbnails (v1.3): SSRF-safe <=512x512 JPEG proxy
+    # ------------------------------------------------------------------
+
+    @app.get("/api/v1/thumb/{slot}.jpg")
+    async def get_catalog_thumbnail(slot: int) -> Response:
+        if slot < 0 or slot >= MAX_SLOTS:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Slot {slot} is out of valid range 0..{MAX_SLOTS - 1}.")
+        target = runtime.catalog_manager.get_slot(slot)
+        if target is None or not target.thumbnailUrl:
+            return _error_response(404, "SLOT_NOT_FOUND", f"No thumbnail available for catalog slot {slot}.")
         try:
-            resolved = await runtime.resolver.resolve_stream(
-                target.sourceUrl,
-                typed_platform,
+            res = await runtime.thumbnail_proxy.fetch_thumbnail(
+                target.thumbnailUrl,
                 runtime.settings,
-                audio_only=(target.mediaType == "audio"),
+                extra_headers={"X-Emby-Token": target.jellyfinApiKey} if target.jellyfinApiKey else None,
             )
-        except UnsafeUrlError as exc:
-            return _error_response(400, "INVALID_URL", str(exc))
-        except ExtractionError as exc:
-            return _error_response(502, "EXTRACTION_FAILED", str(exc))
-
-        use_proxy = runtime.settings.proxyMode and mode != "redirect"
-        if use_proxy:
-            return await _proxy_stream_response(
-                runtime,
-                resolved,
-                request,
-                platform=typed_platform,
-                head_only=(request.method == "HEAD"),
-            )
-
-        return RedirectResponse(
-            url=resolved.stream_url,
-            status_code=302,
+        except ThumbnailError as exc:
+            code: ErrorCode = "INVALID_URL" if exc.status_code in (400, 413, 415) else "UPSTREAM_UNAVAILABLE"
+            return _error_response(exc.status_code, code, str(exc))
+        return Response(
+            content=res.data,
+            media_type=res.content_type,
             headers={
-                "Cache-Control": "no-store",
-                "X-VRVideo-Media-Type": resolved.media_type,
+                "Cache-Control": "public, max-age=3600",
+                "ETag": res.etag,
+                "X-Content-Type-Options": "nosniff",
             },
         )
+
+    @app.get("/api/v1/server-lists/thumb/{slot}.jpg")
+    async def get_server_list_thumbnail(slot: int) -> Response:
+        if slot < 0 or slot >= MAX_SERVER_LIST_SLOTS:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Server list slot {slot} is out of valid range 0..{MAX_SERVER_LIST_SLOTS - 1}.",
+            )
+        target = runtime.server_list_manager.get_slot(slot)
+        if target is None or not target.thumbnailUrl:
+            return _error_response(404, "SLOT_NOT_FOUND", f"No thumbnail available for server-list slot {slot}.")
+        try:
+            res = await runtime.thumbnail_proxy.fetch_thumbnail(
+                target.thumbnailUrl,
+                runtime.settings,
+                extra_headers={"X-Emby-Token": target.jellyfinApiKey} if target.jellyfinApiKey else None,
+            )
+        except ThumbnailError as exc:
+            code: ErrorCode = "INVALID_URL" if exc.status_code in (400, 413, 415) else "UPSTREAM_UNAVAILABLE"
+            return _error_response(exc.status_code, code, str(exc))
+        return Response(
+            content=res.data,
+            media_type=res.content_type,
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "ETag": res.etag,
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    # ------------------------------------------------------------------
+    # Subtitles (v1.5): Compact JSON cues (<=2500 cues, <=180KB)
+    # ------------------------------------------------------------------
+
+    @app.get("/api/v1/subs/{slot}.json")
+    async def get_catalog_subtitles(
+        slot: int,
+        lang: str = Query(default="auto", max_length=16),
+    ) -> JSONResponse:
+        if not runtime.settings.enableSubtitles:
+            return _error_response(403, "INVALID_URL", "Subtitles are disabled on this server.")
+        if slot < 0 or slot >= MAX_SLOTS:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Slot {slot} is out of valid range 0..{MAX_SLOTS - 1}.")
+        target = runtime.catalog_manager.get_slot(slot)
+        if target is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Slot {slot} is not assigned.")
+        eff_lang = lang if lang and lang != "auto" else runtime.settings.preferredAudioLang
+        try:
+            payload = await runtime.subtitle_manager.get_subtitles_for_url(
+                target.sourceUrl,
+                preferred_lang=eff_lang,
+                settings=runtime.settings,
+                cache_key=f"cat:{slot}:{target.sourceId}",
+                jellyfin_api_key=target.jellyfinApiKey,
+            )
+        except SubtitleError as exc:
+            code: ErrorCode = (
+                "SLOT_NOT_FOUND"
+                if exc.status_code == 404
+                else ("INVALID_URL" if exc.status_code in (400, 413) else "UPSTREAM_UNAVAILABLE")
+            )
+            return _error_response(exc.status_code, code, str(exc))
+        return JSONResponse(content=payload, headers={"Cache-Control": "public, max-age=1800"})
+
+    @app.get("/api/v1/server-lists/subs/{slot}.json")
+    async def get_server_list_subtitles(
+        slot: int,
+        lang: str = Query(default="auto", max_length=16),
+    ) -> JSONResponse:
+        if not runtime.settings.enableSubtitles:
+            return _error_response(403, "INVALID_URL", "Subtitles are disabled on this server.")
+        if slot < 0 or slot >= MAX_SERVER_LIST_SLOTS:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Server list slot {slot} is out of valid range 0..{MAX_SERVER_LIST_SLOTS - 1}.",
+            )
+        target = runtime.server_list_manager.get_slot(slot)
+        if target is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Server list slot {slot} is not assigned.")
+        eff_lang = lang if lang and lang != "auto" else runtime.settings.preferredAudioLang
+        try:
+            payload = await runtime.subtitle_manager.get_subtitles_for_url(
+                target.sourceUrl,
+                preferred_lang=eff_lang,
+                settings=runtime.settings,
+                cache_key=f"sl:{slot}:{target.listId}:{target.jellyfinItemId}",
+                jellyfin_api_key=target.jellyfinApiKey,
+            )
+        except SubtitleError as exc:
+            code: ErrorCode = (
+                "SLOT_NOT_FOUND"
+                if exc.status_code == 404
+                else ("INVALID_URL" if exc.status_code in (400, 413) else "UPSTREAM_UNAVAILABLE")
+            )
+            return _error_response(exc.status_code, code, str(exc))
+        return JSONResponse(content=payload, headers={"Cache-Control": "public, max-age=1800"})
+
+    # ------------------------------------------------------------------
+    # Live Search (v1.4): Jellyfin + cached json_catalog + YouTube
+    # ------------------------------------------------------------------
+
+    @app.get("/api/v1/search")
+    async def live_search(
+        request: Request,
+        q: str = Query(default="", max_length=200),
+        source: str = Query(default="all", max_length=32),
+        mediaType: str = Query(default="all", max_length=32),
+        limit: int = Query(default=25, ge=1, le=50),
+    ) -> JSONResponse:
+        if not runtime.settings.enablePublicSearch:
+            return _error_response(403, "INVALID_URL", "Public live search is disabled on this server.")
+        client_ip = _get_client_ip(request)
+        if not runtime.search_rate_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Search rate limit exceeded. Please retry shortly.")
+        payload = await runtime.search_service.search(
+            q,
+            source=source,
+            media_type=mediaType,
+            limit=limit,
+            settings=runtime.settings,
+            server_list_sources=runtime.server_list_sources,
+            cached_entries=list(runtime.server_list_manager._slots.values()),
+        )
+        return JSONResponse(content=payload.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+
+    # ------------------------------------------------------------------
+    # Web-Remote Rooms (v1.4): 16 isolated channels + QR codes
+    # ------------------------------------------------------------------
+
+    @app.get("/api/v1/rooms/{room}/state.json")
+    async def get_room_state(room: int) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        try:
+            state = runtime.room_manager.get_state(room)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        return JSONResponse(content=state, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/v1/rooms/{room}/qr.png")
+    async def get_room_qr(room: int, request: Request) -> Response:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        try:
+            png = runtime.room_manager.get_room_qr_png(room, _get_public_base_url(request))
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return Response(
+            content=png,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @app.post("/api/v1/rooms/{room}/enqueue")
+    async def enqueue_room_item(room: int, body: RoomEnqueueRequest, request: Request) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room enqueue rate limit exceeded. Please retry shortly.")
+
+        try:
+            runtime.room_manager.validate_room_id(room)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+
+        if not runtime.room_manager.verify_pin(room, body.pin):
+            runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(403, "INVALID_URL", "Invalid room PIN.")
+
+        detected_type: MediaType
+        if body.mediaType == "auto":
+            detected_type = (
+                detect_media_type_from_url(body.url.strip(), runtime.settings.defaults.audioExtensions) or "video"
+            )
+        else:
+            detected_type = body.mediaType
+
+        internal_url = ""
+        public_url = ""
+        if body.jellyfinItemId and body.sourceId:
+            resolved_jf = LiveSearchService.resolve_jellyfin_playable_url(
+                body.sourceId,
+                body.jellyfinItemId,
+                detected_type,
+                runtime.server_list_sources,
+            )
+            if resolved_jf is not None:
+                internal_url, public_url = resolved_jf
+
+        if not internal_url:
+            raw_url = body.url.strip()
+            public_url = redact_api_key(raw_url)
+            internal_url = LiveSearchService.attach_jellyfin_api_key(raw_url, runtime.server_list_sources)
+
+        try:
+            validated_internal = await validate_external_url_async(
+                internal_url,
+                allowed_domains=runtime.settings.allowedDomains or None,
+                blocked_domains=runtime.settings.blockedDomains or None,
+                dns_resolver=runtime.resolver._dns_resolver,
+                resolve_dns=runtime.resolver._resolve_dns,
+            )
+            validated_thumb = ""
+            if body.thumbnailUrl.strip():
+                validated_thumb = await validate_external_url_async(
+                    body.thumbnailUrl.strip(),
+                    allowed_domains=runtime.settings.allowedDomains or None,
+                    blocked_domains=runtime.settings.blockedDomains or None,
+                    dns_resolver=runtime.resolver._dns_resolver,
+                    resolve_dns=runtime.resolver._resolve_dns,
+                )
+        except UnsafeUrlError as exc:
+            return _error_response(400, "INVALID_URL", str(exc))
+
+        if body.mediaType == "auto":
+            detected_type = (
+                detect_media_type_from_url(validated_internal, runtime.settings.defaults.audioExtensions)
+                or detected_type
+            )
+
+        try:
+            target = runtime.room_manager.enqueue(
+                room,
+                source_url=validated_internal,
+                public_source_url=public_url,
+                title=body.title,
+                artist=body.artist,
+                duration=body.duration,
+                media_type=detected_type,
+                preferred_backend=body.preferredBackend,
+                submitted_by=body.submittedBy,
+                pin=body.pin,
+                thumbnail_url=validated_thumb,
+                has_subtitles=body.hasSubtitles,
+            )
+        except RoomPinError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        state = runtime.room_manager.get_state(room)
+        return JSONResponse(
+            status_code=201,
+            content={
+                "ok": True,
+                "room": target.room,
+                "slot": target.slot,
+                "globalSlot": target.global_slot,
+                "seq": target.seq,
+                "revision": state["revision"],
+                "item": target.to_state_item(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/pin")
+    async def set_room_pin(room: int, body: RoomPinRequest, request: Request) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        try:
+            active = runtime.room_manager.set_pin(room, body.pin, current_pin=body.currentPin)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403:
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={"ok": True, "room": room, "pinProtected": active},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/rooms/{room}")
+    async def clear_room(room: int, request: Request, pin: str = Query(default="", max_length=16)) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        try:
+            cleared = runtime.room_manager.clear_room(room, pin=pin)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403:
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={"ok": True, "room": room, "cleared": cleared},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/rooms/{room}/{platform}/{slot}", methods=["GET", "HEAD"])
+    async def resolve_room_slot_media(
+        room: int,
+        platform: str,
+        slot: int,
+        request: Request,
+        mode: Literal["auto", "redirect", "proxy"] = Query(default="auto"),
+        audioLang: str = Query(default="auto", max_length=16),
+    ):
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if platform not in VALID_PLATFORMS:
+            return _error_response(
+                400,
+                "UNSUPPORTED_PLATFORM",
+                f"Unsupported platform '{platform}'. Expected one of: pc, android, ios.",
+            )
+        if mode == "proxy" and not runtime.settings.proxyMode:
+            return _error_response(403, "INVALID_URL", "Stream proxy mode is disabled on this server.")
+
+        try:
+            target = runtime.room_manager.get_slot(room, slot)
+        except (RoomNotFoundError, RoomSlotNotFoundError) as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        if target is None:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Room {room} slot {slot} is not assigned.",
+                details={"room": room, "slot": slot},
+            )
+
+        typed_platform: Platform = platform  # type: ignore[assignment]
+        is_direct_server_stream = any(
+            marker in target.source_url for marker in ("/Videos/", "/Audio/", "/Items/")
+        )
+        return await _resolve_and_respond_media(
+            runtime,
+            request,
+            source_url=target.source_url,
+            title=target.title,
+            media_type=target.media_type,
+            platform=typed_platform,
+            mode=mode,
+            audio_lang=audioLang,
+            direct_passthrough=is_direct_server_stream,
+        )
+
+    # ------------------------------------------------------------------
+    # Stage 2 Mobile HLS Transcode Output (opt-in)
+    # ------------------------------------------------------------------
+
+    @app.api_route("/api/v1/transcode/{job_key}/{filename}", methods=["GET", "HEAD"])
+    async def serve_transcoded_hls_asset(job_key: str, filename: str, request: Request) -> Response:
+        if not runtime.settings.enableMobileTranscode:
+            return _error_response(403, "INVALID_URL", "Mobile transcoding is disabled on this server.")
+        file_path = runtime.transcode_manager.get_hls_file(job_key, filename)
+        if file_path is None:
+            return _error_response(404, "SLOT_NOT_FOUND", "Transcoded HLS asset not found.")
+
+        is_playlist = filename.endswith(".m3u8")
+        media_type = "application/vnd.apple.mpegurl" if is_playlist else "video/mp2t"
+        headers = {
+            "Cache-Control": "no-store" if is_playlist else "public, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if request.method == "HEAD":
+            return Response(status_code=200, media_type=media_type, headers=headers)
+        try:
+            data = file_path.read_bytes()
+        except OSError:
+            return _error_response(404, "SLOT_NOT_FOUND", "Transcoded HLS asset is no longer available.")
+        return Response(content=data, media_type=media_type, headers=headers)
 
     @app.api_route("/api/v1/r", methods=["GET", "HEAD"])
     @app.api_route("/api/v1/r/{platform}", methods=["GET", "HEAD"])

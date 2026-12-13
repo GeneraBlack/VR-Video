@@ -85,6 +85,46 @@
                 "sourceUrl": {
                   "type": "string",
                   "maxLength": 2048
+                },
+                "hasThumbnail": {
+                  "type": "boolean"
+                },
+                "hasSubtitles": {
+                  "type": "boolean"
+                },
+                "chapters": {
+                  "type": "array",
+                  "maxItems": 64,
+                  "items": {
+                    "type": "object",
+                    "required": ["t", "title"],
+                    "additionalProperties": true,
+                    "properties": {
+                      "t": {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      }
+                    }
+                  }
+                },
+                "skipSegments": {
+                  "type": "array",
+                  "maxItems": 64,
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      { "type": "number", "minimum": 0 },
+                      { "type": "number", "minimum": 0 }
+                    ],
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": false
+                  }
                 }
               }
             }

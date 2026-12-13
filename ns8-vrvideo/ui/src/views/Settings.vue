@@ -120,6 +120,104 @@
               <template slot="text-left">{{ $t("common.disabled") }}</template>
               <template slot="text-right">{{ $t("common.enabled") }}</template>
             </NsToggle>
+
+            <h4 class="section-heading">
+              {{ $t("settings.section_media_features") }}
+            </h4>
+            <NsToggle
+              value="enableSubtitles"
+              :label="$t('settings.enable_subtitles')"
+              v-model="enableSubtitles"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <NsToggle
+              value="enableSponsorBlock"
+              :label="$t('settings.enable_sponsorblock')"
+              v-model="enableSponsorBlock"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <cv-select
+              :label="$t('settings.preferred_audio_lang')"
+              v-model="preferredAudioLang"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
+            >
+              <cv-select-option value="auto">
+                {{ $t("settings.audio_lang_auto") }}
+              </cv-select-option>
+              <cv-select-option value="deu">
+                {{ $t("settings.audio_lang_deu") }}
+              </cv-select-option>
+              <cv-select-option value="eng">
+                {{ $t("settings.audio_lang_eng") }}
+              </cv-select-option>
+            </cv-select>
+            <NsToggle
+              value="enableMobileTranscode"
+              :label="$t('settings.enable_mobile_transcode')"
+              v-model="enableMobileTranscode"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.mobile_transcode_cpu_hint") }}
+            </p>
+            <NsInlineNotification
+              v-if="enableMobileTranscode"
+              kind="warning"
+              :title="$t('settings.mobile_transcode_cpu_title')"
+              :description="$t('settings.mobile_transcode_cpu_notice')"
+              :showCloseButton="false"
+              class="mg-bottom"
+            />
+            <NsTextInput
+              type="number"
+              min="1"
+              max="4"
+              :label="$t('settings.max_concurrent_transcodes')"
+              v-model.number="maxConcurrentTranscodes"
+              :disabled="
+                loading.getConfiguration ||
+                loading.configureModule ||
+                !enableMobileTranscode
+              "
+            />
+
+            <h4 class="section-heading">
+              {{ $t("settings.section_portal_remote") }}
+            </h4>
+            <NsToggle
+              value="enablePublicSearch"
+              :label="$t('settings.enable_public_search')"
+              v-model="enablePublicSearch"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <NsToggle
+              value="enableWebRemoteRooms"
+              :label="$t('settings.enable_web_remote_rooms')"
+              v-model="enableWebRemoteRooms"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+
             <NsTextInput
               :label="$t('settings.notice')"
               v-model.trim="notice"
@@ -189,6 +287,13 @@ export default {
       proxyMode: false,
       maxVideoHeightPc: 1080,
       maxVideoHeightMobile: 720,
+      enableSubtitles: true,
+      enableSponsorBlock: false,
+      enableMobileTranscode: false,
+      maxConcurrentTranscodes: 2,
+      preferredAudioLang: "auto",
+      enablePublicSearch: true,
+      enableWebRemoteRooms: true,
       notice: "",
       playlistsJson: "[]",
       loading: {
@@ -271,6 +376,27 @@ export default {
       this.proxyMode = Boolean(cfg.proxyMode);
       this.maxVideoHeightPc = Number(cfg.maxVideoHeightPc || 1080);
       this.maxVideoHeightMobile = Number(cfg.maxVideoHeightMobile || 720);
+      this.enableSubtitles =
+        cfg.enableSubtitles !== undefined ? Boolean(cfg.enableSubtitles) : true;
+      this.enableSponsorBlock = Boolean(cfg.enableSponsorBlock);
+      this.enableMobileTranscode = Boolean(cfg.enableMobileTranscode);
+      this.maxConcurrentTranscodes = Math.max(
+        1,
+        Math.min(4, Number(cfg.maxConcurrentTranscodes) || 2)
+      );
+      this.preferredAudioLang = ["auto", "deu", "eng"].includes(
+        String(cfg.preferredAudioLang || "auto").toLowerCase()
+      )
+        ? String(cfg.preferredAudioLang || "auto").toLowerCase()
+        : "auto";
+      this.enablePublicSearch =
+        cfg.enablePublicSearch !== undefined
+          ? Boolean(cfg.enablePublicSearch)
+          : true;
+      this.enableWebRemoteRooms =
+        cfg.enableWebRemoteRooms !== undefined
+          ? Boolean(cfg.enableWebRemoteRooms)
+          : true;
       this.notice = cfg.notice || "";
       this.playlistsJson = JSON.stringify(cfg.playlists || [], null, 2);
       this.loading.getConfiguration = false;
@@ -343,6 +469,20 @@ export default {
               240,
               Math.min(1080, Number(this.maxVideoHeightMobile) || 720)
             ),
+            enableSubtitles: Boolean(this.enableSubtitles),
+            enableSponsorBlock: Boolean(this.enableSponsorBlock),
+            enableMobileTranscode: Boolean(this.enableMobileTranscode),
+            maxConcurrentTranscodes: Math.max(
+              1,
+              Math.min(4, Math.round(Number(this.maxConcurrentTranscodes) || 2))
+            ),
+            preferredAudioLang: ["auto", "deu", "eng"].includes(
+              this.preferredAudioLang
+            )
+              ? this.preferredAudioLang
+              : "auto",
+            enablePublicSearch: Boolean(this.enablePublicSearch),
+            enableWebRemoteRooms: Boolean(this.enableWebRemoteRooms),
             notice: this.notice,
             playlists: parsedPlaylists,
           },
@@ -393,5 +533,22 @@ export default {
 
 .mg-bottom {
   margin-bottom: $spacing-05;
+}
+
+.mg-bottom-sm {
+  margin-bottom: $spacing-02;
+}
+
+.section-heading {
+  margin-top: $spacing-06;
+  margin-bottom: $spacing-04;
+  padding-top: $spacing-04;
+  border-top: 1px solid #393939;
+}
+
+.hint-text {
+  color: #c6c6c6;
+  font-size: 0.85rem;
+  line-height: 1.4;
 }
 </style>

@@ -1,0 +1,911 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import re
+import shutil
+import tempfile
+import time
+from collections import OrderedDict
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, urlencode
+
+from .models import Platform, ServerSettings
+from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_PROBE_CACHE_TTL_SECONDS = 6 * 3600  # 6 hours
+DEFAULT_MAX_PROBE_CACHE_ENTRIES = 512
+DEFAULT_MAX_CONCURRENT_TRANSCODES = 2
+MIN_CONCURRENT_TRANSCODES = 1
+MAX_CONCURRENT_TRANSCODES = 4
+DEFAULT_MAX_DISK_BYTES = 500 * 1024 * 1024  # 500 MB /tmp LRU cap
+DEFAULT_TARGET_HEIGHT = 720
+HLS_SEGMENT_SECONDS = 4
+FFPROBE_TIMEOUT_SECONDS = 12.0
+HLS_READY_TIMEOUT_SECONDS = 20.0
+HLS_ACQUIRE_TIMEOUT_SECONDS = 1.0
+DEFAULT_MAX_JOB_RUNTIME_SECONDS = 3600.0
+SAFE_FFMPEG_PROTOCOL_WHITELIST = "http,https,tcp,tls,crypto"
+SAFE_FFMPEG_RW_TIMEOUT_US = "15000000"
+
+COMPATIBLE_MOBILE_VIDEO_CODECS: frozenset[str] = frozenset({"h264", "avc1"})
+COMPATIBLE_MOBILE_AUDIO_CODECS: frozenset[str] = frozenset({"aac", "mp3", ""})
+COMPATIBLE_MOBILE_CONTAINERS: frozenset[str] = frozenset({"mp4", "mov", "m4v", "m4a", "hls", "applehttp"})
+INCOMPATIBLE_CONTAINERS: frozenset[str] = frozenset(
+    {"mkv", "matroska", "avi", "wmv", "flv", "ts", "mpegts", "webm", "ogv", "ogg"}
+)
+INCOMPATIBLE_VIDEO_CODECS: frozenset[str] = frozenset(
+    {"hevc", "h265", "vp9", "vp8", "av1", "mpeg2video", "mpeg4", "vc1", "wmv3", "theora"}
+)
+INCOMPATIBLE_AUDIO_CODECS: frozenset[str] = frozenset(
+    {"ac3", "eac3", "dts", "dca", "truehd", "mlp", "flac", "vorbis", "opus", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
+)
+
+_SAFE_JOB_KEY_RE = re.compile(r"^[a-f0-9]{16,64}$")
+_SAFE_HLS_FILENAME_RE = re.compile(r"^(?:index\.m3u8|seg_\d{5}\.ts)$")
+
+_LANG_ALIAS_MAP: dict[str, str] = {
+    "de": "deu",
+    "deu": "deu",
+    "ger": "deu",
+    "german": "deu",
+    "en": "eng",
+    "eng": "eng",
+    "english": "eng",
+    "ja": "jpn",
+    "jpn": "jpn",
+    "fr": "fra",
+    "fra": "fra",
+    "fre": "fra",
+    "es": "spa",
+    "spa": "spa",
+    "auto": "auto",
+}
+
+
+class TranscodeError(RuntimeError):
+    """Base error for probing or mobile transcoding."""
+
+    def __init__(self, message: str, *, status_code: int = 502) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class TranscodeBusyError(TranscodeError):
+    """Raised when all concurrent ffmpeg transcode slots are occupied."""
+
+    def __init__(self, message: str = "Transcoder capacity reached; please retry shortly.") -> None:
+        super().__init__(message, status_code=503)
+
+
+def normalize_audio_lang(lang: str | None) -> str:
+    raw = (lang or "").strip().lower().split("-", 1)[0].split("_", 1)[0]
+    if not raw:
+        return "auto"
+    return _LANG_ALIAS_MAP.get(raw, raw[:3])
+
+
+@dataclass(frozen=True)
+class AudioTrackInfo:
+    index: int
+    codec: str
+    lang: str
+    is_default: bool = False
+
+
+@dataclass(frozen=True)
+class MediaProbeResult:
+    container: str
+    video_codec: str
+    video_profile: str
+    pix_fmt: str
+    width: int
+    height: int
+    audio_codec: str
+    audio_channels: int
+    duration: float = 0.0
+    audio_streams: tuple[AudioTrackInfo, ...] = ()
+
+
+@dataclass(frozen=True)
+class JellyfinTranscodeDecision:
+    use_hls: bool
+    hls_url: str | None
+    audio_stream_index: int | None
+    reason: str
+
+
+@dataclass(frozen=True)
+class TranscodeDecision:
+    needs_transcode: bool
+    reason: str
+    audio_stream_index: int | None = None
+    probe: MediaProbeResult | None = None
+
+
+@dataclass
+class TranscodeJob:
+    job_key: str
+    source_url: str
+    output_dir: Path
+    playlist_path: Path
+    target_height: int
+    audio_lang: str
+    created_at: float
+    last_accessed: float
+    ready_event: asyncio.Event = field(default_factory=asyncio.Event)
+    completed: bool = False
+    error: str = ""
+
+
+def _container_tokens(container: str) -> set[str]:
+    return {tok.strip().lower() for tok in (container or "").split(",") if tok.strip()}
+
+
+def is_mobile_compatible_probe(probe: MediaProbeResult, *, max_height: int = 1080) -> bool:
+    """Return True if a probed stream can play on Quest/Android/iOS with 0% CPU passthrough."""
+    tokens = _container_tokens(probe.container)
+    if tokens & INCOMPATIBLE_CONTAINERS:
+        return False
+    if tokens and not (tokens & COMPATIBLE_MOBILE_CONTAINERS):
+        return False
+
+    vcodec = (probe.video_codec or "").strip().lower()
+    if vcodec:
+        if vcodec not in COMPATIBLE_MOBILE_VIDEO_CODECS:
+            return False
+        if "10" in (probe.pix_fmt or "").lower() or "10" in (probe.video_profile or "").lower():
+            return False
+        if probe.height > 0 and max_height > 0 and probe.height > max_height:
+            return False
+
+    acodec = (probe.audio_codec or "").strip().lower()
+    if acodec and acodec not in COMPATIBLE_MOBILE_AUDIO_CODECS:
+        return False
+
+    return True
+
+
+def select_jellyfin_audio_stream_index(
+    media_streams: list[dict[str, Any]],
+    preferred_lang: str = "auto",
+) -> tuple[int | None, bool]:
+    """Return (AudioStreamIndex, requires_switch) for the desired audio language in Jellyfin MediaStreams."""
+    target_lang = normalize_audio_lang(preferred_lang)
+    audio_streams = [
+        s for s in media_streams
+        if isinstance(s, dict)
+        and str(s.get("Type") or "").lower() == "audio"
+        and isinstance(s.get("Index"), int)
+    ]
+    if not audio_streams or target_lang == "auto":
+        return None, False
+
+    default_stream = next((s for s in audio_streams if s.get("IsDefault")), audio_streams[0])
+    default_idx = int(default_stream["Index"])
+
+    for stream in audio_streams:
+        if normalize_audio_lang(stream.get("Language")) == target_lang:
+            matched_idx = int(stream["Index"])
+            return matched_idx, (matched_idx != default_idx)
+
+    return None, False
+
+
+def build_jellyfin_hls_url(
+    base_url: str,
+    item_id: str,
+    *,
+    media_source_id: str = "",
+    audio_stream_index: int | None = None,
+    max_height: int = DEFAULT_TARGET_HEIGHT,
+    max_width: int = 1280,
+    api_key: str = "",
+    video_bitrate: int = 4_000_000,
+    audio_bitrate: int = 128_000,
+) -> str:
+    """Build Jellyfin's native master.m3u8 HLS transcoding URL (uses Jellyfin CPU, 0% NS8 CPU)."""
+    clean_base = base_url.strip().rstrip("/")
+    safe_id = quote(item_id.strip(), safe="")
+    params: dict[str, str | int] = {
+        "VideoCodec": "h264",
+        "AudioCodec": "aac",
+        "MaxWidth": max(320, int(max_width)),
+        "MaxHeight": max(240, int(max_height)),
+        "VideoBitrate": max(500_000, int(video_bitrate)),
+        "AudioBitrate": max(64_000, int(audio_bitrate)),
+        "TranscodingMaxAudioChannels": 2,
+        "SegmentContainer": "ts",
+        "BreakOnNonKeyFrames": "true",
+    }
+    if media_source_id:
+        params["MediaSourceId"] = media_source_id.strip()
+    if audio_stream_index is not None:
+        params["AudioStreamIndex"] = int(audio_stream_index)
+    if api_key:
+        params["api_key"] = api_key
+    return f"{clean_base}/Videos/{safe_id}/master.m3u8?{urlencode(params)}"
+
+
+def decide_jellyfin_mobile_strategy(
+    base_url: str,
+    item_id: str,
+    media_source: dict[str, Any],
+    *,
+    platform: Platform,
+    preferred_audio_lang: str = "auto",
+    max_height: int = DEFAULT_TARGET_HEIGHT,
+    api_key: str = "",
+) -> JellyfinTranscodeDecision:
+    """Stage 1: Decide whether Jellyfin's native HLS endpoint should be used (0% NS8 CPU)."""
+    streams = media_source.get("MediaStreams")
+    stream_list = streams if isinstance(streams, list) else []
+    media_source_id = str(media_source.get("Id") or item_id).strip()
+    container = str(media_source.get("Container") or "").strip().lower()
+
+    audio_idx, audio_switch_needed = select_jellyfin_audio_stream_index(stream_list, preferred_audio_lang)
+
+    video_stream = next(
+        (s for s in stream_list if isinstance(s, dict) and str(s.get("Type") or "").lower() == "video"),
+        None,
+    )
+    active_audio = next(
+        (
+            s for s in stream_list
+            if isinstance(s, dict)
+            and str(s.get("Type") or "").lower() == "audio"
+            and (audio_idx is None or s.get("Index") == audio_idx)
+        ),
+        None,
+    )
+
+    vcodec = str(video_stream.get("Codec") or "").strip().lower() if video_stream else ""
+    vprofile = str(video_stream.get("Profile") or "").strip().lower() if video_stream else ""
+    vpixfmt = str(video_stream.get("PixelFormat") or "").strip().lower() if video_stream else ""
+    vheight = int(video_stream.get("Height") or 0) if video_stream else 0
+    acodec = str(active_audio.get("Codec") or "").strip().lower() if active_audio else ""
+
+    reasons: list[str] = []
+    if audio_switch_needed:
+        reasons.append(f"audio_lang:{normalize_audio_lang(preferred_audio_lang)}")
+
+    if platform in ("android", "ios"):
+        tokens = _container_tokens(container)
+        if tokens & INCOMPATIBLE_CONTAINERS:
+            reasons.append(f"container:{container}")
+        if vcodec and (vcodec in INCOMPATIBLE_VIDEO_CODECS or vcodec not in COMPATIBLE_MOBILE_VIDEO_CODECS):
+            reasons.append(f"vcodec:{vcodec}")
+        if "10" in vprofile or "10" in vpixfmt:
+            reasons.append("10bit_video")
+        if acodec and (acodec in INCOMPATIBLE_AUDIO_CODECS or acodec not in COMPATIBLE_MOBILE_AUDIO_CODECS):
+            reasons.append(f"acodec:{acodec}")
+        if vheight > 0 and max_height > 0 and vheight > max_height:
+            reasons.append(f"height:{vheight}>{max_height}")
+
+    if not reasons:
+        return JellyfinTranscodeDecision(
+            use_hls=False,
+            hls_url=None,
+            audio_stream_index=None,
+            reason="direct_passthrough",
+        )
+
+    max_w = int(round(max_height * 16 / 9)) if max_height > 0 else 1280
+    hls_url = build_jellyfin_hls_url(
+        base_url,
+        item_id,
+        media_source_id=media_source_id,
+        audio_stream_index=audio_idx,
+        max_height=max_height,
+        max_width=max_w,
+        api_key=api_key,
+    )
+    return JellyfinTranscodeDecision(
+        use_hls=True,
+        hls_url=hls_url,
+        audio_stream_index=audio_idx,
+        reason=",".join(reasons),
+    )
+
+
+def parse_ffprobe_json(payload: dict[str, Any]) -> MediaProbeResult:
+    """Convert raw ffprobe JSON output into a typed MediaProbeResult."""
+    fmt = payload.get("format") if isinstance(payload.get("format"), dict) else {}
+    raw_streams = payload.get("streams") if isinstance(payload.get("streams"), list) else []
+
+    container = str(fmt.get("format_name") or "").strip().lower()
+    dur_raw = fmt.get("duration")
+    try:
+        duration = max(0.0, float(dur_raw)) if dur_raw is not None else 0.0
+    except (ValueError, TypeError):
+        duration = 0.0
+
+    video_codec = ""
+    video_profile = ""
+    pix_fmt = ""
+    width = 0
+    height = 0
+    audio_codec = ""
+    audio_channels = 0
+    audio_tracks: list[AudioTrackInfo] = []
+
+    for idx, st in enumerate(raw_streams):
+        if not isinstance(st, dict):
+            continue
+        codec_type = str(st.get("codec_type") or "").lower()
+        codec_name = str(st.get("codec_name") or "").strip().lower()
+        if codec_type == "video" and not video_codec:
+            # Skip attached cover art pictures (mjpeg/png)
+            disp = st.get("disposition") if isinstance(st.get("disposition"), dict) else {}
+            if disp.get("attached_pic"):
+                continue
+            video_codec = codec_name
+            video_profile = str(st.get("profile") or "").strip()
+            pix_fmt = str(st.get("pix_fmt") or "").strip().lower()
+            width = int(st.get("width") or 0)
+            height = int(st.get("height") or 0)
+        elif codec_type == "audio":
+            tags = st.get("tags") if isinstance(st.get("tags"), dict) else {}
+            disp = st.get("disposition") if isinstance(st.get("disposition"), dict) else {}
+            st_lang = normalize_audio_lang(tags.get("language"))
+            st_idx = int(st.get("index")) if isinstance(st.get("index"), int) else idx
+            is_def = bool(disp.get("default"))
+            audio_tracks.append(
+                AudioTrackInfo(index=st_idx, codec=codec_name, lang=st_lang, is_default=is_def)
+            )
+            if not audio_codec:
+                audio_codec = codec_name
+                audio_channels = int(st.get("channels") or 0)
+
+    return MediaProbeResult(
+        container=container,
+        video_codec=video_codec,
+        video_profile=video_profile,
+        pix_fmt=pix_fmt,
+        width=width,
+        height=height,
+        audio_codec=audio_codec,
+        audio_channels=audio_channels,
+        duration=duration,
+        audio_streams=tuple(audio_tracks),
+    )
+
+
+class TranscodeManager:
+    """Stage 2 opt-in ffprobe (6h cache) + bounded ffmpeg HLS transcoder with 500MB /tmp LRU cap."""
+
+    def __init__(
+        self,
+        *,
+        work_dir: Path | None = None,
+        max_concurrent_transcodes: int = DEFAULT_MAX_CONCURRENT_TRANSCODES,
+        max_disk_bytes: int = DEFAULT_MAX_DISK_BYTES,
+        probe_cache_ttl_seconds: float = DEFAULT_PROBE_CACHE_TTL_SECONDS,
+        max_probe_cache_entries: int = DEFAULT_MAX_PROBE_CACHE_ENTRIES,
+        dns_resolver: DnsResolver | None = None,
+        resolve_dns: bool = True,
+        ffprobe_path: str | None = "auto",
+        ffmpeg_path: str | None = "auto",
+        max_job_runtime_seconds: float = DEFAULT_MAX_JOB_RUNTIME_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.work_dir = work_dir or (Path(tempfile.gettempdir()) / "vrvideo-transcode")
+        self._max_concurrent = max(
+            MIN_CONCURRENT_TRANSCODES,
+            min(int(max_concurrent_transcodes), MAX_CONCURRENT_TRANSCODES),
+        )
+        self._max_disk_bytes = max(1024 * 1024, int(max_disk_bytes))
+        self._probe_ttl_seconds = max(10.0, float(probe_cache_ttl_seconds))
+        self._max_probe_entries = max(16, int(max_probe_cache_entries))
+        self._dns_resolver = dns_resolver
+        self._resolve_dns = resolve_dns
+        self._ffprobe_path = shutil.which("ffprobe") if ffprobe_path == "auto" else ffprobe_path
+        self._ffmpeg_path = shutil.which("ffmpeg") if ffmpeg_path == "auto" else ffmpeg_path
+        self._max_job_runtime_seconds = max(0.2, float(max_job_runtime_seconds))
+        self._clock = clock
+
+        self._probe_semaphore = asyncio.Semaphore(4)
+        self._transcode_semaphore = asyncio.Semaphore(self._max_concurrent)
+        self._probe_cache: OrderedDict[str, tuple[float, MediaProbeResult]] = OrderedDict()
+        self._probe_inflight: dict[str, asyncio.Task[MediaProbeResult]] = {}
+
+        self._jobs: OrderedDict[str, TranscodeJob] = OrderedDict()
+        self._job_inflight: dict[str, asyncio.Task[TranscodeJob]] = {}
+        self._active_procs: dict[str, asyncio.subprocess.Process] = {}
+        self._reaper_tasks: set[asyncio.Task[None]] = set()
+
+    @property
+    def max_concurrent_transcodes(self) -> int:
+        return self._max_concurrent
+
+    def configure_concurrency(self, max_concurrent: int) -> None:
+        clamped = max(MIN_CONCURRENT_TRANSCODES, min(int(max_concurrent), MAX_CONCURRENT_TRANSCODES))
+        if clamped != self._max_concurrent and not self._active_procs:
+            self._max_concurrent = clamped
+            self._transcode_semaphore = asyncio.Semaphore(clamped)
+
+    def clear_probe_cache(self) -> None:
+        self._probe_cache.clear()
+
+    def _prune_probe_cache(self, now: float) -> None:
+        expired = [k for k, (exp, _) in self._probe_cache.items() if exp <= now]
+        for k in expired:
+            self._probe_cache.pop(k, None)
+        while len(self._probe_cache) > self._max_probe_entries:
+            self._probe_cache.popitem(last=False)
+
+    async def probe_url(
+        self,
+        url: str,
+        settings: ServerSettings | None = None,
+    ) -> MediaProbeResult:
+        """Inspect container/codecs of an external media URL via ffprobe with 6h LRU cache."""
+        active_settings = settings or ServerSettings()
+        try:
+            validated = await validate_external_url_async(
+                url,
+                allowed_domains=active_settings.allowedDomains or None,
+                blocked_domains=active_settings.blockedDomains or None,
+                dns_resolver=self._dns_resolver,
+                resolve_dns=self._resolve_dns,
+            )
+        except UnsafeUrlError as exc:
+            raise TranscodeError(str(exc), status_code=400) from exc
+
+        now = self._clock()
+        self._prune_probe_cache(now)
+        hit = self._probe_cache.get(validated)
+        if hit is not None and hit[0] > now:
+            self._probe_cache.move_to_end(validated)
+            return hit[1]
+
+        existing = self._probe_inflight.get(validated)
+        if existing is not None:
+            return await asyncio.shield(existing)
+
+        async def _run() -> MediaProbeResult:
+            async with self._probe_semaphore:
+                raw = await self._run_ffprobe_json(validated)
+            parsed = parse_ffprobe_json(raw)
+            self._prune_probe_cache(self._clock())
+            self._probe_cache[validated] = (self._clock() + self._probe_ttl_seconds, parsed)
+            self._probe_cache.move_to_end(validated)
+            return parsed
+
+        task = asyncio.create_task(_run())
+        self._probe_inflight[validated] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if self._probe_inflight.get(validated) is task:
+                self._probe_inflight.pop(validated, None)
+
+    async def _run_ffprobe_json(self, validated_url: str) -> dict[str, Any]:
+        if not self._ffprobe_path:
+            raise TranscodeError("ffprobe binary is not available.", status_code=503)
+        cmd = [
+            self._ffprobe_path,
+            "-v",
+            "quiet",
+            "-protocol_whitelist",
+            SAFE_FFMPEG_PROTOCOL_WHITELIST,
+            "-rw_timeout",
+            SAFE_FFMPEG_RW_TIMEOUT_US,
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+            validated_url,
+        ]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        except OSError as exc:
+            raise TranscodeError("Failed to spawn ffprobe.", status_code=503) from exc
+
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=FFPROBE_TIMEOUT_SECONDS)
+        except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+            proc.kill()
+            await proc.wait()
+            if isinstance(exc, asyncio.TimeoutError):
+                raise TranscodeError("ffprobe media inspection timed out.", status_code=504) from exc
+            raise
+
+        if proc.returncode != 0:
+            err_tail = stderr.decode("utf-8", errors="replace").strip()[-200:]
+            raise TranscodeError(f"ffprobe failed (rc={proc.returncode}): {err_tail}", status_code=502)
+
+        try:
+            data = json.loads(stdout.decode("utf-8"))
+        except json.JSONDecodeError as exc:
+            raise TranscodeError("ffprobe returned malformed JSON.", status_code=502) from exc
+        if not isinstance(data, dict):
+            raise TranscodeError("ffprobe returned unexpected JSON structure.", status_code=502)
+        return data
+
+    @staticmethod
+    def _select_probe_audio_stream(probe: MediaProbeResult, preferred_lang: str) -> tuple[int | None, bool]:
+        target = normalize_audio_lang(preferred_lang)
+        if target == "auto" or len(probe.audio_streams) <= 1:
+            return None, False
+        default_track = next((a for a in probe.audio_streams if a.is_default), probe.audio_streams[0])
+        for track in probe.audio_streams:
+            if track.lang == target:
+                return track.index, (track.index != default_track.index)
+        return None, False
+
+    async def evaluate_mobile_stream(
+        self,
+        url: str,
+        *,
+        platform: Platform,
+        enable_mobile_transcode: bool = False,
+        preferred_audio_lang: str = "auto",
+        max_height: int = DEFAULT_TARGET_HEIGHT,
+        settings: ServerSettings | None = None,
+    ) -> TranscodeDecision:
+        """Evaluate whether a non-Jellyfin stream needs ffmpeg transcoding or stays 0%-CPU passthrough."""
+        if platform == "pc" or not enable_mobile_transcode:
+            return TranscodeDecision(needs_transcode=False, reason="disabled_or_pc")
+
+        probe = await self.probe_url(url, settings=settings)
+        audio_idx, audio_switch = self._select_probe_audio_stream(probe, preferred_audio_lang)
+
+        if is_mobile_compatible_probe(probe, max_height=max_height) and not audio_switch:
+            return TranscodeDecision(
+                needs_transcode=False,
+                reason="compatible_passthrough",
+                audio_stream_index=None,
+                probe=probe,
+            )
+
+        reasons: list[str] = []
+        if not is_mobile_compatible_probe(probe, max_height=max_height):
+            reasons.append(f"incompatible:{probe.container}/{probe.video_codec}/{probe.audio_codec}")
+        if audio_switch:
+            reasons.append(f"audio_lang:{normalize_audio_lang(preferred_audio_lang)}")
+        return TranscodeDecision(
+            needs_transcode=True,
+            reason=",".join(reasons) or "mobile_transcode",
+            audio_stream_index=audio_idx,
+            probe=probe,
+        )
+
+    def build_ffmpeg_hls_command(
+        self,
+        input_url: str,
+        output_dir: Path,
+        *,
+        target_height: int = DEFAULT_TARGET_HEIGHT,
+        audio_stream_index: int | None = None,
+    ) -> list[str]:
+        if not self._ffmpeg_path:
+            raise TranscodeError("ffmpeg binary is not available.", status_code=503)
+        clamped_h = max(240, min(int(target_height), 1080))
+        seg_pattern = str(output_dir / "seg_%05d.ts")
+        playlist_path = str(output_dir / "index.m3u8")
+
+        cmd = [
+            self._ffmpeg_path,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-protocol_whitelist",
+            SAFE_FFMPEG_PROTOCOL_WHITELIST,
+            "-rw_timeout",
+            SAFE_FFMPEG_RW_TIMEOUT_US,
+            "-i",
+            input_url,
+        ]
+        if audio_stream_index is not None:
+            cmd.extend(["-map", "0:v:0", "-map", f"0:{int(audio_stream_index)}"])
+        cmd.extend(
+            [
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-profile:v",
+                "main",
+                "-pix_fmt",
+                "yuv420p",
+                "-vf",
+                f"scale=-2:{clamped_h}",
+                "-c:a",
+                "aac",
+                "-ac",
+                "2",
+                "-b:a",
+                "128k",
+                "-f",
+                "hls",
+                "-hls_time",
+                str(HLS_SEGMENT_SECONDS),
+                "-hls_list_size",
+                "0",
+                "-hls_segment_filename",
+                seg_pattern,
+                playlist_path,
+            ]
+        )
+        return cmd
+
+    @staticmethod
+    def compute_job_key(url: str, *, target_height: int = DEFAULT_TARGET_HEIGHT, audio_lang: str = "auto", audio_stream_index: int | None = None) -> str:
+        raw = f"{url}|{int(target_height)}|{normalize_audio_lang(audio_lang)}|{audio_stream_index}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+    async def ensure_hls_job(
+        self,
+        url: str,
+        *,
+        target_height: int = DEFAULT_TARGET_HEIGHT,
+        audio_lang: str = "auto",
+        audio_stream_index: int | None = None,
+        settings: ServerSettings | None = None,
+        wait_for_playlist_seconds: float = HLS_READY_TIMEOUT_SECONDS,
+        acquire_timeout_seconds: float = HLS_ACQUIRE_TIMEOUT_SECONDS,
+    ) -> TranscodeJob:
+        """Start or reuse a bounded ffmpeg HLS transcode job under work_dir."""
+        active_settings = settings or ServerSettings()
+        try:
+            validated = await validate_external_url_async(
+                url,
+                allowed_domains=active_settings.allowedDomains or None,
+                blocked_domains=active_settings.blockedDomains or None,
+                dns_resolver=self._dns_resolver,
+                resolve_dns=self._resolve_dns,
+            )
+        except UnsafeUrlError as exc:
+            raise TranscodeError(str(exc), status_code=400) from exc
+
+        job_key = self.compute_job_key(
+            validated,
+            target_height=target_height,
+            audio_lang=audio_lang,
+            audio_stream_index=audio_stream_index,
+        )
+
+        existing_inflight = self._job_inflight.get(job_key)
+        if existing_inflight is not None:
+            return await asyncio.shield(existing_inflight)
+
+        existing = self._jobs.get(job_key)
+        if existing is not None:
+            existing.last_accessed = self._clock()
+            self._jobs.move_to_end(job_key)
+            if existing.playlist_path.exists():
+                return existing
+            if job_key in self._active_procs:
+                await self._wait_for_job_ready(existing, wait_for_playlist_seconds)
+                return existing
+            # Previous failed or evicted job -> recreate cleanly
+            self._jobs.pop(job_key, None)
+
+        async def _spawn_and_wait() -> TranscodeJob:
+            self.work_dir.mkdir(parents=True, exist_ok=True)
+            self.enforce_disk_cap()
+
+            try:
+                await asyncio.wait_for(
+                    self._transcode_semaphore.acquire(),
+                    timeout=max(0.05, acquire_timeout_seconds),
+                )
+            except asyncio.TimeoutError as exc:
+                raise TranscodeBusyError() from exc
+
+            job_dir = self.work_dir / job_key
+            job_dir.mkdir(parents=True, exist_ok=True)
+            playlist_path = job_dir / "index.m3u8"
+            now = self._clock()
+            job = TranscodeJob(
+                job_key=job_key,
+                source_url=validated,
+                output_dir=job_dir,
+                playlist_path=playlist_path,
+                target_height=target_height,
+                audio_lang=normalize_audio_lang(audio_lang),
+                created_at=now,
+                last_accessed=now,
+            )
+
+            try:
+                cmd = self.build_ffmpeg_hls_command(
+                    validated,
+                    job_dir,
+                    target_height=target_height,
+                    audio_stream_index=audio_stream_index,
+                )
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            except Exception as exc:
+                self._transcode_semaphore.release()
+                shutil.rmtree(job_dir, ignore_errors=True)
+                if isinstance(exc, TranscodeError):
+                    raise
+                raise TranscodeError("Failed to start ffmpeg transcoder.", status_code=503) from exc
+
+            self._jobs[job_key] = job
+            self._jobs.move_to_end(job_key)
+            self._active_procs[job_key] = proc
+
+            reaper = asyncio.create_task(self._reap_ffmpeg_process(job, proc), name=f"transcode-{job_key[:8]}")
+            self._reaper_tasks.add(reaper)
+            reaper.add_done_callback(self._reaper_tasks.discard)
+
+            await self._wait_for_job_ready(job, wait_for_playlist_seconds)
+            return job
+
+        task = asyncio.create_task(_spawn_and_wait())
+        self._job_inflight[job_key] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if self._job_inflight.get(job_key) is task:
+                self._job_inflight.pop(job_key, None)
+
+    async def _reap_ffmpeg_process(self, job: TranscodeJob, proc: asyncio.subprocess.Process) -> None:
+        try:
+            try:
+                _stdout, stderr = await asyncio.wait_for(
+                    proc.communicate(),
+                    timeout=self._max_job_runtime_seconds,
+                )
+            except asyncio.TimeoutError:
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
+                job.error = "Transcode exceeded maximum runtime limit."
+                logger.warning("Transcode job %s killed after %.1fs runtime cap.", job.job_key, self._max_job_runtime_seconds)
+                return
+
+            if proc.returncode != 0:
+                err_tail = stderr.decode("utf-8", errors="replace").strip()[-240:]
+                job.error = f"ffmpeg exited with code {proc.returncode}: {err_tail}"
+                logger.warning("Transcode job %s failed: %s", job.job_key, job.error)
+            else:
+                job.completed = True
+        except asyncio.CancelledError:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            job.error = "Transcode cancelled."
+            raise
+        finally:
+            job.ready_event.set()
+            self._active_procs.pop(job.job_key, None)
+            self._transcode_semaphore.release()
+            self.enforce_disk_cap()
+
+    async def _wait_for_job_ready(self, job: TranscodeJob, timeout_s: float) -> None:
+        deadline = time.monotonic() + max(0.2, float(timeout_s))
+        while time.monotonic() < deadline:
+            if job.playlist_path.exists() and job.playlist_path.stat().st_size > 0:
+                job.ready_event.set()
+                return
+            if job.ready_event.is_set():
+                break
+            await asyncio.sleep(0.05)
+
+        if job.playlist_path.exists() and job.playlist_path.stat().st_size > 0:
+            return
+
+        # Timed out or exited without producing HLS playlist -> clean up process
+        proc = self._active_procs.get(job.job_key)
+        if proc is not None and proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+        raise TranscodeError(job.error or "Timed out waiting for HLS playlist generation.", status_code=502)
+
+    @staticmethod
+    def _dir_size_bytes(path: Path) -> int:
+        total = 0
+        try:
+            for item in path.rglob("*"):
+                if item.is_file():
+                    try:
+                        total += item.stat().st_size
+                    except OSError:
+                        continue
+        except OSError:
+            return 0
+        return total
+
+    def total_disk_bytes(self) -> int:
+        if not self.work_dir.exists():
+            return 0
+        return self._dir_size_bytes(self.work_dir)
+
+    def enforce_disk_cap(self) -> list[str]:
+        """Evict least-recently-used inactive job directories so work_dir stays <= max_disk_bytes."""
+        if not self.work_dir.exists():
+            return []
+
+        entries: list[tuple[float, str, Path, int]] = []
+        total_bytes = 0
+        for child in self.work_dir.iterdir():
+            if not child.is_dir():
+                continue
+            key = child.name
+            size = self._dir_size_bytes(child)
+            total_bytes += size
+            job = self._jobs.get(key)
+            if job is not None:
+                last_used = job.last_accessed
+            else:
+                try:
+                    last_used = child.stat().st_mtime
+                except OSError:
+                    last_used = 0.0
+            entries.append((last_used, key, child, size))
+
+        if total_bytes <= self._max_disk_bytes:
+            return []
+
+        # Oldest accessed first; never delete an actively running transcode directory
+        entries.sort(key=lambda e: e[0])
+        deleted: list[str] = []
+        for _ts, key, child_path, size in entries:
+            if total_bytes <= self._max_disk_bytes:
+                break
+            if key in self._active_procs:
+                continue
+            shutil.rmtree(child_path, ignore_errors=True)
+            self._jobs.pop(key, None)
+            total_bytes = max(0, total_bytes - size)
+            deleted.append(key)
+        return deleted
+
+    def get_hls_file(self, job_key: str, filename: str) -> Path | None:
+        """Safely resolve an HLS playlist or TS segment file inside work_dir (anti-traversal)."""
+        if not _SAFE_JOB_KEY_RE.match(job_key or ""):
+            return None
+        if not _SAFE_HLS_FILENAME_RE.match(filename or ""):
+            return None
+
+        candidate = (self.work_dir / job_key / filename).resolve()
+        root = self.work_dir.resolve()
+        try:
+            candidate.relative_to(root)
+        except ValueError:
+            return None
+        if not candidate.is_file():
+            return None
+
+        job = self._jobs.get(job_key)
+        if job is not None:
+            job.last_accessed = self._clock()
+            self._jobs.move_to_end(job_key)
+        return candidate
+
+    async def shutdown(self) -> None:
+        """Cleanly terminate all running ffmpeg processes and await reapers."""
+        procs = list(self._active_procs.values())
+        for proc in procs:
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+        tasks = list(self._reaper_tasks)
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._active_procs.clear()
+        self._reaper_tasks.clear()

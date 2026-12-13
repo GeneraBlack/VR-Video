@@ -16,7 +16,13 @@ from .models import (
     ServerSettings,
     utc_now_iso,
 )
-from .resolver import MediaResolver, detect_media_type_from_url
+from .resolver import (
+    MAX_CHAPTERS_PER_TRACK,
+    MAX_SKIP_SEGMENTS_PER_TRACK,
+    MediaResolver,
+    detect_media_type_from_url,
+    extract_youtube_video_id,
+)
 from .store import StateStore
 
 logger = logging.getLogger(__name__)
@@ -132,6 +138,18 @@ class CatalogManager:
                     artist = entry.artist.strip()[:120]
                     source_id = _source_id_for_url(url)
 
+                    thumb_url = (entry.thumbnailUrl or "").strip()[:2048]
+                    yt_vid = extract_youtube_video_id(url)
+                    if not thumb_url and yt_vid:
+                        thumb_url = f"https://i.ytimg.com/vi/{yt_vid}/hqdefault.jpg"
+                    has_subs = bool(entry.hasSubtitles) or (
+                        settings.enableSubtitles and yt_vid is not None
+                    )
+                    chapters = list(entry.chapters[:MAX_CHAPTERS_PER_TRACK])
+                    skip_segs = list(entry.skipSegments[:MAX_SKIP_SEGMENTS_PER_TRACK])
+                    if not skip_segs and settings.enableSponsorBlock and yt_vid:
+                        skip_segs = await self.resolver.fetch_sponsorblock_segments(yt_vid)
+
                     items_out.append(
                         CatalogItem(
                             slot=slot,
@@ -142,6 +160,10 @@ class CatalogManager:
                             preferredBackend=preferred,
                             sourceId=source_id,
                             sourceUrl=url[:2048],
+                            hasThumbnail=bool(thumb_url),
+                            hasSubtitles=has_subs,
+                            chapters=chapters,
+                            skipSegments=skip_segs,
                         )
                     )
                     if slot not in new_slots:
@@ -154,6 +176,8 @@ class CatalogManager:
                             mediaType=media_type,
                             preferredBackend=preferred,
                             sourceId=source_id,
+                            thumbnailUrl=thumb_url,
+                            hasSubtitles=has_subs,
                         )
                 playlists_out.append(
                     CatalogPlaylist(

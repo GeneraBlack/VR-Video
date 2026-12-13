@@ -30,6 +30,13 @@ DEFAULT_SETTINGS = {
     "communityMaxEntries": 100,
     "communityRateLimitPerHour": 10,
     "communityPasscodeHash": "",
+    "enableSubtitles": True,
+    "enableSponsorBlock": False,
+    "enableMobileTranscode": False,
+    "maxConcurrentTranscodes": 2,
+    "preferredAudioLang": "auto",
+    "enablePublicSearch": True,
+    "enableWebRemoteRooms": True,
 }
 
 

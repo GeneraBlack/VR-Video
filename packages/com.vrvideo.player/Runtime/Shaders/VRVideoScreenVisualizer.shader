@@ -6,12 +6,21 @@ Shader "VRVideo/ScreenVisualizer"
         _MainTex ("Video Texture", 2D) = "black" {}
         _IdleColor ("Idle Screen Color", Color) = (0.04, 0.05, 0.08, 1)
         _Brightness ("Screen Brightness", Range(0, 2)) = 1.0
+        _Gamma ("Screen Gamma", Range(0.6, 1.6)) = 1.0
         [Toggle] _IsAVPro ("AVPro Active (Auto Flip & Gamma)", Float) = 0
         [Toggle] _AVProGammaFix ("Apply AVPro sRGB Fix", Float) = 1
 
+        [Header(Cinema and Comfort)]
+        [Enum(2D,0,3D Side by Side,1,3D Over Under,2)] _StereoMode ("Stereo 3D Mode", Float) = 0
+        [Enum(16x9 Standard,0,21x9 Cinema,1,4x3 Pillarbox,2)] _AspectMode ("Aspect Ratio Mode", Float) = 0
+
+        [Header(Cover Art Card)]
+        _CoverTex ("Cover Art", 2D) = "black" {}
+        [Toggle] _HasCoverTex ("Has Cover", Float) = 0
+
         [Header(Audio Only Screen Visualizer)]
         _VisualizerMix ("Visualizer Mix (Auto Driven)", Range(0, 1)) = 0
-        [Enum(Spectrum Bars,0,Radial Pulse,1,Ambient Wave,2)] _VisualizerMode ("Visualizer Style", Float) = 0
+        [Enum(Spectrum Bars,0,Radial Pulse,1,Ambient Wave,2,Synthwave Grid,3,Club Plasma,4)] _VisualizerMode ("Visualizer Style", Float) = 0
         _PrimaryColor ("Primary Accent Color", Color) = (0.12, 0.78, 1.0, 1)
         _SecondaryColor ("Secondary Accent Color", Color) = (0.85, 0.22, 0.96, 1)
         _BackgroundColor ("Visualizer Background", Color) = (0.03, 0.04, 0.08, 1)
@@ -55,8 +64,15 @@ Shader "VRVideo/ScreenVisualizer"
             float4 _MainTex_ST;
             half4 _IdleColor;
             float _Brightness;
+            float _Gamma;
             float _IsAVPro;
             float _AVProGammaFix;
+
+            float _StereoMode;
+            float _AspectMode;
+
+            sampler2D _CoverTex;
+            float _HasCoverTex;
 
             float _VisualizerMix;
             float _VisualizerMode;
@@ -68,7 +84,7 @@ Shader "VRVideo/ScreenVisualizer"
             float _VRV_IsPlaying;
             float _VRV_Progress;
 
-            // Global AudioLink texture (0.3.x & 1.x standard layout — zero hard package include required)
+            // Global AudioLink texture (0.3.x & 1.x standard layout - zero hard package include required)
             // Verified against AudioLink.cginc: ALPASS_AUDIOLINK (y=0..3), ALPASS_DFT (y=4..5, 240 bins), ALPASS_THEME_COLOR0..1 (y=23)
             sampler2D _AudioTexture;
             float4 _AudioTexture_TexelSize;
@@ -146,6 +162,97 @@ Shader "VRVideo/ScreenVisualizer"
                 return saturate(wave * _VRV_IsPlaying);
             }
 
+            float2 ApplyAspectUV(float2 uv, float aspectMode, out float inBounds)
+            {
+                float2 mapped = uv;
+                if (aspectMode > 1.5)
+                {
+                    // 4:3 Pillarbox inside 16:9 display (image fills center 75% width)
+                    mapped.x = (uv.x - 0.5) * (4.0 / 3.0) + 0.5;
+                }
+                else if (aspectMode > 0.5)
+                {
+                    // 21:9 Cinema Letterbox inside 16:9 display (image fills center 16/21 height)
+                    mapped.y = (uv.y - 0.5) * (21.0 / 16.0) + 0.5;
+                }
+
+                inBounds = step(0.0, mapped.x) * step(mapped.x, 1.0) * step(0.0, mapped.y) * step(mapped.y, 1.0);
+                return saturate(mapped);
+            }
+
+            float2 ApplyStereoUV(float2 uv, float stereoMode)
+            {
+                float eye = (float)unity_StereoEyeIndex;
+                if (stereoMode > 1.5)
+                {
+                    // 3D Over-Under (Top = Left Eye, Bottom = Right Eye)
+                    return float2(uv.x, uv.y * 0.5 + (1.0 - eye) * 0.5);
+                }
+                else if (stereoMode > 0.5)
+                {
+                    // 3D Side-by-Side (Left = Left Eye, Right = Right Eye)
+                    return float2(uv.x * 0.5 + eye * 0.5, uv.y);
+                }
+                return uv;
+            }
+
+            half3 ApplyGammaAndBrightness(half3 rgb)
+            {
+                half3 col = max(rgb, half3(0.0, 0.0, 0.0));
+                if (abs(_Gamma - 1.0) > 0.001)
+                {
+                    float invGamma = 1.0 / clamp(_Gamma, 0.6, 1.6);
+                    float3 c3 = (float3)col;
+                    float3 safeCol = max(c3, float3(1e-5, 1e-5, 1e-5));
+                    float3 expVec = float3(invGamma, invGamma, invGamma);
+                    float3 corrected = pow(safeCol, expVec) * step(float3(1e-5, 1e-5, 1e-5), c3);
+                    col = (half3)corrected;
+                }
+                return col * (half)_Brightness;
+            }
+
+            float RoundedBoxSDF(float2 p, float2 b, float r)
+            {
+                float2 d = abs(p) - b + float2(r, r);
+                return length(max(d, float2(0.0, 0.0))) + min(max(d.x, d.y), 0.0) - r;
+            }
+
+            half3 CompositeCoverArtCard(half3 visRgb, float2 uv, float4 bands, half3 colA, half3 colB)
+            {
+                float2 cardCenter = float2(0.5, 0.53);
+                float2 q = (uv - cardCenter) * float2(1.77778, 1.0);
+                float pulse = 1.0 + bands.x * 0.025;
+                float2 boxHalf = float2(0.235, 0.235) * pulse;
+                float cornerR = 0.032;
+
+                float cardD = RoundedBoxSDF(q, boxHalf, cornerR);
+                float shadowD = RoundedBoxSDF(q - float2(0.0, -0.020), boxHalf * 1.02, cornerR);
+
+                // Soft drop shadow behind album card
+                float shadowMask = exp(-max(shadowD, 0.0) * 14.0) * 0.65;
+                visRgb *= (half)(1.0 - shadowMask);
+
+                // Soft AudioLink-reactive accent glow around card edges
+                half3 accent = lerp(colA, colB, (half)saturate(uv.x * 1.4 - 0.2));
+                float glowMask = exp(-max(cardD, 0.0) * 18.0) * (0.32 + bands.x * 0.55);
+                visRgb += accent * (half)(glowMask * _GlowIntensity * 0.65);
+
+                // Cover texture sample via tex2Dlod (warning-free inside uniform branches on d3d11 & GLES3)
+                float2 coverUv = (q / max(boxHalf * 2.0, float2(1e-4, 1e-4))) + 0.5;
+                half4 coverCol = tex2Dlod(_CoverTex, float4(saturate(coverUv), 0.0, 0.0));
+                float cardMask = 1.0 - smoothstep(-0.004, 0.004, cardD);
+
+                // Subtle top glass sheen on the album card
+                half sheen = (half)(smoothstep(0.60, 1.0, coverUv.y) * 0.065);
+                visRgb = lerp(visRgb, coverCol.rgb + half3(sheen, sheen, sheen), (half)cardMask);
+
+                // Thin luminous rim around rounded corners
+                float rimMask = smoothstep(0.007, 0.0, abs(cardD)) * (0.45 + bands.y * 0.40);
+                visRgb += lerp(accent, half3(1.0, 1.0, 1.0), (half)0.35) * (half)rimMask;
+
+                return visRgb;
+            }
+
             half3 RenderSpectrumBars(float2 uv, float4 bands, half3 colA, half3 colB)
             {
                 float mirroredX = abs(uv.x - 0.5) * 2.0;
@@ -163,18 +270,18 @@ Shader "VRVideo/ScreenVisualizer"
                 float vMask = 1.0 - smoothstep(barHeight - 0.025, barHeight + 0.015, yCentered);
                 float cap = smoothstep(0.035, 0.0, abs(yCentered - barHeight - 0.03));
 
-                half3 grad = lerp(colA, colB, binNorm);
+                half3 grad = lerp(colA, colB, (half)binNorm);
                 half3 color = _BackgroundColor.rgb;
 
                 float2 p = (uv - 0.5) * float2(1.77, 1.0);
                 float halo = exp(-dot(p, p) * 2.6) * (0.20 + bands.x * 0.65);
-                color += lerp(colA, colB, 0.35) * halo;
+                color += lerp(colA, colB, (half)0.35) * (half)halo;
 
                 float horizon = smoothstep(0.008, 0.0, abs(uv.y - 0.50)) * (0.35 + bands.y * 0.65);
-                color += grad * horizon * 0.6;
+                color += grad * (half)(horizon * 0.6);
 
-                color += grad * (hMask * vMask) * _GlowIntensity * (0.85 + 0.45 * yCentered);
-                color += lerp(grad, half3(1.0, 1.0, 1.0), 0.5) * (hMask * cap) * 0.9;
+                color += grad * (half)(hMask * vMask * _GlowIntensity * (0.85 + 0.45 * yCentered));
+                color += lerp(grad, half3(1.0, 1.0, 1.0), (half)0.5) * (half)(hMask * cap * 0.9);
 
                 return color;
             }
@@ -195,14 +302,14 @@ Shader "VRVideo/ScreenVisualizer"
                 float radialBars = step(baseRadius, r) * (1.0 - smoothstep(outerRadius - 0.012, outerRadius + 0.012, r));
                 float angularTicks = smoothstep(0.15, 0.35, abs(sin(angle * 24.0)));
 
-                half3 grad = lerp(colA, colB, normAngle);
+                half3 grad = lerp(colA, colB, (half)normAngle);
                 half3 color = _BackgroundColor.rgb;
-                color += colA * exp(-r * 3.5) * (0.25 + bands.x * 0.75);
-                color += grad * radialBars * angularTicks * _GlowIntensity;
-                color += lerp(colA, half3(1.0, 1.0, 1.0), 0.4) * ringCore * (0.9 + bands.z * 0.8);
+                color += colA * (half)(exp(-r * 3.5) * (0.25 + bands.x * 0.75));
+                color += grad * (half)(radialBars * angularTicks * _GlowIntensity);
+                color += lerp(colA, half3(1.0, 1.0, 1.0), (half)0.4) * (half)(ringCore * (0.9 + bands.z * 0.8));
 
                 float innerWave = smoothstep(0.014, 0.0, abs(p.y - sin(p.x * 26.0 + _Time.y * 5.0) * (0.02 + bands.y * 0.08))) * step(r, baseRadius * 0.85);
-                color += colB * innerWave * _GlowIntensity;
+                color += colB * (half)(innerWave * _GlowIntensity);
                 return color;
             }
 
@@ -219,9 +326,161 @@ Shader "VRVideo/ScreenVisualizer"
                 float w2 = exp(-abs(uv.y - y2) * 24.0);
                 float w3 = exp(-abs(uv.y - y3) * 32.0);
 
-                color += colA * w1 * _GlowIntensity;
-                color += lerp(colA, colB, 0.5) * w2 * _GlowIntensity * 0.85;
-                color += colB * w3 * _GlowIntensity * 0.75;
+                color += colA * (half)(w1 * _GlowIntensity);
+                color += lerp(colA, colB, (half)0.5) * (half)(w2 * _GlowIntensity * 0.85);
+                color += colB * (half)(w3 * _GlowIntensity * 0.75);
+                return color;
+            }
+
+            half3 RenderSynthwaveGrid(float2 uv, float4 bands, half3 colA, half3 colB)
+            {
+                float t = _Time.y;
+                float horizonY = 0.47;
+                half3 color = _BackgroundColor.rgb;
+
+                if (uv.y >= horizonY)
+                {
+                    // Twilight sky gradient
+                    float skyT = saturate((uv.y - horizonY) / max(1.0 - horizonY, 0.001));
+                    half3 skyLow = lerp(_BackgroundColor.rgb, colB * (half)0.45, (half)0.65);
+                    half3 skyHigh = _BackgroundColor.rgb * (half)0.65;
+                    color = lerp(skyLow, skyHigh, (half)pow(max(skyT, 1e-4), 0.75));
+
+                    // Subtle twinkling procedural starfield in upper sky
+                    float2 starGrid = uv * float2(96.0, 54.0);
+                    float2 starCell = floor(starGrid);
+                    float starHash = frac(sin(dot(starCell, float2(127.1, 311.7))) * 43758.5453);
+                    if (starHash > 0.985)
+                    {
+                        float2 cellFrac = frac(starGrid) - 0.5;
+                        float starDot = smoothstep(0.28, 0.05, length(cellFrac));
+                        float twinkle = 0.55 + 0.45 * sin(t * 2.8 + starHash * 62.83);
+                        color += lerp(colA, half3(1.0, 1.0, 1.0), (half)0.7) * (half)(starDot * twinkle * skyT * 0.75);
+                    }
+
+                    // Beat-reactive synthwave sun with horizontal retro scanline slices
+                    float2 sunCenter = float2(0.5, horizonY + 0.17);
+                    float2 sunP = (uv - sunCenter) * float2(1.77778, 1.0);
+                    float sunDist = length(sunP);
+                    float sunRadius = 0.215 + bands.x * 0.032;
+
+                    float sunHalo = exp(-sunDist * 4.2) * (0.35 + bands.x * 0.55);
+                    color += lerp(colB, colA, (half)0.45) * (half)(sunHalo * _GlowIntensity * 0.85);
+
+                    float sunMask = 1.0 - smoothstep(sunRadius - 0.006, sunRadius + 0.006, sunDist);
+                    float sunNormY = saturate((sunP.y + sunRadius) / max(sunRadius * 2.0, 0.001));
+                    float sliceMask = 1.0;
+                    if (sunNormY < 0.60)
+                    {
+                        float stripePhase = frac((0.60 - sunNormY) * 18.0 - t * 0.45);
+                        float gapWidth = lerp(0.46, 0.10, saturate(sunNormY / 0.60));
+                        sliceMask = smoothstep(gapWidth - 0.06, gapWidth + 0.06, stripePhase);
+                    }
+
+                    half3 sunTop = lerp(colA, half3(1.0, 0.96, 0.82), (half)0.55);
+                    half3 sunCol = lerp(colB, sunTop, (half)sunNormY);
+                    color = lerp(color, sunCol * (half)(0.95 + bands.y * 0.35), (half)(sunMask * sliceMask));
+
+                    // Audio-reactive spectrum ridge silhouette along the horizon
+                    float ridgeX = abs(uv.x - 0.5) * 2.0;
+                    float ridgeSpec = GetSpectrumBin(ridgeX);
+                    float ridgeH = 0.015 + ridgeSpec * 0.16 * (0.45 + 0.55 * smoothstep(0.0, 0.35, ridgeX));
+                    float ridgeY = horizonY + ridgeH;
+                    float inRidge = 1.0 - smoothstep(ridgeY - 0.005, ridgeY + 0.005, uv.y);
+                    float ridgeRim = smoothstep(0.012, 0.0, abs(uv.y - ridgeY));
+                    color = lerp(color, _BackgroundColor.rgb * (half)0.85, (half)(inRidge * 0.85));
+                    color += lerp(colA, colB, (half)ridgeX) * (half)(ridgeRim * _GlowIntensity * (0.85 + bands.z * 0.6));
+                }
+                else
+                {
+                    // Perspective scrolling neon grid floor
+                    float dy = max(horizonY - uv.y, 0.012);
+                    float z = 0.22 / dy;
+                    float px = (uv.x - 0.5) * z * 2.4;
+                    float pz = z + t * (1.85 + bands.x * 0.85);
+
+                    float gx = abs(frac(px) - 0.5);
+                    float gz = abs(frac(pz) - 0.5);
+
+                    float lineW = clamp(0.025 + z * 0.006, 0.025, 0.14);
+                    float lineX = 1.0 - smoothstep(0.5 - lineW, 0.5, gx);
+                    float lineZ = 1.0 - smoothstep(0.5 - lineW, 0.5, gz);
+                    float grid = max(lineX, lineZ);
+
+                    float distFade = exp(-z * 0.11);
+                    float floorGrad = saturate(1.0 - dy * 2.2);
+                    color = lerp(_BackgroundColor.rgb, colB * (half)0.22, (half)(floorGrad * 0.75));
+
+                    half3 gridCol = lerp(colA, colB, (half)saturate(abs(uv.x - 0.5) * 1.6));
+                    float beatPulse = 0.80 + bands.x * 0.55 + bands.y * 0.25;
+                    color += gridCol * (half)(grid * distFade * _GlowIntensity * beatPulse);
+
+                    float reflectX = exp(-abs(uv.x - 0.5) * 9.0) * floorGrad;
+                    color += lerp(colB, colA, (half)0.5) * (half)(reflectX * (0.20 + bands.x * 0.35));
+                }
+
+                // Glowing horizon seam
+                float horizonGlow = exp(-abs(uv.y - horizonY) * 42.0) * (0.65 + bands.x * 0.75);
+                color += lerp(colA, colB, (half)0.5) * (half)(horizonGlow * _GlowIntensity);
+
+                return color;
+            }
+
+            half3 RenderClubPlasma(float2 uv, float4 bands, half3 colA, half3 colB)
+            {
+                float t = _Time.y;
+                float2 p = (uv - 0.5) * float2(1.77778, 1.0);
+
+                // AudioLink-reactive club plasma haze backdrop
+                float pl1 = sin(p.x * 3.8 + t * 1.3 + bands.x * 1.5);
+                float pl2 = cos(p.y * 4.4 - t * 1.1 + bands.y * 1.4);
+                float pl3 = sin((p.x + p.y) * 3.2 + t * 1.7);
+                float pl4 = cos(length(p) * 5.0 - t * 2.1 - bands.x * 2.2);
+                float plasma = saturate(0.5 + 0.16 * (pl1 + pl2 + pl3 + pl4));
+
+                half3 colC = lerp(colA, colB, (half)0.5) + half3(0.12, 0.12, 0.12);
+                half3 color = lerp(_BackgroundColor.rgb, lerp(colA, colB, (half)plasma), (half)(0.30 + bands.x * 0.35));
+
+                // Left & right overhead laser fan emitters (y=1.03 ensures d.y <= -0.03, safe for atan2 on GLES3)
+                float2 dL = (uv - float2(0.16, 1.03)) * float2(1.77778, 1.0);
+                float2 dR = (uv - float2(0.84, 1.03)) * float2(1.77778, 1.0);
+                float distL = length(dL);
+                float distR = length(dR);
+                float angL = atan2(dL.y, dL.x);
+                float angR = atan2(dR.y, dR.x);
+
+                float sweepL = sin(t * 1.35) * 0.45 + bands.y * 0.18;
+                float sweepR = -sin(t * 1.35 + 0.6) * 0.45 - bands.z * 0.18;
+
+                float fanL = pow(max(abs(cos((angL + sweepL) * 7.0)), 1e-4), 18.0);
+                float fanR = pow(max(abs(cos((angR + sweepR) * 7.0)), 1e-4), 18.0);
+
+                float specL = 0.45 + 0.95 * GetSpectrumBin(saturate(abs(angL + 1.570796) * 0.6));
+                float specR = 0.45 + 0.95 * GetSpectrumBin(saturate(abs(angR + 1.570796) * 0.6));
+                float attenL = exp(-distL * 0.85) * smoothstep(0.0, 0.18, 1.0 - uv.y);
+                float attenR = exp(-distR * 0.85) * smoothstep(0.0, 0.18, 1.0 - uv.y);
+
+                color += colA * (half)(fanL * attenL * specL * (0.55 + bands.x * 0.95) * _GlowIntensity);
+                color += colB * (half)(fanR * attenR * specR * (0.55 + bands.z * 0.95) * _GlowIntensity);
+
+                // Center top treble strobe laser fan
+                float2 dC = (uv - float2(0.50, 1.04)) * float2(1.77778, 1.0);
+                float distC = length(dC);
+                float angC = atan2(dC.y, dC.x);
+                float sweepC = cos(t * 2.1) * 0.35;
+                float fanC = pow(max(abs(cos((angC + sweepC) * 11.0)), 1e-4), 24.0);
+                float attenC = exp(-distC * 1.05);
+                color += colC * (half)(fanC * attenC * (0.25 + bands.w * 1.15) * _GlowIntensity);
+
+                // Bass floor bounce glow + emitter lens flares
+                float floorBounce = exp(-uv.y * 5.2) * (0.22 + bands.x * 0.72);
+                color += lerp(colA, colB, (half)uv.x) * (half)(floorBounce * _GlowIntensity * 0.8);
+
+                float flareL = exp(-distL * 9.5) * (0.65 + bands.x * 0.6);
+                float flareR = exp(-distR * 9.5) * (0.65 + bands.z * 0.6);
+                color += lerp(colA, half3(1.0, 1.0, 1.0), (half)0.55) * (half)flareL;
+                color += lerp(colB, half3(1.0, 1.0, 1.0), (half)0.55) * (half)flareR;
+
                 return color;
             }
 
@@ -235,7 +494,10 @@ Shader "VRVideo/ScreenVisualizer"
                 // Skip 1080p video texture fetch entirely when audio visualizer is fully active
                 if (visMix < 0.999)
                 {
-                    float2 vidUv = i.uv;
+                    float inBounds = 1.0;
+                    float2 vidUv = ApplyAspectUV(i.uv, _AspectMode, inBounds);
+                    vidUv = ApplyStereoUV(vidUv, _StereoMode);
+
                     #if UNITY_UV_STARTS_AT_TOP
                     if (_IsAVPro > 0.5)
                     {
@@ -250,16 +512,18 @@ Shader "VRVideo/ScreenVisualizer"
                         vidCol.rgb = GammaToLinearSpace(vidCol.rgb);
                     }
                     #endif
-                    videoRgb = lerp(_IdleColor.rgb, vidCol.rgb, saturate(_VRV_IsPlaying));
+
+                    half3 maskedVid = vidCol.rgb * (half)inBounds;
+                    videoRgb = lerp(_IdleColor.rgb, maskedVid, (half)saturate(_VRV_IsPlaying));
                 }
 
                 // Fast exit when regular video is showing (saves Quest/iOS ALU cycles)
                 if (visMix <= 0.001)
                 {
-                    return half4(videoRgb * _Brightness, 1.0);
+                    return half4(ApplyGammaAndBrightness(videoRgb), 1.0);
                 }
 
-                // ---- Audio-Only Screen Visualizer ----
+                // ---- Audio-Only Screen Visualizer (5 Modes) ----
                 float4 bands = GetFourBands();
                 half3 colA = _PrimaryColor.rgb;
                 half3 colB = _SecondaryColor.rgb;
@@ -281,20 +545,33 @@ Shader "VRVideo/ScreenVisualizer"
                 {
                     visRgb = RenderRadialPulse(i.uv, bands, colA, colB);
                 }
-                else
+                else if (_VisualizerMode < 2.5)
                 {
                     visRgb = RenderAmbientWave(i.uv, bands, colA, colB);
+                }
+                else if (_VisualizerMode < 3.5)
+                {
+                    visRgb = RenderSynthwaveGrid(i.uv, bands, colA, colB);
+                }
+                else
+                {
+                    visRgb = RenderClubPlasma(i.uv, bands, colA, colB);
+                }
+
+                if (_HasCoverTex > 0.5)
+                {
+                    visRgb = CompositeCoverArtCard(visRgb, i.uv, bands, colA, colB);
                 }
 
                 if (i.uv.y < 0.022)
                 {
                     float progFill = step(i.uv.x, _VRV_Progress);
-                    half3 barCol = lerp(half3(0.15, 0.17, 0.22), lerp(colA, colB, i.uv.x), progFill);
-                    visRgb = lerp(visRgb, barCol * 1.15, 0.85);
+                    half3 barCol = lerp(half3(0.15, 0.17, 0.22), lerp(colA, colB, (half)i.uv.x), (half)progFill);
+                    visRgb = lerp(visRgb, barCol * (half)1.15, (half)0.85);
                 }
 
-                half3 finalRgb = lerp(videoRgb, visRgb, visMix) * _Brightness;
-                return half4(finalRgb, 1.0);
+                half3 finalRgb = lerp(videoRgb, visRgb, (half)visMix);
+                return half4(ApplyGammaAndBrightness(finalRgb), 1.0);
             }
             ENDCG
         }
