@@ -98,7 +98,7 @@ def _build_app(
 
 
 def test_v170_constants_and_protocol_v1_fixtures() -> None:
-    assert SERVER_VERSION == "1.7.0"
+    assert SERVER_VERSION == "1.7.1"
     assert PROTOCOL_VERSION == 1
     assert MAX_ROOMS == 512
     assert MAX_ROOM_SLOTS == 16
@@ -162,7 +162,7 @@ def test_512_rooms_routes_state_qr_and_health(tmp_path: Path) -> None:
         assert qr.content == generate_room_qr_png("https://relay.example.com/r/512")
 
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "1.7.0"
+        assert health["serverVersion"] == "1.7.1"
         assert health["maxRooms"] == 512
         assert health["dynamicSlots"] == 512
         assert health["activeRooms"] == 1
@@ -569,7 +569,7 @@ function fakeFetch(url, opts) {
   if (url.includes("/health")) {
     return Promise.resolve({
       status: 200,
-      json: () => Promise.resolve({ serverVersion: "1.7.0", enablePublicSearch: true, enableWebRemoteRooms: true }),
+      json: () => Promise.resolve({ serverVersion: "1.7.1", enablePublicSearch: true, enableWebRemoteRooms: true }),
     });
   }
   if (url.includes("/community")) {
@@ -631,7 +631,7 @@ vm.runInNewContext(scriptSrc, sandbox);
     process.exit(5);
   }
 
-  // 3. Inline PIN lock: set 4829 -> POST /api/v1/rooms/511/pin -> "Raum-PIN aktiv ✓"
+  // 3. Inline PIN lock: set 4829 -> POST /api/v1/rooms/511/pin -> "Room PIN active ✓"
   getEl("roomPin").value = "4829";
   getEl("setPinBtn").dispatch("click");
   await flush();
@@ -640,12 +640,12 @@ vm.runInNewContext(scriptSrc, sandbox);
     console.error("FAIL PIN set call:", pinSetCall);
     process.exit(6);
   }
-  if (getEl("pinActionMsg").textContent !== "Raum-PIN aktiv \u2713") {
+  if (getEl("pinActionMsg").textContent !== "Room PIN active \u2713") {
     console.error("FAIL PIN set feedback:", getEl("pinActionMsg").textContent);
     process.exit(7);
   }
 
-  // 4. Inline PIN removal: clear input -> POST /api/v1/rooms/511/pin with currentPin="4829" -> "Raum-PIN entfernt"
+  // 4. Inline PIN removal: clear input -> POST /api/v1/rooms/511/pin with currentPin="4829" -> "Room PIN removed"
   getEl("roomPin").value = "";
   getEl("setPinBtn").dispatch("click");
   await flush();
@@ -654,7 +654,7 @@ vm.runInNewContext(scriptSrc, sandbox);
     console.error("FAIL PIN remove call:", pinClearCall);
     process.exit(8);
   }
-  if (getEl("pinActionMsg").textContent !== "Raum-PIN entfernt") {
+  if (getEl("pinActionMsg").textContent !== "Room PIN removed") {
     console.error("FAIL PIN remove feedback:", getEl("pinActionMsg").textContent);
     process.exit(9);
   }

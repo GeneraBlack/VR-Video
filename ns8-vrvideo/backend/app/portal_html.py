@@ -1,12 +1,12 @@
-"""Mobile-first, XSS-safe Public Web Portal HTML for VR-Video NS8 Relay."""
+"""Mobile-first, XSS-safe, multi-language Public Web Portal HTML for VR-Video NS8 Relay."""
 from __future__ import annotations
 
 PORTAL_HTML = r"""<!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <title>VR-Video — Globaler Katalog &amp; Web-Remote</title>
+  <title>VR-Video — Global Catalog &amp; Web Remote</title>
   <style>
     :root {
       color-scheme: dark;
@@ -63,6 +63,23 @@ PORTAL_HTML = r"""<!doctype html>
     }
     .badge.room { background: var(--accent); }
     .badge.off { background: #6f6f6f; }
+    select.lang-select {
+      width: auto;
+      min-height: 30px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      line-height: 1.2;
+    }
+    select.lang-select:hover {
+      border-color: #78a9ff;
+      background: #303030;
+    }
 
     .tabs {
       display: grid;
@@ -529,61 +546,73 @@ PORTAL_HTML = r"""<!doctype html>
   <main class="wrap">
     <div class="hero">
       <div class="hero-title">
-        <h1>VR-Video — Globaler Katalog</h1>
-        <p class="hero-sub">Live-Suche, Smartphone-Remote f&uuml;r VRChat-R&auml;ume &amp; Community-Katalog</p>
+        <h1 data-i18n="heroTitle">VR-Video — Global Catalog</h1>
+        <p class="hero-sub" data-i18n="heroSub">Live search, smartphone remote for VRChat rooms &amp; community catalog</p>
       </div>
       <div class="hero-badges">
+        <select id="langSelect" class="lang-select" aria-label="Language" data-i18n-aria="langSelectAria">
+          <option value="en">EN (English)</option>
+          <option value="de">DE (Deutsch)</option>
+          <option value="ja">JA (日本語)</option>
+          <option value="fr">FR (Fran&ccedil;ais)</option>
+          <option value="es">ES (Espa&ntilde;ol)</option>
+        </select>
         <span class="badge room hidden" id="roomBadge">Room 01</span>
         <span class="badge" id="verBadge">NS8 Relay</span>
       </div>
     </div>
 
     <div class="tabs" role="tablist">
-      <button type="button" class="tab-btn active" id="tabBtnRemote" role="tab" aria-selected="true">Live-Suche &amp; Remote</button>
-      <button type="button" class="tab-btn" id="tabBtnCatalog" role="tab" aria-selected="false">Globaler Katalog</button>
-      <button type="button" class="tab-btn" id="tabBtnRelay" role="tab" aria-selected="false">Direkt-Fallback-Link</button>
+      <button type="button" class="tab-btn active" id="tabBtnRemote" role="tab" aria-selected="true" data-i18n="tabRemote">Live Search &amp; Remote</button>
+      <button type="button" class="tab-btn" id="tabBtnCatalog" role="tab" aria-selected="false" data-i18n="tabCatalog">Global Catalog</button>
+      <button type="button" class="tab-btn" id="tabBtnRelay" role="tab" aria-selected="false" data-i18n="tabRelay">Direct Fallback Link</button>
     </div>
 
     <!-- TAB 1: Live Search & Web Remote -->
     <section id="tabRemote" role="tabpanel">
       <div class="card">
         <div id="universalInfoBanner" class="info-banner">
-          <strong>Universell f&uuml;r PC, Quest &amp; iOS:</strong> Spiele <strong>YouTube VOD/Live &amp; Twitch Livestreams</strong> sowie Medienserver-Inhalte mit 1 Klick direkt im VRChat-Raum ab &mdash; ganz ohne lokales <code>yt-dlp</code> auf PC oder Headset.
+          <strong data-i18n="bannerUniversalLead">Universal for PC, Quest &amp; iOS:</strong>
+          <span data-i18n="bannerUniversalMid1">Play</span>
+          <strong data-i18n="bannerUniversalSources">YouTube VOD/Live &amp; Twitch Livestreams</strong>
+          <span data-i18n="bannerUniversalMid2">and media server content directly in your VRChat room with 1 click — no local</span>
+          <code>yt-dlp</code>
+          <span data-i18n="bannerUniversalTail">needed on PC or headset.</span>
         </div>
 
         <div id="roomBoundBanner" class="room-banner hidden">
-          <span>QR-Remote aktiv: verbunden mit <strong id="roomBoundLabel">Room 01</strong></span>
-          <span id="roomBoundHint">Treffer landen in wenigen Sekunden direkt in deiner VRChat-Instanz.</span>
+          <span><span data-i18n="roomBoundPrefix">QR Remote active: connected to</span> <strong id="roomBoundLabel">Room 01</strong></span>
+          <span id="roomBoundHint" data-i18n="roomBoundHint">Results arrive directly in your VRChat instance within seconds.</span>
         </div>
 
-        <div id="roomsDisabledNotice" class="msg err hidden">Web-Remote-R&auml;ume sind vom Administrator aktuell deaktiviert.</div>
+        <div id="roomsDisabledNotice" class="msg err hidden" data-i18n="roomsDisabledNotice">Web Remote rooms are currently disabled by the administrator.</div>
 
         <div class="row-3">
           <div>
-            <label for="roomNumberInput">Ziel-Raum in VRChat (Room 01&ndash;512)</label>
+            <label for="roomNumberInput" data-i18n="roomTargetLabel">Target room in VRChat (Room 01&ndash;512)</label>
             <div class="room-picker">
-              <button id="roomPrevBtn" type="button" class="sec sm" aria-label="Vorheriger Raum">&lt;</button>
-              <input id="roomNumberInput" type="number" inputmode="numeric" min="1" max="512" value="1" aria-label="Raumnummer 1 bis 512" />
-              <button id="roomNextBtn" type="button" class="sec sm" aria-label="N&auml;chster Raum">&gt;</button>
+              <button id="roomPrevBtn" type="button" class="sec sm" aria-label="Previous room" data-i18n-aria="roomPrevAria">&lt;</button>
+              <input id="roomNumberInput" type="number" inputmode="numeric" min="1" max="512" value="1" aria-label="Room number 1 to 512" data-i18n-aria="roomNumberAria" />
+              <button id="roomNextBtn" type="button" class="sec sm" aria-label="Next room" data-i18n-aria="roomNextAria">&gt;</button>
             </div>
           </div>
           <div>
-            <label for="roomPin">Raum-PIN (optional, 4 Ziffern)</label>
+            <label for="roomPin" data-i18n="roomPinLabel">Room PIN (optional, 4 digits)</label>
             <div class="pin-group">
-              <input id="roomPin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{0,4}" placeholder="z. B. 1234" autocomplete="off" />
-              <button id="setPinBtn" type="button" class="sec sm" title="4 Ziffern zum Sperren eingeben, leer lassen zum Entfernen">PIN setzen / entfernen</button>
+              <input id="roomPin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{0,4}" placeholder="e.g. 1234" data-i18n-placeholder="roomPinPlaceholder" autocomplete="off" />
+              <button id="setPinBtn" type="button" class="sec sm" title="Enter 4 digits to lock, leave empty to remove" data-i18n-title="setPinTitle" data-i18n="setPinBtn">Set / Remove PIN</button>
             </div>
           </div>
           <div>
-            <button id="refreshRoomBtn" type="button" class="sec" style="width:100%">Raum aktualisieren</button>
+            <button id="refreshRoomBtn" type="button" class="sec" style="width:100%" data-i18n="refreshRoomBtn">Refresh Room</button>
           </div>
         </div>
-        <div id="pinRequiredNote" class="pin-note hidden">Dieser Raum erfordert eine 4-stellige PIN aus dem In-World-Panel.</div>
+        <div id="pinRequiredNote" class="pin-note hidden" data-i18n="pinRequiredNote">This room requires a 4-digit PIN from the in-world panel.</div>
         <div id="pinActionMsg" class="msg hidden"></div>
 
         <div class="room-queue">
           <div class="room-queue-head">
-            <span id="roomStatusText">Raum-Status wird gepr&uuml;ft&hellip;</span>
+            <span id="roomStatusText">Checking room status&hellip;</span>
             <span id="roomRevText"></span>
           </div>
           <div id="roomQueueItems" class="queue-chips"></div>
@@ -591,32 +620,32 @@ PORTAL_HTML = r"""<!doctype html>
       </div>
 
       <div class="card">
-        <h2>Live-Suche (Medienserver, YouTube &amp; Twitch)</h2>
-        <p class="sub">Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube und Twitch-Livestreams (Kanalname oder twitch.tv/kanal) direkt vom Smartphone oder PC und spiele Treffer mit einem Klick sofort im gew&auml;hlten VRChat-Raum ab oder f&uuml;ge sie zur Warteschlange hinzu.</p>
+        <h2 data-i18n="liveSearchHeading">Live Search (Media Server, YouTube &amp; Twitch)</h2>
+        <p class="sub" data-i18n="liveSearchDesc">Search connected Jellyfin/catalog libraries, YouTube and Twitch livestreams (channel name or twitch.tv/channel) directly from your phone or PC, and play results immediately in the selected VRChat room or add them to the queue.</p>
 
-        <div id="searchDisabledNotice" class="msg err hidden">Die &ouml;ffentliche Live-Suche ist vom Administrator aktuell deaktiviert.</div>
+        <div id="searchDisabledNotice" class="msg err hidden" data-i18n="searchDisabledNotice">Public live search is currently disabled by the administrator.</div>
 
         <form id="liveSearchForm">
           <div class="search-bar">
-            <input id="liveQuery" type="search" maxlength="200" placeholder="Titel, Serie, YouTube, Twitch-Kanal oder URL (youtube.com / twitch.tv/...) einf&uuml;gen&hellip;" autocomplete="off" />
-            <button id="liveSearchBtn" type="submit" class="primary">Suchen</button>
+            <input id="liveQuery" type="search" maxlength="200" placeholder="Title, series, YouTube, Twitch channel or paste URL (youtube.com / twitch.tv/...)&hellip;" data-i18n-placeholder="liveQueryPlaceholder" autocomplete="off" />
+            <button id="liveSearchBtn" type="submit" class="primary" data-i18n="searchBtn">Search</button>
           </div>
-          <div class="chips" role="group" aria-label="Suchfilter" id="filterChips">
-            <button type="button" class="chip active" data-filter="all" aria-pressed="true">Alle</button>
-            <button type="button" class="chip" data-filter="movies" aria-pressed="false">Filme</button>
-            <button type="button" class="chip" data-filter="series" aria-pressed="false">Serien</button>
-            <button type="button" class="chip" data-filter="music" aria-pressed="false">Musik</button>
-            <button type="button" class="chip" data-filter="youtube" aria-pressed="false">YouTube</button>
-            <button type="button" class="chip" data-filter="twitch" aria-pressed="false">Twitch</button>
+          <div class="chips" role="group" aria-label="Search filters" data-i18n-aria="filterChipsAria" id="filterChips">
+            <button type="button" class="chip active" data-filter="all" aria-pressed="true" data-i18n="filterAll">All</button>
+            <button type="button" class="chip" data-filter="movies" aria-pressed="false" data-i18n="filterMovies">Movies</button>
+            <button type="button" class="chip" data-filter="series" aria-pressed="false" data-i18n="filterSeries">Series</button>
+            <button type="button" class="chip" data-filter="music" aria-pressed="false" data-i18n="filterMusic">Music</button>
+            <button type="button" class="chip" data-filter="youtube" aria-pressed="false" data-i18n="filterYoutube">YouTube</button>
+            <button type="button" class="chip" data-filter="twitch" aria-pressed="false" data-i18n="filterTwitch">Twitch</button>
           </div>
         </form>
 
         <div id="directUrlBar" class="direct-bar hidden">
-          <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span>Direkte URL erkannt: <strong id="directUrlPreview"></strong></div>
+          <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span><span data-i18n="directUrlDetected">Direct URL detected:</span> <strong id="directUrlPreview"></strong></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="directPlayNowBtn" type="button" class="play-now sm">Sofort in Room 01 abspielen</button>
-            <button id="directSendRoomBtn" type="button" class="primary sm">+ Warteschlange</button>
-            <button id="directAddCatalogBtn" type="button" class="sec sm">Zum Katalog</button>
+            <button id="directPlayNowBtn" type="button" class="play-now sm">Play Now in Room 01</button>
+            <button id="directSendRoomBtn" type="button" class="primary sm">+ Queue</button>
+            <button id="directAddCatalogBtn" type="button" class="sec sm" data-i18n="btnAddCatalog">+ Catalog</button>
           </div>
         </div>
 
@@ -628,49 +657,49 @@ PORTAL_HTML = r"""<!doctype html>
     <!-- TAB 2: Community Catalog Submission & Live Browser -->
     <section id="tabCatalog" class="hidden" role="tabpanel">
       <div class="card">
-        <p class="sub">F&uuml;ge hier YouTube-Videos &amp; -Livestreams, Twitch-Livestreams (twitch.tv/kanal), Audio- (MP3/OGG/WAV/FLAC mit automatischem Visualizer) oder Video-URLs hinzu. Eingereichte Links landen sofort im globalen Katalog und sind in allen VRChat-Welten mit dem VR-Video-Player (PC, Quest &amp; iOS) unter <strong>Playlists &rarr; <span id="plTitleSpan">Community (Global)</span></strong> abspielbar.</p>
+        <p class="sub"><span data-i18n="catalogDescBefore">Add YouTube videos &amp; livestreams, Twitch livestreams (twitch.tv/channel), audio (MP3/OGG/WAV/FLAC with automatic visualizer) or video URLs here. Submitted links immediately appear in the global catalog and can be played in all VRChat worlds with the VR-Video Player (PC, Quest &amp; iOS) under</span> <strong><span data-i18n="catalogPlaylistsLabel">Playlists</span> &rarr; <span id="plTitleSpan">Community (Global)</span></strong><span data-i18n="catalogDescAfter">.</span></p>
 
-        <div id="disabledNotice" class="msg err hidden">Das &ouml;ffentliche Einreichen ist vom Administrator aktuell deaktiviert.</div>
+        <div id="disabledNotice" class="msg err hidden" data-i18n="catalogDisabledNotice">Public submissions are currently disabled by the administrator.</div>
 
         <form id="submitForm">
-          <label for="subUrl">Medien-URL (YouTube, Twitch-Livestream, MP3, MP4 &hellip;) *</label>
-          <input id="subUrl" type="text" inputmode="url" required placeholder="https://www.youtube.com/watch?v=... oder twitch.tv/kanal oder https://.../song.mp3" autocomplete="off" />
+          <label for="subUrl" data-i18n="subUrlLabel">Media URL (YouTube, Twitch livestream, MP3, MP4 &hellip;) *</label>
+          <input id="subUrl" type="text" inputmode="url" required placeholder="https://www.youtube.com/watch?v=... or twitch.tv/channel or https://.../song.mp3" data-i18n-placeholder="subUrlPlaceholder" autocomplete="off" />
 
           <div class="row">
             <div>
-              <label for="subTitle">Titel (optional — wird sonst aus der URL abgeleitet)</label>
-              <input id="subTitle" type="text" maxlength="120" placeholder="z. B. Lo-Fi Beats Mix" />
+              <label for="subTitle" data-i18n="subTitleLabel">Title (optional — derived from URL if omitted)</label>
+              <input id="subTitle" type="text" maxlength="120" placeholder="e.g. Lo-Fi Beats Mix" data-i18n-placeholder="subTitlePlaceholder" />
             </div>
             <div>
-              <label for="subArtist">K&uuml;nstler / Kanal (optional)</label>
-              <input id="subArtist" type="text" maxlength="80" placeholder="z. B. Synthwave Radio" />
+              <label for="subArtist" data-i18n="subArtistLabel">Artist / Channel (optional)</label>
+              <input id="subArtist" type="text" maxlength="80" placeholder="e.g. Synthwave Radio" data-i18n-placeholder="subArtistPlaceholder" />
             </div>
           </div>
 
           <div class="row">
             <div>
-              <label for="subMedia">Medientyp</label>
+              <label for="subMedia" data-i18n="subMediaLabel">Media type</label>
               <select id="subMedia">
-                <option value="auto">Automatisch erkennen</option>
-                <option value="video">Video</option>
-                <option value="audio">Nur Audio (Screen-Visualizer)</option>
-                <option value="live">Livestream</option>
+                <option value="auto" data-i18n="mediaOptAuto">Auto detect</option>
+                <option value="video" data-i18n="mediaOptVideo">Video</option>
+                <option value="audio" data-i18n="mediaOptAudio">Audio only (Screen Visualizer)</option>
+                <option value="live" data-i18n="mediaOptLive">Livestream</option>
               </select>
             </div>
             <div>
-              <label for="subBy">Dein Name / Nickname (optional)</label>
-              <input id="subBy" type="text" maxlength="40" placeholder="VRChat-Name" />
+              <label for="subBy" data-i18n="subByLabel">Your name / nickname (optional)</label>
+              <input id="subBy" type="text" maxlength="40" placeholder="VRChat Name" data-i18n-placeholder="subByPlaceholder" />
             </div>
           </div>
 
           <div id="passcodeWrap" class="hidden">
-            <label for="subPasscode">Community-Passcode *</label>
-            <input id="subPasscode" type="password" maxlength="128" placeholder="Passcode vom Server-Admin" autocomplete="off" />
+            <label for="subPasscode" data-i18n="subPasscodeLabel">Community passcode *</label>
+            <input id="subPasscode" type="password" maxlength="128" placeholder="Passcode from server admin" data-i18n-placeholder="subPasscodePlaceholder" autocomplete="off" />
           </div>
 
           <div class="actions">
-            <button id="submitBtn" type="submit" class="primary">Zum globalen Katalog hinzuf&uuml;gen</button>
-            <button id="refreshBtn" type="button" class="sec">Katalog aktualisieren</button>
+            <button id="submitBtn" type="submit" class="primary" data-i18n="submitBtn">Add to Global Catalog</button>
+            <button id="refreshBtn" type="button" class="sec" data-i18n="refreshCatalogBtn">Refresh Catalog</button>
           </div>
           <div id="subMsg" class="msg"></div>
         </form>
@@ -678,8 +707,8 @@ PORTAL_HTML = r"""<!doctype html>
 
       <div class="card">
         <div class="list-head">
-          <h2>Aktueller Community-Katalog (<span id="countSpan">0</span>/<span id="maxSpan">100</span>)</h2>
-          <input id="searchBox" class="search-box" type="text" placeholder="Suchen..." />
+          <h2><span data-i18n="catalogHeading">Current Community Catalog</span> (<span id="countSpan">0</span>/<span id="maxSpan">100</span>)</h2>
+          <input id="searchBox" class="search-box" type="text" placeholder="Search..." data-i18n-placeholder="catalogSearchPlaceholder" />
         </div>
         <div id="itemsContainer" class="items"></div>
       </div>
@@ -688,35 +717,35 @@ PORTAL_HTML = r"""<!doctype html>
     <!-- TAB 3: Direct Ad-hoc Fallback Helper -->
     <section id="tabRelay" class="hidden" role="tabpanel">
       <div class="card">
-        <p class="sub">F&uuml;r einmalige Links ohne Eintrag im globalen Katalog: wandle hier eine YouTube-, Twitch-Livestream- oder Medien-URL in einen direkten VRChat-Fallback-Link um und f&uuml;ge ihn direkt in das URL-Feld im Player ein.</p>
+        <p class="sub" data-i18n="relayDesc">For one-off links without adding to the global catalog: convert a YouTube, Twitch livestream or media URL into a direct VRChat fallback link and paste it straight into the player URL field.</p>
 
-        <label for="srcUrl">Medien-URL (YouTube, Twitch-Livestream, Direkt-Link)</label>
-        <input id="srcUrl" type="text" inputmode="url" placeholder="https://www.youtube.com/watch?v=... oder twitch.tv/kanal" autocomplete="off" />
+        <label for="srcUrl" data-i18n="relayUrlLabel">Media URL (YouTube, Twitch livestream, direct link)</label>
+        <input id="srcUrl" type="text" inputmode="url" placeholder="https://www.youtube.com/watch?v=... or twitch.tv/channel" data-i18n-placeholder="relayUrlPlaceholder" autocomplete="off" />
 
         <div class="row">
           <div>
-            <label for="platform">Zielplattform</label>
+            <label for="platform" data-i18n="relayPlatformLabel">Target platform</label>
             <select id="platform">
-              <option value="pc">PC (Standard / 1080p)</option>
-              <option value="android">Quest / Android (HTTPS H.264)</option>
-              <option value="ios">iOS (HTTPS H.264 / HLS)</option>
+              <option value="pc" data-i18n="platformPc">PC (Standard / 1080p)</option>
+              <option value="android" data-i18n="platformAndroid">Quest / Android (HTTPS H.264)</option>
+              <option value="ios" data-i18n="platformIos">iOS (HTTPS H.264 / HLS)</option>
             </select>
           </div>
           <div>
-            <label for="media">Modus</label>
+            <label for="media" data-i18n="relayModeLabel">Mode</label>
             <select id="media">
-              <option value="auto">Automatisch (Video / Audio-Visualizer)</option>
-              <option value="audio">Nur Audio (Visualizer erzwingen)</option>
+              <option value="auto" data-i18n="relayModeAuto">Auto (Video / Audio Visualizer)</option>
+              <option value="audio" data-i18n="relayModeAudio">Audio only (Force Visualizer)</option>
             </select>
           </div>
         </div>
 
         <div class="out-wrap">
-          <label for="outUrl" style="margin-top:0">Fertiger VRChat-Fallback-Link</label>
-          <input id="outUrl" type="text" readonly placeholder="URL oben einf&uuml;gen..." />
+          <label for="outUrl" style="margin-top:0" data-i18n="relayOutputLabel">Ready VRChat Fallback Link</label>
+          <input id="outUrl" type="text" readonly placeholder="Paste URL above..." data-i18n-placeholder="relayOutputPlaceholder" />
           <div class="actions">
-            <button id="copyBtn" type="button" class="primary">Link kopieren</button>
-            <button id="clearBtn" type="button" class="sec">Leeren</button>
+            <button id="copyBtn" type="button" class="primary" data-i18n="btnCopyLink">Copy Link</button>
+            <button id="clearBtn" type="button" class="sec" data-i18n="btnClear">Clear</button>
           </div>
           <div id="msg" class="msg"></div>
         </div>
@@ -724,13 +753,1026 @@ PORTAL_HTML = r"""<!doctype html>
     </section>
 
     <div class="footer">
-      <span id="srvInfo">Pr&uuml;fe Serverstatus&hellip;</span>
-      <span>Protokoll v1 &middot; Direkt in VRChat syncbar</span>
+      <span id="srvInfo">Checking server status&hellip;</span>
+      <span data-i18n="footerTagline">Protocol v1 &middot; Syncs directly into VRChat</span>
     </div>
   </main>
 
   <script>
     (function () {
+      // ---- Multi-Language i18n (EN, DE, JA, FR, ES) ----
+      var SUPPORTED_LANGS = ["en", "de", "ja", "fr", "es"];
+      var LANG_STORAGE_KEY = "vrvideo_portal_lang";
+
+      var I18N = {
+        en: {
+          pageTitle: "VR-Video — Global Catalog & Web Remote",
+          heroTitle: "VR-Video — Global Catalog",
+          heroSub: "Live search, smartphone remote for VRChat rooms & community catalog",
+          langSelectAria: "Language",
+          tabRemote: "Live Search & Remote",
+          tabCatalog: "Global Catalog",
+          tabRelay: "Direct Fallback Link",
+          bannerUniversalLead: "Universal for PC, Quest & iOS:",
+          bannerUniversalMid1: "Play",
+          bannerUniversalSources: "YouTube VOD/Live & Twitch Livestreams",
+          bannerUniversalMid2: "and media server content directly in your VRChat room with 1 click — no local",
+          bannerUniversalTail: "needed on PC or headset.",
+          roomBoundPrefix: "QR Remote active: connected to",
+          roomBoundHint: "Results arrive directly in your VRChat instance within seconds.",
+          roomsDisabledNotice: "Web Remote rooms are currently disabled by the administrator.",
+          roomTargetLabel: "Target room in VRChat (Room 01–512)",
+          roomPrevAria: "Previous room",
+          roomNumberAria: "Room number 1 to 512",
+          roomNextAria: "Next room",
+          roomPinLabel: "Room PIN (optional, 4 digits)",
+          roomPinPlaceholder: "e.g. 1234",
+          setPinBtn: "Set / Remove PIN",
+          setPinTitle: "Enter 4 digits to lock, leave empty to remove",
+          refreshRoomBtn: "Refresh Room",
+          pinRequiredNote: "This room requires a 4-digit PIN from the in-world panel.",
+          roomStatusChecking: "Checking room status\u2026",
+          roomStatusLoading: "Loading {room}\u2026",
+          roomStatusDisabled: "{room} disabled.",
+          roomStatusCountOne: "{room} \u00b7 1 item in queue",
+          roomStatusCountMany: "{room} \u00b7 {count} items in queue",
+          roomStatusReady: "{room} ready.",
+          roomStatusUnavailable: "{room} status currently unavailable.",
+          roomRev: "Rev #{rev}",
+          roomQueueEmpty: "No items in this room yet — search for media below and click \u201cPlay Now\u201d or \u201c+ Queue\u201d.",
+          pillPlayNow: "NOW",
+          defaultMediaTitle: "Media",
+          liveSearchHeading: "Live Search (Media Server, YouTube & Twitch)",
+          liveSearchDesc: "Search connected Jellyfin/catalog libraries, YouTube and Twitch livestreams (channel name or twitch.tv/channel) directly from your phone or PC, and play results immediately in the selected VRChat room or add them to the queue.",
+          searchDisabledNotice: "Public live search is currently disabled by the administrator.",
+          liveQueryPlaceholder: "Title, series, YouTube, Twitch channel or paste URL (youtube.com / twitch.tv/...)\u2026",
+          searchBtn: "Search",
+          filterChipsAria: "Search filters",
+          filterAll: "All",
+          filterMovies: "Movies",
+          filterSeries: "Series",
+          filterMusic: "Music",
+          filterYoutube: "YouTube",
+          filterTwitch: "Twitch",
+          directUrlDetected: "Direct URL detected:",
+          btnPlayNowInRoom: "Play Now in {room}",
+          titlePlayNowInRoom: "Play now in {room}",
+          btnPlayNow: "Play Now",
+          btnQueue: "+ Queue",
+          titleQueueInRoom: "Add to queue in {room}",
+          btnAddCatalog: "+ Catalog",
+          btnGlobalCatalog: "+ Global Catalog",
+          errRoomsDisabled: "Web Remote rooms are disabled on this server.",
+          errPinInvalid: "Room PIN must be exactly 4 digits (or leave empty to remove).",
+          btnSaving: "Saving\u2026",
+          pinSetting: "Setting PIN for {room}\u2026",
+          pinRemoving: "Removing PIN for {room}\u2026",
+          pinActive: "Room PIN active \u2713",
+          pinRemoved: "Room PIN removed",
+          errPinSaveFallback: "Could not save PIN for {room} (HTTP {status}).",
+          errPinNetwork: "Network error while saving room PIN.",
+          errNoPlayableUrl: "This result does not contain a playable URL.",
+          btnStarting: "Starting\u2026",
+          btnSending: "Sending\u2026",
+          msgStartingNow: "Starting immediately in {room}\u2026",
+          msgAddingToQueue: "Adding to queue in {room}\u2026",
+          slotSuffix: " (Slot #{slot})",
+          msgStartedNow: "Playing immediately in {room}{slot}...",
+          msgQueued: "Added to queue in {room}{slot}...",
+          btnStartedOk: "Starting \u2713",
+          btnQueuedOk: "Queued \u2713",
+          errSendRoomFallback: "Could not send to {room} (HTTP {status}).",
+          errSendRoomNetwork: "Network error while sending to {room}.",
+          errCatalogNoUrl: "No valid URL available for the catalog.",
+          errCatalogPasscodeFirst: "Please enter the community passcode in the \u201cGlobal Catalog\u201d tab first.",
+          msgAddingCatalog: "Adding to global catalog\u2026",
+          msgAddedCatalog: "Added to global catalog{slot}.",
+          btnInCatalogOk: "In Catalog \u2713",
+          errAddCatalogFallback: "Could not add to catalog.",
+          errAddCatalogNetwork: "Network error while saving to catalog.",
+          defaultEpisodeTitle: "Episode",
+          defaultSeriesName: "Series",
+          defaultUnknownTitle: "Unknown Title",
+          pillSeries: "SERIES",
+          seasonLabel: "Season {n}",
+          seasonSpecials: "Specials",
+          seasonCountOne: "1 Season",
+          seasonCountMany: "{n} Seasons",
+          episodeCountOne: "1 Episode",
+          episodeCountMany: "{n} Episodes",
+          seasonsAria: "Seasons",
+          seasonAll: "All",
+          seriesEmptyQuery: "No series found for \u201c{query}\u201d.",
+          seriesEmptyAll: "No series found in connected server lists.",
+          searchEmptyQuery: "No results found for \u201c{query}\u201d.",
+          searchEmptyHint: "Enter a search term above (e.g. movie title, series, song, YouTube query or Twitch channel name) or click \u201cSeries\u201d.",
+          errSearchDisabled: "Public live search is currently disabled.",
+          msgLoadingSeriesQuery: "Loading series for \u201c{query}\u201d\u2026",
+          msgLoadingSeriesAll: "Loading all series\u2026",
+          errSeriesDisabledFallback: "Series view is disabled on this server.",
+          msgSeriesFoundOne: "1 series found.",
+          msgSeriesFoundMany: "{count} series found.",
+          errSeriesLoadFallback: "Could not load series (HTTP {status}).",
+          errSeriesNetwork: "Network error while loading series.",
+          msgSearchingQuery: "Searching for \u201c{query}\u201d\u2026",
+          errSearchDisabledFallback: "Live search is disabled on this server.",
+          msgResultsFoundOne: "1 result found.",
+          msgResultsFoundMany: "{count} results found.",
+          errSearchFallback: "Search failed (HTTP {status}).",
+          errSearchNetwork: "Network error during live search.",
+          catalogDescBefore: "Add YouTube videos & livestreams, Twitch livestreams (twitch.tv/channel), audio (MP3/OGG/WAV/FLAC with automatic visualizer) or video URLs here. Submitted links immediately appear in the global catalog and can be played in all VRChat worlds with the VR-Video Player (PC, Quest & iOS) under",
+          catalogPlaylistsLabel: "Playlists",
+          catalogDescAfter: ".",
+          catalogDisabledNotice: "Public submissions are currently disabled by the administrator.",
+          subUrlLabel: "Media URL (YouTube, Twitch livestream, MP3, MP4 \u2026) *",
+          subUrlPlaceholder: "https://www.youtube.com/watch?v=... or twitch.tv/channel or https://.../song.mp3",
+          subTitleLabel: "Title (optional — derived from URL if omitted)",
+          subTitlePlaceholder: "e.g. Lo-Fi Beats Mix",
+          subArtistLabel: "Artist / Channel (optional)",
+          subArtistPlaceholder: "e.g. Synthwave Radio",
+          subMediaLabel: "Media type",
+          mediaOptAuto: "Auto detect",
+          mediaOptVideo: "Video",
+          mediaOptAudio: "Audio only (Screen Visualizer)",
+          mediaOptLive: "Livestream",
+          subByLabel: "Your name / nickname (optional)",
+          subByPlaceholder: "VRChat Name",
+          subPasscodeLabel: "Community passcode *",
+          subPasscodePlaceholder: "Passcode from server admin",
+          submitBtn: "Add to Global Catalog",
+          refreshCatalogBtn: "Refresh Catalog",
+          catalogHeading: "Current Community Catalog",
+          catalogSearchPlaceholder: "Search...",
+          catalogEmptyFiltered: "No matching items found.",
+          catalogEmptyAll: "No community entries yet — submit the first link above!",
+          slotPill: "Slot #{slot}",
+          submittedBy: "submitted by {name}",
+          btnPlayNowRoomShort: "Play Now ({room})",
+          btnCopyUrl: "Copy URL",
+          msgSlotLinkCopied: "Slot link copied: {url}",
+          errCatalogLoad: "Could not load community catalog.",
+          errInvalidMediaUrl: "Please enter a valid http:// or https:// URL (or youtube.com / twitch.tv/channel).",
+          msgCheckingSavingUrl: "Checking & saving URL...",
+          msgCatalogAlreadyExisted: "URL was already in the catalog and moved to the top{slot}.",
+          msgCatalogSaved: "Saved! Now available in the catalog across all VRChat worlds{slot}.",
+          errSaveFallback: "Error while saving.",
+          errSubmitNetwork: "Network error while submitting.",
+          relayDesc: "For one-off links without adding to the global catalog: convert a YouTube, Twitch livestream or media URL into a direct VRChat fallback link and paste it straight into the player URL field.",
+          relayUrlLabel: "Media URL (YouTube, Twitch livestream, direct link)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... or twitch.tv/channel",
+          relayPlatformLabel: "Target platform",
+          platformPc: "PC (Standard / 1080p)",
+          platformAndroid: "Quest / Android (HTTPS H.264)",
+          platformIos: "iOS (HTTPS H.264 / HLS)",
+          relayModeLabel: "Mode",
+          relayModeAuto: "Auto (Video / Audio Visualizer)",
+          relayModeAudio: "Audio only (Force Visualizer)",
+          relayOutputLabel: "Ready VRChat Fallback Link",
+          relayOutputPlaceholder: "Paste URL above...",
+          btnCopyLink: "Copy Link",
+          btnClear: "Clear",
+          errRelayInvalidUrl: "Please enter a complete http:// or https:// URL (or youtube.com / twitch.tv/channel).",
+          msgFallbackLinkCopied: "Fallback link copied — paste it into your VRChat player now!",
+          footerChecking: "Checking server status\u2026",
+          footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} catalog slots \u00b7 {serverList} server-list slots",
+          footerUnreachable: "Server status unreachable",
+          footerTagline: "Protocol v1 \u00b7 Syncs directly into VRChat"
+        },
+        de: {
+          pageTitle: "VR-Video — Globaler Katalog & Web-Remote",
+          heroTitle: "VR-Video — Globaler Katalog",
+          heroSub: "Live-Suche, Smartphone-Remote für VRChat-Räume & Community-Katalog",
+          langSelectAria: "Sprache",
+          tabRemote: "Live-Suche & Remote",
+          tabCatalog: "Globaler Katalog",
+          tabRelay: "Direkt-Fallback-Link",
+          bannerUniversalLead: "Universell für PC, Quest & iOS:",
+          bannerUniversalMid1: "Spiele",
+          bannerUniversalSources: "YouTube VOD/Live & Twitch Livestreams",
+          bannerUniversalMid2: "sowie Medienserver-Inhalte mit 1 Klick direkt im VRChat-Raum ab — ganz ohne lokales",
+          bannerUniversalTail: "auf PC oder Headset.",
+          roomBoundPrefix: "QR-Remote aktiv: verbunden mit",
+          roomBoundHint: "Treffer landen in wenigen Sekunden direkt in deiner VRChat-Instanz.",
+          roomsDisabledNotice: "Web-Remote-Räume sind vom Administrator aktuell deaktiviert.",
+          roomTargetLabel: "Ziel-Raum in VRChat (Room 01–512)",
+          roomPrevAria: "Vorheriger Raum",
+          roomNumberAria: "Raumnummer 1 bis 512",
+          roomNextAria: "Nächster Raum",
+          roomPinLabel: "Raum-PIN (optional, 4 Ziffern)",
+          roomPinPlaceholder: "z. B. 1234",
+          setPinBtn: "PIN setzen / entfernen",
+          setPinTitle: "4 Ziffern zum Sperren eingeben, leer lassen zum Entfernen",
+          refreshRoomBtn: "Raum aktualisieren",
+          pinRequiredNote: "Dieser Raum erfordert eine 4-stellige PIN aus dem In-World-Panel.",
+          roomStatusChecking: "Raum-Status wird geprüft\u2026",
+          roomStatusLoading: "Lade {room}\u2026",
+          roomStatusDisabled: "{room} deaktiviert.",
+          roomStatusCountOne: "{room} \u00b7 1 Eintrag in Warteschlange",
+          roomStatusCountMany: "{room} \u00b7 {count} Einträge in Warteschlange",
+          roomStatusReady: "{room} bereit.",
+          roomStatusUnavailable: "{room} Status derzeit nicht verfügbar.",
+          roomRev: "Rev #{rev}",
+          roomQueueEmpty: "Noch keine Einträge in diesem Raum — suche unten nach Medien und klicke auf \u201eSofort abspielen\u201c oder \u201e+ Warteschlange\u201c.",
+          pillPlayNow: "SOFORT",
+          defaultMediaTitle: "Medium",
+          liveSearchHeading: "Live-Suche (Medienserver, YouTube & Twitch)",
+          liveSearchDesc: "Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube und Twitch-Livestreams (Kanalname oder twitch.tv/kanal) direkt vom Smartphone oder PC und spiele Treffer mit einem Klick sofort im gewählten VRChat-Raum ab oder füge sie zur Warteschlange hinzu.",
+          searchDisabledNotice: "Die öffentliche Live-Suche ist vom Administrator aktuell deaktiviert.",
+          liveQueryPlaceholder: "Titel, Serie, YouTube, Twitch-Kanal oder URL (youtube.com / twitch.tv/...) einfügen\u2026",
+          searchBtn: "Suchen",
+          filterChipsAria: "Suchfilter",
+          filterAll: "Alle",
+          filterMovies: "Filme",
+          filterSeries: "Serien",
+          filterMusic: "Musik",
+          filterYoutube: "YouTube",
+          filterTwitch: "Twitch",
+          directUrlDetected: "Direkte URL erkannt:",
+          btnPlayNowInRoom: "Sofort in {room} abspielen",
+          titlePlayNowInRoom: "Sofort in {room} abspielen",
+          btnPlayNow: "Sofort abspielen",
+          btnQueue: "+ Warteschlange",
+          titleQueueInRoom: "Zur Warteschlange in {room} hinzufügen",
+          btnAddCatalog: "Zum Katalog",
+          btnGlobalCatalog: "+ Globaler Katalog",
+          errRoomsDisabled: "Web-Remote-Räume sind auf diesem Server deaktiviert.",
+          errPinInvalid: "Raum-PIN muss genau 4 Ziffern haben (oder leer lassen zum Entfernen).",
+          btnSaving: "Speichere\u2026",
+          pinSetting: "Setze PIN für {room}\u2026",
+          pinRemoving: "Entferne PIN für {room}\u2026",
+          pinActive: "Raum-PIN aktiv \u2713",
+          pinRemoved: "Raum-PIN entfernt",
+          errPinSaveFallback: "PIN konnte für {room} nicht gespeichert werden (HTTP {status}).",
+          errPinNetwork: "Netzwerkfehler beim Speichern der Raum-PIN.",
+          errNoPlayableUrl: "Dieser Treffer enthält keine abspielbare URL.",
+          btnStarting: "Starte\u2026",
+          btnSending: "Sende\u2026",
+          msgStartingNow: "Starte sofort in {room}\u2026",
+          msgAddingToQueue: "Füge zur Warteschlange in {room} hinzu\u2026",
+          slotSuffix: " (Slot #{slot})",
+          msgStartedNow: "Startet sofort in {room}{slot}...",
+          msgQueued: "Zur Warteschlange in {room} hinzugefügt{slot}...",
+          btnStartedOk: "Startet \u2713",
+          btnQueuedOk: "In Warteschlange \u2713",
+          errSendRoomFallback: "Konnte nicht an {room} senden (HTTP {status}).",
+          errSendRoomNetwork: "Netzwerkfehler beim Senden an {room}.",
+          errCatalogNoUrl: "Keine gültige URL für den Katalog vorhanden.",
+          errCatalogPasscodeFirst: "Bitte zuerst den Community-Passcode im Tab \u201eGlobaler Katalog\u201c eingeben.",
+          msgAddingCatalog: "Füge zum globalen Katalog hinzu\u2026",
+          msgAddedCatalog: "Zum globalen Katalog hinzugefügt{slot}.",
+          btnInCatalogOk: "Im Katalog \u2713",
+          errAddCatalogFallback: "Konnte nicht zum Katalog hinzufügen.",
+          errAddCatalogNetwork: "Netzwerkfehler beim Speichern im Katalog.",
+          defaultEpisodeTitle: "Episode",
+          defaultSeriesName: "Serie",
+          defaultUnknownTitle: "Unbekannter Titel",
+          pillSeries: "SERIE",
+          seasonLabel: "Staffel {n}",
+          seasonSpecials: "Specials",
+          seasonCountOne: "1 Staffel",
+          seasonCountMany: "{n} Staffeln",
+          episodeCountOne: "1 Episode",
+          episodeCountMany: "{n} Episoden",
+          seasonsAria: "Staffeln",
+          seasonAll: "Alle",
+          seriesEmptyQuery: "Keine Serien für \u201e{query}\u201c gefunden.",
+          seriesEmptyAll: "Keine Serien in den verbundenen Server-Listen gefunden.",
+          searchEmptyQuery: "Keine Treffer für \u201e{query}\u201c gefunden.",
+          searchEmptyHint: "Gib oben einen Suchbegriff ein (z. B. Filmtitel, Serie, Song, YouTube-Suche oder Twitch-Kanalname) oder klicke auf \u201eSerien\u201c.",
+          errSearchDisabled: "Die öffentliche Live-Suche ist aktuell deaktiviert.",
+          msgLoadingSeriesQuery: "Lade Serien für \u201e{query}\u201c\u2026",
+          msgLoadingSeriesAll: "Lade alle Serien\u2026",
+          errSeriesDisabledFallback: "Serien-Ansicht ist auf diesem Server deaktiviert.",
+          msgSeriesFoundOne: "1 Serie gefunden.",
+          msgSeriesFoundMany: "{count} Serien gefunden.",
+          errSeriesLoadFallback: "Serien konnten nicht geladen werden (HTTP {status}).",
+          errSeriesNetwork: "Netzwerkfehler beim Laden der Serien.",
+          msgSearchingQuery: "Suche nach \u201e{query}\u201c\u2026",
+          errSearchDisabledFallback: "Live-Suche ist auf diesem Server deaktiviert.",
+          msgResultsFoundOne: "1 Treffer gefunden.",
+          msgResultsFoundMany: "{count} Treffer gefunden.",
+          errSearchFallback: "Suche fehlgeschlagen (HTTP {status}).",
+          errSearchNetwork: "Netzwerkfehler bei der Live-Suche.",
+          catalogDescBefore: "Füge hier YouTube-Videos & -Livestreams, Twitch-Livestreams (twitch.tv/kanal), Audio- (MP3/OGG/WAV/FLAC mit automatischem Visualizer) oder Video-URLs hinzu. Eingereichte Links landen sofort im globalen Katalog und sind in allen VRChat-Welten mit dem VR-Video-Player (PC, Quest & iOS) unter",
+          catalogPlaylistsLabel: "Playlists",
+          catalogDescAfter: " abspielbar.",
+          catalogDisabledNotice: "Das öffentliche Einreichen ist vom Administrator aktuell deaktiviert.",
+          subUrlLabel: "Medien-URL (YouTube, Twitch-Livestream, MP3, MP4 \u2026) *",
+          subUrlPlaceholder: "https://www.youtube.com/watch?v=... oder twitch.tv/kanal oder https://.../song.mp3",
+          subTitleLabel: "Titel (optional — wird sonst aus der URL abgeleitet)",
+          subTitlePlaceholder: "z. B. Lo-Fi Beats Mix",
+          subArtistLabel: "Künstler / Kanal (optional)",
+          subArtistPlaceholder: "z. B. Synthwave Radio",
+          subMediaLabel: "Medientyp",
+          mediaOptAuto: "Automatisch erkennen",
+          mediaOptVideo: "Video",
+          mediaOptAudio: "Nur Audio (Screen-Visualizer)",
+          mediaOptLive: "Livestream",
+          subByLabel: "Dein Name / Nickname (optional)",
+          subByPlaceholder: "VRChat-Name",
+          subPasscodeLabel: "Community-Passcode *",
+          subPasscodePlaceholder: "Passcode vom Server-Admin",
+          submitBtn: "Zum globalen Katalog hinzufügen",
+          refreshCatalogBtn: "Katalog aktualisieren",
+          catalogHeading: "Aktueller Community-Katalog",
+          catalogSearchPlaceholder: "Suchen...",
+          catalogEmptyFiltered: "Keine passenden Einträge gefunden.",
+          catalogEmptyAll: "Noch keine Community-Einträge vorhanden — reiche oben den ersten Link ein!",
+          slotPill: "Slot #{slot}",
+          submittedBy: "eingereicht von {name}",
+          btnPlayNowRoomShort: "Sofort ({room})",
+          btnCopyUrl: "URL kopieren",
+          msgSlotLinkCopied: "Slot-Link kopiert: {url}",
+          errCatalogLoad: "Community-Katalog konnte nicht geladen werden.",
+          errInvalidMediaUrl: "Bitte eine gültige http:// oder https:// URL (oder youtube.com / twitch.tv/kanal) eingeben.",
+          msgCheckingSavingUrl: "Prüfe & speichere URL...",
+          msgCatalogAlreadyExisted: "URL war bereits im Katalog und wurde nach oben gerückt{slot}.",
+          msgCatalogSaved: "Gespeichert! Jetzt in allen VRChat-Welten im Katalog verfügbar{slot}.",
+          errSaveFallback: "Fehler beim Speichern.",
+          errSubmitNetwork: "Netzwerkfehler beim Senden.",
+          relayDesc: "Für einmalige Links ohne Eintrag im globalen Katalog: wandle hier eine YouTube-, Twitch-Livestream- oder Medien-URL in einen direkten VRChat-Fallback-Link um und füge ihn direkt in das URL-Feld im Player ein.",
+          relayUrlLabel: "Medien-URL (YouTube, Twitch-Livestream, Direkt-Link)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... oder twitch.tv/kanal",
+          relayPlatformLabel: "Zielplattform",
+          platformPc: "PC (Standard / 1080p)",
+          platformAndroid: "Quest / Android (HTTPS H.264)",
+          platformIos: "iOS (HTTPS H.264 / HLS)",
+          relayModeLabel: "Modus",
+          relayModeAuto: "Automatisch (Video / Audio-Visualizer)",
+          relayModeAudio: "Nur Audio (Visualizer erzwingen)",
+          relayOutputLabel: "Fertiger VRChat-Fallback-Link",
+          relayOutputPlaceholder: "URL oben einfügen...",
+          btnCopyLink: "Link kopieren",
+          btnClear: "Leeren",
+          errRelayInvalidUrl: "Bitte eine vollständige http:// oder https:// URL (oder youtube.com / twitch.tv/kanal) eingeben.",
+          msgFallbackLinkCopied: "Fallback-Link kopiert — jetzt im VRChat-Player einfügen!",
+          footerChecking: "Prüfe Serverstatus\u2026",
+          footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} Katalog-Slots \u00b7 {serverList} Server-Listen-Slots",
+          footerUnreachable: "Serverstatus nicht erreichbar",
+          footerTagline: "Protokoll v1 \u00b7 Direkt in VRChat syncbar"
+        },
+        ja: {
+          pageTitle: "VR-Video — グローバルカタログ＆Webリモート",
+          heroTitle: "VR-Video — グローバルカタログ",
+          heroSub: "ライブ検索・VRChatルーム用スマホリモート＆コミュニティカタログ",
+          langSelectAria: "言語",
+          tabRemote: "ライブ検索＆リモート",
+          tabCatalog: "グローバルカタログ",
+          tabRelay: "直接フォールバックリンク",
+          bannerUniversalLead: "PC・Quest・iOS対応：",
+          bannerUniversalMid1: "ワンクリックで",
+          bannerUniversalSources: "YouTube VOD/ライブ・Twitchライブ配信",
+          bannerUniversalMid2: "やメディアサーバーのコンテンツをVRChatルームで直接再生 — ローカルの",
+          bannerUniversalTail: "をPCやヘッドセットに入れる必要はありません。",
+          roomBoundPrefix: "QRリモート接続中：",
+          roomBoundHint: "選んだメディアは数秒でVRChatインスタンスに届きます。",
+          roomsDisabledNotice: "Webリモートルームは現在管理者により無効化されています。",
+          roomTargetLabel: "送信先のVRChatルーム（Room 01–512）",
+          roomPrevAria: "前のルーム",
+          roomNumberAria: "ルーム番号 1〜512",
+          roomNextAria: "次のルーム",
+          roomPinLabel: "ルームPIN（任意・4桁）",
+          roomPinPlaceholder: "例: 1234",
+          setPinBtn: "PIN設定 / 解除",
+          setPinTitle: "4桁入力でロック、空欄で解除",
+          refreshRoomBtn: "ルームを更新",
+          pinRequiredNote: "このルームにはワールド内パネルの4桁PINが必要です。",
+          roomStatusChecking: "ルーム状態を確認中\u2026",
+          roomStatusLoading: "{room} を読み込み中\u2026",
+          roomStatusDisabled: "{room} は無効です。",
+          roomStatusCountOne: "{room} \u00b7 キューに1件",
+          roomStatusCountMany: "{room} \u00b7 キューに{count}件",
+          roomStatusReady: "{room} の準備ができました。",
+          roomStatusUnavailable: "{room} の状態は現在取得できません。",
+          roomRev: "Rev #{rev}",
+          roomQueueEmpty: "このルームにはまだ項目がありません — 下からメディアを検索して「今すぐ再生」または「+ キュー」を押してください。",
+          pillPlayNow: "今すぐ",
+          defaultMediaTitle: "メディア",
+          liveSearchHeading: "ライブ検索（メディアサーバー・YouTube・Twitch）",
+          liveSearchDesc: "接続済みのJellyfin・カタログ、YouTube、Twitchライブ配信（チャンネル名または twitch.tv/channel）をスマホやPCから直接検索し、ワンクリックでVRChatルームに即再生またはキュー追加できます。",
+          searchDisabledNotice: "公開ライブ検索は現在管理者により無効化されています。",
+          liveQueryPlaceholder: "タイトル・シリーズ・YouTube・Twitchチャンネル・URL（youtube.com / twitch.tv/...）を入力\u2026",
+          searchBtn: "検索",
+          filterChipsAria: "検索フィルター",
+          filterAll: "すべて",
+          filterMovies: "映画",
+          filterSeries: "シリーズ",
+          filterMusic: "音楽",
+          filterYoutube: "YouTube",
+          filterTwitch: "Twitch",
+          directUrlDetected: "直接URLを検出：",
+          btnPlayNowInRoom: "{room} で今すぐ再生",
+          titlePlayNowInRoom: "{room} で今すぐ再生",
+          btnPlayNow: "今すぐ再生",
+          btnQueue: "+ キュー",
+          titleQueueInRoom: "{room} のキューに追加",
+          btnAddCatalog: "+ カタログ",
+          btnGlobalCatalog: "+ グローバルカタログ",
+          errRoomsDisabled: "このサーバーではWebリモートルームが無効です。",
+          errPinInvalid: "ルームPINは4桁の数字で入力してください（解除する場合は空欄）。",
+          btnSaving: "保存中\u2026",
+          pinSetting: "{room} のPINを設定中\u2026",
+          pinRemoving: "{room} のPINを解除中\u2026",
+          pinActive: "ルームPIN有効 \u2713",
+          pinRemoved: "ルームPINを解除しました",
+          errPinSaveFallback: "{room} のPINを保存できませんでした（HTTP {status}）。",
+          errPinNetwork: "ルームPIN保存中にネットワークエラーが発生しました。",
+          errNoPlayableUrl: "この結果には再生可能なURLが含まれていません。",
+          btnStarting: "開始中\u2026",
+          btnSending: "送信中\u2026",
+          msgStartingNow: "{room} で今すぐ再生を開始中\u2026",
+          msgAddingToQueue: "{room} のキューに追加中\u2026",
+          slotSuffix: "（スロット #{slot}）",
+          msgStartedNow: "{room} で再生を開始しました{slot}...",
+          msgQueued: "{room} のキューに追加しました{slot}...",
+          btnStartedOk: "再生開始 \u2713",
+          btnQueuedOk: "追加済み \u2713",
+          errSendRoomFallback: "{room} に送信できませんでした（HTTP {status}）。",
+          errSendRoomNetwork: "{room} への送信中にネットワークエラーが発生しました。",
+          errCatalogNoUrl: "カタログ用の有効なURLがありません。",
+          errCatalogPasscodeFirst: "先に「グローバルカタログ」タブでコミュニティパスコードを入力してください。",
+          msgAddingCatalog: "グローバルカタログに追加中\u2026",
+          msgAddedCatalog: "グローバルカタログに追加しました{slot}。",
+          btnInCatalogOk: "登録済み \u2713",
+          errAddCatalogFallback: "カタログに追加できませんでした。",
+          errAddCatalogNetwork: "カタログ保存中にネットワークエラーが発生しました。",
+          defaultEpisodeTitle: "エピソード",
+          defaultSeriesName: "シリーズ",
+          defaultUnknownTitle: "タイトル不明",
+          pillSeries: "シリーズ",
+          seasonLabel: "シーズン {n}",
+          seasonSpecials: "スペシャル",
+          seasonCountOne: "1シーズン",
+          seasonCountMany: "{n}シーズン",
+          episodeCountOne: "1エピソード",
+          episodeCountMany: "{n}エピソード",
+          seasonsAria: "シーズン",
+          seasonAll: "すべて",
+          seriesEmptyQuery: "「{query}」に一致するシリーズは見つかりませんでした。",
+          seriesEmptyAll: "接続済みのサーバーリストにシリーズが見つかりませんでした。",
+          searchEmptyQuery: "「{query}」の検索結果はありません。",
+          searchEmptyHint: "上に検索語（映画名・シリーズ・曲名・YouTube検索・Twitchチャンネル名など）を入力するか、「シリーズ」をクリックしてください。",
+          errSearchDisabled: "公開ライブ検索は現在無効です。",
+          msgLoadingSeriesQuery: "「{query}」のシリーズを読み込み中\u2026",
+          msgLoadingSeriesAll: "すべてのシリーズを読み込み中\u2026",
+          errSeriesDisabledFallback: "このサーバーではシリーズ表示が無効です。",
+          msgSeriesFoundOne: "1件のシリーズが見つかりました。",
+          msgSeriesFoundMany: "{count}件のシリーズが見つかりました。",
+          errSeriesLoadFallback: "シリーズを読み込めませんでした（HTTP {status}）。",
+          errSeriesNetwork: "シリーズ読み込み中にネットワークエラーが発生しました。",
+          msgSearchingQuery: "「{query}」を検索中\u2026",
+          errSearchDisabledFallback: "このサーバーではライブ検索が無効です。",
+          msgResultsFoundOne: "1件見つかりました。",
+          msgResultsFoundMany: "{count}件見つかりました。",
+          errSearchFallback: "検索に失敗しました（HTTP {status}）。",
+          errSearchNetwork: "ライブ検索中にネットワークエラーが発生しました。",
+          catalogDescBefore: "YouTube動画・ライブ、Twitchライブ配信（twitch.tv/channel）、音声（MP3/OGG/WAV/FLAC・自動ビジュアライザー対応）、または動画URLをここに追加できます。登録されたリンクは即座にグローバルカタログに反映され、VR-Videoプレイヤー（PC・Quest・iOS）対応の全VRChatワールドで",
+          catalogPlaylistsLabel: "プレイリスト",
+          catalogDescAfter: " から再生できます。",
+          catalogDisabledNotice: "公開投稿は現在管理者により無効化されています。",
+          subUrlLabel: "メディアURL（YouTube・Twitchライブ・MP3・MP4 など）*",
+          subUrlPlaceholder: "https://www.youtube.com/watch?v=... または twitch.tv/channel または https://.../song.mp3",
+          subTitleLabel: "タイトル（任意 — 未入力時はURLから自動取得）",
+          subTitlePlaceholder: "例: Lo-Fi Beats Mix",
+          subArtistLabel: "アーティスト / チャンネル（任意）",
+          subArtistPlaceholder: "例: Synthwave Radio",
+          subMediaLabel: "メディア種別",
+          mediaOptAuto: "自動判別",
+          mediaOptVideo: "動画",
+          mediaOptAudio: "音声のみ（画面ビジュアライザー）",
+          mediaOptLive: "ライブ配信",
+          subByLabel: "あなたの名前 / ニックネーム（任意）",
+          subByPlaceholder: "VRChat名",
+          subPasscodeLabel: "コミュニティパスコード *",
+          subPasscodePlaceholder: "サーバー管理者のパスコード",
+          submitBtn: "グローバルカタログに追加",
+          refreshCatalogBtn: "カタログを更新",
+          catalogHeading: "現在のコミュニティカタログ",
+          catalogSearchPlaceholder: "検索...",
+          catalogEmptyFiltered: "一致する項目が見つかりませんでした。",
+          catalogEmptyAll: "まだコミュニティ項目がありません — 上から最初のリンクを登録しましょう！",
+          slotPill: "スロット #{slot}",
+          submittedBy: "投稿者: {name}",
+          btnPlayNowRoomShort: "今すぐ再生 ({room})",
+          btnCopyUrl: "URLをコピー",
+          msgSlotLinkCopied: "スロットリンクをコピーしました: {url}",
+          errCatalogLoad: "コミュニティカタログを読み込めませんでした。",
+          errInvalidMediaUrl: "有効な http:// または https:// URL（または youtube.com / twitch.tv/channel）を入力してください。",
+          msgCheckingSavingUrl: "URLを確認して保存中...",
+          msgCatalogAlreadyExisted: "このURLはすでにカタログにあり、先頭に移動しました{slot}。",
+          msgCatalogSaved: "保存しました！すべてのVRChatワールドのカタログから利用できます{slot}。",
+          errSaveFallback: "保存中にエラーが発生しました。",
+          errSubmitNetwork: "送信中にネットワークエラーが発生しました。",
+          relayDesc: "グローバルカタログに追加せず一度だけ再生したいリンク向け：YouTube・Twitchライブ配信・メディアURLを直接VRChat用フォールバックリンクに変換し、プレイヤーのURL欄に貼り付けられます。",
+          relayUrlLabel: "メディアURL（YouTube・Twitchライブ・直接リンク）",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... または twitch.tv/channel",
+          relayPlatformLabel: "対象プラットフォーム",
+          platformPc: "PC（標準 / 1080p）",
+          platformAndroid: "Quest / Android（HTTPS H.264）",
+          platformIos: "iOS（HTTPS H.264 / HLS）",
+          relayModeLabel: "モード",
+          relayModeAuto: "自動（動画 / 音声ビジュアライザー）",
+          relayModeAudio: "音声のみ（ビジュアライザー強制）",
+          relayOutputLabel: "生成されたVRChatフォールバックリンク",
+          relayOutputPlaceholder: "上にURLを貼り付けてください...",
+          btnCopyLink: "リンクをコピー",
+          btnClear: "クリア",
+          errRelayInvalidUrl: "完全な http:// または https:// URL（または youtube.com / twitch.tv/channel）を入力してください。",
+          msgFallbackLinkCopied: "フォールバックリンクをコピーしました — VRChatプレイヤーに貼り付けてください！",
+          footerChecking: "サーバーステータスを確認中\u2026",
+          footerHealthStatus: "yt-dlp {ytdlp} \u00b7 カタログスロット {catalog} \u00b7 サーバーリストスロット {serverList}",
+          footerUnreachable: "サーバーステータスに接続できません",
+          footerTagline: "プロトコル v1 \u00b7 VRChatに直接同期"
+        },
+        fr: {
+          pageTitle: "VR-Video — Catalogue mondial & Télécommande Web",
+          heroTitle: "VR-Video — Catalogue mondial",
+          heroSub: "Recherche en direct, télécommande mobile pour salles VRChat & catalogue communautaire",
+          langSelectAria: "Langue",
+          tabRemote: "Recherche & Télécommande",
+          tabCatalog: "Catalogue mondial",
+          tabRelay: "Lien direct de secours",
+          bannerUniversalLead: "Universel pour PC, Quest & iOS :",
+          bannerUniversalMid1: "Lancez",
+          bannerUniversalSources: "YouTube VOD/Live & streams Twitch",
+          bannerUniversalMid2: "ainsi que les contenus du serveur média en 1 clic dans votre salle VRChat — sans",
+          bannerUniversalTail: "local sur PC ou casque.",
+          roomBoundPrefix: "Télécommande QR active : connecté à",
+          roomBoundHint: "Les résultats arrivent en quelques secondes dans votre instance VRChat.",
+          roomsDisabledNotice: "Les salles de télécommande Web sont actuellement désactivées par l'administrateur.",
+          roomTargetLabel: "Salle cible dans VRChat (Room 01–512)",
+          roomPrevAria: "Salle précédente",
+          roomNumberAria: "Numéro de salle 1 à 512",
+          roomNextAria: "Salle suivante",
+          roomPinLabel: "PIN de salle (optionnel, 4 chiffres)",
+          roomPinPlaceholder: "ex. 1234",
+          setPinBtn: "Définir / Retirer le PIN",
+          setPinTitle: "Saisissez 4 chiffres pour verrouiller, laissez vide pour retirer",
+          refreshRoomBtn: "Actualiser la salle",
+          pinRequiredNote: "Cette salle nécessite un PIN à 4 chiffres affiché dans le monde.",
+          roomStatusChecking: "Vérification de la salle\u2026",
+          roomStatusLoading: "Chargement de {room}\u2026",
+          roomStatusDisabled: "{room} désactivée.",
+          roomStatusCountOne: "{room} \u00b7 1 élément en file",
+          roomStatusCountMany: "{room} \u00b7 {count} éléments en file",
+          roomStatusReady: "{room} prête.",
+          roomStatusUnavailable: "Statut de {room} indisponible.",
+          roomRev: "Rév. #{rev}",
+          roomQueueEmpty: "Aucun élément dans cette salle — recherchez un média ci-dessous et cliquez sur \u00ab Lire maintenant \u00bb ou \u00ab + File \u00bb.",
+          pillPlayNow: "DIRECT",
+          defaultMediaTitle: "Média",
+          liveSearchHeading: "Recherche en direct (Serveur média, YouTube & Twitch)",
+          liveSearchDesc: "Recherchez dans les bibliothèques Jellyfin/catalogue connectées, YouTube et les streams Twitch (nom de chaîne ou twitch.tv/chaine) depuis votre téléphone ou PC, puis lancez-les en un clic dans votre salle VRChat ou ajoutez-les à la file.",
+          searchDisabledNotice: "La recherche publique en direct est actuellement désactivée par l'administrateur.",
+          liveQueryPlaceholder: "Titre, série, YouTube, chaîne Twitch ou coller une URL (youtube.com / twitch.tv/...)\u2026",
+          searchBtn: "Rechercher",
+          filterChipsAria: "Filtres de recherche",
+          filterAll: "Tous",
+          filterMovies: "Films",
+          filterSeries: "Séries",
+          filterMusic: "Musique",
+          filterYoutube: "YouTube",
+          filterTwitch: "Twitch",
+          directUrlDetected: "URL directe détectée :",
+          btnPlayNowInRoom: "Lire dans {room}",
+          titlePlayNowInRoom: "Lire immédiatement dans {room}",
+          btnPlayNow: "Lire maintenant",
+          btnQueue: "+ File",
+          titleQueueInRoom: "Ajouter à la file de {room}",
+          btnAddCatalog: "+ Catalogue",
+          btnGlobalCatalog: "+ Catalogue mondial",
+          errRoomsDisabled: "Les salles de télécommande Web sont désactivées sur ce serveur.",
+          errPinInvalid: "Le PIN de salle doit contenir exactement 4 chiffres (ou rester vide pour le retirer).",
+          btnSaving: "Enregistrement\u2026",
+          pinSetting: "Définition du PIN pour {room}\u2026",
+          pinRemoving: "Suppression du PIN pour {room}\u2026",
+          pinActive: "PIN de salle actif \u2713",
+          pinRemoved: "PIN de salle retiré",
+          errPinSaveFallback: "Impossible d'enregistrer le PIN pour {room} (HTTP {status}).",
+          errPinNetwork: "Erreur réseau lors de l'enregistrement du PIN.",
+          errNoPlayableUrl: "Ce résultat ne contient aucune URL lisible.",
+          btnStarting: "Lancement\u2026",
+          btnSending: "Envoi\u2026",
+          msgStartingNow: "Lancement immédiat dans {room}\u2026",
+          msgAddingToQueue: "Ajout à la file dans {room}\u2026",
+          slotSuffix: " (Slot #{slot})",
+          msgStartedNow: "Lecture immédiate dans {room}{slot}...",
+          msgQueued: "Ajouté à la file dans {room}{slot}...",
+          btnStartedOk: "Lancé \u2713",
+          btnQueuedOk: "En file \u2713",
+          errSendRoomFallback: "Impossible d'envoyer vers {room} (HTTP {status}).",
+          errSendRoomNetwork: "Erreur réseau lors de l'envoi vers {room}.",
+          errCatalogNoUrl: "Aucune URL valide pour le catalogue.",
+          errCatalogPasscodeFirst: "Veuillez d'abord saisir le code communautaire dans l'onglet \u00ab Catalogue mondial \u00bb.",
+          msgAddingCatalog: "Ajout au catalogue mondial\u2026",
+          msgAddedCatalog: "Ajouté au catalogue mondial{slot}.",
+          btnInCatalogOk: "Dans le catalogue \u2713",
+          errAddCatalogFallback: "Impossible d'ajouter au catalogue.",
+          errAddCatalogNetwork: "Erreur réseau lors de l'enregistrement dans le catalogue.",
+          defaultEpisodeTitle: "Épisode",
+          defaultSeriesName: "Série",
+          defaultUnknownTitle: "Titre inconnu",
+          pillSeries: "SÉRIE",
+          seasonLabel: "Saison {n}",
+          seasonSpecials: "Spéciaux",
+          seasonCountOne: "1 saison",
+          seasonCountMany: "{n} saisons",
+          episodeCountOne: "1 épisode",
+          episodeCountMany: "{n} épisodes",
+          seasonsAria: "Saisons",
+          seasonAll: "Toutes",
+          seriesEmptyQuery: "Aucune série trouvée pour \u00ab {query} \u00bb.",
+          seriesEmptyAll: "Aucune série trouvée dans les listes serveur connectées.",
+          searchEmptyQuery: "Aucun résultat trouvé pour \u00ab {query} \u00bb.",
+          searchEmptyHint: "Saisissez un terme ci-dessus (ex. film, série, chanson, recherche YouTube ou chaîne Twitch) ou cliquez sur \u00ab Séries \u00bb.",
+          errSearchDisabled: "La recherche publique en direct est actuellement désactivée.",
+          msgLoadingSeriesQuery: "Chargement des séries pour \u00ab {query} \u00bb\u2026",
+          msgLoadingSeriesAll: "Chargement de toutes les séries\u2026",
+          errSeriesDisabledFallback: "La vue séries est désactivée sur ce serveur.",
+          msgSeriesFoundOne: "1 série trouvée.",
+          msgSeriesFoundMany: "{count} séries trouvées.",
+          errSeriesLoadFallback: "Impossible de charger les séries (HTTP {status}).",
+          errSeriesNetwork: "Erreur réseau lors du chargement des séries.",
+          msgSearchingQuery: "Recherche de \u00ab {query} \u00bb\u2026",
+          errSearchDisabledFallback: "La recherche en direct est désactivée sur ce serveur.",
+          msgResultsFoundOne: "1 résultat trouvé.",
+          msgResultsFoundMany: "{count} résultats trouvés.",
+          errSearchFallback: "Échec de la recherche (HTTP {status}).",
+          errSearchNetwork: "Erreur réseau lors de la recherche en direct.",
+          catalogDescBefore: "Ajoutez ici des vidéos et directs YouTube, des streams Twitch (twitch.tv/chaine), des URL audio (MP3/OGG/WAV/FLAC avec visualiseur automatique) ou vidéo. Les liens soumis apparaissent immédiatement dans le catalogue mondial et sont lisibles dans tous les mondes VRChat équipés du lecteur VR-Video (PC, Quest & iOS) dans",
+          catalogPlaylistsLabel: "Playlists",
+          catalogDescAfter: ".",
+          catalogDisabledNotice: "Les soumissions publiques sont actuellement désactivées par l'administrateur.",
+          subUrlLabel: "URL du média (YouTube, stream Twitch, MP3, MP4 \u2026) *",
+          subUrlPlaceholder: "https://www.youtube.com/watch?v=... ou twitch.tv/chaine ou https://.../song.mp3",
+          subTitleLabel: "Titre (optionnel — déduit de l'URL si vide)",
+          subTitlePlaceholder: "ex. Lo-Fi Beats Mix",
+          subArtistLabel: "Artiste / Chaîne (optionnel)",
+          subArtistPlaceholder: "ex. Synthwave Radio",
+          subMediaLabel: "Type de média",
+          mediaOptAuto: "Détection automatique",
+          mediaOptVideo: "Vidéo",
+          mediaOptAudio: "Audio uniquement (Visualiseur d'écran)",
+          mediaOptLive: "Direct",
+          subByLabel: "Votre nom / pseudo (optionnel)",
+          subByPlaceholder: "Nom VRChat",
+          subPasscodeLabel: "Code communautaire *",
+          subPasscodePlaceholder: "Code fourni par l'admin serveur",
+          submitBtn: "Ajouter au catalogue mondial",
+          refreshCatalogBtn: "Actualiser le catalogue",
+          catalogHeading: "Catalogue communautaire actuel",
+          catalogSearchPlaceholder: "Rechercher...",
+          catalogEmptyFiltered: "Aucun élément correspondant trouvé.",
+          catalogEmptyAll: "Aucune entrée communautaire pour le moment — soumettez le premier lien ci-dessus !",
+          slotPill: "Slot #{slot}",
+          submittedBy: "proposé par {name}",
+          btnPlayNowRoomShort: "Lire ({room})",
+          btnCopyUrl: "Copier l'URL",
+          msgSlotLinkCopied: "Lien du slot copié : {url}",
+          errCatalogLoad: "Impossible de charger le catalogue communautaire.",
+          errInvalidMediaUrl: "Veuillez saisir une URL http:// ou https:// valide (ou youtube.com / twitch.tv/chaine).",
+          msgCheckingSavingUrl: "Vérification et enregistrement de l'URL...",
+          msgCatalogAlreadyExisted: "L'URL figurait déjà dans le catalogue et a été remontée en haut{slot}.",
+          msgCatalogSaved: "Enregistré ! Désormais disponible dans le catalogue de tous les mondes VRChat{slot}.",
+          errSaveFallback: "Erreur lors de l'enregistrement.",
+          errSubmitNetwork: "Erreur réseau lors de l'envoi.",
+          relayDesc: "Pour des liens ponctuels sans ajout au catalogue mondial : convertissez une URL YouTube, Twitch ou média en lien direct VRChat de secours et collez-le dans le champ URL du lecteur.",
+          relayUrlLabel: "URL du média (YouTube, stream Twitch, lien direct)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... ou twitch.tv/chaine",
+          relayPlatformLabel: "Plateforme cible",
+          platformPc: "PC (Standard / 1080p)",
+          platformAndroid: "Quest / Android (HTTPS H.264)",
+          platformIos: "iOS (HTTPS H.264 / HLS)",
+          relayModeLabel: "Mode",
+          relayModeAuto: "Automatique (Vidéo / Visualiseur audio)",
+          relayModeAudio: "Audio uniquement (Forcer le visualiseur)",
+          relayOutputLabel: "Lien direct VRChat prêt",
+          relayOutputPlaceholder: "Collez une URL ci-dessus...",
+          btnCopyLink: "Copier le lien",
+          btnClear: "Effacer",
+          errRelayInvalidUrl: "Veuillez saisir une URL http:// ou https:// complète (ou youtube.com / twitch.tv/chaine).",
+          msgFallbackLinkCopied: "Lien de secours copié — collez-le maintenant dans votre lecteur VRChat !",
+          footerChecking: "Vérification du statut du serveur\u2026",
+          footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} slots catalogue \u00b7 {serverList} slots serveur",
+          footerUnreachable: "Statut du serveur inaccessible",
+          footerTagline: "Protocole v1 \u00b7 Synchronisé directement dans VRChat"
+        },
+        es: {
+          pageTitle: "VR-Video — Catálogo global y control remoto web",
+          heroTitle: "VR-Video — Catálogo global",
+          heroSub: "Búsqueda en vivo, control remoto móvil para salas VRChat y catálogo comunitario",
+          langSelectAria: "Idioma",
+          tabRemote: "Búsqueda y Control Remoto",
+          tabCatalog: "Catálogo global",
+          tabRelay: "Enlace directo alternativo",
+          bannerUniversalLead: "Universal para PC, Quest e iOS:",
+          bannerUniversalMid1: "Reproduce",
+          bannerUniversalSources: "YouTube VOD/Live y directos de Twitch",
+          bannerUniversalMid2: "así como contenido del servidor multimedia con 1 clic en tu sala de VRChat — sin",
+          bannerUniversalTail: "local en PC o visor.",
+          roomBoundPrefix: "Control remoto QR activo: conectado a",
+          roomBoundHint: "Los resultados llegan en pocos segundos directamente a tu instancia de VRChat.",
+          roomsDisabledNotice: "Las salas de control remoto web están desactivadas actualmente por el administrador.",
+          roomTargetLabel: "Sala de destino en VRChat (Room 01–512)",
+          roomPrevAria: "Sala anterior",
+          roomNumberAria: "Número de sala 1 a 512",
+          roomNextAria: "Sala siguiente",
+          roomPinLabel: "PIN de sala (opcional, 4 dígitos)",
+          roomPinPlaceholder: "ej. 1234",
+          setPinBtn: "Fijar / Quitar PIN",
+          setPinTitle: "Introduce 4 dígitos para bloquear, deja vacío para quitar",
+          refreshRoomBtn: "Actualizar sala",
+          pinRequiredNote: "Esta sala requiere un PIN de 4 dígitos del panel en el mundo.",
+          roomStatusChecking: "Comprobando estado de la sala\u2026",
+          roomStatusLoading: "Cargando {room}\u2026",
+          roomStatusDisabled: "{room} desactivada.",
+          roomStatusCountOne: "{room} \u00b7 1 elemento en cola",
+          roomStatusCountMany: "{room} \u00b7 {count} elementos en cola",
+          roomStatusReady: "{room} lista.",
+          roomStatusUnavailable: "Estado de {room} no disponible.",
+          roomRev: "Rev #{rev}",
+          roomQueueEmpty: "Aún no hay elementos en esta sala — busca contenido abajo y pulsa \u00abReproducir ahora\u00bb o \u00ab+ Cola\u00bb.",
+          pillPlayNow: "AHORA",
+          defaultMediaTitle: "Medio",
+          liveSearchHeading: "Búsqueda en vivo (Servidor multimedia, YouTube y Twitch)",
+          liveSearchDesc: "Busca en bibliotecas Jellyfin/catálogo conectadas, YouTube y directos de Twitch (nombre de canal o twitch.tv/canal) desde tu móvil o PC, y reprodúcelos al instante en la sala de VRChat elegida o añádelos a la cola.",
+          searchDisabledNotice: "La búsqueda pública en vivo está desactivada actualmente por el administrador.",
+          liveQueryPlaceholder: "Título, serie, YouTube, canal de Twitch o pega una URL (youtube.com / twitch.tv/...)\u2026",
+          searchBtn: "Buscar",
+          filterChipsAria: "Filtros de búsqueda",
+          filterAll: "Todos",
+          filterMovies: "Películas",
+          filterSeries: "Series",
+          filterMusic: "Música",
+          filterYoutube: "YouTube",
+          filterTwitch: "Twitch",
+          directUrlDetected: "URL directa detectada:",
+          btnPlayNowInRoom: "Reproducir ahora en {room}",
+          titlePlayNowInRoom: "Reproducir ahora en {room}",
+          btnPlayNow: "Reproducir ahora",
+          btnQueue: "+ Cola",
+          titleQueueInRoom: "Añadir a la cola en {room}",
+          btnAddCatalog: "+ Catálogo",
+          btnGlobalCatalog: "+ Catálogo global",
+          errRoomsDisabled: "Las salas de control remoto web están desactivadas en este servidor.",
+          errPinInvalid: "El PIN de la sala debe tener exactamente 4 dígitos (o dejarse vacío para quitarlo).",
+          btnSaving: "Guardando\u2026",
+          pinSetting: "Estableciendo PIN para {room}\u2026",
+          pinRemoving: "Eliminando PIN para {room}\u2026",
+          pinActive: "PIN de sala activo \u2713",
+          pinRemoved: "PIN de sala eliminado",
+          errPinSaveFallback: "No se pudo guardar el PIN para {room} (HTTP {status}).",
+          errPinNetwork: "Error de red al guardar el PIN de la sala.",
+          errNoPlayableUrl: "Este resultado no contiene una URL reproducible.",
+          btnStarting: "Iniciando\u2026",
+          btnSending: "Enviando\u2026",
+          msgStartingNow: "Iniciando al instante en {room}\u2026",
+          msgAddingToQueue: "Añadiendo a la cola en {room}\u2026",
+          slotSuffix: " (Slot #{slot})",
+          msgStartedNow: "Reproduciendo ahora en {room}{slot}...",
+          msgQueued: "Añadido a la cola en {room}{slot}...",
+          btnStartedOk: "Iniciando \u2713",
+          btnQueuedOk: "En cola \u2713",
+          errSendRoomFallback: "No se pudo enviar a {room} (HTTP {status}).",
+          errSendRoomNetwork: "Error de red al enviar a {room}.",
+          errCatalogNoUrl: "No hay una URL válida para el catálogo.",
+          errCatalogPasscodeFirst: "Introduce primero el código comunitario en la pestaña \u00abCatálogo global\u00bb.",
+          msgAddingCatalog: "Añadiendo al catálogo global\u2026",
+          msgAddedCatalog: "Añadido al catálogo global{slot}.",
+          btnInCatalogOk: "En catálogo \u2713",
+          errAddCatalogFallback: "No se pudo añadir al catálogo.",
+          errAddCatalogNetwork: "Error de red al guardar en el catálogo.",
+          defaultEpisodeTitle: "Episodio",
+          defaultSeriesName: "Serie",
+          defaultUnknownTitle: "Título desconocido",
+          pillSeries: "SERIE",
+          seasonLabel: "Temporada {n}",
+          seasonSpecials: "Especiales",
+          seasonCountOne: "1 temporada",
+          seasonCountMany: "{n} temporadas",
+          episodeCountOne: "1 episodio",
+          episodeCountMany: "{n} episodios",
+          seasonsAria: "Temporadas",
+          seasonAll: "Todas",
+          seriesEmptyQuery: "No se encontraron series para \u00ab{query}\u00bb.",
+          seriesEmptyAll: "No se encontraron series en las listas del servidor conectadas.",
+          searchEmptyQuery: "No se encontraron resultados para \u00ab{query}\u00bb.",
+          searchEmptyHint: "Introduce un término arriba (ej. película, serie, canción, búsqueda de YouTube o canal de Twitch) o pulsa \u00abSeries\u00bb.",
+          errSearchDisabled: "La búsqueda pública en vivo está desactivada actualmente.",
+          msgLoadingSeriesQuery: "Cargando series para \u00ab{query}\u00bb\u2026",
+          msgLoadingSeriesAll: "Cargando todas las series\u2026",
+          errSeriesDisabledFallback: "La vista de series está desactivada en este servidor.",
+          msgSeriesFoundOne: "1 serie encontrada.",
+          msgSeriesFoundMany: "{count} series encontradas.",
+          errSeriesLoadFallback: "No se pudieron cargar las series (HTTP {status}).",
+          errSeriesNetwork: "Error de red al cargar las series.",
+          msgSearchingQuery: "Buscando \u00ab{query}\u00bb\u2026",
+          errSearchDisabledFallback: "La búsqueda en vivo está desactivada en este servidor.",
+          msgResultsFoundOne: "1 resultado encontrado.",
+          msgResultsFoundMany: "{count} resultados encontrados.",
+          errSearchFallback: "Error en la búsqueda (HTTP {status}).",
+          errSearchNetwork: "Error de red durante la búsqueda en vivo.",
+          catalogDescBefore: "Añade aquí vídeos y directos de YouTube, directos de Twitch (twitch.tv/canal), audio (MP3/OGG/WAV/FLAC con visualizador automático) o URLs de vídeo. Los enlaces enviados aparecen al instante en el catálogo global y se pueden reproducir en todos los mundos de VRChat con el reproductor VR-Video (PC, Quest e iOS) en",
+          catalogPlaylistsLabel: "Playlists",
+          catalogDescAfter: ".",
+          catalogDisabledNotice: "Los envíos públicos están desactivados actualmente por el administrador.",
+          subUrlLabel: "URL multimedia (YouTube, directo de Twitch, MP3, MP4 \u2026) *",
+          subUrlPlaceholder: "https://www.youtube.com/watch?v=... o twitch.tv/canal o https://.../song.mp3",
+          subTitleLabel: "Título (opcional — se obtiene de la URL si se omite)",
+          subTitlePlaceholder: "ej. Lo-Fi Beats Mix",
+          subArtistLabel: "Artista / Canal (opcional)",
+          subArtistPlaceholder: "ej. Synthwave Radio",
+          subMediaLabel: "Tipo de medio",
+          mediaOptAuto: "Detección automática",
+          mediaOptVideo: "Vídeo",
+          mediaOptAudio: "Solo audio (Visualizador de pantalla)",
+          mediaOptLive: "Directo",
+          subByLabel: "Tu nombre / apodo (opcional)",
+          subByPlaceholder: "Nombre de VRChat",
+          subPasscodeLabel: "Código comunitario *",
+          subPasscodePlaceholder: "Código del administrador del servidor",
+          submitBtn: "Añadir al catálogo global",
+          refreshCatalogBtn: "Actualizar catálogo",
+          catalogHeading: "Catálogo comunitario actual",
+          catalogSearchPlaceholder: "Buscar...",
+          catalogEmptyFiltered: "No se encontraron elementos coincidentes.",
+          catalogEmptyAll: "Aún no hay entradas comunitarias — ¡envía el primer enlace arriba!",
+          slotPill: "Slot #{slot}",
+          submittedBy: "enviado por {name}",
+          btnPlayNowRoomShort: "Reproducir ({room})",
+          btnCopyUrl: "Copiar URL",
+          msgSlotLinkCopied: "Enlace del slot copiado: {url}",
+          errCatalogLoad: "No se pudo cargar el catálogo comunitario.",
+          errInvalidMediaUrl: "Introduce una URL http:// o https:// válida (o youtube.com / twitch.tv/canal).",
+          msgCheckingSavingUrl: "Comprobando y guardando URL...",
+          msgCatalogAlreadyExisted: "La URL ya estaba en el catálogo y se movió al principio{slot}.",
+          msgCatalogSaved: "¡Guardado! Ya disponible en el catálogo de todos los mundos de VRChat{slot}.",
+          errSaveFallback: "Error al guardar.",
+          errSubmitNetwork: "Error de red al enviar.",
+          relayDesc: "Para enlaces puntuales sin añadirlos al catálogo global: convierte una URL de YouTube, directo de Twitch o multimedia en un enlace directo alternativo para VRChat y pégalo en el campo URL del reproductor.",
+          relayUrlLabel: "URL multimedia (YouTube, directo de Twitch, enlace directo)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... o twitch.tv/canal",
+          relayPlatformLabel: "Plataforma de destino",
+          platformPc: "PC (Estándar / 1080p)",
+          platformAndroid: "Quest / Android (HTTPS H.264)",
+          platformIos: "iOS (HTTPS H.264 / HLS)",
+          relayModeLabel: "Modo",
+          relayModeAuto: "Automático (Vídeo / Visualizador de audio)",
+          relayModeAudio: "Solo audio (Forzar visualizador)",
+          relayOutputLabel: "Enlace directo VRChat listo",
+          relayOutputPlaceholder: "Pega la URL arriba...",
+          btnCopyLink: "Copiar enlace",
+          btnClear: "Limpiar",
+          errRelayInvalidUrl: "Introduce una URL http:// o https:// completa (o youtube.com / twitch.tv/canal).",
+          msgFallbackLinkCopied: "Enlace alternativo copiado — ¡pégalo ahora en tu reproductor de VRChat!",
+          footerChecking: "Comprobando estado del servidor\u2026",
+          footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} slots de catálogo \u00b7 {serverList} slots de listas",
+          footerUnreachable: "Estado del servidor inaccesible",
+          footerTagline: "Protocolo v1 \u00b7 Sincronizable directamente en VRChat"
+        }
+      };
+
+      var currentLang = "en";
+      var langSelect = document.getElementById("langSelect");
+
+      function normalizeLangCode(raw) {
+        if (!raw || typeof raw !== "string") return "";
+        var base = raw.trim().toLowerCase().replace(/_/g, "-").split("-")[0];
+        return SUPPORTED_LANGS.indexOf(base) >= 0 ? base : "";
+      }
+
+      function getStorageSafe() {
+        try {
+          if (typeof localStorage !== "undefined" && localStorage) return localStorage;
+        } catch (_e) {}
+        try {
+          if (typeof window !== "undefined" && window && window.localStorage) return window.localStorage;
+        } catch (_e2) {}
+        return null;
+      }
+
+      function readStoredLang() {
+        try {
+          var st = getStorageSafe();
+          if (st && typeof st.getItem === "function") {
+            return normalizeLangCode(st.getItem(LANG_STORAGE_KEY) || "");
+          }
+        } catch (_e) {}
+        return "";
+      }
+
+      function writeStoredLang(lang) {
+        try {
+          var st = getStorageSafe();
+          if (st && typeof st.setItem === "function") {
+            st.setItem(LANG_STORAGE_KEY, lang);
+          }
+        } catch (_e) {}
+      }
+
+      function detectInitialLang() {
+        // 1. URL query ?lang=<code> (supports 2-letter or BCP-47, case-insensitive; persists to localStorage)
+        try {
+          var searchStr = (typeof window !== "undefined" && window.location && window.location.search) || "";
+          if (searchStr) {
+            var params = new URLSearchParams(searchStr);
+            if (params.has("lang")) {
+              var qLang = normalizeLangCode(params.get("lang") || "");
+              if (qLang) {
+                writeStoredLang(qLang);
+                return qLang;
+              }
+            }
+          }
+        } catch (_e) {}
+
+        // 2. Persisted user choice in localStorage
+        var stored = readStoredLang();
+        if (stored) return stored;
+
+        // 3. Browser language preference (navigator.languages / navigator.language)
+        try {
+          if (typeof navigator !== "undefined" && navigator) {
+            if (Array.isArray(navigator.languages)) {
+              for (var i = 0; i < navigator.languages.length; i++) {
+                var matched = normalizeLangCode(navigator.languages[i]);
+                if (matched) return matched;
+              }
+            }
+            if (navigator.language) {
+              var single = normalizeLangCode(navigator.language);
+              if (single) return single;
+            }
+          }
+        } catch (_e2) {}
+
+        // 4. International VRChat default
+        return "en";
+      }
+
+      function t(key, vars) {
+        var dict = I18N[currentLang] || I18N.en;
+        var str = Object.prototype.hasOwnProperty.call(dict, key)
+          ? dict[key]
+          : (Object.prototype.hasOwnProperty.call(I18N.en, key) ? I18N.en[key] : key);
+        if (vars) {
+          for (var vKey in vars) {
+            if (Object.prototype.hasOwnProperty.call(vars, vKey)) {
+              str = str.split("{" + vKey + "}").join(String(vars[vKey]));
+            }
+          }
+        }
+        return str;
+      }
+
+      function applyTranslations() {
+        if (typeof document !== "undefined" && document) {
+          if (document.documentElement) {
+            document.documentElement.lang = currentLang;
+          }
+          document.title = t("pageTitle");
+          if (typeof document.querySelectorAll === "function") {
+            var textNodes = document.querySelectorAll("[data-i18n]");
+            for (var i = 0; i < textNodes.length; i++) {
+              var k = textNodes[i].getAttribute("data-i18n");
+              if (k) textNodes[i].textContent = t(k);
+            }
+            var phNodes = document.querySelectorAll("[data-i18n-placeholder]");
+            for (var j = 0; j < phNodes.length; j++) {
+              var pk = phNodes[j].getAttribute("data-i18n-placeholder");
+              if (pk) {
+                var pv = t(pk);
+                phNodes[j].placeholder = pv;
+                if (typeof phNodes[j].setAttribute === "function") {
+                  phNodes[j].setAttribute("placeholder", pv);
+                }
+              }
+            }
+            var titleNodes = document.querySelectorAll("[data-i18n-title]");
+            for (var m = 0; m < titleNodes.length; m++) {
+              var tk = titleNodes[m].getAttribute("data-i18n-title");
+              if (tk) {
+                var tv = t(tk);
+                titleNodes[m].title = tv;
+                if (typeof titleNodes[m].setAttribute === "function") {
+                  titleNodes[m].setAttribute("title", tv);
+                }
+              }
+            }
+            var ariaNodes = document.querySelectorAll("[data-i18n-aria]");
+            for (var a = 0; a < ariaNodes.length; a++) {
+              var ak = ariaNodes[a].getAttribute("data-i18n-aria");
+              if (ak && typeof ariaNodes[a].setAttribute === "function") {
+                ariaNodes[a].setAttribute("aria-label", t(ak));
+              }
+            }
+          }
+        }
+        if (langSelect) {
+          langSelect.value = currentLang;
+        }
+      }
+
       var tabBtnRemote = document.getElementById("tabBtnRemote");
       var tabBtnCatalog = document.getElementById("tabBtnCatalog");
       var tabBtnRelay = document.getElementById("tabBtnRelay");
@@ -794,10 +1836,10 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function normalizeMediaType(rawType) {
-        var t = String(rawType || "").toLowerCase().trim();
-        if (t === "audio" || t === "music") return "audio";
-        if (t === "live" || t === "livestream") return "live";
-        if (t === "video" || t === "movie" || t === "episode") return "video";
+        var mt = String(rawType || "").toLowerCase().trim();
+        if (mt === "audio" || mt === "music") return "audio";
+        if (mt === "live" || mt === "livestream") return "live";
+        if (mt === "video" || mt === "movie" || mt === "episode") return "video";
         return "auto";
       }
 
@@ -906,6 +1948,10 @@ PORTAL_HTML = r"""<!doctype html>
       var communityPasscodeRequired = false;
       var activeRoomPin = "";
       var roomPinProtected = false;
+      var lastRoomStateData = null;
+      var lastRoomStateStatus = "checking";
+      var lastSearchState = { mode: "flat", items: [], series: [], query: "" };
+      var lastSearchSummary = { kind: "none", count: 0, warnings: [] };
 
       if (!roomNumberInput.value) {
         roomNumberInput.value = "1";
@@ -966,13 +2012,13 @@ PORTAL_HTML = r"""<!doctype html>
         roomBoundLabel.textContent = rLabel;
         roomBadge.textContent = rLabel;
         if (!directPlayNowBtn.disabled) {
-          directPlayNowBtn.textContent = "Sofort in " + rLabel + " abspielen";
+          directPlayNowBtn.textContent = t("btnPlayNowInRoom", { room: rLabel });
         }
-        directPlayNowBtn.title = "Sofort in " + rLabel + " abspielen";
+        directPlayNowBtn.title = t("titlePlayNowInRoom", { room: rLabel });
         if (!directSendRoomBtn.disabled) {
-          directSendRoomBtn.textContent = "+ Warteschlange";
+          directSendRoomBtn.textContent = t("btnQueue");
         }
-        directSendRoomBtn.title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
+        directSendRoomBtn.title = t("titleQueueInRoom", { room: rLabel });
       }
 
       function initRouteBinding() {
@@ -1030,6 +2076,8 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function renderRoomQueue(data) {
+        lastRoomStateData = data;
+        lastRoomStateStatus = "loaded";
         clearNode(roomQueueItems);
         var rLabel = formatRoomLabel(getSelectedRoom());
         var items = Array.isArray(data && data.items) ? data.items : [];
@@ -1041,13 +2089,15 @@ PORTAL_HTML = r"""<!doctype html>
         }
         pinRequiredNote.classList.toggle("hidden", !pinReq);
 
-        roomStatusText.textContent = rLabel + " \u00b7 " + items.length + " Eintr\u00e4ge in Warteschlange";
-        roomRevText.textContent = "Rev #" + rev;
+        roomStatusText.textContent = items.length === 1
+          ? t("roomStatusCountOne", { room: rLabel })
+          : t("roomStatusCountMany", { room: rLabel, count: items.length });
+        roomRevText.textContent = t("roomRev", { rev: rev });
 
         if (!items.length) {
           var empty = document.createElement("div");
           empty.className = "item-meta";
-          empty.textContent = "Noch keine Eintr\u00e4ge in diesem Raum — suche unten nach Medien und klicke auf \u201eSofort abspielen\u201c oder \u201e+ Warteschlange\u201c.";
+          empty.textContent = t("roomQueueEmpty");
           roomQueueItems.appendChild(empty);
           return;
         }
@@ -1067,7 +2117,7 @@ PORTAL_HTML = r"""<!doctype html>
           if (it.playNow) {
             var pn = document.createElement("span");
             pn.className = "pill play-now";
-            pn.textContent = "SOFORT";
+            pn.textContent = t("pillPlayNow");
             left.appendChild(pn);
           }
           var tp = document.createElement("span");
@@ -1075,24 +2125,44 @@ PORTAL_HTML = r"""<!doctype html>
           tp.className = "pill " + (mt === "audio" ? "audio" : (mt === "live" ? "live" : ""));
           tp.textContent = mt.toUpperCase();
           left.appendChild(tp);
-          left.appendChild(document.createTextNode(it.title || it.url || "Medium"));
+          left.appendChild(document.createTextNode(it.title || it.url || t("defaultMediaTitle")));
           row.appendChild(left);
 
           roomQueueItems.appendChild(row);
         });
       }
 
+      function reRenderRoomState() {
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        if (lastRoomStateStatus === "loaded" && lastRoomStateData) {
+          renderRoomQueue(lastRoomStateData);
+        } else if (lastRoomStateStatus === "loading") {
+          roomStatusText.textContent = t("roomStatusLoading", { room: rLabel });
+        } else if (lastRoomStateStatus === "disabled") {
+          roomStatusText.textContent = t("roomStatusDisabled", { room: rLabel });
+        } else if (lastRoomStateStatus === "ready") {
+          roomStatusText.textContent = t("roomStatusReady", { room: rLabel });
+        } else if (lastRoomStateStatus === "unavailable") {
+          roomStatusText.textContent = t("roomStatusUnavailable", { room: rLabel });
+        } else {
+          roomStatusText.textContent = t("roomStatusChecking");
+        }
+      }
+
       function loadRoomState() {
         var roomId = getSelectedRoom();
         var rLabel = formatRoomLabel(roomId);
-        roomStatusText.textContent = "Lade " + rLabel + "\u2026";
+        lastRoomStateStatus = "loading";
+        roomStatusText.textContent = t("roomStatusLoading", { room: rLabel });
         fetch("/api/v1/rooms/" + roomId + "/state.json?peek=1")
           .then(readJsonSafe)
           .then(function (res) {
             if (res.status === 403) {
               roomsEnabled = false;
+              lastRoomStateData = null;
+              lastRoomStateStatus = "disabled";
               roomsDisabledNotice.classList.remove("hidden");
-              roomStatusText.textContent = rLabel + " deaktiviert.";
+              roomStatusText.textContent = t("roomStatusDisabled", { room: rLabel });
               clearNode(roomQueueItems);
               return;
             }
@@ -1101,12 +2171,16 @@ PORTAL_HTML = r"""<!doctype html>
               roomsDisabledNotice.classList.add("hidden");
               renderRoomQueue(res.body);
             } else {
-              roomStatusText.textContent = rLabel + " bereit.";
+              lastRoomStateData = null;
+              lastRoomStateStatus = "ready";
+              roomStatusText.textContent = t("roomStatusReady", { room: rLabel });
               clearNode(roomQueueItems);
             }
           })
           .catch(function () {
-            roomStatusText.textContent = rLabel + " Status derzeit nicht verf\u00fcgbar.";
+            lastRoomStateData = null;
+            lastRoomStateStatus = "unavailable";
+            roomStatusText.textContent = t("roomStatusUnavailable", { room: rLabel });
           });
       }
 
@@ -1115,16 +2189,16 @@ PORTAL_HTML = r"""<!doctype html>
         var playBtns = searchResults.querySelectorAll("button[data-role='play-now-room']");
         for (var p = 0; p < playBtns.length; p++) {
           if (!playBtns[p].disabled) {
-            playBtns[p].textContent = "Sofort abspielen";
+            playBtns[p].textContent = t("btnPlayNow");
           }
-          playBtns[p].title = "Sofort in " + rLabel + " abspielen";
+          playBtns[p].title = t("titlePlayNowInRoom", { room: rLabel });
         }
         var sendBtns = searchResults.querySelectorAll("button[data-role='send-room']");
         for (var i = 0; i < sendBtns.length; i++) {
           if (!sendBtns[i].disabled) {
-            sendBtns[i].textContent = "+ Warteschlange";
+            sendBtns[i].textContent = t("btnQueue");
           }
-          sendBtns[i].title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
+          sendBtns[i].title = t("titleQueueInRoom", { room: rLabel });
         }
       }
 
@@ -1165,22 +2239,21 @@ PORTAL_HTML = r"""<!doctype html>
         var rLabel = formatRoomLabel(roomId);
         if (!roomsEnabled) {
           pinActionMsg.className = "msg err";
-          pinActionMsg.textContent = "Web-Remote-R\u00e4ume sind auf diesem Server deaktiviert.";
+          pinActionMsg.textContent = t("errRoomsDisabled");
           return;
         }
         var desiredPin = getCleanPin();
         if (desiredPin && desiredPin.length !== 4) {
           pinActionMsg.className = "msg err";
-          pinActionMsg.textContent = "Raum-PIN muss genau 4 Ziffern haben (oder leer lassen zum Entfernen).";
+          pinActionMsg.textContent = t("errPinInvalid");
           return;
         }
-        var prevBtnText = setPinBtn.textContent;
         setPinBtn.disabled = true;
-        setPinBtn.textContent = "Speichere\u2026";
+        setPinBtn.textContent = t("btnSaving");
         pinActionMsg.className = "msg info";
         pinActionMsg.textContent = desiredPin
-          ? ("Setze PIN f\u00fcr " + rLabel + "\u2026")
-          : ("Entferne PIN f\u00fcr " + rLabel + "\u2026");
+          ? t("pinSetting", { room: rLabel })
+          : t("pinRemoving", { room: rLabel });
 
         fetch("/api/v1/rooms/" + roomId + "/pin", {
           method: "POST",
@@ -1193,30 +2266,30 @@ PORTAL_HTML = r"""<!doctype html>
           .then(readJsonSafe)
           .then(function (res) {
             setPinBtn.disabled = false;
-            setPinBtn.textContent = prevBtnText;
+            setPinBtn.textContent = t("setPinBtn");
             if (res.status >= 200 && res.status < 300) {
               var isActive = Boolean(res.body && res.body.pinProtected);
               roomPinProtected = isActive;
               activeRoomPin = isActive ? desiredPin : "";
               pinActionMsg.className = "msg ok";
               pinActionMsg.textContent = isActive
-                ? "Raum-PIN aktiv \u2713"
-                : "Raum-PIN entfernt";
+                ? t("pinActive")
+                : t("pinRemoved");
               pinRequiredNote.classList.toggle("hidden", !isActive);
               loadRoomState();
             } else {
               pinActionMsg.className = "msg err";
               pinActionMsg.textContent = extractErrorMsg(
                 res.body,
-                "PIN konnte f\u00fcr " + rLabel + " nicht gespeichert werden (HTTP " + res.status + ")."
+                t("errPinSaveFallback", { room: rLabel, status: res.status })
               );
             }
           })
           .catch(function () {
             setPinBtn.disabled = false;
-            setPinBtn.textContent = prevBtnText;
+            setPinBtn.textContent = t("setPinBtn");
             pinActionMsg.className = "msg err";
-            pinActionMsg.textContent = "Netzwerkfehler beim Speichern der Raum-PIN.";
+            pinActionMsg.textContent = t("errPinNetwork");
           });
       }
 
@@ -1239,25 +2312,24 @@ PORTAL_HTML = r"""<!doctype html>
         var immediate = Boolean(playNow);
         if (!roomsEnabled) {
           outEl.className = "msg err";
-          outEl.textContent = "Web-Remote-R\u00e4ume sind auf diesem Server deaktiviert.";
+          outEl.textContent = t("errRoomsDisabled");
           return;
         }
         var targetUrl = String(entry.url || "").trim();
         if (!targetUrl) {
           outEl.className = "msg err";
-          outEl.textContent = "Dieser Treffer enth\u00e4lt keine abspielbare URL.";
+          outEl.textContent = t("errNoPlayableUrl");
           return;
         }
 
-        var prevText = triggerBtn ? triggerBtn.textContent : "";
         if (triggerBtn) {
           triggerBtn.disabled = true;
-          triggerBtn.textContent = immediate ? "Starte\u2026" : "Sende\u2026";
+          triggerBtn.textContent = immediate ? t("btnStarting") : t("btnSending");
         }
         outEl.className = "msg info";
         outEl.textContent = immediate
-          ? ("Starte sofort in " + rLabel + "\u2026")
-          : ("F\u00fcge zur Warteschlange in " + rLabel + " hinzu\u2026");
+          ? t("msgStartingNow", { room: rLabel })
+          : t("msgAddingToQueue", { room: rLabel });
 
         var rawThumb = String(entry.thumbnailUrl || "").trim();
         var safeRemoteThumb = /^https?:\/\//i.test(rawThumb) ? rawThumb : "";
@@ -1279,10 +2351,14 @@ PORTAL_HTML = r"""<!doctype html>
         function restoreTriggerBtn() {
           if (!triggerBtn) return;
           triggerBtn.disabled = false;
+          var curRoomLabel = formatRoomLabel(getSelectedRoom());
+          var role = triggerBtn.getAttribute ? triggerBtn.getAttribute("data-role") : "";
           if (triggerBtn === directPlayNowBtn) {
-            triggerBtn.textContent = "Sofort in " + formatRoomLabel(getSelectedRoom()) + " abspielen";
+            triggerBtn.textContent = t("btnPlayNowInRoom", { room: curRoomLabel });
+          } else if (role === "catalog-play-now") {
+            triggerBtn.textContent = t("btnPlayNowRoomShort", { room: curRoomLabel });
           } else {
-            triggerBtn.textContent = prevText || (immediate ? "Sofort abspielen" : "+ Warteschlange");
+            triggerBtn.textContent = immediate ? t("btnPlayNow") : t("btnQueue");
           }
         }
 
@@ -1299,26 +2375,29 @@ PORTAL_HTML = r"""<!doctype html>
               }
               outEl.className = "msg ok";
               var slotInfo = (res.body && typeof res.body.slot === "number")
-                ? (" (Slot #" + res.body.slot + ")")
+                ? t("slotSuffix", { slot: res.body.slot })
                 : "";
               outEl.textContent = immediate
-                ? ("Startet sofort in " + rLabel + slotInfo + "...")
-                : ("Zur Warteschlange in " + rLabel + " hinzugef\u00fcgt" + slotInfo + "...");
+                ? t("msgStartedNow", { room: rLabel, slot: slotInfo })
+                : t("msgQueued", { room: rLabel, slot: slotInfo });
               if (triggerBtn) {
-                triggerBtn.textContent = immediate ? "Startet \u2713" : "In Warteschlange \u2713";
+                triggerBtn.textContent = immediate ? t("btnStartedOk") : t("btnQueuedOk");
                 setTimeout(restoreTriggerBtn, 1600);
               }
               loadRoomState();
             } else {
               restoreTriggerBtn();
               outEl.className = "msg err";
-              outEl.textContent = extractErrorMsg(res.body, "Konnte nicht an " + rLabel + " senden (HTTP " + res.status + ").");
+              outEl.textContent = extractErrorMsg(
+                res.body,
+                t("errSendRoomFallback", { room: rLabel, status: res.status })
+              );
             }
           })
           .catch(function () {
             restoreTriggerBtn();
             outEl.className = "msg err";
-            outEl.textContent = "Netzwerkfehler beim Senden an " + rLabel + ".";
+            outEl.textContent = t("errSendRoomNetwork", { room: rLabel });
           });
       }
 
@@ -1326,23 +2405,30 @@ PORTAL_HTML = r"""<!doctype html>
         var targetUrl = String(entry.url || "").trim();
         if (!targetUrl) {
           remoteMsg.className = "msg err";
-          remoteMsg.textContent = "Keine g\u00fcltige URL f\u00fcr den Katalog vorhanden.";
+          remoteMsg.textContent = t("errCatalogNoUrl");
           return;
         }
         var passcodeEl = document.getElementById("subPasscode");
         if (communityPasscodeRequired && !(passcodeEl.value || "").trim()) {
           remoteMsg.className = "msg err";
-          remoteMsg.textContent = "Bitte zuerst den Community-Passcode im Tab \u201eGlobaler Katalog\u201c eingeben.";
+          remoteMsg.textContent = t("errCatalogPasscodeFirst");
           return;
         }
 
-        var prevText = triggerBtn ? triggerBtn.textContent : "";
+        function restoreCatalogBtn() {
+          if (!triggerBtn) return;
+          triggerBtn.disabled = false;
+          triggerBtn.textContent = triggerBtn === directAddCatalogBtn
+            ? t("btnAddCatalog")
+            : t("btnGlobalCatalog");
+        }
+
         if (triggerBtn) {
           triggerBtn.disabled = true;
-          triggerBtn.textContent = "Speichere\u2026";
+          triggerBtn.textContent = t("btnSaving");
         }
         remoteMsg.className = "msg info";
-        remoteMsg.textContent = "F\u00fcge zum globalen Katalog hinzu\u2026";
+        remoteMsg.textContent = t("msgAddingCatalog");
 
         var payload = {
           url: targetUrl,
@@ -1362,35 +2448,26 @@ PORTAL_HTML = r"""<!doctype html>
           .then(function (res) {
             if (res.status >= 200 && res.status < 300) {
               var slotTxt = (res.body && typeof res.body.slot === "number" && res.body.slot >= 0)
-                ? (" (Slot #" + res.body.slot + ")")
+                ? t("slotSuffix", { slot: res.body.slot })
                 : "";
               remoteMsg.className = "msg ok";
-              remoteMsg.textContent = "Zum globalen Katalog hinzugef\u00fcgt" + slotTxt + ".";
+              remoteMsg.textContent = t("msgAddedCatalog", { slot: slotTxt });
               if (triggerBtn) {
-                triggerBtn.textContent = "Im Katalog \u2713";
-                setTimeout(function () {
-                  triggerBtn.disabled = false;
-                  triggerBtn.textContent = prevText;
-                }, 1600);
+                triggerBtn.textContent = t("btnInCatalogOk");
+                setTimeout(restoreCatalogBtn, 1600);
               }
               loadCommunity();
               loadHealth();
             } else {
-              if (triggerBtn) {
-                triggerBtn.disabled = false;
-                triggerBtn.textContent = prevText;
-              }
+              restoreCatalogBtn();
               remoteMsg.className = "msg err";
-              remoteMsg.textContent = extractErrorMsg(res.body, "Konnte nicht zum Katalog hinzuf\u00fcgen.");
+              remoteMsg.textContent = extractErrorMsg(res.body, t("errAddCatalogFallback"));
             }
           })
           .catch(function () {
-            if (triggerBtn) {
-              triggerBtn.disabled = false;
-              triggerBtn.textContent = prevText;
-            }
+            restoreCatalogBtn();
             remoteMsg.className = "msg err";
-            remoteMsg.textContent = "Netzwerkfehler beim Speichern im Katalog.";
+            remoteMsg.textContent = t("errAddCatalogNetwork");
           });
       }
 
@@ -1417,30 +2494,30 @@ PORTAL_HTML = r"""<!doctype html>
 
       function formatSeasonLabel(seasonNum) {
         var sn = Math.max(0, Number(seasonNum) || 0);
-        return sn > 0 ? ("Staffel " + String(sn)) : "Specials";
+        return sn > 0 ? t("seasonLabel", { n: sn }) : t("seasonSpecials");
       }
 
       function formatSeriesCountSummary(seasonCount, episodeCount) {
         var sc = Math.max(1, Number(seasonCount) || 1);
         var ec = Math.max(0, Number(episodeCount) || 0);
-        var sLbl = sc === 1 ? "1 Staffel" : (String(sc) + " Staffeln");
-        var eLbl = ec === 1 ? "1 Episode" : (String(ec) + " Episoden");
+        var sLbl = sc === 1 ? t("seasonCountOne") : t("seasonCountMany", { n: sc });
+        var eLbl = ec === 1 ? t("episodeCountOne") : t("episodeCountMany", { n: ec });
         return sLbl + " \u00b7 " + eLbl;
       }
 
       function stripEpisodeTitlePrefix(fullTitle, seriesName) {
-        var t = String(fullTitle || "").trim();
-        if (!t) return "Episode";
-        var m = /\bS\d{1,2}E\d{1,3}\b\s*[-\u2013\u2014:]?\s*(.*)$/i.exec(t);
+        var txt = String(fullTitle || "").trim();
+        if (!txt) return t("defaultEpisodeTitle");
+        var m = /\bS\d{1,2}E\d{1,3}\b\s*[-\u2013\u2014:]?\s*(.*)$/i.exec(txt);
         if (m && m[1] && m[1].trim()) {
           return m[1].trim();
         }
         var sn = String(seriesName || "").trim();
-        if (sn && t.toLowerCase().indexOf(sn.toLowerCase()) === 0) {
-          var rest = t.slice(sn.length).replace(/^[\s\-\u2013\u2014:]+/, "").trim();
+        if (sn && txt.toLowerCase().indexOf(sn.toLowerCase()) === 0) {
+          var rest = txt.slice(sn.length).replace(/^[\s\-\u2013\u2014:]+/, "").trim();
           if (rest) return rest;
         }
-        return t;
+        return txt;
       }
 
       function sortEpisodesAsc(a, b) {
@@ -1476,7 +2553,7 @@ PORTAL_HTML = r"""<!doctype html>
           titleLine.appendChild(codePill);
         }
 
-        var fullTitle = String(ep.title || ep.url || "Episode");
+        var fullTitle = String(ep.title || ep.url || t("defaultEpisodeTitle"));
         var displayTitle = code ? stripEpisodeTitlePrefix(fullTitle, seriesName) : fullTitle;
         titleLine.title = fullTitle;
         titleLine.appendChild(document.createTextNode(displayTitle));
@@ -1512,8 +2589,8 @@ PORTAL_HTML = r"""<!doctype html>
         playBtn.type = "button";
         playBtn.className = "play-now sm";
         playBtn.setAttribute("data-role", "play-now-room");
-        playBtn.textContent = "Sofort abspielen";
-        playBtn.title = "Sofort in " + rLabel + " abspielen";
+        playBtn.textContent = t("btnPlayNow");
+        playBtn.title = t("titlePlayNowInRoom", { room: rLabel });
         playBtn.addEventListener("click", function () {
           sendToRoom(epEntry, playBtn, remoteMsg, true);
         });
@@ -1523,8 +2600,8 @@ PORTAL_HTML = r"""<!doctype html>
         queueBtn.type = "button";
         queueBtn.className = "primary sm";
         queueBtn.setAttribute("data-role", "send-room");
-        queueBtn.textContent = "+ Warteschlange";
-        queueBtn.title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
+        queueBtn.textContent = t("btnQueue");
+        queueBtn.title = t("titleQueueInRoom", { room: rLabel });
         queueBtn.addEventListener("click", function () {
           sendToRoom(epEntry, queueBtn, remoteMsg, false);
         });
@@ -1535,7 +2612,7 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function buildSeriesCardElement(seriesObj, autoExpand) {
-        var seriesName = String(seriesObj.name || "Serie");
+        var seriesName = String(seriesObj.name || t("defaultSeriesName"));
         var rawSeasons = Array.isArray(seriesObj.seasons) ? seriesObj.seasons.slice() : [];
         rawSeasons.sort(function (a, b) {
           return (Number(a.seasonNumber || 0) || 0) - (Number(b.seasonNumber || 0) || 0);
@@ -1574,6 +2651,7 @@ PORTAL_HTML = r"""<!doctype html>
 
         var thumbBox = document.createElement("div");
         thumbBox.className = "result-thumb";
+        var seriesBadgeTxt = t("pillSeries");
         if (isSafeImageUrl(coverThumb)) {
           var img = document.createElement("img");
           img.src = coverThumb;
@@ -1582,11 +2660,11 @@ PORTAL_HTML = r"""<!doctype html>
           img.referrerPolicy = "no-referrer";
           img.addEventListener("error", function () {
             clearNode(thumbBox);
-            thumbBox.textContent = "SERIE";
+            thumbBox.textContent = t("pillSeries");
           });
           thumbBox.appendChild(img);
         } else {
-          thumbBox.textContent = "SERIE";
+          thumbBox.textContent = seriesBadgeTxt;
         }
         headBtn.appendChild(thumbBox);
 
@@ -1607,7 +2685,7 @@ PORTAL_HTML = r"""<!doctype html>
         badges.className = "result-badges";
         var sPill = document.createElement("span");
         sPill.className = "pill jellyfin";
-        sPill.textContent = "SERIE";
+        sPill.textContent = seriesBadgeTxt;
         badges.appendChild(sPill);
         headBody.appendChild(badges);
 
@@ -1653,7 +2731,7 @@ PORTAL_HTML = r"""<!doctype html>
           var seasonTabs = document.createElement("div");
           seasonTabs.className = "season-tabs";
           seasonTabs.setAttribute("role", "group");
-          seasonTabs.setAttribute("aria-label", "Staffeln");
+          seasonTabs.setAttribute("aria-label", t("seasonsAria"));
 
           var tabButtons = [];
 
@@ -1672,7 +2750,7 @@ PORTAL_HTML = r"""<!doctype html>
           allBtn.classList.add("active");
           allBtn.setAttribute("data-season-num", "all");
           allBtn.setAttribute("aria-pressed", "true");
-          allBtn.textContent = "Alle";
+          allBtn.textContent = t("seasonAll");
           allBtn.addEventListener("click", function () {
             selectedSeason = "all";
             updateSeasonTabsUI();
@@ -1716,13 +2794,14 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function renderSeriesCards(seriesList, queryText) {
+        lastSearchState = { mode: "series", items: [], series: seriesList, query: queryText || "" };
         clearNode(searchResults);
         if (!seriesList.length) {
           var empty = document.createElement("p");
           empty.className = "sub";
           empty.textContent = queryText
-            ? "Keine Serien f\u00fcr \u201e" + queryText + "\u201c gefunden."
-            : "Keine Serien in den verbundenen Server-Listen gefunden.";
+            ? t("seriesEmptyQuery", { query: queryText })
+            : t("seriesEmptyAll");
           searchResults.appendChild(empty);
           return;
         }
@@ -1734,7 +2813,7 @@ PORTAL_HTML = r"""<!doctype html>
 
       function buildFlatResultCardElement(raw, rLabel) {
         var itemUrl = raw.url || raw.streamUrl || raw.sourceUrl || "";
-        var itemTitle = raw.title || raw.name || itemUrl || "Unbekannter Titel";
+        var itemTitle = raw.title || raw.name || itemUrl || t("defaultUnknownTitle");
         var itemSub = raw.subtitle || raw.artist || raw.channel || raw.seriesName || "";
         var itemType = String(raw.mediaType || "video").toLowerCase();
         var displayType = String(raw.itemType || raw.mediaType || "video").toLowerCase();
@@ -1830,8 +2909,8 @@ PORTAL_HTML = r"""<!doctype html>
         playNowBtn.type = "button";
         playNowBtn.className = "play-now sm";
         playNowBtn.setAttribute("data-role", "play-now-room");
-        playNowBtn.textContent = "Sofort abspielen";
-        playNowBtn.title = "Sofort in " + rLabel + " abspielen";
+        playNowBtn.textContent = t("btnPlayNow");
+        playNowBtn.title = t("titlePlayNowInRoom", { room: rLabel });
         playNowBtn.addEventListener("click", function () {
           sendToRoom(entryObj, playNowBtn, remoteMsg, true);
         });
@@ -1841,8 +2920,8 @@ PORTAL_HTML = r"""<!doctype html>
         sendBtn.type = "button";
         sendBtn.className = "primary sm";
         sendBtn.setAttribute("data-role", "send-room");
-        sendBtn.textContent = "+ Warteschlange";
-        sendBtn.title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
+        sendBtn.textContent = t("btnQueue");
+        sendBtn.title = t("titleQueueInRoom", { room: rLabel });
         sendBtn.addEventListener("click", function () {
           sendToRoom(entryObj, sendBtn, remoteMsg, false);
         });
@@ -1851,7 +2930,7 @@ PORTAL_HTML = r"""<!doctype html>
         var catBtn = document.createElement("button");
         catBtn.type = "button";
         catBtn.className = "sec sm";
-        catBtn.textContent = "+ Globaler Katalog";
+        catBtn.textContent = t("btnGlobalCatalog");
         catBtn.addEventListener("click", function () {
           addSearchEntryToCatalog(entryObj, catBtn);
         });
@@ -1862,13 +2941,14 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function renderSearchResults(items, queryText) {
+        lastSearchState = { mode: "flat", items: items, series: [], query: queryText || "" };
         clearNode(searchResults);
         if (!items.length) {
           var empty = document.createElement("p");
           empty.className = "sub";
           empty.textContent = queryText
-            ? "Keine Treffer f\u00fcr \u201e" + queryText + "\u201c gefunden."
-            : "Gib oben einen Suchbegriff ein (z. B. Filmtitel, Serie, Song, YouTube-Suche oder Twitch-Kanalname) oder klicke auf \u201eSerien\u201c.";
+            ? t("searchEmptyQuery", { query: queryText })
+            : t("searchEmptyHint");
           searchResults.appendChild(empty);
           return;
         }
@@ -1915,7 +2995,7 @@ PORTAL_HTML = r"""<!doctype html>
             }
             grp.seasonsMap[seasonKey].episodes.push({
               slot: typeof raw.slot === "number" ? raw.slot : 0,
-              title: raw.title || raw.name || raw.url || "Episode",
+              title: raw.title || raw.name || raw.url || t("defaultEpisodeTitle"),
               subtitle: raw.subtitle || "",
               artist: raw.artist || rawSeries,
               duration: Number(raw.duration || 0) || 0,
@@ -1957,12 +3037,46 @@ PORTAL_HTML = r"""<!doctype html>
         }
       }
 
+      function updateSearchSummaryMsg() {
+        if (lastSearchSummary.kind === "series") {
+          remoteMsg.className = "msg";
+          remoteMsg.textContent = lastSearchSummary.count
+            ? (lastSearchSummary.count === 1
+                ? t("msgSeriesFoundOne")
+                : t("msgSeriesFoundMany", { count: lastSearchSummary.count }))
+            : "";
+        } else if (lastSearchSummary.kind === "results") {
+          var warns = lastSearchSummary.warnings || [];
+          remoteMsg.className = warns.length ? "msg info" : "msg";
+          var summary = lastSearchSummary.count
+            ? (lastSearchSummary.count === 1
+                ? t("msgResultsFoundOne")
+                : t("msgResultsFoundMany", { count: lastSearchSummary.count }))
+            : "";
+          if (warns.length) {
+            summary = (summary ? summary + " " : "") + "(" + warns.join("; ") + ")";
+          }
+          remoteMsg.textContent = summary;
+        }
+      }
+
+      function reRenderSearchState() {
+        if (!lastSearchState) return;
+        if (lastSearchState.mode === "series") {
+          renderSeriesCards(lastSearchState.series || [], lastSearchState.query || "");
+        } else {
+          renderSearchResults(lastSearchState.items || [], lastSearchState.query || "");
+        }
+        updateSearchSummaryMsg();
+      }
+
       function executeSeriesBrowse() {
         var q = (liveQuery.value || "").trim();
         updateDirectUrlBar();
         if (!searchEnabled) {
+          lastSearchSummary = { kind: "none", count: 0, warnings: [] };
           remoteMsg.className = "msg err";
-          remoteMsg.textContent = "Die \u00f6ffentliche Live-Suche ist aktuell deaktiviert.";
+          remoteMsg.textContent = t("errSearchDisabled");
           return;
         }
 
@@ -1970,8 +3084,9 @@ PORTAL_HTML = r"""<!doctype html>
         var endpoint = q ? ("/api/v1/series?q=" + encodeURIComponent(q)) : "/api/v1/series";
 
         liveSearchBtn.disabled = true;
+        lastSearchSummary = { kind: "none", count: 0, warnings: [] };
         remoteMsg.className = "msg info";
-        remoteMsg.textContent = q ? ("Lade Serien f\u00fcr \u201e" + q + "\u201c\u2026") : "Lade alle Serien\u2026";
+        remoteMsg.textContent = q ? t("msgLoadingSeriesQuery", { query: q }) : t("msgLoadingSeriesAll");
 
         fetch(endpoint)
           .then(readJsonSafe)
@@ -1981,29 +3096,33 @@ PORTAL_HTML = r"""<!doctype html>
             if (res.status === 403) {
               searchEnabled = false;
               searchDisabledNotice.classList.remove("hidden");
+              lastSearchSummary = { kind: "none", count: 0, warnings: [] };
               remoteMsg.className = "msg err";
-              remoteMsg.textContent = extractErrorMsg(res.body, "Serien-Ansicht ist auf diesem Server deaktiviert.");
+              remoteMsg.textContent = extractErrorMsg(res.body, t("errSeriesDisabledFallback"));
               renderSeriesCards([], q);
               return;
             }
             if (res.status >= 200 && res.status < 300) {
               var list = Array.isArray(res.body && res.body.series) ? res.body.series : [];
-              remoteMsg.className = "msg";
-              remoteMsg.textContent = list.length
-                ? (list.length === 1 ? "1 Serie gefunden." : (String(list.length) + " Serien gefunden."))
-                : "";
+              lastSearchSummary = { kind: "series", count: list.length, warnings: [] };
+              updateSearchSummaryMsg();
               renderSeriesCards(list, q);
             } else {
+              lastSearchSummary = { kind: "none", count: 0, warnings: [] };
               remoteMsg.className = "msg err";
-              remoteMsg.textContent = extractErrorMsg(res.body, "Serien konnten nicht geladen werden (HTTP " + res.status + ").");
+              remoteMsg.textContent = extractErrorMsg(
+                res.body,
+                t("errSeriesLoadFallback", { status: res.status })
+              );
               clearNode(searchResults);
             }
           })
           .catch(function () {
             if (seq !== lastSearchSeq) return;
             liveSearchBtn.disabled = false;
+            lastSearchSummary = { kind: "none", count: 0, warnings: [] };
             remoteMsg.className = "msg err";
-            remoteMsg.textContent = "Netzwerkfehler beim Laden der Serien.";
+            remoteMsg.textContent = t("errSeriesNetwork");
           });
       }
 
@@ -2046,6 +3165,7 @@ PORTAL_HTML = r"""<!doctype html>
         var normDirect = normalizeMediaUrl(q);
         updateDirectUrlBar();
         if (!q) {
+          lastSearchSummary = { kind: "none", count: 0, warnings: [] };
           remoteMsg.className = "msg";
           remoteMsg.textContent = "";
           renderSearchResults([], "");
@@ -2055,8 +3175,9 @@ PORTAL_HTML = r"""<!doctype html>
           return;
         }
         if (!searchEnabled) {
+          lastSearchSummary = { kind: "none", count: 0, warnings: [] };
           remoteMsg.className = "msg err";
-          remoteMsg.textContent = "Die \u00f6ffentliche Live-Suche ist aktuell deaktiviert.";
+          remoteMsg.textContent = t("errSearchDisabled");
           return;
         }
 
@@ -2067,8 +3188,9 @@ PORTAL_HTML = r"""<!doctype html>
           + "&mediaType=" + encodeURIComponent(fp.mediaType);
 
         liveSearchBtn.disabled = true;
+        lastSearchSummary = { kind: "none", count: 0, warnings: [] };
         remoteMsg.className = "msg info";
-        remoteMsg.textContent = "Suche nach \u201e" + q + "\u201c\u2026";
+        remoteMsg.textContent = t("msgSearchingQuery", { query: q });
 
         fetch(endpoint)
           .then(readJsonSafe)
@@ -2078,8 +3200,9 @@ PORTAL_HTML = r"""<!doctype html>
             if (res.status === 403) {
               searchEnabled = false;
               searchDisabledNotice.classList.remove("hidden");
+              lastSearchSummary = { kind: "none", count: 0, warnings: [] };
               remoteMsg.className = "msg err";
-              remoteMsg.textContent = extractErrorMsg(res.body, "Live-Suche ist auf diesem Server deaktiviert.");
+              remoteMsg.textContent = extractErrorMsg(res.body, t("errSearchDisabledFallback"));
               renderSearchResults([], q);
               return;
             }
@@ -2088,24 +3211,25 @@ PORTAL_HTML = r"""<!doctype html>
                 ? res.body.items
                 : (Array.isArray(res.body && res.body.results) ? res.body.results : []);
               var warns = Array.isArray(res.body && res.body.warnings) ? res.body.warnings.filter(Boolean) : [];
-              remoteMsg.className = warns.length ? "msg info" : "msg";
-              var summary = list.length ? (String(list.length) + " Treffer gefunden.") : "";
-              if (warns.length) {
-                summary = (summary ? summary + " " : "") + "(" + warns.join("; ") + ")";
-              }
-              remoteMsg.textContent = summary;
+              lastSearchSummary = { kind: "results", count: list.length, warnings: warns };
+              updateSearchSummaryMsg();
               renderSearchResults(list, q);
             } else {
+              lastSearchSummary = { kind: "none", count: 0, warnings: [] };
               remoteMsg.className = "msg err";
-              remoteMsg.textContent = extractErrorMsg(res.body, "Suche fehlgeschlagen (HTTP " + res.status + ").");
+              remoteMsg.textContent = extractErrorMsg(
+                res.body,
+                t("errSearchFallback", { status: res.status })
+              );
               clearNode(searchResults);
             }
           })
           .catch(function () {
             if (seq !== lastSearchSeq) return;
             liveSearchBtn.disabled = false;
+            lastSearchSummary = { kind: "none", count: 0, warnings: [] };
             remoteMsg.className = "msg err";
-            remoteMsg.textContent = "Netzwerkfehler bei der Live-Suche.";
+            remoteMsg.textContent = t("errSearchNetwork");
           });
       }
 
@@ -2168,6 +3292,7 @@ PORTAL_HTML = r"""<!doctype html>
         } else if ((liveQuery.value || "").trim().length >= 2) {
           executeLiveSearch(true);
         } else {
+          lastSearchSummary = { kind: "none", count: 0, warnings: [] };
           remoteMsg.className = "msg";
           remoteMsg.textContent = "";
           renderSearchResults([], "");
@@ -2203,7 +3328,7 @@ PORTAL_HTML = r"""<!doctype html>
         if (!filtered.length) {
           var empty = document.createElement("p");
           empty.className = "sub";
-          empty.textContent = allItems.length ? "Keine passenden Eintr\u00e4ge gefunden." : "Noch keine Community-Eintr\u00e4ge vorhanden — reiche oben den ersten Link ein!";
+          empty.textContent = allItems.length ? t("catalogEmptyFiltered") : t("catalogEmptyAll");
           itemsContainer.appendChild(empty);
           return;
         }
@@ -2221,7 +3346,7 @@ PORTAL_HTML = r"""<!doctype html>
           if (typeof it.slot === "number" && it.slot >= 0) {
             var slotPill = document.createElement("span");
             slotPill.className = "pill slot";
-            slotPill.textContent = "Slot #" + it.slot;
+            slotPill.textContent = t("slotPill", { slot: it.slot });
             titleRow.appendChild(slotPill);
           }
 
@@ -2239,7 +3364,7 @@ PORTAL_HTML = r"""<!doctype html>
           meta.className = "item-meta";
           var parts = [];
           if (it.artist) parts.push(it.artist);
-          if (it.submittedBy) parts.push("eingereicht von " + it.submittedBy);
+          if (it.submittedBy) parts.push(t("submittedBy", { name: it.submittedBy }));
           if (it.submittedAt) parts.push(it.submittedAt.replace("T", " ").replace("Z", " UTC"));
           meta.textContent = parts.join(" \u00b7 ");
           main.appendChild(meta);
@@ -2261,7 +3386,8 @@ PORTAL_HTML = r"""<!doctype html>
           var playNowCatBtn = document.createElement("button");
           playNowCatBtn.type = "button";
           playNowCatBtn.className = "play-now sm";
-          playNowCatBtn.textContent = "Sofort (" + rLabel + ")";
+          playNowCatBtn.setAttribute("data-role", "catalog-play-now");
+          playNowCatBtn.textContent = t("btnPlayNowRoomShort", { room: rLabel });
           playNowCatBtn.addEventListener("click", function () {
             sendToRoom(catalogEntryObj, playNowCatBtn, subMsg, true);
           });
@@ -2270,7 +3396,7 @@ PORTAL_HTML = r"""<!doctype html>
           var roomBtn = document.createElement("button");
           roomBtn.type = "button";
           roomBtn.className = "primary sm";
-          roomBtn.textContent = "+ Warteschlange";
+          roomBtn.textContent = t("btnQueue");
           roomBtn.addEventListener("click", function () {
             sendToRoom(catalogEntryObj, roomBtn, subMsg, false);
           });
@@ -2279,12 +3405,12 @@ PORTAL_HTML = r"""<!doctype html>
           var btn = document.createElement("button");
           btn.type = "button";
           btn.className = "sec sm";
-          btn.textContent = "URL kopieren";
+          btn.textContent = t("btnCopyUrl");
           btn.addEventListener("click", function () {
             var targetUrl = (typeof it.slot === "number" && it.slot >= 0)
               ? (window.location.origin + "/api/v1/m/pc/" + it.slot)
               : (it.url || "");
-            copyText(targetUrl, subMsg, "Slot-Link kopiert: " + targetUrl);
+            copyText(targetUrl, subMsg, t("msgSlotLinkCopied", { url: targetUrl }));
           });
           btnGroup.appendChild(btn);
 
@@ -2311,7 +3437,7 @@ PORTAL_HTML = r"""<!doctype html>
           })
           .catch(function () {
             subMsg.className = "msg err";
-            subMsg.textContent = "Community-Katalog konnte nicht geladen werden.";
+            subMsg.textContent = t("errCatalogLoad");
           });
       }
 
@@ -2323,12 +3449,12 @@ PORTAL_HTML = r"""<!doctype html>
         var normUrl = normalizeMediaUrl(subUrl.value);
         if (!normUrl) {
           subMsg.className = "msg err";
-          subMsg.textContent = "Bitte eine g\u00fcltige http:// oder https:// URL (oder youtube.com / twitch.tv/kanal) eingeben.";
+          subMsg.textContent = t("errInvalidMediaUrl");
           return;
         }
         subUrl.value = normUrl;
         subMsg.className = "msg";
-        subMsg.textContent = "Pr\u00fcfe & speichere URL...";
+        subMsg.textContent = t("msgCheckingSavingUrl");
         submitBtn.disabled = true;
 
         var chosenMedia = subMedia.value || "auto";
@@ -2354,10 +3480,12 @@ PORTAL_HTML = r"""<!doctype html>
             submitBtn.disabled = false;
             if (res.status >= 200 && res.status < 300) {
               subMsg.className = "msg ok";
-              var slotTxt = typeof res.body.slot === "number" && res.body.slot >= 0 ? (" (Slot #" + res.body.slot + ")") : "";
+              var slotTxt = typeof res.body.slot === "number" && res.body.slot >= 0
+                ? t("slotSuffix", { slot: res.body.slot })
+                : "";
               subMsg.textContent = res.body.alreadyExisted
-                ? "URL war bereits im Katalog und wurde nach oben ger\u00fcckt" + slotTxt + "."
-                : "Gespeichert! Jetzt in allen VRChat-Welten im Katalog verf\u00fcgbar" + slotTxt + ".";
+                ? t("msgCatalogAlreadyExisted", { slot: slotTxt })
+                : t("msgCatalogSaved", { slot: slotTxt });
               subUrl.value = "";
               subTitle.value = "";
               subArtist.value = "";
@@ -2365,13 +3493,13 @@ PORTAL_HTML = r"""<!doctype html>
               loadHealth();
             } else {
               subMsg.className = "msg err";
-              subMsg.textContent = extractErrorMsg(res.body, "Fehler beim Speichern.");
+              subMsg.textContent = extractErrorMsg(res.body, t("errSaveFallback"));
             }
           })
           .catch(function () {
             submitBtn.disabled = false;
             subMsg.className = "msg err";
-            subMsg.textContent = "Netzwerkfehler beim Senden.";
+            subMsg.textContent = t("errSubmitNetwork");
           });
       });
 
@@ -2390,7 +3518,7 @@ PORTAL_HTML = r"""<!doctype html>
         if (!norm) {
           outEl.value = "";
           msgEl.className = "msg err";
-          msgEl.textContent = "Bitte eine vollst\u00e4ndige http:// oder https:// URL (oder youtube.com / twitch.tv/kanal) eingeben.";
+          msgEl.textContent = t("errRelayInvalidUrl");
           return;
         }
         var base = window.location.origin + "/api/v1/r/" + encodeURIComponent(platEl.value) + "?u=" + encodeURIComponent(norm);
@@ -2403,7 +3531,7 @@ PORTAL_HTML = r"""<!doctype html>
       document.getElementById("copyBtn").addEventListener("click", function () {
         rebuild();
         if (!outEl.value) return;
-        copyText(outEl.value, msgEl, "Fallback-Link kopiert — jetzt im VRChat-Player einf\u00fcgen!");
+        copyText(outEl.value, msgEl, t("msgFallbackLinkCopied"));
       });
       document.getElementById("clearBtn").addEventListener("click", function () {
         srcEl.value = ""; outEl.value = ""; msgEl.textContent = "";
@@ -2412,14 +3540,30 @@ PORTAL_HTML = r"""<!doctype html>
       // ---- Health & Init ----
       var srvEl = document.getElementById("srvInfo");
       var verEl = document.getElementById("verBadge");
+      var lastHealthData = null;
+      var lastHealthFailed = false;
+
+      function renderHealthFooter() {
+        if (lastHealthData) {
+          srvEl.textContent = t("footerHealthStatus", {
+            ytdlp: lastHealthData.ytdlpVersion || "?",
+            catalog: lastHealthData.assignedSlots || 0,
+            serverList: lastHealthData.serverListSlots || 0
+          });
+        } else if (lastHealthFailed) {
+          srvEl.textContent = t("footerUnreachable");
+        } else {
+          srvEl.textContent = t("footerChecking");
+        }
+      }
+
       function loadHealth() {
         fetch("/api/v1/health")
           .then(function (r) { return r.json(); })
           .then(function (h) {
-            srvEl.textContent =
-              "yt-dlp " + (h.ytdlpVersion || "?") +
-              " \u00b7 " + (h.assignedSlots || 0) + " Katalog-Slots" +
-              " \u00b7 " + (h.serverListSlots || 0) + " Server-Listen-Slots";
+            lastHealthData = h;
+            lastHealthFailed = false;
+            renderHealthFooter();
             verEl.textContent = "v" + (h.serverVersion || "1");
             if (h.enablePublicSearch === false) {
               searchEnabled = false;
@@ -2431,12 +3575,43 @@ PORTAL_HTML = r"""<!doctype html>
             }
           })
           .catch(function () {
-            srvEl.textContent = "Serverstatus nicht erreichbar";
+            lastHealthData = null;
+            lastHealthFailed = true;
+            renderHealthFooter();
           });
       }
 
+      function setLanguage(lang, persist) {
+        var norm = normalizeLangCode(lang) || "en";
+        currentLang = norm;
+        if (persist) {
+          writeStoredLang(norm);
+        }
+        applyTranslations();
+        updateRoomLabels();
+        reRenderRoomState();
+        reRenderSearchState();
+        renderItems();
+        renderHealthFooter();
+      }
+
+      currentLang = detectInitialLang();
+      if (langSelect) {
+        langSelect.value = currentLang;
+        if (typeof langSelect.addEventListener === "function") {
+          langSelect.addEventListener("change", function () {
+            var next = normalizeLangCode(langSelect.value);
+            if (next) {
+              setLanguage(next, true);
+            }
+          });
+        }
+      }
+
+      applyTranslations();
       initRouteBinding();
       renderSearchResults([], "");
+      renderHealthFooter();
       loadHealth();
       loadRoomState();
       loadCommunity();

@@ -20,7 +20,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v1.7.0):
+    /// 1-click VRChat World Creator Setup Window (v1.7.1):
     /// - Spawns complete wired VR-Video rigs in 3 Creator Prefab Skins (ModernGlass, CinemaConsole, ClubDJDeck)
     /// - Builds the 4-Tab Control Deck (Control, Playlists, Server Lists, Display & Remote with QR + Comfort + Fair-Play)
     /// - Generates self-contained drop-in VPM Creator Prefabs under Packages/com.vrvideo.player/Runtime/Prefabs/
@@ -68,7 +68,7 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v1.7.0 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v1.7.1 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Runs 100% standalone in VRChat for direct URLs and baked playlists. " +
                 "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, cover art, subtitles, live search, and 512 Rooms + 512 Shared Slots QR web remote.",
@@ -211,7 +211,7 @@ namespace VRVideo.Editor
             remote.subtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/subs/", ".json", clamped);
             remote.serverListSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/server-lists/subs/", ".json", clampedServerSlots);
 
-            // 512 collision-free Web-Remote rooms + 512 shared dynamic media pool slots per platform (v1.7.0)
+            // 512 collision-free Web-Remote rooms + 512 shared dynamic media pool slots per platform (v1.7.1)
             remote.roomStateUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/state.json", VRVideoRules.MAX_ROOMS);
             remote.roomQrUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/qr.png", VRVideoRules.MAX_ROOMS);
             remote.dynamicPcSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/pc/", VRVideoRules.MAX_DYNAMIC_SLOTS);

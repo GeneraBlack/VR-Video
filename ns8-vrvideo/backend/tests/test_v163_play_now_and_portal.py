@@ -42,22 +42,22 @@ def _build_app(tmp_path: Path):
     )
 
 
-def test_server_version_bumped_to_1_7_0(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "1.7.0"
+def test_server_version_bumped_to_1_7_1(tmp_path: Path) -> None:
+    assert SERVER_VERSION == "1.7.1"
     assert PROTOCOL_VERSION == 1
 
     app = _build_app(tmp_path)
     with TestClient(app) as client:
         health = client.get("/api/v1/health")
         assert health.status_code == 200
-        assert health.json()["serverVersion"] == "1.7.0"
+        assert health.json()["serverVersion"] == "1.7.1"
         assert health.json()["protocolVersion"] == 1
 
         cfg = client.get("/api/v1/config.json")
         assert cfg.status_code == 200
         cfg_json = cfg.json()
         _validator("config").validate(cfg_json)
-        assert cfg_json["serverVersion"] == "1.7.0"
+        assert cfg_json["serverVersion"] == "1.7.1"
 
 
 def test_room_manager_play_now_default_and_explicit_flags() -> None:
@@ -181,10 +181,14 @@ def test_portal_html_v163_play_now_ux_banner_and_strict_xss_safety(tmp_path: Pat
     assert "YouTube VOD/Live &amp; Twitch Livestreams" in PORTAL_HTML
     assert "yt-dlp" in PORTAL_HTML
 
-    # 1-click "Sofort abspielen" & "+ Warteschlange" on direct bar & search cards
+    # 1-click "Play Now" / "Sofort abspielen" & "+ Queue" / "+ Warteschlange" on direct bar & search cards
+    assert "Play Now" in PORTAL_HTML
+    assert "Play Now in Room 01" in PORTAL_HTML
     assert "Sofort abspielen" in PORTAL_HTML
-    assert "Sofort in Room 01 abspielen" in PORTAL_HTML
+    assert "Sofort in {room} abspielen" in PORTAL_HTML
+    assert "+ Queue" in PORTAL_HTML
     assert "+ Warteschlange" in PORTAL_HTML
+    assert "+ Global Catalog" in PORTAL_HTML
     assert "+ Globaler Katalog" in PORTAL_HTML
     assert 'id="directPlayNowBtn"' in PORTAL_HTML
     assert 'id="directSendRoomBtn"' in PORTAL_HTML

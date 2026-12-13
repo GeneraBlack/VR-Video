@@ -608,7 +608,7 @@ namespace VRVideoCore.Tests
             Assert.Contains("ui.sideQrImage = sideQrRaw;", setupWin);
             Assert.Contains("ui.sideQrRoomLabel", setupWin);
             Assert.Contains("ui.sideQrUrlInputField", setupWin);
-            Assert.Contains("VR-Video v1.7.0", setupWin);
+            Assert.Contains("VR-Video v1.7.1", setupWin);
         }
 
         [Theory]
@@ -672,7 +672,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.7.0\"", pkgJson);
+            Assert.Contains("\"version\": \"1.7.1\"", pkgJson);
 
             string remoteClient = File.ReadAllText(remoteClientPath);
             Assert.Contains("return \"https://\" + host + \"/r/\" + (roomId + 1).ToString();", remoteClient);
@@ -697,7 +697,7 @@ namespace VRVideoCore.Tests
             Assert.Contains("if (sideQrUrlLabel != null)", uiCtrl);
 
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.7.0", setupWin);
+            Assert.Contains("VR-Video v1.7.1", setupWin);
             Assert.Contains("CreateReadOnlyCopyField(", setupWin);
             Assert.Contains("CreateSearchInputField(", setupWin);
             Assert.Contains("\"SideQrUrlInputField\"", setupWin);
@@ -718,12 +718,13 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
 
             string worldBuilder = File.ReadAllText(worldBuilderPath);
-            Assert.Contains("VR-VIDEO v1.7.0", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.7.1", worldBuilder);
             Assert.Contains("/r/1", worldBuilder);
-            Assert.Contains("com.vrvideo.player v1.7.0", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.7.1", worldBuilder);
             Assert.DoesNotContain("v1.6.3", worldBuilder);
             Assert.DoesNotContain("v1.6.4", worldBuilder);
             Assert.DoesNotContain("v1.6.5", worldBuilder);
+            Assert.DoesNotContain("v1.7.0", worldBuilder);
             Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
         }
 
@@ -738,7 +739,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.7.0\"", pkgJson);
+            Assert.Contains("\"version\": \"1.7.1\"", pkgJson);
 
             string remoteClient = File.ReadAllText(remoteClientPath);
             Assert.Contains("private const int STR_KIND_SL_SEARCH_INDEX = 7;", remoteClient);
@@ -779,7 +780,7 @@ namespace VRVideoCore.Tests
             Assert.Matches(@"public void OnNextServerListPressed\(\)[\s\S]*?_selectedServerGroupIndex = -1;", uiCtrl);
 
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.7.0", setupWin);
+            Assert.Contains("VR-Video v1.7.1", setupWin);
             Assert.Contains("remote.serverListSearchIndexUrl = new VRCUrl(cleanBase + \"/api/v1/server-lists/search-index.json\");", setupWin);
             Assert.Contains("\"ServerBackToSeriesBtn\"", setupWin);
             Assert.Contains("\"< Series\"", setupWin);
@@ -791,12 +792,13 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
 
             string worldBuilder = File.ReadAllText(worldBuilderPath);
-            Assert.Contains("VR-VIDEO v1.7.0", worldBuilder);
-            Assert.Contains("com.vrvideo.player v1.7.0", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.7.1", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.7.1", worldBuilder);
             Assert.Contains("Full 2,048-Item In-World Search", worldBuilder);
             Assert.Contains("Series -> Season -> Episode Grouping", worldBuilder);
             Assert.DoesNotContain("v1.6.4", worldBuilder);
             Assert.DoesNotContain("v1.6.5", worldBuilder);
+            Assert.DoesNotContain("v1.7.0", worldBuilder);
             Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
         }
 
@@ -866,7 +868,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.7.0\"", pkgJson);
+            Assert.Contains("\"version\": \"1.7.1\"", pkgJson);
 
             string rules = File.ReadAllText(rulesPath);
             Assert.Contains("public const int MAX_ROOMS = 512;", rules);
@@ -917,7 +919,7 @@ namespace VRVideoCore.Tests
             Assert.DoesNotContain("Select Room 01-16", uiCtrl);
 
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.7.0", setupWin);
+            Assert.Contains("VR-Video v1.7.1", setupWin);
             Assert.Contains("512 Rooms + 512 Shared Slots", setupWin);
             Assert.Contains("remote.dynamicPcSlots = CreateVrcUrlPool(cleanBase + \"/api/v1/dyn/pc/\", VRVideoRules.MAX_DYNAMIC_SLOTS);", setupWin);
             Assert.Contains("remote.dynamicAndroidSlots = CreateVrcUrlPool(cleanBase + \"/api/v1/dyn/android/\", VRVideoRules.MAX_DYNAMIC_SLOTS);", setupWin);
@@ -932,16 +934,102 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
 
             string worldBuilder = File.ReadAllText(worldBuilderPath);
-            Assert.Contains("VR-VIDEO v1.7.0", worldBuilder);
-            Assert.Contains("com.vrvideo.player v1.7.0", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.7.1", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.7.1", worldBuilder);
             Assert.Contains("512 Collision-Free", worldBuilder);
             Assert.Contains("512 Shared Media Pool", worldBuilder);
             Assert.Contains("FLAC-to-MP3", worldBuilder);
             Assert.Contains("/r/512", worldBuilder);
             Assert.DoesNotContain("v1.6.5", worldBuilder);
+            Assert.DoesNotContain("v1.7.0", worldBuilder);
             Assert.DoesNotContain("/r/16", worldBuilder);
             Assert.DoesNotContain("01-16", worldBuilder);
             Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
+        }
+
+        [Fact]
+        public void V171ShowcaseWorldRedesignAndExhibitionContractsAreWired()
+        {
+            string repoRoot = FindRepoRoot();
+            string pkgJsonPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "package.json");
+            string setupWinPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Editor", "VRVideoSetupWindow.cs");
+            string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
+
+            string pkgJson = File.ReadAllText(pkgJsonPath);
+            Assert.Contains("\"version\": \"1.7.1\"", pkgJson);
+
+            string setupWin = File.ReadAllText(setupWinPath);
+            Assert.Contains("VR-Video v1.7.1", setupWin);
+            Assert.DoesNotContain("v1.7.0", setupWin);
+            Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
+
+            string worldBuilder = File.ReadAllText(worldBuilderPath);
+
+            // Version, feature keywords & strict generic hygiene
+            Assert.Contains("VR-VIDEO v1.7.1", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.7.1", worldBuilder);
+            Assert.Contains("Full 2,048-Item In-World Search", worldBuilder);
+            Assert.Contains("Series -> Season -> Episode Grouping", worldBuilder);
+            Assert.Contains("512 Collision-Free", worldBuilder);
+            Assert.Contains("512 Shared Media Pool", worldBuilder);
+            Assert.Contains("FLAC-to-MP3", worldBuilder);
+            Assert.Contains("/r/1", worldBuilder);
+            Assert.Contains("/r/512", worldBuilder);
+            Assert.Contains("Multi-Language", worldBuilder);
+            Assert.DoesNotContain("v1.7.0", worldBuilder);
+            Assert.False(worldBuilder.IndexOf("wrld_", StringComparison.OrdinalIgnoreCase) >= 0, "Showcase world must stay 100% generic (no hardcoded VRChat world blueprint IDs)");
+            Assert.False(worldBuilder.IndexOf("blueprintId", StringComparison.OrdinalIgnoreCase) >= 0, "Showcase world must stay 100% generic (no private blueprint bindings)");
+            Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
+
+            // All 5 procedural 512x512 PBR textures + in-place material asset upgrade fix
+            Assert.Contains("Tex_SlateFloor.png", worldBuilder);
+            Assert.Contains("Tex_WoodSlats.png", worldBuilder);
+            Assert.Contains("Tex_AcousticDark.png", worldBuilder);
+            Assert.Contains("Tex_LoungeRug.png", worldBuilder);
+            Assert.Contains("Tex_Upholstery.png", worldBuilder);
+            Assert.Contains("Assets/VRVideoTestWorld/Textures", worldBuilder);
+            Assert.Contains("CreateTexturedMaterial(", worldBuilder);
+            Assert.Contains("CreateEmissiveMaterial(", worldBuilder);
+            Assert.Contains("EditorUtility.SetDirty(mat);", worldBuilder);
+            Assert.Contains("Mathf.Clamp(metallic, 0.05f, 0.28f)", worldBuilder);
+
+            // Lighting, atmosphere, console centering & cross-platform light count budget (max 1 directional + 6 point)
+            Assert.Contains("AmbientMode.Trilight", worldBuilder);
+            Assert.Contains("FogMode.ExponentialSquared", worldBuilder);
+            Assert.Contains("new Vector3(-0.28f, 1.66f, -1.60f)", worldBuilder);
+            Assert.Single(Regex.Matches(worldBuilder, @"(?<!void\s)CreateDirectionalLight\("));
+            Assert.InRange(Regex.Matches(worldBuilder, @"(?<!void\s)CreatePointLight\(").Count, 1, 6);
+
+            // Full 10-board English feature overview exhibition + 3 banners
+            string[] requiredBoards = new string[]
+            {
+                "\"StageTitleBanner\"",
+                "\"SideScreenLabel\"",
+                "\"PodiumLabel\"",
+                "\"Board_Welcome\"",
+                "\"Board_TryItNow\"",
+                "\"Board_01_PlaybackAndRelay\"",
+                "\"Board_02_AudioVisualizer\"",
+                "\"Board_03_AmbilightAndComfort\"",
+                "\"Board_04_ScalableRemote\"",
+                "\"Board_05_SearchSeriesCatalog\"",
+                "\"Board_06_FairPlayModeration\"",
+                "\"Board_07_Comparison\"",
+                "\"Board_08_ForCreators\""
+            };
+            foreach (string boardName in requiredBoards)
+            {
+                Assert.Contains(boardName, worldBuilder);
+            }
+
+            // Multi-angle batchmode preview screenshot helper
+            Assert.Contains("public static void CapturePreviewScreenshotsBatch()", worldBuilder);
+            Assert.Contains("VRVIDEO_PREVIEW_OUT", worldBuilder);
+            Assert.Contains("01_spawn_view.png", worldBuilder);
+            Assert.Contains("02_control_deck.png", worldBuilder);
+            Assert.Contains("03_left_gallery.png", worldBuilder);
+            Assert.Contains("04_right_gallery.png", worldBuilder);
+            Assert.Contains("05_rear_gallery.png", worldBuilder);
         }
     }
 }

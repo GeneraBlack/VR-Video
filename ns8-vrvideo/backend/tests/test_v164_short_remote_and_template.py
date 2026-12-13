@@ -44,21 +44,21 @@ def _build_app(tmp_path: Path):
     )
 
 
-def test_server_version_is_1_7_0(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "1.7.0"
+def test_server_version_is_1_7_1(tmp_path: Path) -> None:
+    assert SERVER_VERSION == "1.7.1"
     assert PROTOCOL_VERSION == 1
 
     app = _build_app(tmp_path)
     with TestClient(app) as client:
         health = client.get("/api/v1/health")
         assert health.status_code == 200
-        assert health.json()["serverVersion"] == "1.7.0"
+        assert health.json()["serverVersion"] == "1.7.1"
 
         cfg = client.get("/api/v1/config.json")
         assert cfg.status_code == 200
         cfg_json = cfg.json()
         _validator("config").validate(cfg_json)
-        assert cfg_json["serverVersion"] == "1.7.0"
+        assert cfg_json["serverVersion"] == "1.7.1"
 
 
 def test_short_remote_routes_r_0_to_512_and_out_of_range_404(tmp_path: Path) -> None:
@@ -251,10 +251,10 @@ function runScenario(pathname, search) {
 const cases = [
   ["/r/1", "", { roomInputValue: "1", roomBoundVisible: true, roomBadgeText: "Room 01", directBarVisible: false }],
   ["/r/0", "", { roomInputValue: "1", roomBoundVisible: true, roomBadgeText: "Room 01", directBarVisible: false }],
-  ["/r/4", "", { roomInputValue: "4", roomBoundVisible: true, roomBadgeText: "Room 04", directPlayText: "Sofort in Room 04 abspielen" }],
-  ["/r/16", "", { roomInputValue: "16", roomBoundVisible: true, roomBadgeText: "Room 16", directPlayText: "Sofort in Room 16 abspielen" }],
-  ["/r/256", "", { roomInputValue: "256", roomBoundVisible: true, roomBadgeText: "Room 256", directPlayText: "Sofort in Room 256 abspielen" }],
-  ["/r/512", "", { roomInputValue: "512", roomBoundVisible: true, roomBadgeText: "Room 512", directPlayText: "Sofort in Room 512 abspielen" }],
+  ["/r/4", "", { roomInputValue: "4", roomBoundVisible: true, roomBadgeText: "Room 04", directPlayText: "Play Now in Room 04" }],
+  ["/r/16", "", { roomInputValue: "16", roomBoundVisible: true, roomBadgeText: "Room 16", directPlayText: "Play Now in Room 16" }],
+  ["/r/256", "", { roomInputValue: "256", roomBoundVisible: true, roomBadgeText: "Room 256", directPlayText: "Play Now in Room 256" }],
+  ["/r/512", "", { roomInputValue: "512", roomBoundVisible: true, roomBadgeText: "Room 512", directPlayText: "Play Now in Room 512" }],
   ["/remote/0", "", { roomInputValue: "1", roomBoundVisible: true, roomBadgeText: "Room 01" }],
   ["/remote/4", "", { roomInputValue: "5", roomBoundVisible: true, roomBadgeText: "Room 05" }],
   ["/remote/16", "", { roomInputValue: "17", roomBoundVisible: true, roomBadgeText: "Room 17" }],
@@ -273,7 +273,7 @@ const cases = [
     roomInputValue: "3",
     roomBoundVisible: true,
     roomBadgeText: "Room 03",
-    directPlayText: "Sofort in Room 03 abspielen",
+    directPlayText: "Play Now in Room 03",
     liveQuery: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
     directBarVisible: true,
     directPreview: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",

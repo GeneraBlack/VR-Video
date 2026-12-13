@@ -63,21 +63,21 @@ def _build_app(
     )
 
 
-def test_server_version_is_1_7_0(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "1.7.0"
+def test_server_version_is_1_7_1(tmp_path: Path) -> None:
+    assert SERVER_VERSION == "1.7.1"
     assert PROTOCOL_VERSION == 1
 
     app = _build_app(tmp_path)
     with TestClient(app) as client:
         health = client.get("/api/v1/health")
         assert health.status_code == 200
-        assert health.json()["serverVersion"] == "1.7.0"
+        assert health.json()["serverVersion"] == "1.7.1"
 
         cfg = client.get("/api/v1/config.json")
         assert cfg.status_code == 200
         cfg_json = cfg.json()
         _validator("config").validate(cfg_json)
-        assert cfg_json["serverVersion"] == "1.7.0"
+        assert cfg_json["serverVersion"] == "1.7.1"
 
 
 def test_extract_series_episode_info_and_cdnbean_parsing() -> None:
@@ -971,7 +971,7 @@ vm.runInNewContext(scriptSrc, sandbox);
   const betaHead = findByClass(betaCard, "series-head")[0];
   const betaBody = findByClass(betaCard, "series-body")[0];
   const betaSummary = collectText(betaHead);
-  if (!betaSummary.includes("Beta Show") || !betaSummary.includes("2 Staffeln") || !betaSummary.includes("3 Episoden")) {
+  if (!betaSummary.includes("Beta Show") || !betaSummary.includes("2 Seasons") || !betaSummary.includes("3 Episodes")) {
     console.error("FAIL: unexpected Beta Show header summary:", betaSummary);
     process.exit(3);
   }
@@ -988,7 +988,7 @@ vm.runInNewContext(scriptSrc, sandbox);
   }
   const seasonPills = findByClass(betaBody, "season-pill");
   const pillTexts = seasonPills.map((p) => p.textContent);
-  if (JSON.stringify(pillTexts) !== JSON.stringify(["Alle", "Staffel 1", "Staffel 2"])) {
+  if (JSON.stringify(pillTexts) !== JSON.stringify(["All", "Season 1", "Season 2"])) {
     console.error("FAIL: unexpected season pills:", pillTexts);
     process.exit(6);
   }

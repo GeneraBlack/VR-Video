@@ -1,7 +1,7 @@
 {
   "name": "com.vrvideo.player",
   "displayName": "VR-Video Player",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "unity": "2022.3",
   "description": "Update-stable VRChat cross-platform (PC/Quest/Android/iOS) video & audio player with AudioLink integration, 5-mode GPU audio visualizer, cover art, GPU Ambilight, 3D cinema comfort controls, subtitles, chapters, Fair Queue, Vote-to-Skip, Approval Queue, QR Web-Remote, and optional NethServer 8 media relay.",
   "author": {
