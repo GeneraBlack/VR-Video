@@ -360,7 +360,7 @@ class RoomManager:
     ) -> bytes:
         rid = self.validate_room_id(room_id)
         clean_base = (base_url or "").strip().rstrip("/")
-        target_url = f"{clean_base}/remote/{rid}"
+        target_url = f"{clean_base}/r/{rid + 1}"
         key = (rid, target_url, scale, border)
         cached = self._qr_cache.get(key)
         if cached is not None:

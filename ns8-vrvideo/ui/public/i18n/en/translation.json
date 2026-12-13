@@ -93,6 +93,8 @@
     "enable_public_search": "Enable live search on the public web portal (/api/v1/search)",
     "enable_web_remote_rooms": "Enable QR Web-Remote rooms (Room 01-16)",
     "notice": "In-world status banner (optional)",
+    "playlists_vr_hint": "Managed playlists appear directly as 1-click buttons inside VR (Tab 1) without needing a phone.",
+    "insert_live_channels_template": "Insert Live Channels Template (Twitch & YouTube)",
     "playlists_json": "Managed Playlists (JSON array)",
     "playlists_json_invalid": "Playlists must be a valid JSON array",
     "saved_ok": "Configuration saved and applied to live worlds."

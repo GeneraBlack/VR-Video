@@ -822,6 +822,30 @@ PORTAL_HTML = r"""<!doctype html>
         return null;
       }
 
+      function parseOneBasedRoomParam(rawVal) {
+        if (rawVal === null || rawVal === undefined) return null;
+        var s = String(rawVal).trim();
+        if (!/^\d{1,2}$/.test(s)) return null;
+        var n = parseInt(s, 10);
+        if (n === 0) return 0;
+        if (n >= 1 && n <= 16) return n - 1;
+        return null;
+      }
+
+      function parsePrefillHttpUrl(rawVal) {
+        var val = String(rawVal || "").trim();
+        if (!val || val.length > 2048 || !/^https?:\/\/\S+$/i.test(val)) return "";
+        try {
+          var parsed = new URL(val);
+          if ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname) {
+            return val;
+          }
+        } catch (_e) {
+          return "";
+        }
+        return "";
+      }
+
       function updateRoomLabels() {
         var rLabel = formatRoomLabel(getSelectedRoom());
         roomBoundLabel.textContent = rLabel;
@@ -838,9 +862,13 @@ PORTAL_HTML = r"""<!doctype html>
 
       function initRouteBinding() {
         var boundRoom = null;
-        var pathMatch = /^\/remote\/(\d{1,2})\/?$/i.exec(window.location.pathname || "");
-        if (pathMatch) {
-          boundRoom = parseRoomNumberParam(pathMatch[1]);
+        var pathname = window.location.pathname || "";
+        var shortMatch = /^\/r\/(\d{1,2})\/?$/i.exec(pathname);
+        var remoteMatch = /^\/remote\/(\d{1,2})\/?$/i.exec(pathname);
+        if (shortMatch) {
+          boundRoom = parseOneBasedRoomParam(shortMatch[1]);
+        } else if (remoteMatch) {
+          boundRoom = parseRoomNumberParam(remoteMatch[1]);
         }
         var params = new URLSearchParams(window.location.search || "");
         if (boundRoom === null && params.has("room")) {
@@ -866,6 +894,17 @@ PORTAL_HTML = r"""<!doctype html>
           }
         }
         updateRoomLabels();
+
+        if (params.has("url")) {
+          var prefillUrl = parsePrefillHttpUrl(params.get("url"));
+          if (prefillUrl) {
+            liveQuery.value = prefillUrl;
+            updateDirectUrlBar();
+            if (boundRoom === null && !params.has("tab")) {
+              setTab("remote");
+            }
+          }
+        }
       }
 
       function renderRoomQueue(data) {

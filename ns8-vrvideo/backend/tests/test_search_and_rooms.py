@@ -378,6 +378,11 @@ def test_room_qr_code_png_generation() -> None:
 
     # Second call returns identical cached bytes
     assert mgr.get_room_qr_png(4, "https://relay.example.com") == png
+    # Room 4 (Room 05) encodes short 1-based /r/5 URL
+    assert png == generate_room_qr_png("https://relay.example.com/r/5")
+    assert mgr.get_room_qr_png(0, "https://relay.example.com") == generate_room_qr_png(
+        "https://relay.example.com/r/1"
+    )
 
     # Direct helper rejects invalid scheme
     with pytest.raises(Exception):

@@ -93,6 +93,8 @@
     "enable_public_search": "Live-Suche im öffentlichen Web-Portal aktivieren (/api/v1/search)",
     "enable_web_remote_rooms": "QR-Web-Remote-Räume aktivieren (Room 01-16)",
     "notice": "In-World-Hinweisbanner (optional)",
+    "playlists_vr_hint": "Verwaltete Playlists erscheinen direkt als 1-Klick-Buttons in VR (Tab 1) — ganz ohne Smartphone.",
+    "insert_live_channels_template": "Live-Kanäle-Vorlage (Twitch & YouTube) einfügen",
     "playlists_json": "Verwaltete Playlists (JSON-Array)",
     "playlists_json_invalid": "Playlists müssen ein gültiges JSON-Array sein",
     "saved_ok": "Konfiguration gespeichert und sofort für verbundene Welten aktiv."

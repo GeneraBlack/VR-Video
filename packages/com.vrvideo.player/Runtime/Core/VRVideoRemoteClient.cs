@@ -471,7 +471,7 @@ namespace VRVideo
             if (roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS) return "";
             string host = GetFallbackHostDisplay();
             if (string.IsNullOrEmpty(host)) return "";
-            return "https://" + host + "/remote/" + roomId.ToString();
+            return "https://" + host + "/r/" + (roomId + 1).ToString();
         }
 
         public int FindPageItemIndexBySlot(int slotIndex)

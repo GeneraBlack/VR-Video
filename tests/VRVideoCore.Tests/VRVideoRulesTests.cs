@@ -606,8 +606,122 @@ namespace VRVideoCore.Tests
             Assert.Contains("ui.sideQrPanel = sideQrPanel;", setupWin);
             Assert.Contains("ui.sideQrImage = sideQrRaw;", setupWin);
             Assert.Contains("ui.sideQrRoomLabel", setupWin);
-            Assert.Contains("ui.sideQrUrlLabel", setupWin);
-            Assert.Contains("VR-Video v1.6.3", setupWin);
+            Assert.Contains("ui.sideQrUrlInputField", setupWin);
+            Assert.Contains("VR-Video v1.6.4", setupWin);
+        }
+
+        [Theory]
+        [InlineData("Lofi Hip Hop Radio", "Lofi Girl", null, true)]
+        [InlineData("Lofi Hip Hop Radio", "Lofi Girl", "", true)]
+        [InlineData("Lofi Hip Hop Radio", "Lofi Girl", "   \t  ", true)]
+        [InlineData(null, null, "   ", true)]
+        [InlineData(null, null, "lofi", false)]
+        [InlineData("Lofi Hip Hop Radio", "Lofi Girl", "LOFI", true)]
+        [InlineData("Lofi Hip Hop Radio", "Lofi Girl", "  hip hop  ", true)]
+        [InlineData("Big Buck Bunny", "Blender Foundation", "BLENDER", true)]
+        [InlineData(null, "Synthwave DJ Set", "wave", true)]
+        [InlineData("Big Buck Bunny", "Blender Foundation", "twitch", false)]
+        public void MatchesFilterQueryHandlesCaseInsensitiveTitleSubtitleAndEmptyQueries(
+            string title,
+            string subtitle,
+            string query,
+            bool expected)
+        {
+            Assert.Equal(expected, VRVideoRules.MatchesFilterQuery(title, subtitle, query));
+        }
+
+        [Theory]
+        [InlineData(0, 8, 0, 5, 0)]
+        [InlineData(0, 8, 4, 5, 0)]
+        [InlineData(10, 0, 2, 5, 0)]
+        [InlineData(5, 8, 4, 5, 0)]
+        [InlineData(80, 8, 0, 5, 0)]
+        [InlineData(80, 8, 1, 5, 2)]
+        [InlineData(80, 8, 2, 5, 4)]
+        [InlineData(80, 8, 3, 5, 6)]
+        [InlineData(80, 8, 4, 5, 8)]
+        [InlineData(80, 8, -2, 5, 0)]
+        [InlineData(80, 8, 99, 5, 8)]
+        [InlineData(2048, 8, 0, 5, 0)]
+        [InlineData(2048, 8, 1, 5, 51)]
+        [InlineData(2048, 8, 2, 5, 102)]
+        [InlineData(2048, 8, 3, 5, 153)]
+        [InlineData(2048, 8, 4, 5, 204)]
+        [InlineData(20, 8, 0, 5, 0)]
+        [InlineData(20, 8, 4, 5, 2)]
+        [InlineData(40, 8, 2, 1, 0)]
+        public void ComputeServerListBucketPageComputesAndClampsCleanly(
+            int listItems,
+            int rowCount,
+            int bucketIndex,
+            int bucketCount,
+            int expectedPage)
+        {
+            Assert.Equal(expectedPage, VRVideoRules.ComputeServerListBucketPage(listItems, rowCount, bucketIndex, bucketCount));
+        }
+
+        [Fact]
+        public void V164VrFirstCopyableShortUrlAndInWorldSearchContractsAreWired()
+        {
+            string repoRoot = FindRepoRoot();
+            string pkgJsonPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "package.json");
+            string remoteClientPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoRemoteClient.cs");
+            string uiCtrlPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "UI", "VRVideoUIController.cs");
+            string setupWinPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Editor", "VRVideoSetupWindow.cs");
+            string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
+
+            string pkgJson = File.ReadAllText(pkgJsonPath);
+            Assert.Contains("\"version\": \"1.6.4\"", pkgJson);
+
+            string remoteClient = File.ReadAllText(remoteClientPath);
+            Assert.Contains("return \"https://\" + host + \"/r/\" + (roomId + 1).ToString();", remoteClient);
+
+            string uiCtrl = File.ReadAllText(uiCtrlPath);
+            Assert.Contains("public TMP_InputField remoteUrlInputField;", uiCtrl);
+            Assert.Contains("public TMP_InputField sideQrUrlInputField;", uiCtrl);
+            Assert.Contains("public TMP_InputField playlistFilterInput;", uiCtrl);
+            Assert.Contains("public TextMeshProUGUI playlistTypeFilterLabel;", uiCtrl);
+            Assert.Contains("public TMP_InputField serverListFilterInput;", uiCtrl);
+            Assert.Contains("private int[] _displayedServerSlots = new int[8];", uiCtrl);
+            Assert.Contains("public void OnPlaylistFilterChanged()", uiCtrl);
+            Assert.Contains("public void OnClearPlaylistFilterPressed()", uiCtrl);
+            Assert.Contains("public void OnCyclePlaylistTypeFilterPressed()", uiCtrl);
+            Assert.Contains("public void OnServerListFilterChanged()", uiCtrl);
+            Assert.Contains("public void OnClearServerListFilterPressed()", uiCtrl);
+            Assert.Contains("public void OnServerJumpBucket0()", uiCtrl);
+            Assert.Contains("public void OnServerJumpBucket4()", uiCtrl);
+            Assert.Contains("VRVideoRules.MatchesFilterQuery(", uiCtrl);
+            Assert.Contains("VRVideoRules.ComputeServerListBucketPage(", uiCtrl);
+            Assert.Contains("if (remoteUrlLabel != null)", uiCtrl);
+            Assert.Contains("if (sideQrUrlLabel != null)", uiCtrl);
+
+            string setupWin = File.ReadAllText(setupWinPath);
+            Assert.Contains("VR-Video v1.6.4", setupWin);
+            Assert.Contains("CreateReadOnlyCopyField(", setupWin);
+            Assert.Contains("CreateSearchInputField(", setupWin);
+            Assert.Contains("\"SideQrUrlInputField\"", setupWin);
+            Assert.Contains("\"RemoteUrlInputField\"", setupWin);
+            Assert.Contains("Click URL to copy or scan QR!", setupWin);
+            Assert.Contains("\"PlaylistFilterInput\"", setupWin);
+            Assert.Contains("\"PlClearFilterBtn\"", setupWin);
+            Assert.Contains("\"PlTypeFilterBtn\"", setupWin);
+            Assert.Contains("\"ServerListFilterInput\"", setupWin);
+            Assert.Contains("\"SrvClearFilterBtn\"", setupWin);
+            Assert.Contains("\"OnServerJumpBucket0\"", setupWin);
+            Assert.Contains("\"OnServerJumpBucket4\"", setupWin);
+            Assert.Contains("ui.playlistFilterInput =", setupWin);
+            Assert.Contains("ui.playlistTypeFilterLabel =", setupWin);
+            Assert.Contains("ui.serverListFilterInput =", setupWin);
+            Assert.Contains("ui.remoteUrlInputField =", setupWin);
+            Assert.Contains("ui.sideQrUrlInputField =", setupWin);
+            Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
+
+            string worldBuilder = File.ReadAllText(worldBuilderPath);
+            Assert.Contains("VR-VIDEO v1.6.4", worldBuilder);
+            Assert.Contains("/r/1", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.6.4", worldBuilder);
+            Assert.DoesNotContain("v1.6.3", worldBuilder);
+            Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
         }
     }
 }

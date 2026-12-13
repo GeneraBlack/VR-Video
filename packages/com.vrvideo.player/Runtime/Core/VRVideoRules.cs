@@ -1029,5 +1029,65 @@ namespace VRVideo
 
             return targetEnd;
         }
+
+        /// <summary>
+        /// Case-insensitive substring search against title or subtitle without StringComparison
+        /// overloads (strict UdonSharp 1.x compatibility). Empty/whitespace query always matches.
+        /// </summary>
+        public static bool MatchesFilterQuery(string title, string subtitle, string query)
+        {
+            if (string.IsNullOrEmpty(query))
+            {
+                return true;
+            }
+
+            string q = query.Trim();
+            if (q.Length == 0)
+            {
+                return true;
+            }
+
+            q = q.ToLower();
+            if (!string.IsNullOrEmpty(title) && title.ToLower().IndexOf(q) >= 0)
+            {
+                return true;
+            }
+
+            if (!string.IsNullOrEmpty(subtitle) && subtitle.ToLower().IndexOf(q) >= 0)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Computes the 0-based UI page index for jumping into bucketIndex (0..bucketCount-1)
+        /// of an alphabetically sorted Server List, clamped cleanly to 0..totalPages-1.
+        /// </summary>
+        public static int ComputeServerListBucketPage(int listItems, int rowCount, int bucketIndex, int bucketCount)
+        {
+            if (listItems <= 0 || rowCount <= 0 || bucketCount <= 1 || bucketIndex <= 0)
+            {
+                return 0;
+            }
+
+            int totalPages = (listItems - 1) / rowCount + 1;
+            if (totalPages <= 1)
+            {
+                return 0;
+            }
+
+            int clampedBucket = bucketIndex;
+            if (clampedBucket >= bucketCount)
+            {
+                clampedBucket = bucketCount - 1;
+            }
+
+            int page = (clampedBucket * totalPages) / bucketCount;
+            if (page < 0) page = 0;
+            if (page >= totalPages) page = totalPages - 1;
+            return page;
+        }
     }
 }

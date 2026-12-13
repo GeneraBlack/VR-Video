@@ -226,6 +226,21 @@
               :disabled="loading.getConfiguration || loading.configureModule"
               ref="notice"
             />
+            <div class="playlists-toolbar mg-bottom-sm">
+              <p class="hint-text">
+                {{ $t("settings.playlists_vr_hint") }}
+              </p>
+              <NsButton
+                kind="secondary"
+                size="small"
+                type="button"
+                :icon="Add20"
+                :disabled="loading.getConfiguration || loading.configureModule"
+                @click="insertLiveChannelsTemplate"
+              >
+                {{ $t("settings.insert_live_channels_template") }}
+              </NsButton>
+            </div>
             <cv-text-area
               :label="$t('settings.playlists_json')"
               v-model="playlistsJson"
@@ -260,6 +275,7 @@ import {
   PageTitleService,
 } from "@nethserver/ns8-ui-lib";
 import Save20 from "@carbon/icons-vue/es/save/20";
+import Add20 from "@carbon/icons-vue/es/add/20";
 
 export default {
   name: "Settings",
@@ -277,6 +293,7 @@ export default {
       },
       urlCheckInterval: null,
       Save20,
+      Add20,
       savedSuccess: false,
       host: "",
       letsEncrypt: false,
@@ -400,6 +417,49 @@ export default {
       this.notice = cfg.notice || "";
       this.playlistsJson = JSON.stringify(cfg.playlists || [], null, 2);
       this.loading.getConfiguration = false;
+    },
+    insertLiveChannelsTemplate() {
+      this.error.playlists = "";
+      const raw = String(this.playlistsJson || "").trim();
+      let arr = [];
+      if (raw) {
+        try {
+          arr = JSON.parse(raw);
+          if (!Array.isArray(arr)) {
+            throw new Error("not-array");
+          }
+        } catch (_e) {
+          this.error.playlists = this.$t("settings.playlists_json_invalid");
+          return;
+        }
+      }
+
+      const exists = arr.some(
+        (item) => item && typeof item === "object" && item.id === "live-channels"
+      );
+      if (!exists) {
+        arr.push({
+          id: "live-channels",
+          title: "Live Channels (Twitch & YouTube)",
+          kind: "live",
+          preferredBackend: "avpro",
+          entries: [
+            {
+              url: "https://www.twitch.tv/bobross",
+              title: "Bob Ross 24/7 (Twitch Live)",
+              mediaType: "live",
+            },
+            {
+              url: "https://www.youtube.com/@LofiGirl/live",
+              title: "Lofi Girl Radio (YouTube Live)",
+              mediaType: "live",
+            },
+          ],
+        });
+      }
+
+      this.playlistsJson = JSON.stringify(arr, null, 2);
+      this.error.playlists = "";
     },
     async saveSettings() {
       this.error.host = "";
@@ -550,5 +610,13 @@ export default {
   color: #c6c6c6;
   font-size: 0.85rem;
   line-height: 1.4;
+}
+
+.playlists-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $spacing-03;
+  margin-top: $spacing-05;
 }
 </style>

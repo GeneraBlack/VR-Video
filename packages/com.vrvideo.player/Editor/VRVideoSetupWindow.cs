@@ -20,7 +20,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v1.6.3):
+    /// 1-click VRChat World Creator Setup Window (v1.6.4):
     /// - Spawns complete wired VR-Video rigs in 3 Creator Prefab Skins (ModernGlass, CinemaConsole, ClubDJDeck)
     /// - Builds the 4-Tab Control Deck (Control, Playlists, Server Lists, Display & Remote with QR + Comfort + Fair-Play)
     /// - Generates self-contained drop-in VPM Creator Prefabs under Packages/com.vrvideo.player/Runtime/Prefabs/
@@ -68,7 +68,7 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v1.6.3 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v1.6.4 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Runs 100% standalone in VRChat for direct URLs and baked playlists. " +
                 "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, cover art, subtitles, live search, and QR smartphone remote.",
@@ -1023,16 +1023,36 @@ namespace VRVideo.Editor
             ui.queueSummaryText.enableWordWrapping = false;
             ui.queueSummaryText.overflowMode = TextOverflowModes.Ellipsis;
 
-            // ---- Tab 1: Playlists Panel ----
+            // ---- Tab 1: Playlists Panel (with In-World VR Search & Media-Type Filter) ----
             GameObject tabPl = CreateTabContainer(canvasObj.transform, "TabPlaylistsPanel");
             ui.tabPlaylistsPanel = tabPl;
 
-            CreateButton(tabPl.transform, "PlaylistBtn", "Playlist >", new Vector2(-505, 148), new Vector2(170, 40), ui, "OnNextPlaylistPressed");
-            ui.pageLabel = CreateLabel(tabPl.transform, "PageLabel", "Local Playlist (1/1)", new Vector2(-180, 148), new Vector2(430, 32), 18);
-            CreateButton(tabPl.transform, "PrevPageBtn", "< Page", new Vector2(140, 148), new Vector2(120, 40), ui, "OnPrevPagePressed");
-            CreateButton(tabPl.transform, "NextPageBtn", "Page >", new Vector2(275, 148), new Vector2(120, 40), ui, "OnNextPagePressed");
-            CreateButton(tabPl.transform, "PlModeBtn", "Play / Queue", new Vector2(415, 148), new Vector2(135, 40), ui, "OnToggleInputMode");
-            CreateButton(tabPl.transform, "RefreshBtn", "Sync", new Vector2(545, 148), new Vector2(100, 40), ui, "OnRefreshCatalogPressed");
+            // Row 1 (y = +154, h = 36)
+            CreateButton(tabPl.transform, "PlaylistBtn", "Playlist >", new Vector2(-505, 154), new Vector2(170, 36), ui, "OnNextPlaylistPressed");
+            ui.pageLabel = CreateLabel(tabPl.transform, "PageLabel", "Local Playlist (1/1)", new Vector2(-180, 154), new Vector2(430, 32), 18);
+            ui.pageLabel.enableWordWrapping = false;
+            ui.pageLabel.overflowMode = TextOverflowModes.Ellipsis;
+            CreateButton(tabPl.transform, "PrevPageBtn", "< Page", new Vector2(140, 154), new Vector2(120, 36), ui, "OnPrevPagePressed");
+            CreateButton(tabPl.transform, "NextPageBtn", "Page >", new Vector2(275, 154), new Vector2(120, 36), ui, "OnNextPagePressed");
+            CreateButton(tabPl.transform, "PlModeBtn", "Play / Queue", new Vector2(415, 154), new Vector2(135, 36), ui, "OnToggleInputMode");
+            CreateButton(tabPl.transform, "RefreshBtn", "Sync", new Vector2(545, 154), new Vector2(100, 36), ui, "OnRefreshCatalogPressed");
+
+            // Row 2 (y = +108, h = 34): VR Search + Clear + Media-Type Filter + Compact Hint
+            ui.playlistFilterInput = CreateSearchInputField(
+                tabPl.transform,
+                "PlaylistFilterInput",
+                "Search playlist tracks (VR keyboard)...",
+                new Vector2(-235f, 108f),
+                new Vector2(710f, 34f),
+                ui,
+                "OnPlaylistFilterChanged");
+            CreateButton(tabPl.transform, "PlClearFilterBtn", "Clear", new Vector2(170f, 108f), new Vector2(82f, 34f), ui, "OnClearPlaylistFilterPressed");
+            ui.playlistTypeFilterLabel = CreateButton(tabPl.transform, "PlTypeFilterBtn", "Filter: All", new Vector2(345f, 108f), new Vector2(240f, 34f), ui, "OnCyclePlaylistTypeFilterPressed");
+            TextMeshProUGUI plFilterHint = CreateLabel(tabPl.transform, "PlFilterHint", "VR Search & Filter", new Vector2(535f, 108f), new Vector2(120f, 30f), 12f);
+            plFilterHint.alignment = TextAlignmentOptions.Center;
+            plFilterHint.color = new Color(0.62f, 0.76f, 0.90f, 1f);
+            plFilterHint.enableWordWrapping = false;
+            plFilterHint.overflowMode = TextOverflowModes.Ellipsis;
 
             ui.trackRowButtons = new Button[8];
             ui.trackRowLabels = new TextMeshProUGUI[8];
@@ -1041,39 +1061,64 @@ namespace VRVideo.Editor
                 int col = i / 4;
                 int row = i % 4;
                 float x = col == 0 ? -305f : 305f;
-                float y = 78f - row * 68f;
+                float y = 50f - row * 64f;
                 Button rowBtn;
                 TextMeshProUGUI rowLabel = CreateButtonWithRef(
                     tabPl.transform,
                     "TrackRow" + i,
                     "-",
                     new Vector2(x, y),
-                    new Vector2(585f, 56f),
+                    new Vector2(585f, 54f),
                     ui,
                     "OnTrackRow" + i,
                     out rowBtn);
                 rowLabel.alignment = TextAlignmentOptions.MidlineLeft;
+                rowLabel.enableWordWrapping = false;
+                rowLabel.overflowMode = TextOverflowModes.Ellipsis;
                 ui.trackRowButtons[i] = rowBtn;
                 ui.trackRowLabels[i] = rowLabel;
             }
 
-            // ---- Tab 2: Server Lists Panel (NS8 Jellyfin / JSON Catalogs) ----
+            // ---- Tab 2: Server Lists Panel (NS8 Jellyfin / JSON Catalogs + VR Search & A-Z Quick-Jump) ----
             GameObject tabSrv = CreateTabContainer(canvasObj.transform, "TabServerListsPanel");
             ui.tabServerListsPanel = tabSrv;
 
-            CreateButton(tabSrv.transform, "PrevSrvListBtn", "< List", new Vector2(-530, 154), new Vector2(120, 38), ui, "OnPrevServerListPressed");
-            ui.serverListHeaderLabel = CreateLabel(tabSrv.transform, "ServerListHeader", "Server Lists", new Vector2(-110, 154), new Vector2(680, 32), 19);
+            // Row 1 (y = +158, h = 36)
+            CreateButton(tabSrv.transform, "PrevSrvListBtn", "< List", new Vector2(-530, 158), new Vector2(120, 36), ui, "OnPrevServerListPressed");
+            ui.serverListHeaderLabel = CreateLabel(tabSrv.transform, "ServerListHeader", "Server Lists", new Vector2(-110, 158), new Vector2(680, 32), 19);
             ui.serverListHeaderLabel.alignment = TextAlignmentOptions.Center;
-            CreateButton(tabSrv.transform, "NextSrvListBtn", "List >", new Vector2(310, 154), new Vector2(120, 38), ui, "OnNextServerListPressed");
-            CreateButton(tabSrv.transform, "SrvModeBtn", "Play / Queue", new Vector2(445, 154), new Vector2(125, 38), ui, "OnToggleInputMode");
-            CreateButton(tabSrv.transform, "SrvSyncBtn", "Sync", new Vector2(560, 154), new Vector2(85, 38), ui, "OnRefreshCatalogPressed");
+            ui.serverListHeaderLabel.enableWordWrapping = false;
+            ui.serverListHeaderLabel.overflowMode = TextOverflowModes.Ellipsis;
+            CreateButton(tabSrv.transform, "NextSrvListBtn", "List >", new Vector2(310, 158), new Vector2(120, 36), ui, "OnNextServerListPressed");
+            CreateButton(tabSrv.transform, "SrvModeBtn", "Play / Queue", new Vector2(445, 158), new Vector2(125, 36), ui, "OnToggleInputMode");
+            CreateButton(tabSrv.transform, "SrvSyncBtn", "Sync", new Vector2(560, 158), new Vector2(85, 36), ui, "OnRefreshCatalogPressed");
 
-            CreateButton(tabSrv.transform, "SrvPrev5Btn", "<< -5", new Vector2(-460, 108), new Vector2(110, 34), ui, "OnServerPagePrev5Pressed");
-            CreateButton(tabSrv.transform, "SrvPrevBtn", "< Page", new Vector2(-335, 108), new Vector2(120, 34), ui, "OnServerPagePrevPressed");
-            ui.serverListPageLabel = CreateLabel(tabSrv.transform, "ServerListPageLabel", "Page 1 / 1", new Vector2(0, 108), new Vector2(460, 28), 16);
+            // Row 2 (y = +116, h = 34): VR Filter + Clear + 5 A-Z Quick-Jump Buckets + All
+            ui.serverListFilterInput = CreateSearchInputField(
+                tabSrv.transform,
+                "ServerListFilterInput",
+                "Filter loaded server page (VR keyboard)...",
+                new Vector2(-335f, 116f),
+                new Vector2(505f, 34f),
+                ui,
+                "OnServerListFilterChanged");
+            CreateButton(tabSrv.transform, "SrvClearFilterBtn", "Clear", new Vector2(-42f, 116f), new Vector2(68f, 34f), ui, "OnClearServerListFilterPressed");
+            CreateButton(tabSrv.transform, "SrvJumpADBtn", "A-D", new Vector2(48f, 116f), new Vector2(92f, 34f), ui, "OnServerJumpBucket0");
+            CreateButton(tabSrv.transform, "SrvJumpEIBtn", "E-I", new Vector2(146f, 116f), new Vector2(92f, 34f), ui, "OnServerJumpBucket1");
+            CreateButton(tabSrv.transform, "SrvJumpJNBtn", "J-N", new Vector2(244f, 116f), new Vector2(92f, 34f), ui, "OnServerJumpBucket2");
+            CreateButton(tabSrv.transform, "SrvJumpOSBtn", "O-S", new Vector2(342f, 116f), new Vector2(92f, 34f), ui, "OnServerJumpBucket3");
+            CreateButton(tabSrv.transform, "SrvJumpTZBtn", "T-Z", new Vector2(440f, 116f), new Vector2(92f, 34f), ui, "OnServerJumpBucket4");
+            CreateButton(tabSrv.transform, "SrvJumpAllBtn", "All", new Vector2(540f, 116f), new Vector2(88f, 34f), ui, "OnClearServerListFilterPressed");
+
+            // Row 3 (y = +76, h = 32): Pagination Controls
+            CreateButton(tabSrv.transform, "SrvPrev5Btn", "<< -5", new Vector2(-460, 76), new Vector2(110, 32), ui, "OnServerPagePrev5Pressed");
+            CreateButton(tabSrv.transform, "SrvPrevBtn", "< Page", new Vector2(-335, 76), new Vector2(120, 32), ui, "OnServerPagePrevPressed");
+            ui.serverListPageLabel = CreateLabel(tabSrv.transform, "ServerListPageLabel", "Page 1 / 1", new Vector2(0, 76), new Vector2(460, 28), 15);
             ui.serverListPageLabel.alignment = TextAlignmentOptions.Center;
-            CreateButton(tabSrv.transform, "SrvNextBtn", "Page >", new Vector2(335, 108), new Vector2(120, 34), ui, "OnServerPageNextPressed");
-            CreateButton(tabSrv.transform, "SrvNext5Btn", "+5 >>", new Vector2(460, 108), new Vector2(110, 34), ui, "OnServerPageNext5Pressed");
+            ui.serverListPageLabel.enableWordWrapping = false;
+            ui.serverListPageLabel.overflowMode = TextOverflowModes.Ellipsis;
+            CreateButton(tabSrv.transform, "SrvNextBtn", "Page >", new Vector2(335, 76), new Vector2(120, 32), ui, "OnServerPageNextPressed");
+            CreateButton(tabSrv.transform, "SrvNext5Btn", "+5 >>", new Vector2(460, 76), new Vector2(110, 32), ui, "OnServerPageNext5Pressed");
 
             ui.serverRowButtons = new Button[8];
             ui.serverRowLabels = new TextMeshProUGUI[8];
@@ -1082,19 +1127,21 @@ namespace VRVideo.Editor
                 int col = i / 4;
                 int row = i % 4;
                 float x = col == 0 ? -305f : 305f;
-                float y = 44f - row * 64f;
+                float y = 24f - row * 60f;
                 Button sBtn;
                 TextMeshProUGUI sLabel = CreateButtonWithRef(
                     tabSrv.transform,
                     "ServerRow" + i,
                     "-",
                     new Vector2(x, y),
-                    new Vector2(585f, 54f),
+                    new Vector2(585f, 50f),
                     ui,
                     "OnServerRow" + i,
                     out sBtn);
                 sLabel.alignment = TextAlignmentOptions.MidlineLeft;
                 sLabel.fontSize = 14;
+                sLabel.enableWordWrapping = false;
+                sLabel.overflowMode = TextOverflowModes.Ellipsis;
                 ui.serverRowButtons[i] = sBtn;
                 ui.serverRowLabels[i] = sLabel;
             }
@@ -1177,10 +1224,14 @@ namespace VRVideo.Editor
             qrRaw.enabled = false;
             ui.remoteQrImage = qrRaw;
 
-            ui.remoteUrlLabel = CreateLabel(tabDisp.transform, "RemoteUrlLabel", "Select Room 01-16 to connect phone remote", new Vector2(335, -196), new Vector2(490, 44), 15);
-            ui.remoteUrlLabel.alignment = TextAlignmentOptions.Center;
-            ui.remoteUrlLabel.enableWordWrapping = true;
-            ui.remoteUrlLabel.overflowMode = TextOverflowModes.Ellipsis;
+            ui.remoteUrlLabel = null;
+            ui.remoteUrlInputField = CreateReadOnlyCopyField(
+                tabDisp.transform,
+                "RemoteUrlInputField",
+                "Select Room 01-16 to connect phone remote",
+                new Vector2(335f, -196f),
+                new Vector2(490f, 42f),
+                14.5f);
 
             // ---- Always-Visible Side QR Remote Wing (Right Edge of ControlPanelCanvas) ----
             GameObject sideQrPanel = new GameObject("SideQrRemotePanel");
@@ -1245,11 +1296,14 @@ namespace VRVideo.Editor
             sideQrRaw.enabled = false;
             ui.sideQrImage = sideQrRaw;
 
-            ui.sideQrUrlLabel = CreateLabel(sideQrPanel.transform, "SideQrUrlLabel", "Select Room 01-16", new Vector2(0f, -152f), new Vector2(298f, 72f), 14f);
-            ui.sideQrUrlLabel.alignment = TextAlignmentOptions.Center;
-            ui.sideQrUrlLabel.color = new Color(0.42f, 0.88f, 1.0f, 1f);
-            ui.sideQrUrlLabel.enableWordWrapping = true;
-            ui.sideQrUrlLabel.overflowMode = TextOverflowModes.Ellipsis;
+            ui.sideQrUrlLabel = null;
+            ui.sideQrUrlInputField = CreateReadOnlyCopyField(
+                sideQrPanel.transform,
+                "SideQrUrlInputField",
+                "Select Room 01-16",
+                new Vector2(0f, -148f),
+                new Vector2(300f, 48f),
+                13.5f);
 
             GameObject sideDividerObj = new GameObject("SideQrDivider");
             sideDividerObj.transform.SetParent(sideQrPanel.transform, false);
@@ -1259,7 +1313,7 @@ namespace VRVideo.Editor
             Image sideDividerImg = sideDividerObj.AddComponent<Image>();
             sideDividerImg.color = new Color(0.20f, 0.83f, 0.60f, 0.30f);
 
-            TextMeshProUGUI sideFooter = CreateLabel(sideQrPanel.transform, "SideQrFooterLabel", "Scan QR or open URL -> Play Now!", new Vector2(0f, -258f), new Vector2(298f, 56f), 14f);
+            TextMeshProUGUI sideFooter = CreateLabel(sideQrPanel.transform, "SideQrFooterLabel", "Click URL to copy or scan QR!", new Vector2(0f, -258f), new Vector2(298f, 56f), 14f);
             sideFooter.alignment = TextAlignmentOptions.Center;
             sideFooter.color = new Color(0.84f, 0.94f, 0.90f, 1f);
             sideFooter.fontStyle = FontStyles.Bold;
@@ -1363,6 +1417,171 @@ namespace VRVideo.Editor
             {
                 Debug.LogWarning("[VRVideo] Serialized array property '" + propertyName + "' not found on " + target.GetType().Name);
             }
+        }
+
+        private static TMP_InputField CreateReadOnlyCopyField(
+            Transform parent,
+            string name,
+            string initialText,
+            Vector2 pos,
+            Vector2 size,
+            float fontSize)
+        {
+            GameObject fieldObj = new GameObject(name);
+            fieldObj.transform.SetParent(parent, false);
+            RectTransform rt = fieldObj.AddComponent<RectTransform>();
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+
+            Image bg = fieldObj.AddComponent<Image>();
+            bg.color = new Color(0.08f, 0.12f, 0.19f, 1f);
+
+            GameObject viewportObj = new GameObject("Text Area");
+            viewportObj.transform.SetParent(fieldObj.transform, false);
+            RectTransform viewportRt = viewportObj.AddComponent<RectTransform>();
+            viewportRt.anchorMin = Vector2.zero;
+            viewportRt.anchorMax = Vector2.one;
+            viewportRt.offsetMin = new Vector2(10f, 4f);
+            viewportRt.offsetMax = new Vector2(-10f, -4f);
+            viewportObj.AddComponent<RectMask2D>();
+
+            GameObject textObj = new GameObject("Text");
+            textObj.transform.SetParent(viewportObj.transform, false);
+            RectTransform textRt = textObj.AddComponent<RectTransform>();
+            textRt.anchorMin = Vector2.zero;
+            textRt.anchorMax = Vector2.one;
+            textRt.offsetMin = Vector2.zero;
+            textRt.offsetMax = Vector2.zero;
+
+            TextMeshProUGUI textTmp = textObj.AddComponent<TextMeshProUGUI>();
+            TMP_FontAsset font = ResolveTmpFont();
+            if (font != null)
+            {
+                textTmp.font = font;
+            }
+            textTmp.fontSize = fontSize;
+            textTmp.color = new Color(0.42f, 0.88f, 1.0f, 1f);
+            textTmp.alignment = TextAlignmentOptions.Center;
+            textTmp.enableWordWrapping = false;
+            textTmp.richText = false;
+            textTmp.overflowMode = TextOverflowModes.Overflow;
+
+            TMP_InputField input = fieldObj.AddComponent<TMP_InputField>();
+            input.targetGraphic = bg;
+            input.textViewport = viewportRt;
+            input.textComponent = textTmp;
+            if (font != null)
+            {
+                input.fontAsset = font;
+            }
+            input.pointSize = fontSize;
+            input.lineType = TMP_InputField.LineType.SingleLine;
+            input.readOnly = true;
+            input.richText = false;
+            input.onFocusSelectAll = true;
+            input.selectionColor = new Color(0.20f, 0.62f, 0.96f, 0.45f);
+            input.text = initialText ?? "";
+            return input;
+        }
+
+        private static TMP_InputField CreateSearchInputField(
+            Transform parent,
+            string name,
+            string placeholder,
+            Vector2 pos,
+            Vector2 size,
+            VRVideoUIController ui,
+            string onValueChangedMethod)
+        {
+            GameObject fieldObj = new GameObject(name);
+            fieldObj.transform.SetParent(parent, false);
+            RectTransform rt = fieldObj.AddComponent<RectTransform>();
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+
+            Image bg = fieldObj.AddComponent<Image>();
+            bg.color = new Color(0.10f, 0.14f, 0.21f, 1f);
+
+            GameObject viewportObj = new GameObject("Text Area");
+            viewportObj.transform.SetParent(fieldObj.transform, false);
+            RectTransform viewportRt = viewportObj.AddComponent<RectTransform>();
+            viewportRt.anchorMin = Vector2.zero;
+            viewportRt.anchorMax = Vector2.one;
+            viewportRt.offsetMin = new Vector2(12f, 4f);
+            viewportRt.offsetMax = new Vector2(-12f, -4f);
+            viewportObj.AddComponent<RectMask2D>();
+
+            TMP_FontAsset font = ResolveTmpFont();
+
+            GameObject phObj = new GameObject("Placeholder");
+            phObj.transform.SetParent(viewportObj.transform, false);
+            RectTransform phRt = phObj.AddComponent<RectTransform>();
+            phRt.anchorMin = Vector2.zero;
+            phRt.anchorMax = Vector2.one;
+            phRt.offsetMin = Vector2.zero;
+            phRt.offsetMax = Vector2.zero;
+
+            TextMeshProUGUI phTmp = phObj.AddComponent<TextMeshProUGUI>();
+            if (font != null)
+            {
+                phTmp.font = font;
+            }
+            phTmp.text = placeholder ?? "Search...";
+            phTmp.fontSize = 14f;
+            phTmp.fontStyle = FontStyles.Italic;
+            phTmp.color = new Color(0.56f, 0.65f, 0.78f, 0.85f);
+            phTmp.alignment = TextAlignmentOptions.MidlineLeft;
+            phTmp.enableWordWrapping = false;
+            phTmp.richText = false;
+            phTmp.overflowMode = TextOverflowModes.Ellipsis;
+
+            GameObject textObj = new GameObject("Text");
+            textObj.transform.SetParent(viewportObj.transform, false);
+            RectTransform textRt = textObj.AddComponent<RectTransform>();
+            textRt.anchorMin = Vector2.zero;
+            textRt.anchorMax = Vector2.one;
+            textRt.offsetMin = Vector2.zero;
+            textRt.offsetMax = Vector2.zero;
+
+            TextMeshProUGUI textTmp = textObj.AddComponent<TextMeshProUGUI>();
+            if (font != null)
+            {
+                textTmp.font = font;
+            }
+            textTmp.text = "";
+            textTmp.fontSize = 15f;
+            textTmp.color = Color.white;
+            textTmp.alignment = TextAlignmentOptions.MidlineLeft;
+            textTmp.enableWordWrapping = false;
+            textTmp.richText = false;
+            textTmp.overflowMode = TextOverflowModes.Overflow;
+
+            TMP_InputField input = fieldObj.AddComponent<TMP_InputField>();
+            input.targetGraphic = bg;
+            input.textViewport = viewportRt;
+            input.placeholder = phTmp;
+            input.textComponent = textTmp;
+            if (font != null)
+            {
+                input.fontAsset = font;
+            }
+            input.pointSize = 15f;
+            input.lineType = TMP_InputField.LineType.SingleLine;
+            input.richText = false;
+            input.customCaretColor = true;
+            input.caretColor = new Color(0.42f, 0.88f, 1.0f, 1f);
+            input.selectionColor = new Color(0.20f, 0.62f, 0.96f, 0.45f);
+            input.text = "";
+
+            if (ui != null && !string.IsNullOrEmpty(onValueChangedMethod))
+            {
+                UnityAction<string> sendEvent = new UnityAction<string>(
+                    UdonSharpEditorUtility.GetBackingUdonBehaviour(ui).SendCustomEvent);
+                UnityEventTools.AddStringPersistentListener(input.onValueChanged, sendEvent, onValueChangedMethod);
+                UnityEventTools.AddStringPersistentListener(input.onEndEdit, sendEvent, onValueChangedMethod);
+            }
+
+            return input;
         }
 
         private static VRCUrlInputField CreateUrlInputField(Transform parent, string name, Vector2 pos, Vector2 size, UdonSharpBehaviour target)

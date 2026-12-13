@@ -835,6 +835,17 @@ def create_app(
             )
         return _portal_html_response()
 
+    @app.get("/r/{room_num}", response_class=HTMLResponse)
+    async def get_short_remote_room_portal(room_num: int) -> Response:
+        if room_num < 0 or room_num > MAX_ROOMS:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Remote room {room_num} is out of valid range 1..{MAX_ROOMS}.",
+                details={"room": room_num},
+            )
+        return _portal_html_response()
+
     @app.get("/api/v1/community")
     async def list_community_catalog() -> JSONResponse:
         # Map live slot assignments from catalog.json community playlist
