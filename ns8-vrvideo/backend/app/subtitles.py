@@ -17,6 +17,7 @@ from urllib.parse import quote, urljoin, urlsplit
 import httpx
 
 from .models import ServerSettings
+from .resolver import ytdlp_js_runtime_args
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
 from .updater import YtdlpUpdater
 
@@ -694,6 +695,7 @@ class SubtitleManager:
                 "vtt/srt/best",
                 "--sub-langs",
                 lang_expr,
+                *ytdlp_js_runtime_args(),
                 "--socket-timeout",
                 "15",
                 "-o",

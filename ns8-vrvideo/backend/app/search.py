@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from .community import sanitize_text
 from .models import MediaType, ResolvedServerListTarget, ServerListSourceConfig, ServerSettings
+from .resolver import ytdlp_js_runtime_args
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
 from .updater import YtdlpUpdater
 
@@ -566,6 +567,7 @@ class LiveSearchService:
             "--no-warnings",
             "--flat-playlist",
             "--dump-single-json",
+            *ytdlp_js_runtime_args(),
             "--socket-timeout",
             "12",
             "--",

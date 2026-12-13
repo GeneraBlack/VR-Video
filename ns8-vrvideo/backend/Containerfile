@@ -3,11 +3,18 @@ FROM docker.io/library/python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     VRVIDEO_DATA_DIR=/data/state \
-    VRVIDEO_YTDLP_DIR=/data/ytdlp
+    VRVIDEO_YTDLP_DIR=/data/ytdlp \
+    DENO_DIR=/tmp/deno-cache \
+    XDG_CACHE_HOME=/data/ytdlp/.cache
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends ffmpeg ca-certificates curl && \
     rm -rf /var/lib/apt/lists/*
+
+# Official Deno 2.x binary (>= 2.3.0) for yt-dlp EJS YouTube challenge solver
+# (Debian slim's apt nodejs is < 22.0.0, which yt-dlp rejects as unsupported).
+COPY --from=docker.io/denoland/deno:bin /deno /usr/local/bin/deno
+RUN deno --version
 
 WORKDIR /opt/vrvideo
 

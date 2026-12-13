@@ -156,11 +156,10 @@ class YtdlpUpdater:
                     "pip",
                     "install",
                     "--no-cache-dir",
-                    "--no-deps",
                     "--upgrade",
                     "--target",
                     str(release_dir),
-                    "yt-dlp",
+                    "yt-dlp[default]",
                 ]
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,

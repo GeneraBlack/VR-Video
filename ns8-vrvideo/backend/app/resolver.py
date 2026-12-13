@@ -119,6 +119,10 @@ def detect_has_subtitles_from_info(info: dict[str, Any], url: str = "") -> bool:
 class ExtractionError(RuntimeError):
     """Raised when media resolution or playlist expansion fails."""
 
+    def __init__(self, message: str, *, stderr: str = "") -> None:
+        super().__init__(message)
+        self.stderr = stderr
+
 
 @dataclass
 class ResolvedStream:
@@ -150,6 +154,193 @@ def detect_media_type_from_url(
 
 def is_direct_media_url(url: str, audio_extensions: list[str] | None = None) -> bool:
     return detect_media_type_from_url(url, audio_extensions) is not None
+
+
+def ytdlp_js_runtime_args() -> list[str]:
+    """Return yt-dlp CLI flags enabling JS challenge runtimes (Deno & Node.js) + EJS solver."""
+    return [
+        "--js-runtimes",
+        "deno",
+        "--js-runtimes",
+        "node",
+        "--remote-components",
+        "ejs:github",
+    ]
+
+
+def _has_codec(val: Any) -> bool:
+    s = str(val or "").strip().lower()
+    return bool(s) and s != "none"
+
+
+def _is_hls_format(fmt: dict[str, Any], url: str) -> bool:
+    proto = str(fmt.get("protocol") or "").lower()
+    low_url = (url or "").lower()
+    return "m3u8" in proto or ".m3u8" in low_url or "/hls_variant/" in low_url or "/hls_playlist/" in low_url
+
+
+def _is_format_unavailable_error(exc: ExtractionError) -> bool:
+    haystack = f"{exc}\n{exc.stderr}".lower()
+    return "requested format is not available" in haystack
+
+
+def _select_fallback_stream(
+    info: dict[str, Any],
+    platform: Platform,
+    settings: ServerSettings,
+    *,
+    audio_only: bool,
+) -> tuple[str, str, dict[str, str], bool]:
+    """Select the best playable stream URL from a full `yt-dlp -J` metadata payload.
+
+    Returns `(stream_url, content_type, http_headers, is_audio_only_stream)`.
+    """
+    require_https = platform in ("android", "ios")
+    max_height = settings.maxVideoHeightMobile if require_https else settings.maxVideoHeightPc
+
+    def _url_ok(raw: Any) -> str:
+        u = str(raw or "").strip()
+        if not u:
+            return ""
+        low = u.lower()
+        if require_https:
+            return u if low.startswith("https://") else ""
+        return u if low.startswith(("http://", "https://")) else ""
+
+    def _headers_for(fmt: dict[str, Any] | None) -> dict[str, str]:
+        raw = (fmt.get("http_headers") if fmt else None) or info.get("http_headers") or {}
+        return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+
+    def _height(fmt: dict[str, Any]) -> int:
+        h = fmt.get("height")
+        return int(h) if isinstance(h, (int, float)) and h > 0 else 0
+
+    def _bitrate(fmt: dict[str, Any]) -> float:
+        for key in ("abr", "tbr", "vbr"):
+            val = fmt.get(key)
+            if isinstance(val, (int, float)) and val > 0:
+                return float(val)
+        return 0.0
+
+    formats = [f for f in (info.get("formats") or []) if isinstance(f, dict)]
+
+    if audio_only:
+        audio_candidates: list[tuple[tuple[int, int, int, int, int, float], dict[str, Any], str]] = []
+        for fmt in formats:
+            url = _url_ok(fmt.get("url"))
+            if not url or not _has_codec(fmt.get("acodec")):
+                continue
+            ext = str(fmt.get("ext") or "").lower()
+            is_audio_pure = 1 if not _has_codec(fmt.get("vcodec")) else 0
+            is_https = 1 if url.lower().startswith("https://") else 0
+            is_direct = 0 if _is_hls_format(fmt, url) else 1
+            if ext == "m4a":
+                ext_rank = 3
+            elif ext == "mp3":
+                ext_rank = 2
+            elif ext in ("mp4", "aac", "opus"):
+                ext_rank = 1
+            else:
+                ext_rank = 0
+            acodec = str(fmt.get("acodec") or "").lower()
+            is_aac = 1 if acodec.startswith("mp4a") else 0
+            score = (is_https, is_audio_pure, is_direct, ext_rank, is_aac, _bitrate(fmt))
+            audio_candidates.append((score, fmt, url))
+
+        if audio_candidates:
+            audio_candidates.sort(key=lambda item: item[0], reverse=True)
+            _, best_fmt, best_url = audio_candidates[0]
+            ext = str(best_fmt.get("ext") or "").lower()
+            if _is_hls_format(best_fmt, best_url):
+                ct = "application/vnd.apple.mpegurl"
+            elif ext in ("m4a", "mp4"):
+                ct = "audio/mp4"
+            else:
+                ct = "audio/mpeg"
+            return best_url, ct, _headers_for(best_fmt), True
+
+        top_manifest = _url_ok(info.get("manifest_url"))
+        if top_manifest:
+            return top_manifest, "application/vnd.apple.mpegurl", _headers_for(None), True
+        for fmt in formats:
+            m_url = _url_ok(fmt.get("manifest_url"))
+            if m_url:
+                return m_url, "application/vnd.apple.mpegurl", _headers_for(fmt), True
+        top_url = _url_ok(info.get("url"))
+        if top_url:
+            ext = str(info.get("ext") or "").lower()
+            ct = "audio/mp4" if ext in ("m4a", "mp4") else "audio/mpeg"
+            return top_url, ct, _headers_for(None), True
+        raise ExtractionError("No playable stream URL found for target platform.")
+
+    # 1. Best muxed (vcodec != none AND acodec != none) HTTPS format, preferring avc1 + mp4a within max_height
+    muxed_candidates: list[tuple[tuple[int, int, int, int, int, int, float], dict[str, Any], str]] = []
+    for fmt in formats:
+        url = _url_ok(fmt.get("url"))
+        if not url:
+            continue
+        if not (_has_codec(fmt.get("vcodec")) and _has_codec(fmt.get("acodec"))):
+            continue
+        vcodec = str(fmt.get("vcodec") or "").lower()
+        acodec = str(fmt.get("acodec") or "").lower()
+        ext = str(fmt.get("ext") or "").lower()
+        h = _height(fmt)
+        within_height = 1 if (h == 0 or h <= max_height) else 0
+        is_https = 1 if url.lower().startswith("https://") else 0
+        is_h264_aac = 1 if (vcodec.startswith("avc1") and acodec.startswith("mp4a")) else 0
+        is_mp4 = 1 if ext == "mp4" else 0
+        is_direct = 0 if _is_hls_format(fmt, url) else 1
+        height_rank = h if within_height else -h
+        score = (within_height, is_https, is_h264_aac, is_mp4, is_direct, height_rank, _bitrate(fmt))
+        muxed_candidates.append((score, fmt, url))
+
+    if muxed_candidates:
+        muxed_candidates.sort(key=lambda item: item[0], reverse=True)
+        _, best_fmt, best_url = muxed_candidates[0]
+        ct = "application/vnd.apple.mpegurl" if _is_hls_format(best_fmt, best_url) else "video/mp4"
+        return best_url, ct, _headers_for(best_fmt), False
+
+    # 2. HLS master manifest_url (contains both audio + adaptive video variants)
+    top_manifest = _url_ok(info.get("manifest_url"))
+    if top_manifest:
+        return top_manifest, "application/vnd.apple.mpegurl", _headers_for(None), False
+
+    hls_candidates: list[tuple[tuple[int, int, int, int, float], dict[str, Any], str]] = []
+    for fmt in formats:
+        m_url = _url_ok(fmt.get("manifest_url"))
+        if not m_url:
+            continue
+        vcodec = str(fmt.get("vcodec") or "").lower()
+        h = _height(fmt)
+        within_height = 1 if (h == 0 or h <= max_height) else 0
+        is_https = 1 if m_url.lower().startswith("https://") else 0
+        is_h264 = 1 if vcodec.startswith("avc1") else 0
+        height_rank = h if within_height else -h
+        hls_candidates.append(((is_https, within_height, is_h264, height_rank, _bitrate(fmt)), fmt, m_url))
+
+    if hls_candidates:
+        hls_candidates.sort(key=lambda item: item[0], reverse=True)
+        _, best_fmt, best_manifest = hls_candidates[0]
+        return best_manifest, "application/vnd.apple.mpegurl", _headers_for(best_fmt), False
+
+    # 3. Last resort: top-level url or requested_formats[0]
+    top_url = _url_ok(info.get("url"))
+    if not top_url and isinstance(info.get("requested_formats"), list) and info["requested_formats"]:
+        first_rf = info["requested_formats"][0]
+        if isinstance(first_rf, dict):
+            top_url = _url_ok(first_rf.get("url"))
+    if top_url:
+        is_audio = str(info.get("vcodec") or "").lower() == "none"
+        if is_audio:
+            ext = str(info.get("ext") or "").lower()
+            ct = "audio/mp4" if ext in ("m4a", "mp4") else "audio/mpeg"
+        elif _is_hls_format(info, top_url):
+            ct = "application/vnd.apple.mpegurl"
+        else:
+            ct = "video/mp4"
+        return top_url, ct, _headers_for(None), is_audio
+
+    raise ExtractionError("No playable stream URL found for target platform.")
 
 
 def select_format_expression(
@@ -397,9 +588,10 @@ class MediaResolver:
             raise
 
         if proc.returncode != 0:
-            err_lines = stderr.decode("utf-8", errors="replace").strip().splitlines()
+            err_text = stderr.decode("utf-8", errors="replace").strip()
+            err_lines = err_text.splitlines()
             logger.warning("yt-dlp failed (rc=%s): %s", proc.returncode, err_lines[-1] if err_lines else "")
-            raise ExtractionError("Upstream media extraction failed.")
+            raise ExtractionError("Upstream media extraction failed.", stderr=err_text)
 
         try:
             data = json.loads(stdout.decode("utf-8"))
@@ -424,57 +616,106 @@ class MediaResolver:
             max_height_pc=settings.maxVideoHeightPc,
             max_height_mobile=settings.maxVideoHeightMobile,
         )
-        args = [
+        base_args = [
             "--no-config",
             "--no-warnings",
             "--no-playlist",
             "--skip-download",
-            "--dump-single-json",
+            *ytdlp_js_runtime_args(),
             "--socket-timeout",
             "15",
-            "--proto",
-            "http,https,m3u8,m3u8_native",
+        ]
+        args = [
+            *base_args,
+            "--dump-single-json",
             "-f",
             fmt,
             "--",
             source_url,
         ]
-        info = await self._run_ytdlp_json(args, timeout_s=30.0)
+        used_fallback = False
+        try:
+            info = await self._run_ytdlp_json(args, timeout_s=30.0)
+        except ExtractionError as exc:
+            if not _is_format_unavailable_error(exc):
+                raise
+            logger.info(
+                "Primary yt-dlp format selector unavailable for %s (%s); retrying with -J fallback.",
+                source_url,
+                platform,
+            )
+            fallback_args = [
+                *base_args,
+                "-J",
+                "--",
+                source_url,
+            ]
+            info = await self._run_ytdlp_json(fallback_args, timeout_s=30.0)
+            used_fallback = True
 
-        stream_url = info.get("url")
-        if not stream_url and info.get("requested_formats"):
-            stream_url = info["requested_formats"][0].get("url")
-        if not stream_url:
-            raise ExtractionError("No playable stream URL found for target platform.")
+        is_live = bool(info.get("is_live"))
+        if used_fallback:
+            stream_url, content_type, headers, is_audio_stream = _select_fallback_stream(
+                info, platform, settings, audio_only=audio_only
+            )
+            if audio_only or is_audio_stream:
+                media_type: MediaType = "audio"
+            elif is_live:
+                media_type = "live"
+            else:
+                media_type = "video"
+        else:
+            raw_stream_url = info.get("url")
+            if not raw_stream_url and info.get("requested_formats"):
+                raw_stream_url = info["requested_formats"][0].get("url")
+            if not raw_stream_url:
+                raw_stream_url = info.get("manifest_url")
+            if not raw_stream_url and info.get("formats"):
+                stream_url, content_type, headers, is_audio_stream = _select_fallback_stream(
+                    info, platform, settings, audio_only=audio_only
+                )
+                if audio_only or is_audio_stream:
+                    media_type = "audio"
+                elif is_live:
+                    media_type = "live"
+                else:
+                    media_type = "video"
+            else:
+                if not raw_stream_url:
+                    raise ExtractionError("No playable stream URL found for target platform.")
+                stream_url = str(raw_stream_url)
+                vcodec = str(info.get("vcodec") or "")
+                ext = str(info.get("ext") or "")
+                if audio_only or vcodec == "none":
+                    media_type = "audio"
+                    if _is_hls_format(info, stream_url):
+                        content_type = "application/vnd.apple.mpegurl"
+                    else:
+                        content_type = "audio/mp4" if ext == "m4a" else "audio/mpeg"
+                elif is_live:
+                    media_type = "live"
+                    content_type = "application/vnd.apple.mpegurl"
+                else:
+                    media_type = "video"
+                    content_type = (
+                        "application/vnd.apple.mpegurl" if _is_hls_format(info, stream_url) else "video/mp4"
+                    )
+                raw_headers = info.get("http_headers") or {}
+                headers = {str(k): str(v) for k, v in raw_headers.items()} if isinstance(raw_headers, dict) else {}
 
         # Validate extracted upstream CDN URL against SSRF, blocked_domains, and mobile HTTPS rule
         await validate_external_url_async(
-            str(stream_url),
+            stream_url,
             blocked_domains=settings.blockedDomains or None,
             dns_resolver=self._dns_resolver,
             resolve_dns=self._resolve_dns,
             require_https=(platform in ("android", "ios")),
         )
 
-        is_live = bool(info.get("is_live"))
-        vcodec = str(info.get("vcodec") or "")
-        ext = str(info.get("ext") or "")
-        if audio_only or vcodec == "none":
-            media_type: MediaType = "audio"
-            content_type = "audio/mp4" if ext == "m4a" else "audio/mpeg"
-        elif is_live:
-            media_type = "live"
-            content_type = "application/vnd.apple.mpegurl"
-        else:
-            media_type = "video"
-            content_type = "video/mp4"
-
         ttl = min(settings.streamCacheTtlSeconds, 300 if is_live else settings.streamCacheTtlSeconds)
-        raw_headers = info.get("http_headers") or {}
-        headers = {str(k): str(v) for k, v in raw_headers.items()} if isinstance(raw_headers, dict) else {}
 
         return ResolvedStream(
-            stream_url=str(stream_url),
+            stream_url=stream_url,
             media_type=media_type,
             content_type=content_type,
             is_live=is_live,
@@ -516,10 +757,9 @@ class MediaResolver:
             "--no-warnings",
             "--flat-playlist",
             "--dump-single-json",
+            *ytdlp_js_runtime_args(),
             "--socket-timeout",
             "15",
-            "--proto",
-            "http,https,m3u8,m3u8_native",
             "--playlist-end",
             str(max(1, min(max_items, 256))),
             "--",
