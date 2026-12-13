@@ -6,8 +6,10 @@ using UdonSharp;
 using UdonSharp.Compiler;
 using UdonSharpEditor;
 using UnityEditor;
+using UnityEditor.Events;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -173,6 +175,10 @@ namespace VRVideo.TestWorld
                     new Vector3(3.2f, 2.45f, 2.2f), new Vector3(12.22f, 2.40f, 2.2f), 64f);
                 CaptureShot(cam, rt, tex, Path.Combine(outDir, "05_rear_gallery.png"),
                     new Vector3(0f, 2.45f, -6.2f), new Vector3(0f, 2.45f, -13.68f), 60f);
+                CaptureShot(cam, rt, tex, Path.Combine(outDir, "06_creator_inputs_lab.png"),
+                    new Vector3(-4.15f, 1.95f, -0.05f), new Vector3(-6.80f, 1.70f, 3.40f), 54f);
+                CaptureShot(cam, rt, tex, Path.Combine(outDir, "07_creator_outputs_lab.png"),
+                    new Vector3(4.15f, 1.95f, -0.05f), new Vector3(6.80f, 1.75f, 3.40f), 54f);
             }
             finally
             {
@@ -377,10 +383,23 @@ namespace VRVideo.TestWorld
             Renderer ambFloorStrip = CreateAmbilightQuad(ambRoot.transform, "AmbilightStageFloorStrip", new Vector3(0f, 0.55f, 8.96f), Vector3.zero, new Vector3(13.8f, 0.12f, 1f), mat.StageAmbilight);
             Renderer ambSideHalo = CreateAmbilightQuad(ambRoot.transform, "AmbilightSideScreenHalo", new Vector3(12.32f, 2.55f, 9.95f), new Vector3(0f, 90f, 0f), new Vector3(3.85f, 2.35f, 1f), mat.StageAmbilight);
 
+            // ---- Live Creator Inputs & Outputs Interactive Lab Pods + Stage Hardware Callouts ----
+            Renderer labExtraScreenRenderer;
+            Renderer labAmbilightPanelRenderer;
+            Renderer labAmbilightStripRenderer;
+            BuildCreatorInputsAndOutputsLabs(
+                rig.transform,
+                env.transform,
+                mat,
+                mainScreenRenderer,
+                uiCtrl,
+                out labExtraScreenRenderer,
+                out labAmbilightPanelRenderer,
+                out labAmbilightStripRenderer);
+
             if (ambilightDriver != null)
             {
-                ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_SUBTLE;
-                ambilightDriver.ambilightRenderers = new Renderer[]
+                List<Renderer> ambList = new List<Renderer>
                 {
                     ambBackdrop,
                     ambLeftCove,
@@ -388,6 +407,10 @@ namespace VRVideo.TestWorld
                     ambFloorStrip,
                     ambSideHalo
                 };
+                if (labAmbilightPanelRenderer != null) ambList.Add(labAmbilightPanelRenderer);
+                if (labAmbilightStripRenderer != null) ambList.Add(labAmbilightStripRenderer);
+                ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_SUBTLE;
+                ambilightDriver.ambilightRenderers = ambList.ToArray();
                 EditorUtility.SetDirty(ambilightDriver);
             }
 
@@ -425,10 +448,14 @@ namespace VRVideo.TestWorld
             if (rpCol != null) UnityEngine.Object.DestroyImmediate(rpCol);
             if (mainScreenRenderer != null) rightPillar.GetComponent<Renderer>().sharedMaterial = mainScreenRenderer.sharedMaterial;
 
-            // Register main + side + flanking tower screens on ScreenManager & UI Visualizer mode switcher
-            Renderer[] allScreens = mainScreenRenderer != null
-                ? new Renderer[] { mainScreenRenderer, sideScreenRenderer, leftPillar.GetComponent<Renderer>(), rightPillar.GetComponent<Renderer>() }
-                : new Renderer[] { sideScreenRenderer };
+            // Register main + side + flanking tower + Creator Outputs Lab monitor screens on ScreenManager & UI Visualizer switcher
+            List<Renderer> screenList = new List<Renderer>();
+            if (mainScreenRenderer != null) screenList.Add(mainScreenRenderer);
+            if (sideScreenRenderer != null) screenList.Add(sideScreenRenderer);
+            screenList.Add(leftPillar.GetComponent<Renderer>());
+            screenList.Add(rightPillar.GetComponent<Renderer>());
+            if (labExtraScreenRenderer != null) screenList.Add(labExtraScreenRenderer);
+            Renderer[] allScreens = screenList.ToArray();
 
             if (screenMgr != null)
             {
@@ -1492,7 +1519,8 @@ namespace VRVideo.TestWorld
                 "VR-Video v1.7.1 Architectural Showcase",
                 "<b>VR-Video v1.7.1</b> is an open-source, update-stable VRChat cinema, livestream, and music player built for <b>PC, Quest/Android, and iOS</b> -- 100% usable inside VR, with optional NethServer 8 (NS8) superpowers:\n\n" +
                 "  <color=#7DD3FC><b>- Center Plaza:</b></color> Live 4-Tab Control Deck + always-visible Side QR Wing.\n" +
-                "  <color=#7DD3FC><b>- Front Cinema Stage:</b></color> 7.2m Main Screen, GPU Ambilight & AudioLink Towers.\n" +
+                "  <color=#7DD3FC><b>- Creator I/O Lab Pods (Left / Right Front):</b></color> Live Zero-Code Input Buttons, Extra Screen & GPU Ambilight Output samples.\n" +
+                "  <color=#7DD3FC><b>- Front Cinema Stage:</b></color> 7.2m Main Screen, GPU Ambilight, AudioLink Speakers & Synced CC Subtitles.\n" +
                 "  <color=#7DD3FC><b>- Left Gallery (01 - 03):</b></color> Playback/Relay, 5 Visualizers, Ambilight & 3D Comfort.\n" +
                 "  <color=#7DD3FC><b>- Right Gallery (04 - 06):</b></color> 512 Rooms/Multi-Language Remote, 2,048 Search & Fair-Play.\n" +
                 "  <color=#7DD3FC><b>- Rear Gallery (07 - 08):</b></color> 10-Row Comparison Matrix & 60-Second VCC Creator Setup.",
@@ -2274,6 +2302,435 @@ namespace VRVideo.TestWorld
             }
             AssetDatabase.SaveAssets();
             Debug.Log("[VRVideoTestWorld] All " + scriptPaths.Length + " VR-Video UdonSharpProgramAssets compiled cleanly to Udon bytecode!");
+        }
+
+        // ------------------------------------------------------------------
+        // Live Creator Inputs & Outputs Interactive Lab Pods + Stage Callouts
+        // ------------------------------------------------------------------
+
+        private static void BuildCreatorInputsAndOutputsLabs(
+            Transform rigParent,
+            Transform envParent,
+            MaterialPalette mat,
+            Renderer mainScreenRenderer,
+            VRVideoUIController uiCtrl,
+            out Renderer labExtraScreenRenderer,
+            out Renderer labAmbilightPanelRenderer,
+            out Renderer labAmbilightStripRenderer)
+        {
+            Color cyan = new Color(0.22f, 0.74f, 0.97f, 1f);
+            Color emerald = new Color(0.20f, 0.83f, 0.60f, 1f);
+            Color violet = new Color(0.66f, 0.33f, 0.97f, 1f);
+            Color amber = new Color(0.96f, 0.62f, 0.04f, 1f);
+
+            GameObject labsRoot = new GameObject("CreatorIOLabs");
+            labsRoot.transform.SetParent(envParent, false);
+
+            // ---- POD A (Left Front): CREATOR INPUTS LAB + LIVE STANDALONE WALL REMOTE ----
+            GameObject inputPod = new GameObject("CreatorInputsLabPod");
+            inputPod.transform.SetParent(labsRoot.transform, false);
+            inputPod.transform.localPosition = new Vector3(-6.80f, 0f, 3.40f);
+            inputPod.transform.localRotation = Quaternion.Euler(0f, -38f, 0f);
+
+            BuildIoLabPedestal(inputPod.transform, "InputsPedestal", mat, mat.LedCyan);
+
+            CreateCompactBanner(
+                inputPod.transform,
+                "InputsPodPlaque",
+                new Vector3(0f, 0.50f, -0.455f),
+                Vector3.zero,
+                new Vector2(2.24f, 0.36f),
+                cyan,
+                "CREATOR INPUTS LAB  |  WALL REMOTE",
+                "Try the 6 Live Trigger Buttons Above  |  Button.onClick -> SendCustomEvent",
+                mat);
+
+            // Slanted interactive 6-button Standalone Wall Remote mounted on the pedestal top
+            BuildInteractiveTriggerCanvas(
+                inputPod.transform,
+                "StandaloneWallRemoteCanvas",
+                new Vector3(0f, 1.095f, -0.08f),
+                new Vector3(28f, 0f, 0f),
+                new Vector2(2.05f, 0.56f),
+                cyan,
+                "LIVE INPUT DEMO: STANDALONE WALL REMOTE (COPY INTO ANY ROOM / DJ BOOTH)",
+                "Click live! Wire any UI Button -> UdonBehaviour.SendCustomEvent(methodName) -- zero coding required.",
+                uiCtrl,
+                new string[] { "Play / Pause", "Next Track", "Loop On/Off", "Vote Skip", "New Free Room", "Mute / Unmute" },
+                new string[] { "OnPlayPausePressed", "OnNextPressed", "OnLoopPressed", "OnVoteSkipPressed", "OnNewFreeRemoteRoomPressed", "OnMutePressed" },
+                new Color[]
+                {
+                    new Color(0.08f, 0.52f, 0.38f, 1f),
+                    new Color(0.10f, 0.36f, 0.58f, 1f),
+                    new Color(0.16f, 0.25f, 0.42f, 1f),
+                    new Color(0.45f, 0.26f, 0.14f, 1f),
+                    new Color(0.08f, 0.44f, 0.56f, 1f),
+                    new Color(0.36f, 0.18f, 0.28f, 1f)
+                },
+                3,
+                mat);
+
+            // Raised architectural support columns holding the Creator Inputs blueprint board
+            CreateBox(inputPod.transform, "BoardPostLeft", new Vector3(-0.96f, 1.56f, 0.34f), new Vector3(0.07f, 1.32f, 0.07f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(inputPod.transform, "BoardPostRight", new Vector3(0.96f, 1.56f, 0.34f), new Vector3(0.07f, 1.32f, 0.07f), mat.Gunmetal, Vector3.zero, false, false);
+
+            CreateInfoBoard(
+                inputPod.transform,
+                "Board_CreatorInputs",
+                new Vector3(0f, 2.38f, 0.28f),
+                Vector3.zero,
+                new Vector2(2.85f, 1.66f),
+                cyan,
+                "CREATOR INPUTS  |  5 MODULAR WAYS TO FEED VR-VIDEO",
+                "Reusable Inputs & Public UdonSharp Triggers",
+                "Plug any combination of these built-in inputs into your own VRChat world without writing glue code:\n\n" +
+                "  <color=#7DD3FC><b>[IN 1] Direct URL & Offline Playlist:</b></color> Bind <b>VRCUrlInputField</b> or fill <b>VRVideoPlayerCore.localPlaylistUrls[]</b>; trigger via <b>PlayDirectUrl(url)</b> or <b>PlayLocalPlaylistIndex(i)</b>.\n" +
+                "  <color=#7DD3FC><b>[IN 2] 512-Room Web-Remote & Side QR:</b></color> Run <b>Tools -> VR-Video -> Bake NS8 Slots</b> to enable <b>/r/1../r/512</b> phone/PC remote + 1-click <b>AssignNewFreeRemoteRoom()</b>.\n" +
+                "  <color=#7DD3FC><b>[IN 3] 256 Catalog + 2,048 Server Lists:</b></color> Auto-pulls Jellyfin, Navidrome, Plex, M3U, JSON & Community lists; call <b>PlayRemoteSlot(i)</b> or <b>PlayServerListSlot(...)</b>.\n" +
+                "  <color=#7DD3FC><b>[IN 4] Zero-Code Wall Buttons (Try Below!):</b></color> Point any Unity UI <b>Button.onClick</b> to <b>SendCustomEvent</b> (<b>OnPlayPausePressed</b>, <b>OnNextPressed</b>, <b>OnLoopPressed</b>, <b>OnMutePressed</b>).\n" +
+                "  <color=#7DD3FC><b>[IN 5] Sync & Moderation Knobs:</b></color> Configure <b>defaultLockMode</b>, <b>autoFallbackToNs8OnError</b>, <b>autoActivateRemoteRoomOnStart</b> & <b>voteSkipRatio</b> in Inspector.",
+                "Drop-In Skins: VRVideo_ModernGlass  |  VRVideo_CinemaConsole  |  VRVideo_ClubDJDeck",
+                mat,
+                false,
+                null,
+                32f);
+
+            // ---- POD B (Right Front): CREATOR OUTPUTS LAB + LIVE EXTRA SCREEN & AMBILIGHT HARDWARE ----
+            GameObject outputPod = new GameObject("CreatorOutputsLabPod");
+            outputPod.transform.SetParent(labsRoot.transform, false);
+            outputPod.transform.localPosition = new Vector3(6.80f, 0f, 3.40f);
+            outputPod.transform.localRotation = Quaternion.Euler(0f, 38f, 0f);
+
+            BuildIoLabPedestal(outputPod.transform, "OutputsPedestal", mat, mat.LedEmerald);
+
+            CreateCompactBanner(
+                outputPod.transform,
+                "OutputsPodPlaque",
+                new Vector3(0f, 0.50f, -0.455f),
+                Vector3.zero,
+                new Vector2(2.24f, 0.36f),
+                emerald,
+                "CREATOR OUTPUTS LAB  |  LIVE HARDWARE",
+                "Left: Extra Screen (screenRenderers[])  |  Right: Ambilight (ambilightRenderers[])",
+                mat);
+
+            // Live Sample #1 (Left Tabletop): Angled Extra Output Monitor wired into VRVideoScreenManager.screenRenderers[]
+            GameObject monitorStand = new GameObject("LiveExtraScreenSample");
+            monitorStand.transform.SetParent(outputPod.transform, false);
+            monitorStand.transform.localPosition = new Vector3(-0.62f, 0.94f, 0.04f);
+            CreateBox(monitorStand.transform, "MonitorBase", new Vector3(0f, 0.02f, 0f), new Vector3(0.46f, 0.04f, 0.24f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(monitorStand.transform, "MonitorNeck", new Vector3(0f, 0.14f, 0.04f), new Vector3(0.08f, 0.22f, 0.06f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(monitorStand.transform, "MonitorBezel", new Vector3(0f, 0.42f, 0.015f), new Vector3(1.04f, 0.62f, 0.04f), mat.BezelDark, new Vector3(-8f, 0f, 0f), false, false);
+            CreateBox(monitorStand.transform, "MonitorTrim", new Vector3(0f, 0.42f, 0.032f), new Vector3(1.08f, 0.66f, 0.02f), mat.Gunmetal, new Vector3(-8f, 0f, 0f), false, false);
+
+            GameObject labScreenQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            labScreenQuad.name = "LabExtraOutputScreen";
+            labScreenQuad.transform.SetParent(monitorStand.transform, false);
+            labScreenQuad.transform.localPosition = new Vector3(0f, 0.42f, -0.010f);
+            labScreenQuad.transform.localRotation = Quaternion.Euler(-8f, 0f, 0f);
+            labScreenQuad.transform.localScale = new Vector3(0.96f, 0.54f, 1f);
+            Collider labScreenCol = labScreenQuad.GetComponent<Collider>();
+            if (labScreenCol != null) UnityEngine.Object.DestroyImmediate(labScreenCol);
+            labExtraScreenRenderer = labScreenQuad.GetComponent<Renderer>();
+            if (mainScreenRenderer != null)
+            {
+                labExtraScreenRenderer.sharedMaterial = mainScreenRenderer.sharedMaterial;
+            }
+            CreateCompactBanner(
+                monitorStand.transform,
+                "LabScreenTag",
+                new Vector3(0f, 0.835f, -0.025f),
+                new Vector3(-8f, 0f, 0f),
+                new Vector2(1.04f, 0.16f),
+                cyan,
+                "LIVE: screenRenderers[]",
+                "VRVideo/ScreenVisualizer",
+                mat);
+
+            // Live Sample #2 (Right Tabletop): Sculptural GPU Ambilight Sample Frame + Desk Edge Strip
+            GameObject ambSample = new GameObject("LiveAmbilightSample");
+            ambSample.transform.SetParent(outputPod.transform, false);
+            ambSample.transform.localPosition = new Vector3(0.62f, 0.94f, 0.04f);
+            CreateBox(ambSample.transform, "AmbBase", new Vector3(0f, 0.02f, 0f), new Vector3(0.46f, 0.04f, 0.24f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(ambSample.transform, "AmbNeck", new Vector3(0f, 0.14f, 0.04f), new Vector3(0.08f, 0.22f, 0.06f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(ambSample.transform, "AmbBackFrame", new Vector3(0f, 0.42f, 0.02f), new Vector3(1.00f, 0.62f, 0.04f), mat.BezelDark, new Vector3(-8f, 0f, 0f), false, false);
+            labAmbilightPanelRenderer = CreateAmbilightQuad(
+                ambSample.transform,
+                "LabAmbilightSamplePanel",
+                new Vector3(0f, 0.42f, -0.008f),
+                new Vector3(-8f, 0f, 0f),
+                new Vector3(0.92f, 0.54f, 1f),
+                mat.StageAmbilight);
+            CreateCompactBanner(
+                ambSample.transform,
+                "LabAmbilightTag",
+                new Vector3(0f, 0.835f, -0.025f),
+                new Vector3(-8f, 0f, 0f),
+                new Vector2(1.04f, 0.16f),
+                violet,
+                "LIVE: ambilightRenderers[]",
+                "VRVideo/Ambilight (0 Cams)",
+                mat);
+
+            // Live GPU Ambilight strip running right across the front lip of the Outputs Pedestal
+            labAmbilightStripRenderer = CreateAmbilightQuad(
+                outputPod.transform,
+                "LabAmbilightDeskStrip",
+                new Vector3(0f, 0.89f, -0.435f),
+                Vector3.zero,
+                new Vector3(2.36f, 0.055f, 1f),
+                mat.StageAmbilight);
+
+            // Live 6-Button Output Switcher Strip along the front tabletop edge
+            BuildInteractiveTriggerCanvas(
+                outputPod.transform,
+                "LiveOutputTestBarCanvas",
+                new Vector3(0f, 0.995f, -0.30f),
+                new Vector3(44f, 0f, 0f),
+                new Vector2(2.34f, 0.28f),
+                emerald,
+                "LIVE OUTPUT TESTER (CLICK TO SEE SCREEN, AMBILIGHT, AUDIO & SUBTITLES REACT)",
+                null,
+                uiCtrl,
+                new string[] { "5 Visualizers", "Ambilight", "3D SBS / OU", "Aspect Ratio", "2D / 3D Audio", "Subtitles CC" },
+                new string[] { "OnCycleVisualizerModePressed", "OnCycleAmbilightPressed", "OnCycleStereoModePressed", "OnCycleAspectModePressed", "OnToggleSpatialAudioPressed", "OnToggleSubtitlesPressed" },
+                new Color[]
+                {
+                    new Color(0.38f, 0.18f, 0.58f, 1f),
+                    new Color(0.10f, 0.44f, 0.56f, 1f),
+                    new Color(0.18f, 0.28f, 0.48f, 1f),
+                    new Color(0.16f, 0.32f, 0.42f, 1f),
+                    new Color(0.08f, 0.48f, 0.36f, 1f),
+                    new Color(0.50f, 0.34f, 0.10f, 1f)
+                },
+                6,
+                mat);
+
+            // Raised architectural support columns holding the Creator Outputs blueprint board cleanly above the monitor tags
+            CreateBox(outputPod.transform, "OutBoardPostLeft", new Vector3(-0.96f, 1.92f, 0.38f), new Vector3(0.07f, 1.98f, 0.07f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(outputPod.transform, "OutBoardPostRight", new Vector3(0.96f, 1.92f, 0.38f), new Vector3(0.07f, 1.98f, 0.07f), mat.Gunmetal, Vector3.zero, false, false);
+
+            CreateInfoBoard(
+                outputPod.transform,
+                "Board_CreatorOutputs",
+                new Vector3(0f, 2.86f, 0.32f),
+                Vector3.zero,
+                new Vector2(2.85f, 1.66f),
+                emerald,
+                "CREATOR OUTPUTS  |  5 LIVE WORLD OUTPUTS & UDON HOOKS",
+                "Reusable Outputs You Can Bind to Any World Object",
+                "Connect unlimited screens, Ambilight walls, speakers, subtitle bars, and custom Udon scripts in seconds:\n\n" +
+                "  <color=#6EE7B7><b>[OUT 1] Unlimited Multi-Screens (Left Monitor):</b></color> Drag any <b>MeshRenderer</b> (using <b>VRVideo/ScreenVisualizer</b>) into <b>VRVideoScreenManager.screenRenderers[]</b> for synced video + 5 visualizers.\n" +
+                "  <color=#6EE7B7><b>[OUT 2] Real-Time GPU Ambilight (Right Panel):</b></color> Drag walls, coves or strips (using <b>VRVideo/Ambilight</b>) into <b>VRVideoAmbilightDriver.ambilightRenderers[]</b> -- zero extra cameras.\n" +
+                "  <color=#6EE7B7><b>[OUT 3] AudioLink + Multi-Speaker Audio:</b></color> Assign <b>VRVideoAudioLinkBridge.audioLinkBehaviour</b> & <b>extraSpeakers[]</b> for synced volume, mute & 2D/3D spatial blend.\n" +
+                "  <color=#6EE7B7><b>[OUT 4] World-Space Subtitles (SRT/VTT):</b></color> Wire any <b>TextMeshProUGUI</b> to <b>VRVideoSubtitleController.subtitleText</b> & <b>subtitleBackground</b> (local S/M/L sizing).\n" +
+                "  <color=#6EE7B7><b>[OUT 5] UdonSharp Event Listeners:</b></color> Add scripts to <b>VRVideoPlayerCore.uiListeners[]</b> for <b>OnVRVideoStateChanged</b>, <b>Catalog</b>, <b>Cover</b>, <b>Subtitles</b> & <b>RoomQr</b> events.",
+                "Test all live outputs below -- the monitor & Ambilight panel react immediately!",
+                mat,
+                false,
+                null,
+                32f);
+
+            // ---- 3 Stage Hardware Output Callout Plaques ----
+            CreateCompactBanner(
+                labsRoot.transform,
+                "StageOutputPlaque_AudioLink",
+                new Vector3(-7.40f, 3.65f, 10.45f),
+                Vector3.zero,
+                new Vector2(2.10f, 0.34f),
+                amber,
+                "OUTPUT: AUDIOLINK + SPEAKERS",
+                "VRVideoAudioLinkBridge -> audioLinkBehaviour & extraSpeakers[]",
+                mat);
+
+            CreateCompactBanner(
+                labsRoot.transform,
+                "StageOutputPlaque_VisualizerTower",
+                new Vector3(-5.05f, 5.45f, 11.40f),
+                Vector3.zero,
+                new Vector2(1.70f, 0.30f),
+                violet,
+                "OUTPUT: VISUALIZER TOWER",
+                "VRVideoScreenManager -> screenRenderers[]",
+                mat);
+
+            CreateCompactBanner(
+                labsRoot.transform,
+                "StageOutputPlaque_Subtitles",
+                new Vector3(0f, 0.66f, 11.18f),
+                Vector3.zero,
+                new Vector2(2.25f, 0.24f),
+                cyan,
+                "OUTPUT: SYNCED CC SUBTITLES (SRT/VTT)",
+                "VRVideoSubtitleController -> subtitleText & subtitleBackground",
+                mat);
+        }
+
+        private static void BuildIoLabPedestal(Transform parent, string name, MaterialPalette mat, Material ledMat)
+        {
+            GameObject ped = new GameObject(name);
+            ped.transform.SetParent(parent, false);
+
+            // Recessed obsidian plinth + glowing LED perimeter strip
+            CreateBox(ped.transform, "Plinth", new Vector3(0f, 0.06f, 0f), new Vector3(2.36f, 0.12f, 0.74f), mat.BezelDark, Vector3.zero, true, true);
+            CreateBox(ped.transform, "PlinthLed", new Vector3(0f, 0.02f, 0f), new Vector3(2.42f, 0.025f, 0.78f), ledMat, Vector3.zero, false, false);
+
+            // Gunmetal body + walnut side cheeks + 2.55m x 0.86m beveled desktop (top at y = 0.94m)
+            CreateBox(ped.transform, "Body", new Vector3(0f, 0.50f, 0f), new Vector3(2.38f, 0.76f, 0.72f), mat.Gunmetal, Vector3.zero, true, true);
+            CreateBox(ped.transform, "WalnutSideLeft", new Vector3(-1.24f, 0.46f, 0f), new Vector3(0.10f, 0.92f, 0.84f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(ped.transform, "WalnutSideRight", new Vector3(1.24f, 0.46f, 0f), new Vector3(0.10f, 0.92f, 0.84f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(ped.transform, "Desktop", new Vector3(0f, 0.91f, 0f), new Vector3(2.58f, 0.06f, 0.86f), mat.ObsidianStage, Vector3.zero, true, true);
+        }
+
+        private static void BuildInteractiveTriggerCanvas(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            Vector3 localEuler,
+            Vector2 metersSize,
+            Color accentColor,
+            string headerText,
+            string footerText,
+            VRVideoUIController uiCtrl,
+            string[] buttonLabels,
+            string[] eventNames,
+            Color[] buttonColors,
+            int columns,
+            MaterialPalette mat)
+        {
+            const float ppm = 400f;
+            float pxW = metersSize.x * ppm;
+            float pxH = metersSize.y * ppm;
+
+            GameObject root = new GameObject(name + "_Root");
+            root.transform.SetParent(parent, false);
+            root.transform.localPosition = localPos;
+            root.transform.localRotation = Quaternion.Euler(localEuler);
+
+            // Sleek matte bezel backing behind the interactive canvas (+localZ)
+            CreateBox(root.transform, "BackingBezel", new Vector3(0f, 0f, 0.025f), new Vector3(metersSize.x + 0.06f, metersSize.y + 0.06f, 0.036f), mat.BezelDark, Vector3.zero, false, false);
+
+            GameObject canvasObj = new GameObject(name);
+            canvasObj.transform.SetParent(root.transform, false);
+            canvasObj.transform.localPosition = Vector3.zero;
+            canvasObj.transform.localRotation = Quaternion.identity;
+            float scale = 1f / ppm;
+            canvasObj.transform.localScale = new Vector3(scale, scale, scale);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform rt = canvasObj.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(pxW, pxH);
+            canvasObj.AddComponent<GraphicRaycaster>();
+            canvasObj.AddComponent<VRCUiShape>();
+
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.055f, 0.080f, 0.130f, 0.98f);
+
+            CreateUiRectImage(canvasObj.transform, "TopStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -8f), Vector2.zero, accentColor);
+
+            float headerH = 34f;
+            CreateBoardText(
+                canvasObj.transform,
+                "Header",
+                headerText,
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(18f, -headerH - 8f),
+                new Vector2(-18f, -10f),
+                17f,
+                accentColor,
+                FontStyles.Bold,
+                TextAlignmentOptions.Center,
+                true,
+                12f,
+                18f);
+
+            float footerH = string.IsNullOrEmpty(footerText) ? 10f : 32f;
+            if (!string.IsNullOrEmpty(footerText))
+            {
+                CreateBoardText(
+                    canvasObj.transform,
+                    "FooterHint",
+                    footerText,
+                    new Vector2(0f, 0f),
+                    new Vector2(1f, 0f),
+                    new Vector2(18f, 6f),
+                    new Vector2(-18f, footerH),
+                    14f,
+                    new Color(0.70f, 0.80f, 0.92f, 1f),
+                    FontStyles.Normal,
+                    TextAlignmentOptions.Center,
+                    true,
+                    11f,
+                    15f);
+            }
+
+            int count = buttonLabels != null ? buttonLabels.Length : 0;
+            int rows = Math.Max(1, (count + columns - 1) / columns);
+            float padX = 18f;
+            float gapX = 12f;
+            float gapY = 10f;
+            float availW = pxW - (padX * 2f) - (gapX * (columns - 1));
+            float availH = pxH - (headerH + 14f) - (footerH + 8f) - (gapY * (rows - 1));
+            float btnW = availW / columns;
+            float btnH = Math.Max(36f, availH / rows);
+
+            VRC.Udon.UdonBehaviour udonBacking = uiCtrl != null
+                ? UdonSharpEditorUtility.GetBackingUdonBehaviour(uiCtrl)
+                : null;
+
+            for (int i = 0; i < count; i++)
+            {
+                int row = i / columns;
+                int col = i % columns;
+                float xCenter = -pxW * 0.5f + padX + col * (btnW + gapX) + btnW * 0.5f;
+                float yCenter = pxH * 0.5f - (headerH + 14f) - row * (btnH + gapY) - btnH * 0.5f;
+
+                GameObject btnObj = new GameObject("TriggerBtn_" + i.ToString());
+                btnObj.transform.SetParent(canvasObj.transform, false);
+                RectTransform brt = btnObj.AddComponent<RectTransform>();
+                brt.anchoredPosition = new Vector2(xCenter, yCenter);
+                brt.sizeDelta = new Vector2(btnW, btnH);
+
+                Image bImg = btnObj.AddComponent<Image>();
+                Color baseCol = (buttonColors != null && i < buttonColors.Length)
+                    ? buttonColors[i]
+                    : new Color(0.14f, 0.28f, 0.44f, 1f);
+                bImg.color = baseCol;
+
+                Button btn = btnObj.AddComponent<Button>();
+                btn.targetGraphic = bImg;
+                ColorBlock cb = btn.colors;
+                cb.normalColor = Color.white;
+                cb.highlightedColor = new Color(1.18f, 1.18f, 1.18f, 1f);
+                cb.pressedColor = new Color(0.80f, 0.80f, 0.80f, 1f);
+                btn.colors = cb;
+
+                if (udonBacking != null && eventNames != null && i < eventNames.Length && !string.IsNullOrEmpty(eventNames[i]))
+                {
+                    UnityEventTools.AddStringPersistentListener(
+                        btn.onClick,
+                        new UnityAction<string>(udonBacking.SendCustomEvent),
+                        eventNames[i]);
+                }
+
+                CreateBoardText(
+                    btnObj.transform,
+                    "Label",
+                    buttonLabels[i],
+                    Vector2.zero,
+                    Vector2.one,
+                    new Vector2(8f, 4f),
+                    new Vector2(-8f, -4f),
+                    20f,
+                    Color.white,
+                    FontStyles.Bold,
+                    TextAlignmentOptions.Center,
+                    true,
+                    12f,
+                    22f);
+            }
         }
 
         private static void EnsureFolders()

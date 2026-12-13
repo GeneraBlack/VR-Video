@@ -1030,6 +1030,24 @@ namespace VRVideoCore.Tests
             Assert.Contains("03_left_gallery.png", worldBuilder);
             Assert.Contains("04_right_gallery.png", worldBuilder);
             Assert.Contains("05_rear_gallery.png", worldBuilder);
+            Assert.Contains("06_creator_inputs_lab.png", worldBuilder);
+            Assert.Contains("07_creator_outputs_lab.png", worldBuilder);
+
+            // Live Creator Inputs & Outputs Interactive Lab Pods + Stage Hardware Callouts
+            Assert.Contains("BuildCreatorInputsAndOutputsLabs(", worldBuilder);
+            Assert.Contains("\"CreatorInputsLabPod\"", worldBuilder);
+            Assert.Contains("\"CreatorOutputsLabPod\"", worldBuilder);
+            Assert.Contains("\"StandaloneWallRemoteCanvas\"", worldBuilder);
+            Assert.Contains("\"LiveOutputTestBarCanvas\"", worldBuilder);
+            Assert.Contains("\"Board_CreatorInputs\"", worldBuilder);
+            Assert.Contains("\"Board_CreatorOutputs\"", worldBuilder);
+            Assert.Contains("\"LabExtraOutputScreen\"", worldBuilder);
+            Assert.Contains("\"LabAmbilightSamplePanel\"", worldBuilder);
+            Assert.Contains("\"LabAmbilightDeskStrip\"", worldBuilder);
+            Assert.Contains("\"StageOutputPlaque_AudioLink\"", worldBuilder);
+            Assert.Contains("\"StageOutputPlaque_VisualizerTower\"", worldBuilder);
+            Assert.Contains("\"StageOutputPlaque_Subtitles\"", worldBuilder);
+            Assert.Contains("UnityEventTools.AddStringPersistentListener(", worldBuilder);
         }
     }
 }
