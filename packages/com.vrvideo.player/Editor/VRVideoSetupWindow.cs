@@ -387,6 +387,7 @@ namespace VRVideo.Editor
             Canvas canvas = canvasObj.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             RectTransform rt = canvasObj.GetComponent<RectTransform>();
+            rt.anchoredPosition3D = new Vector3(0f, 1.25f, -0.05f);
             rt.sizeDelta = new Vector2(1280f, 640f);
             canvasObj.AddComponent<GraphicRaycaster>();
             canvasObj.AddComponent<VRCUiShape>();
@@ -400,10 +401,18 @@ namespace VRVideo.Editor
             ui.audioLinkBridge = audioBridge;
             ui.visualizerTargetRenderers = new Renderer[] { mainScreen };
 
-            ui.titleText = CreateLabel(canvasObj.transform, "TitleText", "VR-Video Ready", new Vector2(-310, 286), new Vector2(620, 34), 24);
+            ui.titleText = CreateLabel(canvasObj.transform, "TitleText", "VR-Video Ready", new Vector2(-310, 286), new Vector2(620, 34), 22);
+            ui.titleText.enableWordWrapping = false;
+            ui.titleText.overflowMode = TextOverflowModes.Ellipsis;
             ui.statusText = CreateLabel(canvasObj.transform, "StatusText", "Idle", new Vector2(380, 286), new Vector2(460, 30), 18);
+            ui.statusText.enableWordWrapping = false;
+            ui.statusText.overflowMode = TextOverflowModes.Ellipsis;
             ui.noticeText = CreateLabel(canvasObj.transform, "NoticeText", "Direct Player", new Vector2(-310, 254), new Vector2(620, 22), 14);
+            ui.noticeText.enableWordWrapping = false;
+            ui.noticeText.overflowMode = TextOverflowModes.Ellipsis;
             ui.errorText = CreateLabel(canvasObj.transform, "ErrorText", "", new Vector2(380, 254), new Vector2(460, 22), 14);
+            ui.errorText.enableWordWrapping = false;
+            ui.errorText.overflowMode = TextOverflowModes.Ellipsis;
 
             // ---- Top 3-Tab Switcher Bar ----
             Button tabCtrlBtn;

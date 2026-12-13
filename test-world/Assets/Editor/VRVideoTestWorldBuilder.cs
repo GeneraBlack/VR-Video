@@ -96,7 +96,7 @@ namespace VRVideo.TestWorld
             // Seating Benches & Control Deck Stand
             CreateBox(env.transform, "BenchRowLeft", new Vector3(-3.2f, 0.35f, -5.2f), new Vector3(3.6f, 0.7f, 0.9f), benchMat);
             CreateBox(env.transform, "BenchRowRight", new Vector3(3.2f, 0.35f, -5.2f), new Vector3(3.6f, 0.7f, 0.9f), benchMat);
-            CreateBox(env.transform, "ControlStand", new Vector3(0f, 0.525f, -2.0f), new Vector3(0.68f, 1.05f, 0.38f), stageMat);
+            CreateBox(env.transform, "ControlStand", new Vector3(0f, 0.56f, -2.0f), new Vector3(0.68f, 1.12f, 0.38f), stageMat);
 
             // ---- English Showcase, Architecture & Comparison Exhibition Boards ----
             BuildShowcaseExhibitionBoards(env.transform, frameMat);
@@ -214,10 +214,21 @@ namespace VRVideo.TestWorld
             if (uiCtrl != null)
             {
                 uiCtrl.visualizerTargetRenderers = allScreens;
-                // Place interactive Control Panel ergonomically on the control stand facing spawn
-                uiCtrl.transform.localPosition = new Vector3(0f, 1.55f, -2.0f);
-                uiCtrl.transform.localRotation = Quaternion.Euler(14f, 0f, 0f);
-                uiCtrl.transform.localScale = new Vector3(0.0018f, 0.0018f, 0.0018f);
+                // Place interactive Control Panel cleanly above the ControlStand (RectTransform requires anchoredPosition3D!)
+                RectTransform panelRt = uiCtrl.GetComponent<RectTransform>();
+                if (panelRt != null)
+                {
+                    panelRt.anchoredPosition3D = new Vector3(0f, 1.72f, -2.0f);
+                    panelRt.localRotation = Quaternion.Euler(14f, 0f, 0f);
+                    panelRt.localScale = new Vector3(0.0017f, 0.0017f, 0.0017f);
+                    EditorUtility.SetDirty(panelRt);
+                }
+                else
+                {
+                    uiCtrl.transform.localPosition = new Vector3(0f, 1.72f, -2.0f);
+                    uiCtrl.transform.localRotation = Quaternion.Euler(14f, 0f, 0f);
+                    uiCtrl.transform.localScale = new Vector3(0.0017f, 0.0017f, 0.0017f);
+                }
                 EditorUtility.SetDirty(uiCtrl);
             }
 
