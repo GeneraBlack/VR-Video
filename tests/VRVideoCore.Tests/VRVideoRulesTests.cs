@@ -677,7 +677,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"2.0.0\"", pkgJson);
+            Assert.Contains("\"version\": \"2.0.1\"", pkgJson);
 
             string remoteClient = File.ReadAllText(remoteClientPath);
             Assert.Contains("return \"https://\" + host + \"/r/\" + (roomId + 1).ToString();", remoteClient);
@@ -746,7 +746,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"2.0.0\"", pkgJson);
+            Assert.Contains("\"version\": \"2.0.1\"", pkgJson);
 
             string remoteClient = File.ReadAllText(remoteClientPath);
             Assert.Contains("private const int STR_KIND_SL_SEARCH_INDEX = 7;", remoteClient);
@@ -876,7 +876,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"2.0.0\"", pkgJson);
+            Assert.Contains("\"version\": \"2.0.1\"", pkgJson);
 
             string rules = File.ReadAllText(rulesPath);
             Assert.Contains("public const int MAX_ROOMS = 512;", rules);
@@ -965,7 +965,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"2.0.0\"", pkgJson);
+            Assert.Contains("\"version\": \"2.0.1\"", pkgJson);
 
             string setupWin = File.ReadAllText(setupWinPath);
             Assert.Contains("VR-Video v2.0.0", setupWin);
@@ -1213,7 +1213,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"2.0.0\"", pkgJson);
+            Assert.Contains("\"version\": \"2.0.1\"", pkgJson);
 
             // 1. Twitch & AVPro Scaling / Aspect-Ratio Root-Cause Fix
             string shader = File.ReadAllText(shaderPath);
@@ -1391,7 +1391,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"2.0.0\"", pkgJson);
+            Assert.Contains("\"version\": \"2.0.1\"", pkgJson);
 
             // 1. Swappable Idle Event Branding (Shader + ScreenManager + RemoteClient + Core)
             string shader = File.ReadAllText(shaderPath);
@@ -1619,9 +1619,9 @@ namespace VRVideoCore.Tests
             string setupWinPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Editor", "VRVideoSetupWindow.cs");
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
-            // 1. Package bumped to 2.0.0
+            // 1. Package bumped to 2.0.1
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"2.0.0\"", pkgJson);
+            Assert.Contains("\"version\": \"2.0.1\"", pkgJson);
 
             // 2. Smooth 0.6s Audio Fade & Audio Zones
             string audioBridge = File.ReadAllText(audioBridgePath);

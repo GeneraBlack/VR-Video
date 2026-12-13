@@ -1,5 +1,8 @@
 # Changelog
 
+## [2.0.1] — 2026-12-13
+- **Fix AVPro D3D11 Upside-Down Video (Double Vertical Flip):** Fixed `VRVideo/ScreenVisualizer` (`VRVideoScreenVisualizer.shader`) so that when `VRCAVProVideoScreen` already provides a negative Y scale in `_AVProTexST` (`_AVProTexST.y < -0.001`), the UV transform is applied once without also running the manual `#if UNITY_UV_STARTS_AT_TOP` `1.0 - vidUv.y` flip.
+
 ## 2.0.0 — 2026-12-13
 - **Public Creator Event-API & Drop-In `VRVideoCinemaLightingHook`:** Added `VRVideoPlayerCore.creatorEventListeners[]` dispatching `OnVRVideoTrackStarted`, `OnVRVideoPlaybackStateChanged`, `OnVRVideoAudioModeChanged`, and `OnVRVideoEventSyncChanged` plus clean public getters (`IsPlaying`, `GetActiveMediaType`, `GetActiveSingerName`, `GetLoopMode`, `HasAbLoop`, `GetAbLoopStart`, `GetAbLoopEnd`, `IsEventSyncActive`). Added zero-code `VRVideoCinemaLightingHook` smoothly dimming `Light[] houseLights` across idle / audio club / cinema video states with zero idle Update cost, mode-driven `GameObject[]` toggles, and optional `Animator` bool parameters.
 - **Grabbable `VRVideo_PortableRemote.prefab` (4th Creator Prefab):** Added `VRVideoPortableRemote` UdonSharp handheld tablet controller (`VRCPickup`, synced title/time, play/pause, skip, volume slider, mute, 2D/3D spatial audio, 3-state loop, A-B repeat, live Room QR RawImage, and 1-click `ResetPosition()` dock snap-back) generated alongside all 3 room-scale skins (`ModernGlass`, `CinemaConsole`, `ClubDJDeck`).

@@ -558,16 +558,24 @@ Shader "VRVideo/ScreenVisualizer"
                         float2 vidUv = ApplyAspectUV(i.uv, _AspectMode, _StereoMode, inBounds);
                         vidUv = ApplyStereoUV(vidUv, _StereoMode);
 
-                        #if UNITY_UV_STARTS_AT_TOP
                         if (_IsAVPro > 0.5)
                         {
-                            vidUv.y = 1.0 - vidUv.y;
-                        }
-                        #endif
-
-                        if (_IsAVPro > 0.5 && (abs(_AVProTexST.x) > 0.001 || abs(_AVProTexST.y) > 0.001))
-                        {
-                            vidUv = vidUv * _AVProTexST.xy + _AVProTexST.zw;
+                            if (_AVProTexST.y < -0.001)
+                            {
+                                // VRChat VRCAVProVideoScreen already encodes the D3D11 vertical flip
+                                // (negative Y scale) and any stride crop in _MainTex_ST. Apply once.
+                                vidUv = vidUv * _AVProTexST.xy + _AVProTexST.zw;
+                            }
+                            else
+                            {
+                                #if UNITY_UV_STARTS_AT_TOP
+                                vidUv.y = 1.0 - vidUv.y;
+                                #endif
+                                if (abs(_AVProTexST.x) > 0.001 && abs(_AVProTexST.y) > 0.001)
+                                {
+                                    vidUv = vidUv * _AVProTexST.xy + _AVProTexST.zw;
+                                }
+                            }
                         }
 
                         half4 vidCol = tex2D(_MainTex, vidUv);

@@ -74,5 +74,26 @@ namespace VRVideoCore.Tests
             Assert.Contains("floor(x * 239.0)", visSrc);
             Assert.DoesNotContain("Packages/com.llealloo.audiolink", visSrc);
         }
+
+        [Fact]
+        public void ScreenVisualizerShaderPreventsAvProD3D11DoubleVerticalFlip()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string visPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Shaders", "VRVideoScreenVisualizer.shader");
+            string visSrc = File.ReadAllText(visPath);
+
+            int negativeCheckIdx = visSrc.IndexOf("if (_AVProTexST.y < -0.001)", StringComparison.Ordinal);
+            Assert.True(negativeCheckIdx >= 0, "Expected _AVProTexST.y < -0.001 guard to prevent D3D11 double vertical flip");
+
+            int manualFlipIdx = visSrc.IndexOf("vidUv.y = 1.0 - vidUv.y;", StringComparison.Ordinal);
+            Assert.True(manualFlipIdx > negativeCheckIdx, "Manual UNITY_UV_STARTS_AT_TOP flip must only execute in the else branch when _AVProTexST.y is non-negative");
+
+            int elseIdx = visSrc.IndexOf("else", negativeCheckIdx, StringComparison.Ordinal);
+            Assert.True(elseIdx > negativeCheckIdx && elseIdx < manualFlipIdx, "Expected else branch separating negative-Y _AVProTexST transform from manual vertical flip");
+
+            // Ensure old unconditional pre-flip + post-ST double-flip pattern is absent
+            Assert.DoesNotContain("if (_IsAVPro > 0.5 && (abs(_AVProTexST.x) > 0.001 || abs(_AVProTexST.y) > 0.001))", visSrc);
+            Assert.Contains("if (abs(_AVProTexST.x) > 0.001 && abs(_AVProTexST.y) > 0.001)", visSrc);
+        }
     }
 }
