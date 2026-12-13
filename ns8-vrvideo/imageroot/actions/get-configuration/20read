@@ -36,6 +36,11 @@ try:
 except (TypeError, ValueError):
     community_global_limit = 120
 
+try:
+    abandoned_room_clear_minutes = max(5, min(720, int(settings.get("abandonedRoomClearMinutes", 15))))
+except (TypeError, ValueError):
+    abandoned_room_clear_minutes = 15
+
 config = {
     "host": host,
     "lets_encrypt": os.environ.get("TRAEFIK_LETS_ENCRYPT", "False").lower() == "true",
@@ -66,6 +71,10 @@ config = {
     "preferredAudioLang": preferred_audio_lang,
     "enablePublicSearch": bool(settings.get("enablePublicSearch", True)),
     "enableWebRemoteRooms": bool(settings.get("enableWebRemoteRooms", True)),
+    "abandonedRoomClearMinutes": abandoned_room_clear_minutes,
+    "enableSpotifyBridge": bool(settings.get("enableSpotifyBridge", True)),
+    "enableKaraokeLyrics": bool(settings.get("enableKaraokeLyrics", True)),
+    "twitchPreferMasterHls": bool(settings.get("twitchPreferMasterHls", False)),
     "playlists": playlists,
     "serverLists": server_lists,
     "communityTotalEntries": len(community_entries),

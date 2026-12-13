@@ -25,7 +25,10 @@
     },
     "source": {
       "type": "string",
-      "enum": ["jellyfin", "ytdlp", "direct", "manual"]
+      "enum": ["jellyfin", "ytdlp", "direct", "manual", "lrclib"]
+    },
+    "isLyrics": {
+      "type": "boolean"
     },
     "truncated": {
       "type": "boolean"

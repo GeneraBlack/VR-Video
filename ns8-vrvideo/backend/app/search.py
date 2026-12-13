@@ -24,7 +24,7 @@ from .updater import YtdlpUpdater
 
 logger = logging.getLogger(__name__)
 
-SearchSourceFilter = Literal["all", "jellyfin", "catalog", "youtube", "twitch"]
+SearchSourceFilter = Literal["all", "jellyfin", "catalog", "youtube", "twitch", "soundcloud", "karaoke"]
 SearchMediaTypeFilter = Literal["all", "movie", "episode", "audio", "video"]
 
 DEFAULT_SEARCH_CACHE_TTL_SECONDS = 600.0  # 10 minutes
@@ -32,6 +32,7 @@ DEFAULT_MAX_CACHE_ENTRIES = 256
 DEFAULT_MAX_CONCURRENT_YTDLP = 2
 DEFAULT_JELLYFIN_LIMIT = 25
 DEFAULT_YOUTUBE_LIMIT = 10
+DEFAULT_SOUNDCLOUD_LIMIT = 10
 MAX_SEARCH_QUERY_LENGTH = 120
 YTDLP_SEARCH_TIMEOUT_SECONDS = 20.0
 TWITCH_LOOKUP_TIMEOUT_SECONDS = 12.0
@@ -135,7 +136,7 @@ def _format_duration_label(seconds: float) -> str:
 
 class SearchResultItem(BaseModel):
     id: str = Field(min_length=1, max_length=128)
-    source: Literal["jellyfin", "catalog", "youtube", "twitch"]
+    source: Literal["jellyfin", "catalog", "youtube", "twitch", "soundcloud"]
     sourceId: str = Field(default="", max_length=64)
     sourceName: str = Field(default="", max_length=120)
     title: str = Field(min_length=1, max_length=160)
@@ -147,6 +148,7 @@ class SearchResultItem(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
     thumbnailUrl: str = Field(default="", max_length=2048)
     hasThumbnail: bool = False
+    isKaraoke: bool = False
     slot: int | None = None
     jellyfinItemId: str = Field(default="", max_length=128)
     seriesName: str = Field(default="", max_length=160)
@@ -205,8 +207,12 @@ class LiveSearchService:
     @staticmethod
     def _normalize_source_filter(source: str) -> SearchSourceFilter:
         val = (source or "all").strip().lower()
-        if val in ("jellyfin", "youtube", "catalog", "twitch", "all"):
+        if val in ("jellyfin", "youtube", "catalog", "twitch", "soundcloud", "karaoke", "all"):
             return val  # type: ignore[return-value]
+        if val in ("sc", "sound_cloud"):
+            return "soundcloud"
+        if val in ("lyrics", "sing"):
+            return "karaoke"
         if val in ("json_catalog", "manual", "server_lists"):
             return "catalog"
         return "all"
@@ -324,6 +330,31 @@ class LiveSearchService:
                         active_settings,
                         media_type=norm_media,
                         limit=min(capped_limit, DEFAULT_YOUTUBE_LIMIT),
+                    ),
+                )
+            )
+        if norm_source == "karaoke":
+            karaoke_query = f"{clean_query} karaoke lyrics instrumental"
+            tasks.append(
+                (
+                    "karaoke",
+                    self._search_youtube(
+                        karaoke_query,
+                        active_settings,
+                        media_type=norm_media,
+                        limit=min(capped_limit, DEFAULT_YOUTUBE_LIMIT),
+                        is_karaoke=True,
+                    ),
+                )
+            )
+        if norm_source == "soundcloud":
+            tasks.append(
+                (
+                    "soundcloud",
+                    self._search_soundcloud(
+                        clean_query,
+                        active_settings,
+                        limit=min(capped_limit, DEFAULT_SOUNDCLOUD_LIMIT),
                     ),
                 )
             )
@@ -776,6 +807,7 @@ class LiveSearchService:
         *,
         media_type: SearchMediaTypeFilter,
         limit: int,
+        is_karaoke: bool = False,
     ) -> list[SearchResultItem]:
         # Respect blockedDomains and allowedDomains policy for YouTube
         if settings.blockedDomains or settings.allowedDomains:
@@ -867,14 +899,110 @@ class LiveSearchService:
                 SearchResultItem(
                     id=f"yt:{vid_id or hashlib.sha256(raw_url.encode('utf-8')).hexdigest()[:12]}"[:128],
                     source="youtube",
-                    sourceId="youtube",
-                    sourceName="YouTube",
+                    sourceId="karaoke" if is_karaoke else "youtube",
+                    sourceName="YouTube Karaoke" if is_karaoke else "YouTube",
                     title=title,
                     subtitle=sanitize_text(" · ".join(sub_parts), 160),
                     artist=channel,
                     duration=duration,
                     mediaType=mt,
                     itemType=itype,
+                    url=raw_url[:2048],
+                    thumbnailUrl=thumb[:2048],
+                    hasThumbnail=bool(thumb),
+                    isKaraoke=is_karaoke,
+                )
+            )
+        return out
+
+    async def _search_soundcloud(
+        self,
+        query: str,
+        settings: ServerSettings,
+        *,
+        limit: int,
+    ) -> list[SearchResultItem]:
+        # Respect blockedDomains and allowedDomains policy for SoundCloud
+        if settings.blockedDomains or settings.allowedDomains:
+            try:
+                await validate_external_url_async(
+                    "https://soundcloud.com/discover",
+                    allowed_domains=settings.allowedDomains or None,
+                    blocked_domains=settings.blockedDomains or None,
+                    dns_resolver=self._dns_resolver,
+                    resolve_dns=False,
+                )
+            except UnsafeUrlError:
+                return []
+
+        sc_limit = max(1, min(int(limit), DEFAULT_SOUNDCLOUD_LIMIT))
+        search_expr = f"scsearch{sc_limit}:{query}"
+        args = [
+            "--no-config",
+            "--no-warnings",
+            "--flat-playlist",
+            "--dump-single-json",
+            *ytdlp_js_runtime_args(),
+            "--socket-timeout",
+            "12",
+            "--",
+            search_expr,
+        ]
+
+        async with self._yt_semaphore:
+            data = await self._run_ytdlp_search_json(args)
+
+        raw_entries = data.get("entries")
+        if not isinstance(raw_entries, list):
+            return []
+
+        out: list[SearchResultItem] = []
+        for entry in raw_entries[:sc_limit]:
+            if not isinstance(entry, dict):
+                continue
+            track_id = sanitize_text(str(entry.get("id") or ""), 48)
+            raw_url = str(entry.get("webpage_url") or entry.get("url") or "").strip()
+            if raw_url.startswith("/"):
+                raw_url = f"https://soundcloud.com{raw_url}"
+            if not raw_url.lower().startswith(("http://", "https://")):
+                continue
+
+            title = sanitize_text(str(entry.get("title") or ""), 160) or raw_url
+            artist = sanitize_text(str(entry.get("uploader") or entry.get("artist") or entry.get("channel") or ""), 120)
+            dur_raw = entry.get("duration")
+            duration = float(dur_raw) if isinstance(dur_raw, (int, float)) and dur_raw >= 0 else 0.0
+
+            sub_parts: list[str] = []
+            if artist:
+                sub_parts.append(artist[:80])
+            dur_lbl = _format_duration_label(duration)
+            if dur_lbl:
+                sub_parts.append(dur_lbl)
+
+            thumb = ""
+            raw_thumb = entry.get("thumbnail")
+            if isinstance(raw_thumb, str) and raw_thumb.strip().lower().startswith(("http://", "https://")):
+                thumb = raw_thumb.strip()
+            elif isinstance(entry.get("thumbnails"), list) and entry["thumbnails"]:
+                for cand in reversed(entry["thumbnails"]):
+                    if isinstance(cand, dict) and isinstance(cand.get("url"), str):
+                        u = cand["url"].strip()
+                        if u.lower().startswith(("http://", "https://")):
+                            thumb = u
+                            break
+
+            out.append(
+                SearchResultItem(
+                    id=f"sc:{track_id or hashlib.sha256(raw_url.encode('utf-8')).hexdigest()[:12]}"[:128],
+                    source="soundcloud",
+                    sourceId="soundcloud",
+                    sourceName="SoundCloud",
+                    title=title,
+                    subtitle=sanitize_text(" · ".join(sub_parts), 160),
+                    artist=artist,
+                    duration=duration,
+                    mediaType="audio",
+                    itemType="audio",
                     url=raw_url[:2048],
                     thumbnailUrl=thumb[:2048],
                     hasThumbnail=bool(thumb),

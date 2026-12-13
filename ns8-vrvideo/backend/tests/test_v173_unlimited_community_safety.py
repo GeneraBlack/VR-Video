@@ -63,7 +63,7 @@ def _make_app(
 
 
 def test_v173_defaults_are_unlimited_with_safety_limiters() -> None:
-    assert SERVER_VERSION == "1.7.3"
+    assert SERVER_VERSION == "1.8.0"
     defaults = ServerSettings()
     assert defaults.communityMaxEntries == 0
     assert defaults.communityBurstLimitPerMinute == 5
@@ -109,7 +109,7 @@ def test_unlimited_community_preserves_over_250_entries_while_protecting_in_worl
     )
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "1.7.3"
+        assert health["serverVersion"] == "1.8.0"
         assert health["communityCount"] == 260
         assert health["communityMaxEntries"] == 0
         assert health["communityUnlimited"] is True
@@ -453,7 +453,7 @@ const sandbox = {
     if (url.includes("/api/v1/health")) {
       return Promise.resolve({
         status: 200,
-        json: () => Promise.resolve({ serverVersion: "1.7.3", ytdlpVersion: "2026.04.01", assignedSlots: 100, serverListSlots: 0 }),
+        json: () => Promise.resolve({ serverVersion: "1.8.0", ytdlpVersion: "2026.04.01", assignedSlots: 100, serverListSlots: 0 }),
       });
     }
     return Promise.resolve({

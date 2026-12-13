@@ -97,10 +97,12 @@ namespace VRVideo
         [UdonSynced] private int[] _pendingSubmitterIds = new int[VRVideoRules.MAX_PENDING_QUEUE];
         [UdonSynced] private int _pendingCount = 0;
 
-        // Synced Web-Remote Room & SponsorBlock Auto-Skip
+        // Synced Web-Remote Room, In-World Room PIN Lock & SponsorBlock Auto-Skip
         [UdonSynced] private int _syncedRemoteRoom = -1; // -1 = Off, 0..511 = Room 01..512
         [UdonSynced] private int _syncedRoomProcessedRevision = -1;
         [UdonSynced] private int _syncedRoomProcessedSeq = -1;
+        [UdonSynced] private bool _syncedWorldPinEnabled = false;
+        [UdonSynced] private string _syncedWorldPin = "";
         [UdonSynced] private bool _syncedAutoSkipSponsors = false;
 
         // ---- Local Runtime State ----
@@ -831,6 +833,50 @@ namespace VRVideo
             EnsureRoomPollScheduled();
         }
 
+        // ---- In-World Room PIN Lock API (Master / Instance Owner Only; PIN Never Leaves VRChat) ----
+
+        public void ToggleWorldPinLock()
+        {
+            if (!CanLocalPlayerModerate()) return;
+            TakeOwnership();
+            if (_syncedWorldPinEnabled)
+            {
+                _syncedWorldPinEnabled = false;
+                _syncedWorldPin = "";
+            }
+            else
+            {
+                _syncedWorldPinEnabled = true;
+                _syncedWorldPin = UnityEngine.Random.Range(1000, 10000).ToString();
+            }
+            RequestSerialization();
+            NotifyUiStateChanged();
+        }
+
+        public void RegenerateWorldPin()
+        {
+            if (!CanLocalPlayerModerate()) return;
+            TakeOwnership();
+            _syncedWorldPinEnabled = true;
+            _syncedWorldPin = UnityEngine.Random.Range(1000, 10000).ToString();
+            RequestSerialization();
+            NotifyUiStateChanged();
+        }
+
+        public bool IsWorldPinEnabled()
+        {
+            return _syncedWorldPinEnabled && !string.IsNullOrEmpty(_syncedWorldPin);
+        }
+
+        public string GetWorldPinDisplay()
+        {
+            if (_syncedWorldPinEnabled && !string.IsNullOrEmpty(_syncedWorldPin))
+            {
+                return _syncedWorldPin;
+            }
+            return "OFF";
+        }
+
         // ---- Chapters & SponsorBlock API ----
 
         public string GetCurrentChapterTitle()
@@ -907,7 +953,16 @@ namespace VRVideo
         public void RequestActiveTrackSubtitlesIfEnabled()
         {
             if (remoteClient == null || !remoteClient.enableRemoteService || !remoteClient.remoteSubtitlesEnabled) return;
-            if (subtitleController == null || !subtitleController.IsSubtitlesEnabled()) return;
+            if (subtitleController == null || (!subtitleController.IsSubtitlesEnabled() && !subtitleController.IsKaraokeModeEnabled())) return;
+
+            if (_syncedDynamicSlot >= 0)
+            {
+                if (remoteClient.HasDynamicSubtitlesForSlot(_syncedDynamicSlot))
+                {
+                    remoteClient.RequestDynamicSubtitles(_syncedDynamicSlot);
+                }
+                return;
+            }
 
             int slSlot = _syncedServerListSlot >= 0 ? _syncedServerListSlot : (_activeFallbackIsServerList ? _activeFallbackSlot : -1);
             if (slSlot >= 0)
@@ -1142,11 +1197,31 @@ namespace VRVideo
                         nextMinSeq = bestSeq;
                         _syncedRoomProcessedSeq = bestSeq;
 
+                        // Verify optional In-World Room PIN Lock via non-reversible pinTag (PIN stays inside VRChat)
+                        if (_syncedWorldPinEnabled && !string.IsNullOrEmpty(_syncedWorldPin))
+                        {
+                            string itemPinTag = (remoteClient.roomStateItemPinTags != null && bestIdx < remoteClient.roomStateItemPinTags.Length)
+                                ? remoteClient.roomStateItemPinTags[bestIdx]
+                                : "";
+                            string expectedPinTag = VRVideoRules.ComputeRoomPinTag(_syncedRemoteRoom, bestSeq, _syncedWorldPin);
+                            if (string.IsNullOrEmpty(itemPinTag) || itemPinTag != expectedPinTag)
+                            {
+                                continue;
+                            }
+                        }
+
                         int rSlot = remoteClient.roomStateItemSlots[bestIdx];
                         int rDynSlot = (remoteClient.roomStateItemDynSlots != null && bestIdx < remoteClient.roomStateItemDynSlots.Length)
                             ? remoteClient.roomStateItemDynSlots[bestIdx]
                             : -1;
                         string rTitle = remoteClient.roomStateItemTitles[bestIdx];
+                        string rSubmitter = (remoteClient.roomStateItemSubmitters != null && bestIdx < remoteClient.roomStateItemSubmitters.Length)
+                            ? remoteClient.roomStateItemSubmitters[bestIdx]
+                            : "";
+                        if (!string.IsNullOrEmpty(rSubmitter))
+                        {
+                            rTitle = VRVideoRules.FormatTrackTitleWithSubmitter(rTitle, rSubmitter);
+                        }
                         int rType = remoteClient.roomStateItemMediaTypes[bestIdx];
                         int rBackend = remoteClient.roomStateItemPreferredBackends[bestIdx];
                         bool rPlayNow = (remoteClient.roomStateItemPlayNow != null && bestIdx < remoteClient.roomStateItemPlayNow.Length) && remoteClient.roomStateItemPlayNow[bestIdx];
@@ -2167,6 +2242,19 @@ namespace VRVideo
                 return;
             }
 
+            bool wantSubsOrKaraoke = subtitleController != null &&
+                (subtitleController.IsSubtitlesEnabled() || subtitleController.IsKaraokeModeEnabled());
+
+            if (_syncedDynamicSlot >= 0)
+            {
+                ClearCoverEverywhere();
+                if (wantSubsOrKaraoke && remoteClient.HasDynamicSubtitlesForSlot(_syncedDynamicSlot))
+                {
+                    remoteClient.RequestDynamicSubtitles(_syncedDynamicSlot);
+                }
+                return;
+            }
+
             int slSlot = _syncedServerListSlot >= 0
                 ? _syncedServerListSlot
                 : (_activeFallbackIsServerList ? _activeFallbackSlot : -1);
@@ -2181,8 +2269,7 @@ namespace VRVideo
                     ClearCoverEverywhere();
                 }
 
-                if (subtitleController != null && subtitleController.IsSubtitlesEnabled() &&
-                    remoteClient.HasSubtitlesForSlot(slSlot, true))
+                if (wantSubsOrKaraoke && remoteClient.HasSubtitlesForSlot(slSlot, true))
                 {
                     remoteClient.RequestSubtitlesForSlot(slSlot, true);
                 }
@@ -2203,8 +2290,7 @@ namespace VRVideo
                     ClearCoverEverywhere();
                 }
 
-                if (subtitleController != null && subtitleController.IsSubtitlesEnabled() &&
-                    remoteClient.HasSubtitlesForSlot(catSlot, false))
+                if (wantSubsOrKaraoke && remoteClient.HasSubtitlesForSlot(catSlot, false))
                 {
                     remoteClient.RequestSubtitlesForSlot(catSlot, false);
                 }

@@ -172,6 +172,26 @@ _TWITCH_NON_LIVE_PREFIXES: tuple[str, ...] = (
 _TWITCH_NON_LIVE_EXACT: frozenset[str] = frozenset(
     {"", "/videos", "/clip", "/clips", "/collections"}
 )
+_TWITCH_HOSTS: frozenset[str] = frozenset(
+    {"twitch.tv", "www.twitch.tv", "m.twitch.tv", "clips.twitch.tv"}
+)
+_SOUNDCLOUD_HOSTS: frozenset[str] = frozenset(
+    {"soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"}
+)
+
+
+def is_soundcloud_url(url: str) -> bool:
+    """Return True for canonical, mobile, and short SoundCloud URLs."""
+    parsed = urlparse((url or "").strip())
+    host = (parsed.hostname or "").lower().rstrip(".")
+    return host in _SOUNDCLOUD_HOSTS
+
+
+def is_twitch_url(url: str) -> bool:
+    """Return True for Twitch web/clip/CDN URLs."""
+    parsed = urlparse((url or "").strip())
+    host = (parsed.hostname or "").lower().rstrip(".")
+    return host in _TWITCH_HOSTS or host == "ttvnw.net" or host.endswith(".ttvnw.net")
 
 
 def infer_media_type_hint(
@@ -180,13 +200,16 @@ def infer_media_type_hint(
     """Infer a catalog/room MediaType hint from platform URLs without bypassing yt-dlp.
 
     Unlike `detect_media_type_from_url()`, this classifies platform livestream URLs
-    (Twitch channels, Kick channels, YouTube Live) as `"live"` while keeping VODs/clips
-    as `"video"`.
+    (Twitch channels, Kick channels, YouTube Live) as `"live"` and SoundCloud URLs
+    as `"audio"` while keeping VODs/clips as `"video"`.
     """
     parsed = urlparse((url or "").strip())
     host = (parsed.hostname or "").lower().rstrip(".")
     path = (parsed.path or "").lower()
     norm_path = path.rstrip("/")
+
+    if host in _SOUNDCLOUD_HOSTS:
+        return "audio"
 
     if host == "clips.twitch.tv":
         return "video"
@@ -288,6 +311,7 @@ def _select_fallback_stream(
     settings: ServerSettings,
     *,
     audio_only: bool,
+    source_url: str = "",
 ) -> tuple[str, str, dict[str, str], bool]:
     """Select the best playable stream URL from a full `yt-dlp -J` metadata payload.
 
@@ -295,6 +319,9 @@ def _select_fallback_stream(
     """
     require_https = platform in ("android", "ios")
     max_height = settings.maxVideoHeightMobile if require_https else settings.maxVideoHeightPc
+    is_twitch = is_twitch_url(source_url) or is_twitch_url(
+        str(info.get("webpage_url") or info.get("original_url") or "")
+    )
 
     def _url_ok(raw: Any) -> str:
         u = str(raw or "").strip()
@@ -312,6 +339,10 @@ def _select_fallback_stream(
     def _height(fmt: dict[str, Any]) -> int:
         h = fmt.get("height")
         return int(h) if isinstance(h, (int, float)) and h > 0 else 0
+
+    def _fps(fmt: dict[str, Any]) -> float:
+        fps_val = fmt.get("fps")
+        return float(fps_val) if isinstance(fps_val, (int, float)) and fps_val > 0 else 0.0
 
     def _bitrate(fmt: dict[str, Any]) -> float:
         for key in ("abr", "tbr", "vbr"):
@@ -332,11 +363,11 @@ def _select_fallback_stream(
             is_audio_pure = 1 if not _has_codec(fmt.get("vcodec")) else 0
             is_https = 1 if url.lower().startswith("https://") else 0
             is_direct = 0 if _is_hls_format(fmt, url) else 1
-            if ext == "m4a":
+            if ext in ("m4a", "mp3"):
                 ext_rank = 3
-            elif ext == "mp3":
+            elif ext in ("mp4", "aac"):
                 ext_rank = 2
-            elif ext in ("mp4", "aac", "opus"):
+            elif ext == "opus":
                 ext_rank = 1
             else:
                 ext_rank = 0
@@ -371,8 +402,20 @@ def _select_fallback_stream(
             return top_url, ct, _headers_for(None), True
         raise ExtractionError("No playable stream URL found for target platform.")
 
+    # Optional adaptive master HLS playlist for Twitch when explicitly enabled
+    if is_twitch and settings.twitchPreferMasterHls:
+        master_manifest = _url_ok(info.get("manifest_url"))
+        if not master_manifest:
+            for fmt in formats:
+                cand_m = _url_ok(fmt.get("manifest_url"))
+                if cand_m:
+                    master_manifest = cand_m
+                    break
+        if master_manifest:
+            return master_manifest, "application/vnd.apple.mpegurl", _headers_for(None), False
+
     # 1. Best muxed (vcodec != none AND acodec != none) HTTPS format, preferring avc1 + mp4a within max_height
-    muxed_candidates: list[tuple[tuple[int, int, int, int, int, int, float], dict[str, Any], str]] = []
+    muxed_candidates: list[tuple[tuple[int, int, int, int, int, int, float, float], dict[str, Any], str]] = []
     for fmt in formats:
         url = _url_ok(fmt.get("url"))
         if not url:
@@ -389,7 +432,7 @@ def _select_fallback_stream(
         is_mp4 = 1 if ext == "mp4" else 0
         is_direct = 0 if _is_hls_format(fmt, url) else 1
         height_rank = h if within_height else -h
-        score = (within_height, is_https, is_h264_aac, is_mp4, is_direct, height_rank, _bitrate(fmt))
+        score = (within_height, is_https, is_h264_aac, is_mp4, is_direct, height_rank, _fps(fmt), _bitrate(fmt))
         muxed_candidates.append((score, fmt, url))
 
     if muxed_candidates:
@@ -403,18 +446,21 @@ def _select_fallback_stream(
     if top_manifest:
         return top_manifest, "application/vnd.apple.mpegurl", _headers_for(None), False
 
-    hls_candidates: list[tuple[tuple[int, int, int, int, float], dict[str, Any], str]] = []
+    hls_candidates: list[tuple[tuple[int, int, int, int, int, float], dict[str, Any], str]] = []
     for fmt in formats:
         m_url = _url_ok(fmt.get("manifest_url"))
         if not m_url:
             continue
         vcodec = str(fmt.get("vcodec") or "").lower()
+        has_video = 1 if _has_codec(vcodec) else 0
+        if is_twitch and not has_video:
+            continue
         h = _height(fmt)
         within_height = 1 if (h == 0 or h <= max_height) else 0
         is_https = 1 if m_url.lower().startswith("https://") else 0
         is_h264 = 1 if vcodec.startswith("avc1") else 0
         height_rank = h if within_height else -h
-        hls_candidates.append(((is_https, within_height, is_h264, height_rank, _bitrate(fmt)), fmt, m_url))
+        hls_candidates.append(((has_video, is_https, within_height, is_h264, height_rank, _bitrate(fmt)), fmt, m_url))
 
     if hls_candidates:
         hls_candidates.sort(key=lambda item: item[0], reverse=True)
@@ -447,6 +493,7 @@ def select_format_expression(
     audio_only: bool,
     max_height_pc: int = 1080,
     max_height_mobile: int = 720,
+    source_url: str = "",
 ) -> str:
     """Return a VRChat-compatible yt-dlp format selector for the target platform.
 
@@ -457,11 +504,37 @@ def select_format_expression(
     if audio_only:
         if platform in ("android", "ios"):
             return (
-                "bestaudio[url^=https][ext=m4a]/"
+                "bestaudio[protocol^=http][url^=https][ext=mp3]/"
+                "bestaudio[protocol^=http][url^=https][ext=m4a]/"
                 "bestaudio[url^=https][ext=mp3]/"
+                "bestaudio[url^=https][ext=m4a]/"
                 "bestaudio[url^=https]/bestaudio"
             )
-        return "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio[ext=opus]/bestaudio"
+        return (
+            "bestaudio[protocol^=http][ext=mp3]/"
+            "bestaudio[protocol^=http][ext=m4a]/"
+            "bestaudio[ext=mp3]/bestaudio[ext=m4a]/bestaudio[ext=opus]/bestaudio"
+        )
+
+    if is_twitch_url(source_url):
+        if platform in ("android", "ios"):
+            return (
+                f"best[protocol*=m3u8][url^=https][vcodec^=avc1][acodec!=none][height<={max_height_mobile}]/"
+                f"best[protocol*=m3u8][url^=https][vcodec!=none][acodec!=none][height<={max_height_mobile}]/"
+                f"best[url^=https][vcodec^=avc1][acodec!=none][height<={max_height_mobile}]/"
+                f"best[protocol*=m3u8][url^=https][vcodec^=avc1][acodec!=none]/"
+                f"best[protocol*=m3u8][url^=https][vcodec!=none]/"
+                f"best[url^=https][vcodec!=none]"
+            )
+        return (
+            f"best[protocol*=m3u8][vcodec^=avc1][acodec^=mp4a][height<={max_height_pc}]/"
+            f"best[protocol*=m3u8][vcodec^=avc1][acodec!=none][height<={max_height_pc}]/"
+            f"best[vcodec^=avc1][acodec^=mp4a][height<={max_height_pc}]/"
+            f"best[protocol*=m3u8][vcodec!=none][acodec!=none][height<={max_height_pc}]/"
+            f"best[protocol*=m3u8][vcodec^=avc1][acodec!=none]/"
+            f"best[vcodec!=none][acodec!=none]/"
+            f"best[vcodec!=none]"
+        )
 
     if platform == "android":
         return (
@@ -745,11 +818,14 @@ class MediaResolver:
         *,
         audio_only: bool,
     ) -> ResolvedStream:
+        effective_audio_only = audio_only or is_soundcloud_url(source_url)
+        is_twitch = is_twitch_url(source_url)
         fmt = select_format_expression(
             platform,
-            audio_only=audio_only,
+            audio_only=effective_audio_only,
             max_height_pc=settings.maxVideoHeightPc,
             max_height_mobile=settings.maxVideoHeightMobile,
+            source_url=source_url,
         )
         base_args = [
             "--no-config",
@@ -789,12 +865,45 @@ class MediaResolver:
             used_fallback = True
 
         is_live = bool(info.get("is_live"))
-        if used_fallback:
+        require_https = platform in ("android", "ios")
+
+        def _valid_manifest(raw: Any) -> str:
+            u = str(raw or "").strip()
+            if not u:
+                return ""
+            low = u.lower()
+            if require_https:
+                return u if low.startswith("https://") else ""
+            return u if low.startswith(("http://", "https://")) else ""
+
+        twitch_master_url = ""
+        if is_twitch and not effective_audio_only and settings.twitchPreferMasterHls:
+            twitch_master_url = _valid_manifest(info.get("manifest_url"))
+            if not twitch_master_url:
+                for list_key in ("requested_formats", "formats"):
+                    entries = info.get(list_key)
+                    if isinstance(entries, list):
+                        for entry in entries:
+                            if isinstance(entry, dict):
+                                cand_m = _valid_manifest(entry.get("manifest_url"))
+                                if cand_m:
+                                    twitch_master_url = cand_m
+                                    break
+                    if twitch_master_url:
+                        break
+
+        if twitch_master_url:
+            stream_url = twitch_master_url
+            content_type = "application/vnd.apple.mpegurl"
+            media_type: MediaType = "live" if is_live else "video"
+            raw_headers = info.get("http_headers") or {}
+            headers = {str(k): str(v) for k, v in raw_headers.items()} if isinstance(raw_headers, dict) else {}
+        elif used_fallback:
             stream_url, content_type, headers, is_audio_stream = _select_fallback_stream(
-                info, platform, settings, audio_only=audio_only
+                info, platform, settings, audio_only=effective_audio_only, source_url=source_url
             )
-            if audio_only or is_audio_stream:
-                media_type: MediaType = "audio"
+            if effective_audio_only or is_audio_stream:
+                media_type = "audio"
             elif is_live:
                 media_type = "live"
             else:
@@ -805,11 +914,14 @@ class MediaResolver:
                 raw_stream_url = info["requested_formats"][0].get("url")
             if not raw_stream_url:
                 raw_stream_url = info.get("manifest_url")
-            if not raw_stream_url and info.get("formats"):
+            if (
+                (not raw_stream_url or (is_twitch and not effective_audio_only and str(info.get("vcodec") or "").lower() == "none"))
+                and info.get("formats")
+            ):
                 stream_url, content_type, headers, is_audio_stream = _select_fallback_stream(
-                    info, platform, settings, audio_only=audio_only
+                    info, platform, settings, audio_only=effective_audio_only, source_url=source_url
                 )
-                if audio_only or is_audio_stream:
+                if effective_audio_only or is_audio_stream:
                     media_type = "audio"
                 elif is_live:
                     media_type = "live"
@@ -821,7 +933,7 @@ class MediaResolver:
                 stream_url = str(raw_stream_url)
                 vcodec = str(info.get("vcodec") or "")
                 ext = str(info.get("ext") or "")
-                if audio_only or vcodec == "none":
+                if effective_audio_only or vcodec == "none":
                     media_type = "audio"
                     if _is_hls_format(info, stream_url):
                         content_type = "application/vnd.apple.mpegurl"
@@ -908,6 +1020,8 @@ class MediaResolver:
         if raw_entries is None:
             raw_entries = [data]
 
+        playlist_is_sc = is_soundcloud_url(validated)
+        playlist_thumb = extract_thumbnail_from_info(data)
         results: list[PlaylistEntrySource] = []
         for entry in raw_entries[:max_items]:
             if not isinstance(entry, dict):
@@ -919,18 +1033,21 @@ class MediaResolver:
                 ie_key = str(entry.get("ie_key") or "").lower()
                 if ie_key.startswith("youtube") or "youtube" in validated.lower():
                     item_url = f"https://www.youtube.com/watch?v={item_url}"
+                elif (ie_key.startswith("soundcloud") or playlist_is_sc) and str(item_url).startswith("/"):
+                    item_url = f"https://soundcloud.com{item_url}"
                 else:
                     continue
             duration_raw = entry.get("duration")
             duration = float(duration_raw) if isinstance(duration_raw, (int, float)) and duration_raw >= 0 else 0.0
             is_live = bool(entry.get("live_status") == "is_live" or entry.get("is_live"))
-            detected: MediaType = (
-                "live"
-                if is_live
-                else infer_media_type_hint(str(item_url), settings.defaults.audioExtensions)
-            )
             item_url_str = str(item_url)
-            thumb_url = extract_thumbnail_from_info(entry, fallback_url=item_url_str)
+            if is_live:
+                detected: MediaType = "live"
+            elif playlist_is_sc or is_soundcloud_url(item_url_str):
+                detected = "audio"
+            else:
+                detected = infer_media_type_hint(item_url_str, settings.defaults.audioExtensions)
+            thumb_url = extract_thumbnail_from_info(entry, fallback_url=item_url_str) or playlist_thumb
             chapters = extract_chapters_from_info(entry)
             has_subs = settings.enableSubtitles and detect_has_subtitles_from_info(entry, item_url_str)
             skip_segs: list[list[float]] = []

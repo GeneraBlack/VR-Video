@@ -39,6 +39,10 @@ DEFAULT_SETTINGS = {
     "preferredAudioLang": "auto",
     "enablePublicSearch": True,
     "enableWebRemoteRooms": True,
+    "abandonedRoomClearMinutes": 15,
+    "enableSpotifyBridge": True,
+    "enableKaraokeLyrics": True,
+    "twitchPreferMasterHls": False,
 }
 
 

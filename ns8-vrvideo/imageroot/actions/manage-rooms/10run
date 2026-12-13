@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Inspect active VRChat Web-Remote rooms or clear a room via the local backend internal API."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+TOKEN_FILE = Path.home() / ".config" / "state" / "data" / ".internal-token"
+MAX_ROOMS = 512
+
+
+def _emit(payload: dict) -> None:
+    json.dump(payload, sys.stdout)
+    sys.stdout.write("\n")
+
+
+def _read_internal_token() -> str:
+    try:
+        if not TOKEN_FILE.is_file():
+            return ""
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _parse_tcp_port() -> int:
+    raw = str(os.environ.get("TCP_PORT", "")).strip()
+    if not raw:
+        return 0
+    try:
+        port = int(raw)
+        return port if 1 <= port <= 65535 else 0
+    except ValueError:
+        return 0
+
+
+def _call_internal_api(method: str, url: str, token: str) -> tuple[bool, dict | None, str]:
+    req = urllib.request.Request(
+        url,
+        data=(b"" if method == "POST" else None),
+        method=method,
+        headers={
+            "X-VRVideo-Internal-Token": token,
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            payload = json.loads(raw) if raw else {}
+            if not isinstance(payload, dict):
+                payload = {"data": payload}
+            return True, payload, ""
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace").strip()
+        except OSError:
+            err_body = ""
+        detail = f"Backend returned HTTP {exc.code}."
+        if err_body:
+            try:
+                parsed = json.loads(err_body)
+                if isinstance(parsed, dict):
+                    err_obj = parsed.get("error")
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        detail = str(err_obj["message"])
+                    elif isinstance(parsed.get("detail"), str):
+                        detail = parsed["detail"]
+            except ValueError:
+                pass
+        return False, None, detail
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return False, None, f"VR-Video backend is offline or unreachable ({exc})."
+    except ValueError:
+        return False, None, "Invalid JSON response from VR-Video backend."
+
+
+def main() -> int:
+    raw_in = sys.stdin.read().strip()
+    try:
+        data = json.loads(raw_in) if raw_in else {}
+    except ValueError:
+        _emit({"ok": False, "rooms": [], "error": "Invalid JSON input."})
+        return 0
+    if not isinstance(data, dict):
+        data = {}
+
+    action = str(data.get("action", "list") or "list").strip().lower()
+    if action not in ("list", "clear"):
+        _emit({"ok": False, "rooms": [], "error": f"Unsupported manage-rooms action: {action}"})
+        return 0
+
+    room_id = -1
+    if action == "clear":
+        raw_room = data.get("room")
+        if isinstance(raw_room, bool) or raw_room is None:
+            _emit({"ok": False, "cleared": 0, "error": "Missing or invalid room number."})
+            return 0
+        try:
+            room_id = int(raw_room)
+        except (TypeError, ValueError):
+            _emit({"ok": False, "cleared": 0, "error": "Missing or invalid room number."})
+            return 0
+        if room_id < 0 or room_id >= MAX_ROOMS:
+            _emit({"ok": False, "room": room_id, "cleared": 0, "error": f"Room {room_id} out of range 0..{MAX_ROOMS - 1}."})
+            return 0
+
+    port = _parse_tcp_port()
+    if not port:
+        if action == "list":
+            _emit({"ok": False, "rooms": [], "offline": True, "error": "TCP_PORT is not configured."})
+        else:
+            _emit({"ok": False, "room": room_id, "cleared": 0, "offline": True, "error": "TCP_PORT is not configured."})
+        return 0
+
+    token = _read_internal_token()
+    if not token:
+        if action == "list":
+            _emit({"ok": False, "rooms": [], "offline": True, "error": "Internal API token not found (backend not started yet)."})
+        else:
+            _emit({"ok": False, "room": room_id, "cleared": 0, "offline": True, "error": "Internal API token not found (backend not started yet)."})
+        return 0
+
+    base_url = f"http://127.0.0.1:{port}"
+    if action == "list":
+        ok, payload, err = _call_internal_api("GET", f"{base_url}/api/v1/internal/rooms", token)
+        if not ok or payload is None:
+            _emit({"ok": False, "rooms": [], "offline": True, "error": err})
+            return 0
+        rooms = payload.get("rooms", [])
+        if not isinstance(rooms, list):
+            rooms = []
+        result = dict(payload)
+        result["ok"] = True
+        result["rooms"] = rooms
+        _emit(result)
+        return 0
+
+    ok, payload, err = _call_internal_api("POST", f"{base_url}/api/v1/internal/rooms/{room_id}/clear", token)
+    if not ok or payload is None:
+        _emit({"ok": False, "room": room_id, "cleared": 0, "offline": True, "error": err})
+        return 0
+    result = dict(payload)
+    result.setdefault("ok", True)
+    result.setdefault("room", room_id)
+    result.setdefault("cleared", 0)
+    _emit(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

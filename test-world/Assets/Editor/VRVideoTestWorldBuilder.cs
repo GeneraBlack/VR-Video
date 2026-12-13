@@ -21,10 +21,13 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat Architectural Showcase & Documentation World (v1.7.1)
+    /// Builds a complete, ready-to-upload English VRChat Architectural Showcase & Documentation World (v1.8.0)
     /// (PC, Quest/Android, iOS) with procedural PBR textures, a luxury modern cinema & exhibition hall,
     /// and a curated 10-board feature overview demonstrating all VR-Video capabilities:
-    /// 512 Collision-Free Auto-Assigned Rooms + 512 Shared Media Pool, Multi-Language Web Portal (EN/DE/JA/FR/ES),
+    /// Auto-Aspect FitInside + AVPro Stride Fix (zero Twitch distortion), dedicated visualizerOnlyRenderers[] towers,
+    /// SoundCloud native audio + DRM-free Spotify Metadata-Bridge, 3-Line Karaoke Stage Mode + LRCLIB Synced Lyrics +
+    /// +/-2.0s Sync Offset, True In-World 4-Digit Room PIN Lock (pinTag verified), 15-Min Abandoned-Room Auto-Clear,
+    /// 512 Collision-Free Auto-Assigned Rooms + 512 Shared Media & Lyric Pool, Multi-Language Web Portal (EN/DE/JA/FR/ES),
     /// Full 2,048-Item In-World Search & Series -> Season -> Episode Grouping, YouTube VOD/Live, Twitch Livestreams,
     /// Jellyfin FLAC-to-MP3 Audio, Copyable Short /r/1../r/512 Remote URLs + Side QR & 1-Click New Room,
     /// Cover-Art + 5 GPU Visualizer themes, Real-Time GPU Ambilight, 3D SBS/OU Cinema & Comfort,
@@ -356,23 +359,23 @@ namespace VRVideo.TestWorld
                 mainScreenRenderer = mainScreenTf.GetComponent<Renderer>();
             }
 
-            // Position World-Space Subtitle Overlay cleanly below MainScreen
+            // Position World-Space Subtitle & 3-Line Karaoke Overlay cleanly below MainScreen
             Transform subtitleCanvasTf = rig.transform.Find("SubtitleOverlayCanvas");
             if (subtitleCanvasTf != null)
             {
                 RectTransform subRt = subtitleCanvasTf.GetComponent<RectTransform>();
                 if (subRt != null)
                 {
-                    subRt.anchoredPosition3D = new Vector3(0f, 0.96f, 11.35f);
+                    subRt.anchoredPosition3D = new Vector3(0f, 1.00f, 11.34f);
                     subRt.localRotation = Quaternion.identity;
-                    subRt.localScale = new Vector3(0.0040f, 0.0040f, 0.0040f);
+                    subRt.localScale = new Vector3(0.0036f, 0.0036f, 0.0036f);
                     EditorUtility.SetDirty(subRt);
                 }
                 else
                 {
-                    subtitleCanvasTf.localPosition = new Vector3(0f, 0.96f, 11.35f);
+                    subtitleCanvasTf.localPosition = new Vector3(0f, 1.00f, 11.34f);
                     subtitleCanvasTf.localRotation = Quaternion.identity;
-                    subtitleCanvasTf.localScale = new Vector3(0.0040f, 0.0040f, 0.0040f);
+                    subtitleCanvasTf.localScale = new Vector3(0.0036f, 0.0036f, 0.0036f);
                 }
             }
 
@@ -450,18 +453,27 @@ namespace VRVideo.TestWorld
             if (rpCol != null) UnityEngine.Object.DestroyImmediate(rpCol);
             if (mainScreenRenderer != null) rightPillar.GetComponent<Renderer>().sharedMaterial = mainScreenRenderer.sharedMaterial;
 
-            // Register main + side + flanking tower + Creator Outputs Lab monitor screens on ScreenManager & UI Visualizer switcher
+            // Register main + side + Creator Outputs Lab monitor screens on screenRenderers[],
+            // and keep tall flanking towers strictly on visualizerOnlyRenderers[] so live video NEVER stretches on them!
             List<Renderer> screenList = new List<Renderer>();
             if (mainScreenRenderer != null) screenList.Add(mainScreenRenderer);
             if (sideScreenRenderer != null) screenList.Add(sideScreenRenderer);
-            screenList.Add(leftPillar.GetComponent<Renderer>());
-            screenList.Add(rightPillar.GetComponent<Renderer>());
             if (labExtraScreenRenderer != null) screenList.Add(labExtraScreenRenderer);
-            Renderer[] allScreens = screenList.ToArray();
+            Renderer[] videoScreens = screenList.ToArray();
+
+            Renderer[] visualizerTowers = new Renderer[]
+            {
+                leftPillar.GetComponent<Renderer>(),
+                rightPillar.GetComponent<Renderer>()
+            };
+
+            List<Renderer> allVisTargets = new List<Renderer>(screenList);
+            allVisTargets.AddRange(visualizerTowers);
 
             if (screenMgr != null)
             {
-                screenMgr.screenRenderers = allScreens;
+                screenMgr.screenRenderers = videoScreens;
+                screenMgr.visualizerOnlyRenderers = visualizerTowers;
                 screenMgr.ambilightDriver = ambilightDriver;
                 EditorUtility.SetDirty(screenMgr);
             }
@@ -470,7 +482,7 @@ namespace VRVideo.TestWorld
                 uiCtrl.screenManager = screenMgr;
                 uiCtrl.ambilightDriver = ambilightDriver;
                 uiCtrl.subtitleController = subtitleCtrl;
-                uiCtrl.visualizerTargetRenderers = allScreens;
+                uiCtrl.visualizerTargetRenderers = allVisTargets.ToArray();
 
                 // Center combined 4-Tab Panel + right-hand SideQrRemotePanel wing over the Console Desk with ~11cm clear floating gap
                 RectTransform panelRt = uiCtrl.GetComponent<RectTransform>();
@@ -579,7 +591,7 @@ namespace VRVideo.TestWorld
             };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[VRVideoTestWorld] Saved v1.7.1 Architectural Showcase scene to " + ScenePath +
+            Debug.Log("[VRVideoTestWorld] Saved v1.8.0 Architectural Showcase scene to " + ScenePath +
                 " (AudioLink linked: " + (audioLinkBehaviour != null) + ", TMP labels: " + allTmp.Length + ", font repairs: " + fixedFonts + ").");
         }
 
@@ -1576,8 +1588,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(7.4f, 0.68f),
                 cyan,
-                "VR-VIDEO v1.7.1  |  NEXT-GEN VRCHAT CINEMA, LIVESTREAMS & VISUALIZER",
-                "512 Collision-Free Rooms + 512 Shared Media Pool  |  2,048-Item Search & Series  |  Multi-Language Portal  |  FLAC-to-MP3",
+                "VR-VIDEO v1.8.0  |  CINEMA, TWITCH AUTO-ASPECT, KARAOKE & VISUALIZER",
+                "SoundCloud + Spotify Bridge  |  3-Line Karaoke & LRCLIB Lyrics  |  In-World Room PIN  |  512 Auto Rooms",
                 mat);
 
             // 2. Side Screen Sync Plaque above SideWallScreen
@@ -1588,8 +1600,8 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(3.2f, 0.44f),
                 violet,
-                "MULTI-SCREEN + GPU AMBILIGHT SYNC",
-                "Mirrors Video, Cover-Art & All 5 GPU Visualizer Modes Across Every Surface",
+                "MULTI-SCREEN AUTO-ASPECT + AMBILIGHT",
+                "FitInside Auto-Aspect (16:9 / 9:16 / 4:3 / 21:9) + All 5 GPU Visualizer Modes",
                 mat);
 
             // 3. Podium Plaque flush on front fascia of Executive Console Desk
@@ -1600,8 +1612,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(2.35f, 0.44f),
                 emerald,
-                "VR-VIDEO v1.7.1  |  CONTROL DECK",
-                "4 Tabs  |  512 Auto Rooms  |  2,048 Search  |  Multi-Language",
+                "VR-VIDEO v1.8.0  |  CONTROL DECK",
+                "Auto-Aspect  |  Karaoke Stage  |  In-World PIN  |  512 Rooms",
                 mat);
 
             // 4. Entry Left Angled Glass Monolith: 00 / WELCOME & GALLERY MAP
@@ -1613,15 +1625,15 @@ namespace VRVideo.TestWorld
                 new Vector2(2.70f, 1.98f),
                 cyan,
                 "00 / WELCOME & GALLERY MAP",
-                "VR-Video v1.7.1 Architectural Showcase",
-                "<b>VR-Video v1.7.1</b> is an open-source, update-stable VRChat cinema, livestream, and music player built for <b>PC, Quest/Android, and iOS</b> -- 100% usable inside VR, with optional NethServer 8 (NS8) superpowers:\n\n" +
-                "  <color=#7DD3FC><b>- Center Plaza:</b></color> Live 4-Tab Control Deck + always-visible Side QR Wing.\n" +
-                "  <color=#7DD3FC><b>- Creator I/O Lab Pods (Left / Right Front):</b></color> Live Zero-Code Input Buttons, Extra Screen & GPU Ambilight Output samples.\n" +
-                "  <color=#7DD3FC><b>- Front Cinema Stage:</b></color> 7.2m Main Screen, GPU Ambilight, AudioLink Speakers & Synced CC Subtitles.\n" +
-                "  <color=#7DD3FC><b>- Left Gallery (01 - 03):</b></color> Playback/Relay, 5 Visualizers, Ambilight & 3D Comfort.\n" +
-                "  <color=#7DD3FC><b>- Right Gallery (04 - 06):</b></color> 512 Rooms/Multi-Language Remote, 2,048 Search & Fair-Play.\n" +
+                "VR-Video v1.8.0 Architectural Showcase",
+                "<b>VR-Video v1.8.0</b> is an open-source, update-stable VRChat cinema, livestream, karaoke, and music player for <b>PC, Quest/Android, and iOS</b> -- 100% usable inside VR, with optional NethServer 8 (NS8) superpowers:\n\n" +
+                "  <color=#7DD3FC><b>- Center Plaza:</b></color> Live 4-Tab Control Deck + Side QR Wing with In-World 4-Digit Room PIN Lock.\n" +
+                "  <color=#7DD3FC><b>- Creator I/O Lab Pods (Left / Right Front):</b></color> Live Zero-Code Buttons (incl. Karaoke & World PIN), Extra Screen & Ambilight.\n" +
+                "  <color=#7DD3FC><b>- Front Cinema Stage:</b></color> 7.2m Auto-Aspect Screen, Dedicated Visualizer Towers, Ambilight & 3-Line Karaoke Stage.\n" +
+                "  <color=#7DD3FC><b>- Left Gallery (01 - 03):</b></color> Playback/SoundCloud/Spotify Bridge, 5 Visualizers, Auto-Aspect & Karaoke Stage.\n" +
+                "  <color=#7DD3FC><b>- Right Gallery (04 - 06):</b></color> 512 Rooms/In-World PIN/Auto-Clear, 2,048 Search & Fair-Play.\n" +
                 "  <color=#7DD3FC><b>- Rear Gallery (07 - 08):</b></color> 10-Row Comparison Matrix & 60-Second VCC Creator Setup.",
-                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v1.7.1",
+                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v1.8.0",
                 mat,
                 true,
                 mat.LedCyan);
@@ -1636,17 +1648,17 @@ namespace VRVideo.TestWorld
                 emerald,
                 "LIVE DEMO / TRY ALL FEATURES IN 60 SECONDS",
                 "Hands-On Tour at the Center Control Deck",
-                "Walk straight up the promenade to the interactive 4-Tab Control Deck and try every feature live inside VR:\n\n" +
-                "  <color=#6EE7B7><b>[1] Audio & Video Demo (Tab 1):</b></color> Launch an <b>[AUDIO] Demo MP3</b> or H.264 MP4 and watch Cover-Art & AudioLink light up all 4 screens.\n" +
+                "Walk straight up the promenade to the interactive 4-Tab Control Deck and try every v1.8.0 feature live inside VR:\n\n" +
+                "  <color=#6EE7B7><b>[1] Audio, SoundCloud & Spotify (Tab 1 / QR):</b></color> Launch an <b>[AUDIO] Demo MP3</b> or paste a SoundCloud / Spotify link via QR and watch AudioLink & Cover-Art light up the stage.\n" +
                 "  <color=#6EE7B7><b>[2] 2,048-Item Search & Series (Tab 2):</b></color> Open <b>Server Lists</b>, search across all 32 pages with the VR keyboard, or browse <b>[SERIES]</b> in <b>S01E01</b> order.\n" +
-                "  <color=#6EE7B7><b>[3] Visuals, Ambilight & 3D (Tab 3):</b></color> Cycle 5 GPU Visualizers, Ambilight <b>Off/Subtle/Vivid</b>, 3D SBS/OU, 21:9/4:3 Aspect & <b>CC</b> Subtitles.\n" +
-                "  <color=#6EE7B7><b>[4] 512-Room Multi-Language Remote (Side QR):</b></color> Click <b>/r/1</b>..<b>/r/512</b> to copy, tap <b>New Room</b>, or scan QR (EN/DE/JA/FR/ES).",
+                "  <color=#6EE7B7><b>[3] Auto-Aspect, Karaoke & 3D (Tab 3):</b></color> Cycle <b>Auto / 16:9 / 21:9 / 4:3 / 9:16 / Fill</b>, toggle <b>Karaoke: 3-Line</b> + <b>+/-0.25s</b> lyrics sync, Ambilight & 3D SBS/OU.\n" +
+                "  <color=#6EE7B7><b>[4] 512-Room Remote + World PIN (Side QR):</b></color> Copy <b>/r/1</b>..<b>/r/512</b>, lock with <b>World PIN</b>, enter singer name & search Karaoke/SoundCloud in 5 languages (EN/DE/JA/FR/ES).",
                 "Tip: Enable \"Allow Untrusted URLs\" in VRChat Settings -> Comfort & Safety",
                 mat,
                 true,
                 mat.LedEmerald);
 
-            // 6. Left Wall Alcove 1: 01 / UNIVERSAL PLAYBACK & ZERO-REUPLOAD RELAY
+            // 6. Left Wall Alcove 1: 01 / UNIVERSAL PLAYBACK, SOUNDCLOUD & SPOTIFY BRIDGE
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_01_PlaybackAndRelay",
@@ -1654,13 +1666,13 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 cyan,
-                "01 / UNIVERSAL PLAYBACK & ZERO-REUPLOAD RELAY",
-                "Direct-First Resilience, Livestreams & Smart-Transcode",
+                "01 / UNIVERSAL PLAYBACK, SOUNDCLOUD & SPOTIFY BRIDGE",
+                "Direct-First Resilience, Twitch HLS, SoundCloud & DRM-Free Spotify",
                 "VR-Video runs 100% standalone when direct URLs work and upgrades seamlessly when connected to NethServer 8 (NS8):\n\n" +
-                "  <color=#7DD3FC><b>- Direct-First AVPro + UnityVideo + Auto NS8 Fallback:</b></color> Tries direct playback first with zero server overhead, automatically switches backends on error, and falls back transparently to your NS8 relay.\n" +
-                "  <color=#7DD3FC><b>- Zero-Reupload yt-dlp Updates:</b></color> Update extractor logic centrally on your NS8 server -- deployed VRChat worlds stay working without ever re-uploading from Unity.\n" +
-                "  <color=#7DD3FC><b>- YouTube VOD/Live & Twitch Livestreams:</b></color> SSRF-safe YouTube HLS token proxy for VOD & Live streams plus native Twitch <b>.m3u8</b> livestream routing across PC, Quest & iOS.\n" +
-                "  <color=#7DD3FC><b>- Quest/iOS Smart-Transcode & Jellyfin FLAC-to-MP3:</b></color> Native H.264/AAC & MP3 pass through at 0% CPU; HEVC/MKV/AC3 transcode to HLS; lossless Jellyfin <b>FLAC-to-MP3</b> auto-converts to 320kbps stereo MP3.",
+                "  <color=#7DD3FC><b>- Direct-First AVPro + UnityVideo + Zero-Reupload Relay:</b></color> Tries direct playback first with auto backend switch and central NS8 yt-dlp updates -- deployed worlds keep working without re-uploading.\n" +
+                "  <color=#7DD3FC><b>- SoundCloud Native Audio + Spotify Metadata-Bridge:</b></color> Native SoundCloud tracks, sets & search (MP3/M4A for PC/Quest/iOS) plus DRM-free Spotify Track/Album/Playlist link matching to clean audio.\n" +
+                "  <color=#7DD3FC><b>- YouTube VOD/Live & Twitch 1080p60/936p60 HLS:</b></color> SSRF-safe YouTube HLS token proxy plus tuned Twitch H.264/AAC livestream variant selection & optional adaptive master HLS.\n" +
+                "  <color=#7DD3FC><b>- Quest/iOS Smart-Transcode & Jellyfin FLAC-to-MP3:</b></color> Native H.264/AAC & MP3 pass through at 0% CPU; HEVC/MKV/AC3 transcode to HLS; lossless Jellyfin <b>FLAC-to-MP3</b> auto-converts to 320kbps MP3.",
                 "Cross-Platform: Windows PCVR, Meta Quest / Android & iOS  |  Protocol v1 Backwards-Compatible",
                 mat,
                 false,
@@ -1677,16 +1689,16 @@ namespace VRVideo.TestWorld
                 "02 / AUDIOLINK, COVER-ART & 5 GPU VISUALIZERS",
                 "Turn Every Audio Track Into a Reactive Live Show",
                 "Replace dead black audio screens with vibrant, hardware-accelerated GPU visuals synced across every screen in your world:\n\n" +
-                "  <color=#D8B4FE><b>- Automatic Audio-Only Screen Visualizer:</b></color> Detects MP3, OGG, M4A, FLAC-to-MP3 & radio streams automatically and activates the 60+ FPS shader visualizer.\n" +
-                "  <color=#D8B4FE><b>- Rounded Cover-Art Card (JPEG Proxy):</b></color> Displays album covers and posters inside a soft-glowing rounded frame via our SSRF-safe thumbnail proxy.\n" +
-                "  <color=#D8B4FE><b>- Native AudioLink + Standalone FFT Fallback:</b></color> Reads 240-bin AudioLink DFT & theme colors when present, or falls back seamlessly to built-in 32-band Udon FFT analysis.\n" +
-                "  <color=#D8B4FE><b>- All 5 GPU Themes (Multi-Screen Synced):</b></color> Cycle live between <b>Spectrum Bars</b>, <b>Radial Pulse</b>, <b>Ambient Wave</b>, <b>Synthwave Grid</b>, and <b>Club Plasma</b> across Main, Side & Tower screens.",
+                "  <color=#D8B4FE><b>- Auto Audio-Only Visualizer (MP3 / SoundCloud / Spotify / FLAC):</b></color> Detects MP3, OGG, M4A, SoundCloud, Spotify matches, FLAC-to-MP3 & radio streams automatically for 60+ FPS visuals.\n" +
+                "  <color=#D8B4FE><b>- Dedicated Visualizer-Only Towers (visualizerOnlyRenderers[]):</b></color> Tall decorative pillars stay permanently in GPU visualizer mode so live Twitch/YouTube video never stretches on side columns.\n" +
+                "  <color=#D8B4FE><b>- Rounded Cover-Art Card & Native AudioLink + FFT Fallback:</b></color> Renders album art via SSRF-safe JPEG proxy and reads 240-bin AudioLink DFT & theme colors or built-in 32-band Udon FFT.\n" +
+                "  <color=#D8B4FE><b>- All 5 GPU Themes (Multi-Screen Synced):</b></color> Cycle live between <b>Spectrum Bars</b>, <b>Radial Pulse</b>, <b>Ambient Wave</b>, <b>Synthwave Grid</b>, and <b>Club Plasma</b>.",
                 "Shader: VRVideo/ScreenVisualizer  |  Single-Pass Instanced Stereo & Quest GLES3 Verified",
                 mat,
                 false,
                 null);
 
-            // 8. Left Wall Alcove 3: 03 / GPU AMBILIGHT, 3D CINEMA & SUBTITLES
+            // 8. Left Wall Alcove 3: 03 / AUTO-ASPECT FIX, 3-LINE KARAOKE & AMBILIGHT
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_03_AmbilightAndComfort",
@@ -1694,19 +1706,19 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 amber,
-                "03 / GPU AMBILIGHT, 3D CINEMA & SUBTITLES",
-                "Per-Player Atmosphere, Cinema Comfort & Synced Captions",
-                "Every atmosphere, stereo, comfort, and subtitle control runs locally per player on the GPU with zero extra cameras:\n\n" +
-                "  <color=#FCD34D><b>- Real-Time 9-Tap GPU Ambilight (Off / Subtle / Vivid):</b></color> Samples live video edges or AudioLink colors directly on the GPU to glow walls, coves & stage strips -- zero ReadPixels, zero extra cameras.\n" +
-                "  <color=#FCD34D><b>- Local 3D Stereo & Aspect Framing:</b></color> Switch per player between <b>2D</b>, <b>3D Side-by-Side (SBS)</b> & <b>3D Over-Under (OU)</b> plus <b>16:9</b>, <b>21:9 Cinema</b> & <b>4:3</b> aspect ratios.\n" +
-                "  <color=#FCD34D><b>- Brightness, Gamma & Spatial Audio Comfort:</b></color> Fine-tune headset <b>Brightness</b> & <b>Gamma</b> sliders and toggle <b>2D Global</b> vs <b>3D Spatial</b> speaker audio.\n" +
-                "  <color=#FCD34D><b>- Synced SRT / VTT Closed Captions (CC):</b></color> Fast O(log N) binary-search subtitle engine with <b>S / M / L</b> presets that stays frame-locked across seeks, pauses & loops.",
-                "Shader: VRVideo/Ambilight  |  100% Local Comfort Controls -- Never Disturbs Other Players",
+                "03 / AUTO-ASPECT FIX, 3-LINE KARAOKE & AMBILIGHT",
+                "Zero-Distortion Twitch/AVPro Scaling, Synced Lyrics & 3D Comfort",
+                "Every aspect, karaoke, atmosphere, stereo, and comfort control runs locally per player on the GPU with zero extra cameras:\n\n" +
+                "  <color=#FCD34D><b>- True Auto-Aspect FitInside + AVPro Stride Fix:</b></color> Reads live texture dimensions (<b>_MainTex_TexelSize</b>), screen scale (<b>_ScreenAspect</b>) & <b>_AVProTexST</b> -- zero stretching on 16:9, 9:16 IRL Twitch, 4:3, 21:9 & 936p.\n" +
+                "  <color=#FCD34D><b>- 3-Line Karaoke Stage Mode + LRCLIB Synced Lyrics:</b></color> Previous/Active/Next rich-text stage lyrics, automatic LRCLIB fallback for SoundCloud/Spotify/Room tracks, <b>+/-2.0s</b> sync offset & <b>[Singer]</b> badges.\n" +
+                "  <color=#FCD34D><b>- Real-Time 9-Tap GPU Ambilight (Off / Subtle / Vivid):</b></color> Samples live video edges or AudioLink colors directly on the GPU to glow walls, coves & stage strips -- zero ReadPixels.\n" +
+                "  <color=#FCD34D><b>- 3D Stereo (SBS/OU), Brightness, Gamma & Spatial Audio:</b></color> Local 2D/SBS/OU, 6 Aspect Modes (<b>Auto / 16:9 / 21:9 / 4:3 / 9:16 / Fill</b>), headset sliders & 2D/3D spatial audio.",
+                "Shader: VRVideo/ScreenVisualizer + VRVideo/Ambilight  |  100% Local Comfort Controls",
                 mat,
                 false,
                 null);
 
-            // 9. Right Wall Alcove 1: 04 / 512 COLLISION-FREE ROOMS & MULTILINGUAL WEB-REMOTE
+            // 9. Right Wall Alcove 1: 04 / 512 ROOMS, IN-WORLD PIN LOCK & AUTO-CLEAR
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_04_ScalableRemote",
@@ -1714,13 +1726,13 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 emerald,
-                "04 / 512 COLLISION-FREE ROOMS & MULTILINGUAL WEB-REMOTE",
-                "Zero-Collision Smartphone & Browser Remote at Scale",
-                "Engineered so hundreds of public VRChat instances can share one NS8 relay without ever stepping on each other's room:\n\n" +
-                "  <color=#6EE7B7><b>- 512 Collision-Free Auto-Assigned Rooms + 512 Shared Media Pool:</b></color> Each instance claims an unused room (<b>/r/1</b>..<b>/r/512</b>) via the <b>suggestedFreeRooms</b> broker, backed by 512 shared dynamic slots (<b>/api/v1/dyn/</b>).\n" +
-                "  <color=#6EE7B7><b>- 1-Click New Room, Always-Visible Side QR & VR Copyable URL:</b></color> Rotate rooms in 1 click from the Control Deck, scan the crisp Side QR wing, or click the short URL to copy right inside VR.\n" +
-                "  <color=#6EE7B7><b>- Instant Play Now vs + Queue & Inline 4-Digit Room PIN Lock:</b></color> Start or queue YouTube, Twitch & library tracks from any phone/PC and lock private cinema rooms with a 4-digit PIN.\n" +
-                "  <color=#6EE7B7><b>- Multi-Language Web Portal (EN / DE / JA / FR / ES):</b></color> Automatic browser language detection, <b>?lang=</b> override, and instant live switching with zero reload.",
+                "04 / 512 ROOMS, IN-WORLD PIN LOCK & AUTO-CLEAR",
+                "Zero-Collision Smartphone Remote, World-Only PIN & Live Status",
+                "Engineered so hundreds of public VRChat instances can share one NS8 relay safely without collisions or stale rooms:\n\n" +
+                "  <color=#6EE7B7><b>- 512 Collision-Free Auto-Assigned Rooms + 512 Shared Media Pool:</b></color> Claims an unused room (<b>/r/1</b>..<b>/r/512</b>) via <b>suggestedFreeRooms</b>, backed by 512 shared dynamic media & lyric slots.\n" +
+                "  <color=#6EE7B7><b>- True In-World 4-Digit Room PIN Lock:</b></color> Master/Owner generates a 4-digit PIN visible ONLY inside VRChat; verified via non-reversible <b>pinTag</b> so outsiders cannot hijack the queue.\n" +
+                "  <color=#6EE7B7><b>- 15-Min Abandoned-Room Auto-Clear & Live World Status:</b></color> Portal shows live <b>VRChat active</b> heartbeat, host Room Labels, 1-click Clear Queue & auto-clears rooms 15m after world exit.\n" +
+                "  <color=#6EE7B7><b>- Multi-Language Web Portal (EN / DE / JA / FR / ES):</b></color> SoundCloud, Spotify & Karaoke search chips, Singer Name queue tags, Side QR & copyable short URLs.",
                 "Live Multi-Language Portal: https://vrvideo.bls-isp.net   |   512 Rooms + 512 Shared Slots",
                 mat,
                 false,
@@ -1740,7 +1752,7 @@ namespace VRVideo.TestWorld
                 "  <color=#A5B4FC><b>- Full 2,048-Item In-World Search:</b></color> Filter across all 32 Server-List pages (2,048 media slots) instantaneously using the native VRChat keyboard.\n" +
                 "  <color=#A5B4FC><b>- 2-Level Series -> Season -> Episode Grouping:</b></color> Automatically groups TV shows and anime into clean <b>[SERIES]</b> folders in exact <b>S01E01</b> order, with 1-click <b>< Series</b> back navigation.\n" +
                 "  <color=#A5B4FC><b>- Playlist Live / Audio / Video Filters & A-Z Quick-Jump:</b></color> Filter 256 playlist slots by media type or jump across buckets (<b>A-D, E-I, J-N, O-S, T-Z</b>).\n" +
-                "  <color=#A5B4FC><b>- Chapters, SponsorBlock & Multi-Source Catalogs:</b></color> Jump YouTube chapters, auto-skip sponsor segments, and connect Jellyfin, Navidrome, Plex, M3U, JSON & the Global Community Catalog.",
+                "  <color=#A5B4FC><b>- Chapters, SponsorBlock & Multi-Source Catalogs:</b></color> Jump YouTube chapters, auto-skip sponsor segments, and connect Jellyfin, Navidrome, Plex, M3U, JSON & the Unlimited Community Catalog.",
                 "Up to 2,048 Server-List Slots + 256 Playlist Slots  |  100% Usable Inside VR",
                 mat,
                 false,
@@ -1756,11 +1768,11 @@ namespace VRVideo.TestWorld
                 rose,
                 "06 / SOCIAL FAIR-PLAY & INSTANCE MODERATION",
                 "Safe, Balanced & Hardened for Public Instances",
-                "Purpose-built moderation and reliability guardrails keep cinema nights, hangouts, and club events running smoothly:\n\n" +
-                "  <color=#FDA4AF><b>- Round-Robin Fair Queue:</b></color> Rotates playback fairly across every player who queued tracks so no single guest can monopolize the screen.\n" +
+                "Purpose-built moderation and reliability guardrails keep cinema nights, karaoke parties, and club events running smoothly:\n\n" +
+                "  <color=#FDA4AF><b>- Round-Robin Fair Queue & Singer Tags:</b></color> Rotates playback fairly across every player who queued tracks and displays <b>[Singer]</b> prefixes for karaoke nights.\n" +
                 "  <color=#FDA4AF><b>- Synced Vote-to-Skip (50% Quorum):</b></color> Tracks active voters across the instance, automatically ignores disconnected users, and skips cleanly once 50% quorum is met.\n" +
-                "  <color=#FDA4AF><b>- Lock Modes (Everyone / Master / Owner / Approval Queue) & Room PINs:</b></color> Let guests propose tracks to a live Approval Queue where hosts Approve/Reject in 1 click, plus 4-digit Web-Remote Room PINs.\n" +
-                "  <color=#FDA4AF><b>- SSRF-Hardened Backend & 5.2s VRChat Rate-Limit Scheduler:</b></color> Blocks private-IP/DNS-rebinding attacks server-side while scheduling room polls, search, subs, cover art & QR safely inside VRChat's 5s download window.",
+                "  <color=#FDA4AF><b>- Lock Modes + In-World Room PIN Lock:</b></color> Choose Everyone / Master / Owner / Approval Queue plus an in-world 4-digit Room PIN verified via FNV-1a <b>pinTag</b> without leaking the PIN.\n" +
+                "  <color=#FDA4AF><b>- SSRF-Hardened NS8 Backend & Zero-Trust Admin Cockpit:</b></color> Blocks private-IP attacks, schedules VRChat 5.2s downloads cleanly, and exposes Active Rooms admin controls via 0600 loopback token.",
                 "Hardened NethServer 8 Relay  |  Quest VRAM Safe  |  Zero-Allocation UdonSharp Loops",
                 mat,
                 false,
@@ -1774,20 +1786,20 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 rose,
-                "07 / COMPARISON MATRIX -- VR-VIDEO v1.7.1 VS. TRADITIONAL PLAYERS",
-                "10 Reasons World Creators Upgrade to VR-Video v1.7.1",
-                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v1.7.1</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
+                "07 / COMPARISON MATRIX -- VR-VIDEO v1.8.0 VS. TRADITIONAL PLAYERS",
+                "10 Reasons World Creators Upgrade to VR-Video v1.8.0",
+                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v1.8.0</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
                 "<color=#FDA4AF><b>01. Extractor Updates</b></color><pos=24%><color=#6EE7B7>Zero-reupload central NS8 yt-dlp</color><pos=64%><color=#94A3B8>Worlds break on platform changes</color>\n" +
-                "<color=#FDA4AF><b>02. Quest / iOS Audio</b></color><pos=24%><color=#6EE7B7>Smart HLS + auto FLAC-to-MP3</color><pos=64%><color=#94A3B8>Codec errors on HEVC, MKV, FLAC</color>\n" +
-                "<color=#FDA4AF><b>03. Live Streaming</b></color><pos=24%><color=#6EE7B7>YouTube Live proxy + Twitch .m3u8</color><pos=64%><color=#94A3B8>Token, region & CORS dropouts</color>\n" +
-                "<color=#FDA4AF><b>04. Room Scalability</b></color><pos=24%><color=#6EE7B7>512 Collision-Free + Shared Pool</color><pos=64%><color=#94A3B8>No remote or tiny colliding pools</color>\n" +
-                "<color=#FDA4AF><b>05. Web Portal UX</b></color><pos=24%><color=#6EE7B7>Multi-Language (5) + Room PIN</color><pos=64%><color=#94A3B8>Single-language desktop tools</color>\n" +
-                "<color=#FDA4AF><b>06. Library Browsing</b></color><pos=24%><color=#6EE7B7>Full 2,048 Search + Series UI</color><pos=64%><color=#94A3B8>Manual page-by-page clicking</color>\n" +
-                "<color=#FDA4AF><b>07. Audio Playback</b></color><pos=24%><color=#6EE7B7>Cover-Art + 5 GPU Themes + FFT</color><pos=64%><color=#94A3B8>Black screen on audio tracks</color>\n" +
-                "<color=#FDA4AF><b>08. Ambilight & 3D</b></color><pos=24%><color=#6EE7B7>9-Tap GPU Ambilight + 3D SBS/OU</color><pos=64%><color=#94A3B8>Rare or heavy extra cameras</color>\n" +
-                "<color=#FDA4AF><b>09. Subtitles & Skip</b></color><pos=24%><color=#6EE7B7>Synced SRT/VTT + SponsorBlock</color><pos=64%><color=#94A3B8>Absent in standard VRC players</color>\n" +
+                "<color=#FDA4AF><b>02. Twitch & AVPro</b></color><pos=24%><color=#6EE7B7>Auto-Aspect Fit + ST Stride Fix</color><pos=64%><color=#94A3B8>Stretched 9:16/4:3 & cropped HLS</color>\n" +
+                "<color=#FDA4AF><b>03. Music & Audio</b></color><pos=24%><color=#6EE7B7>SoundCloud + Spotify Bridge + FLAC</color><pos=64%><color=#94A3B8>Codec errors or black audio screen</color>\n" +
+                "<color=#FDA4AF><b>04. Karaoke Stage</b></color><pos=24%><color=#6EE7B7>3-Line Lyrics + LRCLIB + +/-2s Sync</color><pos=64%><color=#94A3B8>Absent in standard VRC players</color>\n" +
+                "<color=#FDA4AF><b>05. Room Security</b></color><pos=24%><color=#6EE7B7>512 Rooms + In-World PIN + 15m Clear</color><pos=64%><color=#94A3B8>No remote or hijackable rooms</color>\n" +
+                "<color=#FDA4AF><b>06. Web Portal UX</b></color><pos=24%><color=#6EE7B7>Multi-Language (5) + Live Heartbeat</color><pos=64%><color=#94A3B8>Single-language desktop tools</color>\n" +
+                "<color=#FDA4AF><b>07. Library Browsing</b></color><pos=24%><color=#6EE7B7>Full 2,048 Search + Series UI</color><pos=64%><color=#94A3B8>Manual page-by-page clicking</color>\n" +
+                "<color=#FDA4AF><b>08. Audio Visuals</b></color><pos=24%><color=#6EE7B7>Cover-Art + 5 Themes + Vis Towers</color><pos=64%><color=#94A3B8>Black screen or stretched pillars</color>\n" +
+                "<color=#FDA4AF><b>09. Ambilight & 3D</b></color><pos=24%><color=#6EE7B7>9-Tap GPU Ambilight + 3D SBS/OU</color><pos=64%><color=#94A3B8>Rare or heavy extra cameras</color>\n" +
                 "<color=#FDA4AF><b>10. Public Fair-Play</b></color><pos=24%><color=#6EE7B7>Fair Queue + Vote-Skip + Approval</color><pos=64%><color=#94A3B8>Master-only lock; queue spam</color>",
-                "Direct-First Offline Safety Combined With Studio-Grade Cinema, Club & Multi-Room Features",
+                "Direct-First Offline Safety Combined With Studio-Grade Cinema, Karaoke, Club & Multi-Room Features",
                 mat,
                 false,
                 null,
@@ -1802,13 +1814,13 @@ namespace VRVideo.TestWorld
                 new Vector2(5.2f, 2.65f),
                 cyan,
                 "08 / FOR WORLD CREATORS -- 60-SECOND VCC SETUP & 3 SKINS",
-                "Install com.vrvideo.player v1.7.1 via VRChat Creator Companion",
-                "Add <b>com.vrvideo.player v1.7.1</b> in VRChat Creator Companion (VCC) and drop in one of <b>3 self-contained Creator Prefab Skins</b>:\n\n" +
-                "  <color=#7DD3FC><b>1. VRVideo_ModernGlass.prefab:</b></color> Floating dark-glass 4-tab Control Deck + 16:9 screen + subtle GPU Ambilight rim + subtitle bar.\n" +
-                "  <color=#7DD3FC><b>2. VRVideo_CinemaConsole.prefab:</b></color> Tilted cinema podium + widescreen bezel + room Ambilight wall panels + subtitle bar.\n" +
-                "  <color=#7DD3FC><b>3. VRVideo_ClubDJDeck.prefab:</b></color> Compact DJ desk + 2 AudioLink visualizer pillars + Club Plasma & Vivid Ambilight preset.\n\n" +
+                "Install com.vrvideo.player v1.8.0 via VRChat Creator Companion",
+                "Add <b>com.vrvideo.player v1.8.0</b> in VRChat Creator Companion (VCC) and drop in one of <b>3 self-contained Creator Prefab Skins</b>:\n\n" +
+                "  <color=#7DD3FC><b>1. VRVideo_ModernGlass.prefab:</b></color> Floating dark-glass 4-tab Control Deck + Auto-Aspect 16:9 screen + GPU Ambilight rim + 3-line Karaoke/CC bar.\n" +
+                "  <color=#7DD3FC><b>2. VRVideo_CinemaConsole.prefab:</b></color> Tilted cinema podium + widescreen bezel + room Ambilight wall panels + 3-line Karaoke/CC bar.\n" +
+                "  <color=#7DD3FC><b>3. VRVideo_ClubDJDeck.prefab:</b></color> Compact DJ desk + 2 dedicated visualizerOnlyRenderers[] towers + Club Plasma & Vivid Ambilight preset.\n\n" +
                 "<color=#7DD3FC><b>1-Click Editor Tool (Tools -> VR-Video -> Player Setup & NS8 Baker):</b></color>\n" +
-                "  Spawn rigs, auto-link AudioLink, wire Ambilight & Subtitles, import offline playlists, or bake your own self-hosted NethServer 8 relay.\n" +
+                "  Spawn rigs, auto-link AudioLink, wire Ambilight & Karaoke/CC, import offline playlists, or bake your own self-hosted NethServer 8 relay.\n" +
                 "  GitHub & VPM: <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge: <b>github.com/BLS-ISP/ns8-nethforge</b>",
                 "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  PC, Quest & iOS Ready",
                 mat,
@@ -2439,22 +2451,22 @@ namespace VRVideo.TestWorld
                 new Vector2(2.24f, 0.36f),
                 cyan,
                 "CREATOR INPUTS LAB  |  WALL REMOTE",
-                "Try the 6 Live Trigger Buttons Above  |  Button.onClick -> SendCustomEvent",
+                "Try the 8 Live Trigger Buttons Above  |  Button.onClick -> SendCustomEvent",
                 mat);
 
-            // Slanted interactive 6-button Standalone Wall Remote mounted on the pedestal top
+            // Slanted interactive 8-button Standalone Wall Remote mounted on the pedestal top (includes Karaoke Mode & World PIN Lock!)
             BuildInteractiveTriggerCanvas(
                 inputPod.transform,
                 "StandaloneWallRemoteCanvas",
                 new Vector3(0f, 1.095f, -0.08f),
                 new Vector3(28f, 0f, 0f),
-                new Vector2(2.05f, 0.56f),
+                new Vector2(2.15f, 0.56f),
                 cyan,
                 "LIVE INPUT DEMO: STANDALONE WALL REMOTE (COPY INTO ANY ROOM / DJ BOOTH)",
                 "Click live! Wire any UI Button -> UdonBehaviour.SendCustomEvent(methodName) -- zero coding required.",
                 uiCtrl,
-                new string[] { "Play / Pause", "Next Track", "Loop On/Off", "Vote Skip", "New Free Room", "Mute / Unmute" },
-                new string[] { "OnPlayPausePressed", "OnNextPressed", "OnLoopPressed", "OnVoteSkipPressed", "OnNewFreeRemoteRoomPressed", "OnMutePressed" },
+                new string[] { "Play / Pause", "Next Track", "Loop On/Off", "Vote Skip", "New Free Room", "Karaoke Mode", "World PIN Lock", "Mute / Unmute" },
+                new string[] { "OnPlayPausePressed", "OnNextPressed", "OnLoopPressed", "OnVoteSkipPressed", "OnNewFreeRemoteRoomPressed", "OnToggleKaraokeModePressed", "OnToggleWorldPinPressed", "OnMutePressed" },
                 new Color[]
                 {
                     new Color(0.08f, 0.52f, 0.38f, 1f),
@@ -2462,9 +2474,11 @@ namespace VRVideo.TestWorld
                     new Color(0.16f, 0.25f, 0.42f, 1f),
                     new Color(0.45f, 0.26f, 0.14f, 1f),
                     new Color(0.08f, 0.44f, 0.56f, 1f),
+                    new Color(0.38f, 0.16f, 0.54f, 1f),
+                    new Color(0.48f, 0.32f, 0.08f, 1f),
                     new Color(0.36f, 0.18f, 0.28f, 1f)
                 },
-                3,
+                4,
                 mat);
 
             // Raised architectural support columns holding the Creator Inputs blueprint board
@@ -2648,7 +2662,7 @@ namespace VRVideo.TestWorld
                 new Vector2(1.70f, 0.30f),
                 violet,
                 "OUTPUT: VISUALIZER TOWER",
-                "VRVideoScreenManager -> screenRenderers[]",
+                "VRVideoScreenManager -> visualizerOnlyRenderers[]",
                 mat);
 
             CreateCompactBanner(
@@ -2658,7 +2672,7 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(2.25f, 0.24f),
                 cyan,
-                "OUTPUT: SYNCED CC SUBTITLES (SRT/VTT)",
+                "OUTPUT: SYNCED CC & 3-LINE KARAOKE",
                 "VRVideoSubtitleController -> subtitleText & subtitleBackground",
                 mat);
         }

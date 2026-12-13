@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 
 from . import COMMUNITY_DEFAULT_IN_WORLD_SLOTS, COMMUNITY_MAX_IN_WORLD_SLOTS
 from .models import CommunitySubmission, PlaylistEntrySource, PlaylistSourceConfig
@@ -82,6 +82,18 @@ def canonical_dedupe_key(url: str) -> str:
         v_vals = qs.get("v")
         if v_vals and 6 <= len(v_vals[0]) <= 20:
             return f"yt:{v_vals[0]}"
+
+    if host in ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"):
+        canon_host = "on.soundcloud.com" if host == "on.soundcloud.com" else "soundcloud.com"
+        norm_path = path.rstrip("/") or "/"
+        kept_params = [
+            (k, v)
+            for k, v in parse_qsl(parsed.query, keep_blank_values=False)
+            if k.lower() not in ("si", "ref") and not k.lower().startswith("utm_")
+        ]
+        kept_params.sort()
+        query = f"?{urlencode(kept_params, doseq=True)}" if kept_params else ""
+        return f"https://{canon_host}{norm_path}{query}"
 
     norm_path = path.rstrip("/") or "/"
     query = f"?{parsed.query}" if parsed.query else ""

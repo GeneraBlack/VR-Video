@@ -90,12 +90,16 @@ namespace VRVideo
         public TextMeshProUGUI spatialAudioLabel;
         public TextMeshProUGUI ccLabel;
         public TextMeshProUGUI ccFontSizeLabel;
+        public TextMeshProUGUI karaokeModeLabel;
+        public TextMeshProUGUI lyricsOffsetLabel;
         public Slider brightnessSlider;
         public Slider gammaSlider;
         public TextMeshProUGUI remoteRoomLabel;
         public TextMeshProUGUI remoteUrlLabel;
         public TMP_InputField remoteUrlInputField;
         public RawImage remoteQrImage;
+        public TextMeshProUGUI worldPinToggleLabel;
+        public TextMeshProUGUI worldPinValueLabel;
 
         [Header("Always-Visible Side QR Remote Panel (Optional)")]
         public GameObject sideQrPanel;
@@ -103,6 +107,7 @@ namespace VRVideo
         public TextMeshProUGUI sideQrRoomLabel;
         public TextMeshProUGUI sideQrUrlLabel;
         public TMP_InputField sideQrUrlInputField;
+        public TextMeshProUGUI sideQrWorldPinLabel;
 
         private int _activeTab = 0;
         private int _currentPage = 0;
@@ -458,6 +463,52 @@ namespace VRVideo
             if (sub == null) return;
             sub.CycleFontSize();
             RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnToggleKaraokeModePressed()
+        {
+            VRVideoSubtitleController sub = ResolveSubtitleController();
+            if (sub == null) return;
+            sub.ToggleKaraokeMode();
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnLyricsOffsetMinusPressed()
+        {
+            VRVideoSubtitleController sub = ResolveSubtitleController();
+            if (sub == null) return;
+            sub.NudgeSyncOffset(-0.25f);
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnLyricsOffsetPlusPressed()
+        {
+            VRVideoSubtitleController sub = ResolveSubtitleController();
+            if (sub == null) return;
+            sub.NudgeSyncOffset(0.25f);
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnResetLyricsOffsetPressed()
+        {
+            VRVideoSubtitleController sub = ResolveSubtitleController();
+            if (sub == null) return;
+            sub.ResetSyncOffset();
+            RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnToggleWorldPinPressed()
+        {
+            if (core == null) return;
+            core.ToggleWorldPinLock();
+            RefreshRemoteRoomUI();
+        }
+
+        public void OnRegenerateWorldPinPressed()
+        {
+            if (core == null) return;
+            core.RegenerateWorldPin();
+            RefreshRemoteRoomUI();
         }
 
         public void OnBrightnessSliderChanged()
@@ -1020,10 +1071,8 @@ namespace VRVideo
 
             if (aspectModeLabel != null)
             {
-                int am = screenManager != null ? screenManager.GetAspectMode() : VRVideoRules.ASPECT_16_9;
-                if (am == VRVideoRules.ASPECT_21_9) aspectModeLabel.text = "Aspect: 21:9";
-                else if (am == VRVideoRules.ASPECT_4_3) aspectModeLabel.text = "Aspect: 4:3";
-                else aspectModeLabel.text = "Aspect: 16:9";
+                int am = screenManager != null ? screenManager.GetAspectMode() : VRVideoRules.ASPECT_AUTO;
+                aspectModeLabel.text = "Aspect: " + VRVideoRules.GetAspectModeLabel(am);
             }
 
             if (ambilightLabel != null)
@@ -1063,6 +1112,19 @@ namespace VRVideo
                     : "CC Size: M";
             }
 
+            if (karaokeModeLabel != null)
+            {
+                bool karaokeOn = sub != null && sub.IsKaraokeModeEnabled();
+                karaokeModeLabel.text = karaokeOn ? "Karaoke: 3-Line" : "Karaoke: Off";
+            }
+
+            if (lyricsOffsetLabel != null)
+            {
+                lyricsOffsetLabel.text = sub != null
+                    ? ("Sync: " + sub.GetSyncOffsetLabel())
+                    : "Sync: 0.00s";
+            }
+
             if (screenManager != null)
             {
                 _updatingSliders = true;
@@ -1092,10 +1154,13 @@ namespace VRVideo
             else
             {
                 string numStr = VRVideoRules.FormatRoomNumber(room);
-                string pinBadge = (remoteClient != null && remoteClient.roomStateId == room && remoteClient.roomStatePinProtected)
-                    ? " [PIN]"
+                bool serverPin = remoteClient != null && remoteClient.roomStateId == room && remoteClient.roomStatePinProtected;
+                bool worldPin = core != null && core.IsWorldPinEnabled();
+                string pinBadge = (serverPin || worldPin) ? " [PIN]" : "";
+                string customLabel = (remoteClient != null && remoteClient.roomStateId == room && !string.IsNullOrEmpty(remoteClient.roomStateLabel))
+                    ? (" - " + remoteClient.roomStateLabel)
                     : "";
-                roomLabelFull = "Web Remote: Room " + numStr + pinBadge;
+                roomLabelFull = "Room " + numStr + pinBadge + customLabel;
                 roomLabelCompact = "Room " + numStr + pinBadge;
             }
 
@@ -1106,6 +1171,21 @@ namespace VRVideo
             if (sideQrRoomLabel != null)
             {
                 sideQrRoomLabel.text = roomLabelCompact;
+            }
+
+            bool worldPinEnabled = core != null && core.IsWorldPinEnabled();
+            string worldPinDisp = core != null ? core.GetWorldPinDisplay() : "OFF";
+            if (worldPinToggleLabel != null)
+            {
+                worldPinToggleLabel.text = worldPinEnabled ? "World PIN: ON" : "World PIN: OFF";
+            }
+            if (worldPinValueLabel != null)
+            {
+                worldPinValueLabel.text = worldPinEnabled ? ("WORLD PIN: " + worldPinDisp) : "WORLD PIN: OFF";
+            }
+            if (sideQrWorldPinLabel != null)
+            {
+                sideQrWorldPinLabel.text = worldPinEnabled ? ("WORLD PIN: " + worldPinDisp) : "World PIN: OFF (Open)";
             }
 
             string urlText;

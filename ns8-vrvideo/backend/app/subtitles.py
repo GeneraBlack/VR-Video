@@ -12,12 +12,12 @@ from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 import httpx
 
 from .models import ServerSettings
-from .resolver import ytdlp_js_runtime_args
+from .resolver import detect_media_type_from_url, is_soundcloud_url, ytdlp_js_runtime_args
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
 from .updater import YtdlpUpdater
 
@@ -33,6 +33,13 @@ YTDLP_SUBTITLE_TIMEOUT_SECONDS = 25.0
 MAX_CUE_TEXT_CHARS = 300
 MAX_CUE_LINES = 3
 MAX_REDIRECTS = 5
+LRCLIB_ALLOWED_HOST = "lrclib.net"
+LRCLIB_BASE_URL = "https://lrclib.net"
+LRCLIB_TIMEOUT_SECONDS = 3.0
+LRCLIB_CACHE_TTL_SECONDS = 24 * 3600  # 24 hours
+MAX_LRCLIB_CACHE_ENTRIES = 1024
+MAX_LRCLIB_RESPONSE_BYTES = 1 * 1024 * 1024  # 1 MB safety cap
+LRC_MAX_CUE_DURATION_SECONDS = 6.0
 
 _TEXT_SUBTITLE_CODECS: frozenset[str] = frozenset(
     {
@@ -71,6 +78,18 @@ _TIMESTAMP_LINE_RE = re.compile(
     r"^\s*(?P<start>(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{1,3})\s*-->\s*(?P<end>(?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{1,3})(?:\s+.*)?$"
 )
 _JELLYFIN_VIDEO_URL_RE = re.compile(r"^(https?://[^/?#]+(?:/[^?#]*?)?)/Videos/([^/?#]+)/", re.IGNORECASE)
+_LRC_TIMESTAMP_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]")
+_LRC_OFFSET_RE = re.compile(r"^\s*\[offset\s*:\s*([+-]?\d+)\s*\]\s*$", re.IGNORECASE)
+_LRC_META_TAG_RE = re.compile(r"^\s*\[[a-zA-Z]{1,12}\s*:[^\]]*\]\s*$")
+_LRC_INLINE_WORD_TIME_RE = re.compile(r"<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>")
+_SONG_BRACKET_NOISE_RE = re.compile(
+    r"\s*[\(\[](?:official\s*(?:music\s*)?(?:video|audio|lyric(?:s)?(?:\s*video)?|visualizer|mv)|"
+    r"lyric(?:s)?(?:\s*video)?|karaoke(?:\s*version)?|instrumental|audio|visualizer|"
+    r"hd|4k|uhd|hq|mv|remaster(?:ed)?(?:\s*\d{4})?|explicit|clean|radio\s*edit|"
+    r"topic|full\s*(?:song|hd))[\)\]]",
+    re.IGNORECASE,
+)
+_SONG_FEAT_RE = re.compile(r"\s*[\(\[]?\b(?:feat\.?|ft\.?|featuring)\b[^)\]]*[\)\]]?", re.IGNORECASE)
 
 
 class SubtitleError(RuntimeError):
@@ -328,6 +347,164 @@ def parse_subtitles(
     return payload
 
 
+def _parse_lrc_timestamp(mins_s: str, secs_s: str, frac_s: str | None) -> float | None:
+    try:
+        mins = int(mins_s)
+        secs = int(secs_s)
+        frac = (int(frac_s) / (10 ** len(frac_s))) if frac_s else 0.0
+    except ValueError:
+        return None
+    if mins < 0 or secs < 0 or secs >= 60:
+        return None
+    return round(mins * 60.0 + secs + frac, 3)
+
+
+def parse_lrc_lyrics(
+    raw_lrc: str,
+    *,
+    lang: str = "und",
+    label: str = "",
+    duration_hint: float = 0.0,
+    max_cues: int = MAX_SUBTITLE_CUES,
+    max_json_bytes: int = MAX_SUBTITLE_JSON_BYTES,
+) -> dict[str, Any]:
+    """Parse synced .lrc lyrics (supporting multi-timestamps & XSS sanitization) into Protocol v1 JSON."""
+    content = (raw_lrc or "").lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    offset_seconds = 0.0
+    timeline: list[tuple[float, str]] = []
+
+    for raw_line in content.split("\n"):
+        line = raw_line.strip()
+        if not line:
+            continue
+        m_off = _LRC_OFFSET_RE.match(line)
+        if m_off:
+            try:
+                offset_ms = max(-10000, min(int(m_off.group(1)), 10000))
+                offset_seconds = offset_ms / 1000.0
+            except ValueError:
+                pass
+            continue
+
+        matches = list(_LRC_TIMESTAMP_RE.finditer(line))
+        if not matches:
+            if _LRC_META_TAG_RE.match(line):
+                continue
+            continue
+
+        stripped_text = _LRC_TIMESTAMP_RE.sub("", line)
+        stripped_text = _LRC_INLINE_WORD_TIME_RE.sub("", stripped_text)
+        cleaned_text = sanitize_subtitle_text(stripped_text)
+
+        for m in matches:
+            ts = _parse_lrc_timestamp(m.group(1), m.group(2), m.group(3))
+            if ts is None:
+                continue
+            shifted = round(max(0.0, ts - offset_seconds), 3)
+            timeline.append((shifted, cleaned_text))
+
+    timeline.sort(key=lambda item: item[0])
+
+    raw_cues: list[tuple[float, float, str]] = []
+    total_events = len(timeline)
+    for idx, (start, text) in enumerate(timeline):
+        if not text:
+            continue
+        next_start: float | None = None
+        for nxt_idx in range(idx + 1, total_events):
+            cand_start = timeline[nxt_idx][0]
+            if cand_start > start:
+                next_start = cand_start
+                break
+
+        if next_start is not None:
+            end = min(next_start, start + LRC_MAX_CUE_DURATION_SECONDS)
+        elif duration_hint > start:
+            end = min(float(duration_hint), start + LRC_MAX_CUE_DURATION_SECONDS)
+        else:
+            end = start + 5.0
+
+        end = round(end, 3)
+        if end <= start:
+            end = round(start + 0.5, 3)
+        raw_cues.append((start, end, text))
+
+    cues = _deduplicate_and_normalize_cues(raw_cues)
+    truncated = False
+    cue_cap = max(1, min(int(max_cues), MAX_SUBTITLE_CUES))
+    if len(cues) > cue_cap:
+        cues = cues[:cue_cap]
+        truncated = True
+
+    payload: dict[str, Any] = {
+        "protocolVersion": 1,
+        "lang": _normalize_lang_code(lang),
+        "source": "lrclib",
+        "isLyrics": True,
+        "cues": cues,
+    }
+    if label:
+        payload["label"] = sanitize_subtitle_text(label)[:64]
+    if truncated:
+        payload["truncated"] = True
+
+    byte_cap = max(256, min(int(max_json_bytes), MAX_SUBTITLE_JSON_BYTES))
+
+    def _encoded_size(candidate_cues: list[list[Any]], is_trunc: bool) -> int:
+        obj = dict(payload)
+        obj["cues"] = candidate_cues
+        if is_trunc:
+            obj["truncated"] = True
+        return len(json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+    if _encoded_size(cues, truncated) > byte_cap:
+        truncated = True
+        lo, hi = 0, len(cues)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if _encoded_size(cues[:mid], True) <= byte_cap:
+                lo = mid
+            else:
+                hi = mid - 1
+        cues = cues[:lo]
+        payload["cues"] = cues
+        payload["truncated"] = True
+
+    return payload
+
+
+def clean_song_metadata_for_lyrics(title: str, artist: str = "") -> tuple[str, str]:
+    """Normalize track title and artist by stripping video/HD noise and splitting `Artist - Title`."""
+    raw_title = sanitize_subtitle_text(title or "").replace("\n", " ").strip()
+    raw_artist = sanitize_subtitle_text(artist or "").replace("\n", " ").strip()
+
+    if raw_artist.lower().endswith(" - topic"):
+        raw_artist = raw_artist[:-8].strip()
+
+    # Strip trailing channel pipe segments like "Song Title | Official Music Video"
+    if " | " in raw_title:
+        raw_title = raw_title.split(" | ", 1)[0].strip()
+
+    cleaned_title = _SONG_BRACKET_NOISE_RE.sub("", raw_title)
+    cleaned_title = _SONG_FEAT_RE.sub("", cleaned_title)
+    cleaned_title = " ".join(cleaned_title.split()).strip(" -–—")
+
+    if not raw_artist:
+        for sep in (" - ", " – ", " — "):
+            if sep in cleaned_title:
+                left, right = cleaned_title.split(sep, 1)
+                left_c = left.strip()
+                right_c = right.strip()
+                if left_c and right_c:
+                    raw_artist = left_c
+                    cleaned_title = right_c
+                    break
+
+    raw_artist = _SONG_FEAT_RE.sub("", raw_artist)
+    raw_artist = " ".join(raw_artist.split()).strip(" -–—")
+    return cleaned_title[:160], raw_artist[:120]
+
+
 def detect_jellyfin_item_from_url(url: str) -> tuple[str, str] | None:
     """Extract (base_url, item_id) from a Jellyfin /Videos/{id}/... stream URL."""
     raw = (url or "").strip()
@@ -399,6 +576,7 @@ class SubtitleManager:
         self._yt_semaphore = asyncio.Semaphore(max(1, int(max_concurrent_ytdlp)))
         self._clock = clock
         self._cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
+        self._lrclib_cache: OrderedDict[str, tuple[float, dict[str, Any] | None]] = OrderedDict()
         self._inflight: dict[str, asyncio.Task[dict[str, Any]]] = {}
 
     def set_http_client(self, client: httpx.AsyncClient | None) -> None:
@@ -406,6 +584,7 @@ class SubtitleManager:
 
     def clear_cache(self) -> None:
         self._cache.clear()
+        self._lrclib_cache.clear()
 
     def _prune_cache(self, now: float) -> None:
         expired = [k for k, (exp, _) in self._cache.items() if exp <= now]
@@ -413,6 +592,158 @@ class SubtitleManager:
             self._cache.pop(k, None)
         while len(self._cache) > self._max_cache_entries:
             self._cache.popitem(last=False)
+
+    def _prune_lrclib_cache(self, now: float) -> None:
+        expired = [k for k, (exp, _) in self._lrclib_cache.items() if exp <= now]
+        for k in expired:
+            self._lrclib_cache.pop(k, None)
+        while len(self._lrclib_cache) > MAX_LRCLIB_CACHE_ENTRIES:
+            self._lrclib_cache.popitem(last=False)
+
+    async def _fetch_lrclib_json(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        *,
+        settings: ServerSettings,
+    ) -> Any:
+        await validate_external_url_async(
+            url,
+            allowed_domains=[LRCLIB_ALLOWED_HOST],
+            blocked_domains=settings.blockedDomains or None,
+            dns_resolver=self._dns_resolver,
+            resolve_dns=self._resolve_dns,
+            require_https=True,
+        )
+        req = client.build_request(
+            "GET",
+            url,
+            headers={
+                "Accept": "application/json",
+                "User-Agent": "VRVideoNS8/1.8.0 (https://github.com/vr-video)",
+            },
+        )
+        resp = await asyncio.wait_for(
+            client.send(req, stream=True),
+            timeout=LRCLIB_TIMEOUT_SECONDS,
+        )
+        try:
+            if resp.status_code != 200:
+                return None
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in resp.aiter_bytes(chunk_size=32768):
+                total += len(chunk)
+                if total > MAX_LRCLIB_RESPONSE_BYTES:
+                    return None
+                chunks.append(chunk)
+            return json.loads(b"".join(chunks).decode("utf-8", errors="replace"))
+        finally:
+            await resp.aclose()
+
+    async def fetch_lrclib_lyrics(
+        self,
+        title: str,
+        artist: str = "",
+        duration: float = 0.0,
+        settings: ServerSettings | None = None,
+    ) -> dict[str, Any] | None:
+        """Query public LRCLIB API for synced .lrc lyrics (3s timeout, strict host, fail-open, 24h cache)."""
+        active_settings = settings or ServerSettings()
+        track_name, artist_name = clean_song_metadata_for_lyrics(title, artist)
+        if not track_name:
+            return None
+
+        dur_bucket = int(round(duration)) if isinstance(duration, (int, float)) and duration > 0 else 0
+        cache_key = f"{artist_name.lower()}|{track_name.lower()}|{dur_bucket}"
+        now = self._clock()
+        self._prune_lrclib_cache(now)
+        hit = self._lrclib_cache.get(cache_key)
+        if hit is not None and hit[0] > now:
+            self._lrclib_cache.move_to_end(cache_key)
+            return dict(hit[1]) if hit[1] is not None else None
+
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(
+            follow_redirects=False,
+            timeout=httpx.Timeout(LRCLIB_TIMEOUT_SECONDS, read=LRCLIB_TIMEOUT_SECONDS),
+        )
+        result_payload: dict[str, Any] | None = None
+        try:
+            synced_lrc = ""
+            resolved_duration = float(duration) if duration and duration > 0 else 0.0
+
+            # 1. Exact lookup via /api/get when artist is known
+            if artist_name:
+                params: dict[str, str | int] = {
+                    "track_name": track_name,
+                    "artist_name": artist_name,
+                }
+                if dur_bucket > 0:
+                    params["duration"] = dur_bucket
+                get_url = f"{LRCLIB_BASE_URL}/api/get?{urlencode(params)}"
+                data = await self._fetch_lrclib_json(client, get_url, settings=active_settings)
+                if isinstance(data, dict):
+                    cand_lrc = str(data.get("syncedLyrics") or "").strip()
+                    if cand_lrc:
+                        synced_lrc = cand_lrc
+                        if isinstance(data.get("duration"), (int, float)) and data["duration"] > 0:
+                            resolved_duration = float(data["duration"])
+
+            # 2. Fallback search via /api/search
+            if not synced_lrc:
+                search_params: dict[str, str] = {"track_name": track_name}
+                if artist_name:
+                    search_params["artist_name"] = artist_name
+                else:
+                    search_params = {"q": track_name}
+                search_url = f"{LRCLIB_BASE_URL}/api/search?{urlencode(search_params)}"
+                items = await self._fetch_lrclib_json(client, search_url, settings=active_settings)
+                if isinstance(items, list):
+                    best_entry: dict[str, Any] | None = None
+                    best_rank: tuple[int, float] | None = None
+                    for item in items[:15]:
+                        if not isinstance(item, dict):
+                            continue
+                        cand_lrc = str(item.get("syncedLyrics") or "").strip()
+                        if not cand_lrc:
+                            continue
+                        item_artist = str(item.get("artistName") or "").lower()
+                        artist_match = 1 if (artist_name and artist_name.lower() in item_artist) else 0
+                        item_dur = item.get("duration")
+                        dur_diff = (
+                            abs(float(item_dur) - float(duration))
+                            if duration > 0 and isinstance(item_dur, (int, float)) and item_dur > 0
+                            else 0.0
+                        )
+                        rank = (-artist_match, dur_diff)
+                        if best_rank is None or rank < best_rank:
+                            best_rank = rank
+                            best_entry = item
+                    if best_entry is not None:
+                        synced_lrc = str(best_entry.get("syncedLyrics") or "").strip()
+                        if isinstance(best_entry.get("duration"), (int, float)) and best_entry["duration"] > 0:
+                            resolved_duration = float(best_entry["duration"])
+
+            if synced_lrc:
+                parsed = parse_lrc_lyrics(
+                    synced_lrc,
+                    label=f"Lyrics · {track_name}"[:64],
+                    duration_hint=resolved_duration,
+                )
+                if parsed.get("cues"):
+                    result_payload = parsed
+        except Exception as exc:
+            logger.debug("LRCLIB lookup failed (fail-open) for '%s' / '%s': %s", artist_name, track_name, exc)
+            result_payload = None
+        finally:
+            if own_client:
+                await client.aclose()
+
+        self._prune_lrclib_cache(self._clock())
+        self._lrclib_cache[cache_key] = (self._clock() + LRCLIB_CACHE_TTL_SECONDS, result_payload)
+        self._lrclib_cache.move_to_end(cache_key)
+        return dict(result_payload) if result_payload is not None else None
 
     async def get_subtitles_for_url(
         self,
@@ -422,8 +753,12 @@ class SubtitleManager:
         settings: ServerSettings | None = None,
         cache_key: str = "",
         jellyfin_api_key: str = "",
+        title: str = "",
+        artist: str = "",
+        duration: float = 0.0,
+        media_type: str = "",
     ) -> dict[str, Any]:
-        """Resolve subtitles for a Jellyfin stream URL or yt-dlp-backed URL with 6h LRU cache."""
+        """Resolve subtitles for a Jellyfin/yt-dlp URL with 6h LRU cache and automatic LRCLIB fallback."""
         active_settings = settings or ServerSettings()
         try:
             validated = await validate_external_url_async(
@@ -451,24 +786,60 @@ class SubtitleManager:
         if existing is not None:
             return await asyncio.shield(existing)
 
+        async def _try_lrclib() -> dict[str, Any] | None:
+            if not active_settings.enableKaraokeLyrics:
+                return None
+            if not (title or artist):
+                return None
+            return await self.fetch_lrclib_lyrics(title, artist, duration, settings=active_settings)
+
         async def _run() -> dict[str, Any]:
             jf_info = detect_jellyfin_item_from_url(validated)
+            is_direct_audio = (
+                detect_media_type_from_url(validated, active_settings.defaults.audioExtensions) == "audio"
+                or "/audio/" in validated.lower()
+                or is_soundcloud_url(validated)
+            )
+            payload: dict[str, Any] | None = None
+            primary_err: SubtitleError | None = None
+
             if jf_info is not None:
                 base_url, item_id = jf_info
                 api_key = jellyfin_api_key or self._extract_api_key_from_url(validated)
-                payload = await self.fetch_jellyfin_subtitles(
-                    base_url,
-                    item_id,
-                    api_key=api_key,
-                    preferred_lang=preferred_lang,
-                    settings=active_settings,
-                )
+                try:
+                    payload = await self.fetch_jellyfin_subtitles(
+                        base_url,
+                        item_id,
+                        api_key=api_key,
+                        preferred_lang=preferred_lang,
+                        settings=active_settings,
+                    )
+                except SubtitleError as exc:
+                    primary_err = exc
+            elif is_direct_audio and active_settings.enableKaraokeLyrics and (title or artist):
+                payload = await _try_lrclib()
+                if payload is None:
+                    raise SubtitleError("No subtitles or synced lyrics available for this audio track.", status_code=404)
             else:
-                payload = await self.fetch_ytdlp_subtitles(
-                    validated,
-                    preferred_lang=preferred_lang,
-                    settings=active_settings,
-                )
+                try:
+                    payload = await self.fetch_ytdlp_subtitles(
+                        validated,
+                        preferred_lang=preferred_lang,
+                        settings=active_settings,
+                    )
+                except SubtitleError as exc:
+                    primary_err = exc
+
+            if payload is None:
+                if primary_err is not None and primary_err.status_code == 400:
+                    raise primary_err
+                fallback = await _try_lrclib()
+                if fallback is not None and fallback.get("cues"):
+                    payload = fallback
+                elif primary_err is not None:
+                    raise primary_err
+                else:
+                    raise SubtitleError("No subtitles available for this media URL.", status_code=404)
 
             self._prune_cache(self._clock())
             self._cache[full_key] = (self._clock() + self._cache_ttl_seconds, payload)

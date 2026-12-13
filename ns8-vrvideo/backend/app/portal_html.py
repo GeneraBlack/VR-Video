@@ -483,9 +483,12 @@ PORTAL_HTML = r"""<!doctype html>
     @media (max-width: 960px) and (min-width: 641px) {
       .row-3 {
         display: grid;
-        grid-template-columns: 0.95fr 1.35fr auto;
+        grid-template-columns: 1fr 1fr;
         gap: 12px;
         align-items: end;
+      }
+      .row-3 .room-action-row {
+        grid-column: 1 / -1;
       }
     }
     @media (max-width: 640px) {
@@ -524,6 +527,75 @@ PORTAL_HTML = r"""<!doctype html>
       letter-spacing: normal;
     }
     .pin-group button { white-space: nowrap; min-height: 44px; }
+    .label-group { display: flex; gap: 6px; align-items: stretch; }
+    .label-group input { flex: 1; min-width: 0; }
+    .label-group button { white-space: nowrap; min-height: 44px; }
+    .room-status-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+      border: 1px solid var(--border);
+      background: rgba(148, 163, 184, 0.10);
+      color: var(--muted);
+    }
+    .live-pill::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+    .live-pill.connected {
+      background: var(--green-soft);
+      border-color: rgba(52, 211, 153, 0.38);
+      color: var(--green-text);
+    }
+    .live-pill.connected::before {
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.75);
+    }
+    .live-pill.offline {
+      background: rgba(148, 163, 184, 0.10);
+      border-color: var(--border);
+      color: var(--muted);
+    }
+    .room-label-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      background: var(--accent-soft);
+      border: 1px solid rgba(56, 189, 248, 0.34);
+      color: var(--accent-text);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .room-action-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 2px;
+    }
     .pin-note {
       font-size: 0.8rem;
       color: var(--warn);
@@ -598,6 +670,15 @@ PORTAL_HTML = r"""<!doctype html>
       border-color: rgba(148, 163, 184, 0.44);
     }
     button.sec:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.sec.danger {
+      color: var(--red-text);
+      border-color: rgba(251, 113, 133, 0.34);
+      background: rgba(244, 63, 94, 0.08);
+    }
+    button.sec.danger:hover:not(:disabled) {
+      background: var(--red-soft);
+      border-color: rgba(251, 113, 133, 0.54);
+    }
     button.sm {
       padding: 7px 12px;
       font-size: 0.82rem;
@@ -753,6 +834,18 @@ PORTAL_HTML = r"""<!doctype html>
     .result-thumb.thumb-youtube {
       background: linear-gradient(135deg, rgba(220, 38, 38, 0.30), rgba(30, 27, 45, 0.9));
       color: #fecaca;
+    }
+    .result-thumb.thumb-soundcloud {
+      background: linear-gradient(135deg, rgba(249, 115, 22, 0.34), rgba(30, 20, 15, 0.92));
+      color: #fed7aa;
+    }
+    .result-thumb.thumb-spotify {
+      background: linear-gradient(135deg, rgba(29, 185, 84, 0.34), rgba(10, 28, 20, 0.92));
+      color: #bbf7d0;
+    }
+    .result-thumb.thumb-karaoke {
+      background: linear-gradient(135deg, rgba(217, 70, 239, 0.34), rgba(35, 16, 45, 0.92));
+      color: #f5d0fe;
     }
     .result-thumb.thumb-series {
       background: linear-gradient(135deg, rgba(37, 99, 235, 0.30), rgba(15, 23, 42, 0.92));
@@ -1143,10 +1236,48 @@ PORTAL_HTML = r"""<!doctype html>
       border-color: rgba(96, 165, 250, 0.40);
       color: #bfdbfe;
     }
+    .pill.soundcloud {
+      background: rgba(249, 115, 22, 0.22);
+      border-color: rgba(251, 146, 60, 0.44);
+      color: #fed7aa;
+    }
+    .pill.spotify {
+      background: rgba(29, 185, 84, 0.22);
+      border-color: rgba(74, 222, 128, 0.44);
+      color: #bbf7d0;
+    }
+    .pill.karaoke {
+      background: rgba(217, 70, 239, 0.22);
+      border-color: rgba(232, 121, 249, 0.44);
+      color: #f5d0fe;
+    }
+    .pill.singer {
+      background: rgba(236, 72, 153, 0.18);
+      border-color: rgba(244, 114, 182, 0.38);
+      color: #fbcfe8;
+    }
     .pill.duration {
       background: rgba(15, 23, 42, 0.7);
       border-color: var(--border);
       color: var(--muted);
+    }
+    .spotify-header-card {
+      display: flex;
+      gap: 14px;
+      padding: 14px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(120deg, rgba(29, 185, 84, 0.15), rgba(17, 24, 39, 0.92));
+      border: 1px solid rgba(74, 222, 128, 0.36);
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .spotify-header-card .result-thumb {
+      width: 96px;
+      height: 96px;
+    }
+    @media (max-width: 640px) {
+      .spotify-header-card { flex-direction: column; align-items: stretch; }
+      .spotify-header-card .result-thumb { width: 100%; height: auto; aspect-ratio: 16 / 9; }
     }
 
     /* ---- Tab 3 Relay Card ---- */
@@ -1246,6 +1377,11 @@ PORTAL_HTML = r"""<!doctype html>
           <div class="card">
             <div id="roomsDisabledNotice" class="msg err hidden" data-i18n="roomsDisabledNotice">Web Remote rooms are currently disabled by the administrator.</div>
 
+            <div class="room-status-strip">
+              <span id="roomLivePill" class="live-pill offline">No world connected</span>
+              <span id="roomLabelTag" class="room-label-tag hidden"></span>
+            </div>
+
             <div class="row-3">
               <div>
                 <label for="roomNumberInput" data-i18n="roomTargetLabel">Target room in VRChat (Room 01&ndash;512)</label>
@@ -1263,7 +1399,19 @@ PORTAL_HTML = r"""<!doctype html>
                 </div>
               </div>
               <div>
-                <button id="refreshRoomBtn" type="button" class="sec" style="width:100%" data-i18n="refreshRoomBtn">Refresh Room</button>
+                <label for="roomLabelInput" data-i18n="roomLabelFieldLabel">Room label (optional)</label>
+                <div class="label-group">
+                  <input id="roomLabelInput" type="text" maxlength="60" placeholder="e.g. Movie Night · Club" data-i18n-placeholder="roomLabelPlaceholder" autocomplete="off" />
+                  <button id="saveRoomLabelBtn" type="button" class="sec sm" data-i18n="saveRoomLabelBtn">Save</button>
+                </div>
+              </div>
+              <div>
+                <label for="singerNameInput" data-i18n="singerNameLabel">Your Name / Singer (optional)</label>
+                <input id="singerNameInput" type="text" maxlength="40" placeholder="e.g. Alice" data-i18n-placeholder="singerNamePlaceholder" autocomplete="nickname" />
+              </div>
+              <div class="room-action-row">
+                <button id="refreshRoomBtn" type="button" class="sec sm" data-i18n="refreshRoomBtn">Refresh Room</button>
+                <button id="clearRoomBtn" type="button" class="sec danger sm" disabled data-i18n="clearRoomBtn">Clear Queue</button>
               </div>
             </div>
             <div id="pinRequiredNote" class="pin-note hidden" data-i18n="pinRequiredNote">This room requires a 4-digit PIN from the in-world panel.</div>
@@ -1306,12 +1454,15 @@ PORTAL_HTML = r"""<!doctype html>
                 <button type="button" class="chip" data-filter="music" aria-pressed="false" data-i18n="filterMusic">Music</button>
                 <button type="button" class="chip" data-filter="youtube" aria-pressed="false" data-i18n="filterYoutube">YouTube</button>
                 <button type="button" class="chip" data-filter="twitch" aria-pressed="false" data-i18n="filterTwitch">Twitch</button>
+                <button type="button" class="chip" data-filter="soundcloud" aria-pressed="false" data-i18n="filterSoundcloud">SoundCloud</button>
+                <button type="button" class="chip" data-filter="karaoke" aria-pressed="false" data-i18n="filterKaraoke">Karaoke</button>
               </div>
             </form>
 
             <div id="directUrlBar" class="direct-bar hidden">
-              <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span><span data-i18n="directUrlDetected">Direct URL detected:</span> <strong id="directUrlPreview"></strong></div>
+              <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span><span id="directSoundcloudBadge" class="pill soundcloud hidden">SOUNDCLOUD</span><span id="directSpotifyBadge" class="pill spotify hidden">SPOTIFY</span><span data-i18n="directUrlDetected">Direct URL detected:</span> <strong id="directUrlPreview"></strong></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="directSpotifyResolveBtn" type="button" class="play-now sm hidden" data-i18n="btnResolveSpotify">Resolve / Import Spotify</button>
                 <button id="directPlayNowBtn" type="button" class="play-now sm">Play Now in Room 01</button>
                 <button id="directSendRoomBtn" type="button" class="primary sm">+ Queue</button>
                 <button id="directAddCatalogBtn" type="button" class="sec sm" data-i18n="btnAddCatalog">+ Catalog</button>
@@ -1463,12 +1614,15 @@ PORTAL_HTML = r"""<!doctype html>
           tabRelay: "Direct Fallback Link",
           bannerUniversalLead: "Universal for PC, Quest & iOS:",
           bannerUniversalMid1: "Play",
-          bannerUniversalSources: "YouTube VOD/Live & Twitch Livestreams",
+          bannerUniversalSources: "YouTube VOD/Live, Twitch, SoundCloud, Spotify & Karaoke",
           bannerUniversalMid2: "and media server content directly in your VRChat room with 1 click — no local",
           bannerUniversalTail: "needed on PC or headset.",
           roomBoundPrefix: "QR Remote active: connected to",
           roomBoundHint: "Results arrive directly in your VRChat instance within seconds.",
           roomsDisabledNotice: "Web Remote rooms are currently disabled by the administrator.",
+          roomLiveActiveAgo: "VRChat active ({seconds}s ago)",
+          roomLiveActive: "VRChat active",
+          roomLiveOffline: "No world connected",
           roomTargetLabel: "Target room in VRChat (Room 01–512)",
           roomPrevAria: "Previous room",
           roomNumberAria: "Room number 1 to 512",
@@ -1477,7 +1631,23 @@ PORTAL_HTML = r"""<!doctype html>
           roomPinPlaceholder: "e.g. 1234",
           setPinBtn: "Set / Remove PIN",
           setPinTitle: "Enter 4 digits to lock, leave empty to remove",
+          roomLabelFieldLabel: "Room label (optional)",
+          roomLabelPlaceholder: "e.g. Movie Night \u00b7 Club",
+          saveRoomLabelBtn: "Save",
+          roomLabelSaving: "Saving room label for {room}\u2026",
+          roomLabelSaved: "Room label saved \u2713",
+          roomLabelCleared: "Room label cleared",
+          errRoomLabelSaveFallback: "Could not save room label for {room} (HTTP {status}).",
+          errRoomLabelNetwork: "Network error while saving room label.",
+          singerNameLabel: "Your Name / Singer (optional)",
+          singerNamePlaceholder: "e.g. Alice",
           refreshRoomBtn: "Refresh Room",
+          clearRoomBtn: "Clear Queue",
+          confirmClearRoom: "Clear all queued items in {room}?",
+          roomClearing: "Clearing queue in {room}\u2026",
+          msgRoomCleared: "Cleared {room} ({count} removed).",
+          errRoomClearFallback: "Could not clear {room} (HTTP {status}).",
+          errRoomClearNetwork: "Network error while clearing room queue.",
           pinRequiredNote: "This room requires a 4-digit PIN from the in-world panel.",
           roomStatusChecking: "Checking room status\u2026",
           roomStatusLoading: "Loading {room}\u2026",
@@ -1490,10 +1660,10 @@ PORTAL_HTML = r"""<!doctype html>
           roomQueueEmpty: "No items in this room yet — search for media below and click \u201cPlay Now\u201d or \u201c+ Queue\u201d.",
           pillPlayNow: "NOW",
           defaultMediaTitle: "Media",
-          liveSearchHeading: "Live Search (Media Server, YouTube & Twitch)",
-          liveSearchDesc: "Search connected Jellyfin/catalog libraries, YouTube and Twitch livestreams (channel name or twitch.tv/channel) directly from your phone or PC, and play results immediately in the selected VRChat room or add them to the queue.",
+          liveSearchHeading: "Live Search (Media Server, YouTube, Twitch, SoundCloud & Karaoke)",
+          liveSearchDesc: "Search connected Jellyfin/catalog libraries, YouTube, Twitch, SoundCloud and Karaoke directly from your phone or PC, or paste a Spotify/SoundCloud/YouTube/Twitch link to play immediately in the selected VRChat room.",
           searchDisabledNotice: "Public live search is currently disabled by the administrator.",
-          liveQueryPlaceholder: "Title, series, YouTube, Twitch channel or paste URL (youtube.com / twitch.tv/...)\u2026",
+          liveQueryPlaceholder: "Title, series, Karaoke, SoundCloud, YouTube, Twitch or paste Spotify/URL\u2026",
           searchBtn: "Search",
           filterChipsAria: "Search filters",
           filterAll: "All",
@@ -1502,7 +1672,24 @@ PORTAL_HTML = r"""<!doctype html>
           filterMusic: "Music",
           filterYoutube: "YouTube",
           filterTwitch: "Twitch",
+          filterSoundcloud: "SoundCloud",
+          filterKaraoke: "Karaoke",
           directUrlDetected: "Direct URL detected:",
+          btnResolveSpotify: "Resolve / Import Spotify",
+          btnResolving: "Resolving\u2026",
+          msgResolvingSpotify: "Resolving Spotify metadata & matching playable audio\u2026",
+          msgSpotifyResolvedOne: "Spotify track resolved and ready to play.",
+          msgSpotifyResolvedMany: "Spotify resolved: {count} tracks matched.",
+          spotifyTrackCountOne: "1 track",
+          spotifyTrackCountMany: "{count} tracks",
+          btnQueueAllInRoom: "Queue All in {room}",
+          msgSpotifyQueueingAll: "Queueing Spotify tracks ({done}/{total})\u2026",
+          msgSpotifyQueuedAll: "Added {count} tracks to {room}!",
+          spotifyNoMatch: "No playable match",
+          spotifyEmptyTracks: "No tracks found in this Spotify link.",
+          errSpotifyResolveFallback: "Could not resolve Spotify link (HTTP {status}).",
+          errSpotifyResolveNetwork: "Network error while resolving Spotify link.",
+          errSpotifyQueueAllNone: "No matched tracks available to queue.",
           btnPlayNowInRoom: "Play Now in {room}",
           titlePlayNowInRoom: "Play now in {room}",
           btnPlayNow: "Play Now",
@@ -1638,12 +1825,15 @@ PORTAL_HTML = r"""<!doctype html>
           tabRelay: "Direkt-Fallback-Link",
           bannerUniversalLead: "Universell für PC, Quest & iOS:",
           bannerUniversalMid1: "Spiele",
-          bannerUniversalSources: "YouTube VOD/Live & Twitch Livestreams",
+          bannerUniversalSources: "YouTube VOD/Live, Twitch, SoundCloud, Spotify & Karaoke",
           bannerUniversalMid2: "sowie Medienserver-Inhalte mit 1 Klick direkt im VRChat-Raum ab — ganz ohne lokales",
           bannerUniversalTail: "auf PC oder Headset.",
           roomBoundPrefix: "QR-Remote aktiv: verbunden mit",
           roomBoundHint: "Treffer landen in wenigen Sekunden direkt in deiner VRChat-Instanz.",
           roomsDisabledNotice: "Web-Remote-Räume sind vom Administrator aktuell deaktiviert.",
+          roomLiveActiveAgo: "VRChat aktiv (vor {seconds}s)",
+          roomLiveActive: "VRChat aktiv",
+          roomLiveOffline: "Keine Welt verbunden",
           roomTargetLabel: "Ziel-Raum in VRChat (Room 01–512)",
           roomPrevAria: "Vorheriger Raum",
           roomNumberAria: "Raumnummer 1 bis 512",
@@ -1652,7 +1842,23 @@ PORTAL_HTML = r"""<!doctype html>
           roomPinPlaceholder: "z. B. 1234",
           setPinBtn: "PIN setzen / entfernen",
           setPinTitle: "4 Ziffern zum Sperren eingeben, leer lassen zum Entfernen",
+          roomLabelFieldLabel: "Raum-Label (optional)",
+          roomLabelPlaceholder: "z. B. Kino-Abend \u00b7 Gruppe",
+          saveRoomLabelBtn: "Speichern",
+          roomLabelSaving: "Speichere Raum-Label für {room}\u2026",
+          roomLabelSaved: "Raum-Label gespeichert \u2713",
+          roomLabelCleared: "Raum-Label entfernt",
+          errRoomLabelSaveFallback: "Raum-Label konnte für {room} nicht gespeichert werden (HTTP {status}).",
+          errRoomLabelNetwork: "Netzwerkfehler beim Speichern des Raum-Labels.",
+          singerNameLabel: "Dein Name / Sänger (optional)",
+          singerNamePlaceholder: "z. B. Alice",
           refreshRoomBtn: "Raum aktualisieren",
+          clearRoomBtn: "Queue leeren",
+          confirmClearRoom: "Alle Einträge in der Warteschlange von {room} leeren?",
+          roomClearing: "Leere Warteschlange in {room}\u2026",
+          msgRoomCleared: "{room} geleert ({count} entfernt).",
+          errRoomClearFallback: "{room} konnte nicht geleert werden (HTTP {status}).",
+          errRoomClearNetwork: "Netzwerkfehler beim Leeren der Raum-Warteschlange.",
           pinRequiredNote: "Dieser Raum erfordert eine 4-stellige PIN aus dem In-World-Panel.",
           roomStatusChecking: "Raum-Status wird geprüft\u2026",
           roomStatusLoading: "Lade {room}\u2026",
@@ -1665,10 +1871,10 @@ PORTAL_HTML = r"""<!doctype html>
           roomQueueEmpty: "Noch keine Einträge in diesem Raum — suche unten nach Medien und klicke auf \u201eSofort abspielen\u201c oder \u201e+ Warteschlange\u201c.",
           pillPlayNow: "SOFORT",
           defaultMediaTitle: "Medium",
-          liveSearchHeading: "Live-Suche (Medienserver, YouTube & Twitch)",
-          liveSearchDesc: "Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube und Twitch-Livestreams (Kanalname oder twitch.tv/kanal) direkt vom Smartphone oder PC und spiele Treffer mit einem Klick sofort im gewählten VRChat-Raum ab oder füge sie zur Warteschlange hinzu.",
+          liveSearchHeading: "Live-Suche (Medienserver, YouTube, Twitch, SoundCloud & Karaoke)",
+          liveSearchDesc: "Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube, Twitch, SoundCloud und Karaoke direkt vom Smartphone oder PC — oder füge einen Spotify-/SoundCloud-/YouTube-/Twitch-Link direkt ein.",
           searchDisabledNotice: "Die öffentliche Live-Suche ist vom Administrator aktuell deaktiviert.",
-          liveQueryPlaceholder: "Titel, Serie, YouTube, Twitch-Kanal oder URL (youtube.com / twitch.tv/...) einfügen\u2026",
+          liveQueryPlaceholder: "Titel, Serie, Karaoke, SoundCloud, YouTube, Twitch oder Spotify/URL einfügen\u2026",
           searchBtn: "Suchen",
           filterChipsAria: "Suchfilter",
           filterAll: "Alle",
@@ -1677,7 +1883,24 @@ PORTAL_HTML = r"""<!doctype html>
           filterMusic: "Musik",
           filterYoutube: "YouTube",
           filterTwitch: "Twitch",
+          filterSoundcloud: "SoundCloud",
+          filterKaraoke: "Karaoke",
           directUrlDetected: "Direkte URL erkannt:",
+          btnResolveSpotify: "Spotify laden / importieren",
+          btnResolving: "Lade\u2026",
+          msgResolvingSpotify: "Lade Spotify-Metadaten & suche passenden Audiostream\u2026",
+          msgSpotifyResolvedOne: "Spotify-Titel aufgelöst und abspielbereit.",
+          msgSpotifyResolvedMany: "Spotify geladen: {count} Titel gefunden.",
+          spotifyTrackCountOne: "1 Titel",
+          spotifyTrackCountMany: "{count} Titel",
+          btnQueueAllInRoom: "Alle in {room} einreihen",
+          msgSpotifyQueueingAll: "Reihe Spotify-Titel ein ({done}/{total})\u2026",
+          msgSpotifyQueuedAll: "{count} Titel zu {room} hinzugefügt!",
+          spotifyNoMatch: "Kein Stream-Treffer",
+          spotifyEmptyTracks: "Keine Titel in diesem Spotify-Link gefunden.",
+          errSpotifyResolveFallback: "Spotify-Link konnte nicht geladen werden (HTTP {status}).",
+          errSpotifyResolveNetwork: "Netzwerkfehler beim Laden des Spotify-Links.",
+          errSpotifyQueueAllNone: "Keine gematchten Titel zum Einreihen verfügbar.",
           btnPlayNowInRoom: "Sofort in {room} abspielen",
           titlePlayNowInRoom: "Sofort in {room} abspielen",
           btnPlayNow: "Sofort abspielen",
@@ -1813,12 +2036,15 @@ PORTAL_HTML = r"""<!doctype html>
           tabRelay: "直接フォールバックリンク",
           bannerUniversalLead: "PC・Quest・iOS対応：",
           bannerUniversalMid1: "ワンクリックで",
-          bannerUniversalSources: "YouTube VOD/ライブ・Twitchライブ配信",
+          bannerUniversalSources: "YouTube・Twitch・SoundCloud・Spotify・カラオケ",
           bannerUniversalMid2: "やメディアサーバーのコンテンツをVRChatルームで直接再生 — ローカルの",
           bannerUniversalTail: "をPCやヘッドセットに入れる必要はありません。",
           roomBoundPrefix: "QRリモート接続中：",
           roomBoundHint: "選んだメディアは数秒でVRChatインスタンスに届きます。",
           roomsDisabledNotice: "Webリモートルームは現在管理者により無効化されています。",
+          roomLiveActiveAgo: "VRChat 接続中（{seconds}秒前）",
+          roomLiveActive: "VRChat 接続中",
+          roomLiveOffline: "ワールド未接続",
           roomTargetLabel: "送信先のVRChatルーム（Room 01–512）",
           roomPrevAria: "前のルーム",
           roomNumberAria: "ルーム番号 1〜512",
@@ -1827,7 +2053,23 @@ PORTAL_HTML = r"""<!doctype html>
           roomPinPlaceholder: "例: 1234",
           setPinBtn: "PIN設定 / 解除",
           setPinTitle: "4桁入力でロック、空欄で解除",
+          roomLabelFieldLabel: "ルームラベル（任意）",
+          roomLabelPlaceholder: "例: 映画ナイト・クラブ",
+          saveRoomLabelBtn: "保存",
+          roomLabelSaving: "{room} のルームラベルを保存中\u2026",
+          roomLabelSaved: "ルームラベルを保存しました \u2713",
+          roomLabelCleared: "ルームラベルを削除しました",
+          errRoomLabelSaveFallback: "{room} のルームラベルを保存できませんでした（HTTP {status}）。",
+          errRoomLabelNetwork: "ルームラベル保存中にネットワークエラーが発生しました。",
+          singerNameLabel: "あなたの名前 / ボーカル（任意）",
+          singerNamePlaceholder: "例: Alice",
           refreshRoomBtn: "ルームを更新",
+          clearRoomBtn: "キューを空にする",
+          confirmClearRoom: "{room} のキューをすべて削除しますか？",
+          roomClearing: "{room} のキューをクリア中\u2026",
+          msgRoomCleared: "{room} をクリアしました（{count}件削除）。",
+          errRoomClearFallback: "{room} をクリアできませんでした（HTTP {status}）。",
+          errRoomClearNetwork: "ルームキューのクリア中にネットワークエラーが発生しました。",
           pinRequiredNote: "このルームにはワールド内パネルの4桁PINが必要です。",
           roomStatusChecking: "ルーム状態を確認中\u2026",
           roomStatusLoading: "{room} を読み込み中\u2026",
@@ -1840,10 +2082,10 @@ PORTAL_HTML = r"""<!doctype html>
           roomQueueEmpty: "このルームにはまだ項目がありません — 下からメディアを検索して「今すぐ再生」または「+ キュー」を押してください。",
           pillPlayNow: "今すぐ",
           defaultMediaTitle: "メディア",
-          liveSearchHeading: "ライブ検索（メディアサーバー・YouTube・Twitch）",
-          liveSearchDesc: "接続済みのJellyfin・カタログ、YouTube、Twitchライブ配信（チャンネル名または twitch.tv/channel）をスマホやPCから直接検索し、ワンクリックでVRChatルームに即再生またはキュー追加できます。",
+          liveSearchHeading: "ライブ検索（メディアサーバー・YouTube・Twitch・SoundCloud・カラオケ）",
+          liveSearchDesc: "接続済みのJellyfin・カタログ、YouTube、Twitch、SoundCloud、カラオケをスマホやPCから検索し、SpotifyやSoundCloudのURLを貼り付けてVRChatルームに即再生・キュー追加できます。",
           searchDisabledNotice: "公開ライブ検索は現在管理者により無効化されています。",
-          liveQueryPlaceholder: "タイトル・シリーズ・YouTube・Twitchチャンネル・URL（youtube.com / twitch.tv/...）を入力\u2026",
+          liveQueryPlaceholder: "タイトル・カラオケ・SoundCloud・YouTube・Twitch・Spotify/URLを入力\u2026",
           searchBtn: "検索",
           filterChipsAria: "検索フィルター",
           filterAll: "すべて",
@@ -1852,7 +2094,24 @@ PORTAL_HTML = r"""<!doctype html>
           filterMusic: "音楽",
           filterYoutube: "YouTube",
           filterTwitch: "Twitch",
+          filterSoundcloud: "SoundCloud",
+          filterKaraoke: "カラオケ",
           directUrlDetected: "直接URLを検出：",
+          btnResolveSpotify: "Spotify を解析 / インポート",
+          btnResolving: "解析中\u2026",
+          msgResolvingSpotify: "Spotifyのメタデータを取得し、再生可能な音源を検索中\u2026",
+          msgSpotifyResolvedOne: "Spotifyの1曲を解析しました。再生できます。",
+          msgSpotifyResolvedMany: "Spotify 解析完了：{count}曲マッチしました。",
+          spotifyTrackCountOne: "1曲",
+          spotifyTrackCountMany: "{count}曲",
+          btnQueueAllInRoom: "すべてを {room} のキューに追加",
+          msgSpotifyQueueingAll: "Spotifyの曲をキューに追加中（{done}/{total}）\u2026",
+          msgSpotifyQueuedAll: "{room} に {count}曲を追加しました！",
+          spotifyNoMatch: "再生候補なし",
+          spotifyEmptyTracks: "このSpotifyリンクに曲が見つかりませんでした。",
+          errSpotifyResolveFallback: "Spotifyリンクを解析できませんでした（HTTP {status}）。",
+          errSpotifyResolveNetwork: "Spotifyリンク解析中にネットワークエラーが発生しました。",
+          errSpotifyQueueAllNone: "キューに追加できるマッチ済みの曲がありません。",
           btnPlayNowInRoom: "{room} で今すぐ再生",
           titlePlayNowInRoom: "{room} で今すぐ再生",
           btnPlayNow: "今すぐ再生",
@@ -1988,12 +2247,15 @@ PORTAL_HTML = r"""<!doctype html>
           tabRelay: "Lien direct de secours",
           bannerUniversalLead: "Universel pour PC, Quest & iOS :",
           bannerUniversalMid1: "Lancez",
-          bannerUniversalSources: "YouTube VOD/Live & streams Twitch",
+          bannerUniversalSources: "YouTube, Twitch, SoundCloud, Spotify & Karaoké",
           bannerUniversalMid2: "ainsi que les contenus du serveur média en 1 clic dans votre salle VRChat — sans",
           bannerUniversalTail: "local sur PC ou casque.",
           roomBoundPrefix: "Télécommande QR active : connecté à",
           roomBoundHint: "Les résultats arrivent en quelques secondes dans votre instance VRChat.",
           roomsDisabledNotice: "Les salles de télécommande Web sont actuellement désactivées par l'administrateur.",
+          roomLiveActiveAgo: "VRChat actif (il y a {seconds}s)",
+          roomLiveActive: "VRChat actif",
+          roomLiveOffline: "Aucun monde connecté",
           roomTargetLabel: "Salle cible dans VRChat (Room 01–512)",
           roomPrevAria: "Salle précédente",
           roomNumberAria: "Numéro de salle 1 à 512",
@@ -2002,7 +2264,23 @@ PORTAL_HTML = r"""<!doctype html>
           roomPinPlaceholder: "ex. 1234",
           setPinBtn: "Définir / Retirer le PIN",
           setPinTitle: "Saisissez 4 chiffres pour verrouiller, laissez vide pour retirer",
+          roomLabelFieldLabel: "Nom de la salle (optionnel)",
+          roomLabelPlaceholder: "ex. Soirée ciné \u00b7 Club",
+          saveRoomLabelBtn: "Enregistrer",
+          roomLabelSaving: "Enregistrement du nom pour {room}\u2026",
+          roomLabelSaved: "Nom de la salle enregistré \u2713",
+          roomLabelCleared: "Nom de la salle effacé",
+          errRoomLabelSaveFallback: "Impossible d'enregistrer le nom pour {room} (HTTP {status}).",
+          errRoomLabelNetwork: "Erreur réseau lors de l'enregistrement du nom de la salle.",
+          singerNameLabel: "Votre nom / Chanteur (optionnel)",
+          singerNamePlaceholder: "ex. Alice",
           refreshRoomBtn: "Actualiser la salle",
+          clearRoomBtn: "Vider la file",
+          confirmClearRoom: "Vider toute la file d'attente de {room} ?",
+          roomClearing: "Vidage de la file dans {room}\u2026",
+          msgRoomCleared: "{room} vidée ({count} supprimé(s)).",
+          errRoomClearFallback: "Impossible de vider {room} (HTTP {status}).",
+          errRoomClearNetwork: "Erreur réseau lors du vidage de la file.",
           pinRequiredNote: "Cette salle nécessite un PIN à 4 chiffres affiché dans le monde.",
           roomStatusChecking: "Vérification de la salle\u2026",
           roomStatusLoading: "Chargement de {room}\u2026",
@@ -2015,10 +2293,10 @@ PORTAL_HTML = r"""<!doctype html>
           roomQueueEmpty: "Aucun élément dans cette salle — recherchez un média ci-dessous et cliquez sur \u00ab Lire maintenant \u00bb ou \u00ab + File \u00bb.",
           pillPlayNow: "DIRECT",
           defaultMediaTitle: "Média",
-          liveSearchHeading: "Recherche en direct (Serveur média, YouTube & Twitch)",
-          liveSearchDesc: "Recherchez dans les bibliothèques Jellyfin/catalogue connectées, YouTube et les streams Twitch (nom de chaîne ou twitch.tv/chaine) depuis votre téléphone ou PC, puis lancez-les en un clic dans votre salle VRChat ou ajoutez-les à la file.",
+          liveSearchHeading: "Recherche en direct (Serveur média, YouTube, Twitch, SoundCloud & Karaoké)",
+          liveSearchDesc: "Recherchez dans les bibliothèques Jellyfin/catalogue, YouTube, Twitch, SoundCloud et Karaoké depuis votre téléphone ou PC, ou collez un lien Spotify/SoundCloud/YouTube/Twitch pour le lancer dans votre salle VRChat.",
           searchDisabledNotice: "La recherche publique en direct est actuellement désactivée par l'administrateur.",
-          liveQueryPlaceholder: "Titre, série, YouTube, chaîne Twitch ou coller une URL (youtube.com / twitch.tv/...)\u2026",
+          liveQueryPlaceholder: "Titre, série, Karaoké, SoundCloud, YouTube, Twitch ou coller Spotify/URL\u2026",
           searchBtn: "Rechercher",
           filterChipsAria: "Filtres de recherche",
           filterAll: "Tous",
@@ -2027,7 +2305,24 @@ PORTAL_HTML = r"""<!doctype html>
           filterMusic: "Musique",
           filterYoutube: "YouTube",
           filterTwitch: "Twitch",
+          filterSoundcloud: "SoundCloud",
+          filterKaraoke: "Karaoké",
           directUrlDetected: "URL directe détectée :",
+          btnResolveSpotify: "Importer depuis Spotify",
+          btnResolving: "Chargement\u2026",
+          msgResolvingSpotify: "Récupération des métadonnées Spotify et recherche audio\u2026",
+          msgSpotifyResolvedOne: "Titre Spotify résolu et prêt à être lu.",
+          msgSpotifyResolvedMany: "Spotify chargé : {count} titres trouvés.",
+          spotifyTrackCountOne: "1 titre",
+          spotifyTrackCountMany: "{count} titres",
+          btnQueueAllInRoom: "Tout ajouter à {room}",
+          msgSpotifyQueueingAll: "Ajout des titres Spotify ({done}/{total})\u2026",
+          msgSpotifyQueuedAll: "{count} titres ajoutés à {room} !",
+          spotifyNoMatch: "Aucune correspondance",
+          spotifyEmptyTracks: "Aucun titre trouvé dans ce lien Spotify.",
+          errSpotifyResolveFallback: "Impossible de résoudre le lien Spotify (HTTP {status}).",
+          errSpotifyResolveNetwork: "Erreur réseau lors de la résolution du lien Spotify.",
+          errSpotifyQueueAllNone: "Aucun titre correspondant disponible pour la file.",
           btnPlayNowInRoom: "Lire dans {room}",
           titlePlayNowInRoom: "Lire immédiatement dans {room}",
           btnPlayNow: "Lire maintenant",
@@ -2163,12 +2458,15 @@ PORTAL_HTML = r"""<!doctype html>
           tabRelay: "Enlace directo alternativo",
           bannerUniversalLead: "Universal para PC, Quest e iOS:",
           bannerUniversalMid1: "Reproduce",
-          bannerUniversalSources: "YouTube VOD/Live y directos de Twitch",
+          bannerUniversalSources: "YouTube, Twitch, SoundCloud, Spotify y Karaoke",
           bannerUniversalMid2: "así como contenido del servidor multimedia con 1 clic en tu sala de VRChat — sin",
           bannerUniversalTail: "local en PC o visor.",
           roomBoundPrefix: "Control remoto QR activo: conectado a",
           roomBoundHint: "Los resultados llegan en pocos segundos directamente a tu instancia de VRChat.",
           roomsDisabledNotice: "Las salas de control remoto web están desactivadas actualmente por el administrador.",
+          roomLiveActiveAgo: "VRChat activo (hace {seconds}s)",
+          roomLiveActive: "VRChat activo",
+          roomLiveOffline: "Sin mundo conectado",
           roomTargetLabel: "Sala de destino en VRChat (Room 01–512)",
           roomPrevAria: "Sala anterior",
           roomNumberAria: "Número de sala 1 a 512",
@@ -2177,7 +2475,23 @@ PORTAL_HTML = r"""<!doctype html>
           roomPinPlaceholder: "ej. 1234",
           setPinBtn: "Fijar / Quitar PIN",
           setPinTitle: "Introduce 4 dígitos para bloquear, deja vacío para quitar",
+          roomLabelFieldLabel: "Etiqueta de sala (opcional)",
+          roomLabelPlaceholder: "ej. Noche de cine \u00b7 Club",
+          saveRoomLabelBtn: "Guardar",
+          roomLabelSaving: "Guardando etiqueta para {room}\u2026",
+          roomLabelSaved: "Etiqueta de sala guardada \u2713",
+          roomLabelCleared: "Etiqueta de sala eliminada",
+          errRoomLabelSaveFallback: "No se pudo guardar la etiqueta para {room} (HTTP {status}).",
+          errRoomLabelNetwork: "Error de red al guardar la etiqueta de la sala.",
+          singerNameLabel: "Tu nombre / Cantante (opcional)",
+          singerNamePlaceholder: "ej. Alice",
           refreshRoomBtn: "Actualizar sala",
+          clearRoomBtn: "Vaciar cola",
+          confirmClearRoom: "¿Vaciar todos los elementos en cola de {room}?",
+          roomClearing: "Vaciando la cola en {room}\u2026",
+          msgRoomCleared: "{room} vaciada ({count} eliminado(s)).",
+          errRoomClearFallback: "No se pudo vaciar {room} (HTTP {status}).",
+          errRoomClearNetwork: "Error de red al vaciar la cola de la sala.",
           pinRequiredNote: "Esta sala requiere un PIN de 4 dígitos del panel en el mundo.",
           roomStatusChecking: "Comprobando estado de la sala\u2026",
           roomStatusLoading: "Cargando {room}\u2026",
@@ -2190,10 +2504,10 @@ PORTAL_HTML = r"""<!doctype html>
           roomQueueEmpty: "Aún no hay elementos en esta sala — busca contenido abajo y pulsa \u00abReproducir ahora\u00bb o \u00ab+ Cola\u00bb.",
           pillPlayNow: "AHORA",
           defaultMediaTitle: "Medio",
-          liveSearchHeading: "Búsqueda en vivo (Servidor multimedia, YouTube y Twitch)",
-          liveSearchDesc: "Busca en bibliotecas Jellyfin/catálogo conectadas, YouTube y directos de Twitch (nombre de canal o twitch.tv/canal) desde tu móvil o PC, y reprodúcelos al instante en la sala de VRChat elegida o añádelos a la cola.",
+          liveSearchHeading: "Búsqueda en vivo (Servidor multimedia, YouTube, Twitch, SoundCloud y Karaoke)",
+          liveSearchDesc: "Busca en bibliotecas Jellyfin/catálogo, YouTube, Twitch, SoundCloud y Karaoke desde tu móvil o PC, o pega un enlace de Spotify/SoundCloud/YouTube/Twitch para reproducirlo al instante en tu sala de VRChat.",
           searchDisabledNotice: "La búsqueda pública en vivo está desactivada actualmente por el administrador.",
-          liveQueryPlaceholder: "Título, serie, YouTube, canal de Twitch o pega una URL (youtube.com / twitch.tv/...)\u2026",
+          liveQueryPlaceholder: "Título, serie, Karaoke, SoundCloud, YouTube, Twitch o pega Spotify/URL\u2026",
           searchBtn: "Buscar",
           filterChipsAria: "Filtros de búsqueda",
           filterAll: "Todos",
@@ -2202,7 +2516,24 @@ PORTAL_HTML = r"""<!doctype html>
           filterMusic: "Música",
           filterYoutube: "YouTube",
           filterTwitch: "Twitch",
+          filterSoundcloud: "SoundCloud",
+          filterKaraoke: "Karaoke",
           directUrlDetected: "URL directa detectada:",
+          btnResolveSpotify: "Resolver / Importar Spotify",
+          btnResolving: "Resolviendo\u2026",
+          msgResolvingSpotify: "Obteniendo metadatos de Spotify y buscando audio compatible\u2026",
+          msgSpotifyResolvedOne: "Pista de Spotify resuelta y lista para reproducir.",
+          msgSpotifyResolvedMany: "Spotify resuelto: {count} pistas encontradas.",
+          spotifyTrackCountOne: "1 pista",
+          spotifyTrackCountMany: "{count} pistas",
+          btnQueueAllInRoom: "Encolar todo en {room}",
+          msgSpotifyQueueingAll: "Añadiendo pistas de Spotify ({done}/{total})\u2026",
+          msgSpotifyQueuedAll: "¡{count} pistas añadidas a {room}!",
+          spotifyNoMatch: "Sin coincidencia",
+          spotifyEmptyTracks: "No se encontraron pistas en este enlace de Spotify.",
+          errSpotifyResolveFallback: "No se pudo resolver el enlace de Spotify (HTTP {status}).",
+          errSpotifyResolveNetwork: "Error de red al resolver el enlace de Spotify.",
+          errSpotifyQueueAllNone: "No hay pistas emparejadas disponibles para encolar.",
           btnPlayNowInRoom: "Reproducir ahora en {room}",
           titlePlayNowInRoom: "Reproducir ahora en {room}",
           btnPlayNow: "Reproducir ahora",
@@ -2544,11 +2875,27 @@ PORTAL_HTML = r"""<!doctype html>
       function normalizeMediaUrl(raw) {
         var val = String(raw || "").trim();
         if (!val) return "";
+        var spotifyUri = /^spotify:(track|album|playlist):([A-Za-z0-9]+)$/i.exec(val);
+        if (spotifyUri) {
+          return "https://open.spotify.com/" + spotifyUri[1].toLowerCase() + "/" + spotifyUri[2];
+        }
         if (/^https?:\/\/\S+$/i.test(val)) return val;
-        if (/^(?:(?:www\.|m\.)?twitch\.tv|(?:www\.|m\.)?youtube\.com|youtu\.be)\/\S+$/i.test(val)) {
+        if (/^(?:(?:www\.|m\.)?twitch\.tv|(?:www\.|m\.)?youtube\.com|youtu\.be|(?:www\.|m\.|on\.)?soundcloud\.com|open\.spotify\.com)\/\S+$/i.test(val)) {
           return "https://" + val;
         }
         return "";
+      }
+
+      function isSoundCloudUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm) return false;
+        return /^https?:\/\/(?:www\.|m\.|on\.)?soundcloud\.com\/\S+$/i.test(norm);
+      }
+
+      function isSpotifyUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm) return false;
+        return /^https?:\/\/open\.spotify\.com\/(?:intl-[a-z0-9-]+\/)?(track|album|playlist)\/[A-Za-z0-9]+/i.test(norm);
       }
 
       function isTwitchLiveUrl(raw) {
@@ -2609,11 +2956,18 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       // ---- Tab 1: Live Search & Web Remote ----
+      var SINGER_STORAGE_KEY = "vrvideo_singer_name";
       var roomPrevBtn = document.getElementById("roomPrevBtn");
       var roomNumberInput = document.getElementById("roomNumberInput");
       var roomNextBtn = document.getElementById("roomNextBtn");
       var roomPin = document.getElementById("roomPin");
       var setPinBtn = document.getElementById("setPinBtn");
+      var roomLabelInput = document.getElementById("roomLabelInput");
+      var saveRoomLabelBtn = document.getElementById("saveRoomLabelBtn");
+      var roomLivePill = document.getElementById("roomLivePill");
+      var roomLabelTag = document.getElementById("roomLabelTag");
+      var singerNameInput = document.getElementById("singerNameInput");
+      var clearRoomBtn = document.getElementById("clearRoomBtn");
       var pinActionMsg = document.getElementById("pinActionMsg");
       var roomBadge = document.getElementById("roomBadge");
       var roomBoundBanner = document.getElementById("roomBoundBanner");
@@ -2631,6 +2985,9 @@ PORTAL_HTML = r"""<!doctype html>
       var filterChips = document.getElementById("filterChips");
       var directUrlBar = document.getElementById("directUrlBar");
       var directTwitchBadge = document.getElementById("directTwitchBadge");
+      var directSoundcloudBadge = document.getElementById("directSoundcloudBadge");
+      var directSpotifyBadge = document.getElementById("directSpotifyBadge");
+      var directSpotifyResolveBtn = document.getElementById("directSpotifyResolveBtn");
       var directUrlPreview = document.getElementById("directUrlPreview");
       var directPlayNowBtn = document.getElementById("directPlayNowBtn");
       var directSendRoomBtn = document.getElementById("directSendRoomBtn");
@@ -2645,11 +3002,48 @@ PORTAL_HTML = r"""<!doctype html>
       var searchEnabled = true;
       var communityPasscodeRequired = false;
       var activeRoomPin = "";
+      var activeRoomLabel = "";
       var roomPinProtected = false;
       var lastRoomStateData = null;
       var lastRoomStateStatus = "checking";
-      var lastSearchState = { mode: "flat", items: [], series: [], query: "" };
+      var lastSearchState = { mode: "flat", items: [], series: [], spotify: null, query: "" };
       var lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+
+      function readStoredSingerName() {
+        try {
+          var st = getStorageSafe();
+          if (st && typeof st.getItem === "function") {
+            return String(st.getItem(SINGER_STORAGE_KEY) || "").trim().slice(0, 40);
+          }
+        } catch (_e) {}
+        return "";
+      }
+
+      function writeStoredSingerName(name) {
+        try {
+          var st = getStorageSafe();
+          if (st && typeof st.setItem === "function") {
+            st.setItem(SINGER_STORAGE_KEY, String(name || "").trim().slice(0, 40));
+          }
+        } catch (_e) {}
+      }
+
+      function getActiveSubmittedBy() {
+        var singerVal = ((singerNameInput && singerNameInput.value) || "").trim();
+        if (singerVal) return singerVal.slice(0, 40);
+        var subByEl = document.getElementById("subBy");
+        return ((subByEl && subByEl.value) || "").trim().slice(0, 40);
+      }
+
+      if (singerNameInput) {
+        var initialSinger = readStoredSingerName();
+        if (initialSinger) {
+          singerNameInput.value = initialSinger;
+        }
+        singerNameInput.addEventListener("input", function () {
+          writeStoredSingerName(singerNameInput.value);
+        });
+      }
 
       if (!roomNumberInput.value) {
         roomNumberInput.value = "1";
@@ -2707,8 +3101,12 @@ PORTAL_HTML = r"""<!doctype html>
 
       function updateRoomLabels() {
         var rLabel = formatRoomLabel(getSelectedRoom());
-        roomBoundLabel.textContent = rLabel;
+        roomBoundLabel.textContent = activeRoomLabel ? (rLabel + " \u00b7 " + activeRoomLabel) : rLabel;
         roomBadge.textContent = rLabel;
+        if (roomLabelTag) {
+          roomLabelTag.textContent = activeRoomLabel;
+          roomLabelTag.classList.toggle("hidden", !activeRoomLabel);
+        }
         if (!directPlayNowBtn.disabled) {
           directPlayNowBtn.textContent = t("btnPlayNowInRoom", { room: rLabel });
         }
@@ -2773,6 +3171,23 @@ PORTAL_HTML = r"""<!doctype html>
         }
       }
 
+      function renderRoomLivePill(data) {
+        if (!roomLivePill) return;
+        var connected = Boolean(data && data.worldConnected);
+        var ago = (data && typeof data.lastPollAgoSeconds === "number" && isFinite(data.lastPollAgoSeconds))
+          ? Math.max(0, Math.round(data.lastPollAgoSeconds))
+          : null;
+        if (connected) {
+          roomLivePill.className = "live-pill connected";
+          roomLivePill.textContent = ago !== null
+            ? t("roomLiveActiveAgo", { seconds: ago })
+            : t("roomLiveActive");
+        } else {
+          roomLivePill.className = "live-pill offline";
+          roomLivePill.textContent = t("roomLiveOffline");
+        }
+      }
+
       function renderRoomQueue(data) {
         lastRoomStateData = data;
         lastRoomStateStatus = "loaded";
@@ -2787,9 +3202,20 @@ PORTAL_HTML = r"""<!doctype html>
         }
         pinRequiredNote.classList.toggle("hidden", !pinReq);
 
+        activeRoomLabel = String((data && data.roomLabel) || "").trim();
+        if (roomLabelInput && (!document.activeElement || document.activeElement !== roomLabelInput)) {
+          roomLabelInput.value = activeRoomLabel;
+        }
+        updateRoomLabels();
+        renderRoomLivePill(data);
+        if (clearRoomBtn) {
+          clearRoomBtn.disabled = !roomsEnabled || !items.length;
+        }
+
+        var displayRoom = activeRoomLabel ? (rLabel + " (" + activeRoomLabel + ")") : rLabel;
         roomStatusText.textContent = items.length === 1
-          ? t("roomStatusCountOne", { room: rLabel })
-          : t("roomStatusCountMany", { room: rLabel, count: items.length });
+          ? t("roomStatusCountOne", { room: displayRoom })
+          : t("roomStatusCountMany", { room: displayRoom, count: items.length });
         roomRevText.textContent = t("roomRev", { rev: rev });
 
         if (!items.length) {
@@ -2823,6 +3249,13 @@ PORTAL_HTML = r"""<!doctype html>
           tp.className = "pill " + (mt === "audio" ? "audio" : (mt === "live" ? "live" : ""));
           tp.textContent = mt.toUpperCase();
           left.appendChild(tp);
+          var singerName = String(it.submittedBy || "").trim();
+          if (singerName) {
+            var singerPill = document.createElement("span");
+            singerPill.className = "pill singer";
+            singerPill.textContent = "\uD83C\uDFA4 " + singerName;
+            left.appendChild(singerPill);
+          }
           left.appendChild(document.createTextNode(it.title || it.url || t("defaultMediaTitle")));
           row.appendChild(left);
 
@@ -2834,16 +3267,19 @@ PORTAL_HTML = r"""<!doctype html>
         var rLabel = formatRoomLabel(getSelectedRoom());
         if (lastRoomStateStatus === "loaded" && lastRoomStateData) {
           renderRoomQueue(lastRoomStateData);
-        } else if (lastRoomStateStatus === "loading") {
-          roomStatusText.textContent = t("roomStatusLoading", { room: rLabel });
-        } else if (lastRoomStateStatus === "disabled") {
-          roomStatusText.textContent = t("roomStatusDisabled", { room: rLabel });
-        } else if (lastRoomStateStatus === "ready") {
-          roomStatusText.textContent = t("roomStatusReady", { room: rLabel });
-        } else if (lastRoomStateStatus === "unavailable") {
-          roomStatusText.textContent = t("roomStatusUnavailable", { room: rLabel });
         } else {
-          roomStatusText.textContent = t("roomStatusChecking");
+          renderRoomLivePill(null);
+          if (lastRoomStateStatus === "loading") {
+            roomStatusText.textContent = t("roomStatusLoading", { room: rLabel });
+          } else if (lastRoomStateStatus === "disabled") {
+            roomStatusText.textContent = t("roomStatusDisabled", { room: rLabel });
+          } else if (lastRoomStateStatus === "ready") {
+            roomStatusText.textContent = t("roomStatusReady", { room: rLabel });
+          } else if (lastRoomStateStatus === "unavailable") {
+            roomStatusText.textContent = t("roomStatusUnavailable", { room: rLabel });
+          } else {
+            roomStatusText.textContent = t("roomStatusChecking");
+          }
         }
       }
 
@@ -2861,6 +3297,8 @@ PORTAL_HTML = r"""<!doctype html>
               lastRoomStateStatus = "disabled";
               roomsDisabledNotice.classList.remove("hidden");
               roomStatusText.textContent = t("roomStatusDisabled", { room: rLabel });
+              renderRoomLivePill(null);
+              if (clearRoomBtn) clearRoomBtn.disabled = true;
               clearNode(roomQueueItems);
               return;
             }
@@ -2872,6 +3310,8 @@ PORTAL_HTML = r"""<!doctype html>
               lastRoomStateData = null;
               lastRoomStateStatus = "ready";
               roomStatusText.textContent = t("roomStatusReady", { room: rLabel });
+              renderRoomLivePill(null);
+              if (clearRoomBtn) clearRoomBtn.disabled = true;
               clearNode(roomQueueItems);
             }
           })
@@ -2879,6 +3319,8 @@ PORTAL_HTML = r"""<!doctype html>
             lastRoomStateData = null;
             lastRoomStateStatus = "unavailable";
             roomStatusText.textContent = t("roomStatusUnavailable", { room: rLabel });
+            renderRoomLivePill(null);
+            if (clearRoomBtn) clearRoomBtn.disabled = true;
           });
       }
 
@@ -2898,12 +3340,20 @@ PORTAL_HTML = r"""<!doctype html>
           }
           sendBtns[i].title = t("titleQueueInRoom", { room: rLabel });
         }
+        var spQueueAllBtns = searchResults.querySelectorAll("button[data-role='spotify-queue-all']");
+        for (var s = 0; s < spQueueAllBtns.length; s++) {
+          if (!spQueueAllBtns[s].disabled) {
+            spQueueAllBtns[s].textContent = t("btnQueueAllInRoom", { room: rLabel });
+          }
+        }
       }
 
       function applyRoomSelection(nextRoomId) {
         var clamped = Math.max(0, Math.min(MAX_ROOMS - 1, Number(nextRoomId) || 0));
         roomNumberInput.value = String(clamped + 1);
         activeRoomPin = "";
+        activeRoomLabel = "";
+        if (roomLabelInput) roomLabelInput.value = "";
         pinActionMsg.className = "msg hidden";
         pinActionMsg.textContent = "";
         updateRoomLabels();
@@ -2991,7 +3441,117 @@ PORTAL_HTML = r"""<!doctype html>
           });
       }
 
+      function submitRoomLabel() {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        var desiredLabel = ((roomLabelInput && roomLabelInput.value) || "").trim().slice(0, 60);
+        if (saveRoomLabelBtn) {
+          saveRoomLabelBtn.disabled = true;
+          saveRoomLabelBtn.textContent = t("btnSaving");
+        }
+        pinActionMsg.className = "msg info";
+        pinActionMsg.textContent = t("roomLabelSaving", { room: rLabel });
+
+        fetch("/api/v1/rooms/" + roomId + "/meta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            label: desiredLabel,
+            pin: getCleanPin()
+          })
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (saveRoomLabelBtn) {
+              saveRoomLabelBtn.disabled = false;
+              saveRoomLabelBtn.textContent = t("saveRoomLabelBtn");
+            }
+            if (res.status >= 200 && res.status < 300) {
+              activeRoomLabel = String((res.body && res.body.roomLabel) || "").trim();
+              if (roomLabelInput) roomLabelInput.value = activeRoomLabel;
+              updateRoomLabels();
+              pinActionMsg.className = "msg ok";
+              pinActionMsg.textContent = activeRoomLabel
+                ? t("roomLabelSaved")
+                : t("roomLabelCleared");
+              loadRoomState();
+            } else {
+              pinActionMsg.className = "msg err";
+              pinActionMsg.textContent = extractErrorMsg(
+                res.body,
+                t("errRoomLabelSaveFallback", { room: rLabel, status: res.status })
+              );
+            }
+          })
+          .catch(function () {
+            if (saveRoomLabelBtn) {
+              saveRoomLabelBtn.disabled = false;
+              saveRoomLabelBtn.textContent = t("saveRoomLabelBtn");
+            }
+            pinActionMsg.className = "msg err";
+            pinActionMsg.textContent = t("errRoomLabelNetwork");
+          });
+      }
+
+      function clearRoomQueue() {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (typeof window !== "undefined" && typeof window.confirm === "function") {
+          if (!window.confirm(t("confirmClearRoom", { room: rLabel }))) {
+            return;
+          }
+        }
+        if (clearRoomBtn) {
+          clearRoomBtn.disabled = true;
+        }
+        pinActionMsg.className = "msg info";
+        pinActionMsg.textContent = t("roomClearing", { room: rLabel });
+
+        var pinVal = getCleanPin();
+        var delUrl = "/api/v1/rooms/" + roomId + "?pin=" + encodeURIComponent(pinVal);
+        fetch(delUrl, { method: "DELETE" })
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (res.status >= 200 && res.status < 300) {
+              var clearedNum = (res.body && typeof res.body.cleared === "number") ? res.body.cleared : 0;
+              pinActionMsg.className = "msg ok";
+              pinActionMsg.textContent = t("msgRoomCleared", { room: rLabel, count: clearedNum });
+              loadRoomState();
+            } else {
+              if (clearRoomBtn) {
+                var curCount = Array.isArray(lastRoomStateData && lastRoomStateData.items) ? lastRoomStateData.items.length : 0;
+                clearRoomBtn.disabled = !roomsEnabled || !curCount;
+              }
+              pinActionMsg.className = "msg err";
+              pinActionMsg.textContent = extractErrorMsg(
+                res.body,
+                t("errRoomClearFallback", { room: rLabel, status: res.status })
+              );
+            }
+          })
+          .catch(function () {
+            if (clearRoomBtn) {
+              var curCount = Array.isArray(lastRoomStateData && lastRoomStateData.items) ? lastRoomStateData.items.length : 0;
+              clearRoomBtn.disabled = !roomsEnabled || !curCount;
+            }
+            pinActionMsg.className = "msg err";
+            pinActionMsg.textContent = t("errRoomClearNetwork");
+          });
+      }
+
       setPinBtn.addEventListener("click", submitRoomPin);
+      if (saveRoomLabelBtn) saveRoomLabelBtn.addEventListener("click", submitRoomLabel);
+      if (clearRoomBtn) clearRoomBtn.addEventListener("click", clearRoomQueue);
       refreshRoomBtn.addEventListener("click", loadRoomState);
 
       function filterParams(filterName) {
@@ -3000,6 +3560,8 @@ PORTAL_HTML = r"""<!doctype html>
         if (filterName === "music") return { source: "all", mediaType: "audio" };
         if (filterName === "youtube") return { source: "youtube", mediaType: "all" };
         if (filterName === "twitch") return { source: "twitch", mediaType: "all" };
+        if (filterName === "soundcloud") return { source: "soundcloud", mediaType: "all" };
+        if (filterName === "karaoke") return { source: "karaoke", mediaType: "all" };
         return { source: "all", mediaType: "all" };
       }
 
@@ -3040,7 +3602,7 @@ PORTAL_HTML = r"""<!doctype html>
           pin: getCleanPin(),
           duration: Number(entry.duration || 0) || 0,
           thumbnailUrl: safeRemoteThumb,
-          submittedBy: (document.getElementById("subBy").value || "").trim(),
+          submittedBy: getActiveSubmittedBy(),
           sourceId: String(entry.sourceId || "").slice(0, 64),
           jellyfinItemId: String(entry.jellyfinItemId || "").slice(0, 128),
           playNow: immediate
@@ -3133,7 +3695,7 @@ PORTAL_HTML = r"""<!doctype html>
           title: String(entry.title || "").slice(0, 120),
           artist: String(entry.artist || "").slice(0, 80),
           mediaType: normalizeMediaType(entry.mediaType),
-          submittedBy: (document.getElementById("subBy").value || "").trim(),
+          submittedBy: getActiveSubmittedBy(),
           passcode: passcodeEl.value || ""
         };
 
@@ -3545,14 +4107,27 @@ PORTAL_HTML = r"""<!doctype html>
         var card = document.createElement("article");
         card.className = "result-card";
 
+        var isKaraokeItem = itemSource === "karaoke" || Boolean(raw.isKaraoke) || activeFilter === "karaoke";
         var thumbBox = document.createElement("div");
-        var thumbVariant = itemType === "audio"
-          ? " thumb-audio"
-          : (itemSource === "twitch" ? " thumb-twitch" : (itemSource === "youtube" ? " thumb-youtube" : ""));
+        var thumbVariant = itemSource === "soundcloud"
+          ? " thumb-soundcloud"
+          : (itemSource === "spotify"
+            ? " thumb-spotify"
+            : (isKaraokeItem
+              ? " thumb-karaoke"
+              : (itemType === "audio"
+                ? " thumb-audio"
+                : (itemSource === "twitch" ? " thumb-twitch" : (itemSource === "youtube" ? " thumb-youtube" : "")))));
         thumbBox.className = "result-thumb" + thumbVariant;
-        var fallbackLabel = itemType === "audio"
-          ? "AUDIO"
-          : (itemSource === "twitch" ? "TWITCH" : (itemSource === "youtube" ? "YOUTUBE" : "VIDEO"));
+        var fallbackLabel = itemSource === "soundcloud"
+          ? "SOUNDCLOUD"
+          : (itemSource === "spotify"
+            ? "SPOTIFY"
+            : (isKaraokeItem
+              ? "KARAOKE"
+              : (itemType === "audio"
+                ? "AUDIO"
+                : (itemSource === "twitch" ? "TWITCH" : (itemSource === "youtube" ? "YOUTUBE" : "VIDEO")))));
         if (isSafeImageUrl(itemThumb)) {
           var img = document.createElement("img");
           img.src = itemThumb;
@@ -3592,10 +4167,25 @@ PORTAL_HTML = r"""<!doctype html>
           srcPill.className = "pill " + (
             itemSource === "youtube"
               ? "youtube"
-              : (itemSource === "twitch" ? "twitch" : (itemSource === "jellyfin" ? "jellyfin" : ""))
+              : (itemSource === "twitch"
+                ? "twitch"
+                : (itemSource === "soundcloud"
+                  ? "soundcloud"
+                  : (itemSource === "spotify"
+                    ? "spotify"
+                    : (itemSource === "karaoke"
+                      ? "karaoke"
+                      : (itemSource === "jellyfin" ? "jellyfin" : "")))))
           );
           srcPill.textContent = sourceLabel.toUpperCase();
           badges.appendChild(srcPill);
+        }
+
+        if (isKaraokeItem && sourceLabel.toLowerCase() !== "karaoke") {
+          var karPill = document.createElement("span");
+          karPill.className = "pill karaoke";
+          karPill.textContent = "KARAOKE";
+          badges.appendChild(karPill);
         }
 
         var typePill = document.createElement("span");
@@ -3760,6 +4350,375 @@ PORTAL_HTML = r"""<!doctype html>
         }
       }
 
+      function queueAllSpotifyTracks(tracks, triggerBtn) {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        var playable = [];
+        for (var i = 0; i < tracks.length; i++) {
+          var tr = tracks[i];
+          var u = String((tr && (tr.matchedUrl || tr.spotifyUrl)) || "").trim();
+          if (u) playable.push({ track: tr, url: u });
+        }
+        if (!playable.length) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = t("errSpotifyQueueAllNone");
+          return;
+        }
+        if (triggerBtn) {
+          triggerBtn.disabled = true;
+          triggerBtn.textContent = t("btnSending");
+        }
+        var pinVal = getCleanPin();
+        var singerVal = getActiveSubmittedBy();
+        var queuedCount = 0;
+        var idx = 0;
+
+        function finishQueueAll(hadErrorMsg) {
+          if (triggerBtn) {
+            triggerBtn.disabled = false;
+            triggerBtn.textContent = t("btnQueueAllInRoom", { room: formatRoomLabel(getSelectedRoom()) });
+          }
+          if (queuedCount > 0) {
+            remoteMsg.className = "msg ok";
+            remoteMsg.textContent = t("msgSpotifyQueuedAll", { count: queuedCount, room: rLabel });
+            loadRoomState();
+          } else if (hadErrorMsg) {
+            remoteMsg.className = "msg err";
+            remoteMsg.textContent = hadErrorMsg;
+          }
+        }
+
+        function nextStep() {
+          if (idx >= playable.length) {
+            finishQueueAll("");
+            return;
+          }
+          var cur = playable[idx];
+          idx += 1;
+          remoteMsg.className = "msg info";
+          remoteMsg.textContent = t("msgSpotifyQueueingAll", { done: idx, total: playable.length });
+          var rawThumb = String(cur.track.thumbnailUrl || "").trim();
+          var safeThumb = /^https?:\/\//i.test(rawThumb) ? rawThumb : "";
+          var payload = {
+            url: cur.url,
+            title: String(cur.track.title || "").slice(0, 160),
+            artist: String(cur.track.artist || "").slice(0, 120),
+            mediaType: normalizeMediaType(cur.track.mediaType || "audio"),
+            pin: pinVal,
+            duration: Number(cur.track.duration || 0) || 0,
+            thumbnailUrl: safeThumb,
+            submittedBy: singerVal,
+            sourceId: "",
+            jellyfinItemId: "",
+            playNow: false
+          };
+          fetch("/api/v1/rooms/" + roomId + "/enqueue", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          })
+            .then(readJsonSafe)
+            .then(function (res) {
+              if (res.status >= 200 && res.status < 300) {
+                queuedCount += 1;
+                nextStep();
+              } else if (res.status === 403 || res.status === 429) {
+                finishQueueAll(
+                  extractErrorMsg(res.body, t("errSendRoomFallback", { room: rLabel, status: res.status }))
+                );
+              } else {
+                nextStep();
+              }
+            })
+            .catch(function () {
+              finishQueueAll(t("errSendRoomNetwork", { room: rLabel }));
+            });
+        }
+        nextStep();
+      }
+
+      function renderSpotifyImport(spotifyData, rawUrl) {
+        lastSearchState = { mode: "spotify", items: [], series: [], spotify: spotifyData, query: rawUrl || "" };
+        clearNode(searchResults);
+        var tracks = Array.isArray(spotifyData && spotifyData.tracks) ? spotifyData.tracks : [];
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        var kindStr = String((spotifyData && spotifyData.kind) || "track").toLowerCase();
+
+        var hdr = document.createElement("article");
+        hdr.className = "spotify-header-card";
+
+        var thumbBox = document.createElement("div");
+        thumbBox.className = "result-thumb thumb-spotify";
+        var hdrThumb = String((spotifyData && spotifyData.thumbnailUrl) || "");
+        if (isSafeImageUrl(hdrThumb)) {
+          var img = document.createElement("img");
+          img.src = hdrThumb;
+          img.alt = "";
+          img.loading = "lazy";
+          img.referrerPolicy = "no-referrer";
+          img.addEventListener("error", function () {
+            clearNode(thumbBox);
+            thumbBox.textContent = "SPOTIFY";
+          });
+          thumbBox.appendChild(img);
+        } else {
+          thumbBox.textContent = "SPOTIFY";
+        }
+        hdr.appendChild(thumbBox);
+
+        var body = document.createElement("div");
+        body.className = "result-body";
+
+        var titleEl = document.createElement("div");
+        titleEl.className = "result-title";
+        titleEl.textContent = String((spotifyData && spotifyData.title) || t("defaultUnknownTitle"));
+        body.appendChild(titleEl);
+
+        if (spotifyData && spotifyData.artist) {
+          var subEl = document.createElement("div");
+          subEl.className = "result-sub";
+          subEl.textContent = String(spotifyData.artist);
+          body.appendChild(subEl);
+        }
+
+        var badges = document.createElement("div");
+        badges.className = "result-badges";
+        var spPill = document.createElement("span");
+        spPill.className = "pill spotify";
+        spPill.textContent = "SPOTIFY " + kindStr.toUpperCase();
+        badges.appendChild(spPill);
+
+        var cntPill = document.createElement("span");
+        cntPill.className = "pill duration";
+        cntPill.textContent = tracks.length === 1
+          ? t("spotifyTrackCountOne")
+          : t("spotifyTrackCountMany", { count: tracks.length });
+        badges.appendChild(cntPill);
+        body.appendChild(badges);
+        hdr.appendChild(body);
+
+        if (kindStr === "playlist" || kindStr === "album" || tracks.length > 1) {
+          var hdrActions = document.createElement("div");
+          hdrActions.className = "result-actions";
+          var queueAllBtn = document.createElement("button");
+          queueAllBtn.type = "button";
+          queueAllBtn.className = "play-now sm";
+          queueAllBtn.setAttribute("data-role", "spotify-queue-all");
+          queueAllBtn.textContent = t("btnQueueAllInRoom", { room: rLabel });
+          queueAllBtn.addEventListener("click", function () {
+            queueAllSpotifyTracks(tracks, queueAllBtn);
+          });
+          hdrActions.appendChild(queueAllBtn);
+          hdr.appendChild(hdrActions);
+        }
+
+        searchResults.appendChild(hdr);
+
+        if (!tracks.length) {
+          var empty = document.createElement("p");
+          empty.className = "empty-state";
+          empty.textContent = t("spotifyEmptyTracks");
+          searchResults.appendChild(empty);
+          return;
+        }
+
+        for (var i = 0; i < tracks.length; i++) {
+          (function (tr) {
+            var matchedUrl = String(tr.matchedUrl || "").trim();
+            var fallbackUrl = matchedUrl || String(tr.spotifyUrl || "").trim();
+            var matchSrc = String(tr.matchSource || "").toLowerCase();
+            var trThumb = String(tr.thumbnailUrl || hdrThumb || "");
+            var trTitle = String(tr.title || t("defaultUnknownTitle"));
+            var trArtist = String(tr.artist || "");
+            var trDur = Number(tr.duration || 0) || 0;
+            var trMediaType = normalizeMediaType(tr.mediaType || "audio");
+
+            var card = document.createElement("article");
+            card.className = "result-card";
+
+            var tb = document.createElement("div");
+            tb.className = "result-thumb thumb-spotify";
+            if (isSafeImageUrl(trThumb)) {
+              var tImg = document.createElement("img");
+              tImg.src = trThumb;
+              tImg.alt = "";
+              tImg.loading = "lazy";
+              tImg.referrerPolicy = "no-referrer";
+              tImg.addEventListener("error", function () {
+                clearNode(tb);
+                tb.textContent = "SPOTIFY";
+              });
+              tb.appendChild(tImg);
+            } else {
+              tb.textContent = "SPOTIFY";
+            }
+            card.appendChild(tb);
+
+            var tbBody = document.createElement("div");
+            tbBody.className = "result-body";
+
+            var tTitleEl = document.createElement("div");
+            tTitleEl.className = "result-title";
+            tTitleEl.textContent = trTitle;
+            tbBody.appendChild(tTitleEl);
+
+            if (trArtist) {
+              var tSubEl = document.createElement("div");
+              tSubEl.className = "result-sub";
+              tSubEl.textContent = trArtist;
+              tbBody.appendChild(tSubEl);
+            }
+
+            var tBadges = document.createElement("div");
+            tBadges.className = "result-badges";
+
+            var sPill = document.createElement("span");
+            sPill.className = "pill spotify";
+            sPill.textContent = "SPOTIFY";
+            tBadges.appendChild(sPill);
+
+            if (matchedUrl && matchSrc) {
+              var mPill = document.createElement("span");
+              mPill.className = "pill " + (
+                matchSrc === "youtube" ? "youtube" : (matchSrc === "soundcloud" ? "soundcloud" : "")
+              );
+              mPill.textContent = matchSrc.toUpperCase();
+              tBadges.appendChild(mPill);
+            } else if (!matchedUrl) {
+              var noPill = document.createElement("span");
+              noPill.className = "pill";
+              noPill.textContent = t("spotifyNoMatch");
+              tBadges.appendChild(noPill);
+            }
+
+            var aPill = document.createElement("span");
+            aPill.className = "pill " + (trMediaType === "audio" ? "audio" : "");
+            aPill.textContent = trMediaType.toUpperCase();
+            tBadges.appendChild(aPill);
+
+            var dStr = formatDuration(trDur);
+            if (dStr) {
+              var dPill = document.createElement("span");
+              dPill.className = "pill duration";
+              dPill.textContent = dStr;
+              tBadges.appendChild(dPill);
+            }
+
+            tbBody.appendChild(tBadges);
+            card.appendChild(tbBody);
+
+            var actions = document.createElement("div");
+            actions.className = "result-actions";
+
+            var entryObj = {
+              url: fallbackUrl,
+              title: trTitle,
+              artist: trArtist,
+              mediaType: trMediaType,
+              duration: trDur,
+              thumbnailUrl: trThumb,
+              sourceId: "",
+              jellyfinItemId: ""
+            };
+
+            var playBtn = document.createElement("button");
+            playBtn.type = "button";
+            playBtn.className = "play-now sm";
+            playBtn.setAttribute("data-role", "play-now-room");
+            playBtn.textContent = t("btnPlayNow");
+            playBtn.title = t("titlePlayNowInRoom", { room: rLabel });
+            playBtn.disabled = !fallbackUrl;
+            playBtn.addEventListener("click", function () {
+              sendToRoom(entryObj, playBtn, remoteMsg, true);
+            });
+            actions.appendChild(playBtn);
+
+            var qBtn = document.createElement("button");
+            qBtn.type = "button";
+            qBtn.className = "primary sm";
+            qBtn.setAttribute("data-role", "send-room");
+            qBtn.textContent = t("btnQueue");
+            qBtn.title = t("titleQueueInRoom", { room: rLabel });
+            qBtn.disabled = !fallbackUrl;
+            qBtn.addEventListener("click", function () {
+              sendToRoom(entryObj, qBtn, remoteMsg, false);
+            });
+            actions.appendChild(qBtn);
+
+            var cBtn = document.createElement("button");
+            cBtn.type = "button";
+            cBtn.className = "sec sm";
+            cBtn.textContent = t("btnGlobalCatalog");
+            cBtn.disabled = !fallbackUrl;
+            cBtn.addEventListener("click", function () {
+              addSearchEntryToCatalog(entryObj, cBtn);
+            });
+            actions.appendChild(cBtn);
+
+            card.appendChild(actions);
+            searchResults.appendChild(card);
+          })(tracks[i]);
+        }
+      }
+
+      function resolveSpotifyUrl(spotifyUrl) {
+        var seq = ++lastSearchSeq;
+        if (directSpotifyResolveBtn) {
+          directSpotifyResolveBtn.disabled = true;
+          directSpotifyResolveBtn.textContent = t("btnResolving");
+        }
+        liveSearchBtn.disabled = true;
+        lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+        remoteMsg.className = "msg info";
+        remoteMsg.textContent = t("msgResolvingSpotify");
+        renderLoadingSkeleton();
+
+        fetch("/api/v1/spotify/resolve", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: spotifyUrl })
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (seq !== lastSearchSeq) return;
+            liveSearchBtn.disabled = false;
+            if (directSpotifyResolveBtn) {
+              directSpotifyResolveBtn.disabled = false;
+              directSpotifyResolveBtn.textContent = t("btnResolveSpotify");
+            }
+            if (res.status >= 200 && res.status < 300 && res.body) {
+              var trList = Array.isArray(res.body.tracks) ? res.body.tracks : [];
+              lastSearchSummary = { kind: "spotify", count: trList.length, warnings: [] };
+              updateSearchSummaryMsg();
+              renderSpotifyImport(res.body, spotifyUrl);
+            } else {
+              lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+              remoteMsg.className = "msg err";
+              remoteMsg.textContent = extractErrorMsg(
+                res.body,
+                t("errSpotifyResolveFallback", { status: res.status })
+              );
+              clearNode(searchResults);
+            }
+          })
+          .catch(function () {
+            if (seq !== lastSearchSeq) return;
+            liveSearchBtn.disabled = false;
+            if (directSpotifyResolveBtn) {
+              directSpotifyResolveBtn.disabled = false;
+              directSpotifyResolveBtn.textContent = t("btnResolveSpotify");
+            }
+            lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+            remoteMsg.className = "msg err";
+            remoteMsg.textContent = t("errSpotifyResolveNetwork");
+          });
+      }
+
       function updateSearchSummaryMsg() {
         if (lastSearchSummary.kind === "series") {
           remoteMsg.className = "msg";
@@ -3768,6 +4727,11 @@ PORTAL_HTML = r"""<!doctype html>
                 ? t("msgSeriesFoundOne")
                 : t("msgSeriesFoundMany", { count: lastSearchSummary.count }))
             : "";
+        } else if (lastSearchSummary.kind === "spotify") {
+          remoteMsg.className = "msg ok";
+          remoteMsg.textContent = lastSearchSummary.count === 1
+            ? t("msgSpotifyResolvedOne")
+            : t("msgSpotifyResolvedMany", { count: lastSearchSummary.count });
         } else if (lastSearchSummary.kind === "results") {
           var warns = lastSearchSummary.warnings || [];
           remoteMsg.className = warns.length ? "msg info" : "msg";
@@ -3787,6 +4751,8 @@ PORTAL_HTML = r"""<!doctype html>
         if (!lastSearchState) return;
         if (lastSearchState.mode === "series") {
           renderSeriesCards(lastSearchState.series || [], lastSearchState.query || "");
+        } else if (lastSearchState.mode === "spotify" && lastSearchState.spotify) {
+          renderSpotifyImport(lastSearchState.spotify, lastSearchState.query || "");
         } else {
           renderSearchResults(lastSearchState.items || [], lastSearchState.query || "");
         }
@@ -3850,37 +4816,59 @@ PORTAL_HTML = r"""<!doctype html>
           });
       }
 
+      function detectDirectMediaType(normUrl) {
+        if (isTwitchLiveUrl(normUrl)) return "live";
+        if (isSoundCloudUrl(normUrl) || isSpotifyUrl(normUrl)) return "audio";
+        return "auto";
+      }
+
       function updateDirectUrlBar() {
         var norm = normalizeMediaUrl(liveQuery.value);
         if (norm) {
           var twitchLive = isTwitchLiveUrl(norm);
+          var soundcloud = isSoundCloudUrl(norm);
+          var spotify = isSpotifyUrl(norm);
           directTwitchBadge.classList.toggle("hidden", !twitchLive);
+          if (directSoundcloudBadge) directSoundcloudBadge.classList.toggle("hidden", !soundcloud);
+          if (directSpotifyBadge) directSpotifyBadge.classList.toggle("hidden", !spotify);
+          if (directSpotifyResolveBtn) directSpotifyResolveBtn.classList.toggle("hidden", !spotify);
           directUrlPreview.textContent = norm;
           directUrlBar.classList.remove("hidden");
         } else {
           directTwitchBadge.classList.add("hidden");
+          if (directSoundcloudBadge) directSoundcloudBadge.classList.add("hidden");
+          if (directSpotifyBadge) directSpotifyBadge.classList.add("hidden");
+          if (directSpotifyResolveBtn) directSpotifyResolveBtn.classList.add("hidden");
           directUrlBar.classList.add("hidden");
         }
+      }
+
+      if (directSpotifyResolveBtn) {
+        directSpotifyResolveBtn.addEventListener("click", function () {
+          var norm = normalizeMediaUrl(liveQuery.value);
+          if (!norm || !isSpotifyUrl(norm)) return;
+          resolveSpotifyUrl(norm);
+        });
       }
 
       directPlayNowBtn.addEventListener("click", function () {
         var norm = normalizeMediaUrl(liveQuery.value);
         if (!norm) return;
-        var mt = isTwitchLiveUrl(norm) ? "live" : "auto";
+        var mt = detectDirectMediaType(norm);
         sendToRoom({ url: norm, title: "", artist: "", mediaType: mt, duration: 0, thumbnailUrl: "" }, directPlayNowBtn, remoteMsg, true);
       });
 
       directSendRoomBtn.addEventListener("click", function () {
         var norm = normalizeMediaUrl(liveQuery.value);
         if (!norm) return;
-        var mt = isTwitchLiveUrl(norm) ? "live" : "auto";
+        var mt = detectDirectMediaType(norm);
         sendToRoom({ url: norm, title: "", artist: "", mediaType: mt, duration: 0, thumbnailUrl: "" }, directSendRoomBtn, remoteMsg, false);
       });
 
       directAddCatalogBtn.addEventListener("click", function () {
         var norm = normalizeMediaUrl(liveQuery.value);
         if (!norm) return;
-        var mt = isTwitchLiveUrl(norm) ? "live" : "auto";
+        var mt = detectDirectMediaType(norm);
         addSearchEntryToCatalog({ url: norm, title: "", artist: "", mediaType: mt }, directAddCatalogBtn);
       });
 
@@ -3964,7 +4952,11 @@ PORTAL_HTML = r"""<!doctype html>
           clearTimeout(searchDebounceTimer);
           searchDebounceTimer = null;
         }
-        if (activeFilter === "series" && !normalizeMediaUrl((liveQuery.value || "").trim())) {
+        var normDirect = normalizeMediaUrl((liveQuery.value || "").trim());
+        if (normDirect && isSpotifyUrl(normDirect)) {
+          updateDirectUrlBar();
+          resolveSpotifyUrl(normDirect);
+        } else if (activeFilter === "series" && !normDirect) {
           executeSeriesBrowse();
         } else {
           executeLiveSearch(true);
@@ -4238,8 +5230,8 @@ PORTAL_HTML = r"""<!doctype html>
         submitBtn.disabled = true;
 
         var chosenMedia = subMedia.value || "auto";
-        if (chosenMedia === "auto" && isTwitchLiveUrl(normUrl)) {
-          chosenMedia = "live";
+        if (chosenMedia === "auto") {
+          chosenMedia = detectDirectMediaType(normUrl);
         }
         var payload = {
           url: normUrl,

@@ -108,7 +108,7 @@ def _extract_i18n_dict_via_node(tmp_path: Path) -> dict[str, dict[str, str]]:
 
 
 def test_v171_server_version_on_health_config_and_portal_routes(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "1.7.3"
+    assert SERVER_VERSION == "1.8.0"
     assert PROTOCOL_VERSION == 1
 
     app = _build_app(tmp_path)
@@ -116,14 +116,14 @@ def test_v171_server_version_on_health_config_and_portal_routes(tmp_path: Path) 
         health = client.get("/api/v1/health")
         assert health.status_code == 200
         health_json = health.json()
-        assert health_json["serverVersion"] == "1.7.3"
+        assert health_json["serverVersion"] == "1.8.0"
         assert health_json["protocolVersion"] == 1
 
         cfg = client.get("/api/v1/config.json")
         assert cfg.status_code == 200
         cfg_json = cfg.json()
         _validator("config").validate(cfg_json)
-        assert cfg_json["serverVersion"] == "1.7.3"
+        assert cfg_json["serverVersion"] == "1.8.0"
 
         for route in ("/", "/r/1", "/remote/0"):
             resp = client.get(route)
@@ -436,7 +436,7 @@ function createPortalEnv(opts) {
       return Promise.resolve({
         status: 200,
         json: () => Promise.resolve({
-          serverVersion: "1.7.3",
+          serverVersion: "1.8.0",
           ytdlpVersion: "2026.04.01",
           assignedSlots: 12,
           serverListSlots: 340,

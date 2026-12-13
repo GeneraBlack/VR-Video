@@ -20,12 +20,12 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v1.7.1):
+    /// 1-click VRChat World Creator Setup Window (v1.8.0):
     /// - Spawns complete wired VR-Video rigs in 3 Creator Prefab Skins (ModernGlass, CinemaConsole, ClubDJDeck)
-    /// - Builds the 4-Tab Control Deck (Control, Playlists, Server Lists, Display & Remote with QR + Comfort + Fair-Play)
+    /// - Builds the 4-Tab Control Deck (Control, Playlists, Server Lists, Display & Remote with QR + Karaoke + World PIN + Comfort + Fair-Play)
     /// - Generates self-contained drop-in VPM Creator Prefabs under Packages/com.vrvideo.player/Runtime/Prefabs/
     /// - Bakes NethServer 8 v1 endpoints: config, catalog, 256 playlist slots, 2,048 server-list slots,
-    ///   thumbnails, subtitles, and 512 Web-Remote Rooms + 512 Shared Dynamic Media Slots (x 3 platforms)
+    ///   thumbnails, subtitles, and 512 Web-Remote Rooms + 512 Shared Dynamic Media & Lyric Slots (x 3 platforms)
     /// - Safely imports YouTube playlists offline into localPlaylistUrls using ArgumentList (no shell injection)
     /// - Auto-links AudioLink and wires Ambilight & Subtitles onto existing rigs
     /// </summary>
@@ -68,10 +68,10 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v1.7.1 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v1.8.0 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Runs 100% standalone in VRChat for direct URLs and baked playlists. " +
-                "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, cover art, subtitles, live search, and 512 Rooms + 512 Shared Slots QR web remote.",
+                "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, Auto-Aspect Twitch/AVPro scaling, SoundCloud & Spotify bridge, 3-line Karaoke lyrics, In-World PIN Lock, and 512 Rooms + 512 Shared Slots QR web remote.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);
@@ -211,12 +211,13 @@ namespace VRVideo.Editor
             remote.subtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/subs/", ".json", clamped);
             remote.serverListSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/server-lists/subs/", ".json", clampedServerSlots);
 
-            // 512 collision-free Web-Remote rooms + 512 shared dynamic media pool slots per platform (v1.7.1)
+            // 512 collision-free Web-Remote rooms + 512 shared dynamic media & subtitle pool slots per platform (v1.8.0)
             remote.roomStateUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/state.json", VRVideoRules.MAX_ROOMS);
             remote.roomQrUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/qr.png", VRVideoRules.MAX_ROOMS);
             remote.dynamicPcSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/pc/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicAndroidSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/android/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicIosSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/ios/", VRVideoRules.MAX_DYNAMIC_SLOTS);
+            remote.dynamicSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/dyn/subs/", ".json", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.roomPcSlots = new VRCUrl[0];
             remote.roomAndroidSlots = new VRCUrl[0];
             remote.roomIosSlots = new VRCUrl[0];
@@ -224,7 +225,7 @@ namespace VRVideo.Editor
             UdonSharpEditorUtility.CopyProxyToUdon(remote);
             EditorUtility.SetDirty(remote);
             Debug.Log("[VRVideo] Baked NS8 v1 endpoints (" + clamped + " playlist slots, " + clampedServerSlots +
-                " server-list slots, thumbs, subs, 512 Rooms + 512 Shared Slots) for " + cleanBase);
+                " server-list slots, thumbs, subs, 512 Rooms + 512 Shared Media & Lyric Slots) for " + cleanBase);
             return true;
         }
 
@@ -635,6 +636,7 @@ namespace VRVideo.Editor
             screenRenderer.sharedMaterial = screenMat;
 
             List<Renderer> screenRendererList = new List<Renderer> { screenRenderer };
+            List<Renderer> visualizerOnlyList = new List<Renderer>();
             List<Renderer> ambilightRendererList = new List<Renderer>();
             Vector3 subtitlePos;
             float subtitleScale;
@@ -676,7 +678,7 @@ namespace VRVideo.Editor
                 DestroyImmediate(leftPillar.GetComponent<Collider>());
                 Renderer leftPillarR = leftPillar.GetComponent<Renderer>();
                 leftPillarR.sharedMaterial = screenMat;
-                screenRendererList.Add(leftPillarR);
+                visualizerOnlyList.Add(leftPillarR);
 
                 GameObject rightPillar = GameObject.CreatePrimitive(PrimitiveType.Quad);
                 rightPillar.name = "VisualizerPillarRight";
@@ -686,7 +688,7 @@ namespace VRVideo.Editor
                 DestroyImmediate(rightPillar.GetComponent<Collider>());
                 Renderer rightPillarR = rightPillar.GetComponent<Renderer>();
                 rightPillarR.sharedMaterial = screenMat;
-                screenRendererList.Add(rightPillarR);
+                visualizerOnlyList.Add(rightPillarR);
 
                 ambilightRendererList.Add(CreateAmbilightQuad(
                     root.transform, "AmbilightBackGlow", new Vector3(0f, 2.95f, 1.32f), Vector3.zero, new Vector3(4.5f, 2.7f, 1f), ambilightMat));
@@ -724,7 +726,11 @@ namespace VRVideo.Editor
             remote.core = core;
 
             Renderer[] screenRenderersArr = screenRendererList.ToArray();
+            Renderer[] visualizerOnlyArr = visualizerOnlyList.ToArray();
+            List<Renderer> allVisTargets = new List<Renderer>(screenRendererList);
+            allVisTargets.AddRange(visualizerOnlyList);
             screenMgr.screenRenderers = screenRenderersArr;
+            screenMgr.visualizerOnlyRenderers = visualizerOnlyArr;
             screenMgr.unityVideoRenderTexture = unityRt;
             screenMgr.avProTextureProvider = proxyRenderer;
             screenMgr.ambilightDriver = ambilightDriver;
@@ -740,6 +746,7 @@ namespace VRVideo.Editor
             subtitleCtrl.core = core;
             subtitleCtrl.remoteClient = remote;
             subtitleCtrl.defaultSubtitlesEnabled = false;
+            subtitleCtrl.defaultKaraokeMode = false;
             subtitleCtrl.fontSizePresets = new float[] { 24f, 34f, 46f };
             BuildSubtitleOverlayCanvas(root.transform, subtitleCtrl, subtitlePos, subtitleScale);
 
@@ -752,7 +759,7 @@ namespace VRVideo.Editor
                 screenMgr,
                 ambilightDriver,
                 subtitleCtrl,
-                screenRenderersArr);
+                allVisTargets.ToArray());
 
             if (skin == SKIN_CINEMA_CONSOLE)
             {
@@ -836,7 +843,7 @@ namespace VRVideo.Editor
             canvas.renderMode = RenderMode.WorldSpace;
             RectTransform canvasRt = canvasObj.GetComponent<RectTransform>();
             canvasRt.anchoredPosition3D = localPos;
-            canvasRt.sizeDelta = new Vector2(1280f, 150f);
+            canvasRt.sizeDelta = new Vector2(1280f, 220f);
 
             GameObject bgObj = new GameObject("SubtitleBackground");
             bgObj.transform.SetParent(canvasObj.transform, false);
@@ -846,7 +853,7 @@ namespace VRVideo.Editor
             bgRt.offsetMin = Vector2.zero;
             bgRt.offsetMax = Vector2.zero;
             Image bgImg = bgObj.AddComponent<Image>();
-            bgImg.color = new Color(0.02f, 0.03f, 0.06f, 0.82f);
+            bgImg.color = new Color(0.02f, 0.03f, 0.06f, 0.84f);
 
             GameObject txtObj = new GameObject("SubtitleText");
             txtObj.transform.SetParent(bgObj.transform, false);
@@ -867,7 +874,7 @@ namespace VRVideo.Editor
             tmp.color = Color.white;
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.enableWordWrapping = true;
-            tmp.richText = false;
+            tmp.richText = true;
             tmp.overflowMode = TextOverflowModes.Ellipsis;
 
             bgObj.SetActive(false);
@@ -1148,40 +1155,48 @@ namespace VRVideo.Editor
                 ui.serverRowLabels[i] = sLabel;
             }
 
-            // ---- Tab 3: Display, Comfort & Smartphone Web-Remote (QR) ----
+            // ---- Tab 3: Display, Comfort, Karaoke & Smartphone Web-Remote (QR + World PIN) ----
             GameObject tabDisp = CreateTabContainer(canvasObj.transform, "TabDisplayRemotePanel");
             ui.tabDisplayRemotePanel = tabDisp;
 
-            // Left Column: Display, Comfort & Subtitles
-            TextMeshProUGUI leftHeader = CreateLabel(tabDisp.transform, "DisplayHeader", "DISPLAY, COMFORT & SUBTITLES (LOCAL)", new Vector2(-285, 152), new Vector2(620, 28), 15);
+            // Left Column: Display, Comfort, Subtitles & Karaoke Stage Controls
+            TextMeshProUGUI leftHeader = CreateLabel(tabDisp.transform, "DisplayHeader", "DISPLAY, COMFORT & KARAOKE (LOCAL)", new Vector2(-285, 156), new Vector2(620, 26), 15);
             leftHeader.color = new Color(0.49f, 0.83f, 0.99f, 1f);
             leftHeader.fontStyle = FontStyles.Bold;
 
-            ui.stereoModeLabel = CreateButton(tabDisp.transform, "StereoModeBtn", "3D: 2D", new Vector2(-445, 104), new Vector2(300, 46), ui, "OnCycleStereoModePressed");
-            ui.aspectModeLabel = CreateButton(tabDisp.transform, "AspectModeBtn", "Aspect: 16:9", new Vector2(-125, 104), new Vector2(300, 46), ui, "OnCycleAspectModePressed");
+            ui.stereoModeLabel = CreateButton(tabDisp.transform, "StereoModeBtn", "3D: 2D", new Vector2(-445, 114), new Vector2(300, 42), ui, "OnCycleStereoModePressed");
+            ui.aspectModeLabel = CreateButton(tabDisp.transform, "AspectModeBtn", "Aspect: Auto", new Vector2(-125, 114), new Vector2(300, 42), ui, "OnCycleAspectModePressed");
 
-            ui.ambilightLabel = CreateButton(tabDisp.transform, "AmbilightBtn", "Ambilight: Subtle", new Vector2(-445, 44), new Vector2(300, 46), ui, "OnCycleAmbilightPressed");
-            ui.spatialAudioLabel = CreateButton(tabDisp.transform, "SpatialAudioBtn", "Audio: 2D Global", new Vector2(-125, 44), new Vector2(300, 46), ui, "OnToggleSpatialAudioPressed");
+            ui.ambilightLabel = CreateButton(tabDisp.transform, "AmbilightBtn", "Ambilight: Subtle", new Vector2(-445, 62), new Vector2(300, 42), ui, "OnCycleAmbilightPressed");
+            ui.spatialAudioLabel = CreateButton(tabDisp.transform, "SpatialAudioBtn", "Audio: 2D Global", new Vector2(-125, 62), new Vector2(300, 42), ui, "OnToggleSpatialAudioPressed");
 
-            ui.ccLabel = CreateButton(tabDisp.transform, "CcToggleBtn", "CC: Off", new Vector2(-445, -16), new Vector2(300, 46), ui, "OnToggleSubtitlesPressed");
-            ui.ccFontSizeLabel = CreateButton(tabDisp.transform, "CcFontSizeBtn", "CC Size: M", new Vector2(-125, -16), new Vector2(300, 46), ui, "OnCycleCcFontSizePressed");
+            ui.ccLabel = CreateButton(tabDisp.transform, "CcToggleBtn", "CC: Off", new Vector2(-445, 10), new Vector2(300, 42), ui, "OnToggleSubtitlesPressed");
+            ui.ccFontSizeLabel = CreateButton(tabDisp.transform, "CcFontSizeBtn", "CC Size: M", new Vector2(-125, 10), new Vector2(300, 42), ui, "OnCycleCcFontSizePressed");
 
-            CreateLabel(tabDisp.transform, "BrightnessLabel", "Brightness", new Vector2(-525, -88), new Vector2(140, 30), 16);
-            ui.brightnessSlider = CreateSlider(tabDisp.transform, "BrightnessSlider", new Vector2(-210, -88), new Vector2(450, 26), ui, "OnBrightnessSliderChanged");
+            // Karaoke 3-Line Stage Mode & Lyrics Sync Offset Row (-0.25s / Sync Reset / +0.25s)
+            Button karaokeBtn;
+            ui.karaokeModeLabel = CreateButtonWithRef(tabDisp.transform, "KaraokeModeBtn", "Karaoke: Off", new Vector2(-474, -42), new Vector2(242, 42), ui, "OnToggleKaraokeModePressed", out karaokeBtn);
+            karaokeBtn.GetComponent<Image>().color = new Color(0.32f, 0.16f, 0.48f, 1f);
+            CreateButton(tabDisp.transform, "LyricsOffsetMinusBtn", "-0.25s", new Vector2(-298, -42), new Vector2(92, 42), ui, "OnLyricsOffsetMinusPressed");
+            ui.lyricsOffsetLabel = CreateButton(tabDisp.transform, "LyricsOffsetResetBtn", "Sync: 0.00s", new Vector2(-160, -42), new Vector2(168, 42), ui, "OnResetLyricsOffsetPressed");
+            CreateButton(tabDisp.transform, "LyricsOffsetPlusBtn", "+0.25s", new Vector2(-21, -42), new Vector2(92, 42), ui, "OnLyricsOffsetPlusPressed");
+
+            CreateLabel(tabDisp.transform, "BrightnessLabel", "Brightness", new Vector2(-525, -104), new Vector2(140, 28), 16);
+            ui.brightnessSlider = CreateSlider(tabDisp.transform, "BrightnessSlider", new Vector2(-210, -104), new Vector2(450, 24), ui, "OnBrightnessSliderChanged");
             ui.brightnessSlider.minValue = 0f;
             ui.brightnessSlider.maxValue = 2f;
             ui.brightnessSlider.value = 1f;
 
-            CreateLabel(tabDisp.transform, "GammaLabel", "Gamma", new Vector2(-525, -148), new Vector2(140, 30), 16);
-            ui.gammaSlider = CreateSlider(tabDisp.transform, "GammaSlider", new Vector2(-210, -148), new Vector2(450, 26), ui, "OnGammaSliderChanged");
+            CreateLabel(tabDisp.transform, "GammaLabel", "Gamma", new Vector2(-525, -152), new Vector2(140, 28), 16);
+            ui.gammaSlider = CreateSlider(tabDisp.transform, "GammaSlider", new Vector2(-210, -152), new Vector2(450, 24), ui, "OnGammaSliderChanged");
             ui.gammaSlider.minValue = 0.6f;
             ui.gammaSlider.maxValue = 1.6f;
             ui.gammaSlider.value = 1f;
 
-            TextMeshProUGUI localNote = CreateLabel(tabDisp.transform, "ComfortNote", "Local settings apply only to your headset/screen.", new Vector2(-285, -214), new Vector2(620, 26), 14);
+            TextMeshProUGUI localNote = CreateLabel(tabDisp.transform, "ComfortNote", "Local comfort, karaoke & sync apply only to your headset.", new Vector2(-285, -208), new Vector2(620, 26), 14);
             localNote.color = new Color(0.62f, 0.72f, 0.84f, 1f);
 
-            // Right Column: Smartphone Web-Remote & Live QR Card
+            // Right Column: Smartphone Web-Remote, Live QR Card & In-World Room PIN Lock
             GameObject remoteCard = new GameObject("WebRemoteCard");
             remoteCard.transform.SetParent(tabDisp.transform, false);
             RectTransform remoteCardRt = remoteCard.AddComponent<RectTransform>();
@@ -1190,33 +1205,33 @@ namespace VRVideo.Editor
             Image remoteCardBg = remoteCard.AddComponent<Image>();
             remoteCardBg.color = new Color(0.09f, 0.12f, 0.18f, 0.94f);
 
-            TextMeshProUGUI rightHeader = CreateLabel(tabDisp.transform, "RemoteHeader", "SMARTPHONE WEB REMOTE (QR)", new Vector2(335, 148), new Vector2(500, 28), 15);
+            TextMeshProUGUI rightHeader = CreateLabel(tabDisp.transform, "RemoteHeader", "SMARTPHONE WEB REMOTE (QR + WORLD PIN)", new Vector2(335, 152), new Vector2(500, 26), 15);
             rightHeader.alignment = TextAlignmentOptions.Center;
             rightHeader.color = new Color(0.43f, 0.91f, 0.72f, 1f);
             rightHeader.fontStyle = FontStyles.Bold;
 
-            CreateButton(tabDisp.transform, "PrevRemoteRoomBtn", "<", new Vector2(108, 102), new Vector2(58, 40), ui, "OnPrevRemoteRoomPressed");
-            ui.remoteRoomLabel = CreateLabel(tabDisp.transform, "RemoteRoomLabel", "Web Remote: Off", new Vector2(252, 102), new Vector2(216, 36), 15);
+            CreateButton(tabDisp.transform, "PrevRemoteRoomBtn", "<", new Vector2(108, 110), new Vector2(58, 38), ui, "OnPrevRemoteRoomPressed");
+            ui.remoteRoomLabel = CreateLabel(tabDisp.transform, "RemoteRoomLabel", "Web Remote: Off", new Vector2(252, 110), new Vector2(216, 36), 15);
             ui.remoteRoomLabel.alignment = TextAlignmentOptions.Center;
             ui.remoteRoomLabel.enableWordWrapping = false;
             ui.remoteRoomLabel.overflowMode = TextOverflowModes.Ellipsis;
-            CreateButton(tabDisp.transform, "NextRemoteRoomBtn", ">", new Vector2(396, 102), new Vector2(58, 40), ui, "OnNextRemoteRoomPressed");
+            CreateButton(tabDisp.transform, "NextRemoteRoomBtn", ">", new Vector2(396, 110), new Vector2(58, 38), ui, "OnNextRemoteRoomPressed");
             Button newFreeRoomBtn;
-            TextMeshProUGUI newFreeRoomLabel = CreateButtonWithRef(tabDisp.transform, "NewFreeRemoteRoomBtn", "New Room", new Vector2(482, 102), new Vector2(100, 40), ui, "OnNewFreeRemoteRoomPressed", out newFreeRoomBtn);
+            TextMeshProUGUI newFreeRoomLabel = CreateButtonWithRef(tabDisp.transform, "NewFreeRemoteRoomBtn", "New Room", new Vector2(482, 110), new Vector2(100, 38), ui, "OnNewFreeRemoteRoomPressed", out newFreeRoomBtn);
             newFreeRoomBtn.GetComponent<Image>().color = new Color(0.10f, 0.45f, 0.34f, 1f);
             newFreeRoomLabel.fontSize = 14;
-            CreateButton(tabDisp.transform, "DisableRemoteRoomBtn", "Off", new Vector2(564, 102), new Vector2(50, 40), ui, "OnDisableRemoteRoomPressed");
+            CreateButton(tabDisp.transform, "DisableRemoteRoomBtn", "Off", new Vector2(564, 110), new Vector2(50, 38), ui, "OnDisableRemoteRoomPressed");
 
-            // QR Backdrop + 220x220 RawImage
+            // QR Backdrop + 180x180 RawImage
             GameObject qrBox = new GameObject("QrCodeFrame");
             qrBox.transform.SetParent(tabDisp.transform, false);
             RectTransform qrBoxRt = qrBox.AddComponent<RectTransform>();
-            qrBoxRt.anchoredPosition = new Vector2(335f, -38f);
-            qrBoxRt.sizeDelta = new Vector2(236f, 236f);
+            qrBoxRt.anchoredPosition = new Vector2(335f, -12f);
+            qrBoxRt.sizeDelta = new Vector2(192f, 192f);
             Image qrBoxImg = qrBox.AddComponent<Image>();
             qrBoxImg.color = new Color(0.13f, 0.17f, 0.24f, 1f);
 
-            TextMeshProUGUI qrPlaceholder = CreateLabel(qrBox.transform, "QrPlaceholderLabel", "Select Room 1-512\nto load QR code", Vector2.zero, new Vector2(210, 64), 15);
+            TextMeshProUGUI qrPlaceholder = CreateLabel(qrBox.transform, "QrPlaceholderLabel", "Select Room 1-512\nto load QR code", Vector2.zero, new Vector2(176, 60), 14);
             qrPlaceholder.alignment = TextAlignmentOptions.Center;
             qrPlaceholder.color = new Color(0.62f, 0.72f, 0.84f, 1f);
 
@@ -1224,19 +1239,37 @@ namespace VRVideo.Editor
             qrImgObj.transform.SetParent(qrBox.transform, false);
             RectTransform qrImgRt = qrImgObj.AddComponent<RectTransform>();
             qrImgRt.anchoredPosition = Vector2.zero;
-            qrImgRt.sizeDelta = new Vector2(220f, 220f);
+            qrImgRt.sizeDelta = new Vector2(180f, 180f);
             RawImage qrRaw = qrImgObj.AddComponent<RawImage>();
             qrRaw.color = Color.white;
             qrRaw.enabled = false;
             ui.remoteQrImage = qrRaw;
+
+            // In-World Room PIN Lock Row (Master/Owner Only; PIN visible only in VRChat)
+            ui.worldPinValueLabel = CreateLabel(tabDisp.transform, "WorldPinValueLabel", "WORLD PIN: OFF", new Vector2(185f, -134f), new Vector2(210f, 36f), 16f);
+            ui.worldPinValueLabel.alignment = TextAlignmentOptions.Center;
+            ui.worldPinValueLabel.color = new Color(0.99f, 0.83f, 0.30f, 1f);
+            ui.worldPinValueLabel.fontStyle = FontStyles.Bold;
+            ui.worldPinValueLabel.enableWordWrapping = false;
+            ui.worldPinValueLabel.overflowMode = TextOverflowModes.Ellipsis;
+
+            Button worldPinToggleBtn;
+            ui.worldPinToggleLabel = CreateButtonWithRef(tabDisp.transform, "WorldPinToggleBtn", "World PIN: OFF", new Vector2(380f, -134f), new Vector2(162f, 36f), ui, "OnToggleWorldPinPressed", out worldPinToggleBtn);
+            worldPinToggleBtn.GetComponent<Image>().color = new Color(0.42f, 0.28f, 0.08f, 1f);
+            ui.worldPinToggleLabel.fontSize = 14f;
+
+            Button regenPinBtn;
+            TextMeshProUGUI regenPinLabel = CreateButtonWithRef(tabDisp.transform, "RegenWorldPinBtn", "New PIN", new Vector2(528f, -134f), new Vector2(116f, 36f), ui, "OnRegenerateWorldPinPressed", out regenPinBtn);
+            regenPinBtn.GetComponent<Image>().color = new Color(0.24f, 0.28f, 0.40f, 1f);
+            regenPinLabel.fontSize = 14f;
 
             ui.remoteUrlLabel = null;
             ui.remoteUrlInputField = CreateReadOnlyCopyField(
                 tabDisp.transform,
                 "RemoteUrlInputField",
                 "Select Room 1-512 to connect phone remote",
-                new Vector2(335f, -196f),
-                new Vector2(490f, 42f),
+                new Vector2(335f, -188f),
+                new Vector2(490f, 40f),
                 14.5f);
 
             // ---- Always-Visible Side QR Remote Wing (Right Edge of ControlPanelCanvas) ----
@@ -1259,14 +1292,14 @@ namespace VRVideo.Editor
             Image sideAccentImg = sideAccentObj.AddComponent<Image>();
             sideAccentImg.color = new Color(0.20f, 0.83f, 0.60f, 1f);
 
-            TextMeshProUGUI sideHeader = CreateLabel(sideQrPanel.transform, "SideQrHeader", "YOUTUBE / TWITCH REMOTE", new Vector2(0f, 282f), new Vector2(304f, 30f), 16f);
+            TextMeshProUGUI sideHeader = CreateLabel(sideQrPanel.transform, "SideQrHeader", "WEB REMOTE (YT/TWITCH/SC)", new Vector2(0f, 282f), new Vector2(304f, 30f), 15.5f);
             sideHeader.alignment = TextAlignmentOptions.Center;
             sideHeader.color = new Color(0.20f, 0.88f, 0.68f, 1f);
             sideHeader.fontStyle = FontStyles.Bold;
             sideHeader.enableWordWrapping = false;
             sideHeader.overflowMode = TextOverflowModes.Ellipsis;
 
-            TextMeshProUGUI sideSubtitle = CreateLabel(sideQrPanel.transform, "SideQrSubtitle", "PC, Quest & iOS (No local yt-dlp)", new Vector2(0f, 252f), new Vector2(304f, 24f), 13f);
+            TextMeshProUGUI sideSubtitle = CreateLabel(sideQrPanel.transform, "SideQrSubtitle", "PC, Quest & iOS (Spotify + Karaoke)", new Vector2(0f, 252f), new Vector2(304f, 24f), 12.5f);
             sideSubtitle.alignment = TextAlignmentOptions.Center;
             sideSubtitle.color = new Color(0.72f, 0.80f, 0.90f, 1f);
             sideSubtitle.enableWordWrapping = false;
@@ -1283,12 +1316,12 @@ namespace VRVideo.Editor
             GameObject sideQrCard = new GameObject("SideQrCardBackdrop");
             sideQrCard.transform.SetParent(sideQrPanel.transform, false);
             RectTransform sideQrCardRt = sideQrCard.AddComponent<RectTransform>();
-            sideQrCardRt.anchoredPosition = new Vector2(0f, 36f);
-            sideQrCardRt.sizeDelta = new Vector2(266f, 266f);
+            sideQrCardRt.anchoredPosition = new Vector2(0f, 48f);
+            sideQrCardRt.sizeDelta = new Vector2(246f, 246f);
             Image sideQrCardImg = sideQrCard.AddComponent<Image>();
             sideQrCardImg.color = Color.white;
 
-            TextMeshProUGUI sideQrPlaceholder = CreateLabel(sideQrCard.transform, "SideQrPlaceholderLabel", "Loading QR...", Vector2.zero, new Vector2(230f, 48f), 15f);
+            TextMeshProUGUI sideQrPlaceholder = CreateLabel(sideQrCard.transform, "SideQrPlaceholderLabel", "Loading QR...", Vector2.zero, new Vector2(210f, 48f), 15f);
             sideQrPlaceholder.alignment = TextAlignmentOptions.Center;
             sideQrPlaceholder.color = new Color(0.20f, 0.25f, 0.34f, 1f);
 
@@ -1296,7 +1329,7 @@ namespace VRVideo.Editor
             sideQrImgObj.transform.SetParent(sideQrCard.transform, false);
             RectTransform sideQrImgRt = sideQrImgObj.AddComponent<RectTransform>();
             sideQrImgRt.anchoredPosition = Vector2.zero;
-            sideQrImgRt.sizeDelta = new Vector2(248f, 248f);
+            sideQrImgRt.sizeDelta = new Vector2(230f, 230f);
             RawImage sideQrRaw = sideQrImgObj.AddComponent<RawImage>();
             sideQrRaw.color = Color.white;
             sideQrRaw.enabled = false;
@@ -1307,32 +1340,52 @@ namespace VRVideo.Editor
                 sideQrPanel.transform,
                 "SideQrUrlInputField",
                 "Select Room 1-512",
-                new Vector2(0f, -142f),
-                new Vector2(300f, 44f),
+                new Vector2(0f, -106f),
+                new Vector2(300f, 40f),
                 13.5f);
+
+            ui.sideQrWorldPinLabel = CreateLabel(sideQrPanel.transform, "SideQrWorldPinLabel", "World PIN: OFF (Open)", new Vector2(0f, -152f), new Vector2(300f, 30f), 15f);
+            ui.sideQrWorldPinLabel.alignment = TextAlignmentOptions.Center;
+            ui.sideQrWorldPinLabel.color = new Color(0.99f, 0.83f, 0.30f, 1f);
+            ui.sideQrWorldPinLabel.fontStyle = FontStyles.Bold;
+            ui.sideQrWorldPinLabel.enableWordWrapping = false;
+            ui.sideQrWorldPinLabel.overflowMode = TextOverflowModes.Ellipsis;
 
             Button sideNewRoomBtn;
             TextMeshProUGUI sideNewRoomLabel = CreateButtonWithRef(
                 sideQrPanel.transform,
                 "SideNewFreeRemoteRoomBtn",
                 "New Room",
-                new Vector2(0f, -194f),
-                new Vector2(220f, 36f),
+                new Vector2(-76f, -196f),
+                new Vector2(144f, 36f),
                 ui,
                 "OnNewFreeRemoteRoomPressed",
                 out sideNewRoomBtn);
             sideNewRoomBtn.GetComponent<Image>().color = new Color(0.10f, 0.45f, 0.34f, 1f);
             sideNewRoomLabel.fontSize = 14f;
 
+            Button sidePinBtn;
+            TextMeshProUGUI sidePinLabel = CreateButtonWithRef(
+                sideQrPanel.transform,
+                "SideWorldPinToggleBtn",
+                "World PIN",
+                new Vector2(76f, -196f),
+                new Vector2(144f, 36f),
+                ui,
+                "OnToggleWorldPinPressed",
+                out sidePinBtn);
+            sidePinBtn.GetComponent<Image>().color = new Color(0.42f, 0.28f, 0.08f, 1f);
+            sidePinLabel.fontSize = 14f;
+
             GameObject sideDividerObj = new GameObject("SideQrDivider");
             sideDividerObj.transform.SetParent(sideQrPanel.transform, false);
             RectTransform sideDividerRt = sideDividerObj.AddComponent<RectTransform>();
-            sideDividerRt.anchoredPosition = new Vector2(0f, -226f);
+            sideDividerRt.anchoredPosition = new Vector2(0f, -228f);
             sideDividerRt.sizeDelta = new Vector2(276f, 2f);
             Image sideDividerImg = sideDividerObj.AddComponent<Image>();
             sideDividerImg.color = new Color(0.20f, 0.83f, 0.60f, 0.30f);
 
-            TextMeshProUGUI sideFooter = CreateLabel(sideQrPanel.transform, "SideQrFooterLabel", "Click URL to copy or scan QR!", new Vector2(0f, -268f), new Vector2(298f, 54f), 14f);
+            TextMeshProUGUI sideFooter = CreateLabel(sideQrPanel.transform, "SideQrFooterLabel", "Click URL to copy or scan QR!", new Vector2(0f, -270f), new Vector2(298f, 52f), 14f);
             sideFooter.alignment = TextAlignmentOptions.Center;
             sideFooter.color = new Color(0.84f, 0.94f, 0.90f, 1f);
             sideFooter.fontStyle = FontStyles.Bold;

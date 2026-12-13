@@ -17,7 +17,8 @@
     "get-configuration": "Konfiguration abrufen",
     "configure-module": "VR-Video konfigurieren",
     "update-ytdlp": "yt-dlp-Extraktoren aktualisieren",
-    "manage-community": "Community-Katalog moderieren"
+    "manage-community": "Community-Katalog moderieren",
+    "manage-rooms": "Aktive VRChat-Räume verwalten"
   },
   "task": {
     "cannot_create_task": "Task {action} konnte nicht erstellt werden"
@@ -62,7 +63,22 @@
     "no_services": "Keine Dienste",
     "no_images": "Keine Images",
     "no_volumes": "Keine Volumes",
-    "node": "Knoten"
+    "node": "Knoten",
+    "active_rooms": "Aktive VRChat-Räume",
+    "refresh_rooms": "Aktualisieren",
+    "no_active_rooms": "Keine aktiven VRChat-Räume",
+    "no_active_rooms_desc": "Räume mit eingereihten Medien oder aktiven VRChat-Welt-Verbindungen erscheinen hier automatisch.",
+    "room_col_room": "Raum",
+    "room_col_status": "Status",
+    "room_col_queue": "Warteschlange",
+    "room_col_actions": "Aktionen",
+    "room_connected": "Verbunden",
+    "room_connected_ago": "Verbunden (vor {seconds}s)",
+    "room_idle": "Leerlauf",
+    "room_pin_protected": "PIN",
+    "clear_room": "Leeren",
+    "room_cleared": "{room} geleert ({count} Eintrag/Einträge entfernt).",
+    "rooms_backend_offline": "VR-Video-Backend derzeit nicht erreichbar"
   },
   "settings": {
     "title": "Einstellungen",
@@ -79,7 +95,11 @@
     "max_height_mobile": "Maximale Videohöhe (Quest / Android / iOS)",
     "section_media_features": "Untertitel, SponsorBlock & Mobile-Transcoding",
     "enable_subtitles": "Untertitel-Extraktion aktivieren (SRT / VTT für In-World-CC)",
+    "enable_karaoke_lyrics": "Automatische Synchron-Lyrics für Karaoke aktivieren (LRCLIB-Fallback)",
+    "enable_karaoke_lyrics_hint": "Lädt kostenlose synchronisierte .lrc-Songtexte über lrclib.net für Audio-/Musik-Tracks, wenn keine eigenen Untertitel vorliegen.",
     "enable_sponsorblock": "SponsorBlock-Skip-Segmente für YouTube aktivieren",
+    "twitch_prefer_master_hls": "Adaptives Twitch-Master-HLS bevorzugen (Opt-in)",
+    "twitch_prefer_master_hls_hint": "Standardmäßig deaktiviert für stabile feste H.264-Varianten (1080p60/936p60 auf PC, 720p auf Quest/iOS). Aktivieren, um adaptives Twitch-HLS an AVPro durchzureichen.",
     "preferred_audio_lang": "Bevorzugte Audiosprache (Jellyfin / Mehrkanal-Audio)",
     "audio_lang_auto": "Automatisch (Quell-Standard)",
     "audio_lang_deu": "Deutsch (deu)",
@@ -92,6 +112,10 @@
     "section_portal_remote": "Öffentliches Web-Portal & Smartphone-Remote",
     "enable_public_search": "Live-Suche im öffentlichen Web-Portal aktivieren (/api/v1/search)",
     "enable_web_remote_rooms": "QR-Web-Remote-Räume aktivieren (Room 01-512)",
+    "abandoned_room_clear_minutes": "Verlassene Räume automatisch leeren nach letztem VRChat-Poll (Minuten, 5-720)",
+    "abandoned_room_clear_hint": "Löscht Warteschlange, PIN und Raum-Label automatisch, sobald keine VRChat-Welt den Raum mehr abfragt. Aktive Welten bleiben dauerhaft bestehen.",
+    "enable_spotify_bridge": "Spotify-Metadaten-Bridge aktivieren (DRM-freies Audio-Matching)",
+    "enable_spotify_bridge_hint": "Liest öffentliche Spotify-Track-, Album- und Playlist-Metadaten aus und findet passende freie YouTube-/SoundCloud-Audiostreams ohne Login oder API-Key.",
     "notice": "In-World-Hinweisbanner (optional)",
     "playlists_vr_hint": "Verwaltete Playlists erscheinen direkt als 1-Klick-Buttons in VR (Tab 1) — ganz ohne Smartphone.",
     "insert_live_channels_template": "Live-Kanäle-Vorlage (Twitch & YouTube) einfügen",

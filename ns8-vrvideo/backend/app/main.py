@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import os
 import re
+import secrets
+import tempfile
 import time
 import uuid
 from collections import deque
@@ -69,6 +72,7 @@ from .rooms import (
     RoomEnqueueRequest,
     RoomError,
     RoomManager,
+    RoomMetaRequest,
     RoomNotFoundError,
     RoomPinError,
     RoomPinRequest,
@@ -77,6 +81,12 @@ from .rooms import (
 from .search import LiveSearchService, redact_api_key, sanitize_search_query
 from .security import UnsafeUrlError, validate_external_url_async
 from .server_lists import ServerListManager
+from .spotify_bridge import (
+    SpotifyBridgeError,
+    SpotifyBridgeService,
+    SpotifyResolveRequest,
+    parse_spotify_url,
+)
 from .store import StateStore
 from .subtitles import SubtitleError, SubtitleManager
 from .thumbnails import ThumbnailError, ThumbnailProxy
@@ -159,6 +169,12 @@ def _error_response(status_code: int, code: ErrorCode, message: str, details: ob
     return JSONResponse(status_code=status_code, content=envelope.model_dump(exclude_none=True))
 
 
+def _verify_internal_token(request: Request, runtime: AppRuntime) -> bool:
+    expected = runtime.internal_token
+    provided = (request.headers.get("x-vrvideo-internal-token") or "").strip()
+    return bool(expected and provided and hmac.compare_digest(provided, expected))
+
+
 def _sanitize_proxy_content_type(raw_ct: str | None, fallback: str) -> str:
     ct = (raw_ct or "").split(";", 1)[0].strip().lower()
     if any(ct.startswith(prefix) for prefix in SAFE_PROXY_CONTENT_TYPES):
@@ -234,6 +250,7 @@ class AppRuntime:
         subtitle_manager: SubtitleManager | None = None,
         transcode_manager: TranscodeManager | None = None,
         hls_proxy: HlsProxyStore | None = None,
+        spotify_bridge: SpotifyBridgeService | None = None,
     ) -> None:
         self.store = StateStore(data_dir)
         self.updater = updater or YtdlpUpdater(ytdlp_dir)
@@ -270,6 +287,12 @@ class AppRuntime:
             resolve_dns=self.resolver._resolve_dns,
         )
         self.hls_proxy = hls_proxy or HlsProxyStore()
+        self.spotify_bridge = spotify_bridge or SpotifyBridgeService(
+            http_client=http_client,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
+        )
+        self.internal_token: str = ""
         self.enable_background_tasks = enable_background_tasks
         self.rate_limiter = SimpleRateLimiter(max_requests=relay_rate_limit_per_min, window_seconds=60.0)
         self.search_rate_limiter = SimpleRateLimiter(max_requests=search_rate_limit_per_min, window_seconds=60.0)
@@ -287,9 +310,31 @@ class AppRuntime:
         self._http_client: httpx.AsyncClient | None = http_client
         self._last_ytdlp_version: str = self.updater.detect_version_sync()
 
+    def _init_internal_token(self) -> str:
+        """Generate and persist a 32-byte hex loopback admin token with 0600 permissions on POSIX."""
+        token = secrets.token_hex(32)
+        self.store.ensure_dir()
+        token_path = self.store.data_dir / ".internal-token"
+        fd, tmp_name = tempfile.mkstemp(dir=str(self.store.data_dir), prefix=".tmp-tok-")
+        try:
+            if os.name == "posix":
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(token + "\n")
+            os.replace(tmp_name, token_path)
+            if os.name == "posix":
+                os.chmod(token_path, 0o600)
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+        self.internal_token = token
+        return token
+
     async def startup(self) -> None:
         self.store.ensure_dir()
         self.updater.ensure_dir()
+        self._init_internal_token()
         if self._http_client is None:
             # Never auto-follow redirects — every redirect hop is SSRF-validated manually.
             self._http_client = httpx.AsyncClient(
@@ -301,10 +346,12 @@ class AppRuntime:
         self.thumbnail_proxy.set_http_client(self._http_client)
         self.search_service.set_http_client(self._http_client)
         self.subtitle_manager.set_http_client(self._http_client)
+        self.spotify_bridge.set_http_client(self._http_client)
         await self.reload_from_disk()
         if self.enable_background_tasks:
             self._tasks.append(asyncio.create_task(self._config_watch_loop(), name="config-watch"))
             self._tasks.append(asyncio.create_task(self._playlist_refresh_loop(), name="playlist-refresh"))
+            self._tasks.append(asyncio.create_task(self._room_cleanup_loop(), name="room-cleanup"))
             self._tasks.append(asyncio.create_task(self._ytdlp_update_loop(), name="ytdlp-auto-update"))
 
     async def shutdown(self) -> None:
@@ -333,6 +380,7 @@ class AppRuntime:
     async def reload_from_disk(self) -> None:
         self.settings = self.store.load_settings()
         self.transcode_manager.configure_concurrency(self.settings.maxConcurrentTranscodes)
+        self.room_manager.configure_abandoned_clear_minutes(self.settings.abandonedRoomClearMinutes)
         loaded_community = self.store.load_community_entries()
         if self.settings.communityMaxEntries > 0:
             cap = min(self.settings.communityMaxEntries, self.community_hard_storage_cap)
@@ -341,6 +389,7 @@ class AppRuntime:
         self.community_entries = loaded_community[:cap]
         self.server_list_sources = self.store.load_server_list_sources()
         self.search_service.clear_cache()
+        self.spotify_bridge.clear_cache()
         self.store.has_config_changed()
         await self.rebuild_catalog_with_community()
         await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
@@ -374,6 +423,16 @@ class AppRuntime:
                 self.room_manager.cleanup_expired()
             except Exception as exc:
                 logger.exception("Error refreshing playlists: %s", exc)
+
+    async def _room_cleanup_loop(self) -> None:
+        while True:
+            await asyncio.sleep(60.0)
+            try:
+                expired = self.room_manager.cleanup_expired()
+                if expired:
+                    logger.info("Auto-cleared %d abandoned/inactive rooms.", len(expired))
+            except Exception as exc:
+                logger.exception("Error cleaning up abandoned rooms: %s", exc)
 
     async def _ytdlp_update_loop(self) -> None:
         while True:
@@ -792,6 +851,7 @@ def create_app(
     subtitle_manager: SubtitleManager | None = None,
     transcode_manager: TranscodeManager | None = None,
     hls_proxy: HlsProxyStore | None = None,
+    spotify_bridge: SpotifyBridgeService | None = None,
 ) -> FastAPI:
     resolved_data = data_dir or Path(os.environ.get("VRVIDEO_DATA_DIR", "/data/state"))
     resolved_ytdlp = ytdlp_dir or Path(os.environ.get("VRVIDEO_YTDLP_DIR", "/data/ytdlp"))
@@ -811,6 +871,7 @@ def create_app(
         subtitle_manager=subtitle_manager,
         transcode_manager=transcode_manager,
         hls_proxy=hls_proxy,
+        spotify_bridge=spotify_bridge,
     )
 
     @asynccontextmanager
@@ -979,9 +1040,43 @@ def create_app(
         runtime.community_submit_limiter.record(client_ip)
         runtime.community_global_limiter.record("__global__")
 
+        raw_submit_url = body.url.strip()
+        sp_title = ""
+        sp_artist = ""
+        spotify_bridged = False
+        parsed_sp = parse_spotify_url(raw_submit_url)
+        if parsed_sp is not None:
+            if not runtime.settings.enableSpotifyBridge:
+                return _error_response(403, "INVALID_URL", "Spotify metadata bridge is disabled on this server.")
+            if parsed_sp[0] != "track":
+                return _error_response(
+                    400,
+                    "INVALID_URL",
+                    "Only individual Spotify track links can be submitted directly to Community; use /api/v1/spotify/resolve for playlists or albums.",
+                )
+            try:
+                sp_matched = await runtime.spotify_bridge.resolve_track(
+                    parsed_sp[1],
+                    search_service=runtime.search_service,
+                    settings=runtime.settings,
+                )
+            except SpotifyBridgeError as exc:
+                err_code: ErrorCode = "INVALID_URL" if exc.status_code == 400 else "UPSTREAM_UNAVAILABLE"
+                return _error_response(exc.status_code, err_code, str(exc))
+            if not sp_matched.get("matchedUrl"):
+                return _error_response(
+                    502,
+                    "EXTRACTION_FAILED",
+                    "No playable audio match found for this Spotify track.",
+                )
+            raw_submit_url = str(sp_matched["matchedUrl"])
+            sp_title = str(sp_matched.get("title") or "")
+            sp_artist = str(sp_matched.get("artist") or "")
+            spotify_bridged = True
+
         try:
             validated_url = await validate_external_url_async(
-                body.url.strip(),
+                raw_submit_url,
                 allowed_domains=runtime.settings.allowedDomains or None,
                 blocked_domains=runtime.settings.blockedDomains or None,
                 dns_resolver=runtime.resolver._dns_resolver,
@@ -991,14 +1086,17 @@ def create_app(
             return _error_response(400, "INVALID_URL", str(exc))
 
         if body.mediaType == "auto":
-            detected: MediaType = infer_media_type_hint(
-                validated_url, runtime.settings.defaults.audioExtensions
-            )
+            if spotify_bridged:
+                detected: MediaType = "audio"
+            else:
+                detected = infer_media_type_hint(
+                    validated_url, runtime.settings.defaults.audioExtensions
+                )
         else:
             detected = body.mediaType
 
-        clean_title = sanitize_text(body.title, 120) or default_title_from_url(validated_url)
-        clean_artist = sanitize_text(body.artist, 80)
+        clean_title = sanitize_text(body.title or sp_title, 120) or default_title_from_url(validated_url)
+        clean_artist = sanitize_text(body.artist or sp_artist, 80)
         clean_by = sanitize_text(body.submittedBy, 40)
         dedupe_key = canonical_dedupe_key(validated_url)
 
@@ -1103,6 +1201,10 @@ def create_app(
             "subtitlesEnabled": runtime.settings.enableSubtitles,
             "sponsorBlockEnabled": runtime.settings.enableSponsorBlock,
             "mobileTranscodeEnabled": runtime.settings.enableMobileTranscode,
+            "abandonedRoomClearMinutes": runtime.settings.abandonedRoomClearMinutes,
+            "enableSpotifyBridge": runtime.settings.enableSpotifyBridge,
+            "enableKaraokeLyrics": runtime.settings.enableKaraokeLyrics,
+            "twitchPreferMasterHls": runtime.settings.twitchPreferMasterHls,
         }
 
     @app.get("/api/v1/config.json")
@@ -1350,6 +1452,10 @@ def create_app(
                 settings=runtime.settings,
                 cache_key=f"cat:{slot}:{target.sourceId}",
                 jellyfin_api_key=target.jellyfinApiKey,
+                title=target.title,
+                artist=target.artist,
+                duration=target.duration,
+                media_type=target.mediaType,
             )
         except SubtitleError as exc:
             code: ErrorCode = (
@@ -1384,6 +1490,10 @@ def create_app(
                 settings=runtime.settings,
                 cache_key=f"sl:{slot}:{target.listId}:{target.jellyfinItemId}",
                 jellyfin_api_key=target.jellyfinApiKey,
+                title=target.title,
+                artist=target.subtitle if target.mediaType == "audio" else "",
+                duration=target.duration,
+                media_type=target.mediaType,
             )
         except SubtitleError as exc:
             code: ErrorCode = (
@@ -1393,6 +1503,76 @@ def create_app(
             )
             return _error_response(exc.status_code, code, str(exc))
         return JSONResponse(content=payload, headers={"Cache-Control": "public, max-age=1800"})
+
+    @app.get("/api/v1/dyn/subs/{slot}.json")
+    async def get_dynamic_slot_subtitles(
+        slot: int,
+        lang: str = Query(default="auto", max_length=16),
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableSubtitles:
+            return _error_response(403, "INVALID_URL", "Subtitles are disabled on this server.")
+        if slot < 0 or slot >= MAX_DYNAMIC_SLOTS:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Dynamic slot {slot} is out of valid range 0..{MAX_DYNAMIC_SLOTS - 1}.",
+                details={"slot": slot},
+            )
+        try:
+            target = runtime.room_manager.get_dynamic_slot(slot)
+        except (RoomNotFoundError, RoomSlotNotFoundError) as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        if target is None:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Dynamic slot {slot} is not assigned.",
+                details={"slot": slot},
+            )
+        eff_lang = lang if lang and lang != "auto" else runtime.settings.preferredAudioLang
+        try:
+            payload = await runtime.subtitle_manager.get_subtitles_for_url(
+                target.source_url,
+                preferred_lang=eff_lang,
+                settings=runtime.settings,
+                cache_key=f"dyn:{slot}:{target.room}:{target.seq}",
+                title=target.title,
+                artist=target.artist,
+                duration=target.duration,
+                media_type=target.media_type,
+            )
+        except SubtitleError as exc:
+            code: ErrorCode = (
+                "SLOT_NOT_FOUND"
+                if exc.status_code == 404
+                else ("INVALID_URL" if exc.status_code in (400, 413) else "UPSTREAM_UNAVAILABLE")
+            )
+            return _error_response(exc.status_code, code, str(exc))
+        return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
+
+    # ------------------------------------------------------------------
+    # Spotify Public Metadata Bridge (v1.8): DRM-free track/album/playlist matching
+    # ------------------------------------------------------------------
+
+    @app.post("/api/v1/spotify/resolve")
+    async def resolve_spotify_metadata(body: SpotifyResolveRequest, request: Request) -> JSONResponse:
+        if not runtime.settings.enableSpotifyBridge:
+            return _error_response(403, "INVALID_URL", "Spotify metadata bridge is disabled on this server.")
+        client_ip = _get_client_ip(request)
+        if not runtime.search_rate_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Spotify resolve rate limit exceeded. Please retry shortly.")
+        try:
+            payload = await runtime.spotify_bridge.resolve_url(
+                body.url,
+                search_service=runtime.search_service,
+                settings=runtime.settings,
+            )
+        except SpotifyBridgeError as exc:
+            code: ErrorCode = "INVALID_URL" if exc.status_code == 400 else "UPSTREAM_UNAVAILABLE"
+            return _error_response(exc.status_code, code, str(exc))
+        return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
 
     # ------------------------------------------------------------------
     # Live Search (v1.4): Jellyfin + cached json_catalog + YouTube
@@ -1503,17 +1683,66 @@ def create_app(
             runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(403, "INVALID_URL", "Invalid room PIN.")
 
+        enq_title = body.title
+        enq_artist = body.artist
+        enq_duration = body.duration
+        enq_thumb = body.thumbnailUrl.strip()
+        enq_thumb_from_spotify = False
+        enq_has_subs = body.hasSubtitles
+        raw_input_url = body.url.strip()
+        spotify_bridged = False
+
+        parsed_sp = parse_spotify_url(raw_input_url)
+        if parsed_sp is not None:
+            if not runtime.settings.enableSpotifyBridge:
+                return _error_response(403, "INVALID_URL", "Spotify metadata bridge is disabled on this server.")
+            if parsed_sp[0] != "track":
+                return _error_response(
+                    400,
+                    "INVALID_URL",
+                    "Spotify albums and playlists must be resolved via /api/v1/spotify/resolve first.",
+                )
+            try:
+                sp_matched = await runtime.spotify_bridge.resolve_track(
+                    parsed_sp[1],
+                    search_service=runtime.search_service,
+                    settings=runtime.settings,
+                )
+            except SpotifyBridgeError as exc:
+                err_code: ErrorCode = "INVALID_URL" if exc.status_code == 400 else "UPSTREAM_UNAVAILABLE"
+                return _error_response(exc.status_code, err_code, str(exc))
+            if not sp_matched.get("matchedUrl"):
+                return _error_response(
+                    502,
+                    "EXTRACTION_FAILED",
+                    "No playable audio match found for this Spotify track.",
+                )
+            raw_input_url = str(sp_matched["matchedUrl"])
+            enq_title = enq_title or str(sp_matched.get("title") or "")
+            enq_artist = enq_artist or str(sp_matched.get("artist") or "")
+            if enq_duration <= 0.0:
+                enq_duration = float(sp_matched.get("duration") or 0.0)
+            if not enq_thumb and sp_matched.get("thumbnailUrl"):
+                enq_thumb = str(sp_matched["thumbnailUrl"]).strip()
+                enq_thumb_from_spotify = True
+            enq_has_subs = enq_has_subs or (
+                runtime.settings.enableSubtitles and runtime.settings.enableKaraokeLyrics
+            )
+            spotify_bridged = True
+
         detected_type: MediaType
-        if body.mediaType == "auto":
+        if spotify_bridged and body.mediaType == "auto":
+            detected_type = "audio"
+        elif body.mediaType == "auto":
             detected_type = infer_media_type_hint(
-                body.url.strip(), runtime.settings.defaults.audioExtensions
+                raw_input_url, runtime.settings.defaults.audioExtensions
             )
         else:
             detected_type = body.mediaType
 
         internal_url = ""
         public_url = ""
-        if body.jellyfinItemId and body.sourceId:
+        if body.jellyfinItemId and body.sourceId and not spotify_bridged:
             resolved_jf = LiveSearchService.resolve_jellyfin_playable_url(
                 body.sourceId,
                 body.jellyfinItemId,
@@ -1524,9 +1753,8 @@ def create_app(
                 internal_url, public_url = resolved_jf
 
         if not internal_url:
-            raw_url = body.url.strip()
-            public_url = redact_api_key(raw_url)
-            internal_url = LiveSearchService.attach_jellyfin_api_key(raw_url, runtime.server_list_sources)
+            public_url = redact_api_key(raw_input_url)
+            internal_url = LiveSearchService.attach_jellyfin_api_key(raw_input_url, runtime.server_list_sources)
 
         try:
             validated_internal = await validate_external_url_async(
@@ -1536,19 +1764,26 @@ def create_app(
                 dns_resolver=runtime.resolver._dns_resolver,
                 resolve_dns=runtime.resolver._resolve_dns,
             )
-            validated_thumb = ""
-            if body.thumbnailUrl.strip():
+        except UnsafeUrlError as exc:
+            return _error_response(400, "INVALID_URL", str(exc))
+
+        validated_thumb = ""
+        if enq_thumb:
+            try:
                 validated_thumb = await validate_external_url_async(
-                    body.thumbnailUrl.strip(),
+                    enq_thumb,
                     allowed_domains=runtime.settings.allowedDomains or None,
                     blocked_domains=runtime.settings.blockedDomains or None,
                     dns_resolver=runtime.resolver._dns_resolver,
                     resolve_dns=runtime.resolver._resolve_dns,
                 )
-        except UnsafeUrlError as exc:
-            return _error_response(400, "INVALID_URL", str(exc))
+            except UnsafeUrlError as exc:
+                if enq_thumb_from_spotify:
+                    validated_thumb = ""
+                else:
+                    return _error_response(400, "INVALID_URL", str(exc))
 
-        if body.mediaType == "auto":
+        if body.mediaType == "auto" and not spotify_bridged:
             detected_type = infer_media_type_hint(
                 validated_internal, runtime.settings.defaults.audioExtensions
             )
@@ -1562,15 +1797,15 @@ def create_app(
                 room,
                 source_url=validated_internal,
                 public_source_url=public_url,
-                title=body.title,
-                artist=body.artist,
-                duration=body.duration,
+                title=enq_title,
+                artist=enq_artist,
+                duration=enq_duration,
                 media_type=detected_type,
                 preferred_backend=preferred_backend,
                 submitted_by=body.submittedBy,
                 pin=body.pin,
                 thumbnail_url=validated_thumb,
-                has_subtitles=body.hasSubtitles,
+                has_subtitles=enq_has_subs,
                 play_now=body.playNow,
             )
         except RoomPinError as exc:
@@ -1593,6 +1828,48 @@ def create_app(
                 "revision": state["revision"],
                 "item": target.to_state_item(),
             },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/meta")
+    async def set_room_meta(room: int, body: RoomMetaRequest, request: Request) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room metadata rate limit exceeded. Please retry shortly.")
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        try:
+            clean_label = runtime.room_manager.set_room_label(room, body.label, pin=body.pin)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403:
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={"ok": True, "room": room, "roomLabel": clean_label},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/v1/internal/rooms")
+    async def internal_list_active_rooms(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        rooms = runtime.room_manager.list_active_rooms_summary()
+        return JSONResponse(content={"rooms": rooms}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/v1/internal/rooms/{room}/clear")
+    async def internal_clear_room(room: int, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            cleared = runtime.room_manager.admin_clear_room(room)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        return JSONResponse(
+            content={"ok": True, "room": room, "cleared": cleared},
             headers={"Cache-Control": "no-store"},
         )
 

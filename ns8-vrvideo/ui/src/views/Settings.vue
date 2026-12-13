@@ -135,6 +135,19 @@
               <template slot="text-right">{{ $t("common.enabled") }}</template>
             </NsToggle>
             <NsToggle
+              value="enableKaraokeLyrics"
+              :label="$t('settings.enable_karaoke_lyrics')"
+              v-model="enableKaraokeLyrics"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.enable_karaoke_lyrics_hint") }}
+            </p>
+            <NsToggle
               value="enableSponsorBlock"
               :label="$t('settings.enable_sponsorblock')"
               v-model="enableSponsorBlock"
@@ -144,6 +157,19 @@
               <template slot="text-left">{{ $t("common.disabled") }}</template>
               <template slot="text-right">{{ $t("common.enabled") }}</template>
             </NsToggle>
+            <NsToggle
+              value="twitchPreferMasterHls"
+              :label="$t('settings.twitch_prefer_master_hls')"
+              v-model="twitchPreferMasterHls"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.twitch_prefer_master_hls_hint") }}
+            </p>
             <cv-select
               :label="$t('settings.preferred_audio_lang')"
               v-model="preferredAudioLang"
@@ -217,6 +243,32 @@
               <template slot="text-left">{{ $t("common.disabled") }}</template>
               <template slot="text-right">{{ $t("common.enabled") }}</template>
             </NsToggle>
+            <NsTextInput
+              type="number"
+              min="5"
+              max="720"
+              :label="$t('settings.abandoned_room_clear_minutes')"
+              :helper-text="$t('settings.abandoned_room_clear_hint')"
+              v-model.number="abandonedRoomClearMinutes"
+              :disabled="
+                loading.getConfiguration ||
+                loading.configureModule ||
+                !enableWebRemoteRooms
+              "
+            />
+            <NsToggle
+              value="enableSpotifyBridge"
+              :label="$t('settings.enable_spotify_bridge')"
+              v-model="enableSpotifyBridge"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.enable_spotify_bridge_hint") }}
+            </p>
 
             <NsTextInput
               :label="$t('settings.notice')"
@@ -311,6 +363,10 @@ export default {
       preferredAudioLang: "auto",
       enablePublicSearch: true,
       enableWebRemoteRooms: true,
+      abandonedRoomClearMinutes: 15,
+      enableSpotifyBridge: true,
+      enableKaraokeLyrics: true,
+      twitchPreferMasterHls: false,
       notice: "",
       playlistsJson: "[]",
       loading: {
@@ -414,6 +470,19 @@ export default {
         cfg.enableWebRemoteRooms !== undefined
           ? Boolean(cfg.enableWebRemoteRooms)
           : true;
+      this.abandonedRoomClearMinutes = Math.max(
+        5,
+        Math.min(720, Math.round(Number(cfg.abandonedRoomClearMinutes) || 15))
+      );
+      this.enableSpotifyBridge =
+        cfg.enableSpotifyBridge !== undefined
+          ? Boolean(cfg.enableSpotifyBridge)
+          : true;
+      this.enableKaraokeLyrics =
+        cfg.enableKaraokeLyrics !== undefined
+          ? Boolean(cfg.enableKaraokeLyrics)
+          : true;
+      this.twitchPreferMasterHls = Boolean(cfg.twitchPreferMasterHls);
       this.notice = cfg.notice || "";
       this.playlistsJson = JSON.stringify(cfg.playlists || [], null, 2);
       this.loading.getConfiguration = false;
@@ -543,6 +612,13 @@ export default {
               : "auto",
             enablePublicSearch: Boolean(this.enablePublicSearch),
             enableWebRemoteRooms: Boolean(this.enableWebRemoteRooms),
+            abandonedRoomClearMinutes: Math.max(
+              5,
+              Math.min(720, Math.round(Number(this.abandonedRoomClearMinutes) || 15))
+            ),
+            enableSpotifyBridge: Boolean(this.enableSpotifyBridge),
+            enableKaraokeLyrics: Boolean(this.enableKaraokeLyrics),
+            twitchPreferMasterHls: Boolean(this.twitchPreferMasterHls),
             notice: this.notice,
             playlists: parsedPlaylists,
           },

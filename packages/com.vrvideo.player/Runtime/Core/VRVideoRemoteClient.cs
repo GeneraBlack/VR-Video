@@ -84,6 +84,7 @@ namespace VRVideo
         public VRCUrl[] dynamicPcSlots;
         public VRCUrl[] dynamicAndroidSlots;
         public VRCUrl[] dynamicIosSlots;
+        public VRCUrl[] dynamicSubtitleSlotUrls;
 
         [Header("Connected Core Controller")]
         public VRVideoPlayerCore core;
@@ -191,6 +192,8 @@ namespace VRVideo
         [HideInInspector] public int roomStateId = -1;
         [HideInInspector] public int roomStateRevision = -1;
         [HideInInspector] public bool roomStatePinProtected = false;
+        [HideInInspector] public bool roomStateWorldConnected = false;
+        [HideInInspector] public string roomStateLabel = "";
         [HideInInspector] public int roomStateItemCount = 0;
         [HideInInspector] public int[] roomStateItemSlots = new int[0];
         [HideInInspector] public int[] roomStateItemDynSlots = new int[0];
@@ -202,11 +205,14 @@ namespace VRVideo
         [HideInInspector] public bool[] roomStateItemHasSubtitles = new bool[0];
         [HideInInspector] public string[] roomStateItemSubmitters = new string[0];
         [HideInInspector] public bool[] roomStateItemPlayNow = new bool[0];
+        [HideInInspector] public string[] roomStateItemPinTags = new string[0];
 
-        // Active track subtitle cues (parsed from /api/v1/subs/{slot}.json or /api/v1/server-lists/subs/{slot}.json)
+        // Active track subtitle cues (parsed from /api/v1/subs/{slot}.json, /api/v1/server-lists/subs/{slot}.json, or /api/v1/dyn/subs/{slot}.json)
         [HideInInspector] public string activeSubLang = "";
         [HideInInspector] public int activeSubSlot = -1;
         [HideInInspector] public bool activeSubIsServerList = false;
+        [HideInInspector] public bool activeSubIsDynamic = false;
+        [HideInInspector] public bool activeSubIsLyrics = false;
         [HideInInspector] public float[] activeSubStarts = new float[0];
         [HideInInspector] public float[] activeSubEnds = new float[0];
         [HideInInspector] public string[] activeSubTexts = new string[0];
@@ -219,6 +225,7 @@ namespace VRVideo
         private int[] _strQueuePrios;
         private int[] _strQueueMeta;
         private bool[] _strQueueIsServerList;
+        private bool[] _strQueueIsDynamic;
         private int[] _strQueueGens;
         private int _strQueueCount = 0;
 
@@ -226,6 +233,7 @@ namespace VRVideo
         private int _strInFlightKind = STR_KIND_NONE;
         private int _strInFlightMeta = -1;
         private bool _strInFlightIsServerList = false;
+        private bool _strInFlightIsDynamic = false;
         private int _strInFlightGen = 0;
         private string _strInFlightUrlStr = "";
         private float _strInFlightStartTime = 0f;
@@ -317,6 +325,7 @@ namespace VRVideo
             _strQueuePrios = new int[STRING_QUEUE_CAPACITY];
             _strQueueMeta = new int[STRING_QUEUE_CAPACITY];
             _strQueueIsServerList = new bool[STRING_QUEUE_CAPACITY];
+            _strQueueIsDynamic = new bool[STRING_QUEUE_CAPACITY];
             _strQueueGens = new int[STRING_QUEUE_CAPACITY];
 
             _imgQueueUrls = new VRCUrl[IMAGE_QUEUE_CAPACITY];
@@ -741,6 +750,40 @@ namespace VRVideo
             EnqueueStringRequest(pageUrl, STR_KIND_SL_PAGE, STR_PRIO_INTERACTIVE, pageIndex, false, 0, true);
         }
 
+        public bool HasDynamicSubtitlesForSlot(int dynSlot)
+        {
+            if (!enableRemoteService || !remoteSubtitlesEnabled) return false;
+            if (dynSlot < 0 || dynSlot >= VRVideoRules.MAX_DYNAMIC_SLOTS) return false;
+            if (dynamicSubtitleSlotUrls == null || dynSlot >= dynamicSubtitleSlotUrls.Length) return false;
+            return dynamicSubtitleSlotUrls[dynSlot] != null && !string.IsNullOrEmpty(dynamicSubtitleSlotUrls[dynSlot].Get());
+        }
+
+        public void RequestDynamicSubtitles(int dynSlot)
+        {
+            if (!HasDynamicSubtitlesForSlot(dynSlot))
+            {
+                ClearActiveSubtitles();
+                return;
+            }
+
+            if (activeSubCount > 0 && activeSubSlot == dynSlot && activeSubIsDynamic)
+            {
+                if (core != null) core.HandleRemoteSubtitlesUpdated();
+                return;
+            }
+
+            _subRequestGen++;
+            EnqueueStringRequestInternal(
+                dynamicSubtitleSlotUrls[dynSlot],
+                STR_KIND_SUBTITLES,
+                STR_PRIO_PLAYBACK,
+                dynSlot,
+                false,
+                true,
+                _subRequestGen,
+                true);
+        }
+
         public void RequestSubtitlesForSlot(int slot, bool isServerList)
         {
             if (!enableRemoteService || !remoteSubtitlesEnabled || slot < 0)
@@ -756,14 +799,14 @@ namespace VRVideo
                 return;
             }
 
-            if (activeSubCount > 0 && activeSubSlot == slot && activeSubIsServerList == isServerList)
+            if (activeSubCount > 0 && activeSubSlot == slot && activeSubIsServerList == isServerList && !activeSubIsDynamic)
             {
                 if (core != null) core.HandleRemoteSubtitlesUpdated();
                 return;
             }
 
             _subRequestGen++;
-            EnqueueStringRequest(pool[slot], STR_KIND_SUBTITLES, STR_PRIO_PLAYBACK, slot, isServerList, _subRequestGen, true);
+            EnqueueStringRequestInternal(pool[slot], STR_KIND_SUBTITLES, STR_PRIO_PLAYBACK, slot, isServerList, false, _subRequestGen, true);
         }
 
         public void ClearActiveSubtitles()
@@ -771,10 +814,12 @@ namespace VRVideo
             _subRequestGen++;
             RemoveQueuedStringKind(STR_KIND_SUBTITLES);
 
-            bool hadSubs = activeSubCount > 0 || activeSubSlot >= 0 || !string.IsNullOrEmpty(activeSubLang);
+            bool hadSubs = activeSubCount > 0 || activeSubSlot >= 0 || !string.IsNullOrEmpty(activeSubLang) || activeSubIsLyrics;
             activeSubLang = "";
             activeSubSlot = -1;
             activeSubIsServerList = false;
+            activeSubIsDynamic = false;
+            activeSubIsLyrics = false;
             activeSubStarts = new float[0];
             activeSubEnds = new float[0];
             activeSubTexts = new string[0];
@@ -921,6 +966,11 @@ namespace VRVideo
 
         private void EnqueueStringRequest(VRCUrl url, int kind, int prio, int meta, bool isServerList, int gen, bool replaceExistingKind)
         {
+            EnqueueStringRequestInternal(url, kind, prio, meta, isServerList, false, gen, replaceExistingKind);
+        }
+
+        private void EnqueueStringRequestInternal(VRCUrl url, int kind, int prio, int meta, bool isServerList, bool isDynamic, int gen, bool replaceExistingKind)
+        {
             EnsureSchedulersInitialized();
             if (url == null || string.IsNullOrEmpty(url.Get())) return;
 
@@ -934,6 +984,7 @@ namespace VRVideo
                         _strQueuePrios[i] = prio;
                         _strQueueMeta[i] = meta;
                         _strQueueIsServerList[i] = isServerList;
+                        _strQueueIsDynamic[i] = isDynamic;
                         _strQueueGens[i] = gen;
                     }
                     ScheduleStringPump();
@@ -963,6 +1014,7 @@ namespace VRVideo
                 _strQueuePrios[worstIdx] = prio;
                 _strQueueMeta[worstIdx] = meta;
                 _strQueueIsServerList[worstIdx] = isServerList;
+                _strQueueIsDynamic[worstIdx] = isDynamic;
                 _strQueueGens[worstIdx] = gen;
                 ScheduleStringPump();
                 return;
@@ -974,6 +1026,7 @@ namespace VRVideo
             _strQueuePrios[idx] = prio;
             _strQueueMeta[idx] = meta;
             _strQueueIsServerList[idx] = isServerList;
+            _strQueueIsDynamic[idx] = isDynamic;
             _strQueueGens[idx] = gen;
             _strQueueCount++;
 
@@ -1002,6 +1055,7 @@ namespace VRVideo
                 _strQueuePrios[i - 1] = _strQueuePrios[i];
                 _strQueueMeta[i - 1] = _strQueueMeta[i];
                 _strQueueIsServerList[i - 1] = _strQueueIsServerList[i];
+                _strQueueIsDynamic[i - 1] = _strQueueIsDynamic[i];
                 _strQueueGens[i - 1] = _strQueueGens[i];
             }
             _strQueueCount--;
@@ -1010,6 +1064,7 @@ namespace VRVideo
             _strQueuePrios[_strQueueCount] = STR_PRIO_BACKGROUND;
             _strQueueMeta[_strQueueCount] = 0;
             _strQueueIsServerList[_strQueueCount] = false;
+            _strQueueIsDynamic[_strQueueCount] = false;
             _strQueueGens[_strQueueCount] = 0;
         }
 
@@ -1077,6 +1132,7 @@ namespace VRVideo
             int kind = _strQueueKinds[bestIdx];
             int meta = _strQueueMeta[bestIdx];
             bool isSl = _strQueueIsServerList[bestIdx];
+            bool isDyn = _strQueueIsDynamic[bestIdx];
             int gen = _strQueueGens[bestIdx];
             RemoveStringQueueAt(bestIdx);
 
@@ -1090,6 +1146,7 @@ namespace VRVideo
             _strInFlightKind = kind;
             _strInFlightMeta = meta;
             _strInFlightIsServerList = isSl;
+            _strInFlightIsDynamic = isDyn;
             _strInFlightGen = gen;
             _strInFlightUrlStr = url.Get();
             _strInFlightStartTime = Time.realtimeSinceStartup;
@@ -1286,11 +1343,13 @@ namespace VRVideo
             int inFlightKind = _strInFlightKind;
             int inFlightMeta = _strInFlightMeta;
             bool inFlightIsSl = _strInFlightIsServerList;
+            bool inFlightIsDyn = _strInFlightIsDynamic;
             int inFlightGen = _strInFlightGen;
             string expectedUrl = _strInFlightUrlStr;
 
             _strInFlight = false;
             _strInFlightKind = STR_KIND_NONE;
+            _strInFlightIsDynamic = false;
             _strInFlightUrlStr = "";
 
             if (result != null && !string.IsNullOrEmpty(result.Result))
@@ -1301,7 +1360,7 @@ namespace VRVideo
                 {
                     if (inFlightGen == _subRequestGen)
                     {
-                        ParseSubtitlesJson(result.Result, inFlightMeta, inFlightIsSl);
+                        ParseSubtitlesJson(result.Result, inFlightMeta, inFlightIsSl, inFlightIsDyn);
                     }
                 }
                 else if (inFlightKind == STR_KIND_ROOM_STATE && (string.IsNullOrEmpty(loadedUrl) || loadedUrl == expectedUrl))
@@ -2147,6 +2206,8 @@ namespace VRVideo
             int room = ReadInt(root, "room", fallbackRoomId, 0, VRVideoRules.MAX_ROOMS - 1);
             int rev = ReadInt(root, "revision", 0, 0, 2000000000);
             bool pinProtected = ReadBool(root, "pinProtected", false);
+            bool worldConnected = ReadBool(root, "worldConnected", false);
+            string rLabel = ReadString(root, "roomLabel", "");
 
             DataToken itemsTok;
             if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
@@ -2168,6 +2229,7 @@ namespace VRVideo
             bool[] hasSubs = new bool[count];
             string[] submitters = new string[count];
             bool[] playNowFlags = new bool[count];
+            string[] pinTags = new string[count];
 
             int cursor = 0;
             for (int i = 0; i < count; i++)
@@ -2188,12 +2250,15 @@ namespace VRVideo
                 hasSubs[cursor] = ReadBool(d, "hasSubtitles", false);
                 submitters[cursor] = ReadString(d, "submittedBy", "");
                 playNowFlags[cursor] = ReadBool(d, "playNow", false);
+                pinTags[cursor] = ReadString(d, "pinTag", "");
                 cursor++;
             }
 
             roomStateId = room;
             roomStateRevision = rev;
             roomStatePinProtected = pinProtected;
+            roomStateWorldConnected = worldConnected;
+            roomStateLabel = rLabel;
             roomStateItemCount = cursor;
             roomStateItemSlots = slots;
             roomStateItemDynSlots = dynSlots;
@@ -2205,6 +2270,7 @@ namespace VRVideo
             roomStateItemHasSubtitles = hasSubs;
             roomStateItemSubmitters = submitters;
             roomStateItemPlayNow = playNowFlags;
+            roomStateItemPinTags = pinTags;
 
             if (core != null)
             {
@@ -2212,7 +2278,7 @@ namespace VRVideo
             }
         }
 
-        private void ParseSubtitlesJson(string json, int slot, bool isServerList)
+        private void ParseSubtitlesJson(string json, int slot, bool isServerList, bool isDynamic)
         {
             DataToken rootToken;
             if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
@@ -2224,6 +2290,7 @@ namespace VRVideo
             if (!IsSupportedProtocolV1(root)) return;
 
             string lang = ReadString(root, "lang", "");
+            bool isLyrics = ReadBool(root, "isLyrics", false);
             DataToken cuesTok;
             if (!root.TryGetValue("cues", out cuesTok) || cuesTok.TokenType != TokenType.DataList)
             {
@@ -2266,6 +2333,8 @@ namespace VRVideo
             activeSubLang = lang;
             activeSubSlot = slot;
             activeSubIsServerList = isServerList;
+            activeSubIsDynamic = isDynamic;
+            activeSubIsLyrics = isLyrics;
             activeSubStarts = starts;
             activeSubEnds = ends;
             activeSubTexts = texts;

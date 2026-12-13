@@ -43,6 +43,10 @@
     "preferredAudioLang": { "type": "string", "enum": ["auto", "deu", "eng"] },
     "enablePublicSearch": { "type": "boolean" },
     "enableWebRemoteRooms": { "type": "boolean" },
+    "abandonedRoomClearMinutes": { "type": "integer", "minimum": 5, "maximum": 720 },
+    "enableSpotifyBridge": { "type": "boolean" },
+    "enableKaraokeLyrics": { "type": "boolean" },
+    "twitchPreferMasterHls": { "type": "boolean" },
     "playlists": {
       "type": "array",
       "items": {

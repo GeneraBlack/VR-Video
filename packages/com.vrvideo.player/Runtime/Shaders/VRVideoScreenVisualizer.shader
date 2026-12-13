@@ -12,7 +12,9 @@ Shader "VRVideo/ScreenVisualizer"
 
         [Header(Cinema and Comfort)]
         [Enum(2D,0,3D Side by Side,1,3D Over Under,2)] _StereoMode ("Stereo 3D Mode", Float) = 0
-        [Enum(16x9 Standard,0,21x9 Cinema,1,4x3 Pillarbox,2)] _AspectMode ("Aspect Ratio Mode", Float) = 0
+        [Enum(Auto Fit,0,16x9,1,21x9 Cinema,2,4x3 Pillarbox,3,9x16 Vertical,4,Fill Stretch,5)] _AspectMode ("Aspect Ratio Mode", Float) = 0
+        _ScreenAspect ("Screen Physical Aspect (Auto Driven)", Float) = 1.777778
+        _AVProTexST ("AVPro Texture ST (Auto Driven)", Vector) = (1, 1, 0, 0)
 
         [Header(Cover Art Card)]
         _CoverTex ("Cover Art", 2D) = "black" {}
@@ -62,6 +64,7 @@ Shader "VRVideo/ScreenVisualizer"
 
             sampler2D _MainTex;
             float4 _MainTex_ST;
+            float4 _MainTex_TexelSize;
             half4 _IdleColor;
             float _Brightness;
             float _Gamma;
@@ -70,6 +73,8 @@ Shader "VRVideo/ScreenVisualizer"
 
             float _StereoMode;
             float _AspectMode;
+            float _ScreenAspect;
+            float4 _AVProTexST;
 
             sampler2D _CoverTex;
             float _HasCoverTex;
@@ -162,18 +167,69 @@ Shader "VRVideo/ScreenVisualizer"
                 return saturate(wave * _VRV_IsPlaying);
             }
 
-            float2 ApplyAspectUV(float2 uv, float aspectMode, out float inBounds)
+            float2 ApplyAspectUV(float2 uv, float aspectMode, float stereoMode, out float inBounds)
             {
-                float2 mapped = uv;
-                if (aspectMode > 1.5)
+                // Mode 5: Fill / Stretch (no letterboxing or pillarboxing)
+                if (aspectMode > 4.5)
                 {
-                    // 4:3 Pillarbox inside 16:9 display (image fills center 75% width)
-                    mapped.x = (uv.x - 0.5) * (4.0 / 3.0) + 0.5;
+                    inBounds = 1.0;
+                    return saturate(uv);
                 }
-                else if (aspectMode > 0.5)
+
+                float dstAspect = max(_ScreenAspect, 0.1);
+                float targetAspect = 1.777778;
+
+                if (aspectMode < 0.5)
                 {
-                    // 21:9 Cinema Letterbox inside 16:9 display (image fills center 16/21 height)
-                    mapped.y = (uv.y - 0.5) * (21.0 / 16.0) + 0.5;
+                    // Mode 0: Auto Fit (computes FitInside from live texture dimensions vs screen physical aspect)
+                    float srcAspect = (_MainTex_TexelSize.z > 16.0 && _MainTex_TexelSize.w > 16.0)
+                        ? (_MainTex_TexelSize.z / _MainTex_TexelSize.w)
+                        : 1.777778;
+                    if (_IsAVPro > 0.5 && abs(_AVProTexST.x) > 0.001 && abs(_AVProTexST.y) > 0.001)
+                    {
+                        srcAspect *= abs(_AVProTexST.x) / abs(_AVProTexST.y);
+                    }
+                    if (stereoMode > 0.5 && stereoMode < 1.5)
+                    {
+                        srcAspect *= 0.5;
+                    }
+                    else if (stereoMode > 1.5)
+                    {
+                        srcAspect *= 2.0;
+                    }
+                    targetAspect = max(srcAspect, 0.1);
+                }
+                else if (aspectMode < 1.5)
+                {
+                    // Mode 1: 16:9
+                    targetAspect = 1.777778;
+                }
+                else if (aspectMode < 2.5)
+                {
+                    // Mode 2: 21:9 Cinema
+                    targetAspect = 2.333333;
+                }
+                else if (aspectMode < 3.5)
+                {
+                    // Mode 3: 4:3 Pillarbox
+                    targetAspect = 1.333333;
+                }
+                else
+                {
+                    // Mode 4: 9:16 Vertical
+                    targetAspect = 0.5625;
+                }
+
+                float2 mapped = uv;
+                if (targetAspect > dstAspect)
+                {
+                    // Source is wider than screen: letterbox top/bottom
+                    mapped.y = (uv.y - 0.5) * (targetAspect / dstAspect) + 0.5;
+                }
+                else
+                {
+                    // Source is narrower than screen: pillarbox left/right
+                    mapped.x = (uv.x - 0.5) * (dstAspect / targetAspect) + 0.5;
                 }
 
                 inBounds = step(0.0, mapped.x) * step(mapped.x, 1.0) * step(0.0, mapped.y) * step(mapped.y, 1.0);
@@ -495,7 +551,7 @@ Shader "VRVideo/ScreenVisualizer"
                 if (visMix < 0.999)
                 {
                     float inBounds = 1.0;
-                    float2 vidUv = ApplyAspectUV(i.uv, _AspectMode, inBounds);
+                    float2 vidUv = ApplyAspectUV(i.uv, _AspectMode, _StereoMode, inBounds);
                     vidUv = ApplyStereoUV(vidUv, _StereoMode);
 
                     #if UNITY_UV_STARTS_AT_TOP
@@ -504,6 +560,11 @@ Shader "VRVideo/ScreenVisualizer"
                         vidUv.y = 1.0 - vidUv.y;
                     }
                     #endif
+
+                    if (_IsAVPro > 0.5 && (abs(_AVProTexST.x) > 0.001 || abs(_AVProTexST.y) > 0.001))
+                    {
+                        vidUv = vidUv * _AVProTexST.xy + _AVProTexST.zw;
+                    }
 
                     half4 vidCol = tex2D(_MainTex, vidUv);
                     #if !UNITY_COLORSPACE_GAMMA

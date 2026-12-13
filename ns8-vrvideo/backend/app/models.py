@@ -177,6 +177,10 @@ class ServerSettings(BaseModel):
     preferredAudioLang: PreferredAudioLang = "auto"
     enablePublicSearch: bool = True
     enableWebRemoteRooms: bool = True
+    abandonedRoomClearMinutes: int = Field(default=15, ge=5, le=720)
+    enableSpotifyBridge: bool = True
+    enableKaraokeLyrics: bool = True
+    twitchPreferMasterHls: bool = False
     defaults: ClientDefaults = Field(default_factory=ClientDefaults)
     domainBackendOverrides: dict[str, BackendChoice] = Field(
         default_factory=lambda: {

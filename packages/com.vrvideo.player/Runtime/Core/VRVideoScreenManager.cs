@@ -19,16 +19,22 @@ namespace VRVideo
         public const int STEREO_OU = 2;
         public const int STEREO_MODE_COUNT = 3;
 
-        public const int ASPECT_16_9 = 0;
-        public const int ASPECT_21_9 = 1;
-        public const int ASPECT_4_3 = 2;
-        public const int ASPECT_MODE_COUNT = 3;
+        public const int ASPECT_AUTO = 0;
+        public const int ASPECT_16_9 = 1;
+        public const int ASPECT_21_9 = 2;
+        public const int ASPECT_4_3 = 3;
+        public const int ASPECT_9_16 = 4;
+        public const int ASPECT_FILL = 5;
+        public const int ASPECT_MODE_COUNT = 6;
 
         public const int VIS_MODE_COUNT = 5;
 
         [Header("Target World Screens")]
         [Tooltip("All display MeshRenderers sharing this player (using VRVideo/ScreenVisualizer shader).")]
         public Renderer[] screenRenderers;
+
+        [Tooltip("Decorative MeshRenderers (e.g., tall AudioLink pillars) that always render the GPU visualizer (_VisualizerMix = 1.0) and never stretch video.")]
+        public Renderer[] visualizerOnlyRenderers;
 
         [Header("Video Texture Sources")]
         [Tooltip("RenderTexture assigned to VRCUnityVideoPlayer.targetTexture.")]
@@ -78,12 +84,15 @@ namespace VRVideo
         private Texture _coverTexture;
         private Texture _activeVideoTexture;
         private int _stereoMode = STEREO_2D;
-        private int _aspectMode = ASPECT_16_9;
+        private int _aspectMode = ASPECT_AUTO;
         private float _brightness = 1.0f;
         private float _gamma = 1.0f;
         private int _visualizerMode = 0;
 
         private int _propMainTex;
+        private int _propMainTexST;
+        private int _propAvProTexST;
+        private int _propScreenAspect;
         private int _propIsAvPro;
         private int _propVisualizerMix;
         private int _propVisualizerMode;
@@ -114,6 +123,9 @@ namespace VRVideo
             _mpb = new MaterialPropertyBlock();
             _avProReadMpb = new MaterialPropertyBlock();
             _propMainTex = VRCShader.PropertyToID("_MainTex");
+            _propMainTexST = VRCShader.PropertyToID("_MainTex_ST");
+            _propAvProTexST = VRCShader.PropertyToID("_AVProTexST");
+            _propScreenAspect = VRCShader.PropertyToID("_ScreenAspect");
             _propIsAvPro = VRCShader.PropertyToID("_IsAVPro");
             _propVisualizerMix = VRCShader.PropertyToID("_VisualizerMix");
             _propVisualizerMode = VRCShader.PropertyToID("_VisualizerMode");
@@ -389,9 +401,36 @@ namespace VRVideo
                 ambilightAccentColor);
         }
 
+        private Vector4 ResolveAvProTexST()
+        {
+            if (_isPlaying && _activeBackend == VRVideoRules.BACKEND_AVPRO && avProTextureProvider != null)
+            {
+                if (_avProReadMpb != null)
+                {
+                    avProTextureProvider.GetPropertyBlock(_avProReadMpb);
+                    Vector4 mpbSt = _avProReadMpb.GetVector(_propMainTexST);
+                    if (Mathf.Abs(mpbSt.x) > 0.001f && Mathf.Abs(mpbSt.y) > 0.001f)
+                    {
+                        return mpbSt;
+                    }
+                }
+
+                if (avProTextureProvider.sharedMaterial != null)
+                {
+                    Vector4 matSt = avProTextureProvider.sharedMaterial.GetVector(_propMainTexST);
+                    if (Mathf.Abs(matSt.x) > 0.001f && Mathf.Abs(matSt.y) > 0.001f)
+                    {
+                        return matSt;
+                    }
+                }
+            }
+
+            return new Vector4(1f, 1f, 0f, 0f);
+        }
+
         private void ApplyToAllScreensWithTexture(Texture activeTex)
         {
-            if (screenRenderers == null || _mpb == null)
+            if (_mpb == null)
             {
                 return;
             }
@@ -399,32 +438,68 @@ namespace VRVideo
             float isAvProFlag = (_isPlaying && _activeBackend == VRVideoRules.BACKEND_AVPRO) ? 1f : 0f;
             float isPlayingFlag = _isPlaying ? 1f : 0f;
             bool hasCover = _coverTexture != null;
+            Vector4 avProTexSt = ResolveAvProTexST();
 
-            for (int i = 0; i < screenRenderers.Length; i++)
+            if (screenRenderers != null)
             {
-                Renderer r = screenRenderers[i];
-                if (r == null) continue;
+                for (int i = 0; i < screenRenderers.Length; i++)
+                {
+                    Renderer r = screenRenderers[i];
+                    if (r == null) continue;
 
-                r.GetPropertyBlock(_mpb);
-                if (activeTex != null)
-                {
-                    _mpb.SetTexture(_propMainTex, activeTex);
+                    Vector3 lossy = r.transform.lossyScale;
+                    float screenAspect = Mathf.Abs(lossy.x) / Mathf.Max(0.001f, Mathf.Abs(lossy.y));
+
+                    r.GetPropertyBlock(_mpb);
+                    if (activeTex != null)
+                    {
+                        _mpb.SetTexture(_propMainTex, activeTex);
+                    }
+                    if (hasCover)
+                    {
+                        _mpb.SetTexture(_propCoverTex, _coverTexture);
+                    }
+                    _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
+                    _mpb.SetFloat(_propIsAvPro, isAvProFlag);
+                    _mpb.SetVector(_propAvProTexST, avProTexSt);
+                    _mpb.SetFloat(_propScreenAspect, screenAspect);
+                    _mpb.SetFloat(_propVisualizerMix, _currentVisualizerMix);
+                    _mpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
+                    _mpb.SetFloat(_propStereoMode, (float)_stereoMode);
+                    _mpb.SetFloat(_propAspectMode, (float)_aspectMode);
+                    _mpb.SetFloat(_propBrightness, _brightness);
+                    _mpb.SetFloat(_propGamma, _gamma);
+                    _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
+                    _mpb.SetFloat(_propProgress, _playbackProgress);
+                    r.SetPropertyBlock(_mpb);
                 }
-                if (hasCover)
+            }
+
+            if (visualizerOnlyRenderers != null)
+            {
+                for (int i = 0; i < visualizerOnlyRenderers.Length; i++)
                 {
-                    _mpb.SetTexture(_propCoverTex, _coverTexture);
+                    Renderer vr = visualizerOnlyRenderers[i];
+                    if (vr == null) continue;
+
+                    Vector3 lossy = vr.transform.lossyScale;
+                    float towerAspect = Mathf.Abs(lossy.x) / Mathf.Max(0.001f, Mathf.Abs(lossy.y));
+
+                    vr.GetPropertyBlock(_mpb);
+                    _mpb.SetFloat(_propHasCoverTex, 0f);
+                    _mpb.SetFloat(_propIsAvPro, 0f);
+                    _mpb.SetVector(_propAvProTexST, new Vector4(1f, 1f, 0f, 0f));
+                    _mpb.SetFloat(_propScreenAspect, towerAspect);
+                    _mpb.SetFloat(_propVisualizerMix, 1.0f);
+                    _mpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
+                    _mpb.SetFloat(_propStereoMode, (float)STEREO_2D);
+                    _mpb.SetFloat(_propAspectMode, (float)ASPECT_AUTO);
+                    _mpb.SetFloat(_propBrightness, _brightness);
+                    _mpb.SetFloat(_propGamma, _gamma);
+                    _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
+                    _mpb.SetFloat(_propProgress, _playbackProgress);
+                    vr.SetPropertyBlock(_mpb);
                 }
-                _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
-                _mpb.SetFloat(_propIsAvPro, isAvProFlag);
-                _mpb.SetFloat(_propVisualizerMix, _currentVisualizerMix);
-                _mpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
-                _mpb.SetFloat(_propStereoMode, (float)_stereoMode);
-                _mpb.SetFloat(_propAspectMode, (float)_aspectMode);
-                _mpb.SetFloat(_propBrightness, _brightness);
-                _mpb.SetFloat(_propGamma, _gamma);
-                _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
-                _mpb.SetFloat(_propProgress, _playbackProgress);
-                r.SetPropertyBlock(_mpb);
             }
         }
     }

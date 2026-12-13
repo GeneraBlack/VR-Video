@@ -47,6 +47,27 @@
         />
       </cv-column>
     </cv-row>
+    <cv-row v-if="error.manageRooms">
+      <cv-column>
+        <NsInlineNotification
+          kind="error"
+          :title="$t('action.manage-rooms')"
+          :description="error.manageRooms"
+          :showCloseButton="true"
+          @close="error.manageRooms = ''"
+        />
+      </cv-column>
+    </cv-row>
+    <cv-row v-if="roomsMessage">
+      <cv-column>
+        <NsInlineNotification
+          kind="success"
+          :title="roomsMessage"
+          :showCloseButton="true"
+          @close="roomsMessage = ''"
+        />
+      </cv-column>
+    </cv-row>
     <cv-row>
       <cv-column :md="4" :max="4">
         <NsInfoCard
@@ -173,6 +194,108 @@
           :moduleId="instanceName"
           light
         />
+      </cv-column>
+    </cv-row>
+
+    <!-- active VRChat rooms -->
+    <cv-row>
+      <cv-column class="page-subtitle rooms-header-row">
+        <h4>{{ $t("status.active_rooms") }} ({{ activeRooms.length }})</h4>
+        <NsButton
+          kind="ghost"
+          size="small"
+          :icon="Renew20"
+          :loading="loading.manageRooms"
+          :disabled="loading.manageRooms || loading.clearRoom"
+          @click="listActiveRooms"
+        >
+          {{ $t("status.refresh_rooms") }}
+        </NsButton>
+      </cv-column>
+    </cv-row>
+    <cv-row>
+      <cv-column>
+        <cv-tile light>
+          <NsInlineNotification
+            v-if="roomsOfflineMessage"
+            kind="info"
+            :title="$t('status.rooms_backend_offline')"
+            :description="roomsOfflineMessage"
+            :showCloseButton="false"
+            class="mg-bottom-sm"
+          />
+          <cv-skeleton-text
+            v-if="loading.manageRooms && !activeRooms.length"
+            :paragraph="true"
+            :line-count="3"
+          />
+          <NsEmptyState
+            v-else-if="!activeRooms.length"
+            :title="$t('status.no_active_rooms')"
+            :description="$t('status.no_active_rooms_desc')"
+          />
+          <cv-structured-list v-else>
+            <template slot="headings">
+              <cv-structured-list-heading>{{
+                $t("status.room_col_room")
+              }}</cv-structured-list-heading>
+              <cv-structured-list-heading>{{
+                $t("status.room_col_status")
+              }}</cv-structured-list-heading>
+              <cv-structured-list-heading>{{
+                $t("status.room_col_queue")
+              }}</cv-structured-list-heading>
+              <cv-structured-list-heading>{{
+                $t("status.room_col_actions")
+              }}</cv-structured-list-heading>
+            </template>
+            <template slot="items">
+              <cv-structured-list-item
+                v-for="rm in activeRooms"
+                :key="rm.room"
+              >
+                <cv-structured-list-data>
+                  <div class="room-cell-main">
+                    <strong>{{ formatRoomDisplay(rm.room) }}</strong>
+                    <span v-if="rm.roomLabel" class="room-pill label">{{
+                      rm.roomLabel
+                    }}</span>
+                    <span v-if="rm.pinProtected" class="room-pill pin">{{
+                      $t("status.room_pin_protected")
+                    }}</span>
+                  </div>
+                </cv-structured-list-data>
+                <cv-structured-list-data>
+                  <span
+                    class="room-pill"
+                    :class="rm.worldConnected ? 'connected' : 'idle'"
+                  >
+                    {{ formatRoomConnection(rm) }}
+                  </span>
+                </cv-structured-list-data>
+                <cv-structured-list-data class="break-word">
+                  <div>
+                    <strong>{{ rm.queueCount || 0 }}</strong>
+                    <span v-if="rm.latestTitle" class="room-latest-title">
+                      &middot; {{ rm.latestTitle }}
+                    </span>
+                  </div>
+                </cv-structured-list-data>
+                <cv-structured-list-data>
+                  <NsButton
+                    kind="danger--ghost"
+                    size="small"
+                    :icon="TrashCan20"
+                    :disabled="loading.clearRoom"
+                    @click="clearActiveRoom(rm.room)"
+                  >
+                    {{ $t("status.clear_room") }}
+                  </NsButton>
+                </cv-structured-list-data>
+              </cv-structured-list-item>
+            </template>
+          </cv-structured-list>
+        </cv-tile>
       </cv-column>
     </cv-row>
 
@@ -333,6 +456,7 @@ import Application32 from "@carbon/icons-vue/es/application/32";
 import Catalog32 from "@carbon/icons-vue/es/catalog/32";
 import Chip32 from "@carbon/icons-vue/es/chip/32";
 import Cube32 from "@carbon/icons-vue/es/cube/32";
+import TrashCan20 from "@carbon/icons-vue/es/trash-can/20";
 
 export default {
   name: "Status",
@@ -354,6 +478,7 @@ export default {
       Catalog32,
       Chip32,
       Cube32,
+      TrashCan20,
       status: {
         instance: "",
         node: null,
@@ -365,6 +490,9 @@ export default {
       config: {},
       backupRepositories: [],
       backups: [],
+      activeRooms: [],
+      roomsMessage: "",
+      roomsOfflineMessage: "",
       updateMessage: "",
       loading: {
         getStatus: false,
@@ -372,6 +500,8 @@ export default {
         listBackupRepositories: false,
         listBackups: false,
         updateYtdlp: false,
+        manageRooms: false,
+        clearRoom: false,
       },
       error: {
         getStatus: "",
@@ -379,6 +509,7 @@ export default {
         listBackupRepositories: "",
         listBackups: "",
         updateYtdlp: "",
+        manageRooms: "",
       },
     };
   },
@@ -414,8 +545,133 @@ export default {
     this.getStatus();
     this.getConfiguration();
     this.listBackupRepositories();
+    this.listActiveRooms();
   },
   methods: {
+    formatRoomDisplay(roomId) {
+      const n = Math.max(1, Number(roomId || 0) + 1);
+      return "Room " + (n < 10 ? "0" + n : String(n));
+    },
+    formatRoomConnection(rm) {
+      if (rm && rm.worldConnected) {
+        if (
+          typeof rm.lastPollAgoSeconds === "number" &&
+          Number.isFinite(rm.lastPollAgoSeconds)
+        ) {
+          return this.$t("status.room_connected_ago", {
+            seconds: Math.max(0, Math.round(rm.lastPollAgoSeconds)),
+          });
+        }
+        return this.$t("status.room_connected");
+      }
+      return this.$t("status.room_idle");
+    },
+    async listActiveRooms() {
+      this.loading.manageRooms = true;
+      this.error.manageRooms = "";
+      this.roomsOfflineMessage = "";
+      const taskAction = "manage-rooms";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        this.listActiveRoomsAborted
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        this.listActiveRoomsCompleted
+      );
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data: { action: "list" },
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: true,
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.manageRooms = this.getErrorMessage(err);
+        this.loading.manageRooms = false;
+      }
+    },
+    listActiveRoomsAborted(taskResult, taskContext) {
+      console.error(`${taskContext.action} aborted`, taskResult);
+      this.error.manageRooms = this.$t("error.generic_error");
+      this.loading.manageRooms = false;
+    },
+    listActiveRoomsCompleted(_taskContext, taskResult) {
+      this.loading.manageRooms = false;
+      const out = (taskResult && taskResult.output) || {};
+      if (out.ok === false && out.offline) {
+        this.activeRooms = [];
+        this.roomsOfflineMessage =
+          out.error || this.$t("status.rooms_backend_offline");
+        return;
+      }
+      if (out.ok === false) {
+        this.error.manageRooms = out.error || this.$t("error.generic_error");
+        return;
+      }
+      this.activeRooms = Array.isArray(out.rooms) ? out.rooms : [];
+    },
+    async clearActiveRoom(roomId) {
+      this.loading.clearRoom = true;
+      this.error.manageRooms = "";
+      this.roomsMessage = "";
+      const taskAction = "manage-rooms";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        this.clearActiveRoomAborted
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        (_ctx, taskResult) => this.clearActiveRoomCompleted(roomId, taskResult)
+      );
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data: { action: "clear", room: Number(roomId) },
+          extra: {
+            title: this.$t("action." + taskAction),
+            description: this.$t("common.processing"),
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.manageRooms = this.getErrorMessage(err);
+        this.loading.clearRoom = false;
+      }
+    },
+    clearActiveRoomAborted(taskResult, taskContext) {
+      console.error(`${taskContext.action} aborted`, taskResult);
+      this.error.manageRooms = this.$t("error.generic_error");
+      this.loading.clearRoom = false;
+    },
+    clearActiveRoomCompleted(roomId, taskResult) {
+      this.loading.clearRoom = false;
+      const out = (taskResult && taskResult.output) || {};
+      if (out.ok === false) {
+        this.error.manageRooms = out.error || this.$t("error.generic_error");
+        return;
+      }
+      this.roomsMessage = this.$t("status.room_cleared", {
+        room: this.formatRoomDisplay(roomId),
+        count: Number(out.cleared || 0),
+      });
+      this.listActiveRooms();
+    },
     openPublicPortal() {
       if (this.config && this.config.app_url) {
         window.open(this.config.app_url, "_blank", "noopener");
@@ -662,5 +918,59 @@ export default {
   gap: $spacing-03;
   justify-content: center;
   margin-top: $spacing-04;
+}
+
+.rooms-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+}
+
+.room-cell-main {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+}
+
+.room-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: #393939;
+  color: #f4f4f4;
+}
+
+.room-pill.connected {
+  background: #198038;
+  color: #ffffff;
+}
+
+.room-pill.idle {
+  background: #525252;
+  color: #e0e0e0;
+}
+
+.room-pill.label {
+  background: #0043ce;
+  color: #ffffff;
+}
+
+.room-pill.pin {
+  background: #8e6a00;
+  color: #ffffff;
+}
+
+.room-latest-title {
+  color: #c6c6c6;
+  font-size: 0.84rem;
+}
+
+.mg-bottom-sm {
+  margin-bottom: $spacing-04;
 }
 </style>

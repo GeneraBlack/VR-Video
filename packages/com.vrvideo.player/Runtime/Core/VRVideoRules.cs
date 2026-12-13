@@ -40,9 +40,13 @@ namespace VRVideo
         public const int STEREO_SBS = 1;
         public const int STEREO_OU = 2;
 
-        public const int ASPECT_16_9 = 0;
-        public const int ASPECT_21_9 = 1;
-        public const int ASPECT_4_3 = 2;
+        public const int ASPECT_AUTO = 0;
+        public const int ASPECT_16_9 = 1;
+        public const int ASPECT_21_9 = 2;
+        public const int ASPECT_4_3 = 3;
+        public const int ASPECT_9_16 = 4;
+        public const int ASPECT_FILL = 5;
+        public const int ASPECT_MODE_COUNT = 6;
 
         public const int VIS_MODE_COUNT = 5;
 
@@ -137,6 +141,12 @@ namespace VRVideo
                 {
                     return true;
                 }
+            }
+
+            string host = ExtractHost(url);
+            if (HostMatches(host, "soundcloud.com"))
+            {
+                return true;
             }
 
             string lower = url.ToLower();
@@ -1149,6 +1159,242 @@ namespace VRVideo
             }
 
             return displayNum.ToString();
+        }
+
+        /// <summary>
+        /// Returns a short display label for any of the 6 screen aspect ratio modes (v1.8.0+).
+        /// </summary>
+        public static string GetAspectModeLabel(int mode)
+        {
+            if (mode == ASPECT_16_9) return "16:9";
+            if (mode == ASPECT_21_9) return "21:9";
+            if (mode == ASPECT_4_3) return "4:3";
+            if (mode == ASPECT_9_16) return "9:16";
+            if (mode == ASPECT_FILL) return "Fill";
+            return "Auto";
+        }
+
+        /// <summary>
+        /// Computes a 32-bit FNV-1a hash over the UTF-8 byte sequence of text and returns
+        /// an 8-character lowercase hexadecimal string. Pure C# / UdonSharp 1.x compatible
+        /// (no System.Text.Encoding dependency; matches Python fnv1a_32 bit-for-bit).
+        /// </summary>
+        public static string ComputeFnv1a32Hex8(string text)
+        {
+            uint h = 2166136261u;
+            if (!string.IsNullOrEmpty(text))
+            {
+                int len = text.Length;
+                for (int i = 0; i < len; i++)
+                {
+                    uint cp = (uint)text[i];
+                    if (cp < 0x80u)
+                    {
+                        h = (h ^ cp) * 16777619u;
+                    }
+                    else if (cp < 0x800u)
+                    {
+                        h = (h ^ (0xC0u | (cp >> 6))) * 16777619u;
+                        h = (h ^ (0x80u | (cp & 0x3Fu))) * 16777619u;
+                    }
+                    else if (cp >= 0xD800u && cp <= 0xDBFFu && i + 1 < len)
+                    {
+                        uint low = (uint)text[i + 1];
+                        if (low >= 0xDC00u && low <= 0xDFFFu)
+                        {
+                            cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
+                            i++;
+                            h = (h ^ (0xF0u | (cp >> 18))) * 16777619u;
+                            h = (h ^ (0x80u | ((cp >> 12) & 0x3Fu))) * 16777619u;
+                            h = (h ^ (0x80u | ((cp >> 6) & 0x3Fu))) * 16777619u;
+                            h = (h ^ (0x80u | (cp & 0x3Fu))) * 16777619u;
+                        }
+                        else
+                        {
+                            h = (h ^ (0xE0u | (cp >> 12))) * 16777619u;
+                            h = (h ^ (0x80u | ((cp >> 6) & 0x3Fu))) * 16777619u;
+                            h = (h ^ (0x80u | (cp & 0x3Fu))) * 16777619u;
+                        }
+                    }
+                    else
+                    {
+                        h = (h ^ (0xE0u | (cp >> 12))) * 16777619u;
+                        h = (h ^ (0x80u | ((cp >> 6) & 0x3Fu))) * 16777619u;
+                        h = (h ^ (0x80u | (cp & 0x3Fu))) * 16777619u;
+                    }
+                }
+            }
+
+            const string hexDigits = "0123456789abcdef";
+            string result = "";
+            for (int shift = 28; shift >= 0; shift -= 4)
+            {
+                int nibble = (int)((h >> shift) & 0xFu);
+                result = result + hexDigits.Substring(nibble, 1);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Computes the non-reversible 8-char hex room PIN verification tag shared bit-for-bit
+        /// with the NS8 backend (rooms.py compute_room_pin_tag). Returns "" when pin is blank.
+        /// </summary>
+        public static string ComputeRoomPinTag(int room, int seq, string pin)
+        {
+            if (string.IsNullOrEmpty(pin))
+            {
+                return "";
+            }
+
+            string clean = pin.Trim();
+            if (clean.Length == 0)
+            {
+                return "";
+            }
+
+            string payload = "vrv-pin-v1:" + room.ToString() + ":" + seq.ToString() + ":" + clean;
+            string hex8 = ComputeFnv1a32Hex8(payload);
+            for (int round = 0; round < 3; round++)
+            {
+                hex8 = ComputeFnv1a32Hex8(hex8 + ":" + payload);
+            }
+            return hex8;
+        }
+
+        private static string SanitizeKaraokeLine(string raw)
+        {
+            if (string.IsNullOrEmpty(raw))
+            {
+                return "";
+            }
+
+            string s = raw.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ");
+            s = s.Replace("<", "").Replace(">", "");
+            return s.Trim();
+        }
+
+        /// <summary>
+        /// Builds 3-line TMP rich text for Karaoke Stage Mode:
+        /// previous line dimmed (#94A3B8 76%), active line bold (#38BDF8 118%),
+        /// next line upcoming (#CBD5E1 84%), plus an intro preview before the first cue.
+        /// </summary>
+        public static string FormatKaraokeThreeLineText(
+            string[] texts,
+            int count,
+            int activeIndex,
+            float currentTime,
+            float firstCueStart)
+        {
+            if (texts == null || count <= 0)
+            {
+                return "";
+            }
+
+            int limit = count < texts.Length ? count : texts.Length;
+            if (limit <= 0)
+            {
+                return "";
+            }
+
+            if (activeIndex >= 0 && activeIndex < limit)
+            {
+                string prevLine = "";
+                if (activeIndex - 1 >= 0)
+                {
+                    prevLine = SanitizeKaraokeLine(texts[activeIndex - 1]);
+                }
+                string currLine = SanitizeKaraokeLine(texts[activeIndex]);
+                if (string.IsNullOrEmpty(currLine))
+                {
+                    return "";
+                }
+                string nextLine = "";
+                if (activeIndex + 1 < limit)
+                {
+                    nextLine = SanitizeKaraokeLine(texts[activeIndex + 1]);
+                }
+
+                string output = "";
+                if (!string.IsNullOrEmpty(prevLine))
+                {
+                    output = "<size=76%><color=#94A3B8>" + prevLine + "</color></size>\n";
+                }
+                output = output + "<b><size=118%><color=#38BDF8>" + currLine + "</color></size></b>";
+                if (!string.IsNullOrEmpty(nextLine))
+                {
+                    output = output + "\n<size=84%><color=#CBD5E1>" + nextLine + "</color></size>";
+                }
+                return output;
+            }
+
+            // Intro preview before the first cue starts
+            if (!float.IsNaN(currentTime) && !float.IsInfinity(currentTime) &&
+                !float.IsNaN(firstCueStart) && !float.IsInfinity(firstCueStart) &&
+                currentTime < firstCueStart)
+            {
+                string line0 = SanitizeKaraokeLine(texts[0]);
+                if (string.IsNullOrEmpty(line0))
+                {
+                    return "";
+                }
+
+                float remaining = firstCueStart - currentTime;
+                string introHeader;
+                if (remaining > 0.5f)
+                {
+                    int secs = (int)(remaining + 0.999f);
+                    introHeader = "<size=76%><color=#94A3B8>[Intro - " + secs.ToString() + "s]</color></size>";
+                }
+                else
+                {
+                    introHeader = "<size=76%><color=#94A3B8>[Intro]</color></size>";
+                }
+
+                string introOut = introHeader + "\n<size=84%><color=#CBD5E1>" + line0 + "</color></size>";
+                if (limit > 1)
+                {
+                    string line1 = SanitizeKaraokeLine(texts[1]);
+                    if (!string.IsNullOrEmpty(line1))
+                    {
+                        introOut = introOut + "\n<size=76%><color=#94A3B8>" + line1 + "</color></size>";
+                    }
+                }
+                return introOut;
+            }
+
+            return "";
+        }
+
+        /// <summary>
+        /// Formats a queued or active track title with an optional pure-ASCII singer/submitter prefix
+        /// (e.g. "[Alice] Song Title"). Returns title unchanged if submittedBy is blank.
+        /// </summary>
+        public static string FormatTrackTitleWithSubmitter(string title, string submittedBy)
+        {
+            string safeTitle = string.IsNullOrEmpty(title) ? "" : title.Trim();
+            if (string.IsNullOrEmpty(submittedBy))
+            {
+                return safeTitle;
+            }
+
+            string cleanSinger = submittedBy.Trim();
+            if (cleanSinger.Length == 0)
+            {
+                return safeTitle;
+            }
+
+            string prefix = "[" + cleanSinger + "]";
+            if (safeTitle.StartsWith(prefix))
+            {
+                return safeTitle;
+            }
+
+            if (string.IsNullOrEmpty(safeTitle))
+            {
+                return prefix;
+            }
+
+            return prefix + " " + safeTitle;
         }
     }
 }

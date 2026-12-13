@@ -23,10 +23,32 @@ SLOTS_PER_ROOM = 16
 TOTAL_ROOM_SLOTS = MAX_ROOMS * SLOTS_PER_ROOM  # 8192 legacy room-slot addresses
 MAX_DYNAMIC_SLOTS = 512
 DEFAULT_INACTIVITY_TTL_SECONDS = 12 * 3600  # 12 hours
+DEFAULT_ABANDONED_CLEAR_SECONDS = 15 * 60  # 15 minutes without VRChat poll
 DEFAULT_ACTIVE_POLL_WINDOW_SECONDS = 90.0
+MAX_ROOM_LABEL_LENGTH = 60
 MAX_QR_CACHE_ENTRIES = 128
 
 _PIN_PATTERN = re.compile(r"^\d{4}$")
+
+
+def fnv1a_32(text: str) -> int:
+    """Compute 32-bit FNV-1a hash over UTF-8 bytes (matches C# VRVideoRules bit-for-bit)."""
+    h = 0x811C9DC5
+    for b in text.encode("utf-8"):
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def compute_room_pin_tag(room_id: int, seq: int, pin: str) -> str:
+    """Derive a deterministic non-reversible 8-hex pinTag matching C# VRVideoRules.ComputeRoomPinTag."""
+    clean = (pin or "").strip()
+    if not clean:
+        return ""
+    payload = f"vrv-pin-v1:{room_id}:{seq}:{clean}"
+    h = fnv1a_32(payload)
+    for _ in range(3):
+        h = fnv1a_32(f"{h:08x}:{payload}")
+    return f"{h:08x}"
 
 
 class RoomError(RuntimeError):
@@ -77,6 +99,11 @@ class RoomPinRequest(BaseModel):
     currentPin: str = Field(default="", max_length=16)
 
 
+class RoomMetaRequest(BaseModel):
+    label: str = Field(default="", max_length=120)
+    pin: str = Field(default="", max_length=16)
+
+
 @dataclass
 class RoomMediaTarget:
     room: int
@@ -98,6 +125,7 @@ class RoomMediaTarget:
     play_now: bool = False
     dyn_slot: int = -1
     enqueued_mono: float = 0.0
+    pin_tag: str = ""
 
     def to_state_item(self) -> dict[str, Any]:
         return {
@@ -115,6 +143,7 @@ class RoomMediaTarget:
             "hasThumbnail": self.has_thumbnail,
             "hasSubtitles": self.has_subtitles,
             "playNow": self.play_now,
+            "pinTag": self.pin_tag,
             "sourceUrl": self.public_source_url,
         }
 
@@ -125,9 +154,11 @@ class _RoomChannel:
     revision: int = 0
     next_seq: int = 1
     pin: str = ""
+    room_label: str = ""
     updated_at: str = field(default_factory=utc_now_iso)
     last_activity_mono: float = 0.0
     last_poll_mono: float = -1e9
+    ever_polled: bool = False
     has_activity: bool = False
     slots: dict[int, RoomMediaTarget] = field(default_factory=dict)
 
@@ -155,12 +186,14 @@ class RoomManager:
         slots_per_room: int = SLOTS_PER_ROOM,
         max_dynamic_slots: int = MAX_DYNAMIC_SLOTS,
         inactivity_ttl_seconds: float = DEFAULT_INACTIVITY_TTL_SECONDS,
+        abandoned_clear_seconds: float = DEFAULT_ABANDONED_CLEAR_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.max_rooms = max(1, min(int(max_rooms), MAX_ROOMS))
         self.slots_per_room = max(1, min(int(slots_per_room), SLOTS_PER_ROOM))
         self.max_dynamic_slots = max(1, min(int(max_dynamic_slots), MAX_DYNAMIC_SLOTS))
         self._inactivity_ttl_seconds = max(1.0, float(inactivity_ttl_seconds))
+        self._abandoned_clear_seconds = max(1.0, float(abandoned_clear_seconds))
         self._clock = clock
         self._rooms: dict[int, _RoomChannel] = {
             rid: _RoomChannel(room_id=rid, last_activity_mono=self._clock())
@@ -171,6 +204,11 @@ class RoomManager:
         self._dyn_alloc_order: dict[int, int] = {}
         self._dyn_alloc_counter: int = 0
         self._qr_cache: OrderedDict[tuple[int, str, int, int], bytes] = OrderedDict()
+
+    def configure_abandoned_clear_minutes(self, minutes: int) -> None:
+        """Update abandoned-room auto-clear timeout (5..720 minutes) live."""
+        clamped = max(5, min(int(minutes), 720))
+        self._abandoned_clear_seconds = float(clamped * 60)
 
     def validate_room_id(self, room_id: int) -> int:
         if not isinstance(room_id, int) or isinstance(room_id, bool) or room_id < 0 or room_id >= self.max_rooms:
@@ -209,14 +247,38 @@ class RoomManager:
         return oldest
 
     def _check_expiry(self, room: _RoomChannel) -> bool:
+        now = self._clock()
+        if room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS:
+            if room.has_activity:
+                room.last_activity_mono = now
+            return False
+
+        if room.ever_polled and (now - room.last_poll_mono) >= self._abandoned_clear_seconds:
+            room.ever_polled = False
+            room.last_poll_mono = -1e9
+            if room.has_activity:
+                room.slots.clear()
+                self._release_room_dyn_slots(room.room_id)
+                room.pin = ""
+                room.room_label = ""
+                room.has_activity = False
+                room.revision += 1
+                room.updated_at = utc_now_iso()
+                room.last_activity_mono = now
+                return True
+            return False
+
         if not room.has_activity:
             return False
-        now = self._clock()
+
         if (now - room.last_activity_mono) >= self._inactivity_ttl_seconds:
             room.slots.clear()
             self._release_room_dyn_slots(room.room_id)
             room.pin = ""
+            room.room_label = ""
             room.has_activity = False
+            room.ever_polled = False
+            room.last_poll_mono = -1e9
             room.revision += 1
             room.updated_at = utc_now_iso()
             room.last_activity_mono = now
@@ -224,7 +286,7 @@ class RoomManager:
         return False
 
     def cleanup_expired(self) -> list[int]:
-        """Expire all inactive rooms older than the 12h inactivity TTL and return expired room IDs."""
+        """Expire abandoned or inactive rooms and return the expired room IDs."""
         expired_ids: list[int] = []
         for rid, room in self._rooms.items():
             if self._check_expiry(room):
@@ -256,10 +318,26 @@ class RoomManager:
         room.pin = cleaned
         now = self._clock()
         room.last_activity_mono = now
-        room.has_activity = bool(room.slots or room.pin)
+        room.has_activity = bool(room.slots or room.pin or room.room_label)
         room.revision += 1
         room.updated_at = utc_now_iso()
         return bool(room.pin)
+
+    def set_room_label(self, room_id: int, label: str, *, pin: str = "") -> str:
+        """Set or clear an optional human-readable room label (max 60 chars, PIN-protected if locked)."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
+            raise RoomPinError("Invalid room PIN.", status_code=403)
+        clean_label = sanitize_text(label, MAX_ROOM_LABEL_LENGTH)
+        room.room_label = clean_label
+        now = self._clock()
+        room.last_activity_mono = now
+        room.has_activity = bool(room.slots or room.pin or room.room_label)
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        return clean_label
 
     def clear_room(self, room_id: int, *, pin: str = "") -> int:
         rid = self.validate_room_id(room_id)
@@ -273,8 +351,60 @@ class RoomManager:
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
-        room.has_activity = bool(room.pin)
+        room.has_activity = bool(room.pin or room.room_label)
         return cleared
+
+    def admin_clear_room(self, room_id: int) -> int:
+        """Admin force-clear a room without PIN (wipes queue, dynamic slots, PIN, label, poll state)."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        cleared = len(room.slots)
+        room.slots.clear()
+        self._release_room_dyn_slots(rid)
+        room.pin = ""
+        room.room_label = ""
+        room.has_activity = False
+        room.ever_polled = False
+        room.last_poll_mono = -1e9
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        return cleared
+
+    def list_active_rooms_summary(
+        self,
+        *,
+        active_poll_window_seconds: float = DEFAULT_ACTIVE_POLL_WINDOW_SECONDS,
+    ) -> list[dict[str, Any]]:
+        """Return admin summary of all rooms that have activity or an active VRChat world poll."""
+        self.cleanup_expired()
+        now = self._clock()
+        window = max(0.0, float(active_poll_window_seconds))
+        summaries: list[dict[str, Any]] = []
+        for rid, room in self._rooms.items():
+            world_connected = bool(room.ever_polled and (now - room.last_poll_mono) < window)
+            if not (room.has_activity or world_connected):
+                continue
+            last_poll_ago = int(max(0, round(now - room.last_poll_mono))) if room.ever_polled else None
+            ordered = sorted(room.slots.values(), key=lambda t: t.seq)
+            latest_title = ordered[-1].title if ordered else ""
+            summaries.append(
+                {
+                    "room": rid,
+                    "displayNumber": rid + 1,
+                    "roomLabel": room.room_label,
+                    "worldConnected": world_connected,
+                    "lastPollAgoSeconds": last_poll_ago,
+                    "queueCount": len(room.slots),
+                    "pinProtected": bool(room.pin),
+                    "latestTitle": latest_title,
+                    "updatedAt": room.updated_at,
+                    "revision": room.revision,
+                }
+            )
+        summaries.sort(key=lambda item: (not item["worldConnected"], item["room"]))
+        return summaries
 
     def enqueue(
         self,
@@ -321,6 +451,7 @@ class RoomManager:
         now_iso = utc_now_iso()
         now_mono = self._clock()
         dyn_slot = self._allocate_dyn_slot()
+        pin_tag = compute_room_pin_tag(rid, seq, pin)
 
         target = RoomMediaTarget(
             room=rid,
@@ -342,6 +473,7 @@ class RoomManager:
             play_now=bool(play_now),
             dyn_slot=dyn_slot,
             enqueued_mono=now_mono,
+            pin_tag=pin_tag,
         )
 
         room.slots[slot] = target
@@ -401,9 +533,22 @@ class RoomManager:
         now = self._clock()
         if mark_polled:
             room.last_poll_mono = now
+            room.ever_polled = True
+            if room.has_activity:
+                room.last_activity_mono = now
+
+        world_connected = bool(
+            room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS
+        )
+        last_poll_ago = int(max(0, round(now - room.last_poll_mono))) if room.ever_polled else None
 
         ordered = sorted(room.slots.values(), key=lambda t: t.seq)
-        remaining = max(0.0, self._inactivity_ttl_seconds - (now - room.last_activity_mono))
+        inactivity_remaining = max(0.0, self._inactivity_ttl_seconds - (now - room.last_activity_mono))
+        if room.ever_polled and not world_connected:
+            abandoned_remaining = max(0.0, self._abandoned_clear_seconds - (now - room.last_poll_mono))
+            remaining = min(inactivity_remaining, abandoned_remaining)
+        else:
+            remaining = inactivity_remaining
         expires_dt = datetime.now(timezone.utc) + timedelta(seconds=remaining)
         expires_iso = expires_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -415,6 +560,10 @@ class RoomManager:
             "expiresAt": expires_iso,
             "maxSlots": self.slots_per_room,
             "pinProtected": bool(room.pin),
+            "worldConnected": world_connected,
+            "lastPollAgoSeconds": last_poll_ago,
+            "roomLabel": room.room_label,
+            "abandonedClearMinutes": int(round(self._abandoned_clear_seconds / 60.0)),
             "items": [t.to_state_item() for t in ordered],
         }
 
@@ -430,7 +579,7 @@ class RoomManager:
         if room.has_activity:
             return True
         window = max(0.0, float(active_poll_window_seconds))
-        return (self._clock() - room.last_poll_mono) < window
+        return bool(room.ever_polled and (self._clock() - room.last_poll_mono) < window)
 
     def active_polled_room_count(
         self,
@@ -440,7 +589,11 @@ class RoomManager:
         self.cleanup_expired()
         now = self._clock()
         window = max(0.0, float(active_poll_window_seconds))
-        return sum(1 for r in self._rooms.values() if (now - r.last_poll_mono) < window)
+        return sum(
+            1
+            for r in self._rooms.values()
+            if r.ever_polled and (now - r.last_poll_mono) < window
+        )
 
     def suggest_free_rooms(
         self,

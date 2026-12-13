@@ -276,7 +276,7 @@ def test_portal_routes_csp_config_health_and_enriched_catalog(tmp_path: Path) ->
         assert client.get("/remote/513").status_code == 404
 
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "1.7.3"
+        assert health["serverVersion"] == "1.8.0"
         assert health["enablePublicSearch"] is True
         assert health["enableWebRemoteRooms"] is True
         assert health["subtitlesEnabled"] is True
@@ -284,7 +284,7 @@ def test_portal_routes_csp_config_health_and_enriched_catalog(tmp_path: Path) ->
 
         cfg = client.get("/api/v1/config.json").json()
         _validator("config").validate(cfg)
-        assert cfg["serverVersion"] == "1.7.3"
+        assert cfg["serverVersion"] == "1.8.0"
         assert cfg["remoteRoomsCount"] == 512
         assert cfg["subtitlesEnabled"] is True
         assert cfg["sponsorBlockEnabled"] is True

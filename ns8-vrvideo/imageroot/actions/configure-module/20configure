@@ -58,9 +58,19 @@ for bool_key in (
     "enableMobileTranscode",
     "enablePublicSearch",
     "enableWebRemoteRooms",
+    "enableSpotifyBridge",
+    "enableKaraokeLyrics",
+    "twitchPreferMasterHls",
 ):
     if bool_key in data:
         settings[bool_key] = bool(data[bool_key])
+
+if "abandonedRoomClearMinutes" in data:
+    try:
+        abandoned_mins = int(data["abandonedRoomClearMinutes"])
+    except (TypeError, ValueError):
+        abandoned_mins = 15
+    settings["abandonedRoomClearMinutes"] = max(5, min(720, abandoned_mins))
 
 if "maxConcurrentTranscodes" in data:
     try:
