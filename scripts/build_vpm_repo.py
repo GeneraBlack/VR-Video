@@ -65,7 +65,7 @@ def build_vpm_repo(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build VPM zip archive and VCC index.json.")
     parser.add_argument("--output", default=str(REPO_ROOT / "dist" / "vpm"))
-    parser.add_argument("--repo-url", default="https://vr-video.github.io/vpm")
+    parser.add_argument("--repo-url", default="https://generablack.github.io/VR-Video")
     args = parser.parse_args()
 
     index = build_vpm_repo(Path(args.output), args.repo_url)

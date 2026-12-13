@@ -5,9 +5,9 @@
   "unity": "2022.3",
   "description": "Update-stable VRChat cross-platform (PC/Quest/Android/iOS) video & audio player with AudioLink integration, automatic audio-only screen visualizer, and optional NethServer 8 media relay.",
   "author": {
-    "name": "VR-Video Project",
-    "email": "maintainer@vrvideo.local",
-    "url": "https://github.com/vr-video/vr-video"
+    "name": "GeneraBlack / BLS-ISP",
+    "email": "info@bls-isp.de",
+    "url": "https://github.com/GeneraBlack/VR-Video"
   },
   "dependencies": {
     "com.unity.textmeshpro": "3.0.6"

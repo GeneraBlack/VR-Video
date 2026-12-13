@@ -1,0 +1,72 @@
+name: Publish VRChat VPM Package & GitHub Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  build-vpm:
+    name: Build VPM Archive & VCC index.json
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pkg.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test deps & verify VPM packaging
+        run: |
+          pip install pytest jsonschema
+          PYTHONPATH=. pytest tests/test_vpm_packaging.py -v
+      - name: Read package version
+        id: pkg
+        run: |
+          VER=$(python3 -c "import json; print(json.load(open('packages/com.vrvideo.player/package.json'))['version'])")
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+      - name: Build VPM repository bundle
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          python3 scripts/build_vpm_repo.py \
+            --output dist/vpm \
+            --repo-url "https://${OWNER_LOWER}.github.io/${REPO_NAME}"
+      - name: Upload VPM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vpm-repo
+          path: dist/vpm
+      - name: Create GitHub Release with VPM Zip (on tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/vpm/com.vrvideo.player-*.zip
+            dist/vpm/index.json
+
+  deploy-pages:
+    name: Deploy VCC VPM Repo to GitHub Pages
+    needs: build-vpm
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vpm-repo
+          path: dist/vpm
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/vpm
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_PREFIX="${REPO_PREFIX:-ghcr.io/vr-video}"
-TAG="${IMAGETAG:-latest}"
+REPO_PREFIX="${REPO_PREFIX:-ghcr.io/generablack}"
+TAG="${IMAGETAG:-1.0.0}"
 APP_IMAGE="${REPO_PREFIX}/vrvideo-app:${TAG}"
 MODULE_IMAGE="${REPO_PREFIX}/vrvideo:${TAG}"
 

@@ -13,12 +13,12 @@ Rootless-Podman-Modul für **NethServer 8 (NS8)**, das den update-stabilen `v1`-
 
 ---
 
-## Option A: Direkt auf NethServer 8 über GHCR installieren (empfohlen)
+## Option A: Direkt über die BLS-ISP NethForge installieren (empfohlen)
 
-1. Repository auf GitHub pushen — der Workflow [build-ns8-module.yml](../.github/workflows/build-ns8-module.yml) testet alles, baut die Cockpit-UI und pusht automatisch `ghcr.io/<euer-user>/vrvideo-app:latest` und `ghcr.io/<euer-user>/vrvideo:latest`.
-2. Auf dem NethServer-8-Cluster installieren:
+1. Das Repository [GeneraBlack/VR-Video](https://github.com/GeneraBlack/VR-Video) baut & pusht über [publish-ns8.yml](../.github/workflows/publish-ns8.yml) automatisch die Images `ghcr.io/generablack/vrvideo-app:<semver>` und `ghcr.io/generablack/vrvideo:<semver>`.
+2. Über die **BLS-ISP NethForge** (`https://raw.githubusercontent.com/BLS-ISP/ns8-nethforge/repomd/ns8/updates/`) erscheint **VR-Video** direkt im NS8 Software Center — oder per CLI:
    ```bash
-   add-module ghcr.io/<euer-user>/vrvideo:latest 1
+   add-module ghcr.io/generablack/vrvideo:1.0.0 1
    ```
 3. Im **NS8-Cockpit** unter **Apps → VR-Video → Einstellungen**:
    - **Hostname (FQDN)** (z. B. `media.euredomain.de`), **Let's Encrypt** und **HTTPS erzwingen** aktivieren.
@@ -29,10 +29,10 @@ Rootless-Podman-Modul für **NethServer 8 (NS8)**, das den update-stabilen `v1`-
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/<euer-user> IMAGETAG=1.0.0 ./build-images.sh
-podman push ghcr.io/<euer-user>/vrvideo-app:1.0.0
-podman push ghcr.io/<euer-user>/vrvideo:1.0.0
-add-module ghcr.io/<euer-user>/vrvideo:1.0.0 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=1.0.0 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:1.0.0
+podman push ghcr.io/generablack/vrvideo:1.0.0
+add-module ghcr.io/generablack/vrvideo:1.0.0 1
 ```
 
 ## Updates ohne VRChat-Welt-Reupload
@@ -41,7 +41,7 @@ add-module ghcr.io/<euer-user>/vrvideo:1.0.0 1
 - **Playlists / Notice / Stream-Profile:** Im NS8-Cockpit ändern & speichern — laufende VRChat-Welten laden den neuen Katalog automatisch nach.
 - **Komplettes Modul-Update:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/<euer-user>/vrvideo:latest","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:1.0.0","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Lokal testen (Windows / Linux ohne NS8)

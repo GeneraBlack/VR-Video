@@ -100,6 +100,10 @@ def test_cockpit_ui_i18n_and_notification_rules() -> None:
             assert key in data.get(section, {}), f"Missing {section}.{key} in {locale} translation"
 
     for vue_or_js in (UI_ROOT / "src").rglob("*"):
-        if vue_or_js.is_file():
+        if vue_or_js.is_file() and vue_or_js.suffix in (".vue", ".js", ".ts"):
             content = vue_or_js.read_text(encoding="utf-8")
             assert "createSuccessNotificationForApp" not in content
+
+    logo = UI_ROOT / "src" / "assets" / "module_default_logo.png"
+    assert logo.exists(), "Missing 256x256 PNG logo at ui/src/assets/module_default_logo.png"
+    assert logo.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
