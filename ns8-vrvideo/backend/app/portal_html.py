@@ -368,6 +368,7 @@ PORTAL_HTML = r"""<!doctype html>
     .pill.live { background: var(--red); }
     .pill.slot { background: var(--teal); }
     .pill.youtube { background: #a2191f; }
+    .pill.twitch { background: #9146ff; color: #fff; }
     .pill.jellyfin { background: #0043ce; }
     .pill.duration { background: #2d2d2d; color: var(--muted); }
 
@@ -443,14 +444,14 @@ PORTAL_HTML = r"""<!doctype html>
       </div>
 
       <div class="card">
-        <h2>Live-Suche (Medienserver &amp; YouTube)</h2>
-        <p class="sub">Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken und YouTube direkt vom Smartphone oder PC und sende Treffer mit einem Klick an den gew&auml;hlten VRChat-Raum oder in den globalen Katalog.</p>
+        <h2>Live-Suche (Medienserver, YouTube &amp; Twitch)</h2>
+        <p class="sub">Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube und Twitch-Livestreams (Kanalname oder twitch.tv/kanal) direkt vom Smartphone oder PC und sende Treffer mit einem Klick an den gew&auml;hlten VRChat-Raum oder in den globalen Katalog.</p>
 
         <div id="searchDisabledNotice" class="msg err hidden">Die &ouml;ffentliche Live-Suche ist vom Administrator aktuell deaktiviert.</div>
 
         <form id="liveSearchForm">
           <div class="search-bar">
-            <input id="liveQuery" type="search" maxlength="200" placeholder="Titel, Serie, K&uuml;nstler suchen oder direkte https://-URL einf&uuml;gen&hellip;" autocomplete="off" />
+            <input id="liveQuery" type="search" maxlength="200" placeholder="Titel, Serie, YouTube, Twitch-Kanal oder URL (youtube.com / twitch.tv/...) einf&uuml;gen&hellip;" autocomplete="off" />
             <button id="liveSearchBtn" type="submit" class="primary">Suchen</button>
           </div>
           <div class="chips" role="group" aria-label="Suchfilter" id="filterChips">
@@ -459,11 +460,12 @@ PORTAL_HTML = r"""<!doctype html>
             <button type="button" class="chip" data-filter="series" aria-pressed="false">Series</button>
             <button type="button" class="chip" data-filter="music" aria-pressed="false">Music</button>
             <button type="button" class="chip" data-filter="youtube" aria-pressed="false">YouTube</button>
+            <button type="button" class="chip" data-filter="twitch" aria-pressed="false">Twitch</button>
           </div>
         </form>
 
         <div id="directUrlBar" class="direct-bar hidden">
-          <div class="direct-bar-text">Direkte URL erkannt: <strong id="directUrlPreview"></strong></div>
+          <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span>Direkte URL erkannt: <strong id="directUrlPreview"></strong></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button id="directSendRoomBtn" type="button" class="primary sm">An Raum senden</button>
             <button id="directAddCatalogBtn" type="button" class="sec sm">Zum Katalog</button>
@@ -478,13 +480,13 @@ PORTAL_HTML = r"""<!doctype html>
     <!-- TAB 2: Community Catalog Submission & Live Browser -->
     <section id="tabCatalog" class="hidden" role="tabpanel">
       <div class="card">
-        <p class="sub">F&uuml;ge hier YouTube-, Audio- (MP3/OGG/WAV/FLAC mit automatischem Visualizer), Video- oder Stream-URLs hinzu. Eingereichte Links landen sofort im globalen Katalog und sind in allen VRChat-Welten mit dem VR-Video-Player (PC, Quest &amp; iOS) unter <strong>Playlists &rarr; <span id="plTitleSpan">Community (Global)</span></strong> abspielbar.</p>
+        <p class="sub">F&uuml;ge hier YouTube-Videos &amp; -Livestreams, Twitch-Livestreams (twitch.tv/kanal), Audio- (MP3/OGG/WAV/FLAC mit automatischem Visualizer) oder Video-URLs hinzu. Eingereichte Links landen sofort im globalen Katalog und sind in allen VRChat-Welten mit dem VR-Video-Player (PC, Quest &amp; iOS) unter <strong>Playlists &rarr; <span id="plTitleSpan">Community (Global)</span></strong> abspielbar.</p>
 
         <div id="disabledNotice" class="msg err hidden">Das &ouml;ffentliche Einreichen ist vom Administrator aktuell deaktiviert.</div>
 
         <form id="submitForm">
-          <label for="subUrl">Medien-URL (YouTube, MP3, MP4, Stream &hellip;) *</label>
-          <input id="subUrl" type="url" required placeholder="https://www.youtube.com/watch?v=... oder https://.../song.mp3" autocomplete="off" />
+          <label for="subUrl">Medien-URL (YouTube, Twitch-Livestream, MP3, MP4 &hellip;) *</label>
+          <input id="subUrl" type="text" inputmode="url" required placeholder="https://www.youtube.com/watch?v=... oder twitch.tv/kanal oder https://.../song.mp3" autocomplete="off" />
 
           <div class="row">
             <div>
@@ -538,10 +540,10 @@ PORTAL_HTML = r"""<!doctype html>
     <!-- TAB 3: Direct Ad-hoc Fallback Helper -->
     <section id="tabRelay" class="hidden" role="tabpanel">
       <div class="card">
-        <p class="sub">F&uuml;r einmalige Links ohne Eintrag im globalen Katalog: wandle hier eine URL in einen direkten VRChat-Fallback-Link um und f&uuml;ge ihn direkt in das URL-Feld im Player ein.</p>
+        <p class="sub">F&uuml;r einmalige Links ohne Eintrag im globalen Katalog: wandle hier eine YouTube-, Twitch-Livestream- oder Medien-URL in einen direkten VRChat-Fallback-Link um und f&uuml;ge ihn direkt in das URL-Feld im Player ein.</p>
 
-        <label for="srcUrl">Medien-URL</label>
-        <input id="srcUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" />
+        <label for="srcUrl">Medien-URL (YouTube, Twitch-Livestream, Direkt-Link)</label>
+        <input id="srcUrl" type="text" inputmode="url" placeholder="https://www.youtube.com/watch?v=... oder twitch.tv/kanal" autocomplete="off" />
 
         <div class="row">
           <div>
@@ -649,6 +651,42 @@ PORTAL_HTML = r"""<!doctype html>
         return "auto";
       }
 
+      function normalizeMediaUrl(raw) {
+        var val = String(raw || "").trim();
+        if (!val) return "";
+        if (/^https?:\/\/\S+$/i.test(val)) return val;
+        if (/^(?:(?:www\.|m\.)?twitch\.tv|(?:www\.|m\.)?youtube\.com|youtu\.be)\/\S+$/i.test(val)) {
+          return "https://" + val;
+        }
+        return "";
+      }
+
+      function isTwitchLiveUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm) return false;
+        var m = /^https?:\/\/(?:www\.|m\.)?twitch\.tv\/([^/?#]+)(?:\/([^/?#]*))?/i.exec(norm);
+        if (!m) return false;
+        var seg1 = String(m[1] || "").toLowerCase();
+        var seg2 = String(m[2] || "").toLowerCase();
+        if (!seg1) return false;
+        if (
+          seg1 === "videos" ||
+          seg1 === "clip" ||
+          seg1 === "clips" ||
+          seg1 === "collections" ||
+          seg1 === "directory" ||
+          seg1 === "search" ||
+          seg1 === "settings" ||
+          seg1 === "downloads"
+        ) {
+          return false;
+        }
+        if (seg2 === "clip" || seg2 === "clips" || seg2 === "video" || seg2 === "videos") {
+          return false;
+        }
+        return true;
+      }
+
       function copyText(text, feedbackEl, okText) {
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text).then(function () {
@@ -698,6 +736,7 @@ PORTAL_HTML = r"""<!doctype html>
       var liveSearchBtn = document.getElementById("liveSearchBtn");
       var filterChips = document.getElementById("filterChips");
       var directUrlBar = document.getElementById("directUrlBar");
+      var directTwitchBadge = document.getElementById("directTwitchBadge");
       var directUrlPreview = document.getElementById("directUrlPreview");
       var directSendRoomBtn = document.getElementById("directSendRoomBtn");
       var directAddCatalogBtn = document.getElementById("directAddCatalogBtn");
@@ -873,6 +912,7 @@ PORTAL_HTML = r"""<!doctype html>
         if (filterName === "series") return { source: "all", mediaType: "episode" };
         if (filterName === "music") return { source: "all", mediaType: "audio" };
         if (filterName === "youtube") return { source: "youtube", mediaType: "all" };
+        if (filterName === "twitch") return { source: "twitch", mediaType: "all" };
         return { source: "all", mediaType: "all" };
       }
 
@@ -1032,7 +1072,7 @@ PORTAL_HTML = r"""<!doctype html>
           empty.className = "sub";
           empty.textContent = queryText
             ? "Keine Treffer f\u00fcr \u201e" + queryText + "\u201c gefunden."
-            : "Gib oben einen Suchbegriff ein (z. B. Filmtitel, Serie, Song oder YouTube-Suche).";
+            : "Gib oben einen Suchbegriff ein (z. B. Filmtitel, Serie, Song, YouTube-Suche oder Twitch-Kanalname).";
           searchResults.appendChild(empty);
           return;
         }
@@ -1054,7 +1094,9 @@ PORTAL_HTML = r"""<!doctype html>
 
           var thumbBox = document.createElement("div");
           thumbBox.className = "result-thumb";
-          var fallbackLabel = itemType === "audio" ? "AUDIO" : (itemSource === "youtube" ? "YOUTUBE" : "VIDEO");
+          var fallbackLabel = itemType === "audio"
+            ? "AUDIO"
+            : (itemSource === "twitch" ? "TWITCH" : (itemSource === "youtube" ? "YOUTUBE" : "VIDEO"));
           if (isSafeImageUrl(itemThumb)) {
             var img = document.createElement("img");
             img.src = itemThumb;
@@ -1091,7 +1133,11 @@ PORTAL_HTML = r"""<!doctype html>
 
           if (sourceLabel) {
             var srcPill = document.createElement("span");
-            srcPill.className = "pill " + (itemSource === "youtube" ? "youtube" : (itemSource === "jellyfin" ? "jellyfin" : ""));
+            srcPill.className = "pill " + (
+              itemSource === "youtube"
+                ? "youtube"
+                : (itemSource === "twitch" ? "twitch" : (itemSource === "jellyfin" ? "jellyfin" : ""))
+            );
             srcPill.textContent = sourceLabel.toUpperCase();
             badges.appendChild(srcPill);
           }
@@ -1151,29 +1197,35 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function updateDirectUrlBar() {
-        var val = (liveQuery.value || "").trim();
-        if (/^https?:\/\/\S+/i.test(val)) {
-          directUrlPreview.textContent = val;
+        var norm = normalizeMediaUrl(liveQuery.value);
+        if (norm) {
+          var twitchLive = isTwitchLiveUrl(norm);
+          directTwitchBadge.classList.toggle("hidden", !twitchLive);
+          directUrlPreview.textContent = norm;
           directUrlBar.classList.remove("hidden");
         } else {
+          directTwitchBadge.classList.add("hidden");
           directUrlBar.classList.add("hidden");
         }
       }
 
       directSendRoomBtn.addEventListener("click", function () {
-        var val = (liveQuery.value || "").trim();
-        if (!/^https?:\/\/\S+/i.test(val)) return;
-        sendToRoom({ url: val, title: "", artist: "", mediaType: "auto", duration: 0, thumbnailUrl: "" }, directSendRoomBtn, remoteMsg);
+        var norm = normalizeMediaUrl(liveQuery.value);
+        if (!norm) return;
+        var mt = isTwitchLiveUrl(norm) ? "live" : "auto";
+        sendToRoom({ url: norm, title: "", artist: "", mediaType: mt, duration: 0, thumbnailUrl: "" }, directSendRoomBtn, remoteMsg);
       });
 
       directAddCatalogBtn.addEventListener("click", function () {
-        var val = (liveQuery.value || "").trim();
-        if (!/^https?:\/\/\S+/i.test(val)) return;
-        addSearchEntryToCatalog({ url: val, title: "", artist: "", mediaType: "auto" }, directAddCatalogBtn);
+        var norm = normalizeMediaUrl(liveQuery.value);
+        if (!norm) return;
+        var mt = isTwitchLiveUrl(norm) ? "live" : "auto";
+        addSearchEntryToCatalog({ url: norm, title: "", artist: "", mediaType: mt }, directAddCatalogBtn);
       });
 
       function executeLiveSearch(forceImmediate) {
         var q = (liveQuery.value || "").trim();
+        var normDirect = normalizeMediaUrl(q);
         updateDirectUrlBar();
         if (!q) {
           remoteMsg.className = "msg";
@@ -1181,7 +1233,7 @@ PORTAL_HTML = r"""<!doctype html>
           renderSearchResults([], "");
           return;
         }
-        if (/^https?:\/\/\S+/i.test(q) && !forceImmediate) {
+        if (normDirect && !forceImmediate) {
           return;
         }
         if (!searchEnabled) {
@@ -1256,7 +1308,7 @@ PORTAL_HTML = r"""<!doctype html>
           executeLiveSearch(false);
           return;
         }
-        if (/^https?:\/\/\S+/i.test(val) || val.length < 2) return;
+        if (normalizeMediaUrl(val) || val.length < 2) return;
         searchDebounceTimer = setTimeout(function () {
           executeLiveSearch(false);
         }, 450);
@@ -1414,15 +1466,26 @@ PORTAL_HTML = r"""<!doctype html>
 
       subForm.addEventListener("submit", function (ev) {
         ev.preventDefault();
+        var normUrl = normalizeMediaUrl(subUrl.value);
+        if (!normUrl) {
+          subMsg.className = "msg err";
+          subMsg.textContent = "Bitte eine g\u00fcltige http:// oder https:// URL (oder youtube.com / twitch.tv/kanal) eingeben.";
+          return;
+        }
+        subUrl.value = normUrl;
         subMsg.className = "msg";
         subMsg.textContent = "Pr\u00fcfe & speichere URL...";
         submitBtn.disabled = true;
 
+        var chosenMedia = subMedia.value || "auto";
+        if (chosenMedia === "auto" && isTwitchLiveUrl(normUrl)) {
+          chosenMedia = "live";
+        }
         var payload = {
-          url: (subUrl.value || "").trim(),
+          url: normUrl,
           title: (subTitle.value || "").trim(),
           artist: (subArtist.value || "").trim(),
-          mediaType: subMedia.value || "auto",
+          mediaType: chosenMedia,
           submittedBy: (subBy.value || "").trim(),
           passcode: subPasscode.value || ""
         };
@@ -1469,13 +1532,14 @@ PORTAL_HTML = r"""<!doctype html>
         msgEl.textContent = "";
         var raw = (srcEl.value || "").trim();
         if (!raw) { outEl.value = ""; return; }
-        if (!/^https?:\/\//i.test(raw)) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm) {
           outEl.value = "";
           msgEl.className = "msg err";
-          msgEl.textContent = "Bitte eine vollst\u00e4ndige http:// oder https:// URL eingeben.";
+          msgEl.textContent = "Bitte eine vollst\u00e4ndige http:// oder https:// URL (oder youtube.com / twitch.tv/kanal) eingeben.";
           return;
         }
-        var base = window.location.origin + "/api/v1/r/" + encodeURIComponent(platEl.value) + "?u=" + encodeURIComponent(raw);
+        var base = window.location.origin + "/api/v1/r/" + encodeURIComponent(platEl.value) + "?u=" + encodeURIComponent(norm);
         if (mediaEl.value === "audio") { base += "&media=audio"; }
         outEl.value = base;
       }

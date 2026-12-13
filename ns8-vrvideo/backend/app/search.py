@@ -22,7 +22,7 @@ from .updater import YtdlpUpdater
 
 logger = logging.getLogger(__name__)
 
-SearchSourceFilter = Literal["all", "jellyfin", "catalog", "youtube"]
+SearchSourceFilter = Literal["all", "jellyfin", "catalog", "youtube", "twitch"]
 SearchMediaTypeFilter = Literal["all", "movie", "episode", "audio", "video"]
 
 DEFAULT_SEARCH_CACHE_TTL_SECONDS = 600.0  # 10 minutes
@@ -32,9 +32,66 @@ DEFAULT_JELLYFIN_LIMIT = 25
 DEFAULT_YOUTUBE_LIMIT = 10
 MAX_SEARCH_QUERY_LENGTH = 120
 YTDLP_SEARCH_TIMEOUT_SECONDS = 20.0
+TWITCH_LOOKUP_TIMEOUT_SECONDS = 12.0
 
 _REDACTED_QUERY_KEYS: frozenset[str] = frozenset({"api_key", "apikey", "token", "x-emby-token"})
 _EPISODE_PATTERN = re.compile(r"\bS\d{1,2}E\d{1,3}\b", re.IGNORECASE)
+_TWITCH_CHANNEL_RE = re.compile(r"^[A-Za-z0-9_]{2,25}$")
+_TWITCH_RESERVED_SEGMENTS: frozenset[str] = frozenset(
+    {"videos", "clip", "clips", "collections", "directory", "search", "settings", "downloads"}
+)
+
+
+class _YtdlpSearchError(RuntimeError):
+    """Internal error carrying raw stderr for friendly classification without leaking secrets."""
+
+    def __init__(self, message: str, *, stderr: str = "") -> None:
+        super().__init__(message)
+        self.stderr = stderr
+
+
+def extract_twitch_channel(query: str, *, allow_bare: bool = False) -> str | None:
+    """Extract a canonical lowercase Twitch channel handle from URLs, `twitch:<ch>`, or bare handles."""
+    raw = (query or "").strip()
+    if not raw:
+        return None
+    low = raw.lower()
+
+    if low.startswith("twitch:"):
+        cand = raw[7:].strip().lstrip("@/")
+        if "/" in cand or "?" in cand or "#" in cand:
+            return None
+        if _TWITCH_CHANNEL_RE.match(cand) and cand.lower() not in _TWITCH_RESERVED_SEGMENTS:
+            return cand.lower()
+        return None
+
+    url_candidate = ""
+    if low.startswith(("http://", "https://")):
+        url_candidate = raw
+    elif low.startswith(("twitch.tv/", "www.twitch.tv/", "m.twitch.tv/")):
+        url_candidate = f"https://{raw}"
+
+    if url_candidate:
+        try:
+            parts = urlsplit(url_candidate)
+        except ValueError:
+            return None
+        host = (parts.hostname or "").lower().rstrip(".")
+        if host not in ("twitch.tv", "www.twitch.tv", "m.twitch.tv"):
+            return None
+        segments = [seg for seg in (parts.path or "").split("/") if seg]
+        if len(segments) != 1:
+            return None
+        cand = segments[0]
+        if cand.lower() in _TWITCH_RESERVED_SEGMENTS:
+            return None
+        if _TWITCH_CHANNEL_RE.match(cand):
+            return cand.lower()
+        return None
+
+    if allow_bare and _TWITCH_CHANNEL_RE.match(raw) and low not in _TWITCH_RESERVED_SEGMENTS:
+        return low
+    return None
 
 
 def redact_api_key(url: str) -> str:
@@ -76,7 +133,7 @@ def _format_duration_label(seconds: float) -> str:
 
 class SearchResultItem(BaseModel):
     id: str = Field(min_length=1, max_length=128)
-    source: Literal["jellyfin", "catalog", "youtube"]
+    source: Literal["jellyfin", "catalog", "youtube", "twitch"]
     sourceId: str = Field(default="", max_length=64)
     sourceName: str = Field(default="", max_length=120)
     title: str = Field(min_length=1, max_length=160)
@@ -143,7 +200,7 @@ class LiveSearchService:
     @staticmethod
     def _normalize_source_filter(source: str) -> SearchSourceFilter:
         val = (source or "all").strip().lower()
-        if val in ("jellyfin", "youtube", "catalog", "all"):
+        if val in ("jellyfin", "youtube", "catalog", "twitch", "all"):
             return val  # type: ignore[return-value]
         if val in ("json_catalog", "manual", "server_lists"):
             return "catalog"
@@ -163,9 +220,18 @@ class LiveSearchService:
         return "all"
 
     @staticmethod
-    def _sources_fingerprint(sources: list[ServerListSourceConfig], cached_count: int) -> str:
+    def _sources_fingerprint(
+        sources: list[ServerListSourceConfig],
+        cached_count: int,
+        settings: ServerSettings | None = None,
+    ) -> str:
         parts = [f"{s.id}:{s.kind}:{(s.baseUrl or '')}:{s.parentId}" for s in sources]
-        raw = "|".join(parts) + f"#{cached_count}"
+        policy = ""
+        if settings is not None:
+            allow = ",".join(sorted(d.strip().lower() for d in settings.allowedDomains if d.strip()))
+            block = ",".join(sorted(d.strip().lower() for d in settings.blockedDomains if d.strip()))
+            policy = f"|A:{allow}|B:{block}"
+        raw = "|".join(parts) + f"#{cached_count}{policy}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
 
     async def search(
@@ -197,7 +263,7 @@ class LiveSearchService:
                 results=[],
             )
 
-        fp = self._sources_fingerprint(sources_list, len(cached_list))
+        fp = self._sources_fingerprint(sources_list, len(cached_list), active_settings)
         cache_key = f"{clean_query.lower()}|{norm_source}|{norm_media}|{capped_limit}|{fp}"
         now = self._clock()
         self._prune_cache(now)
@@ -210,6 +276,15 @@ class LiveSearchService:
         warnings: list[str] = []
 
         tasks: list[tuple[str, Any]] = []
+        twitch_channel = extract_twitch_channel(clean_query, allow_bare=(norm_source == "twitch"))
+        if norm_source == "twitch":
+            if twitch_channel:
+                tasks.append(("twitch", self._lookup_twitch_channel(twitch_channel, active_settings)))
+            else:
+                warnings.append("Enter a Twitch channel name or twitch.tv/<channel> URL")
+        elif norm_source == "all" and twitch_channel:
+            tasks.append(("twitch", self._lookup_twitch_channel(twitch_channel, active_settings)))
+
         if norm_source in ("all", "jellyfin"):
             tasks.append(
                 (
@@ -253,6 +328,11 @@ class LiveSearchService:
                 if isinstance(outcome, Exception):
                     logger.warning("Live search backend '%s' failed: %s", label, outcome)
                     warnings.append(f"{label} search temporarily unavailable")
+                elif label == "twitch":
+                    tw_items, tw_warning = outcome
+                    results.extend(tw_items)
+                    if tw_warning:
+                        warnings.append(tw_warning)
                 else:
                     results.extend(outcome)
 
@@ -652,7 +732,90 @@ class LiveSearchService:
             )
         return out
 
-    async def _run_ytdlp_search_json(self, args: list[str]) -> dict[str, Any]:
+    async def _lookup_twitch_channel(
+        self,
+        channel: str,
+        settings: ServerSettings,
+    ) -> tuple[list[SearchResultItem], str | None]:
+        clean_channel = (channel or "").strip().lower()
+        if not _TWITCH_CHANNEL_RE.match(clean_channel):
+            return [], None
+
+        channel_url = f"https://www.twitch.tv/{clean_channel}"
+        try:
+            await validate_external_url_async(
+                channel_url,
+                allowed_domains=settings.allowedDomains or None,
+                blocked_domains=settings.blockedDomains or None,
+                dns_resolver=self._dns_resolver,
+                resolve_dns=False,
+            )
+        except UnsafeUrlError:
+            return [], None
+
+        args = [
+            "--no-config",
+            "--no-warnings",
+            "--no-playlist",
+            "--skip-download",
+            "--dump-single-json",
+            "--socket-timeout",
+            "10",
+            "--",
+            channel_url,
+        ]
+        try:
+            async with self._yt_semaphore:
+                data = await self._run_ytdlp_search_json(args, timeout_s=TWITCH_LOOKUP_TIMEOUT_SECONDS)
+        except _YtdlpSearchError as exc:
+            low_err = f"{exc}\n{exc.stderr}".lower()
+            if "not currently live" in low_err or "is offline" in low_err:
+                return [], f"Twitch channel '{clean_channel}' is currently offline"
+            raise
+
+        is_live_val = data.get("is_live")
+        live_status = str(data.get("live_status") or "").lower()
+        if is_live_val is False or (live_status and live_status != "is_live"):
+            return [], f"Twitch channel '{clean_channel}' is currently offline"
+
+        display_name = sanitize_text(str(data.get("uploader") or data.get("channel") or clean_channel), 120) or clean_channel
+        title = sanitize_text(str(data.get("title") or data.get("description") or display_name), 160) or display_name
+
+        thumb = ""
+        raw_thumb = data.get("thumbnail")
+        if isinstance(raw_thumb, str) and raw_thumb.strip().lower().startswith(("http://", "https://")):
+            thumb = raw_thumb.strip()
+        elif isinstance(data.get("thumbnails"), list) and data["thumbnails"]:
+            for cand in reversed(data["thumbnails"]):
+                if isinstance(cand, dict) and isinstance(cand.get("url"), str):
+                    u = cand["url"].strip()
+                    if u.lower().startswith(("http://", "https://")):
+                        thumb = u
+                        break
+
+        item = SearchResultItem(
+            id=f"tw:{clean_channel}"[:128],
+            source="twitch",
+            sourceId="twitch",
+            sourceName="Twitch",
+            title=title,
+            subtitle=sanitize_text(f"{clean_channel} · LIVE", 160),
+            artist=display_name,
+            duration=0.0,
+            mediaType="live",
+            itemType="live",
+            url=channel_url,
+            thumbnailUrl=thumb[:2048],
+            hasThumbnail=bool(thumb),
+        )
+        return [item], None
+
+    async def _run_ytdlp_search_json(
+        self,
+        args: list[str],
+        *,
+        timeout_s: float = YTDLP_SEARCH_TIMEOUT_SECONDS,
+    ) -> dict[str, Any]:
         cmd, env = self.updater.build_ytdlp_command(args)
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -662,31 +825,35 @@ class LiveSearchService:
                 env=env,
             )
         except OSError as exc:
-            raise RuntimeError("Failed to spawn yt-dlp for live search.") from exc
+            raise _YtdlpSearchError("Failed to spawn yt-dlp for live search.") from exc
 
         try:
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(),
-                timeout=YTDLP_SEARCH_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
             proc.kill()
             await proc.wait()
             if isinstance(exc, asyncio.TimeoutError):
-                raise RuntimeError("YouTube live search timed out.") from exc
+                raise _YtdlpSearchError("Live search timed out.") from exc
             raise
 
         if proc.returncode != 0:
-            err_tail = stderr.decode("utf-8", errors="replace").strip().splitlines()
-            raise RuntimeError(f"yt-dlp search failed: {err_tail[-1] if err_tail else proc.returncode}")
+            err_text = stderr.decode("utf-8", errors="replace").strip()
+            err_tail = err_text.splitlines()
+            raise _YtdlpSearchError(
+                f"yt-dlp search failed: {err_tail[-1] if err_tail else proc.returncode}",
+                stderr=err_text,
+            )
 
         try:
             parsed = json.loads(stdout.decode("utf-8"))
         except json.JSONDecodeError as exc:
-            raise RuntimeError("yt-dlp returned malformed search JSON.") from exc
+            raise _YtdlpSearchError("yt-dlp returned malformed search JSON.") from exc
 
         if not isinstance(parsed, dict):
-            raise RuntimeError("yt-dlp search returned unexpected payload.")
+            raise _YtdlpSearchError("yt-dlp search returned unexpected payload.")
         return parsed
 
     @staticmethod

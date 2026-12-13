@@ -154,22 +154,96 @@ namespace VRVideo
                 return false;
             }
 
-            string lower = url.ToLower();
+            string trimmed = url.Trim();
+            string lower = trimmed.ToLower();
             if (lower.StartsWith("rtsp://") || lower.StartsWith("rtmp://"))
             {
                 return true;
             }
 
-            string path = ExtractPathLower(url);
+            string path = ExtractPathLower(trimmed);
             if (path.EndsWith(".m3u8"))
             {
                 return true;
             }
 
-            string host = ExtractHost(url);
-            if (HostMatches(host, "twitch.tv") || HostMatches(host, "kick.com"))
+            string trimmedPath = path;
+            while (trimmedPath.Length > 1 && trimmedPath.EndsWith("/"))
             {
+                trimmedPath = trimmedPath.Substring(0, trimmedPath.Length - 1);
+            }
+
+            string host = ExtractHost(trimmed);
+            if (host == "clips.twitch.tv")
+            {
+                return false;
+            }
+
+            if (host == "twitch.tv" || host == "www.twitch.tv" || host == "m.twitch.tv")
+            {
+                if (string.IsNullOrEmpty(trimmedPath) || trimmedPath == "/")
+                {
+                    return false;
+                }
+
+                if (path.StartsWith("/videos/") ||
+                    trimmedPath == "/videos" ||
+                    path.StartsWith("/clip/") ||
+                    trimmedPath == "/clip" ||
+                    path.StartsWith("/collections/") ||
+                    trimmedPath == "/collections" ||
+                    path.StartsWith("/directory") ||
+                    path.StartsWith("/search") ||
+                    path.StartsWith("/settings") ||
+                    path.StartsWith("/downloads") ||
+                    path.IndexOf("/clip/") >= 0 ||
+                    path.IndexOf("/video/") >= 0 ||
+                    path.IndexOf("/videos/") >= 0 ||
+                    trimmedPath.EndsWith("/videos") ||
+                    trimmedPath.EndsWith("/clips"))
+                {
+                    return false;
+                }
+
                 return true;
+            }
+
+            if (host == "kick.com" || host == "www.kick.com" || host == "m.kick.com")
+            {
+                if (string.IsNullOrEmpty(trimmedPath) || trimmedPath == "/")
+                {
+                    return false;
+                }
+
+                if (path.StartsWith("/video/") ||
+                    trimmedPath == "/video" ||
+                    path.StartsWith("/clip/") ||
+                    trimmedPath == "/clip" ||
+                    path.StartsWith("/videos/") ||
+                    trimmedPath == "/videos" ||
+                    path.StartsWith("/clips/") ||
+                    trimmedPath == "/clips" ||
+                    path.IndexOf("/video/") >= 0 ||
+                    path.IndexOf("/clip/") >= 0 ||
+                    path.IndexOf("/videos/") >= 0 ||
+                    path.IndexOf("/clips/") >= 0 ||
+                    trimmedPath.EndsWith("/videos") ||
+                    trimmedPath.EndsWith("/clips"))
+                {
+                    return false;
+                }
+
+                return true;
+            }
+
+            if (host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com")
+            {
+                if (path.StartsWith("/live/") || trimmedPath.EndsWith("/live"))
+                {
+                    return true;
+                }
+
+                return false;
             }
 
             return false;

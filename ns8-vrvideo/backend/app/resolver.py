@@ -7,7 +7,7 @@ import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
@@ -36,6 +36,8 @@ SPONSORBLOCK_API_URL = "https://sponsor.ajay.app/api/skipSegments"
 SPONSORBLOCK_TIMEOUT_SECONDS = 2.0
 SPONSORBLOCK_CACHE_TTL_SECONDS = 24 * 3600
 MAX_SPONSORBLOCK_CACHE_ENTRIES = 1024
+MAX_AVAILABLE_AT_WAIT_SECONDS = 25.0
+AVAILABLE_AT_SAFETY_BUFFER_SECONDS = 1.0
 _YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 
 
@@ -136,6 +138,8 @@ class ResolvedStream:
     thumbnail_url: str = ""
     has_subtitles: bool = False
     chapters: list[ChapterItem] = field(default_factory=list)
+    from_cache: bool = False
+    available_at: float = 0.0
 
 
 def detect_media_type_from_url(
@@ -154,6 +158,67 @@ def detect_media_type_from_url(
 
 def is_direct_media_url(url: str, audio_extensions: list[str] | None = None) -> bool:
     return detect_media_type_from_url(url, audio_extensions) is not None
+
+
+_TWITCH_NON_LIVE_PREFIXES: tuple[str, ...] = (
+    "/videos/",
+    "/clip/",
+    "/collections/",
+    "/directory",
+    "/search",
+    "/settings",
+    "/downloads",
+)
+_TWITCH_NON_LIVE_EXACT: frozenset[str] = frozenset(
+    {"", "/videos", "/clip", "/clips", "/collections"}
+)
+
+
+def infer_media_type_hint(
+    url: str, audio_extensions: list[str] | None = None
+) -> MediaType:
+    """Infer a catalog/room MediaType hint from platform URLs without bypassing yt-dlp.
+
+    Unlike `detect_media_type_from_url()`, this classifies platform livestream URLs
+    (Twitch channels, Kick channels, YouTube Live) as `"live"` while keeping VODs/clips
+    as `"video"`.
+    """
+    parsed = urlparse((url or "").strip())
+    host = (parsed.hostname or "").lower().rstrip(".")
+    path = (parsed.path or "").lower()
+    norm_path = path.rstrip("/")
+
+    if host == "clips.twitch.tv":
+        return "video"
+    if host in ("twitch.tv", "www.twitch.tv", "m.twitch.tv"):
+        if (
+            norm_path in _TWITCH_NON_LIVE_EXACT
+            or path.startswith(_TWITCH_NON_LIVE_PREFIXES)
+            or "/clip/" in path
+            or "/video/" in path
+            or "/videos/" in path
+            or norm_path.endswith("/videos")
+            or norm_path.endswith("/clips")
+        ):
+            return "video"
+        return "live"
+
+    if host in ("kick.com", "www.kick.com"):
+        if (
+            not norm_path
+            or path.startswith(("/video/", "/clip/", "/videos/", "/clips/", "/categories"))
+            or norm_path in ("/video", "/clip", "/videos", "/clips")
+            or "/video/" in path
+            or "/clip/" in path
+        ):
+            return "video"
+        return "live"
+
+    if host == "youtube.com" or host.endswith(".youtube.com"):
+        if path.startswith("/live/") or (norm_path.endswith("/live") and len(norm_path) > len("/live")):
+            return "live"
+
+    return detect_media_type_from_url(url, audio_extensions) or "video"
 
 
 def ytdlp_js_runtime_args() -> list[str]:
@@ -182,6 +247,39 @@ def _is_hls_format(fmt: dict[str, Any], url: str) -> bool:
 def _is_format_unavailable_error(exc: ExtractionError) -> bool:
     haystack = f"{exc}\n{exc.stderr}".lower()
     return "requested format is not available" in haystack
+
+
+def _extract_available_at(info: dict[str, Any], stream_url: str) -> float:
+    """Return the Unix epoch `available_at` timestamp for the selected stream, or 0.0."""
+    target = (stream_url or "").strip()
+
+    def _valid_ts(val: Any) -> float:
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
+            return float(val)
+        return 0.0
+
+    for list_key in ("requested_downloads", "requested_formats", "formats"):
+        entries = info.get(list_key)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            if (
+                str(entry.get("url") or "").strip() == target
+                or str(entry.get("manifest_url") or "").strip() == target
+            ):
+                ts = _valid_ts(entry.get("available_at"))
+                if ts > 0.0:
+                    return ts
+
+    if (
+        str(info.get("url") or "").strip() == target
+        or str(info.get("manifest_url") or "").strip() == target
+        or not info.get("formats")
+    ):
+        return _valid_ts(info.get("available_at"))
+    return 0.0
 
 
 def _select_fallback_stream(
@@ -370,6 +468,7 @@ def select_format_expression(
             f"best[url^=https][vcodec^=avc1][acodec^=mp4a][height<={max_height_mobile}]/"
             f"best[url^=https][ext=mp4][acodec!=none][vcodec!=none][height<={max_height_mobile}]/"
             f"best[protocol*=m3u8][url^=https][height<={max_height_mobile}]/"
+            f"best[protocol*=m3u8][url^=https][vcodec^=avc1][acodec!=none]/"
             f"best[protocol*=m3u8][url^=https]/"
             f"best[url^=https][height<={max_height_mobile}]/best[url^=https]"
         )
@@ -377,6 +476,7 @@ def select_format_expression(
         return (
             f"best[url^=https][vcodec^=avc1][acodec^=mp4a][height<={max_height_mobile}]/"
             f"best[protocol*=m3u8][url^=https][height<={max_height_mobile}]/"
+            f"best[protocol*=m3u8][url^=https][vcodec^=avc1][acodec!=none]/"
             f"best[protocol*=m3u8][url^=https]/"
             f"best[url^=https][ext=mp4][height<={max_height_mobile}]/best[url^=https]"
         )
@@ -419,6 +519,16 @@ class MediaResolver:
 
     def clear_cache(self) -> None:
         self._cache.clear()
+
+    def evict_cache(
+        self,
+        source_url: str,
+        platform: Platform,
+        audio_only: bool = False,
+    ) -> bool:
+        """Evict a single cached extraction entry so stale upstream URLs can be re-resolved."""
+        key = ((source_url or "").strip(), platform, bool(audio_only))
+        return self._cache.pop(key, None) is not None
 
     def clear_sponsorblock_cache(self) -> None:
         self._sb_cache.clear()
@@ -540,7 +650,7 @@ class MediaResolver:
         cached = self._cache.get(cache_key)
         if cached and cached.expires_at > now:
             self._cache.move_to_end(cache_key)
-            return cached
+            return replace(cached, from_cache=True)
 
         # Singleflight task map: 40 simultaneous VRChat clients await ONE yt-dlp extraction,
         # and the entry is always popped in `finally` (zero lock/memory leak).
@@ -553,6 +663,22 @@ class MediaResolver:
                 resolved = await self._extract_with_ytdlp(
                     validated, platform, settings, audio_only=audio_only
                 )
+            if resolved.available_at > 0.0:
+                wait_s = resolved.available_at - time.time()
+                if 0.0 < wait_s <= MAX_AVAILABLE_AT_WAIT_SECONDS:
+                    sleep_s = wait_s + AVAILABLE_AT_SAFETY_BUFFER_SECONDS
+                    logger.info(
+                        "Waiting %.1fs until upstream stream unlocks (available_at=%d) for %s",
+                        sleep_s,
+                        int(resolved.available_at),
+                        validated,
+                    )
+                    await asyncio.sleep(sleep_s)
+                    ttl = min(
+                        settings.streamCacheTtlSeconds,
+                        60 if resolved.is_live else settings.streamCacheTtlSeconds,
+                    )
+                    resolved = replace(resolved, expires_at=time.monotonic() + ttl)
             self._prune_cache(time.monotonic())
             self._cache[cache_key] = resolved
             self._cache.move_to_end(cache_key)
@@ -591,7 +717,16 @@ class MediaResolver:
             err_text = stderr.decode("utf-8", errors="replace").strip()
             err_lines = err_text.splitlines()
             logger.warning("yt-dlp failed (rc=%s): %s", proc.returncode, err_lines[-1] if err_lines else "")
-            raise ExtractionError("Upstream media extraction failed.", stderr=err_text)
+            low_err = err_text.lower()
+            if "not currently live" in low_err or "is offline" in low_err:
+                message = "Twitch channel is currently offline."
+            elif "live stream recording is not available" in low_err or "live event will begin" in low_err:
+                message = "Livestream is currently offline or unavailable."
+            elif "sign in to confirm" in low_err:
+                message = "Upstream platform requested verification (bot check)."
+            else:
+                message = "Upstream media extraction failed."
+            raise ExtractionError(message, stderr=err_text)
 
         try:
             data = json.loads(stdout.decode("utf-8"))
@@ -712,7 +847,7 @@ class MediaResolver:
             require_https=(platform in ("android", "ios")),
         )
 
-        ttl = min(settings.streamCacheTtlSeconds, 300 if is_live else settings.streamCacheTtlSeconds)
+        ttl = min(settings.streamCacheTtlSeconds, 60 if is_live else settings.streamCacheTtlSeconds)
 
         return ResolvedStream(
             stream_url=stream_url,
@@ -725,6 +860,7 @@ class MediaResolver:
             thumbnail_url=extract_thumbnail_from_info(info, fallback_url=source_url),
             has_subtitles=detect_has_subtitles_from_info(info, source_url),
             chapters=extract_chapters_from_info(info),
+            available_at=_extract_available_at(info, stream_url),
         )
 
     async def expand_playlist(
@@ -791,7 +927,7 @@ class MediaResolver:
             detected: MediaType = (
                 "live"
                 if is_live
-                else (detect_media_type_from_url(str(item_url), settings.defaults.audioExtensions) or "video")
+                else infer_media_type_hint(str(item_url), settings.defaults.audioExtensions)
             )
             item_url_str = str(item_url)
             thumb_url = extract_thumbnail_from_info(entry, fallback_url=item_url_str)

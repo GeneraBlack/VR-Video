@@ -30,12 +30,129 @@ namespace VRVideoCore.Tests
 
         [Theory]
         [InlineData("https://stream.example.com/live/index.m3u8", true)]
-        [InlineData("https://www.twitch.tv/monstercat", true)]
+        [InlineData("https://stream.example.com/live/index.m3u8?token=abc", true)]
         [InlineData("rtsp://stream.example.com/feed", true)]
+        [InlineData("rtmp://live.example.com/app/streamkey", true)]
+        [InlineData("https://www.twitch.tv/monstercat", true)]
+        [InlineData("https://twitch.tv/bobross", true)]
+        [InlineData("https://www.twitch.tv/bobross", true)]
+        [InlineData("https://www.twitch.tv/bobross/", true)]
+        [InlineData("https://m.twitch.tv/bobross", true)]
+        [InlineData("twitch.tv/bobross", true)]
+        [InlineData("m.twitch.tv/bobross", true)]
+        [InlineData("https://clips.twitch.tv/FancyClip", false)]
+        [InlineData("clips.twitch.tv/FancyClip", false)]
+        [InlineData("https://www.twitch.tv/videos/12345", false)]
+        [InlineData("https://twitch.tv/videos/12345", false)]
+        [InlineData("https://www.twitch.tv/bobross/clip/Abc", false)]
+        [InlineData("https://www.twitch.tv/bobross/video/98765", false)]
+        [InlineData("https://www.twitch.tv/clip/Abc", false)]
+        [InlineData("https://www.twitch.tv/collections/abc123", false)]
+        [InlineData("https://www.twitch.tv/directory", false)]
+        [InlineData("https://www.twitch.tv/directory/following", false)]
+        [InlineData("https://www.twitch.tv/search?term=vrchat", false)]
+        [InlineData("https://www.twitch.tv/", false)]
+        [InlineData("https://kick.com/streamer", true)]
+        [InlineData("https://www.kick.com/streamer", true)]
+        [InlineData("https://kick.com/video/123", false)]
+        [InlineData("https://kick.com/clip/123", false)]
+        [InlineData("https://kick.com/streamer/video/123", false)]
+        [InlineData("https://kick.com/streamer/clip/abc", false)]
+        [InlineData("https://kick.com/", false)]
+        [InlineData("https://www.youtube.com/@LofiGirl/live", true)]
+        [InlineData("https://www.youtube.com/@LofiGirl/live/", true)]
+        [InlineData("https://m.youtube.com/@LofiGirl/live", true)]
+        [InlineData("https://youtube.com/live/xyz", true)]
+        [InlineData("https://www.youtube.com/live/abc123?si=token", true)]
+        [InlineData("https://www.youtube.com/watch?v=abc", false)]
+        [InlineData("https://m.youtube.com/watch?v=abc", false)]
+        [InlineData("https://www.youtube.com/shorts/abc123", false)]
+        [InlineData("https://www.youtube.com/playlist?list=PL123", false)]
+        [InlineData("https://www.youtube.com/", false)]
         [InlineData("https://cdn.example.com/movie.mp4", false)]
         public void DetectsLiveStreamUrls(string url, bool expected)
         {
             Assert.Equal(expected, VRVideoRules.IsLiveStreamUrl(url));
+        }
+
+        [Theory]
+        [InlineData("https://www.twitch.tv/bobross", VRVideoRules.MEDIA_LIVE)]
+        [InlineData("https://m.twitch.tv/bobross", VRVideoRules.MEDIA_LIVE)]
+        [InlineData("https://kick.com/streamer", VRVideoRules.MEDIA_LIVE)]
+        [InlineData("https://www.youtube.com/@LofiGirl/live", VRVideoRules.MEDIA_LIVE)]
+        [InlineData("https://www.youtube.com/live/xyz", VRVideoRules.MEDIA_LIVE)]
+        [InlineData("https://clips.twitch.tv/FancyClip", VRVideoRules.MEDIA_VIDEO)]
+        [InlineData("https://www.twitch.tv/videos/12345", VRVideoRules.MEDIA_VIDEO)]
+        [InlineData("https://www.twitch.tv/bobross/clip/Abc", VRVideoRules.MEDIA_VIDEO)]
+        [InlineData("https://kick.com/video/123", VRVideoRules.MEDIA_VIDEO)]
+        [InlineData("https://www.youtube.com/watch?v=abc", VRVideoRules.MEDIA_VIDEO)]
+        public void DetectsMediaTypeDistinguishingLiveChannelsFromVodsAndClips(string url, int expectedMediaType)
+        {
+            Assert.Equal(
+                expectedMediaType,
+                VRVideoRules.DetectMediaType(url, VRVideoRules.MEDIA_VIDEO, VRVideoRules.GetDefaultAudioExtensions()));
+        }
+
+        [Theory]
+        [InlineData("https://www.twitch.tv/bobross", VRVideoRules.PLATFORM_PC, VRVideoRules.BACKEND_AVPRO)]
+        [InlineData("https://www.twitch.tv/bobross", VRVideoRules.PLATFORM_ANDROID, VRVideoRules.BACKEND_UNITY)]
+        [InlineData("https://www.twitch.tv/bobross", VRVideoRules.PLATFORM_IOS, VRVideoRules.BACKEND_UNITY)]
+        [InlineData("https://m.twitch.tv/bobross", VRVideoRules.PLATFORM_ANDROID, VRVideoRules.BACKEND_UNITY)]
+        [InlineData("https://www.youtube.com/@LofiGirl/live", VRVideoRules.PLATFORM_ANDROID, VRVideoRules.BACKEND_UNITY)]
+        [InlineData("https://www.youtube.com/live/xyz", VRVideoRules.PLATFORM_IOS, VRVideoRules.BACKEND_UNITY)]
+        public void LiveChannelsRouteToAvProAcrossPcAndroidAndIos(string url, int platform, int platformDefaultBackend)
+        {
+            Assert.True(platform >= VRVideoRules.PLATFORM_PC && platform <= VRVideoRules.PLATFORM_IOS);
+            int mediaType = VRVideoRules.DetectMediaType(url, VRVideoRules.MEDIA_VIDEO, VRVideoRules.GetDefaultAudioExtensions());
+            Assert.Equal(VRVideoRules.MEDIA_LIVE, mediaType);
+
+            int backendFromMediaType = VRVideoRules.ResolveBackend(
+                VRVideoRules.BACKEND_AUTO,
+                mediaType,
+                url,
+                platformDefaultBackend,
+                new string[] { "twitch.tv", "youtube.com" },
+                new int[] { VRVideoRules.BACKEND_UNITY, VRVideoRules.BACKEND_UNITY },
+                hasAvPro: true,
+                hasUnity: true);
+            Assert.Equal(VRVideoRules.BACKEND_AVPRO, backendFromMediaType);
+
+            int backendFromUrlOnly = VRVideoRules.ResolveBackend(
+                VRVideoRules.BACKEND_AUTO,
+                VRVideoRules.MEDIA_VIDEO,
+                url,
+                platformDefaultBackend,
+                null,
+                null,
+                hasAvPro: true,
+                hasUnity: true);
+            Assert.Equal(VRVideoRules.BACKEND_AVPRO, backendFromUrlOnly);
+        }
+
+        [Theory]
+        [InlineData("https://clips.twitch.tv/FancyClip", VRVideoRules.BACKEND_AVPRO, VRVideoRules.BACKEND_AVPRO)]
+        [InlineData("https://clips.twitch.tv/FancyClip", VRVideoRules.BACKEND_UNITY, VRVideoRules.BACKEND_UNITY)]
+        [InlineData("https://www.twitch.tv/videos/12345", VRVideoRules.BACKEND_AVPRO, VRVideoRules.BACKEND_AVPRO)]
+        [InlineData("https://www.twitch.tv/videos/12345", VRVideoRules.BACKEND_UNITY, VRVideoRules.BACKEND_UNITY)]
+        [InlineData("https://www.twitch.tv/bobross/clip/Abc", VRVideoRules.BACKEND_UNITY, VRVideoRules.BACKEND_UNITY)]
+        public void TwitchVodAndClipsTreatAsVideoAndRespectPlatformDefaultBackend(
+            string url,
+            int platformDefaultBackend,
+            int expectedBackend)
+        {
+            int mediaType = VRVideoRules.DetectMediaType(url, VRVideoRules.MEDIA_VIDEO, VRVideoRules.GetDefaultAudioExtensions());
+            Assert.Equal(VRVideoRules.MEDIA_VIDEO, mediaType);
+
+            int backend = VRVideoRules.ResolveBackend(
+                VRVideoRules.BACKEND_AUTO,
+                mediaType,
+                url,
+                platformDefaultBackend,
+                null,
+                null,
+                hasAvPro: true,
+                hasUnity: true);
+            Assert.Equal(expectedBackend, backend);
         }
 
         [Fact]

@@ -112,7 +112,7 @@ namespace VRVideo
         private int _deferredBackend = VRVideoRules.BACKEND_AVPRO;
         private float _lastLoadUrlTime = -100f;
         private const float VRCHAT_LOAD_COOLDOWN_SECONDS = 5.4f;
-        private const float ROOM_POLL_INTERVAL_SECONDS = 15.0f;
+        private const float ROOM_POLL_INTERVAL_SECONDS = 10.0f;
         private int _activeBackend = VRVideoRules.BACKEND_AUTO;
         private BaseVRCVideoPlayer _activePlayer;
         private bool _isLoading = false;
@@ -1063,6 +1063,25 @@ namespace VRVideo
                         : "Playing Audio (Visualizer)";
                 }
             }
+            else if (_syncedMediaType == VRVideoRules.MEDIA_LIVE)
+            {
+                if (_syncedRoomId >= 0)
+                {
+                    _statusMessage = "LIVE (Room #" + (_syncedRoomId + 1).ToString() + ")";
+                }
+                else if (_activeFallbackSlot >= 0)
+                {
+                    _statusMessage = "LIVE (NS8 Fallback)";
+                }
+                else if (_syncedSlotIndex >= 0 || _syncedServerListSlot >= 0)
+                {
+                    _statusMessage = "LIVE (NS8)";
+                }
+                else
+                {
+                    _statusMessage = "LIVE";
+                }
+            }
             else if (_syncedRoomId >= 0)
             {
                 _statusMessage = "Playing (Room #" + (_syncedRoomId + 1).ToString() + ")";
@@ -1112,7 +1131,7 @@ namespace VRVideo
         public void HandleBackendEnd(int backendId)
         {
             if (backendId != _activeBackend) return;
-            if (_syncedLoop) return;
+            if (_syncedLoop && _syncedMediaType != VRVideoRules.MEDIA_LIVE) return;
 
             _isReady = false;
             _isLoading = false;
@@ -1256,9 +1275,9 @@ namespace VRVideo
             {
                 _statusMessage = "Playback failed";
                 string helperHost = remoteClient != null ? remoteClient.GetFallbackHostDisplay() : "";
-                if (_syncedSlotIndex < 0 && _syncedRoomId < 0 && _activeFallbackSlot < 0 && !string.IsNullOrEmpty(helperHost))
+                if (_syncedSlotIndex < 0 && _syncedServerListSlot < 0 && _syncedRoomId < 0 && _activeFallbackSlot < 0 && !string.IsNullOrEmpty(helperHost))
                 {
-                    _errorMessage = "Direct failed (" + error.ToString() + "). Fallback: https://" + helperHost;
+                    _errorMessage = "Direct failed (" + error.ToString() + "). Use Web-Remote Tab or https://" + helperHost;
                 }
                 else
                 {
@@ -2240,6 +2259,7 @@ namespace VRVideo
                 audioLinkBridge.SetActiveBackend(_activeBackend);
             }
 
+            ApplyLoopLocally();
             _lastLoadUrlTime = Time.realtimeSinceStartup;
             _activePlayer.LoadURL(targetUrl);
         }
@@ -2271,7 +2291,7 @@ namespace VRVideo
         {
             if (_activePlayer != null)
             {
-                _activePlayer.Loop = _syncedLoop;
+                _activePlayer.Loop = (_syncedMediaType != VRVideoRules.MEDIA_LIVE) && _syncedLoop;
             }
         }
 

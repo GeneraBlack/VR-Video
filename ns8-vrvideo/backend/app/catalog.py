@@ -20,8 +20,8 @@ from .resolver import (
     MAX_CHAPTERS_PER_TRACK,
     MAX_SKIP_SEGMENTS_PER_TRACK,
     MediaResolver,
-    detect_media_type_from_url,
     extract_youtube_video_id,
+    infer_media_type_hint,
 )
 from .store import StateStore
 
@@ -134,6 +134,8 @@ class CatalogManager:
                         continue
                     media_type = self._resolve_media_type(source, entry, settings)
                     preferred = entry.preferredBackend if entry.preferredBackend != "auto" else source.preferredBackend
+                    if media_type == "live" and preferred == "auto":
+                        preferred = "avpro"
                     title = (entry.title or url).strip()[:160]
                     artist = entry.artist.strip()[:120]
                     source_id = _source_id_for_url(url)
@@ -213,5 +215,4 @@ class CatalogManager:
             return "audio"
         if source.kind == "live":
             return "live"
-        detected = detect_media_type_from_url(entry.url, settings.defaults.audioExtensions)
-        return detected or "video"
+        return infer_media_type_hint(entry.url, settings.defaults.audioExtensions)

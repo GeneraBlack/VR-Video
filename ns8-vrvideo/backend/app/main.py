@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import time
 import uuid
 from collections import deque
@@ -35,6 +36,16 @@ from .community import (
     sanitize_text,
     verify_passcode,
 )
+from .hls_proxy import (
+    ALLOWED_HLS_EXTENSIONS,
+    MAX_HLS_MANIFEST_BYTES,
+    HlsProxyStore,
+    is_hls_resolved,
+    is_ip_bound_stream_url,
+    rewrite_hls_manifest,
+    sanitize_hls_headers,
+    sanitize_hls_segment_content_type,
+)
 from .models import (
     CommunitySubmission,
     CommunitySubmitRequest,
@@ -43,13 +54,14 @@ from .models import (
     ErrorEnvelope,
     MediaType,
     Platform,
+    PreferredBackend,
     RemoteConfigPayload,
     ServerListSourceConfig,
     ServerSettings,
     utc_now_iso,
 )
 from .portal_html import PORTAL_HTML
-from .resolver import ExtractionError, MediaResolver, ResolvedStream, detect_media_type_from_url
+from .resolver import ExtractionError, MediaResolver, ResolvedStream, infer_media_type_hint
 from .rooms import (
     RoomEnqueueRequest,
     RoomError,
@@ -84,6 +96,15 @@ SAFE_PROXY_CONTENT_TYPES: tuple[str, ...] = (
     "application/dash+xml",
     "application/octet-stream",
 )
+_CONTENT_RANGE_TOTAL_RE = re.compile(r"^bytes\s+\d+-\d+/(\d+)$", re.IGNORECASE)
+
+
+class _UpstreamStaleError(Exception):
+    """Internal signal that a cached upstream URL returned 403/404/410 and should be re-resolved once."""
+
+    def __init__(self, status_code: int) -> None:
+        super().__init__(f"Upstream returned stale HTTP {status_code}")
+        self.status_code = status_code
 
 
 def _get_client_ip(request: Request) -> str:
@@ -200,7 +221,7 @@ class AppRuntime:
         updater: YtdlpUpdater | None = None,
         enable_background_tasks: bool = True,
         http_client: httpx.AsyncClient | None = None,
-        relay_rate_limit_per_min: int = 30,
+        relay_rate_limit_per_min: int = 90,
         search_rate_limit_per_min: int = 10,
         room_rate_limit_per_min: int = 20,
         thumbnail_proxy: ThumbnailProxy | None = None,
@@ -208,6 +229,7 @@ class AppRuntime:
         room_manager: RoomManager | None = None,
         subtitle_manager: SubtitleManager | None = None,
         transcode_manager: TranscodeManager | None = None,
+        hls_proxy: HlsProxyStore | None = None,
     ) -> None:
         self.store = StateStore(data_dir)
         self.updater = updater or YtdlpUpdater(ytdlp_dir)
@@ -242,6 +264,7 @@ class AppRuntime:
             dns_resolver=self.resolver._dns_resolver,
             resolve_dns=self.resolver._resolve_dns,
         )
+        self.hls_proxy = hls_proxy or HlsProxyStore()
         self.enable_background_tasks = enable_background_tasks
         self.rate_limiter = SimpleRateLimiter(max_requests=relay_rate_limit_per_min, window_seconds=60.0)
         self.search_rate_limiter = SimpleRateLimiter(max_requests=search_rate_limit_per_min, window_seconds=60.0)
@@ -354,6 +377,87 @@ class AppRuntime:
                 logger.exception("Scheduled yt-dlp auto-update failed: %s", exc)
 
 
+async def _fetch_upstream_with_redirects(
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    method: Literal["GET", "HEAD"],
+    headers: dict[str, str],
+    runtime: AppRuntime,
+    platform: Platform,
+    stream: bool,
+    enforce_allowlist: bool = True,
+) -> tuple[httpx.Response | None, str, Response | None]:
+    """Fetch an upstream URL following up to MAX_PROXY_REDIRECTS hops with per-hop SSRF validation."""
+    current_url = url
+    for _hop in range(MAX_PROXY_REDIRECTS + 1):
+        try:
+            await validate_external_url_async(
+                current_url,
+                allowed_domains=(runtime.settings.allowedDomains or None) if enforce_allowlist else None,
+                blocked_domains=runtime.settings.blockedDomains or None,
+                dns_resolver=runtime.resolver._dns_resolver,
+                resolve_dns=runtime.resolver._resolve_dns,
+                require_https=(platform in ("android", "ios")),
+            )
+        except UnsafeUrlError as exc:
+            return None, current_url, _error_response(400, "INVALID_URL", str(exc))
+
+        try:
+            upstream_req = client.build_request(method, current_url, headers=headers)
+            upstream_resp = await client.send(upstream_req, stream=stream)
+        except httpx.HTTPError:
+            return None, current_url, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream media source is unreachable.")
+
+        if upstream_resp.status_code in (301, 302, 303, 307, 308):
+            location = upstream_resp.headers.get("location")
+            await upstream_resp.aclose()
+            if not location:
+                return None, current_url, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream redirect missing Location header.")
+            current_url = urljoin(current_url, location)
+            continue
+        return upstream_resp, current_url, None
+
+    return None, current_url, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream exceeded maximum redirect hops.")
+
+
+def _respond_hls_stream(
+    runtime: AppRuntime,
+    request: Request,
+    resolved: ResolvedStream,
+    *,
+    platform: Platform,
+    mode: Literal["auto", "redirect", "proxy"],
+    transcode_tag: str = "",
+) -> Response:
+    """Route HLS streams: direct 302 for non-IP-bound hosts (Twitch/Jellyfin), token proxy for IP-bound/explicit proxy."""
+    out_headers: dict[str, str] = {
+        "Cache-Control": "no-store",
+        "X-VRVideo-Media-Type": resolved.media_type,
+    }
+    if transcode_tag:
+        out_headers["X-VRVideo-Transcode"] = transcode_tag
+
+    if mode == "redirect" or (not is_ip_bound_stream_url(resolved.stream_url) and mode != "proxy"):
+        return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
+
+    if runtime.settings.proxyMode and mode != "redirect":
+        try:
+            entry = runtime.hls_proxy.register(
+                resolved.stream_url,
+                kind="playlist",
+                ext="m3u8",
+                headers=resolved.http_headers,
+                platform=platform,
+            )
+        except UnsafeUrlError as exc:
+            return _error_response(400, "INVALID_URL", str(exc))
+        hls_proxy_url = f"{_get_public_base_url(request)}/api/v1/hls/{entry.token}.m3u8"
+        return RedirectResponse(url=hls_proxy_url, status_code=302, headers=out_headers)
+
+    return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
+
+
 async def _proxy_stream_response(
     runtime: AppRuntime,
     resolved: ResolvedStream,
@@ -361,59 +465,57 @@ async def _proxy_stream_response(
     *,
     platform: Platform,
     head_only: bool = False,
+    raise_on_stale: bool = False,
 ) -> Response:
     client = runtime._http_client
     if client is None:
         return _error_response(502, "UPSTREAM_UNAVAILABLE", "Proxy HTTP client unavailable.")
 
     req_headers: dict[str, str] = {"Accept-Encoding": "identity"}
-    for k, v in resolved.http_headers.items():
-        if k.lower() in ("user-agent", "referer", "origin"):
-            req_headers[k] = v
+    req_headers.update(sanitize_hls_headers(resolved.http_headers))
     range_header = request.headers.get("range")
-    if range_header:
+    if range_header and not head_only:
         req_headers["Range"] = range_header
 
-    method = "HEAD" if head_only else "GET"
-    current_url = resolved.stream_url
-    upstream_resp: httpx.Response | None = None
+    method: Literal["GET", "HEAD"] = "HEAD" if head_only else "GET"
+    upstream_resp, _final_url, err_resp = await _fetch_upstream_with_redirects(
+        client,
+        resolved.stream_url,
+        method=method,
+        headers=req_headers,
+        runtime=runtime,
+        platform=platform,
+        stream=not head_only,
+        enforce_allowlist=True,
+    )
+    if err_resp is not None:
+        return err_resp
+    assert upstream_resp is not None
 
-    # Manually follow redirects with strict per-hop SSRF & domain policy validation
-    for _hop in range(MAX_PROXY_REDIRECTS + 1):
-        try:
-            await validate_external_url_async(
-                current_url,
-                allowed_domains=runtime.settings.allowedDomains or None,
-                blocked_domains=runtime.settings.blockedDomains or None,
-                dns_resolver=runtime.resolver._dns_resolver,
-                resolve_dns=runtime.resolver._resolve_dns,
-                require_https=(platform in ("android", "ios")),
-            )
-        except UnsafeUrlError as exc:
-            return _error_response(400, "INVALID_URL", str(exc))
-
-        try:
-            upstream_req = client.build_request(method, current_url, headers=req_headers)
-            upstream_resp = await client.send(upstream_req, stream=not head_only)
-        except httpx.HTTPError:
-            return _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream media source is unreachable.")
-
-        if upstream_resp.status_code in (301, 302, 303, 307, 308):
-            location = upstream_resp.headers.get("location")
-            await upstream_resp.aclose()
-            upstream_resp = None
-            if not location:
-                return _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream redirect missing Location header.")
-            current_url = urljoin(current_url, location)
-            continue
-        break
-
-    if upstream_resp is None:
-        return _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream exceeded maximum redirect hops.")
+    used_head_range_fallback = False
+    if head_only and upstream_resp.status_code in (403, 405, 501):
+        await upstream_resp.aclose()
+        fallback_headers = {**req_headers, "Range": "bytes=0-0"}
+        upstream_resp, _final_url, err_resp = await _fetch_upstream_with_redirects(
+            client,
+            resolved.stream_url,
+            method="GET",
+            headers=fallback_headers,
+            runtime=runtime,
+            platform=platform,
+            stream=True,
+            enforce_allowlist=True,
+        )
+        if err_resp is not None:
+            return err_resp
+        assert upstream_resp is not None
+        used_head_range_fallback = True
 
     if upstream_resp.status_code not in (200, 206):
         status = upstream_resp.status_code
         await upstream_resp.aclose()
+        if raise_on_stale and status in (403, 404, 410):
+            raise _UpstreamStaleError(status)
         return _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {status}.")
 
     safe_ct = _sanitize_proxy_content_type(upstream_resp.headers.get("content-type"), resolved.content_type)
@@ -424,6 +526,24 @@ async def _proxy_stream_response(
         "Content-Security-Policy": "default-src 'none'; sandbox",
     }
     has_encoding = bool(upstream_resp.headers.get("content-encoding"))
+
+    if used_head_range_fallback:
+        accept_ranges = upstream_resp.headers.get("accept-ranges")
+        if accept_ranges:
+            out_headers["Accept-Ranges"] = accept_ranges
+        elif upstream_resp.status_code == 206:
+            out_headers["Accept-Ranges"] = "bytes"
+        cr = upstream_resp.headers.get("content-range", "")
+        m_cr = _CONTENT_RANGE_TOTAL_RE.match(cr.strip())
+        if m_cr:
+            out_headers["Content-Length"] = m_cr.group(1)
+        elif upstream_resp.status_code == 200 and not has_encoding:
+            cl = upstream_resp.headers.get("content-length")
+            if cl:
+                out_headers["Content-Length"] = cl
+        await upstream_resp.aclose()
+        return Response(status_code=200, media_type=safe_ct, headers=out_headers)
+
     for h in ("content-range", "accept-ranges"):
         val = upstream_resp.headers.get(h)
         if val:
@@ -566,15 +686,63 @@ async def _resolve_and_respond_media(
         except TranscodeError as exc:
             logger.warning("Mobile transcode probe/start skipped (fail-open): %s", exc)
 
+    if is_hls_resolved(resolved):
+        return _respond_hls_stream(
+            runtime,
+            request,
+            resolved,
+            platform=platform,
+            mode=mode,
+            transcode_tag=transcode_tag,
+        )
+
     use_proxy = runtime.settings.proxyMode and mode != "redirect"
     if use_proxy:
-        return await _proxy_stream_response(
-            runtime,
-            resolved,
-            request,
-            platform=platform,
-            head_only=(request.method == "HEAD"),
-        )
+        try:
+            return await _proxy_stream_response(
+                runtime,
+                resolved,
+                request,
+                platform=platform,
+                head_only=(request.method == "HEAD"),
+                raise_on_stale=resolved.from_cache,
+            )
+        except _UpstreamStaleError as stale_exc:
+            logger.info(
+                "Upstream returned HTTP %s for cached stream (%s); evicting cache and re-resolving once.",
+                stale_exc.status_code,
+                platform,
+            )
+            runtime.resolver.evict_cache(source_url, platform, audio_only=(media_type == "audio"))
+            try:
+                resolved = await runtime.resolver.resolve_stream(
+                    source_url,
+                    platform,
+                    runtime.settings,
+                    audio_only=(media_type == "audio"),
+                    direct_passthrough=direct_passthrough,
+                )
+            except UnsafeUrlError as exc:
+                return _error_response(400, "INVALID_URL", str(exc))
+            except ExtractionError as exc:
+                return _error_response(502, "EXTRACTION_FAILED", str(exc))
+            if is_hls_resolved(resolved):
+                return _respond_hls_stream(
+                    runtime,
+                    request,
+                    resolved,
+                    platform=platform,
+                    mode=mode,
+                    transcode_tag=transcode_tag,
+                )
+            return await _proxy_stream_response(
+                runtime,
+                resolved,
+                request,
+                platform=platform,
+                head_only=(request.method == "HEAD"),
+                raise_on_stale=False,
+            )
 
     out_headers: dict[str, str] = {
         "Cache-Control": "no-store",
@@ -593,7 +761,7 @@ def create_app(
     updater: YtdlpUpdater | None = None,
     enable_background_tasks: bool = True,
     http_client: httpx.AsyncClient | None = None,
-    relay_rate_limit_per_min: int = 30,
+    relay_rate_limit_per_min: int = 90,
     search_rate_limit_per_min: int = 10,
     room_rate_limit_per_min: int = 20,
     thumbnail_proxy: ThumbnailProxy | None = None,
@@ -601,6 +769,7 @@ def create_app(
     room_manager: RoomManager | None = None,
     subtitle_manager: SubtitleManager | None = None,
     transcode_manager: TranscodeManager | None = None,
+    hls_proxy: HlsProxyStore | None = None,
 ) -> FastAPI:
     resolved_data = data_dir or Path(os.environ.get("VRVIDEO_DATA_DIR", "/data/state"))
     resolved_ytdlp = ytdlp_dir or Path(os.environ.get("VRVIDEO_YTDLP_DIR", "/data/ytdlp"))
@@ -619,6 +788,7 @@ def create_app(
         room_manager=room_manager,
         subtitle_manager=subtitle_manager,
         transcode_manager=transcode_manager,
+        hls_proxy=hls_proxy,
     )
 
     @asynccontextmanager
@@ -731,8 +901,8 @@ def create_app(
             return _error_response(400, "INVALID_URL", str(exc))
 
         if body.mediaType == "auto":
-            detected: MediaType = (
-                detect_media_type_from_url(validated_url, runtime.settings.defaults.audioExtensions) or "video"
+            detected: MediaType = infer_media_type_hint(
+                validated_url, runtime.settings.defaults.audioExtensions
             )
         else:
             detected = body.mediaType
@@ -1183,8 +1353,8 @@ def create_app(
 
         detected_type: MediaType
         if body.mediaType == "auto":
-            detected_type = (
-                detect_media_type_from_url(body.url.strip(), runtime.settings.defaults.audioExtensions) or "video"
+            detected_type = infer_media_type_hint(
+                body.url.strip(), runtime.settings.defaults.audioExtensions
             )
         else:
             detected_type = body.mediaType
@@ -1227,10 +1397,13 @@ def create_app(
             return _error_response(400, "INVALID_URL", str(exc))
 
         if body.mediaType == "auto":
-            detected_type = (
-                detect_media_type_from_url(validated_internal, runtime.settings.defaults.audioExtensions)
-                or detected_type
+            detected_type = infer_media_type_hint(
+                validated_internal, runtime.settings.defaults.audioExtensions
             )
+
+        preferred_backend: PreferredBackend = (
+            "avpro" if (detected_type == "live" and body.preferredBackend == "auto") else body.preferredBackend
+        )
 
         try:
             target = runtime.room_manager.enqueue(
@@ -1241,7 +1414,7 @@ def create_app(
                 artist=body.artist,
                 duration=body.duration,
                 media_type=detected_type,
-                preferred_backend=body.preferredBackend,
+                preferred_backend=preferred_backend,
                 submitted_by=body.submittedBy,
                 pin=body.pin,
                 thumbnail_url=validated_thumb,
@@ -1384,6 +1557,171 @@ def create_app(
             return _error_response(404, "SLOT_NOT_FOUND", "Transcoded HLS asset is no longer available.")
         return Response(content=data, media_type=media_type, headers=headers)
 
+    # ------------------------------------------------------------------
+    # Opaque-Token HLS Live & IP-Bound Stream Proxy (v1.6.2)
+    # ------------------------------------------------------------------
+
+    @app.api_route("/api/v1/hls/{token}.{ext}", methods=["GET", "HEAD"])
+    async def proxy_hls_asset(token: str, ext: str, request: Request) -> Response:
+        ext_low = ext.lower()
+        if ext_low not in ALLOWED_HLS_EXTENSIONS:
+            return _error_response(404, "SLOT_NOT_FOUND", "Unsupported HLS asset extension.")
+        entry = runtime.hls_proxy.get(token)
+        if entry is None:
+            return _error_response(404, "SLOT_NOT_FOUND", "HLS proxy token not found or expired.")
+        if (ext_low == "m3u8") != (entry.kind == "playlist"):
+            return _error_response(404, "SLOT_NOT_FOUND", "HLS proxy token type mismatch.")
+
+        client = runtime._http_client
+        if client is None:
+            return _error_response(502, "UPSTREAM_UNAVAILABLE", "Proxy HTTP client unavailable.")
+
+        head_only = request.method == "HEAD"
+        req_headers: dict[str, str] = {"Accept-Encoding": "identity"}
+        req_headers.update(sanitize_hls_headers(entry.headers))
+        if ext_low != "m3u8" and not head_only:
+            range_header = request.headers.get("range")
+            if range_header:
+                req_headers["Range"] = range_header
+
+        method: Literal["GET", "HEAD"] = "HEAD" if head_only else "GET"
+        upstream_resp, final_url, err_resp = await _fetch_upstream_with_redirects(
+            client,
+            entry.url,
+            method=method,
+            headers=req_headers,
+            runtime=runtime,
+            platform=entry.platform,
+            stream=not head_only,
+            enforce_allowlist=False,
+        )
+        if err_resp is not None:
+            return err_resp
+        assert upstream_resp is not None
+
+        used_head_range_fallback = False
+        if head_only and upstream_resp.status_code in (403, 405, 501):
+            await upstream_resp.aclose()
+            fallback_headers = {**req_headers, "Range": "bytes=0-0"}
+            upstream_resp, final_url, err_resp = await _fetch_upstream_with_redirects(
+                client,
+                entry.url,
+                method="GET",
+                headers=fallback_headers,
+                runtime=runtime,
+                platform=entry.platform,
+                stream=True,
+                enforce_allowlist=False,
+            )
+            if err_resp is not None:
+                return err_resp
+            assert upstream_resp is not None
+            used_head_range_fallback = True
+
+        if upstream_resp.status_code not in (200, 206):
+            status = upstream_resp.status_code
+            await upstream_resp.aclose()
+            return _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {status}.")
+
+        if ext_low == "m3u8":
+            if head_only:
+                await upstream_resp.aclose()
+                return Response(
+                    status_code=200,
+                    media_type="application/vnd.apple.mpegurl",
+                    headers={
+                        "Cache-Control": "no-store",
+                        "X-Content-Type-Options": "nosniff",
+                    },
+                )
+            chunks: list[bytes] = []
+            total_bytes = 0
+            try:
+                async for chunk in upstream_resp.aiter_bytes(chunk_size=32768):
+                    total_bytes += len(chunk)
+                    if total_bytes > MAX_HLS_MANIFEST_BYTES:
+                        return _error_response(
+                            502,
+                            "UPSTREAM_UNAVAILABLE",
+                            "Upstream HLS manifest exceeds maximum allowed size.",
+                        )
+                    chunks.append(chunk)
+            finally:
+                await upstream_resp.aclose()
+
+            manifest_text = b"".join(chunks).decode("utf-8", errors="replace")
+            try:
+                rewritten = rewrite_hls_manifest(
+                    manifest_text,
+                    base_url=final_url,
+                    public_base=_get_public_base_url(request),
+                    store=runtime.hls_proxy,
+                    headers=entry.headers,
+                    platform=entry.platform,
+                )
+            except UnsafeUrlError as exc:
+                return _error_response(400, "INVALID_URL", str(exc))
+            return Response(
+                content=rewritten,
+                media_type="application/vnd.apple.mpegurl",
+                headers={
+                    "Cache-Control": "no-store",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+
+        safe_ct = sanitize_hls_segment_content_type(upstream_resp.headers.get("content-type"), ext_low)
+        out_headers: dict[str, str] = {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        }
+        has_encoding = bool(upstream_resp.headers.get("content-encoding"))
+
+        if used_head_range_fallback:
+            accept_ranges = upstream_resp.headers.get("accept-ranges")
+            if accept_ranges:
+                out_headers["Accept-Ranges"] = accept_ranges
+            elif upstream_resp.status_code == 206:
+                out_headers["Accept-Ranges"] = "bytes"
+            cr = upstream_resp.headers.get("content-range", "")
+            m_cr = _CONTENT_RANGE_TOTAL_RE.match(cr.strip())
+            if m_cr:
+                out_headers["Content-Length"] = m_cr.group(1)
+            elif upstream_resp.status_code == 200 and not has_encoding:
+                cl = upstream_resp.headers.get("content-length")
+                if cl:
+                    out_headers["Content-Length"] = cl
+            await upstream_resp.aclose()
+            return Response(status_code=200, media_type=safe_ct, headers=out_headers)
+
+        for h in ("content-range", "accept-ranges"):
+            val = upstream_resp.headers.get(h)
+            if val:
+                out_headers[h.title()] = val
+        if not has_encoding:
+            cl = upstream_resp.headers.get("content-length")
+            if cl:
+                out_headers["Content-Length"] = cl
+
+        if head_only:
+            await upstream_resp.aclose()
+            return Response(status_code=upstream_resp.status_code, media_type=safe_ct, headers=out_headers)
+
+        async def seg_iter() -> AsyncIterator[bytes]:
+            try:
+                async for chunk in upstream_resp.aiter_bytes(chunk_size=65536):
+                    yield chunk
+            finally:
+                await upstream_resp.aclose()
+
+        return StreamingResponse(
+            seg_iter(),
+            status_code=upstream_resp.status_code,
+            media_type=safe_ct,
+            headers=out_headers,
+        )
+
     @app.api_route("/api/v1/r", methods=["GET", "HEAD"])
     @app.api_route("/api/v1/r/{platform}", methods=["GET", "HEAD"])
     async def relay_adhoc_url(
@@ -1408,7 +1746,7 @@ def create_app(
                 f"Unsupported platform '{platform}'. Expected one of: pc, android, ios.",
             )
 
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = _get_client_ip(request)
         if not runtime.rate_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many relay requests. Please try again shortly.")
 
@@ -1425,15 +1763,60 @@ def create_app(
         except ExtractionError as exc:
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
+        if is_hls_resolved(resolved):
+            return _respond_hls_stream(
+                runtime,
+                request,
+                resolved,
+                platform=typed_platform,
+                mode=mode,
+            )
+
         use_proxy = runtime.settings.proxyMode and mode != "redirect"
         if use_proxy:
-            return await _proxy_stream_response(
-                runtime,
-                resolved,
-                request,
-                platform=typed_platform,
-                head_only=(request.method == "HEAD"),
-            )
+            try:
+                return await _proxy_stream_response(
+                    runtime,
+                    resolved,
+                    request,
+                    platform=typed_platform,
+                    head_only=(request.method == "HEAD"),
+                    raise_on_stale=resolved.from_cache,
+                )
+            except _UpstreamStaleError as stale_exc:
+                logger.info(
+                    "Upstream returned HTTP %s for cached relay stream (%s); evicting cache and re-resolving once.",
+                    stale_exc.status_code,
+                    typed_platform,
+                )
+                runtime.resolver.evict_cache(u, typed_platform, audio_only=(media == "audio"))
+                try:
+                    resolved = await runtime.resolver.resolve_stream(
+                        u,
+                        typed_platform,
+                        runtime.settings,
+                        audio_only=(media == "audio"),
+                    )
+                except UnsafeUrlError as exc:
+                    return _error_response(400, "INVALID_URL", str(exc))
+                except ExtractionError as exc:
+                    return _error_response(502, "EXTRACTION_FAILED", str(exc))
+                if is_hls_resolved(resolved):
+                    return _respond_hls_stream(
+                        runtime,
+                        request,
+                        resolved,
+                        platform=typed_platform,
+                        mode=mode,
+                    )
+                return await _proxy_stream_response(
+                    runtime,
+                    resolved,
+                    request,
+                    platform=typed_platform,
+                    head_only=(request.method == "HEAD"),
+                    raise_on_stale=False,
+                )
 
         return RedirectResponse(
             url=resolved.stream_url,
