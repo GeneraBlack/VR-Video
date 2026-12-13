@@ -17,12 +17,12 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat Showcase & Documentation World (v1.6.0)
-    /// (PC, Quest/Android, iOS) demonstrating all 10 VR-Video differentiation features:
-    /// Cover-Art + 5 GPU Visualizer themes, Real-Time GPU Ambilight, 3D SBS/OU Cinema & Comfort,
-    /// Smartphone QR Web-Remote + Live Search across unlimited libraries, Synced SRT/VTT Subtitles,
-    /// YouTube Chapters & SponsorBlock, Quest/iOS Smart-Transcode, Fair-Queue / Vote-to-Skip / Approval,
-    /// and 3 Drop-In Creator Prefab Skins.
+    /// Builds a complete, ready-to-upload English VRChat Showcase & Documentation World (v1.6.2)
+    /// (PC, Quest/Android, iOS) demonstrating all VR-Video differentiation features:
+    /// YouTube VOD/Live & Twitch Livestreams, Cover-Art + 5 GPU Visualizer themes, Real-Time GPU Ambilight,
+    /// 3D SBS/OU Cinema & Comfort, Smartphone QR Web-Remote + Live Search across unlimited libraries,
+    /// Synced SRT/VTT Subtitles, YouTube Chapters & SponsorBlock, Quest/iOS Smart-Transcode,
+    /// Fair-Queue / Vote-to-Skip / Approval, and 3 Drop-In Creator Prefab Skins.
     /// </summary>
     public static class VRVideoTestWorldBuilder
     {
@@ -641,8 +641,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(6.6f, 0.62f),
                 cyan,
-                "VR-VIDEO v1.6  |  NEXT-GEN VRCHAT CINEMA, VISUALIZER & WEB-REMOTE",
-                "Cover-Art + 5 GPU Themes  |  GPU Ambilight  |  3D SBS/OU  |  QR Remote  |  Subtitles  |  Fair-Play",
+                "VR-VIDEO v1.6.2  |  NEXT-GEN VRCHAT CINEMA, LIVESTREAMS & VISUALIZER",
+                "YouTube & Twitch Live  |  Cover-Art + 5 GPU Themes  |  Ambilight  |  3D SBS/OU  |  QR Remote  |  CC",
                 frameMat);
 
             // 2. Side Screen Sync Plaque above SideWallScreen
@@ -665,8 +665,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(0.86f, 0.34f),
                 emerald,
-                "VR-VIDEO v1.6 CONTROL DECK",
-                "4 Tabs  |  QR Remote  |  Fair-Play",
+                "VR-VIDEO v1.6.2 CONTROL DECK",
+                "4 Tabs  |  YouTube/Twitch  |  QR Remote",
                 frameMat);
 
             // 4. Front-Left Freestanding Welcome Monolith (faces SpawnPoint directly)
@@ -677,13 +677,13 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -35f, 0f),
                 new Vector2(3.4f, 2.05f),
                 cyan,
-                "WELCOME  |  VR-VIDEO v1.6 SHOWCASE",
-                "All 10 Next-Gen VRChat Media Features",
-                "<b>VR-Video v1.6</b> is an open, update-stable VRChat cinema and club player built for PC, Quest/Android, and iOS -- running Direct-First offline with optional NethServer 8 (NS8) superpowers:\n\n" +
+                "WELCOME  |  VR-VIDEO v1.6.2 SHOWCASE",
+                "Next-Gen VRChat Cinema, Livestreams & Visualizer",
+                "<b>VR-Video v1.6.2</b> is an open, update-stable VRChat cinema, livestream, and club player built for PC, Quest/Android, and iOS -- running Direct-First offline with optional NethServer 8 (NS8) superpowers:\n\n" +
                 "  <color=#7DD3FC><b>- Visual Wow:</b></color> Rounded Cover-Art cards, <b>5 GPU Visualizer modes</b>, real-time <b>GPU Ambilight</b>, 3D SBS/Over-Under cinema, 21:9/4:3 aspect, brightness, gamma & 2D/3D spatial audio.\n" +
-                "  <color=#7DD3FC><b>- Smartphone QR Remote & Live Search:</b></color> Scan a Room 01-16 QR code to search unlimited Jellyfin libraries & YouTube from your phone.\n" +
+                "  <color=#7DD3FC><b>- Smartphone QR Remote, YouTube & Twitch Live:</b></color> Scan a Room 01-16 QR code to search unlimited Jellyfin libraries, YouTube VOD/Live & <b>Twitch Livestreams</b> from your phone.\n" +
                 "  <color=#7DD3FC><b>- Smart Cinema & Social Fair-Play:</b></color> Synced SRT/VTT subtitles, YouTube chapters, SponsorBlock skip, Quest smart-transcode, Round-Robin Fair Queue, Vote-to-Skip & Approval mode.",
-                "Live Demo Portal: https://vrvideo.bls-isp.net   |   VPM Package: com.vrvideo.player v1.6.0",
+                "Live Demo Portal: https://vrvideo.bls-isp.net   |   VPM Package: com.vrvideo.player v1.6.2",
                 frameMat,
                 true);
 
@@ -696,11 +696,11 @@ namespace VRVideo.TestWorld
                 new Vector2(3.4f, 2.05f),
                 emerald,
                 "LIVE DEMO  |  TEST ALL 4 TABS NOW",
-                "Try VR-Video v1.6 at the Control Deck",
+                "Try VR-Video v1.6.2 at the Control Deck",
                 "Walk up to the center 4-Tab Control Deck and test these live features:\n\n" +
                 "  <color=#6EE7B7><b>[1] Cover-Art, 5 Visualizer Modes & Ambilight:</b></color> Play any <b>[AUDIO] Demo MP3</b> in <b>Playlists</b>, then click <b>Vis</b> on <b>Control</b> to cycle Spectrum, Radial, Wave, Synthwave Grid & Club Plasma while the stage glows live.\n" +
                 "  <color=#6EE7B7><b>[2] Display, 3D Cinema & Subtitles (Tab 3):</b></color> Open <b>Display & Remote</b> to toggle 3D SBS/OU, 21:9/4:3 Aspect, Ambilight Off/Subtle/Vivid, 2D/3D Spatial Audio, Brightness/Gamma & <b>CC Subtitles</b>.\n" +
-                "  <color=#6EE7B7><b>[3] Smartphone QR Remote (Tab 3):</b></color> Pick <b>Room 01-16</b>, scan the QR code on your phone, live-search Jellyfin or YouTube, and tap <b>Send to Room</b>.\n" +
+                "  <color=#6EE7B7><b>[3] QR Remote + YouTube & Twitch Live (Tab 3):</b></color> Pick <b>Room 01-16</b>, scan the QR code on your phone, live-search Jellyfin, YouTube or <b>Twitch channels</b> (or paste any twitch.tv / youtube.com link), and tap <b>Send to Room</b>.\n" +
                 "  <color=#6EE7B7><b>[4] Fair-Play & Chapters (Tab 0):</b></color> Toggle <b>Fair Queue</b>, cast a <b>Vote Skip</b>, test <b>Lock: Approval</b>, or jump chapters & auto-skip sponsors.",
                 "Tip: Enable \"Allow Untrusted URLs\" in VRChat Settings -> Comfort & Safety",
                 frameMat,
@@ -717,8 +717,8 @@ namespace VRVideo.TestWorld
                 "ARCHITECTURE  |  01 OF 03",
                 "Direct-First + NS8 Fallback + Quest Transcode",
                 "VR-Video stays 100% standalone when direct playback works, while eliminating broken links and Quest codec errors when NS8 is connected:\n\n" +
-                "<color=#7DD3FC><b>1. Direct-First + Automatic Fallback</b></color>\n" +
-                "Tries AVPro / UnityVideo directly first, switches backends automatically on error, and matches broken YouTube or stream URLs to central NS8 platform slots (<b>/pc</b>, <b>/android</b>, <b>/ios</b>).\n\n" +
+                "<color=#7DD3FC><b>1. Direct-First + YouTube/Twitch NS8 Relay</b></color>\n" +
+                "Tries AVPro / UnityVideo directly first, switches backends on error, and resolves <b>YouTube VOD/Live</b> (SSRF-safe HLS token proxy) and <b>Twitch Livestreams</b> (native .m3u8 redirect) via central NS8 platform slots (<b>/pc</b>, <b>/android</b>, <b>/ios</b>).\n\n" +
                 "<color=#7DD3FC><b>2. Quest & iOS Smart-Transcode (0% CPU Passthrough)</b></color>\n" +
                 "Standard H.264/AAC MP4s pass through at 0% server CPU. Incompatible HEVC/MKV/VP9/AC3/DTS streams automatically use Jellyfin native HLS or opt-in bounded NS8 ffmpeg 720p H.264/AAC HLS with preferred audio language selection.\n\n" +
                 "<color=#7DD3FC><b>3. Centralized 5.2s VRChat Download Scheduler</b></color>\n" +
@@ -757,7 +757,7 @@ namespace VRVideo.TestWorld
                 "REMOTE, SUBTITLES & FAIR-PLAY  |  03 OF 03",
                 "QR Smartphone Remote, Subtitles & Moderation",
                 "Designed for lively public hangouts, cinema nights, and DJ clubs without chaos:\n\n" +
-                "  <color=#FCD34D><b>- QR Web-Remote (16 Isolated Rooms):</b></color> Select Room 01-16 on Tab 3 to display an instant QR code. Guests scan on their phone to live-search unlimited Jellyfin catalogs & YouTube and send tracks straight to this instance.\n" +
+                "  <color=#FCD34D><b>- QR Web-Remote (16 Isolated Rooms):</b></color> Select Room 01-16 on Tab 3 to display an instant QR code. Guests scan on their phone to live-search Jellyfin catalogs, YouTube & <b>Twitch Livestreams</b> and send tracks straight to this instance.\n" +
                 "  <color=#FCD34D><b>- Synced SRT/VTT Subtitles (CC):</b></color> Optional local subtitle overlay below the main screen with S / M / L font sizes and O(log N) binary-search sync.\n" +
                 "  <color=#FCD34D><b>- YouTube Chapters & SponsorBlock:</b></color> Skip cleanly between chapters or enable synced owner auto-skip for sponsor segments.\n" +
                 "  <color=#FCD34D><b>- Social Fair-Play:</b></color> Toggle <b>Round-Robin Fair Queue</b> so nobody hogs the playlist, <b>Vote-to-Skip</b> (50% quorum), and <b>Lock: Approval</b> (guests propose, hosts Approve/Reject).",
@@ -773,17 +773,17 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.2f, 2.45f),
                 rose,
-                "COMPARISON  |  WHY VR-VIDEO v1.6 STANDS OUT",
-                "VR-Video v1.6 vs. Traditional VRChat Players",
-                "<color=#FDA4AF><b>Zero-Reupload Resilience & Quest Codec Support</b></color>\n" +
-                "  <color=#94A3B8>[Traditional]</color> Worlds break on YouTube changes; Quest fails on HEVC/MKV/AC3.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> Central NS8 yt-dlp updates + Jellyfin/ffmpeg Quest Smart-Transcode.\n\n" +
+                "COMPARISON  |  WHY VR-VIDEO v1.6.2 STANDS OUT",
+                "VR-Video v1.6.2 vs. Traditional VRChat Players",
+                "<color=#FDA4AF><b>Zero-Reupload Resilience, Livestreams & Quest Support</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Worlds break on YouTube/Twitch changes; Quest fails on HEVC/MKV/AC3.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Central NS8 yt-dlp + YouTube/Twitch Live HLS + Quest Smart-Transcode.\n\n" +
                 "<color=#FDA4AF><b>Visuals, Cover-Art, Ambilight & 3D Comfort</b></color>\n" +
                 "  <color=#94A3B8>[Traditional]</color> Black audio screens; no GPU room glow, 3D SBS/OU, or gamma.\n" +
                 "  <color=#6EE7B7>[VR-Video]   </color> Cover-Art card + 5 AudioLink GPU themes + 9-tap GPU Ambilight + 3D/Aspect.\n\n" +
                 "<color=#FDA4AF><b>Discovery, Smartphone Remote & Subtitles</b></color>\n" +
                 "  <color=#94A3B8>[Traditional]</color> Typing URLs in VR keyboards; no synced subtitles or chapters.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> 16-Room QR Web-Remote + live Jellyfin/YouTube search + CC + SponsorBlock.\n\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> 16-Room QR Web-Remote + Jellyfin/YouTube/Twitch search + CC + SponsorBlock.\n\n" +
                 "<color=#FDA4AF><b>Public Instance Fair-Play & Moderation</b></color>\n" +
                 "  <color=#94A3B8>[Traditional]</color> All-or-nothing lock; one user floods the queue.\n" +
                 "  <color=#6EE7B7>[VR-Video]   </color> Round-Robin Fair Queue, Vote-to-Skip quorum & Approval submission queue.",
@@ -801,7 +801,7 @@ namespace VRVideo.TestWorld
                 indigo,
                 "FOR WORLD CREATORS  |  3 DROP-IN PREFAB SKINS",
                 "Install in 60 Seconds via VCC / VPM",
-                "Add <b>com.vrvideo.player v1.6.0</b> via VRChat Creator Companion (VCC) and drag in one of <b>3 self-contained Creator Prefab Skins</b>:\n\n" +
+                "Add <b>com.vrvideo.player v1.6.2</b> via VRChat Creator Companion (VCC) and drag in one of <b>3 self-contained Creator Prefab Skins</b>:\n\n" +
                 "  <color=#A5B4FC><b>1. VRVideo_ModernGlass.prefab:</b></color> Sleek floating dark-glass 4-tab panel + 16:9 screen + subtle Ambilight rim + subtitle bar.\n" +
                 "  <color=#A5B4FC><b>2. VRVideo_CinemaConsole.prefab:</b></color> Tilted cinema podium + widescreen bezel + room Ambilight panels + subtitle bar.\n" +
                 "  <color=#A5B4FC><b>3. VRVideo_ClubDJDeck.prefab:</b></color> Compact DJ desk + 2 AudioLink visualizer pillars + Club Plasma & Vivid Ambilight preset.\n\n" +
