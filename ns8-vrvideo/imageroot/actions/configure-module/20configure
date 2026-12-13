@@ -7,6 +7,7 @@ import sys
 import agent
 import agent.tasks
 from vrvideo_config import (
+    hash_community_passcode,
     read_playlists,
     read_server_lists,
     read_settings,
@@ -41,9 +42,19 @@ for key in (
     "ytdlpUpdateIntervalHours",
     "allowedDomains",
     "blockedDomains",
+    "communityEnabled",
+    "communityPlaylistTitle",
+    "communityMaxEntries",
+    "communityRateLimitPerHour",
 ):
     if key in data:
         settings[key] = data[key]
+
+if data.get("clearCommunityPasscode"):
+    settings["communityPasscodeHash"] = ""
+elif data.get("communityPasscode"):
+    settings["communityPasscodeHash"] = hash_community_passcode(str(data["communityPasscode"]))
+
 write_settings(settings)
 
 if "playlists" in data and isinstance(data["playlists"], list):

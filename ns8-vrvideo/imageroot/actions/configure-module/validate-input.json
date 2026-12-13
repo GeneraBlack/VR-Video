@@ -28,6 +28,12 @@
       "type": "array",
       "items": { "type": "string" }
     },
+    "communityEnabled": { "type": "boolean" },
+    "communityPlaylistTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "communityMaxEntries": { "type": "integer", "minimum": 1, "maximum": 200 },
+    "communityRateLimitPerHour": { "type": "integer", "minimum": 1, "maximum": 120 },
+    "communityPasscode": { "type": "string", "maxLength": 128 },
+    "clearCommunityPasscode": { "type": "boolean" },
     "playlists": {
       "type": "array",
       "items": {

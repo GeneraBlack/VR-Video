@@ -16,7 +16,8 @@
     "get-status": "Get status",
     "get-configuration": "Get configuration",
     "configure-module": "Configure VR-Video",
-    "update-ytdlp": "Update yt-dlp extractors"
+    "update-ytdlp": "Update yt-dlp extractors",
+    "manage-community": "Moderate community catalog"
   },
   "task": {
     "cannot_create_task": "Cannot create task {action}"
@@ -118,5 +119,27 @@
     "delete": "Remove",
     "cancel": "Cancel",
     "saved_ok": "Server lists saved and published to VRChat worlds."
+  },
+  "community": {
+    "title": "Community",
+    "open_portal": "Open Web Portal",
+    "settings_title": "Public Global Catalog Portal",
+    "settings_desc": "Allow visitors to submit media URLs at your public web address. Entries immediately appear in the 'Community' playlist across all VRChat worlds using your player.",
+    "enabled_label": "Enable public URL submissions",
+    "playlist_title": "In-world playlist name",
+    "max_entries": "Ring-buffer capacity (max. entries, 1-200)",
+    "rate_limit": "Max submissions per IP per hour (1-120)",
+    "passcode_open": "Public access (no passcode required)",
+    "passcode_active": "Protected with community passcode",
+    "new_passcode": "Set / change optional community passcode",
+    "new_passcode_placeholder": "Leave empty to keep current setting",
+    "clear_passcode": "Remove passcode (allow open submissions)",
+    "moderation_title": "Submitted Entries",
+    "moderation_desc": "Delete individual items or clear the entire community playlist. Live worlds update automatically.",
+    "empty_title": "No community submissions yet",
+    "refresh": "Refresh",
+    "clear_all": "Clear all",
+    "saved_ok": "Community settings saved.",
+    "moderated_ok": "Community catalog updated."
   }
 }

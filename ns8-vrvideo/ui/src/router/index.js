@@ -24,6 +24,12 @@ const routes = [
       import(/* webpackChunkName: "server-lists" */ "../views/ServerLists.vue"),
   },
   {
+    path: "/community",
+    name: "Community",
+    component: () =>
+      import(/* webpackChunkName: "community" */ "../views/Community.vue"),
+  },
+  {
     path: "/about",
     name: "About",
     component: () =>

@@ -4,11 +4,12 @@ import json
 import os
 import sys
 
-from vrvideo_config import read_playlists, read_server_lists, read_settings
+from vrvideo_config import read_community_entries, read_playlists, read_server_lists, read_settings
 
 settings = read_settings()
 playlists = read_playlists()
 server_lists = read_server_lists()
+community_entries = read_community_entries()
 host = os.environ.get("TRAEFIK_HOST", "")
 
 config = {
@@ -27,8 +28,14 @@ config = {
     "ytdlpUpdateIntervalHours": int(settings.get("ytdlpUpdateIntervalHours", 12)),
     "allowedDomains": settings.get("allowedDomains", []),
     "blockedDomains": settings.get("blockedDomains", []),
+    "communityEnabled": bool(settings.get("communityEnabled", True)),
+    "communityPlaylistTitle": str(settings.get("communityPlaylistTitle", "Community (Global)")),
+    "communityMaxEntries": int(settings.get("communityMaxEntries", 100)),
+    "communityRateLimitPerHour": int(settings.get("communityRateLimitPerHour", 10)),
+    "hasCommunityPasscode": bool(settings.get("communityPasscodeHash", "")),
     "playlists": playlists,
     "serverLists": server_lists,
+    "communityEntries": community_entries,
 }
 
 json.dump(config, sys.stdout)

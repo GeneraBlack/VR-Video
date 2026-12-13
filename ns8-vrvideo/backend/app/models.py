@@ -137,6 +137,11 @@ class ServerSettings(BaseModel):
     ytdlpUpdateIntervalHours: int = Field(default=12, ge=1, le=168)
     allowedDomains: list[str] = Field(default_factory=list)
     blockedDomains: list[str] = Field(default_factory=list)
+    communityEnabled: bool = True
+    communityPlaylistTitle: str = Field(default="Community (Global)", max_length=120)
+    communityMaxEntries: int = Field(default=100, ge=1, le=200)
+    communityRateLimitPerHour: int = Field(default=10, ge=1, le=120)
+    communityPasscodeHash: str = Field(default="", max_length=256)
     defaults: ClientDefaults = Field(default_factory=ClientDefaults)
     domainBackendOverrides: dict[str, BackendChoice] = Field(
         default_factory=lambda: {
@@ -245,3 +250,22 @@ class ResolvedServerListTarget(BaseModel):
     duration: float = 0.0
     mediaType: MediaType = "video"
     preferredBackend: PreferredBackend = "auto"
+
+
+class CommunitySubmission(BaseModel):
+    id: str = Field(min_length=4, max_length=64)
+    url: str = Field(min_length=8, max_length=2048)
+    title: str = Field(min_length=1, max_length=160)
+    artist: str = Field(default="", max_length=120)
+    mediaType: MediaType = "video"
+    submittedBy: str = Field(default="", max_length=40)
+    submittedAt: str = Field(default_factory=utc_now_iso)
+
+
+class CommunitySubmitRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+    title: str = Field(default="", max_length=160)
+    artist: str = Field(default="", max_length=120)
+    mediaType: Literal["auto", "video", "audio", "live"] = "auto"
+    submittedBy: str = Field(default="", max_length=40)
+    passcode: str = Field(default="", max_length=128)

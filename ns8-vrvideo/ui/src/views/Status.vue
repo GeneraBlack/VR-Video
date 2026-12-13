@@ -71,9 +71,9 @@
                 <NsButton
                   kind="ghost"
                   :icon="Launch20"
-                  @click="openRelayHealth"
+                  @click="openPublicPortal"
                 >
-                  {{ $t("status.open_health") }}
+                  {{ $t("community.open_portal") }}
                 </NsButton>
                 <NsButton
                   kind="secondary"
@@ -416,9 +416,9 @@ export default {
     this.listBackupRepositories();
   },
   methods: {
-    openRelayHealth() {
+    openPublicPortal() {
       if (this.config && this.config.app_url) {
-        window.open(`${this.config.app_url}/api/v1/health`, "_blank", "noopener");
+        window.open(this.config.app_url, "_blank", "noopener");
       }
     },
     async getStatus() {

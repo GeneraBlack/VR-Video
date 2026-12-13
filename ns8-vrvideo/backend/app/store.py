@@ -5,7 +5,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from .models import PlaylistSourceConfig, ServerListSourceConfig, ServerSettings
+from .models import CommunitySubmission, PlaylistSourceConfig, ServerListSourceConfig, ServerSettings
 
 
 class StateStore:
@@ -16,6 +16,7 @@ class StateStore:
         self.settings_path = self.data_dir / "settings.json"
         self.playlists_path = self.data_dir / "playlists.json"
         self.server_lists_path = self.data_dir / "server-lists.json"
+        self.community_path = self.data_dir / "community.json"
         self.slot_map_path = self.data_dir / "slot-map.json"
         self.revision_path = self.data_dir / "catalog-revision.json"
         self.server_lists_revision_path = self.data_dir / "server-lists-revision.json"
@@ -115,6 +116,29 @@ class StateStore:
     def save_server_lists_revision(self, revision: int) -> None:
         self._atomic_write_json(self.server_lists_revision_path, {"revision": max(0, int(revision))})
 
+    def load_community_entries(self) -> list[CommunitySubmission]:
+        if not self._safe_exists(self.community_path):
+            return []
+        try:
+            raw = json.loads(self.community_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return []
+        if isinstance(raw, dict):
+            raw = raw.get("entries", [])
+        if not isinstance(raw, list):
+            return []
+        valid: list[CommunitySubmission] = []
+        for item in raw:
+            try:
+                valid.append(CommunitySubmission.model_validate(item))
+            except Exception:
+                continue
+        return valid
+
+    def save_community_entries(self, entries: list[CommunitySubmission]) -> None:
+        payload = {"entries": [e.model_dump(mode="json") for e in entries]}
+        self._atomic_write_json(self.community_path, payload)
+
     def load_slot_assignments(self) -> dict[str, int]:
         """Persisted mapping of canonical sourceUrl -> slot index for slot stability."""
         if not self._safe_exists(self.slot_map_path):
@@ -134,7 +158,7 @@ class StateStore:
 
     def has_config_changed(self) -> bool:
         changed = False
-        for path in (self.settings_path, self.playlists_path, self.server_lists_path):
+        for path in (self.settings_path, self.playlists_path, self.server_lists_path, self.community_path):
             try:
                 mtime = path.stat().st_mtime if path.exists() else 0.0
             except OSError:

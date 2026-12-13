@@ -287,7 +287,7 @@ def test_root_relay_helper_and_catalog_source_url(tmp_path: Path) -> None:
         assert "text/html" in page.headers["content-type"]
         assert page.headers["x-content-type-options"] == "nosniff"
         assert page.headers["x-frame-options"] == "DENY"
-        assert "VR-Video NS8 Fallback Relay" in page.text
+        assert "VR-Video — Globaler Katalog" in page.text
 
         cat = client.get("/api/v1/catalog.json").json()
         schema_validator("catalog").validate(cat)

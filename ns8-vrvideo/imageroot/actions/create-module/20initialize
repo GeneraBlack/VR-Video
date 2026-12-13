@@ -4,16 +4,23 @@ import os
 import sys
 
 import agent
-from vrvideo_config import DEFAULT_SETTINGS, write_playlists, write_server_lists, write_settings
+from vrvideo_config import (
+    DEFAULT_SETTINGS,
+    write_community_entries,
+    write_playlists,
+    write_server_lists,
+    write_settings,
+)
 
 agent.set_env("TRAEFIK_HOST", "")
 agent.set_env("TRAEFIK_HTTP2HTTPS", "True")
 agent.set_env("TRAEFIK_LETS_ENCRYPT", "False")
 if not os.environ.get("VRVIDEO_APP_IMAGE"):
-    agent.set_env("VRVIDEO_APP_IMAGE", "ghcr.io/generablack/vrvideo-app:1.1.0")
+    agent.set_env("VRVIDEO_APP_IMAGE", "ghcr.io/generablack/vrvideo-app:1.2.0")
 agent.dump_env()
 
 write_settings(DEFAULT_SETTINGS)
 write_playlists([])
 write_server_lists([])
+write_community_entries([])
 sys.exit(0)

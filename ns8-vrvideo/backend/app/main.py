@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import time
+import uuid
 from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -25,16 +26,27 @@ from . import (
     SERVER_VERSION,
 )
 from .catalog import CatalogManager
+from .community import (
+    PORTAL_HTML,
+    build_community_playlist_source,
+    canonical_dedupe_key,
+    default_title_from_url,
+    sanitize_text,
+    verify_passcode,
+)
 from .models import (
+    CommunitySubmission,
+    CommunitySubmitRequest,
     ErrorCode,
     ErrorDetail,
     ErrorEnvelope,
+    MediaType,
     Platform,
     RemoteConfigPayload,
     ServerSettings,
     utc_now_iso,
 )
-from .resolver import ExtractionError, MediaResolver, ResolvedStream
+from .resolver import ExtractionError, MediaResolver, ResolvedStream, detect_media_type_from_url
 from .security import UnsafeUrlError, validate_external_url_async
 from .server_lists import ServerListManager
 from .store import StateStore
@@ -52,139 +64,16 @@ SAFE_PROXY_CONTENT_TYPES: tuple[str, ...] = (
     "application/octet-stream",
 )
 
-RELAY_HELPER_HTML = r"""<!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>VR-Video — NS8 Fallback Relay</title>
-  <style>
-    :root { color-scheme: dark; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #161616; color: #f4f4f4; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
-    .card { width: 100%; max-width: 680px; background: #262626; border: 1px solid #393939; border-radius: 10px; padding: 28px; box-shadow: 0 12px 32px rgba(0,0,0,0.45); }
-    h1 { margin: 0 0 8px; font-size: 1.5rem; }
-    p.sub { margin: 0 0 20px; color: #c6c6c6; line-height: 1.45; }
-    label { display: block; font-size: 0.85rem; color: #c6c6c6; margin: 14px 0 6px; }
-    input[type="url"], select, input[type="text"] { width: 100%; padding: 11px 12px; border-radius: 6px; border: 1px solid #525252; background: #161616; color: #f4f4f4; font-size: 0.95rem; }
-    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
-    button { background: #0f62fe; color: #fff; border: 0; border-radius: 6px; padding: 11px 18px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
-    button:hover { background: #0353e9; }
-    button.sec { background: #393939; }
-    button.sec:hover { background: #4c4c4c; }
-    .out-wrap { margin-top: 18px; padding: 14px; border-radius: 8px; background: #161616; border: 1px solid #393939; }
-    .status { margin-top: 18px; font-size: 0.85rem; color: #a8a8a8; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-    .badge { padding: 2px 8px; border-radius: 999px; background: #198038; color: #fff; font-weight: 600; font-size: 0.78rem; }
-    .warn { color: #ff8389; margin-top: 8px; font-size: 0.88rem; min-height: 1.2em; }
-  </style>
-</head>
-<body>
-  <main class="card">
-    <h1>VR-Video NS8 Fallback Relay</h1>
-    <p class="sub">F&uuml;r direkte Wiedergabe einfach jede normale URL direkt im VRChat-Player einf&uuml;gen. Falls eine Quelle (z.&nbsp;B. YouTube auf Quest/iOS oder bei kaputtem VRChat-yt-dlp) nicht startet, hier den Link umwandeln und im Player einf&uuml;gen:</p>
 
-    <label for="srcUrl">Medien-URL (YouTube, Stream, MP4, MP3, OGG, HLS &hellip;)</label>
-    <input id="srcUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" />
-
-    <div class="row">
-      <div>
-        <label for="platform">Zielplattform</label>
-        <select id="platform">
-          <option value="pc">PC (Standard / 1080p)</option>
-          <option value="android">Quest / Android (HTTPS H.264)</option>
-          <option value="ios">iOS (HTTPS H.264 / HLS)</option>
-        </select>
-      </div>
-      <div>
-        <label for="media">Modus</label>
-        <select id="media">
-          <option value="auto">Automatisch (Video / Audio-Visualizer)</option>
-          <option value="audio">Nur Audio (Visualizer erzwingen)</option>
-        </select>
-      </div>
-    </div>
-
-    <div class="out-wrap">
-      <label for="outUrl" style="margin-top:0">Fertiger VRChat-Fallback-Link</label>
-      <input id="outUrl" type="text" readonly placeholder="URL oben einf&uuml;gen..." />
-      <div class="actions">
-        <button id="copyBtn" type="button">Link kopieren</button>
-        <button id="clearBtn" type="button" class="sec">Leeren</button>
-      </div>
-      <div id="msg" class="warn"></div>
-    </div>
-
-    <div class="status">
-      <span id="srvInfo">Pr&uuml;fe Serverstatus&hellip;</span>
-      <span class="badge" id="verBadge">NS8 Relay</span>
-    </div>
-  </main>
-  <script>
-    (function () {
-      var srcEl = document.getElementById("srcUrl");
-      var platEl = document.getElementById("platform");
-      var mediaEl = document.getElementById("media");
-      var outEl = document.getElementById("outUrl");
-      var msgEl = document.getElementById("msg");
-      var srvEl = document.getElementById("srvInfo");
-      var verEl = document.getElementById("verBadge");
-
-      function rebuild() {
-        msgEl.textContent = "";
-        var raw = (srcEl.value || "").trim();
-        if (!raw) { outEl.value = ""; return; }
-        if (!/^https?:\/\//i.test(raw)) {
-          outEl.value = "";
-          msgEl.textContent = "Bitte eine vollst\u00e4ndige http:// oder https:// URL eingeben.";
-          return;
-        }
-        var base = window.location.origin + "/api/v1/r/" + encodeURIComponent(platEl.value) + "?u=" + encodeURIComponent(raw);
-        if (mediaEl.value === "audio") { base += "&media=audio"; }
-        outEl.value = base;
-      }
-
-      srcEl.addEventListener("input", rebuild);
-      platEl.addEventListener("change", rebuild);
-      mediaEl.addEventListener("change", rebuild);
-
-      document.getElementById("copyBtn").addEventListener("click", function () {
-        rebuild();
-        if (!outEl.value) return;
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(outEl.value).then(function () {
-            msgEl.style.color = "#42be65";
-            msgEl.textContent = "In die Zwischenablage kopiert — jetzt im VRChat-Player einf\u00fcgen!";
-          }).catch(function () {
-            outEl.select();
-            document.execCommand("copy");
-          });
-        } else {
-          outEl.select();
-          document.execCommand("copy");
-        }
-      });
-
-      document.getElementById("clearBtn").addEventListener("click", function () {
-        srcEl.value = "";
-        outEl.value = "";
-        msgEl.textContent = "";
-      });
-
-      fetch("/api/v1/health")
-        .then(function (r) { return r.json(); })
-        .then(function (h) {
-          srvEl.textContent = "yt-dlp " + (h.ytdlpVersion || "?") + " \u00b7 " + (h.assignedSlots || 0) + " Katalog-Slots aktiv";
-          verEl.textContent = "v" + (h.serverVersion || "1");
-        })
-        .catch(function () {
-          srvEl.textContent = "Serverstatus nicht erreichbar";
-        });
-    })();
-  </script>
-</body>
-</html>
-"""
+def _get_client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else "unknown"
+    if peer in ("127.0.0.1", "::1"):
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff:
+            first = xff.split(",", 1)[0].strip()
+            if first:
+                return first
+    return peer
 
 
 def _error_response(status_code: int, code: ErrorCode, message: str, details: object = None) -> JSONResponse:
@@ -210,7 +99,18 @@ class SimpleRateLimiter:
         self.window_seconds = window_seconds
         self._hits: dict[str, deque[float]] = {}
 
-    def allow(self, key: str) -> bool:
+    def is_limited(self, key: str, *, max_requests: int | None = None) -> bool:
+        limit = self.max_requests if max_requests is None else max_requests
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        bucket = self._hits.get(key)
+        if not bucket:
+            return False
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        return len(bucket) >= limit
+
+    def record(self, key: str) -> None:
         now = time.monotonic()
         cutoff = now - self.window_seconds
         if len(self._hits) > 2048:
@@ -218,7 +118,18 @@ class SimpleRateLimiter:
         bucket = self._hits.setdefault(key, deque())
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()
-        if len(bucket) >= self.max_requests:
+        bucket.append(now)
+
+    def allow(self, key: str, *, max_requests: int | None = None) -> bool:
+        limit = self.max_requests if max_requests is None else max_requests
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        if len(self._hits) > 2048:
+            self._hits.clear()
+        bucket = self._hits.setdefault(key, deque())
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= limit:
             return False
         bucket.append(now)
         return True
@@ -246,6 +157,10 @@ class AppRuntime:
         self.settings: ServerSettings = self.store.load_settings()
         self.enable_background_tasks = enable_background_tasks
         self.rate_limiter = SimpleRateLimiter(max_requests=relay_rate_limit_per_min, window_seconds=60.0)
+        self.community_submit_limiter = SimpleRateLimiter(max_requests=10, window_seconds=3600.0)
+        self.community_auth_fail_limiter = SimpleRateLimiter(max_requests=5, window_seconds=900.0)
+        self.community_lock = asyncio.Lock()
+        self.community_entries: list[CommunitySubmission] = []
         self._tasks: list[asyncio.Task[None]] = []
         self._external_http_client = http_client is not None
         self._http_client: httpx.AsyncClient | None = http_client
@@ -277,12 +192,24 @@ class AppRuntime:
             await self._http_client.aclose()
             self._http_client = None
 
+    async def rebuild_catalog_with_community(self) -> None:
+        sources = self.store.load_playlist_sources()
+        if self.settings.communityEnabled:
+            comm_pl = build_community_playlist_source(
+                self.community_entries,
+                self.settings.communityPlaylistTitle,
+                self.settings.communityMaxEntries,
+            )
+            if comm_pl is not None:
+                sources = [s for s in sources if s.id != "community"] + [comm_pl]
+        await self.catalog_manager.rebuild(self.settings, sources)
+
     async def reload_from_disk(self) -> None:
         self.settings = self.store.load_settings()
-        sources = self.store.load_playlist_sources()
+        self.community_entries = self.store.load_community_entries()[: self.settings.communityMaxEntries]
         server_list_sources = self.store.load_server_list_sources()
         self.store.has_config_changed()
-        await self.catalog_manager.rebuild(self.settings, sources)
+        await self.rebuild_catalog_with_community()
         await self.server_list_manager.rebuild(self.settings, server_list_sources)
 
     async def _config_watch_loop(self) -> None:
@@ -308,9 +235,8 @@ class AppRuntime:
             interval_s = max(300, self.settings.playlistRefreshMinutes * 60)
             await asyncio.sleep(interval_s)
             try:
-                sources = self.store.load_playlist_sources()
                 server_list_sources = self.store.load_server_list_sources()
-                await self.catalog_manager.rebuild(self.settings, sources)
+                await self.rebuild_catalog_with_community()
                 await self.server_list_manager.rebuild(self.settings, server_list_sources)
             except Exception as exc:
                 logger.exception("Error refreshing playlists: %s", exc)
@@ -480,15 +406,148 @@ def create_app(
         return _error_response(500, "INTERNAL_ERROR", "Internal server error.")
 
     @app.get("/", response_class=HTMLResponse)
-    async def get_relay_helper() -> HTMLResponse:
+    async def get_public_portal() -> HTMLResponse:
         return HTMLResponse(
-            content=RELAY_HELPER_HTML,
+            content=PORTAL_HTML,
             headers={
                 "Cache-Control": "public, max-age=60",
                 "X-Content-Type-Options": "nosniff",
                 "X-Frame-Options": "DENY",
                 "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
             },
+        )
+
+    @app.get("/api/v1/community")
+    async def list_community_catalog() -> JSONResponse:
+        # Map live slot assignments from catalog.json community playlist
+        url_to_slot: dict[str, int] = {}
+        for pl in runtime.catalog_manager.catalog.playlists:
+            if pl.id == "community":
+                for it in pl.items:
+                    if it.sourceUrl:
+                        url_to_slot[it.sourceUrl] = it.slot
+
+        items = [
+            {
+                "id": entry.id,
+                "slot": url_to_slot.get(entry.url, -1),
+                "url": entry.url,
+                "title": entry.title,
+                "artist": entry.artist,
+                "mediaType": entry.mediaType,
+                "submittedBy": entry.submittedBy,
+                "submittedAt": entry.submittedAt,
+            }
+            for entry in runtime.community_entries
+        ]
+        return JSONResponse(
+            content={
+                "enabled": runtime.settings.communityEnabled,
+                "passcodeRequired": bool(runtime.settings.communityPasscodeHash),
+                "playlistTitle": runtime.settings.communityPlaylistTitle,
+                "maxEntries": runtime.settings.communityMaxEntries,
+                "count": len(items),
+                "items": items,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/community/submit")
+    async def submit_community_url(body: CommunitySubmitRequest, request: Request) -> JSONResponse:
+        if not runtime.settings.communityEnabled:
+            return _error_response(403, "INVALID_URL", "Community catalog submissions are disabled on this server.")
+
+        client_ip = _get_client_ip(request)
+
+        if runtime.settings.communityPasscodeHash:
+            if runtime.community_auth_fail_limiter.is_limited(client_ip):
+                return _error_response(429, "RATE_LIMITED", "Too many failed passcode attempts. Try again later.")
+            if not verify_passcode(body.passcode, runtime.settings.communityPasscodeHash):
+                runtime.community_auth_fail_limiter.record(client_ip)
+                return _error_response(403, "INVALID_URL", "Invalid community passcode.")
+
+        if not runtime.community_submit_limiter.allow(
+            client_ip, max_requests=runtime.settings.communityRateLimitPerHour
+        ):
+            return _error_response(429, "RATE_LIMITED", "Submission rate limit exceeded. Please try again later.")
+
+        try:
+            validated_url = await validate_external_url_async(
+                body.url.strip(),
+                allowed_domains=runtime.settings.allowedDomains or None,
+                blocked_domains=runtime.settings.blockedDomains or None,
+                dns_resolver=runtime.resolver._dns_resolver,
+                resolve_dns=runtime.resolver._resolve_dns,
+            )
+        except UnsafeUrlError as exc:
+            return _error_response(400, "INVALID_URL", str(exc))
+
+        if body.mediaType == "auto":
+            detected: MediaType = (
+                detect_media_type_from_url(validated_url, runtime.settings.defaults.audioExtensions) or "video"
+            )
+        else:
+            detected = body.mediaType
+
+        clean_title = sanitize_text(body.title, 120) or default_title_from_url(validated_url)
+        clean_artist = sanitize_text(body.artist, 80)
+        clean_by = sanitize_text(body.submittedBy, 40)
+        dedupe_key = canonical_dedupe_key(validated_url)
+
+        async with runtime.community_lock:
+            current = list(runtime.community_entries)
+            existing_idx = -1
+            for idx, item in enumerate(current):
+                if canonical_dedupe_key(item.url) == dedupe_key:
+                    existing_idx = idx
+                    break
+
+            already_existed = existing_idx >= 0
+            if already_existed:
+                existing = current.pop(existing_idx)
+                entry = CommunitySubmission(
+                    id=existing.id,
+                    url=existing.url,
+                    title=sanitize_text(body.title, 120) or existing.title,
+                    artist=clean_artist or existing.artist,
+                    mediaType=detected if body.mediaType != "auto" else existing.mediaType,
+                    submittedBy=clean_by or existing.submittedBy,
+                    submittedAt=utc_now_iso(),
+                )
+            else:
+                entry = CommunitySubmission(
+                    id=uuid.uuid4().hex[:12],
+                    url=validated_url,
+                    title=clean_title,
+                    artist=clean_artist,
+                    mediaType=detected,
+                    submittedBy=clean_by,
+                    submittedAt=utc_now_iso(),
+                )
+
+            updated = [entry, *current][: runtime.settings.communityMaxEntries]
+            runtime.community_entries = updated
+            runtime.store.save_community_entries(updated)
+            runtime.store.has_config_changed()
+            await runtime.rebuild_catalog_with_community()
+
+        assigned_slot = -1
+        for pl in runtime.catalog_manager.catalog.playlists:
+            if pl.id == "community":
+                for it in pl.items:
+                    if it.sourceUrl == entry.url:
+                        assigned_slot = it.slot
+                        break
+
+        return JSONResponse(
+            status_code=201,
+            content={
+                "ok": True,
+                "alreadyExisted": already_existed,
+                "slot": assigned_slot,
+                "entry": entry.model_dump(mode="json"),
+            },
+            headers={"Cache-Control": "no-store"},
         )
 
     @app.get("/api/v1/health")
@@ -504,6 +563,8 @@ def create_app(
             "playlistCount": len(runtime.catalog_manager.catalog.playlists),
             "serverListCount": len(runtime.server_list_manager.index.lists),
             "serverListSlots": runtime.server_list_manager.slot_count,
+            "communityEnabled": runtime.settings.communityEnabled,
+            "communityCount": len(runtime.community_entries),
         }
 
     @app.get("/api/v1/config.json")

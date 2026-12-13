@@ -1,6 +1,8 @@
 """Shared helpers for reading/writing VR-Video NS8 state JSON files."""
+import hashlib
 import json
 import os
+import secrets
 import tempfile
 from pathlib import Path
 
@@ -8,6 +10,8 @@ STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
 SETTINGS_FILE = STATE_DATA_DIR / "settings.json"
 PLAYLISTS_FILE = STATE_DATA_DIR / "playlists.json"
 SERVER_LISTS_FILE = STATE_DATA_DIR / "server-lists.json"
+COMMUNITY_FILE = STATE_DATA_DIR / "community.json"
+PBKDF2_ITERATIONS = 210_000
 
 DEFAULT_SETTINGS = {
     "notice": "",
@@ -21,7 +25,21 @@ DEFAULT_SETTINGS = {
     "ytdlpUpdateIntervalHours": 12,
     "allowedDomains": [],
     "blockedDomains": [],
+    "communityEnabled": True,
+    "communityPlaylistTitle": "Community (Global)",
+    "communityMaxEntries": 100,
+    "communityRateLimitPerHour": 10,
+    "communityPasscodeHash": "",
 }
+
+
+def hash_community_passcode(passcode: str) -> str:
+    raw = str(passcode or "").strip()
+    if not raw:
+        return ""
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", raw.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${digest.hex()}"
 
 
 def atomic_write_json(path: Path, payload: object) -> None:
@@ -90,3 +108,21 @@ def read_server_lists() -> list:
 
 def write_server_lists(server_lists: list) -> None:
     atomic_write_json(SERVER_LISTS_FILE, {"serverLists": server_lists})
+
+
+def read_community_entries() -> list:
+    if not COMMUNITY_FILE.exists():
+        return []
+    try:
+        raw = json.loads(COMMUNITY_FILE.read_text(encoding="utf-8-sig"))
+        if isinstance(raw, dict):
+            return list(raw.get("entries", []))
+        if isinstance(raw, list):
+            return raw
+    except (OSError, ValueError):
+        return []
+    return []
+
+
+def write_community_entries(entries: list) -> None:
+    atomic_write_json(COMMUNITY_FILE, {"entries": entries})

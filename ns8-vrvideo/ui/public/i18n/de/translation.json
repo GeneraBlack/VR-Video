@@ -16,7 +16,8 @@
     "get-status": "Status abrufen",
     "get-configuration": "Konfiguration abrufen",
     "configure-module": "VR-Video konfigurieren",
-    "update-ytdlp": "yt-dlp-Extraktoren aktualisieren"
+    "update-ytdlp": "yt-dlp-Extraktoren aktualisieren",
+    "manage-community": "Community-Katalog moderieren"
   },
   "task": {
     "cannot_create_task": "Task {action} konnte nicht erstellt werden"
@@ -118,5 +119,27 @@
     "delete": "Entfernen",
     "cancel": "Abbrechen",
     "saved_ok": "Server-Listen gespeichert und sofort für VRChat-Welten verfügbar."
+  },
+  "community": {
+    "title": "Community",
+    "open_portal": "Web-Portal öffnen",
+    "settings_title": "Öffentliches Global-Katalog-Portal",
+    "settings_desc": "Erlaubt Besuchern, über eure öffentliche Website Medien-URLs einzureichen. Einträge landen sofort in der Community-Playlist aller VRChat-Welten mit eurem Player.",
+    "enabled_label": "Öffentliches Einreichen von URLs aktivieren",
+    "playlist_title": "Playlist-Name in VRChat-Welten",
+    "max_entries": "Ringpuffer-Größe (max. Einträge, 1-200)",
+    "rate_limit": "Max. Einreichungen pro IP / Stunde (1-120)",
+    "passcode_open": "Offen für alle (kein Passcode gesetzt)",
+    "passcode_active": "Mit Community-Passcode geschützt",
+    "new_passcode": "Optionalen Community-Passcode setzen / ändern",
+    "new_passcode_placeholder": "Leer lassen, um aktuelle Einstellung zu behalten",
+    "clear_passcode": "Passcode entfernen (offen für alle)",
+    "moderation_title": "Eingereichte Einträge",
+    "moderation_desc": "Einzelne Einträge löschen oder die gesamte Community-Liste leeren. Verbundene Welten übernehmen Änderungen automatisch.",
+    "empty_title": "Noch keine Community-Einträge vorhanden",
+    "refresh": "Aktualisieren",
+    "clear_all": "Alle leeren",
+    "saved_ok": "Community-Einstellungen gespeichert.",
+    "moderated_ok": "Community-Katalog aktualisiert."
   }
 }
