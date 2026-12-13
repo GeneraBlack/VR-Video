@@ -11,7 +11,7 @@ PreferredBackend = Literal["auto", "avpro", "unity"]
 PreferredAudioLang = Literal["auto", "deu", "eng"]
 MediaType = Literal["video", "audio", "live"]
 PlaylistKind = Literal["playlist", "live", "radio"]
-ServerListKind = Literal["jellyfin", "json_catalog", "manual"]
+ServerListKind = Literal["jellyfin", "plex", "subsonic", "json_catalog", "manual"]
 ErrorCode = Literal[
     "INVALID_URL",
     "SLOT_NOT_FOUND",
@@ -74,6 +74,10 @@ class RemoteConfigPayload(BaseModel):
     idleBrandingVersion: str = ""
     radioDirectoryEnabled: bool = True
     vocalReductionEnabled: bool = False
+    liveIngestEnabled: bool = True
+    audioDspEnabled: bool = False
+    worldProfileSlug: str = ""
+    profileDefaultServerListId: str = ""
 
 
 class ChapterItem(BaseModel):
@@ -187,6 +191,18 @@ class ServerSettings(BaseModel):
     twitchPreferMasterHls: bool = False
     enableRadioDirectory: bool = True
     enableVocalReduction: bool = False
+    enableLiveIngest: bool = True
+    enableAudioDsp: bool = False
+    enableAutoLoudnessNorm: bool = False
+    enableAutoDj: bool = False
+    autoDjDefaultUrl: str = Field(default="", max_length=2048)
+    autoDjDefaultTitle: str = Field(default="24/7 Auto-DJ", max_length=160)
+    ytdlpPoTokenProviderUrl: str = Field(default="", max_length=2048)
+    ytdlpProxyUrl: str = Field(default="", max_length=2048)
+    discordWebhookUrl: str = Field(default="", max_length=2048)
+    discordNotifyEvents: bool = True
+    discordNotifyCommunity: bool = False
+    discordNotifyAlerts: bool = True
     defaults: ClientDefaults = Field(default_factory=ClientDefaults)
     domainBackendOverrides: dict[str, BackendChoice] = Field(
         default_factory=lambda: {
@@ -240,6 +256,8 @@ class ServerListSourceConfig(BaseModel):
     kind: ServerListKind = "jellyfin"
     baseUrl: str | None = None
     apiKey: str = ""
+    username: str = ""
+    sectionId: str = ""
     sourceUrl: str | None = None
     itemTypes: str = "Movie"
     parentId: str = ""

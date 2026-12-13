@@ -263,3 +263,63 @@ def test_subtitles_schema_validates_valid_and_rejects_invalid() -> None:
     too_many = dict(valid, cues=[[float(i), float(i) + 0.5, "x"] for i in range(2501)])
     with pytest.raises(ValidationError):
         validator.validate(too_many)
+
+
+def test_v200_additive_config_room_state_and_server_list_kinds() -> None:
+    cfg_validator = _validator("config")
+    cfg = _load_json(FIXTURES_DIR / "config.valid.json")
+    cfg.update(
+        {
+            "serverVersion": "2.0.0",
+            "liveIngestEnabled": True,
+            "audioDspEnabled": True,
+            "worldProfileSlug": "club-main",
+            "profileDefaultServerListId": "navidrome-music",
+        }
+    )
+    cfg_validator.validate(cfg)
+
+    room_validator = _validator("room_state")
+    room_state = {
+        "protocolVersion": 1,
+        "room": 4,
+        "revision": 12,
+        "updatedAt": "2026-12-13T10:00:00Z",
+        "upvoteQueueEnabled": True,
+        "autoDjUrl": "https://cdn.example.com/radio.mp3",
+        "autoDjTitle": "24/7 Chill Radio",
+        "items": [
+            {
+                "slot": 0,
+                "seq": 1,
+                "title": "Karaoke Hit",
+                "mediaType": "audio",
+                "votes": 5,
+                "pitchSemitones": -2,
+                "playbackSpeed": 1.25,
+                "normalizeAudio": True,
+                "vocalReduce": True,
+            }
+        ],
+    }
+    room_validator.validate(room_state)
+
+    bad_pitch = dict(room_state, items=[dict(room_state["items"][0], pitchSemitones=9)])
+    with pytest.raises(ValidationError):
+        room_validator.validate(bad_pitch)
+
+    sli_validator = _validator("server_lists_index")
+    sli = {
+        "protocolVersion": 1,
+        "revision": 2,
+        "updatedAt": "2026-12-13T10:00:00Z",
+        "pageSize": 64,
+        "maxSlots": 2048,
+        "totalItems": 10,
+        "totalPages": 1,
+        "lists": [
+            {"id": "plex-movies", "title": "Plex Movies", "kind": "plex", "startSlot": 0, "itemCount": 4},
+            {"id": "sub-music", "title": "Navidrome", "kind": "subsonic", "startSlot": 8, "itemCount": 6},
+        ],
+    }
+    sli_validator.validate(sli)

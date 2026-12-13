@@ -110,6 +110,41 @@ namespace VRVideo
             _toastHideAt = Time.time + duration;
         }
 
+        public void ShowKaraokeStageToast(
+            string singer,
+            string title,
+            int pitchSemitones,
+            float playbackSpeed,
+            bool vocalReduce,
+            string nextTitle)
+        {
+            string formatted = VRVideoRules.FormatKaraokeStageToast(
+                singer,
+                title,
+                pitchSemitones,
+                playbackSpeed,
+                vocalReduce,
+                nextTitle);
+            if (string.IsNullOrEmpty(formatted))
+            {
+                ShowNowPlayingToast(title, nextTitle);
+                return;
+            }
+
+            if (toastText != null)
+            {
+                toastText.text = formatted;
+            }
+            if (toastBackground != null)
+            {
+                toastBackground.SetActive(true);
+            }
+
+            float duration = toastDurationSeconds > 0.5f ? toastDurationSeconds : 5.0f;
+            _toastVisible = true;
+            _toastHideAt = Time.time + duration;
+        }
+
         public void HideNowPlayingToast()
         {
             _toastVisible = false;

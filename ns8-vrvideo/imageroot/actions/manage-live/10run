@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Manage self-hosted DJ Live-HLS ingest & pull channels via the local backend internal API."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
+TOKEN_FILE = STATE_DATA_DIR / ".internal-token"
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
+
+
+def _emit(payload: dict) -> None:
+    json.dump(payload, sys.stdout)
+    sys.stdout.write("\n")
+
+
+def _read_internal_token() -> str:
+    try:
+        if not TOKEN_FILE.is_file():
+            return ""
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _parse_tcp_port() -> int:
+    raw = str(os.environ.get("TCP_PORT", "")).strip()
+    if not raw:
+        return 0
+    try:
+        port = int(raw)
+        return port if 1 <= port <= 65535 else 0
+    except ValueError:
+        return 0
+
+
+def _resolve_public_base_url(data: dict) -> str:
+    explicit = str(data.get("publicBaseUrl", "") or "").strip().rstrip("/")
+    if explicit.startswith("https://") or explicit.startswith("http://"):
+        return explicit
+    host = str(os.environ.get("TRAEFIK_HOST", "") or "").strip().lower()
+    if host:
+        return f"https://{host}"
+    return ""
+
+
+def _call_internal_api(
+    method: str,
+    url: str,
+    token: str,
+    body_dict: dict | None = None,
+    timeout: int = 15,
+) -> tuple[bool, dict | None, str, bool]:
+    headers = {
+        "X-VRVideo-Internal-Token": token,
+        "Accept": "application/json",
+    }
+    raw_data = None
+    if body_dict is not None:
+        raw_data = json.dumps(body_dict).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif method == "POST":
+        raw_data = b""
+
+    req = urllib.request.Request(
+        url,
+        data=raw_data,
+        method=method,
+        headers=headers,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            payload = json.loads(raw) if raw else {}
+            if not isinstance(payload, dict):
+                payload = {"data": payload}
+            return True, payload, "", False
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace").strip()
+        except OSError:
+            err_body = ""
+        detail = f"Backend returned HTTP {exc.code}."
+        if err_body:
+            try:
+                parsed = json.loads(err_body)
+                if isinstance(parsed, dict):
+                    err_obj = parsed.get("error")
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        detail = str(err_obj["message"])
+                    elif isinstance(parsed.get("detail"), str):
+                        detail = parsed["detail"]
+            except ValueError:
+                pass
+        return False, None, detail, False
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return False, None, f"VR-Video backend is offline or unreachable ({exc}).", True
+    except ValueError:
+        return False, None, "Invalid JSON response from VR-Video backend.", False
+
+
+def main() -> int:
+    raw_in = sys.stdin.read().strip()
+    try:
+        data = json.loads(raw_in) if raw_in else {}
+    except ValueError:
+        _emit({"ok": False, "channels": [], "error": "Invalid JSON input."})
+        return 0
+    if not isinstance(data, dict):
+        data = {}
+
+    action = str(data.get("action", "list") or "list").strip().lower()
+    if action not in ("list", "create", "rotate-key", "delete"):
+        _emit({"ok": False, "channels": [], "error": f"Unsupported manage-live action: {action}"})
+        return 0
+
+    port = _parse_tcp_port()
+    token = _read_internal_token()
+    if not port:
+        _emit({"ok": False, "offline": True, "enabled": True, "channels": [], "error": "TCP_PORT is not configured."})
+        return 0
+    if not token:
+        _emit(
+            {
+                "ok": False,
+                "offline": True,
+                "enabled": True,
+                "channels": [],
+                "error": "Internal API token not found (backend not started yet).",
+            }
+        )
+        return 0
+
+    base = f"http://127.0.0.1:{port}/api/v1/internal/live/channels"
+    public_base_url = _resolve_public_base_url(data)
+
+    if action == "list":
+        list_url = (
+            f"{base}?{urllib.parse.urlencode({'publicBaseUrl': public_base_url})}"
+            if public_base_url
+            else base
+        )
+        ok, payload, err, offline = _call_internal_api("GET", list_url, token, timeout=10)
+        if not ok or payload is None:
+            _emit({"ok": False, "offline": offline, "enabled": True, "channels": [], "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        result.setdefault("offline", False)
+        result.setdefault("enabled", True)
+        result.setdefault("channels", [])
+        _emit(result)
+        return 0
+
+    slug = str(data.get("slug", "") or "").strip().lower()
+    if not SLUG_RE.match(slug):
+        _emit({"ok": False, "error": "Channel slug must match ^[a-z0-9][a-z0-9-]{1,31}$."})
+        return 0
+
+    if action == "create":
+        body = {
+            "slug": slug,
+            "title": str(data.get("title", "") or "").strip()[:120] or slug,
+            "pullUrl": str(data.get("pullUrl", "") or "").strip()[:2048],
+        }
+        if public_base_url:
+            body["publicBaseUrl"] = public_base_url
+        ok, payload, err, offline = _call_internal_api("POST", base, token, body_dict=body, timeout=15)
+        if not ok or payload is None:
+            _emit({"ok": False, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    quoted_slug = urllib.parse.quote(slug, safe="")
+    if action == "rotate-key":
+        body = {"publicBaseUrl": public_base_url} if public_base_url else {}
+        ok, payload, err, offline = _call_internal_api(
+            "POST",
+            f"{base}/{quoted_slug}/rotate",
+            token,
+            body_dict=body,
+            timeout=15,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    # action == "delete"
+    ok, payload, err, offline = _call_internal_api("DELETE", f"{base}/{quoted_slug}", token, timeout=15)
+    if not ok or payload is None:
+        _emit({"ok": False, "offline": offline, "error": err})
+        return 0
+    result = dict(payload)
+    result.setdefault("ok", True)
+    _emit(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

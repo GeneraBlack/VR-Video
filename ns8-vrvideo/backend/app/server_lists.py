@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
 import re
+import secrets
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
@@ -43,7 +45,10 @@ _MEDIA_TYPE_TO_INT: dict[str, int] = {
     "audio": 1,
     "live": 2,
 }
-_REDACTED_QUERY_KEYS: frozenset[str] = frozenset({"api_key", "apikey", "token", "x-emby-token"})
+_REDACTED_QUERY_KEYS: frozenset[str] = frozenset(
+    {"api_key", "apikey", "token", "x-emby-token", "x-plex-token", "password"}
+)
+_SUBSONIC_AUTH_KEYS: frozenset[str] = frozenset({"u", "t", "s", "p"})
 
 
 def _coerce_nonneg_int(val: Any) -> int | None:
@@ -456,6 +461,32 @@ class ServerListManager:
                             exc,
                         )
                         entries.extend(self._last_entries_by_id.get(source.id, []))
+                elif source.kind == "plex" and source.baseUrl:
+                    try:
+                        fetched = await self._fetch_plex_items(source, settings)
+                        entries.extend(fetched)
+                        self._last_entries_by_id[source.id] = list(fetched)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to fetch Plex server list %s (%s); keeping previous entries: %s",
+                            source.id,
+                            self._strip_api_key(source.baseUrl),
+                            exc,
+                        )
+                        entries.extend(self._last_entries_by_id.get(source.id, []))
+                elif source.kind == "subsonic" and source.baseUrl:
+                    try:
+                        fetched = await self._fetch_subsonic_items(source, settings)
+                        entries.extend(fetched)
+                        self._last_entries_by_id[source.id] = list(fetched)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to fetch Subsonic server list %s (%s); keeping previous entries: %s",
+                            source.id,
+                            self._strip_api_key(source.baseUrl),
+                            exc,
+                        )
+                        entries.extend(self._last_entries_by_id.get(source.id, []))
                 elif source.kind == "json_catalog" and source.sourceUrl:
                     try:
                         fetched = await self._fetch_json_catalog(source, settings)
@@ -863,6 +894,312 @@ class ServerListManager:
             audio_extensions=settings.defaults.audioExtensions,
         )[: min(source.maxItems, MAX_SERVER_LIST_SLOTS)]
 
+    async def _fetch_plex_items(
+        self,
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+    ) -> list[ServerListEntrySource]:
+        """Fetch movies, episodes (with series grouping), or music tracks from Plex Media Server."""
+        assert source.baseUrl is not None
+        base = (
+            await validate_external_url_async(
+                source.baseUrl.strip().rstrip("/"),
+                allowed_domains=settings.allowedDomains or None,
+                blocked_domains=settings.blockedDomains or None,
+                dns_resolver=self.resolver._dns_resolver,
+                resolve_dns=self.resolver._resolve_dns,
+            )
+        ).rstrip("/")
+
+        headers: dict[str, str] = {"Accept": "application/json"}
+        if source.apiKey:
+            headers["X-Plex-Token"] = source.apiKey
+
+        limit_cap = min(source.maxItems, MAX_SERVER_LIST_SLOTS)
+        section_id = (source.sectionId or source.parentId or "").strip()
+        if section_id:
+            endpoint = f"{base}/library/sections/{quote(section_id, safe='')}/all"
+        else:
+            endpoint = f"{base}/library/recentlyAdded"
+
+        params = {
+            "X-Plex-Container-Start": 0,
+            "X-Plex-Container-Size": limit_cap,
+        }
+        req_url = f"{endpoint}?{urlencode(params)}"
+
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        try:
+            resp = await client.get(req_url, headers=headers)
+            if resp.status_code != 200:
+                raise RuntimeError(f"Plex returned HTTP {resp.status_code}")
+            payload = resp.json()
+        finally:
+            if own_client:
+                await client.aclose()
+
+        container = payload.get("MediaContainer") if isinstance(payload, dict) else None
+        raw_items = container.get("Metadata") if isinstance(container, dict) else None
+        if not isinstance(raw_items, list):
+            return []
+
+        token_qs = f"X-Plex-Token={quote(source.apiKey, safe='')}" if source.apiKey else ""
+        results: list[ServerListEntrySource] = []
+
+        for item in raw_items:
+            if not isinstance(item, dict):
+                continue
+            media_list = item.get("Media")
+            part_key = ""
+            if isinstance(media_list, list) and media_list and isinstance(media_list[0], dict):
+                parts = media_list[0].get("Part")
+                if isinstance(parts, list) and parts and isinstance(parts[0], dict):
+                    part_key = str(parts[0].get("key") or "").strip()
+            if not part_key:
+                continue
+
+            if not part_key.startswith("/"):
+                part_key = "/" + part_key
+            stream_url = f"{base}{part_key}"
+            if token_qs:
+                sep = "&" if "?" in stream_url else "?"
+                stream_url = f"{stream_url}{sep}{token_qs}"
+
+            raw_type = str(item.get("type") or "").strip().lower()
+            raw_title = str(item.get("title") or "").strip()
+            gp_title = str(item.get("grandparentTitle") or "").strip()
+            parent_title = str(item.get("parentTitle") or "").strip()
+            year = item.get("year")
+            dur_ms = item.get("duration")
+            dur_seconds = float(dur_ms) / 1000.0 if isinstance(dur_ms, (int, float)) and dur_ms > 0 else 0.0
+
+            series_name = ""
+            season_num = 0
+            episode_num = 0
+            subtitle = ""
+
+            if raw_type == "track" or source.mediaTypeOverride == "audio":
+                media_type: MediaType = "audio"
+                artist = gp_title or str(item.get("originalTitle") or "").strip()
+                title = raw_title or part_key
+                sub_parts = [p for p in (artist[:60], parent_title[:60], _format_duration_minutes(dur_seconds)) if p]
+                subtitle = " · ".join(sub_parts)
+            elif raw_type == "episode":
+                media_type = "video"
+                s_idx = _coerce_nonneg_int(item.get("parentIndex"))
+                e_idx = _coerce_nonneg_int(item.get("index"))
+                if gp_title:
+                    code = ""
+                    if s_idx is not None and e_idx is not None:
+                        code = f" S{s_idx:02d}E{e_idx:02d}"
+                    elif e_idx is not None:
+                        code = f" E{e_idx:02d}"
+                    title = f"{gp_title}{code}"
+                    if raw_title and raw_title.lower() not in title.lower():
+                        title = f"{title} - {raw_title}"
+                else:
+                    title = raw_title or part_key
+                series_name, season_num, episode_num = extract_series_episode_info(
+                    title,
+                    series_name=gp_title,
+                    season_num=s_idx,
+                    ep_num=e_idx,
+                )
+                sub_parts = [p for p in (parent_title[:60], _format_duration_minutes(dur_seconds)) if p]
+                subtitle = " · ".join(sub_parts)
+            else:
+                media_type = "video"
+                title = raw_title or part_key
+                if isinstance(year, int) and year > 1800 and f"({year})" not in title:
+                    title = f"{title} ({year})"
+                genres_raw = item.get("Genre")
+                genre_names: list[str] = []
+                if isinstance(genres_raw, list):
+                    for g in genres_raw[:3]:
+                        if isinstance(g, dict) and g.get("tag"):
+                            genre_names.append(str(g["tag"]).strip())
+                sub_parts = [p for p in (", ".join(genre_names), _format_duration_minutes(dur_seconds)) if p]
+                subtitle = " · ".join(sub_parts)
+
+            thumb_path = str(
+                item.get("thumb") or item.get("parentThumb") or item.get("grandparentThumb") or ""
+            ).strip()
+            thumb_url = ""
+            if thumb_path:
+                transcode_params: dict[str, str | int] = {
+                    "width": 512,
+                    "height": 512,
+                    "minSize": 1,
+                    "url": thumb_path,
+                }
+                if source.apiKey:
+                    transcode_params["X-Plex-Token"] = source.apiKey
+                thumb_url = f"{base}/photo/:/transcode?{urlencode(transcode_params)}"
+
+            results.append(
+                ServerListEntrySource(
+                    url=stream_url,
+                    title=title[:160],
+                    subtitle=subtitle[:160],
+                    duration=max(0.0, dur_seconds),
+                    mediaType=media_type,
+                    preferredBackend=source.preferredBackend,
+                    thumbnailUrl=thumb_url[:2048],
+                    hasSubtitles=False,
+                    seriesName=series_name,
+                    seasonNumber=season_num,
+                    episodeNumber=episode_num,
+                )
+            )
+            if len(results) >= limit_cap:
+                break
+
+        return results[:limit_cap]
+
+    @staticmethod
+    def _build_subsonic_auth_params(username: str, password: str) -> dict[str, str]:
+        """Build OpenSubsonic salted MD5 authentication query parameters (`u/t/s/v/c/f`)."""
+        salt = secrets.token_hex(8)
+        token = hashlib.md5(f"{password}{salt}".encode("utf-8")).hexdigest()
+        return {
+            "u": username,
+            "t": token,
+            "s": salt,
+            "v": "1.16.1",
+            "c": "vrvideo",
+            "f": "json",
+        }
+
+    async def _fetch_subsonic_items(
+        self,
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+    ) -> list[ServerListEntrySource]:
+        """Fetch albums & tracks from Subsonic / Navidrome / OpenSubsonic servers as audio items."""
+        assert source.baseUrl is not None
+        base = (
+            await validate_external_url_async(
+                source.baseUrl.strip().rstrip("/"),
+                allowed_domains=settings.allowedDomains or None,
+                blocked_domains=settings.blockedDomains or None,
+                dns_resolver=self.resolver._dns_resolver,
+                resolve_dns=self.resolver._resolve_dns,
+            )
+        ).rstrip("/")
+
+        username = (source.username or "").strip()
+        password = source.apiKey or ""
+        limit_cap = min(source.maxItems, MAX_SERVER_LIST_SLOTS)
+
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        results: list[ServerListEntrySource] = []
+        album_offset = 0
+        album_batch_size = 50
+        max_album_pages = 20
+
+        try:
+            for _page in range(max_album_pages):
+                if len(results) >= limit_cap:
+                    break
+                list_auth = self._build_subsonic_auth_params(username, password)
+                list_params = {
+                    "type": "alphabeticalByName",
+                    "size": album_batch_size,
+                    "offset": album_offset,
+                    **list_auth,
+                }
+                list_resp = await client.get(
+                    f"{base}/rest/getAlbumList2?{urlencode(list_params)}",
+                    headers={"Accept": "application/json"},
+                )
+                if list_resp.status_code != 200:
+                    raise RuntimeError(f"Subsonic getAlbumList2 returned HTTP {list_resp.status_code}")
+
+                list_json = list_resp.json()
+                sub_resp = list_json.get("subsonic-response") if isinstance(list_json, dict) else None
+                if not isinstance(sub_resp, dict) or str(sub_resp.get("status") or "").lower() != "ok":
+                    raise RuntimeError("Subsonic getAlbumList2 returned non-ok status")
+
+                album_list2 = sub_resp.get("albumList2")
+                albums = album_list2.get("album") if isinstance(album_list2, dict) else None
+                if not isinstance(albums, list) or not albums:
+                    break
+
+                for album in albums:
+                    if len(results) >= limit_cap:
+                        break
+                    if not isinstance(album, dict):
+                        continue
+                    album_id = str(album.get("id") or "").strip()
+                    if not album_id:
+                        continue
+                    album_name = str(album.get("name") or album.get("title") or "").strip()
+                    album_artist = str(album.get("artist") or "").strip()
+                    album_cover = str(album.get("coverArt") or "").strip()
+
+                    alb_auth = self._build_subsonic_auth_params(username, password)
+                    alb_resp = await client.get(
+                        f"{base}/rest/getAlbum?{urlencode({'id': album_id, **alb_auth})}",
+                        headers={"Accept": "application/json"},
+                    )
+                    if alb_resp.status_code != 200:
+                        continue
+                    alb_json = alb_resp.json()
+                    alb_sub = alb_json.get("subsonic-response") if isinstance(alb_json, dict) else None
+                    alb_obj = alb_sub.get("album") if isinstance(alb_sub, dict) else None
+                    songs = alb_obj.get("song") if isinstance(alb_obj, dict) else None
+                    if not isinstance(songs, list):
+                        continue
+
+                    for song in songs:
+                        if len(results) >= limit_cap:
+                            break
+                        if not isinstance(song, dict):
+                            continue
+                        song_id = str(song.get("id") or "").strip()
+                        if not song_id:
+                            continue
+
+                        stream_auth = self._build_subsonic_auth_params(username, password)
+                        stream_url = f"{base}/rest/stream?{urlencode({'id': song_id, **stream_auth})}"
+
+                        cover_id = str(song.get("coverArt") or album_cover).strip()
+                        thumb_url = ""
+                        if cover_id:
+                            cover_auth = self._build_subsonic_auth_params(username, password)
+                            thumb_url = f"{base}/rest/getCoverArt?{urlencode({'id': cover_id, 'size': 512, **cover_auth})}"
+
+                        song_title = str(song.get("title") or song_id).strip()
+                        song_artist = str(song.get("artist") or album_artist).strip()
+                        song_album = str(song.get("album") or album_name).strip()
+                        dur_raw = song.get("duration")
+                        dur_seconds = float(dur_raw) if isinstance(dur_raw, (int, float)) and dur_raw > 0 else 0.0
+                        sub_parts = [p for p in (song_artist[:60], song_album[:60], _format_duration_minutes(dur_seconds)) if p]
+
+                        results.append(
+                            ServerListEntrySource(
+                                url=stream_url,
+                                title=song_title[:160],
+                                subtitle=" · ".join(sub_parts)[:160],
+                                duration=max(0.0, dur_seconds),
+                                mediaType="audio",
+                                preferredBackend=source.preferredBackend,
+                                thumbnailUrl=thumb_url[:2048],
+                                hasSubtitles=False,
+                            )
+                        )
+
+                album_offset += len(albums)
+                if len(albums) < album_batch_size:
+                    break
+        finally:
+            if own_client:
+                await client.aclose()
+
+        return results[:limit_cap]
+
     @staticmethod
     def _strip_api_key(url: str) -> str:
         raw = (url or "").strip()
@@ -875,9 +1212,14 @@ class ServerListManager:
         if not parts.query:
             return raw
         params = parse_qsl(parts.query, keep_blank_values=True)
-        if not any(k.lower() in _REDACTED_QUERY_KEYS for k, _ in params):
+        lower_keys = {k.lower() for k, _ in params}
+        is_subsonic_rest = "/rest/" in (parts.path or "").lower() and (
+            "u" in lower_keys and ("t" in lower_keys or "p" in lower_keys)
+        )
+        redact_keys = _REDACTED_QUERY_KEYS | (_SUBSONIC_AUTH_KEYS if is_subsonic_rest else frozenset())
+        if not any(k.lower() in redact_keys for k, _ in params):
             return raw
-        kept = [(k, v) for k, v in params if k.lower() not in _REDACTED_QUERY_KEYS]
+        kept = [(k, v) for k, v in params if k.lower() not in redact_keys]
         new_query = urlencode(kept, doseq=True)
         return urlunsplit((parts.scheme, parts.netloc, parts.path, new_query, parts.fragment))
 

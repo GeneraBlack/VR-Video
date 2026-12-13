@@ -90,6 +90,16 @@
                     {{ item.baseUrl }} · {{ item.itemTypes || "Movie" }}
                     <span v-if="item.genres"> · {{ item.genres }}</span>
                   </span>
+                  <span v-else-if="item.kind === 'plex'">
+                    {{ item.baseUrl }}
+                    <span v-if="item.sectionId"> · Section {{ item.sectionId }}</span>
+                    <span v-if="item.apiKey"> · {{ $t("server_lists.token_configured") }}</span>
+                  </span>
+                  <span v-else-if="item.kind === 'subsonic'">
+                    {{ item.baseUrl }}
+                    <span v-if="item.username"> · {{ item.username }}</span>
+                    <span v-if="item.apiKey"> · {{ $t("server_lists.token_configured") }}</span>
+                  </span>
                   <span v-else-if="item.kind === 'json_catalog'">
                     {{ item.sourceUrl || ((item.entries || []).length + " imported entries") }}
                   </span>
@@ -170,6 +180,12 @@
               <cv-select-option value="jellyfin">
                 {{ $t("server_lists.kind_jellyfin") }}
               </cv-select-option>
+              <cv-select-option value="plex">
+                {{ $t("server_lists.kind_plex") }}
+              </cv-select-option>
+              <cv-select-option value="subsonic">
+                {{ $t("server_lists.kind_subsonic") }}
+              </cv-select-option>
               <cv-select-option value="json_catalog">
                 {{ $t("server_lists.kind_json_catalog") }}
               </cv-select-option>
@@ -219,6 +235,48 @@
               <NsTextInput
                 :label="$t('server_lists.jellyfin_apikey')"
                 placeholder=""
+                v-model.trim="draft.apiKey"
+              />
+            </template>
+
+            <!-- Plex fields -->
+            <template v-else-if="draft.kind === 'plex'">
+              <NsTextInput
+                :label="$t('server_lists.plex_url')"
+                placeholder="https://plex.example.com:32400"
+                v-model.trim="draft.baseUrl"
+                :invalid-message="draftError.source"
+              />
+              <NsTextInput
+                type="password"
+                :label="$t('server_lists.plex_token')"
+                :placeholder="$t('server_lists.plex_token_placeholder')"
+                v-model.trim="draft.apiKey"
+              />
+              <NsTextInput
+                :label="$t('server_lists.plex_section_id')"
+                :placeholder="$t('server_lists.plex_section_placeholder')"
+                v-model.trim="draft.sectionId"
+              />
+            </template>
+
+            <!-- Subsonic / Navidrome fields -->
+            <template v-else-if="draft.kind === 'subsonic'">
+              <NsTextInput
+                :label="$t('server_lists.subsonic_url')"
+                placeholder="https://music.example.com"
+                v-model.trim="draft.baseUrl"
+                :invalid-message="draftError.source"
+              />
+              <NsTextInput
+                :label="$t('server_lists.subsonic_username')"
+                placeholder="vrvideo"
+                v-model.trim="draft.username"
+              />
+              <NsTextInput
+                type="password"
+                :label="$t('server_lists.subsonic_password')"
+                :placeholder="$t('server_lists.subsonic_password_placeholder')"
                 v-model.trim="draft.apiKey"
               />
             </template>
@@ -305,6 +363,8 @@ function emptyDraft() {
     kind: "jellyfin",
     baseUrl: "",
     apiKey: "",
+    username: "",
+    sectionId: "",
     sourceUrl: "",
     itemTypes: "Movie",
     genres: "",
@@ -489,6 +549,22 @@ export default {
         obj.searchTerm = this.draft.searchTerm || "";
         obj.sortBy = this.draft.sortBy || "SortName";
         obj.sortOrder = this.draft.sortOrder || "Ascending";
+        if (this.draft.apiKey) obj.apiKey = this.draft.apiKey;
+      } else if (this.draft.kind === "plex") {
+        if (!/^https?:\/\//i.test(this.draft.baseUrl || "")) {
+          this.draftError.source = this.$t("error.host_invalid_fqdn");
+          return;
+        }
+        obj.baseUrl = this.draft.baseUrl.replace(/\/+$/, "");
+        if (this.draft.sectionId) obj.sectionId = this.draft.sectionId;
+        if (this.draft.apiKey) obj.apiKey = this.draft.apiKey;
+      } else if (this.draft.kind === "subsonic") {
+        if (!/^https?:\/\//i.test(this.draft.baseUrl || "")) {
+          this.draftError.source = this.$t("error.host_invalid_fqdn");
+          return;
+        }
+        obj.baseUrl = this.draft.baseUrl.replace(/\/+$/, "");
+        if (this.draft.username) obj.username = this.draft.username;
         if (this.draft.apiKey) obj.apiKey = this.draft.apiKey;
       } else if (this.draft.kind === "json_catalog") {
         if (this.draft.sourceUrl) {

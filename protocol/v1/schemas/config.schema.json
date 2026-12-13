@@ -138,6 +138,32 @@
       "type": "string",
       "pattern": "^(auto|[a-z]{2,3})$"
     },
+    "hasIdleBranding": {
+      "type": "boolean"
+    },
+    "idleBrandingVersion": {
+      "type": "string"
+    },
+    "radioDirectoryEnabled": {
+      "type": "boolean"
+    },
+    "vocalReductionEnabled": {
+      "type": "boolean"
+    },
+    "liveIngestEnabled": {
+      "type": "boolean"
+    },
+    "audioDspEnabled": {
+      "type": "boolean"
+    },
+    "worldProfileSlug": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "profileDefaultServerListId": {
+      "type": "string",
+      "maxLength": 64
+    },
     "features": {
       "type": "object",
       "additionalProperties": true,

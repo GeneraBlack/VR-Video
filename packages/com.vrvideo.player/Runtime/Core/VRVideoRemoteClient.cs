@@ -124,6 +124,11 @@ namespace VRVideo
         [HideInInspector] public bool remoteHasIdleBranding = false;
         [HideInInspector] public string remoteIdleBrandingVersion = "";
 
+        // Additive remote feature flags (v2.0.0)
+        [HideInInspector] public bool remoteLiveIngestEnabled = false;
+        [HideInInspector] public bool remoteAudioDspEnabled = false;
+        [HideInInspector] public string remoteWorldProfileSlug = "";
+
         // Flattened live catalog state (zero-GC Udon-friendly arrays)
         [HideInInspector] public int catalogRevision = -1;
         [HideInInspector] public string catalogUpdatedAt = "";
@@ -203,6 +208,7 @@ namespace VRVideo
         [HideInInspector] public string roomStateLabel = "";
         [HideInInspector] public bool roomStateHostOnlyControl = false;
         [HideInInspector] public bool roomStateEventSyncEnabled = false;
+        [HideInInspector] public bool roomStateUpvoteQueueEnabled = false;
         [HideInInspector] public double roomStateEventStartedAtUnix = 0.0;
         [HideInInspector] public double roomStateServerNowUnix = 0.0;
         [HideInInspector] public float roomStatePollLocalTime = 0f;
@@ -218,6 +224,10 @@ namespace VRVideo
         [HideInInspector] public string[] roomStateItemSubmitters = new string[0];
         [HideInInspector] public bool[] roomStateItemPlayNow = new bool[0];
         [HideInInspector] public string[] roomStateItemPinTags = new string[0];
+        [HideInInspector] public int[] roomStateItemPitchSemitones = new int[0];
+        [HideInInspector] public float[] roomStateItemPlaybackSpeeds = new float[0];
+        [HideInInspector] public bool[] roomStateItemVocalReduces = new bool[0];
+        [HideInInspector] public int[] roomStateItemVotes = new int[0];
 
         // Active track subtitle cues (parsed from /api/v1/subs/{slot}.json, /api/v1/server-lists/subs/{slot}.json, or /api/v1/dyn/subs/{slot}.json)
         [HideInInspector] public string activeSubLang = "";
@@ -1657,6 +1667,9 @@ namespace VRVideo
             remotePreferredAudioLang = ReadString(root, "preferredAudioLang", remotePreferredAudioLang);
             remoteHasIdleBranding = ReadBool(root, "hasIdleBranding", false);
             remoteIdleBrandingVersion = ReadString(root, "idleBrandingVersion", "");
+            remoteLiveIngestEnabled = ReadBool(root, "liveIngestEnabled", remoteLiveIngestEnabled);
+            remoteAudioDspEnabled = ReadBool(root, "audioDspEnabled", remoteAudioDspEnabled);
+            remoteWorldProfileSlug = ReadString(root, "worldProfileSlug", "");
 
             DataToken featToken;
             if (root.TryGetValue("features", out featToken) && featToken.TokenType == TokenType.DataDictionary)
@@ -1670,6 +1683,9 @@ namespace VRVideo
                 remotePreferredAudioLang = ReadString(feats, "preferredAudioLang", remotePreferredAudioLang);
                 remoteHasIdleBranding = ReadBool(feats, "hasIdleBranding", remoteHasIdleBranding);
                 remoteIdleBrandingVersion = ReadString(feats, "idleBrandingVersion", remoteIdleBrandingVersion);
+                remoteLiveIngestEnabled = ReadBool(feats, "liveIngestEnabled", remoteLiveIngestEnabled);
+                remoteAudioDspEnabled = ReadBool(feats, "audioDspEnabled", remoteAudioDspEnabled);
+                remoteWorldProfileSlug = ReadString(feats, "worldProfileSlug", remoteWorldProfileSlug);
             }
 
             DataToken freeRoomsToken;
@@ -2315,6 +2331,7 @@ namespace VRVideo
             string rLabel = ReadString(root, "roomLabel", "");
             bool hostOnlyControl = ReadBool(root, "hostOnlyControl", false);
             bool eventSyncEnabled = ReadBool(root, "eventSyncEnabled", false);
+            bool upvoteQueueEnabled = ReadBool(root, "upvoteQueueEnabled", false);
             double eventStartedAtUnix = ReadDouble(root, "eventStartedAtUnix", 0.0);
             double serverNowUnix = ReadDouble(root, "serverNowUnix", 0.0);
 
@@ -2339,6 +2356,10 @@ namespace VRVideo
             string[] submitters = new string[count];
             bool[] playNowFlags = new bool[count];
             string[] pinTags = new string[count];
+            int[] pitchSemitones = new int[count];
+            float[] playbackSpeeds = new float[count];
+            bool[] vocalReduces = new bool[count];
+            int[] votes = new int[count];
 
             int cursor = 0;
             for (int i = 0; i < count; i++)
@@ -2360,6 +2381,10 @@ namespace VRVideo
                 submitters[cursor] = ReadString(d, "submittedBy", "");
                 playNowFlags[cursor] = ReadBool(d, "playNow", false);
                 pinTags[cursor] = ReadString(d, "pinTag", "");
+                pitchSemitones[cursor] = ReadInt(d, "pitchSemitones", 0, -4, 4);
+                playbackSpeeds[cursor] = ReadFloat(d, "playbackSpeed", 1.0f, 0.5f, 2.0f);
+                vocalReduces[cursor] = ReadBool(d, "vocalReduce", false);
+                votes[cursor] = ReadInt(d, "votes", 0, 0, 1000000);
                 cursor++;
             }
 
@@ -2370,6 +2395,7 @@ namespace VRVideo
             roomStateLabel = rLabel;
             roomStateHostOnlyControl = hostOnlyControl;
             roomStateEventSyncEnabled = eventSyncEnabled;
+            roomStateUpvoteQueueEnabled = upvoteQueueEnabled;
             roomStateEventStartedAtUnix = eventStartedAtUnix;
             roomStateServerNowUnix = serverNowUnix;
             roomStatePollLocalTime = Time.time;
@@ -2385,6 +2411,10 @@ namespace VRVideo
             roomStateItemSubmitters = submitters;
             roomStateItemPlayNow = playNowFlags;
             roomStateItemPinTags = pinTags;
+            roomStateItemPitchSemitones = pitchSemitones;
+            roomStateItemPlaybackSpeeds = playbackSpeeds;
+            roomStateItemVocalReduces = vocalReduces;
+            roomStateItemVotes = votes;
 
             if (core != null)
             {

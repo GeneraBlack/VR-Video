@@ -20,13 +20,15 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v1.9.0):
+    /// 1-click VRChat World Creator Setup Window (v2.0.0):
     /// - Spawns complete wired VR-Video rigs in 3 Creator Prefab Skins (ModernGlass, CinemaConsole, ClubDJDeck)
-    /// - Builds the 4-Tab Control Deck (Control, Playlists, Server Lists, Display & Remote with QR + Karaoke + World PIN + Comfort + Fair-Play)
-    /// - Builds the top-of-screen Now-Playing / Up-Next ScreenToastCanvas (inactive by default, 0 idle GPU cost)
-    /// - Generates self-contained drop-in VPM Creator Prefabs under Packages/com.vrvideo.player/Runtime/Prefabs/
-    /// - Bakes NethServer 8 v1 endpoints: config, catalog, idle branding poster, 256 playlist slots, 2,048 server-list slots,
-    ///   thumbnails, subtitles, and 512 Web-Remote Rooms + 512 Shared Dynamic Media & Lyric Slots (x 3 platforms)
+    ///   plus the grabbable VRVideo_PortableRemote handheld tablet prefab (4 self-contained VPM Creator Prefabs total)
+    /// - Builds the 4-Tab Control Deck (Control with 3-State Loop & A-B Repeat, Playlists, Server Lists, Display & Remote)
+    /// - Builds the top-of-screen Now-Playing / Karaoke Stage ScreenToastCanvas (inactive by default, 0 idle GPU cost)
+    /// - Supports Public Creator Event-API + drop-in VRVideoCinemaLightingHook & Multi-Zone Secondary Screens
+    /// - Bakes NethServer 8 v1 endpoints with optional Multi-Tenant World Profile Slug (/api/v1/profiles/{slug}/config.json
+    ///   and /branding/idle.jpg), 256 playlist slots, 2,048 server-list slots, thumbnails, subtitles, and
+    ///   512 Web-Remote Rooms + 512 Shared Dynamic Media & Lyric Slots (x 3 platforms)
     /// - Safely imports YouTube playlists offline into localPlaylistUrls using ArgumentList (no shell injection)
     /// - Auto-links AudioLink and wires Ambilight, Subtitles & Screen Toast onto existing rigs
     /// </summary>
@@ -48,6 +50,7 @@ namespace VRVideo.Editor
         };
 
         private string _ns8BaseUrl = "https://vrvideo.bls-isp.net";
+        private string _worldProfileSlug = "";
         private int _selectedSkinIndex = SKIN_MODERN_GLASS;
         private int _slotCount = VRVideoRules.MAX_SLOTS;
         private int _serverListSlotCount = VRVideoRules.MAX_SERVER_LIST_SLOTS;
@@ -69,14 +72,14 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v1.9.0 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v2.0.0 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Runs 100% standalone in VRChat for direct URLs and baked playlists. " +
-                "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, Swappable Idle Event Branding, Multi-Instance Watch-Party Event-Sync, In-World Now-Playing Toast, Auto-Aspect Twitch/AVPro scaling, SoundCloud/Spotify/40k Radio, 3-line Karaoke lyrics, In-World PIN Lock, and 512 Rooms + 512 Shared Slots QR web remote.",
+                "Connect your NethServer 8 VR-Video v2.0.0 module once for zero-reupload yt-dlp updates, Live DJ Push-HLS, Multi-Tenant World Profiles, Public Creator Event-API + Cinema Lighting Hook, Grabbable Portable Remote, 3-State Loop & A-B Repeat, Smooth 0.6s Audio Fade, Upvote Queue, Auto-DJ, Audio DSP, and 512 Rooms + 512 Shared Slots QR PWA remote.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);
-            EditorGUILayout.LabelField("1. Drop-In Scene Rig & Creator Prefab Skins", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("1. Drop-In Scene Rig & 4 Creator Prefabs", EditorStyles.boldLabel);
             _selectedSkinIndex = EditorGUILayout.Popup("Creator Skin", _selectedSkinIndex, SkinDisplayNames);
 
             if (GUILayout.Button("Create Complete VR-Video Player Rig in Scene", GUILayout.Height(32)))
@@ -89,10 +92,14 @@ namespace VRVideo.Editor
             {
                 WireAmbilightAndSubtitlesInScene();
             }
-            if (GUILayout.Button("Generate 3 VPM Creator Prefabs", GUILayout.Height(24)))
+            if (GUILayout.Button("Create Portable Remote Tablet", GUILayout.Height(24)))
+            {
+                CreatePortableRemoteInScene();
+            }
+            if (GUILayout.Button("Generate 4 VPM Creator Prefabs", GUILayout.Height(24)))
             {
                 GenerateCreatorPrefabs();
-                _lastStatus = "Generated 3 self-contained Creator Prefabs in " + PackagePrefabsDir + ".";
+                _lastStatus = "Generated 4 self-contained Creator Prefabs in " + PackagePrefabsDir + ".";
             }
             EditorGUILayout.EndHorizontal();
 
@@ -108,6 +115,7 @@ namespace VRVideo.Editor
             EditorGUILayout.Space(12);
             EditorGUILayout.LabelField("2. NethServer 8 v1 Slot Baker (Update Without World Re-Upload)", EditorStyles.boldLabel);
             _ns8BaseUrl = EditorGUILayout.TextField("NS8 Relay Base URL", _ns8BaseUrl);
+            _worldProfileSlug = EditorGUILayout.TextField("World Profile Slug (Optional)", _worldProfileSlug);
             _slotCount = EditorGUILayout.IntSlider("Baked Playlist Slots", _slotCount, 16, VRVideoRules.MAX_SLOTS);
             _serverListSlotCount = EditorGUILayout.IntSlider("Baked Server-List Slots", _serverListSlotCount, 64, VRVideoRules.MAX_SERVER_LIST_SLOTS);
 
@@ -116,10 +124,11 @@ namespace VRVideo.Editor
                 if (_targetRemote == null) AutoDetectAndLinkAudioLink();
                 if (_targetRemote != null)
                 {
-                    if (BakeNs8Slots(_targetRemote, _ns8BaseUrl, _slotCount, _serverListSlotCount))
+                    if (BakeNs8Slots(_targetRemote, _ns8BaseUrl, _slotCount, _serverListSlotCount, _worldProfileSlug))
                     {
+                        string slugNote = string.IsNullOrWhiteSpace(_worldProfileSlug) ? "" : (" [profile: " + SanitizeProfileSlug(_worldProfileSlug) + "]");
                         _lastStatus = "Baked " + _slotCount + " playlist slots + " + _serverListSlotCount +
-                            " server-list slots + thumbnails/subtitles + 512 Rooms + 512 Shared Slots (x3 platforms) for " + _ns8BaseUrl.Trim();
+                            " server-list slots + thumbnails/subtitles + 512 Rooms + 512 Shared Slots (x3 platforms) for " + _ns8BaseUrl.Trim() + slugNote;
                     }
                     else
                     {
@@ -169,12 +178,35 @@ namespace VRVideo.Editor
             return uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp;
         }
 
+        public static string SanitizeProfileSlug(string rawSlug)
+        {
+            if (string.IsNullOrWhiteSpace(rawSlug)) return "";
+            string lower = rawSlug.Trim().ToLowerInvariant();
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < lower.Length && sb.Length < 32; i++)
+            {
+                char c = lower[i];
+                bool isAlnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+                if (isAlnum || (c == '-' && sb.Length > 0))
+                {
+                    sb.Append(c);
+                }
+            }
+            string cleaned = sb.ToString().TrimEnd('-');
+            return cleaned.Length >= 2 ? cleaned : "";
+        }
+
         public static bool BakeNs8Slots(VRVideoRemoteClient remote, string baseUrl, int count)
         {
-            return BakeNs8Slots(remote, baseUrl, count, VRVideoRules.MAX_SERVER_LIST_SLOTS);
+            return BakeNs8Slots(remote, baseUrl, count, VRVideoRules.MAX_SERVER_LIST_SLOTS, "");
         }
 
         public static bool BakeNs8Slots(VRVideoRemoteClient remote, string baseUrl, int count, int serverListCount)
+        {
+            return BakeNs8Slots(remote, baseUrl, count, serverListCount, "");
+        }
+
+        public static bool BakeNs8Slots(VRVideoRemoteClient remote, string baseUrl, int count, int serverListCount, string worldProfileSlug)
         {
             if (remote == null) return false;
             Uri parsed;
@@ -185,6 +217,7 @@ namespace VRVideo.Editor
             }
 
             string cleanBase = parsed.AbsoluteUri.TrimEnd('/');
+            string cleanSlug = SanitizeProfileSlug(worldProfileSlug);
             int clamped = Mathf.Clamp(count, 1, VRVideoRules.MAX_SLOTS);
             int clampedServerSlots = Mathf.Clamp(serverListCount, 0, VRVideoRules.MAX_SERVER_LIST_SLOTS);
             Undo.RecordObject(remote, "Bake VR-Video NS8 Slots");
@@ -192,7 +225,14 @@ namespace VRVideo.Editor
             // Assign distinct VRCUrl instances so serialized VRCUrl fields never alias VRCUrl.Empty
             remote.enableRemoteService = true;
             remote.fallbackHelperHost = parsed.Host;
-            remote.configUrl = new VRCUrl(cleanBase + "/api/v1/config.json");
+            if (!string.IsNullOrEmpty(cleanSlug))
+            {
+                remote.configUrl = new VRCUrl(cleanBase + "/api/v1/profiles/" + cleanSlug + "/config.json");
+            }
+            else
+            {
+                remote.configUrl = new VRCUrl(cleanBase + "/api/v1/config.json");
+            }
             remote.catalogUrl = new VRCUrl(cleanBase + "/api/v1/catalog.json");
             remote.pcSlotUrls = CreateVrcUrlPool(cleanBase + "/api/v1/m/pc/", clamped);
             remote.androidSlotUrls = CreateVrcUrlPool(cleanBase + "/api/v1/m/android/", clamped);
@@ -212,14 +252,21 @@ namespace VRVideo.Editor
             remote.subtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/subs/", ".json", clamped);
             remote.serverListSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/server-lists/subs/", ".json", clampedServerSlots);
 
-            // 512 collision-free Web-Remote rooms + 512 shared dynamic media & subtitle pool slots per platform + idle branding (v1.9.0)
+            // 512 collision-free Web-Remote rooms + 512 shared dynamic media & subtitle pool slots per platform + idle branding (v2.0.0)
             remote.roomStateUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/state.json", VRVideoRules.MAX_ROOMS);
             remote.roomQrUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/qr.png", VRVideoRules.MAX_ROOMS);
             remote.dynamicPcSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/pc/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicAndroidSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/android/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicIosSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/ios/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/dyn/subs/", ".json", VRVideoRules.MAX_DYNAMIC_SLOTS);
-            remote.idleBrandingUrl = new VRCUrl(cleanBase + "/api/v1/branding/idle.jpg");
+            if (!string.IsNullOrEmpty(cleanSlug))
+            {
+                remote.idleBrandingUrl = new VRCUrl(cleanBase + "/api/v1/profiles/" + cleanSlug + "/branding/idle.jpg");
+            }
+            else
+            {
+                remote.idleBrandingUrl = new VRCUrl(cleanBase + "/api/v1/branding/idle.jpg");
+            }
             remote.roomPcSlots = new VRCUrl[0];
             remote.roomAndroidSlots = new VRCUrl[0];
             remote.roomIosSlots = new VRCUrl[0];
@@ -227,7 +274,9 @@ namespace VRVideo.Editor
             UdonSharpEditorUtility.CopyProxyToUdon(remote);
             EditorUtility.SetDirty(remote);
             Debug.Log("[VRVideo] Baked NS8 v1 endpoints (" + clamped + " playlist slots, " + clampedServerSlots +
-                " server-list slots, thumbs, subs, idle branding, 512 Rooms + 512 Shared Media & Lyric Slots) for " + cleanBase);
+                " server-list slots, thumbs, subs, idle branding" +
+                (string.IsNullOrEmpty(cleanSlug) ? "" : (", profile=" + cleanSlug)) +
+                ", 512 Rooms + 512 Shared Media & Lyric Slots) for " + cleanBase);
             return true;
         }
 
@@ -435,6 +484,204 @@ namespace VRVideo.Editor
             SyncAllUdonProxies(rigRoot);
         }
 
+        private void CreatePortableRemoteInScene()
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            GameObject tablet = CreatePortableRemotePrefabObject(GeneratedAssetsDir, true);
+            VRVideoPortableRemote pr = tablet.GetComponent<VRVideoPortableRemote>();
+            if (pr != null && _targetCore != null)
+            {
+                pr.core = _targetCore;
+                pr.audioLinkBridge = _targetCore.audioLinkBridge;
+                pr.remoteClient = _targetCore.remoteClient;
+                List<UdonSharpBehaviour> listeners = new List<UdonSharpBehaviour>();
+                if (_targetCore.uiListeners != null) listeners.AddRange(_targetCore.uiListeners);
+                if (!listeners.Contains(pr)) listeners.Add(pr);
+                _targetCore.uiListeners = listeners.ToArray();
+                UdonSharpEditorUtility.CopyProxyToUdon(_targetCore);
+                EditorUtility.SetDirty(_targetCore);
+            }
+            SyncAllUdonProxies(tablet);
+            Selection.activeGameObject = tablet;
+            _lastStatus = "Created grabbable VRVideo_PortableRemote tablet in scene" +
+                (_targetCore != null ? (" and wired to " + _targetCore.gameObject.name + ".") : ".");
+        }
+
+        public static GameObject CreatePortableRemotePrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+
+            Material trimDarkMat = LoadOrCreateAssetInDir(dir, "VRVideo_TrimDark.mat", () =>
+            {
+                Shader stdShader = Shader.Find("Standard") ?? Shader.Find("Mobile/Diffuse");
+                Material m = new Material(stdShader);
+                m.color = new Color(0.05f, 0.06f, 0.09f, 1f);
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0.25f);
+                if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.55f);
+                return m;
+            });
+
+            GameObject root = new GameObject("VRVideo_PortableRemote");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Portable Remote");
+            }
+
+            BoxCollider pickupCol = root.AddComponent<BoxCollider>();
+            pickupCol.center = Vector3.zero;
+            pickupCol.size = new Vector3(0.40f, 0.25f, 0.024f);
+
+            Rigidbody rb = root.AddComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.useGravity = false;
+
+            VRCPickup pickup = root.AddComponent<VRCPickup>();
+            pickup.pickupable = true;
+            pickup.DisallowTheft = false;
+            pickup.AutoHold = VRC_Pickup.AutoHoldMode.Yes;
+            pickup.orientation = VRC_Pickup.PickupOrientation.Any;
+            pickup.InteractionText = "Grab VR-Video Remote";
+
+            VRVideoPortableRemote controller = root.AddUdonSharpComponent<VRVideoPortableRemote>();
+            controller.pickup = pickup;
+
+            // Sleek matte tablet chassis & rim
+            CreateStaticBox(root.transform, "TabletChassis", new Vector3(0f, 0f, 0.004f), new Vector3(0.395f, 0.245f, 0.014f), trimDarkMat, false);
+
+            // Interactive World-Space Tablet Screen Canvas (680 x 420 -> 0.374m x 0.231m)
+            GameObject canvasObj = new GameObject("PortableRemoteCanvas");
+            canvasObj.transform.SetParent(root.transform, false);
+            canvasObj.transform.localPosition = new Vector3(0f, 0f, -0.006f);
+            canvasObj.transform.localRotation = Quaternion.identity;
+            canvasObj.transform.localScale = new Vector3(0.00055f, 0.00055f, 0.00055f);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform canvasRt = canvasObj.GetComponent<RectTransform>();
+            canvasRt.sizeDelta = new Vector2(680f, 420f);
+            canvasObj.AddComponent<GraphicRaycaster>();
+            canvasObj.AddComponent<VRCUiShape>();
+
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.055f, 0.078f, 0.125f, 0.98f);
+
+            // Top accent strip
+            GameObject topStrip = new GameObject("TopAccentStrip");
+            topStrip.transform.SetParent(canvasObj.transform, false);
+            RectTransform topRt = topStrip.AddComponent<RectTransform>();
+            topRt.anchorMin = new Vector2(0f, 1f);
+            topRt.anchorMax = new Vector2(1f, 1f);
+            topRt.offsetMin = new Vector2(0f, -7f);
+            topRt.offsetMax = Vector2.zero;
+            Image topImg = topStrip.AddComponent<Image>();
+            topImg.color = new Color(0.20f, 0.82f, 0.98f, 1f);
+
+            // Header bar: title, room label & Snap Back reset button
+            TextMeshProUGUI brandLbl = CreateLabel(canvasObj.transform, "RemoteBrand", "VR-VIDEO PORTABLE REMOTE", new Vector2(-175f, 178f), new Vector2(290f, 28f), 16f);
+            brandLbl.color = new Color(0.36f, 0.86f, 1.0f, 1f);
+            brandLbl.fontStyle = FontStyles.Bold;
+            brandLbl.enableWordWrapping = false;
+            brandLbl.overflowMode = TextOverflowModes.Ellipsis;
+
+            controller.roomLabel = CreateLabel(canvasObj.transform, "RoomLabel", "Room: Off", new Vector2(85f, 178f), new Vector2(170f, 28f), 15f);
+            controller.roomLabel.alignment = TextAlignmentOptions.Center;
+            controller.roomLabel.color = new Color(0.42f, 0.92f, 0.72f, 1f);
+            controller.roomLabel.fontStyle = FontStyles.Bold;
+            controller.roomLabel.enableWordWrapping = false;
+            controller.roomLabel.overflowMode = TextOverflowModes.Ellipsis;
+
+            Button resetBtn;
+            TextMeshProUGUI resetLbl = CreateButtonWithRef(canvasObj.transform, "ResetPosBtn", "Dock", new Vector2(268f, 178f), new Vector2(106f, 32f), controller, "ResetPosition", out resetBtn);
+            resetBtn.GetComponent<Image>().color = new Color(0.20f, 0.30f, 0.44f, 1f);
+            resetLbl.fontSize = 14f;
+
+            // Left column: Track Title, Time, Status, Transport, Loop/A-B & Audio Controls
+            controller.titleText = CreateLabel(canvasObj.transform, "TitleText", "VR-Video Ready", new Vector2(-106f, 128f), new Vector2(424f, 34f), 20f);
+            controller.titleText.fontStyle = FontStyles.Bold;
+            controller.titleText.enableWordWrapping = false;
+            controller.titleText.overflowMode = TextOverflowModes.Ellipsis;
+
+            controller.timeText = CreateLabel(canvasObj.transform, "TimeText", "00:00 / 00:00", new Vector2(-215f, 92f), new Vector2(205f, 26f), 16f);
+            controller.timeText.color = new Color(0.76f, 0.86f, 0.96f, 1f);
+            controller.timeText.enableWordWrapping = false;
+
+            controller.statusText = CreateLabel(canvasObj.transform, "StatusText", "Idle", new Vector2(4f, 92f), new Vector2(204f, 26f), 15f);
+            controller.statusText.alignment = TextAlignmentOptions.MidlineRight;
+            controller.statusText.color = new Color(0.60f, 0.82f, 0.94f, 1f);
+            controller.statusText.enableWordWrapping = false;
+            controller.statusText.overflowMode = TextOverflowModes.Ellipsis;
+
+            // Transport row 1: Play/Pause + Skip
+            Button ppBtn;
+            controller.playPauseLabel = CreateButtonWithRef(canvasObj.transform, "PlayPauseBtn", "Play / Pause", new Vector2(-214f, 32f), new Vector2(204f, 52f), controller, "OnPlayPausePressed", out ppBtn);
+            ppBtn.GetComponent<Image>().color = new Color(0.08f, 0.50f, 0.38f, 1f);
+            controller.playPauseLabel.fontSize = 18f;
+
+            Button skipBtn;
+            TextMeshProUGUI skipLbl = CreateButtonWithRef(canvasObj.transform, "SkipBtn", "Next / Skip", new Vector2(2f, 32f), new Vector2(204f, 52f), controller, "OnNextPressed", out skipBtn);
+            skipBtn.GetComponent<Image>().color = new Color(0.11f, 0.38f, 0.62f, 1f);
+            skipLbl.fontSize = 18f;
+
+            // Transport row 2: 3-State Loop + A-B Repeat
+            Button loopBtn;
+            controller.loopLabel = CreateButtonWithRef(canvasObj.transform, "LoopModeBtn", "Loop: Off", new Vector2(-214f, -34f), new Vector2(204f, 48f), controller, "OnCycleLoopModePressed", out loopBtn);
+            loopBtn.GetComponent<Image>().color = new Color(0.16f, 0.25f, 0.42f, 1f);
+            controller.loopLabel.fontSize = 16f;
+
+            Button abBtn;
+            controller.abLoopLabel = CreateButtonWithRef(canvasObj.transform, "AbLoopBtn", "A-B: Off", new Vector2(2f, -34f), new Vector2(204f, 48f), controller, "OnMarkAbLoopPressed", out abBtn);
+            abBtn.GetComponent<Image>().color = new Color(0.32f, 0.18f, 0.48f, 1f);
+            controller.abLoopLabel.fontSize = 16f;
+
+            // Audio row: Volume slider
+            TextMeshProUGUI volLbl = CreateLabel(canvasObj.transform, "VolLabel", "Volume", new Vector2(-276f, -98f), new Vector2(80f, 26f), 15f);
+            volLbl.color = new Color(0.76f, 0.84f, 0.94f, 1f);
+            controller.volumeSlider = CreateSlider(canvasObj.transform, "VolumeSlider", new Vector2(-62f, -98f), new Vector2(332f, 26f), controller, "OnVolumeSliderChanged");
+            controller.volumeSlider.value = 0.7f;
+
+            // Audio buttons: Mute + Spatial 2D/3D
+            Button muteBtn;
+            controller.muteLabel = CreateButtonWithRef(canvasObj.transform, "MuteBtn", "Mute", new Vector2(-214f, -158f), new Vector2(204f, 48f), controller, "OnMutePressed", out muteBtn);
+            muteBtn.GetComponent<Image>().color = new Color(0.38f, 0.18f, 0.28f, 1f);
+            controller.muteLabel.fontSize = 16f;
+
+            Button spatialBtn;
+            controller.spatialAudioLabel = CreateButtonWithRef(canvasObj.transform, "SpatialBtn", "Audio: 2D", new Vector2(2f, -158f), new Vector2(204f, 48f), controller, "OnSpatialAudioPressed", out spatialBtn);
+            spatialBtn.GetComponent<Image>().color = new Color(0.14f, 0.34f, 0.46f, 1f);
+            controller.spatialAudioLabel.fontSize = 16f;
+
+            // Right column: Compact Live Room QR Card
+            GameObject qrCard = new GameObject("RemoteQrCard");
+            qrCard.transform.SetParent(canvasObj.transform, false);
+            RectTransform qrCardRt = qrCard.AddComponent<RectTransform>();
+            qrCardRt.anchoredPosition = new Vector2(226f, -16f);
+            qrCardRt.sizeDelta = new Vector2(188f, 188f);
+            Image qrCardImg = qrCard.AddComponent<Image>();
+            qrCardImg.color = Color.white;
+
+            TextMeshProUGUI qrPlaceholder = CreateLabel(qrCard.transform, "QrPlaceholder", "Room QR", Vector2.zero, new Vector2(160f, 40f), 15f);
+            qrPlaceholder.alignment = TextAlignmentOptions.Center;
+            qrPlaceholder.color = new Color(0.20f, 0.25f, 0.34f, 1f);
+
+            GameObject qrImgObj = new GameObject("RoomQrImage");
+            qrImgObj.transform.SetParent(qrCard.transform, false);
+            RectTransform qrImgRt = qrImgObj.AddComponent<RectTransform>();
+            qrImgRt.anchoredPosition = Vector2.zero;
+            qrImgRt.sizeDelta = new Vector2(174f, 174f);
+            RawImage qrRaw = qrImgObj.AddComponent<RawImage>();
+            qrRaw.color = Color.white;
+            qrRaw.enabled = false;
+            controller.roomQrImage = qrRaw;
+
+            TextMeshProUGUI qrHint = CreateLabel(canvasObj.transform, "QrHint", "Scan QR for Mobile PWA", new Vector2(226f, -142f), new Vector2(196f, 40f), 13.5f);
+            qrHint.alignment = TextAlignmentOptions.Center;
+            qrHint.color = new Color(0.76f, 0.88f, 0.96f, 1f);
+            qrHint.enableWordWrapping = true;
+
+            SyncAllUdonProxies(root);
+            return root;
+        }
+
         public static void GenerateCreatorPrefabs()
         {
             EnsureAssetFolder(PackagePrefabsDir);
@@ -461,6 +708,20 @@ namespace VRVideo.Editor
                 {
                     DestroyImmediate(rig);
                 }
+            }
+
+            // 4th self-contained VPM Creator Prefab: Grabbable Handheld Portable Remote Tablet (v2.0.0)
+            GameObject portableRemote = CreatePortableRemotePrefabObject(PackagePrefabAssetsDir, false);
+            portableRemote.name = "VRVideo_PortableRemote";
+            string portablePath = PackagePrefabsDir + "/VRVideo_PortableRemote.prefab";
+            try
+            {
+                SavePrefabToPackagePath(portableRemote, portablePath);
+                Debug.Log("[VRVideo] Generated Creator Prefab: " + portablePath);
+            }
+            finally
+            {
+                DestroyImmediate(portableRemote);
             }
 
             AssetDatabase.SaveAssets();
@@ -1049,14 +1310,17 @@ namespace VRVideo.Editor
             ui.seekSlider = CreateSlider(tabCtrl.transform, "SeekSlider", new Vector2(-140, 92), new Vector2(920, 26), ui, "OnSeekSliderChanged");
             ui.timeText = CreateLabel(tabCtrl.transform, "TimeText", "00:00 / 00:00", new Vector2(470, 92), new Vector2(260, 28), 18);
 
-            CreateButton(tabCtrl.transform, "PlayPauseBtn", "Play / Pause", new Vector2(-525, 32), new Vector2(150, 44), ui, "OnPlayPausePressed");
-            CreateButton(tabCtrl.transform, "StopBtn", "Stop", new Vector2(-390, 32), new Vector2(100, 44), ui, "OnStopPressed");
-            CreateButton(tabCtrl.transform, "NextBtn", "Next", new Vector2(-280, 32), new Vector2(100, 44), ui, "OnNextPressed");
-            CreateButton(tabCtrl.transform, "ReloadBtn", "Reload", new Vector2(-165, 32), new Vector2(110, 44), ui, "OnReloadPressed");
-            CreateButton(tabCtrl.transform, "LoopBtn", "Loop", new Vector2(-55, 32), new Vector2(90, 44), ui, "OnLoopPressed");
-            ui.lockLabel = CreateButton(tabCtrl.transform, "LockBtn", "Lock: Everyone", new Vector2(85, 32), new Vector2(170, 44), ui, "OnLockPressed");
-            ui.backendLabel = CreateButton(tabCtrl.transform, "BackendBtn", "Backend: Auto", new Vector2(265, 32), new Vector2(170, 44), ui, "OnCycleBackendPressed");
-            ui.visualizerModeLabel = CreateButton(tabCtrl.transform, "VisBtn", "Vis: Spectrum", new Vector2(480, 32), new Vector2(240, 44), ui, "OnCycleVisualizerModePressed");
+            CreateButton(tabCtrl.transform, "PlayPauseBtn", "Play / Pause", new Vector2(-540, 32), new Vector2(120, 44), ui, "OnPlayPausePressed");
+            CreateButton(tabCtrl.transform, "StopBtn", "Stop", new Vector2(-431, 32), new Vector2(82, 44), ui, "OnStopPressed");
+            CreateButton(tabCtrl.transform, "NextBtn", "Next", new Vector2(-341, 32), new Vector2(82, 44), ui, "OnNextPressed");
+            CreateButton(tabCtrl.transform, "ReloadBtn", "Reload", new Vector2(-247, 32), new Vector2(90, 44), ui, "OnReloadPressed");
+            ui.loopModeLabel = CreateButton(tabCtrl.transform, "LoopBtn", "Loop: Off", new Vector2(-132, 32), new Vector2(124, 44), ui, "OnCycleLoopModeClicked");
+            Button abLoopBtn;
+            ui.abLoopLabel = CreateButtonWithRef(tabCtrl.transform, "AbLoopBtn", "A-B: Off", new Vector2(2, 32), new Vector2(128, 44), ui, "OnMarkAbLoopClicked", out abLoopBtn);
+            abLoopBtn.GetComponent<Image>().color = new Color(0.30f, 0.18f, 0.46f, 1f);
+            ui.lockLabel = CreateButton(tabCtrl.transform, "LockBtn", "Lock: Everyone", new Vector2(155, 32), new Vector2(162, 44), ui, "OnLockPressed");
+            ui.backendLabel = CreateButton(tabCtrl.transform, "BackendBtn", "Backend: Auto", new Vector2(326, 32), new Vector2(164, 44), ui, "OnCycleBackendPressed");
+            ui.visualizerModeLabel = CreateButton(tabCtrl.transform, "VisBtn", "Vis: Spectrum", new Vector2(508, 32), new Vector2(184, 44), ui, "OnCycleVisualizerModePressed");
 
             CreateButton(tabCtrl.transform, "MuteBtn", "Mute", new Vector2(-535, -28), new Vector2(130, 42), ui, "OnMutePressed");
             ui.volumeSlider = CreateSlider(tabCtrl.transform, "VolumeSlider", new Vector2(-265, -28), new Vector2(370, 24), ui, "OnVolumeSliderChanged");

@@ -49,6 +49,12 @@ try:
 except (TypeError, ValueError):
     abandoned_room_clear_minutes = 15
 
+_cookies_path = Path(STATE_DATA_DIR / "ytdlp-cookies.txt")
+try:
+    has_ytdlp_cookies = bool(_cookies_path.is_file() and _cookies_path.stat().st_size > 0)
+except OSError:
+    has_ytdlp_cookies = False
+
 config = {
     "host": host,
     "lets_encrypt": os.environ.get("TRAEFIK_LETS_ENCRYPT", "False").lower() == "true",
@@ -85,6 +91,19 @@ config = {
     "twitchPreferMasterHls": bool(settings.get("twitchPreferMasterHls", False)),
     "enableRadioDirectory": bool(settings.get("enableRadioDirectory", True)),
     "enableVocalReduction": bool(settings.get("enableVocalReduction", False)),
+    "enableLiveIngest": bool(settings.get("enableLiveIngest", True)),
+    "enableAudioDsp": bool(settings.get("enableAudioDsp", False)),
+    "enableAutoLoudnessNorm": bool(settings.get("enableAutoLoudnessNorm", False)),
+    "enableAutoDj": bool(settings.get("enableAutoDj", False)),
+    "autoDjDefaultUrl": str(settings.get("autoDjDefaultUrl", "") or ""),
+    "autoDjDefaultTitle": str(settings.get("autoDjDefaultTitle", "24/7 Auto-DJ") or "24/7 Auto-DJ"),
+    "ytdlpPoTokenProviderUrl": str(settings.get("ytdlpPoTokenProviderUrl", "") or ""),
+    "ytdlpProxyUrl": str(settings.get("ytdlpProxyUrl", "") or ""),
+    "hasDiscordWebhook": bool(str(settings.get("discordWebhookUrl", "") or "").strip()),
+    "discordNotifyEvents": bool(settings.get("discordNotifyEvents", True)),
+    "discordNotifyCommunity": bool(settings.get("discordNotifyCommunity", False)),
+    "discordNotifyAlerts": bool(settings.get("discordNotifyAlerts", True)),
+    "hasYtdlpCookies": has_ytdlp_cookies,
     "hasIdleBranding": bool(Path(STATE_DATA_DIR / "idle-branding.jpg").exists()),
     "playlists": playlists,
     "serverLists": server_lists,

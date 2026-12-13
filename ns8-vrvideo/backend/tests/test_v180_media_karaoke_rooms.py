@@ -83,7 +83,7 @@ def _strip_ytdlp_prefix(cmd: tuple[str, ...]) -> list[str]:
 
 
 def test_v180_version_and_server_settings_defaults(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "1.9.0"
+    assert SERVER_VERSION == "2.0.0"
     assert PROTOCOL_VERSION == 1
 
     defaults = ServerSettings()
@@ -114,7 +114,7 @@ def test_v180_version_and_server_settings_defaults(tmp_path: Path) -> None:
     )
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "1.9.0"
+        assert health["serverVersion"] == "2.0.0"
         assert health["abandonedRoomClearMinutes"] == 15
         assert health["enableSpotifyBridge"] is True
         assert health["enableKaraokeLyrics"] is True
@@ -308,6 +308,9 @@ def test_room_meta_endpoint_and_zero_trust_internal_admin_api(tmp_path: Path) ->
             "hostOnlyControl": False,
             "guestMaxItems": 2,
             "eventSyncEnabled": False,
+            "upvoteQueueEnabled": False,
+            "autoDjUrl": "",
+            "autoDjTitle": "",
         }
 
         # Lock room 5 with PIN -> meta requires valid PIN

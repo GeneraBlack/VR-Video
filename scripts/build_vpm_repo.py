@@ -80,7 +80,7 @@ def load_existing_index(existing_index_path: str | Path | None) -> dict[str, Any
                 raw_source,
                 headers={
                     "Accept": "application/json",
-                    "User-Agent": "VR-Video-VPM-Builder/1.9",
+                    "User-Agent": "VR-Video-VPM-Builder/2.0",
                 },
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
@@ -547,6 +547,12 @@ def render_vpm_index_html(
       margin: 0;
     }}
 
+    .feature-desc code {{
+      color: var(--accent-text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.81rem;
+    }}
+
     .version-list {{
       list-style: none;
       margin: 0;
@@ -711,27 +717,35 @@ def render_vpm_index_html(
       <h2>Highlights &amp; Quick Setup</h2>
       <div class="grid-2" style="margin-bottom: 18px;">
         <div class="feature-box">
-          <div class="feature-title">Zero-Reupload Protocol v1</div>
-          <p class="feature-desc">Bake your NethServer 8 endpoints once in Unity. Backend extractor, playlist, radio, and branding updates roll out live without world re-uploads.</p>
+          <div class="feature-title">Zero-Reupload Protocol v1 &amp; Multi-Tenant Profiles</div>
+          <p class="feature-desc">Bake your NethServer 8 endpoints once in Unity. Live extractor, playlist, radio, idle branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
         </div>
         <div class="feature-box">
-          <div class="feature-title">512 Rooms, Host Mode &amp; Watch-Party Sync</div>
-          <p class="feature-desc">QR Web Remote with Host-Only control, guest queue limits, In-World PIN lock, granular queue reorder/delete, and multi-instance Event-Sync.</p>
+          <div class="feature-title">Self-Hosted DJ Live-HLS Push &amp; 512 Rooms</div>
+          <p class="feature-desc">Stream live DJ sets via HTTPS Push-HLS straight through Traefik (zero firewall config) or Pull channels, paired with 512 rooms, Host Mode, In-World PIN, and Watch-Party Event-Sync.</p>
         </div>
         <div class="feature-box">
-          <div class="feature-title">Video, Radio, SoundCloud, Spotify &amp; Karaoke</div>
-          <p class="feature-desc">Auto-Aspect Twitch/AVPro fit, 40k+ live radio stations, 3-line Karaoke Stage Mode with synced LRCLIB lyrics, 5 GPU visualizers, and GPU Ambilight.</p>
+          <div class="feature-title">5-Language PWA, Upvote Queue &amp; 24/7 Auto-DJ</div>
+          <p class="feature-desc">Install the Web Remote as a mobile PWA with Share-Target (&ldquo;Share &rarr; VR-Video&rdquo;), Democratic Upvote Queue, 24/7 Auto-DJ fallback, and scheduled event timetables.</p>
         </div>
         <div class="feature-box">
-          <div class="feature-title">Event Branding &amp; Now-Playing Toast</div>
-          <p class="feature-desc">Swap club/event idle posters directly from the NS8 Cockpit, plus a sleek auto-fading Now Playing / Up Next banner and 3 drop-in creator prefabs.</p>
+          <div class="feature-title">Creator Event-API, Lighting Hook &amp; 4 Creator Prefabs</div>
+          <p class="feature-desc">Drive world automation via the Public Creator Event-API and drop-in <code>VRVideoCinemaLightingHook</code>, plus 4 Creator Prefabs including grabbable <code>VRVideo_PortableRemote</code> and Multi-Zone Secondary Screens.</p>
+        </div>
+        <div class="feature-box">
+          <div class="feature-title">Audio DSP, Smooth Fades &amp; Synced A-B Repeat</div>
+          <p class="feature-desc">Opt-in server Audio DSP (<code>loudnorm</code>, 0.75x&ndash;1.5x speed, &plusmn;4 st Karaoke pitch-shift), client-side 0.6s smooth audio fades &amp; Audio Zones, synced 3-state Loop (Off/Single/Queue), and A-B Repeat.</p>
+        </div>
+        <div class="feature-box">
+          <div class="feature-title">Plex, Navidrome/Subsonic, Radio &amp; GPU Visuals</div>
+          <p class="feature-desc">Connect Jellyfin, Plex, and Subsonic/Navidrome libraries alongside 40k+ live radios, SoundCloud, Spotify bridge, LRCLIB Karaoke Stage, 5 GPU visualizers, AudioLink, and 100% GPU Ambilight.</p>
         </div>
       </div>
 
       <ol class="steps">
         <li>Click <strong>Add to VRChat Creator Companion (VCC)</strong> above, or copy the <code>index.json</code> URL into VCC under <strong>Settings &rarr; Packages &rarr; Add Repository</strong>.</li>
         <li>Open your VRChat Worlds project in VCC and add <strong>{esc_display_name}</strong> (<code>{esc_pkg_name}</code>).</li>
-        <li>In Unity, open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> to drop in a prefab or bake your optional NethServer 8 relay URL.</li>
+        <li>In Unity, open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> to drop in any of the 4 Creator Prefabs (including <code>VRVideo_PortableRemote</code>) and optionally bake your NethServer 8 relay URL or World Profile slug.</li>
       </ol>
     </section>
 

@@ -35,6 +35,9 @@ DEFAULT_MAX_JOB_RUNTIME_SECONDS = 3600.0
 SAFE_FFMPEG_PROTOCOL_WHITELIST = "http,https,tcp,tls,crypto"
 SAFE_FFMPEG_RW_TIMEOUT_US = "15000000"
 VOCAL_REDUCTION_AUDIO_FILTER = "stereotools=mlev=0.05:slev=1.0,highpass=f=80,dynaudnorm"
+DSP_VOCAL_REDUCTION_FILTER = "stereotools=mlev=0.05:slev=1.0,highpass=f=80"
+DSP_LOUDNORM_FILTER = "loudnorm=I=-14:TP=-1.5:LRA=11"
+ALLOWED_DSP_SPEEDS: tuple[float, ...] = (0.75, 1.0, 1.25, 1.5)
 
 COMPATIBLE_MOBILE_VIDEO_CODECS: frozenset[str] = frozenset({"h264", "avc1"})
 COMPATIBLE_MOBILE_AUDIO_CODECS: frozenset[str] = frozenset({"aac", "mp3", ""})
@@ -93,6 +96,55 @@ def normalize_audio_lang(lang: str | None) -> str:
     if not raw:
         return "auto"
     return _LANG_ALIAS_MAP.get(raw, raw[:3])
+
+
+def _normalize_dsp_speed(speed: float) -> float:
+    if isinstance(speed, bool) or not isinstance(speed, (int, float)):
+        raise TranscodeError("playback_speed must be one of 0.75, 1.0, 1.25, 1.5.", status_code=400)
+    val = float(speed)
+    for allowed in ALLOWED_DSP_SPEEDS:
+        if abs(val - allowed) < 1e-6:
+            return allowed
+    raise TranscodeError("playback_speed must be one of 0.75, 1.0, 1.25, 1.5.", status_code=400)
+
+
+def build_dsp_filter_chain(
+    *,
+    vocal_reduce: bool = False,
+    pitch_semitones: int = 0,
+    playback_speed: float = 1.0,
+    normalize_audio: bool = False,
+    is_video: bool = False,
+) -> tuple[str, str | None]:
+    """Compose an ffmpeg audio/video DSP filter graph `(af_chain, vf_chain_or_none)`."""
+    if isinstance(pitch_semitones, bool) or not isinstance(pitch_semitones, int) or not (-4 <= pitch_semitones <= 4):
+        raise TranscodeError("pitch_semitones must be an integer between -4 and 4.", status_code=400)
+    speed = _normalize_dsp_speed(playback_speed)
+
+    af_parts: list[str] = []
+    vf_chain: str | None = None
+
+    if vocal_reduce:
+        af_parts.append(DSP_VOCAL_REDUCTION_FILTER)
+
+    if pitch_semitones != 0:
+        factor = 2.0 ** (pitch_semitones / 12.0)
+        inv_factor = 2.0 ** (-pitch_semitones / 12.0)
+        af_parts.append(f"asetrate=48000*{factor:.6f},aresample=48000,atempo={inv_factor:.6f}")
+
+    if abs(speed - 1.0) >= 1e-6:
+        speed_str = f"{speed:g}"
+        af_parts.append(f"atempo={speed_str}")
+        if is_video and not vocal_reduce:
+            vf_chain = f"setpts=PTS/{speed_str}"
+
+    if normalize_audio:
+        af_parts.append(DSP_LOUDNORM_FILTER)
+
+    if not af_parts:
+        raise TranscodeError("At least one DSP option must be enabled.", status_code=400)
+
+    return ",".join(af_parts), vf_chain
 
 
 @dataclass(frozen=True)
@@ -697,6 +749,103 @@ class TranscodeManager:
         raw = f"vocal-reduce|{url}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
+    @staticmethod
+    def compute_audio_dsp_job_key(
+        url: str,
+        *,
+        vocal_reduce: bool = False,
+        pitch_semitones: int = 0,
+        playback_speed: float = 1.0,
+        normalize_audio: bool = False,
+        is_video: bool = False,
+    ) -> str:
+        speed = _normalize_dsp_speed(playback_speed)
+        raw = (
+            f"audio-dsp|{url}|vr={int(bool(vocal_reduce))}|pitch={int(pitch_semitones)}"
+            f"|speed={speed:g}|norm={int(bool(normalize_audio))}|vid={int(bool(is_video))}"
+        )
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+    def build_audio_dsp_hls_command(
+        self,
+        input_url: str,
+        output_dir: Path,
+        *,
+        vocal_reduce: bool = False,
+        pitch_semitones: int = 0,
+        playback_speed: float = 1.0,
+        normalize_audio: bool = False,
+        is_video: bool = False,
+    ) -> list[str]:
+        if not self._ffmpeg_path:
+            raise TranscodeError("ffmpeg binary is not available.", status_code=503)
+        af_chain, vf_chain = build_dsp_filter_chain(
+            vocal_reduce=vocal_reduce,
+            pitch_semitones=pitch_semitones,
+            playback_speed=playback_speed,
+            normalize_audio=normalize_audio,
+            is_video=is_video,
+        )
+        seg_pattern = str(output_dir / "seg_%05d.ts")
+        playlist_path = str(output_dir / "index.m3u8")
+
+        cmd = [
+            self._ffmpeg_path,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-protocol_whitelist",
+            SAFE_FFMPEG_PROTOCOL_WHITELIST,
+            "-rw_timeout",
+            SAFE_FFMPEG_RW_TIMEOUT_US,
+            "-i",
+            input_url,
+        ]
+        if is_video and not vocal_reduce:
+            if vf_chain:
+                cmd.extend(
+                    [
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "veryfast",
+                        "-profile:v",
+                        "main",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-vf",
+                        vf_chain,
+                    ]
+                )
+            else:
+                cmd.extend(["-c:v", "copy"])
+        else:
+            cmd.append("-vn")
+
+        cmd.extend(
+            [
+                "-af",
+                af_chain,
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-ac",
+                "2",
+                "-f",
+                "hls",
+                "-hls_time",
+                str(HLS_SEGMENT_SECONDS),
+                "-hls_list_size",
+                "0",
+                "-hls_segment_filename",
+                seg_pattern,
+                playlist_path,
+            ]
+        )
+        return cmd
+
     def build_vocal_reduced_hls_command(
         self,
         input_url: str,
@@ -865,6 +1014,66 @@ class TranscodeManager:
                 job_dir,
                 target_height=target_height,
                 audio_stream_index=audio_stream_index,
+            ),
+            wait_for_playlist_seconds=wait_for_playlist_seconds,
+            acquire_timeout_seconds=acquire_timeout_seconds,
+        )
+
+    async def ensure_audio_dsp_job(
+        self,
+        stream_url: str,
+        *,
+        vocal_reduce: bool = False,
+        pitch_semitones: int = 0,
+        playback_speed: float = 1.0,
+        normalize_audio: bool = False,
+        is_video: bool = False,
+        settings: ServerSettings | None = None,
+        wait_for_playlist_seconds: float = HLS_READY_TIMEOUT_SECONDS,
+        acquire_timeout_seconds: float = HLS_ACQUIRE_TIMEOUT_SECONDS,
+    ) -> TranscodeJob:
+        """Start or reuse a bounded opt-in Audio DSP HLS job under work_dir."""
+        # Validate filter graph up front so bad parameters fail fast with 400
+        build_dsp_filter_chain(
+            vocal_reduce=vocal_reduce,
+            pitch_semitones=pitch_semitones,
+            playback_speed=playback_speed,
+            normalize_audio=normalize_audio,
+            is_video=is_video,
+        )
+        active_settings = settings or ServerSettings()
+        try:
+            validated = await validate_external_url_async(
+                stream_url,
+                allowed_domains=active_settings.allowedDomains or None,
+                blocked_domains=active_settings.blockedDomains or None,
+                dns_resolver=self._dns_resolver,
+                resolve_dns=self._resolve_dns,
+            )
+        except UnsafeUrlError as exc:
+            raise TranscodeError(str(exc), status_code=400) from exc
+
+        job_key = self.compute_audio_dsp_job_key(
+            validated,
+            vocal_reduce=vocal_reduce,
+            pitch_semitones=pitch_semitones,
+            playback_speed=playback_speed,
+            normalize_audio=normalize_audio,
+            is_video=is_video,
+        )
+        return await self._ensure_managed_hls_job(
+            validated_url=validated,
+            job_key=job_key,
+            target_height=0,
+            audio_lang="auto",
+            build_cmd=lambda job_dir: self.build_audio_dsp_hls_command(
+                validated,
+                job_dir,
+                vocal_reduce=vocal_reduce,
+                pitch_semitones=pitch_semitones,
+                playback_speed=playback_speed,
+                normalize_audio=normalize_audio,
+                is_video=is_video,
             ),
             wait_for_playlist_seconds=wait_for_playlist_seconds,
             acquire_timeout_seconds=acquire_timeout_seconds,

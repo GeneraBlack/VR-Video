@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 import segno
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .community import default_title_from_url, sanitize_text
 from .models import MediaType, PreferredBackend, utc_now_iso
@@ -27,8 +27,20 @@ DEFAULT_ABANDONED_CLEAR_SECONDS = 15 * 60  # 15 minutes without VRChat poll
 DEFAULT_ACTIVE_POLL_WINDOW_SECONDS = 90.0
 MAX_ROOM_LABEL_LENGTH = 60
 MAX_QR_CACHE_ENTRIES = 128
+ALLOWED_PLAYBACK_SPEEDS: tuple[float, ...] = (0.75, 1.0, 1.25, 1.5)
 
 _PIN_PATTERN = re.compile(r"^\d{4}$")
+
+
+def normalize_playback_speed(speed: float) -> float:
+    """Validate and snap playbackSpeed against allowed discrete steps (0.75, 1.0, 1.25, 1.5)."""
+    if isinstance(speed, bool) or not isinstance(speed, (int, float)):
+        raise ValueError("playbackSpeed must be one of 0.75, 1.0, 1.25, 1.5.")
+    val = float(speed)
+    for allowed in ALLOWED_PLAYBACK_SPEEDS:
+        if abs(val - allowed) < 1e-6:
+            return allowed
+    raise ValueError("playbackSpeed must be one of 0.75, 1.0, 1.25, 1.5.")
 
 
 def fnv1a_32(text: str) -> int:
@@ -93,6 +105,14 @@ class RoomEnqueueRequest(BaseModel):
     jellyfinItemId: str = Field(default="", max_length=128)
     playNow: bool = False
     vocalReduce: bool = False
+    pitchSemitones: int = Field(default=0, ge=-4, le=4)
+    playbackSpeed: float = Field(default=1.0)
+    normalizeAudio: bool = False
+
+    @field_validator("playbackSpeed")
+    @classmethod
+    def _validate_speed(cls, value: float) -> float:
+        return normalize_playback_speed(value)
 
 
 class RoomPinRequest(BaseModel):
@@ -105,12 +125,19 @@ class RoomMetaRequest(BaseModel):
     hostOnlyControl: bool | None = None
     guestMaxItems: int | None = Field(default=None, ge=0, le=16)
     eventSyncEnabled: bool | None = None
+    upvoteQueueEnabled: bool | None = None
+    autoDjUrl: str | None = Field(default=None, max_length=2048)
+    autoDjTitle: str | None = Field(default=None, max_length=160)
     pin: str = Field(default="", max_length=16)
 
 
 class RoomMoveItemRequest(BaseModel):
     direction: Literal["up", "down", "next"]
     pin: str = Field(default="", max_length=16)
+
+
+class RoomVoteRequest(BaseModel):
+    vote: Literal[0, 1]
 
 
 @dataclass
@@ -136,7 +163,11 @@ class RoomMediaTarget:
     enqueued_mono: float = 0.0
     pin_tag: str = ""
     vocal_reduce: bool = False
+    pitch_semitones: int = 0
+    playback_speed: float = 1.0
+    normalize_audio: bool = False
     client_key: str = ""
+    voter_keys: set[str] = field(default_factory=set, repr=False)
 
     def to_state_item(self) -> dict[str, Any]:
         return {
@@ -156,6 +187,10 @@ class RoomMediaTarget:
             "playNow": self.play_now,
             "pinTag": self.pin_tag,
             "vocalReduce": self.vocal_reduce,
+            "votes": len(self.voter_keys),
+            "pitchSemitones": self.pitch_semitones,
+            "playbackSpeed": self.playback_speed,
+            "normalizeAudio": self.normalize_audio,
             "sourceUrl": self.public_source_url,
         }
 
@@ -178,6 +213,9 @@ class _RoomChannel:
     guest_max_items: int = 2
     event_sync_enabled: bool = False
     event_started_at_epoch: float = 0.0
+    upvote_queue_enabled: bool = False
+    auto_dj_url: str = ""
+    auto_dj_title: str = ""
 
 
 def generate_room_qr_png(url: str, *, scale: int = 8, border: int = 2) -> bytes:
@@ -288,6 +326,33 @@ class RoomManager:
         room.ordered_seqs = cleaned
         return [by_seq[s] for s in cleaned]
 
+    @classmethod
+    def _apply_upvote_sort(cls, room: _RoomChannel) -> None:
+        if not room.upvote_queue_enabled:
+            return
+        cls._sync_ordered_seqs(room)
+        if len(room.ordered_seqs) <= 2:
+            return
+        by_seq = {t.seq: t for t in room.slots.values()}
+        pinned = room.ordered_seqs[0]
+        rest = sorted(
+            room.ordered_seqs[1:],
+            key=lambda s: (-len(by_seq[s].voter_keys), s),
+        )
+        room.ordered_seqs = [pinned, *rest]
+
+    @staticmethod
+    def _compute_has_activity(room: _RoomChannel) -> bool:
+        return bool(
+            room.slots
+            or room.pin
+            or room.room_label
+            or room.host_only_control
+            or room.event_sync_enabled
+            or room.upvote_queue_enabled
+            or room.auto_dj_url
+        )
+
     def _reset_room_policy_and_queue(self, room: _RoomChannel, *, reset_guest_limit: bool = True) -> None:
         room.slots.clear()
         room.ordered_seqs.clear()
@@ -297,6 +362,9 @@ class RoomManager:
             room.guest_max_items = 2
         room.event_sync_enabled = False
         room.event_started_at_epoch = 0.0
+        room.upvote_queue_enabled = False
+        room.auto_dj_url = ""
+        room.auto_dj_title = ""
 
     def _check_expiry(self, room: _RoomChannel) -> bool:
         now = self._clock()
@@ -376,9 +444,7 @@ class RoomManager:
             room.host_only_control = False
         now = self._clock()
         room.last_activity_mono = now
-        room.has_activity = bool(
-            room.slots or room.pin or room.room_label or room.host_only_control or room.event_sync_enabled
-        )
+        room.has_activity = self._compute_has_activity(room)
         room.revision += 1
         room.updated_at = utc_now_iso()
         return bool(room.pin)
@@ -394,9 +460,7 @@ class RoomManager:
         room.room_label = clean_label
         now = self._clock()
         room.last_activity_mono = now
-        room.has_activity = bool(
-            room.slots or room.pin or room.room_label or room.host_only_control or room.event_sync_enabled
-        )
+        room.has_activity = self._compute_has_activity(room)
         room.revision += 1
         room.updated_at = utc_now_iso()
         return clean_label
@@ -408,9 +472,12 @@ class RoomManager:
         host_only_control: bool | None = None,
         guest_max_items: int | None = None,
         event_sync_enabled: bool | None = None,
+        upvote_queue_enabled: bool | None = None,
+        auto_dj_url: str | None = None,
+        auto_dj_title: str | None = None,
         pin: str = "",
     ) -> dict[str, Any]:
-        """Configure Host/Guest policy and Watch-Party Event-Sync on a room (PIN-protected if locked)."""
+        """Configure Host/Guest policy, Watch-Party Event-Sync, Upvote Queue & Auto-DJ on a room."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
@@ -444,11 +511,23 @@ class RoomManager:
             elif not room.event_sync_enabled:
                 room.event_started_at_epoch = 0.0
 
+        if upvote_queue_enabled is not None:
+            room.upvote_queue_enabled = bool(upvote_queue_enabled)
+            if room.upvote_queue_enabled:
+                self._apply_upvote_sort(room)
+
+        if auto_dj_url is not None:
+            clean_dj_url = (auto_dj_url or "").strip()[:2048]
+            if clean_dj_url and not clean_dj_url.lower().startswith(("http://", "https://")):
+                raise RoomError("autoDjUrl must use http:// or https:// scheme.", status_code=400)
+            room.auto_dj_url = clean_dj_url
+
+        if auto_dj_title is not None:
+            room.auto_dj_title = sanitize_text(auto_dj_title, 160)
+
         now = self._clock()
         room.last_activity_mono = now
-        room.has_activity = bool(
-            room.slots or room.pin or room.room_label or room.host_only_control or room.event_sync_enabled
-        )
+        room.has_activity = self._compute_has_activity(room)
         room.revision += 1
         room.updated_at = utc_now_iso()
         return {
@@ -456,6 +535,54 @@ class RoomManager:
             "hostOnlyControl": room.host_only_control,
             "guestMaxItems": room.guest_max_items,
             "eventSyncEnabled": room.event_sync_enabled,
+            "upvoteQueueEnabled": room.upvote_queue_enabled,
+            "autoDjUrl": room.auto_dj_url,
+            "autoDjTitle": room.auto_dj_title,
+        }
+
+    def toggle_item_vote(
+        self,
+        room_id: int,
+        seq: int,
+        client_key: str,
+        vote: int,
+    ) -> dict[str, Any] | None:
+        """Toggle a per-client RAM-only upvote (vote=1 add, vote=0 remove) and re-sort upcoming items."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if isinstance(vote, bool) or vote not in (0, 1):
+            raise RoomError("Vote must be 1 (upvote) or 0 (remove vote).", status_code=400)
+
+        clean_key = (client_key or "anon").strip()[:32] or "anon"
+        target_obj: RoomMediaTarget | None = None
+        for tgt in room.slots.values():
+            if tgt.seq == seq:
+                target_obj = tgt
+                break
+        if target_obj is None:
+            return None
+
+        if vote == 1:
+            target_obj.voter_keys.add(clean_key)
+            voted = True
+        else:
+            target_obj.voter_keys.discard(clean_key)
+            voted = False
+
+        if room.upvote_queue_enabled:
+            self._apply_upvote_sort(room)
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "seq": seq,
+            "votes": len(target_obj.voter_keys),
+            "voted": voted,
+            "revision": room.revision,
+            "state": self.get_state(rid, mark_polled=False),
         }
 
     def remove_item(self, room_id: int, seq: int, *, pin: str = "") -> bool:
@@ -487,9 +614,7 @@ class RoomManager:
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
-        room.has_activity = bool(
-            room.slots or room.pin or room.room_label or room.host_only_control or room.event_sync_enabled
-        )
+        room.has_activity = self._compute_has_activity(room)
         return True
 
     def move_item(
@@ -620,6 +745,9 @@ class RoomManager:
         has_subtitles: bool = False,
         play_now: bool = False,
         vocal_reduce: bool = False,
+        pitch_semitones: int = 0,
+        playback_speed: float = 1.0,
+        normalize_audio: bool = False,
         client_key: str = "",
     ) -> RoomMediaTarget:
         """Push a validated media URL into the room's next rotating slot (0..15) and bump revision."""
@@ -672,6 +800,13 @@ class RoomManager:
         clean_title = sanitize_text(title, 160) or default_title_from_url(public_url)
         clean_artist = sanitize_text(artist, 120)
 
+        if isinstance(pitch_semitones, bool) or not isinstance(pitch_semitones, int) or not (-4 <= pitch_semitones <= 4):
+            raise RoomError("pitchSemitones must be an integer between -4 and 4.", status_code=400)
+        try:
+            norm_speed = normalize_playback_speed(playback_speed)
+        except ValueError as exc:
+            raise RoomError(str(exc), status_code=400) from exc
+
         was_empty = len(room.slots) == 0
         seq = room.next_seq
         room.next_seq += 1
@@ -704,6 +839,9 @@ class RoomManager:
             enqueued_mono=now_mono,
             pin_tag=pin_tag,
             vocal_reduce=bool(vocal_reduce),
+            pitch_semitones=pitch_semitones,
+            playback_speed=norm_speed,
+            normalize_audio=bool(normalize_audio),
             client_key=clean_client_key,
         )
 
@@ -713,6 +851,8 @@ class RoomManager:
 
         room.slots[slot] = target
         room.ordered_seqs.append(seq)
+        if room.upvote_queue_enabled:
+            self._apply_upvote_sort(room)
         self._dyn_slots[dyn_slot] = target
         self._dyn_alloc_counter += 1
         self._dyn_alloc_order[dyn_slot] = self._dyn_alloc_counter
@@ -722,6 +862,59 @@ class RoomManager:
         room.updated_at = now_iso
         room.last_activity_mono = now_mono
         room.has_activity = True
+        return target
+
+    def get_connected_rooms(
+        self,
+        *,
+        active_poll_window_seconds: float = DEFAULT_ACTIVE_POLL_WINDOW_SECONDS,
+    ) -> list[dict[str, Any]]:
+        """Return currently connected (VRChat-polled) rooms for scheduler & Auto-DJ ticks."""
+        self.cleanup_expired()
+        now = self._clock()
+        window = max(0.0, float(active_poll_window_seconds))
+        connected: list[dict[str, Any]] = []
+        for rid, room in self._rooms.items():
+            if room.ever_polled and (now - room.last_poll_mono) < window:
+                connected.append(
+                    {
+                        "room": rid,
+                        "queueCount": len(room.slots),
+                        "autoDjUrl": room.auto_dj_url,
+                        "autoDjTitle": room.auto_dj_title,
+                        "eventSyncEnabled": room.event_sync_enabled,
+                    }
+                )
+        return connected
+
+    def system_enqueue(
+        self,
+        room_id: int,
+        *,
+        source_url: str,
+        title: str = "",
+        media_type: MediaType = "video",
+        submitted_by: str = "Schedule",
+        play_now: bool = True,
+        enable_event_sync: bool = False,
+    ) -> RoomMediaTarget:
+        """Trusted server-side enqueue for EventScheduler & Auto-DJ (bypasses guest PIN limits)."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if enable_event_sync:
+            room.event_sync_enabled = True
+        target = self.enqueue(
+            rid,
+            source_url=source_url,
+            title=title,
+            media_type=media_type,
+            submitted_by=submitted_by,
+            pin=room.pin,
+            play_now=play_now,
+        )
+        if enable_event_sync:
+            room.event_started_at_epoch = float(self._wall_clock())
         return target
 
     def get_slot(self, room_id: int, slot: int) -> RoomMediaTarget | None:
@@ -814,6 +1007,9 @@ class RoomManager:
             "hostOnlyControl": room.host_only_control,
             "guestMaxItems": room.guest_max_items,
             "eventSyncEnabled": room.event_sync_enabled,
+            "upvoteQueueEnabled": room.upvote_queue_enabled,
+            "autoDjUrl": room.auto_dj_url,
+            "autoDjTitle": room.auto_dj_title,
             "eventStartedAt": event_started_iso,
             "eventStartedAtUnix": event_started_unix,
             "serverNow": server_now_iso,

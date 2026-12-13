@@ -12,6 +12,7 @@ PLAYLISTS_FILE = STATE_DATA_DIR / "playlists.json"
 SERVER_LISTS_FILE = STATE_DATA_DIR / "server-lists.json"
 COMMUNITY_FILE = STATE_DATA_DIR / "community.json"
 IDLE_BRANDING_FILE = STATE_DATA_DIR / "idle-branding.jpg"
+YTDLP_COOKIES_FILE = STATE_DATA_DIR / "ytdlp-cookies.txt"
 PBKDF2_ITERATIONS = 210_000
 
 DEFAULT_SETTINGS = {
@@ -46,6 +47,18 @@ DEFAULT_SETTINGS = {
     "twitchPreferMasterHls": False,
     "enableRadioDirectory": True,
     "enableVocalReduction": False,
+    "enableLiveIngest": True,
+    "enableAudioDsp": False,
+    "enableAutoLoudnessNorm": False,
+    "enableAutoDj": False,
+    "autoDjDefaultUrl": "",
+    "autoDjDefaultTitle": "24/7 Auto-DJ",
+    "ytdlpPoTokenProviderUrl": "",
+    "ytdlpProxyUrl": "",
+    "discordWebhookUrl": "",
+    "discordNotifyEvents": True,
+    "discordNotifyCommunity": False,
+    "discordNotifyAlerts": True,
 }
 
 

@@ -56,6 +56,10 @@ namespace VRVideo
         public TextMeshProUGUI queueSummaryText;
         public TextMeshProUGUI pageLabel;
 
+        [Header("Tab 0: Loop Mode & A-B Repeat (v2.0.0)")]
+        public TextMeshProUGUI loopModeLabel;
+        public TextMeshProUGUI abLoopLabel;
+
         [Header("Tab 0: Fair-Play, Chapters & Approval Queue")]
         public TextMeshProUGUI fairQueueLabel;
         public TextMeshProUGUI voteSkipLabel;
@@ -312,7 +316,17 @@ namespace VRVideo
 
         public void OnLoopPressed()
         {
-            if (core != null) core.ToggleLoop();
+            if (core != null) core.CycleLoopMode();
+        }
+
+        public void OnCycleLoopModeClicked()
+        {
+            if (core != null) core.CycleLoopMode();
+        }
+
+        public void OnMarkAbLoopClicked()
+        {
+            if (core != null) core.MarkAbLoopPoint();
         }
 
         public void OnLockPressed()
@@ -931,8 +945,32 @@ namespace VRVideo
             {
                 string st = core.GetStatusMessage();
                 if (core.IsPaused() && st == "Playing") st = "Paused";
-                if (core.IsLooping()) st = st + " [Loop]";
+                int lm = core.GetLoopMode();
+                if (lm == VRVideoRules.LOOP_SINGLE || core.IsLooping()) st = st + " [Loop: Single]";
+                else if (lm == VRVideoRules.LOOP_QUEUE) st = st + " [Loop: Queue]";
+                if (core.HasAbLoop()) st = st + " [A-B]";
                 statusText.text = st;
+            }
+
+            if (loopModeLabel != null)
+            {
+                loopModeLabel.text = "Loop: " + VRVideoRules.GetLoopModeLabel(core.GetLoopMode());
+            }
+
+            if (abLoopLabel != null)
+            {
+                if (core.HasAbLoop())
+                {
+                    abLoopLabel.text = "A-B: " + VRVideoRules.FormatTime(core.GetAbLoopStart()) + "-" + VRVideoRules.FormatTime(core.GetAbLoopEnd());
+                }
+                else if (core.GetAbLoopStart() >= 0f)
+                {
+                    abLoopLabel.text = "A: " + VRVideoRules.FormatTime(core.GetAbLoopStart()) + " -> B?";
+                }
+                else
+                {
+                    abLoopLabel.text = "A-B: Off";
+                }
             }
 
             if (errorText != null)

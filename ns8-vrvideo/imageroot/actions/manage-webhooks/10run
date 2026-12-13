@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Test Discord webhook delivery via the local VR-Video backend internal API."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
+TOKEN_FILE = STATE_DATA_DIR / ".internal-token"
+
+
+def _emit(payload: dict) -> None:
+    json.dump(payload, sys.stdout)
+    sys.stdout.write("\n")
+
+
+def _read_internal_token() -> str:
+    try:
+        if not TOKEN_FILE.is_file():
+            return ""
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _parse_tcp_port() -> int:
+    raw = str(os.environ.get("TCP_PORT", "")).strip()
+    if not raw:
+        return 0
+    try:
+        port = int(raw)
+        return port if 1 <= port <= 65535 else 0
+    except ValueError:
+        return 0
+
+
+def _call_internal_api(
+    method: str,
+    url: str,
+    token: str,
+    body_dict: dict | None = None,
+    timeout: int = 15,
+) -> tuple[bool, dict | None, str, bool]:
+    headers = {
+        "X-VRVideo-Internal-Token": token,
+        "Accept": "application/json",
+    }
+    raw_data = None
+    if body_dict is not None:
+        raw_data = json.dumps(body_dict).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif method == "POST":
+        raw_data = b""
+
+    req = urllib.request.Request(
+        url,
+        data=raw_data,
+        method=method,
+        headers=headers,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            payload = json.loads(raw) if raw else {}
+            if not isinstance(payload, dict):
+                payload = {"data": payload}
+            return True, payload, "", False
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace").strip()
+        except OSError:
+            err_body = ""
+        detail = f"Backend returned HTTP {exc.code}."
+        if err_body:
+            try:
+                parsed = json.loads(err_body)
+                if isinstance(parsed, dict):
+                    err_obj = parsed.get("error")
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        detail = str(err_obj["message"])
+                    elif isinstance(parsed.get("detail"), str):
+                        detail = parsed["detail"]
+            except ValueError:
+                pass
+        return False, None, detail, False
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return False, None, f"VR-Video backend is offline or unreachable ({exc}).", True
+    except ValueError:
+        return False, None, "Invalid JSON response from VR-Video backend.", False
+
+
+def main() -> int:
+    raw_in = sys.stdin.read().strip()
+    try:
+        data = json.loads(raw_in) if raw_in else {}
+    except ValueError:
+        _emit({"ok": False, "error": "Invalid JSON input."})
+        return 0
+    if not isinstance(data, dict):
+        data = {}
+
+    action = str(data.get("action", "test") or "test").strip().lower()
+    if action != "test":
+        _emit({"ok": False, "error": f"Unsupported manage-webhooks action: {action}"})
+        return 0
+
+    port = _parse_tcp_port()
+    token = _read_internal_token()
+    if not port:
+        _emit({"ok": False, "offline": True, "error": "TCP_PORT is not configured."})
+        return 0
+    if not token:
+        _emit({"ok": False, "offline": True, "error": "Internal API token not found (backend not started yet)."})
+        return 0
+
+    body: dict[str, object] = {}
+    webhook_url = str(data.get("webhookUrl", "") or "").strip()
+    if webhook_url:
+        body["webhookUrl"] = webhook_url[:512]
+
+    ok, payload, err, offline = _call_internal_api(
+        "POST",
+        f"http://127.0.0.1:{port}/api/v1/internal/webhooks/test",
+        token,
+        body_dict=body,
+        timeout=15,
+    )
+    if not ok or payload is None:
+        _emit({"ok": False, "offline": offline, "error": err})
+        return 0
+    result = dict(payload)
+    result.setdefault("ok", True)
+    _emit(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

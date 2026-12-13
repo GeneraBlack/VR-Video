@@ -21,22 +21,24 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat Architectural Showcase & Documentation World (v1.9.0)
+    /// Builds a complete, ready-to-upload English VRChat Architectural Showcase & Documentation World (v2.0.0)
     /// (PC, Quest/Android, iOS) with procedural PBR textures, a luxury modern cinema & exhibition hall,
-    /// and a curated 10-board feature overview demonstrating all VR-Video capabilities:
-    /// Swappable Idle Event Branding (zero world re-upload), Multi-Instance Watch-Party Event-Sync,
-    /// In-World Now-Playing / Up-Next Screen Toast, 40k+ 24/7 Internet Radio (Radio-Browser),
-    /// YouTube Playlist & SoundCloud Set Import, Host/Guest Mode with Queue Reorder & Delete,
-    /// Opt-in Karaoke Vocal Reduction, Dead-Link Checker & Privacy-Safe Cockpit Analytics,
-    /// Auto-Aspect FitInside + AVPro Stride Fix (zero Twitch distortion), dedicated visualizerOnlyRenderers[] towers,
-    /// SoundCloud native audio + DRM-free Spotify Metadata-Bridge, 3-Line Karaoke Stage Mode + LRCLIB Synced Lyrics +
-    /// +/-2.0s Sync Offset, True In-World 4-Digit Room PIN Lock (pinTag verified), 15-Min Abandoned-Room Auto-Clear,
-    /// 512 Collision-Free Auto-Assigned Rooms + 512 Shared Media & Lyric Pool, Multi-Language Web Portal (EN/DE/JA/FR/ES),
-    /// Full 2,048-Item In-World Search & Series -> Season -> Episode Grouping, YouTube VOD/Live, Twitch Livestreams,
-    /// Jellyfin FLAC-to-MP3 Audio, Copyable Short /r/1../r/512 Remote URLs + Side QR & 1-Click New Room,
-    /// Cover-Art + 5 GPU Visualizer themes, Real-Time GPU Ambilight, 3D SBS/OU Cinema & Comfort,
-    /// Synced SRT/VTT Subtitles, YouTube Chapters & SponsorBlock, Quest/iOS Smart-Transcode,
-    /// Fair-Queue / Vote-to-Skip / Approval, and 3 Drop-In Creator Prefab Skins (1-Click VCC Add).
+    /// and a curated 10-board feature overview demonstrating all VR-Video v2.0.0 capabilities:
+    /// Public Creator Event-API + live VRVideoCinemaLightingHook (auto-dim theater lights + club accent rings),
+    /// Grabbable VRVideo_PortableRemote tablet prefab on a lounge side table, Multi-Zone Secondary Bar/DJ Monitor
+    /// with independent 16:9 aspect override (secondaryScreens[]), 0.6s Smooth Audio Fade-In/Out & Audio Zones,
+    /// 3-State Synced Loop (Off/Single/Queue) & Synced A-B Repeat, Karaoke Pro Stage Callouts,
+    /// Self-Hosted DJ Live-HLS Push & Pull Channels, Democratic Upvote Queue, 24/7 Auto-DJ & Event Timetable,
+    /// Opt-In Server Audio DSP (loudnorm, playback speed, pitch-shift), 5-Language PWA + Mobile Share-Target,
+    /// Plex & Subsonic/Navidrome Server Lists, Multi-Tenant World Profiles, YouTube Anti-Bot Diagnostics & Cookies,
+    /// Discord Webhooks, Swappable Idle Event Branding, Multi-Instance Watch-Party Event-Sync,
+    /// In-World Now-Playing / Up-Next Screen Toast, 40k+ 24/7 Internet Radio, YouTube Playlist & SoundCloud Set Import,
+    /// Host/Guest Mode, Auto-Aspect FitInside + AVPro Stride Fix, dedicated visualizerOnlyRenderers[] towers,
+    /// 3-Line Karaoke Stage Mode + LRCLIB Synced Lyrics, True In-World 4-Digit Room PIN Lock,
+    /// 512 Collision-Free Auto-Assigned Rooms + 512 Shared Media Pool, Full 2,048-Item In-World Search &
+    /// Series -> Season -> Episode Grouping, Jellyfin FLAC-to-MP3 Audio, Cover-Art + 5 GPU Visualizer themes,
+    /// Real-Time GPU Ambilight, 3D SBS/OU Cinema & Comfort, Fair-Queue / Vote-to-Skip / Approval,
+    /// and 4 Drop-In Creator Prefabs (ModernGlass, CinemaConsole, ClubDJDeck, PortableRemote).
     /// </summary>
     public static class VRVideoTestWorldBuilder
     {
@@ -187,6 +189,8 @@ namespace VRVideo.TestWorld
                     new Vector3(-4.15f, 1.95f, -0.05f), new Vector3(-6.80f, 1.70f, 3.40f), 54f);
                 CaptureShot(cam, rt, tex, Path.Combine(outDir, "07_creator_outputs_lab.png"),
                     new Vector3(4.15f, 1.95f, -0.05f), new Vector3(6.80f, 1.75f, 3.40f), 54f);
+                CaptureShot(cam, rt, tex, Path.Combine(outDir, "08_v200_remote_and_zone.png"),
+                    new Vector3(2.68f, 1.30f, -3.55f), new Vector3(2.18f, 0.90f, -2.48f), 42f);
             }
             finally
             {
@@ -239,7 +243,7 @@ namespace VRVideo.TestWorld
             EnsureTmpEssentialResources();
             EnsureVRVideoProgramAssetsAndCompile();
 
-            // Build all 3 self-contained VPM Creator Prefab Skins with freshly compiled UdonSharp bytecode
+            // Build all 4 self-contained VPM Creator Prefabs with freshly compiled UdonSharp bytecode
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             VRVideoSetupWindow.GenerateCreatorPrefabs();
 
@@ -267,6 +271,10 @@ namespace VRVideo.TestWorld
             CreatePointLight(lightingRoot.transform, "GalleryPoolLeft", new Vector3(-8.5f, 4.8f, 0.2f), new Color(1.0f, 0.93f, 0.84f), 1.30f, 16f);
             CreatePointLight(lightingRoot.transform, "GalleryPoolRight", new Vector3(8.5f, 4.8f, 0.2f), new Color(1.0f, 0.93f, 0.84f), 1.30f, 16f);
             CreatePointLight(lightingRoot.transform, "FoyerRearWash", new Vector3(0f, 5.2f, -10.8f), new Color(0.96f, 0.92f, 0.86f), 1.35f, 16f);
+            Light loungeWarmLight = lightingRoot.transform.Find("LoungeWarmLight").GetComponent<Light>();
+            Light galleryPoolLeft = lightingRoot.transform.Find("GalleryPoolLeft").GetComponent<Light>();
+            Light galleryPoolRight = lightingRoot.transform.Find("GalleryPoolRight").GetComponent<Light>();
+            Light foyerRearWash = lightingRoot.transform.Find("FoyerRearWash").GetComponent<Light>();
 
             // ---- Architectural Hall Environment (26m W x 28m D x 7.2m H) ----
             GameObject env = new GameObject("Environment");
@@ -477,7 +485,40 @@ namespace VRVideo.TestWorld
             if (rpCol != null) UnityEngine.Object.DestroyImmediate(rpCol);
             if (mainScreenRenderer != null) rightPillar.GetComponent<Renderer>().sharedMaterial = mainScreenRenderer.sharedMaterial;
 
+            // ---- v2.0.0 Secondary Bar/DJ Preview Monitor (secondaryScreens[] with 16:9 override) ----
+            Renderer barDjPreviewRenderer = BuildBarDjPreviewMonitor(env.transform, rig.transform, mainScreenRenderer, mat);
+
+            // ---- v2.0.0 Lounge Side Table + Grabbable VRVideo_PortableRemote Tablet ----
+            VRVideoPortableRemote portableRemote = BuildPortableRemoteLoungeStation(env.transform, rig.transform, core, audioBridge, remote, mat);
+
+            // ---- v2.0.0 Live VRVideoCinemaLightingHook (Auto-Dim Overhead Lights + Club Audio Accent Rings) ----
+            GameObject clubAccentRings = BuildClubAudioAccentRings(env.transform, mat);
+            clubAccentRings.SetActive(false);
+
+            GameObject lightingHookObj = new GameObject("CinemaLightingHook");
+            lightingHookObj.transform.SetParent(rig.transform, false);
+            VRVideoCinemaLightingHook lightingHook = lightingHookObj.AddUdonSharpComponent<VRVideoCinemaLightingHook>();
+            lightingHook.core = core;
+            lightingHook.houseLights = new Light[] { loungeWarmLight, galleryPoolLeft, galleryPoolRight, foyerRearWash };
+            lightingHook.idleIntensity = 1.35f;
+            lightingHook.audioClubIntensity = 0.65f;
+            lightingHook.cinemaVideoIntensity = 0.22f;
+            lightingHook.transitionSpeed = 1.8f;
+            lightingHook.enableOnAudioClub = new GameObject[] { clubAccentRings };
+            EditorUtility.SetDirty(lightingHook);
+
+            if (core != null)
+            {
+                core.creatorEventListeners = new UdonSharpBehaviour[] { lightingHook };
+                List<UdonSharpBehaviour> uiList = new List<UdonSharpBehaviour>();
+                if (uiCtrl != null) uiList.Add(uiCtrl);
+                if (portableRemote != null) uiList.Add(portableRemote);
+                core.uiListeners = uiList.ToArray();
+                EditorUtility.SetDirty(core);
+            }
+
             // Register main + side + Creator Outputs Lab monitor screens on screenRenderers[],
+            // wire Bar/DJ Preview Monitor on secondaryScreens[] with independent 16:9 aspect override,
             // and keep tall flanking towers strictly on visualizerOnlyRenderers[] so live video NEVER stretches on them!
             List<Renderer> screenList = new List<Renderer>();
             if (mainScreenRenderer != null) screenList.Add(mainScreenRenderer);
@@ -492,11 +533,17 @@ namespace VRVideo.TestWorld
             };
 
             List<Renderer> allVisTargets = new List<Renderer>(screenList);
+            if (barDjPreviewRenderer != null) allVisTargets.Add(barDjPreviewRenderer);
             allVisTargets.AddRange(visualizerTowers);
 
             if (screenMgr != null)
             {
                 screenMgr.screenRenderers = videoScreens;
+                if (barDjPreviewRenderer != null)
+                {
+                    screenMgr.secondaryScreens = new Renderer[] { barDjPreviewRenderer };
+                    screenMgr.secondaryScreenAspectModes = new int[] { VRVideoRules.ASPECT_16_9 };
+                }
                 screenMgr.visualizerOnlyRenderers = visualizerTowers;
                 screenMgr.ambilightDriver = ambilightDriver;
                 EditorUtility.SetDirty(screenMgr);
@@ -615,7 +662,7 @@ namespace VRVideo.TestWorld
             };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[VRVideoTestWorld] Saved v1.9.0 Architectural Showcase scene to " + ScenePath +
+            Debug.Log("[VRVideoTestWorld] Saved v2.0.0 Architectural Showcase scene to " + ScenePath +
                 " (AudioLink linked: " + (audioLinkBehaviour != null) + ", TMP labels: " + allTmp.Length + ", font repairs: " + fixedFonts + ").");
         }
 
@@ -1612,8 +1659,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(7.4f, 0.68f),
                 cyan,
-                "VR-VIDEO v1.9.0  |  EVENT BRANDING, WATCH-PARTY SYNC, RADIO & KARAOKE",
-                "Swappable Idle Branding  |  Watch-Party Event-Sync  |  Now-Playing Toast  |  40k+ Radio & Host Mode",
+                "VR-VIDEO v2.0.0  |  LIVE DJ, CREATOR EVENT-API, PORTABLE REMOTE & PWA",
+                "Creator Event-API + Auto-Dim Lights  |  A-B Repeat & 3-State Loop  |  Grabbable Remote  |  Live-HLS & Upvote Queue",
                 mat);
 
             // 2. Side Screen Sync Plaque above SideWallScreen
@@ -1624,8 +1671,8 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(3.2f, 0.44f),
                 violet,
-                "MULTI-SCREEN AUTO-ASPECT + EVENT BRANDING",
-                "Swappable Idle Poster + FitInside Auto-Aspect (16:9 / 9:16 / 4:3 / 21:9) + 5 GPU Visualizers",
+                "MULTI-ZONE SCREENS + EVENT BRANDING",
+                "Zero-Copy secondaryScreens[] Overrides + Auto-Aspect (16:9 / 9:16 / 4:3 / 21:9) + 5 GPU Visualizers",
                 mat);
 
             // 3. Podium Plaque flush on front fascia of Executive Console Desk
@@ -1636,8 +1683,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(2.35f, 0.44f),
                 emerald,
-                "VR-VIDEO v1.9.0  |  CONTROL DECK",
-                "Event Branding  |  Watch-Party Sync  |  40k Radio  |  512 Rooms",
+                "VR-VIDEO v2.0.0  |  CONTROL DECK",
+                "3-State Loop + A-B Repeat  |  Creator Event-API  |  PWA + 512 Rooms",
                 mat);
 
             // 4. Entry Left Angled Glass Monolith: 00 / WELCOME & GALLERY MAP
@@ -1649,15 +1696,15 @@ namespace VRVideo.TestWorld
                 new Vector2(2.70f, 1.98f),
                 cyan,
                 "00 / WELCOME & GALLERY MAP",
-                "VR-Video v1.9.0 Architectural Showcase",
-                "<b>VR-Video v1.9.0</b> is an open-source, update-stable VRChat cinema, club, livestream, radio, and karaoke player for <b>PC, Quest/Android, and iOS</b> -- 100% usable inside VR, with optional NethServer 8 (NS8) superpowers:\n\n" +
-                "  <color=#7DD3FC><b>- Center Plaza:</b></color> Live 4-Tab Control Deck + Side QR Wing with In-World PIN Lock, Host Mode & Event-Sync.\n" +
-                "  <color=#7DD3FC><b>- Creator I/O Lab Pods (Left / Right Front):</b></color> Live Zero-Code Buttons (incl. Karaoke & World PIN), Extra Screen & Ambilight.\n" +
-                "  <color=#7DD3FC><b>- Front Cinema Stage:</b></color> 7.2m Auto-Aspect Screen with Swappable Idle Branding, Now-Playing Toast, Visualizer Towers & 3-Line Karaoke.\n" +
-                "  <color=#7DD3FC><b>- Left Gallery (01 - 03):</b></color> Playback/40k Radio/Playlist Import, 5 Visualizers/Idle Branding, Auto-Aspect & Karaoke + Vocal Reduce.\n" +
-                "  <color=#7DD3FC><b>- Right Gallery (04 - 06):</b></color> 512 Rooms/Host Mode/Watch-Party Sync, 2,048 Search/Charts & Fair-Play/Analytics.\n" +
-                "  <color=#7DD3FC><b>- Rear Gallery (07 - 08):</b></color> 10-Row Comparison Matrix & 1-Click VCC Creator Setup.",
-                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v1.9.0",
+                "VR-Video v2.0.0 Architectural Showcase",
+                "<b>VR-Video v2.0.0</b> is an open-source, update-stable VRChat cinema, club, live-DJ, radio, and karaoke suite for <b>PC, Quest/Android, and iOS</b> -- 100% usable inside VR, with optional NethServer 8 (NS8) superpowers:\n\n" +
+                "  <color=#7DD3FC><b>- Center Plaza:</b></color> 4-Tab Control Deck (3-State Loop + A-B Repeat), Bar/DJ Secondary Zone Screen & Grabbable Portable Remote.\n" +
+                "  <color=#7DD3FC><b>- Creator I/O Lab Pods (Left / Right Front):</b></color> Live Zero-Code Buttons (Karaoke, World PIN), Extra Screen, Ambilight & Event-API.\n" +
+                "  <color=#7DD3FC><b>- Front Cinema Stage:</b></color> 7.2m Auto-Aspect Screen with Live Cinema Lighting Hook, Idle Branding, Karaoke Toast & Visualizer Towers.\n" +
+                "  <color=#7DD3FC><b>- Left Gallery (01 - 03):</b></color> Live DJ Push-HLS/Radio/Plex/Subsonic, Event Branding/Visualizers, Auto-Aspect, Audio DSP & 0.6s Fade.\n" +
+                "  <color=#7DD3FC><b>- Right Gallery (04 - 06):</b></color> 512 Rooms/Upvote Queue/PWA Share-Target, 2,048 Search/Series & Auto-DJ/Discord/YouTube Diagnostics.\n" +
+                "  <color=#7DD3FC><b>- Rear Gallery (07 - 08):</b></color> 10-Row Comparison Matrix & 1-Click VCC Setup with 4 Self-Contained Creator Prefabs.",
+                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v2.0.0",
                 mat,
                 true,
                 mat.LedCyan);
@@ -1672,17 +1719,17 @@ namespace VRVideo.TestWorld
                 emerald,
                 "LIVE DEMO / TRY ALL FEATURES IN 60 SECONDS",
                 "Hands-On Tour at the Center Control Deck",
-                "Walk straight up the promenade to the interactive 4-Tab Control Deck and try every v1.9.0 feature live inside VR:\n\n" +
-                "  <color=#6EE7B7><b>[1] Radio, SoundCloud, Spotify & Playlists (Tab 1 / QR):</b></color> Start a <b>[AUDIO] Demo MP3</b>, browse <b>40k+ Radio</b> stations, or import a full YouTube Playlist / SoundCloud Set -- watch the 5s <b>Now-Playing / Up-Next Toast</b> appear at the top edge!\n" +
-                "  <color=#6EE7B7><b>[2] 2,048-Item Search & Series (Tab 2):</b></color> Open <b>Server Lists</b>, search across all 32 pages with the VR keyboard, or browse <b>[SERIES]</b> in <b>S01E01</b> order.\n" +
-                "  <color=#6EE7B7><b>[3] Auto-Aspect, Event Branding & Karaoke (Tab 3):</b></color> Cycle <b>Auto / 16:9 / 21:9 / 4:3 / 9:16 / Fill</b>, toggle <b>Karaoke: 3-Line</b> + <b>+/-0.25s</b> sync, Ambilight, 3D SBS/OU & zero-reupload Idle Event Branding.\n" +
-                "  <color=#6EE7B7><b>[4] 512 Rooms, Host Mode & Watch-Party Sync (Side QR):</b></color> Copy <b>/r/1</b>..<b>/r/512</b>, lock with <b>World PIN</b>, enable Host Mode (reorder/delete/guest limit) or Multi-Instance Event-Sync in 5 languages (EN/DE/JA/FR/ES).",
+                "Walk straight up the promenade to try every v2.0.0 feature live inside VR:\n\n" +
+                "  <color=#6EE7B7><b>[1] Grab the Portable Remote (Right Side Table):</b></color> Pick up <b>VRVideo_PortableRemote.prefab</b>, control Play/Pause, Skip, Volume, Loop & A-B Repeat from any sofa, or tap <b>Dock</b> to snap it back.\n" +
+                "  <color=#6EE7B7><b>[2] Watch Live Cinema Lights Dim & Audio Fade (Tab 0 / Tab 1):</b></color> Start a <b>[VIDEO]</b> or <b>[AUDIO]</b> demo -- <b>VRVideoCinemaLightingHook</b> smoothly dims overhead lights, activates club rings & fades audio over 0.6s!\n" +
+                "  <color=#6EE7B7><b>[3] 3-State Loop, A-B Repeat & 2,048 Search (Tab 0 & Tab 2):</b></color> Cycle <b>Loop: Off/Single/Queue</b>, set synced <b>A-B</b> repeat points, search all 2,048 Jellyfin/Plex/Subsonic items & browse <b>[SERIES]</b>.\n" +
+                "  <color=#6EE7B7><b>[4] 512 Rooms, Upvote Queue, Live DJ & PWA (Side QR):</b></color> Scan QR or copy <b>/r/1</b>..<b>/r/512</b> to open the 5-language PWA (EN/DE/JA/FR/ES), upvote tracks, tune 40k Radio, or push Live-HLS DJ streams.",
                 "Tip: Enable \"Allow Untrusted URLs\" in VRChat Settings -> Comfort & Safety",
                 mat,
                 true,
                 mat.LedEmerald);
 
-            // 6. Left Wall Alcove 1: 01 / UNIVERSAL PLAYBACK, 40K RADIO & PLAYLIST IMPORT
+            // 6. Left Wall Alcove 1: 01 / LIVE DJ PUSH-HLS, 40K RADIO, PLEX & SUBSONIC
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_01_PlaybackAndRelay",
@@ -1690,19 +1737,19 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 cyan,
-                "01 / UNIVERSAL PLAYBACK, 40K RADIO & PLAYLIST IMPORT",
-                "Direct-First Resilience, 24/7 Internet Radio, Playlists & SoundCloud/Spotify",
-                "VR-Video runs 100% standalone when direct URLs work and upgrades seamlessly when connected to NethServer 8 (NS8):\n\n" +
-                "  <color=#7DD3FC><b>- Direct-First AVPro + UnityVideo + Zero-Reupload Relay:</b></color> Tries direct playback first with auto backend switch and central NS8 yt-dlp updates -- deployed worlds keep working without re-uploading.\n" +
-                "  <color=#7DD3FC><b>- 24/7 Internet Radio (40,000+ Stations via Radio-Browser):</b></color> Browse top live stations or search genres/countries directly in the Web Portal (HTTPS MP3/AAC/HLS verified for PC, Quest & iOS).\n" +
-                "  <color=#7DD3FC><b>- YouTube Playlist & SoundCloud Set Import + Spotify Bridge:</b></color> Paste any YouTube Playlist, SoundCloud Set or Spotify link for 1-click preview & batch queue import plus personal Favorites/History.\n" +
-                "  <color=#7DD3FC><b>- Twitch HLS, Quest/iOS Smart-Transcode & Jellyfin FLAC-to-MP3:</b></color> Native H.264/AAC & MP3 pass through at 0% CPU; HEVC/MKV transcode to HLS; Jellyfin <b>FLAC-to-MP3</b> auto-converts to 320kbps MP3.",
+                "01 / LIVE DJ PUSH-HLS, 40K RADIO, PLEX & SUBSONIC",
+                "Direct-First Resilience, Self-Hosted Live Streams & Full Ecosystem",
+                "VR-Video runs 100% standalone for direct URLs and upgrades seamlessly with NethServer 8 (NS8) v2.0.0:\n\n" +
+                "  <color=#7DD3FC><b>- Self-Hosted DJ Live-HLS Push & Pull Channels:</b></color> Push live OBS/FFmpeg HLS straight over HTTPS 443 with Bearer stream keys (0 firewall rules!) or relay pull channels with live ON AIR badges.\n" +
+                "  <color=#7DD3FC><b>- 24/7 Internet Radio (40,000+ Stations), Playlist Import & Spotify:</b></color> Search 40k+ Radio-Browser stations, import full YouTube Playlists & SoundCloud Sets, or bridge Spotify metadata in 1 click.\n" +
+                "  <color=#7DD3FC><b>- Jellyfin, Plex & Subsonic/Navidrome + FLAC-to-MP3:</b></color> Browse Movies, Series & Music directly from Jellyfin, Plex & Navidrome with automatic <b>FLAC-to-MP3</b> conversion and Quest/iOS Smart-Transcode.\n" +
+                "  <color=#7DD3FC><b>- Direct-First AVPro + UnityVideo & Zero-Reupload Relay:</b></color> Tries direct playback first with auto backend switch, central yt-dlp updates & optional YouTube cookies/PO-Token diagnostics.",
                 "Cross-Platform: Windows PCVR, Meta Quest / Android & iOS  |  Protocol v1 Backwards-Compatible",
                 mat,
                 false,
                 null);
 
-            // 7. Left Wall Alcove 2: 02 / EVENT BRANDING, COVER-ART & 5 GPU VISUALIZERS
+            // 7. Left Wall Alcove 2: 02 / CREATOR EVENT-API, MULTI-TENANT BRANDING & VISUALIZERS
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_02_AudioVisualizer",
@@ -1710,19 +1757,19 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 violet,
-                "02 / EVENT BRANDING, COVER-ART & 5 GPU VISUALIZERS",
-                "Zero-Reupload Idle Club Posters & Reactive Audio Shows",
-                "Keep screens looking like a live venue both between sets and during audio-only music, radio, and karaoke sessions:\n\n" +
-                "  <color=#D8B4FE><b>- Swappable Idle Event Branding (Zero World Re-Upload):</b></color> Upload a PNG/JPG club or event poster in NS8 Cockpit (<b>/api/v1/branding/idle.jpg</b>) -- screens refresh live in Auto-Fit with strict VRAM Dispose().\n" +
-                "  <color=#D8B4FE><b>- Auto Audio-Only Visualizer (MP3 / Radio / SoundCloud / Spotify / FLAC):</b></color> Detects audio streams automatically and renders 60+ FPS visuals across all screens and dedicated <b>visualizerOnlyRenderers[]</b> towers.\n" +
-                "  <color=#D8B4FE><b>- Rounded Cover-Art Card & Native AudioLink + FFT Fallback:</b></color> Renders album art via SSRF-safe JPEG proxy and reads 240-bin AudioLink DFT & theme colors or built-in 32-band Udon FFT.\n" +
-                "  <color=#D8B4FE><b>- All 5 GPU Themes + Now-Playing Screen Toast:</b></color> Cycle <b>Spectrum Bars</b>, <b>Radial Pulse</b>, <b>Ambient Wave</b>, <b>Synthwave Grid</b> & <b>Club Plasma</b> with auto-hiding 5s top-bezel track toasts.",
+                "02 / CREATOR EVENT-API, WORLD PROFILES & VISUALIZERS",
+                "Auto-Dim Lighting Hooks, Per-World Branding & Reactive Audio Shows",
+                "Turn every world into a responsive venue during cinema screenings, live DJ clubs, and idle lobby time:\n\n" +
+                "  <color=#D8B4FE><b>- Public Creator Event-API + Drop-In VRVideoCinemaLightingHook:</b></color> Subscribe via <b>creatorEventListeners[]</b> (<b>TrackStarted</b>, <b>PlaybackStateChanged</b>, <b>AudioModeChanged</b>, <b>EventSyncChanged</b>) to dim lights & drive Animators.\n" +
+                "  <color=#D8B4FE><b>- Swappable Idle Event Branding & Multi-Tenant World Profiles:</b></color> Share one NS8 server across up to 16 worlds with per-world slugs (<b>/api/v1/profiles/{slug}/config.json</b> & custom idle posters, 0 re-upload).\n" +
+                "  <color=#D8B4FE><b>- Multi-Zone Secondary Screens & 5 GPU Visualizer Themes:</b></color> Drive Bar/DJ monitors via <b>secondaryScreens[]</b> with independent aspect overrides plus <b>Spectrum</b>, <b>Radial</b>, <b>Wave</b>, <b>Synthwave</b> & <b>Plasma</b>.\n" +
+                "  <color=#D8B4FE><b>- Cover-Art Card, AudioLink DFT & Karaoke Stage Toast:</b></color> Rounded album art, native AudioLink + Udon FFT fallback, and 5s Now-Playing / Karaoke Pro Stage banners.",
                 "Shader: VRVideo/ScreenVisualizer  |  Single-Pass Instanced Stereo & Quest GLES3 Verified",
                 mat,
                 false,
                 null);
 
-            // 8. Left Wall Alcove 3: 03 / AUTO-ASPECT, KARAOKE STAGE, TOAST & AMBILIGHT
+            // 8. Left Wall Alcove 3: 03 / SMOOTH AUDIO FADE, DSP, A-B REPEAT & KARAOKE PRO
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_03_AmbilightAndComfort",
@@ -1730,19 +1777,19 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 amber,
-                "03 / AUTO-ASPECT, KARAOKE STAGE, TOAST & AMBILIGHT",
-                "Zero-Distortion Scaling, Vocal Reduction, Now-Playing Toast & 3D Comfort",
-                "Every aspect, karaoke, toast, atmosphere, stereo, and comfort control runs locally per player on the GPU with zero extra cameras:\n\n" +
-                "  <color=#FCD34D><b>- True Auto-Aspect FitInside + AVPro Stride Fix:</b></color> Reads live texture dimensions (<b>_MainTex_TexelSize</b>), screen scale (<b>_ScreenAspect</b>) & <b>_AVProTexST</b> -- zero stretching on 16:9, 9:16 IRL Twitch, 4:3, 21:9 & idle posters.\n" +
-                "  <color=#FCD34D><b>- 3-Line Karaoke Stage + Opt-In Vocal Reduction:</b></color> Previous/Active/Next stage lyrics, LRCLIB fallback, <b>+/-2.0s</b> sync offset, <b>[Singer]</b> tags & opt-in server-side ffmpeg center-channel instrumental mode.\n" +
-                "  <color=#FCD34D><b>- In-World Now-Playing / Up-Next Screen Toast:</b></color> Subtle 5-second auto-fading banner along the top edge of MainScreen shows current & upcoming tracks (0 idle GPU cost when hidden).\n" +
-                "  <color=#FCD34D><b>- 9-Tap GPU Ambilight, 3D SBS/OU & Spatial Audio:</b></color> Off/Subtle/Vivid Ambilight, local 2D/SBS/OU, 6 Aspect Modes, headset Brightness/Gamma sliders & 2D/3D spatial audio.",
+                "03 / SMOOTH AUDIO FADE, DSP, A-B REPEAT & KARAOKE PRO",
+                "Zero-Distortion Auto-Aspect, 0.6s Fade, Audio Zones & Karaoke Stage",
+                "Studio-grade playback polish and local comfort running smoothly across PC, Quest, and iOS:\n\n" +
+                "  <color=#FCD34D><b>- 0.6s Smooth Audio Fade-In/Out & Audio Zones:</b></color> <b>VRVideoAudioLinkBridge</b> gently fades tracks on start/resume/pause and supports <b>SetZoneVolumeMultiplier()</b> without overwriting the user volume slider.\n" +
+                "  <color=#FCD34D><b>- 3-State Synced Loop & Synced A-B Repeat:</b></color> Cycle <b>Off / Single / Queue</b> (re-enqueues finished tracks to tail) and mark synced <b>A-B</b> repeat sections (auto-reset on track change).\n" +
+                "  <color=#FCD34D><b>- Karaoke Pro + Opt-In Audio DSP:</b></color> 3-Line Stage lyrics + LRCLIB + <b>+/-2.0s</b> sync + opt-in NS8 <b>loudnorm</b>, <b>0.75x-1.5x</b> speed, <b>+/-4st</b> pitch-shift & vocal reduction shown in the stage toast.\n" +
+                "  <color=#FCD34D><b>- Auto-Aspect FitInside, 9-Tap Ambilight & 3D SBS/OU:</b></color> Zero Twitch/9:16 distortion via <b>_AVProTexST</b>, local Brightness/Gamma sliders & 2D/3D spatial audio.",
                 "Shader: VRVideo/ScreenVisualizer + VRVideo/Ambilight  |  100% Local Comfort Controls",
                 mat,
                 false,
                 null);
 
-            // 9. Right Wall Alcove 1: 04 / 512 ROOMS, HOST MODE & WATCH-PARTY EVENT-SYNC
+            // 9. Right Wall Alcove 1: 04 / 512 ROOMS, UPVOTE QUEUE, PWA & WATCH-PARTY SYNC
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_04_ScalableRemote",
@@ -1750,19 +1797,19 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 emerald,
-                "04 / 512 ROOMS, HOST MODE & WATCH-PARTY EVENT-SYNC",
-                "Multi-Instance Watch Parties, Host/Guest Queue Control & World PIN",
-                "Engineered for public instances, DJ clubs, and synchronized multi-instance VRChat watch parties on one NS8 relay:\n\n" +
-                "  <color=#6EE7B7><b>- Multi-Instance Watch-Party (Event-Sync):</b></color> Server UTC start timestamps in <b>state.json</b> keep multiple VRChat instances on the same room aligned within ~1s (live streams stay on live edge).\n" +
-                "  <color=#6EE7B7><b>- Host Mode + Granular Queue Controls (Reorder / Delete / Guest Limit):</b></color> Host with PIN can Play Now, Move Next/Up/Down & Delete tracks; guests without PIN can only enqueue up to N items.\n" +
-                "  <color=#6EE7B7><b>- 512 Collision-Free Rooms + 512 Shared Media Pool + In-World PIN:</b></color> Auto-claims unused <b>/r/1</b>..<b>/r/512</b> rooms with world-only 4-digit PIN (<b>pinTag</b> verified) & 15-min abandoned auto-clear.\n" +
-                "  <color=#6EE7B7><b>- Multi-Language Web Portal (EN / DE / JA / FR / ES):</b></color> Radio, SoundCloud, Spotify & Karaoke chips, Playlist Import, local Favorites/History, Side QR & live VRChat heartbeat.",
-                "Live Multi-Language Portal: https://vrvideo.bls-isp.net   |   512 Rooms + 512 Shared Slots",
+                "04 / 512 ROOMS, UPVOTE QUEUE, PWA & WATCH-PARTY SYNC",
+                "Installable 5-Language Mobile PWA, Democratic Queue & Host Mode",
+                "Engineered for public instances, DJ clubs, and synchronized multi-instance VRChat watch parties:\n\n" +
+                "  <color=#6EE7B7><b>- Installable 5-Language PWA + Mobile Share-Target:</b></color> Install the Web Portal on Android/iOS (EN/DE/JA/FR/ES) and tap <b>Share -> VR-Video</b> from YouTube/SoundCloud/Spotify for 1-tap room enqueue.\n" +
+                "  <color=#6EE7B7><b>- Democratic Upvote Queue + Host Mode & World PIN:</b></color> Guests upvote upcoming songs (1 vote/client) to float favorites to the top, while Host Mode + 4-digit World PIN (<b>pinTag</b>) guard control.\n" +
+                "  <color=#6EE7B7><b>- Multi-Instance Watch-Party (Event-Sync):</b></color> Server UTC timestamps keep multiple VRChat instances on the same room aligned within ~1s (live streams remain on live edge).\n" +
+                "  <color=#6EE7B7><b>- 512 Collision-Free Rooms + 512 Shared Media Pool:</b></color> Auto-claims free <b>/r/1</b>..<b>/r/512</b> rooms with Side QR wing, Portable Remote QR & 15-min abandoned-room cleanup.",
+                "Live Multi-Language PWA Portal: https://vrvideo.bls-isp.net   |   512 Rooms + 512 Shared Slots",
                 mat,
                 false,
                 null);
 
-            // 10. Right Wall Alcove 2: 05 / FULL 2,048-ITEM SEARCH, SERIES & TOP CHARTS
+            // 10. Right Wall Alcove 2: 05 / FULL 2,048-ITEM SEARCH, SERIES & AUTO-DJ
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_05_SearchSeriesCatalog",
@@ -1770,19 +1817,19 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 indigo,
-                "05 / FULL 2,048-ITEM SEARCH, SERIES & TOP CHARTS",
-                "Explore Libraries, Community Charts & Dead-Link Hygiene",
-                "Browse and search huge self-hosted media libraries directly from the in-world VR Control Deck or mobile portal:\n\n" +
+                "05 / FULL 2,048-ITEM SEARCH, SERIES & 24/7 AUTO-DJ",
+                "Jellyfin, Plex & Navidrome Libraries + Scheduled Event Timetables",
+                "Browse huge self-hosted media libraries in VR and keep club rooms alive 24/7 without manual babysitting:\n\n" +
                 "  <color=#A5B4FC><b>- Full 2,048-Item In-World Search:</b></color> Filter across all 32 Server-List pages (2,048 media slots) instantaneously using the native VRChat keyboard.\n" +
-                "  <color=#A5B4FC><b>- 2-Level Series -> Season -> Episode Grouping:</b></color> Automatically groups TV shows and anime into clean <b>[SERIES]</b> folders in exact <b>S01E01</b> order, with 1-click <b>< Series</b> back navigation.\n" +
-                "  <color=#A5B4FC><b>- Community Top Charts (Play Counts) & Favorites/History:</b></color> Tracks popular community picks with <b>Recent / Top Charts</b> sorting plus 100% local browser Favorites & play history.\n" +
-                "  <color=#A5B4FC><b>- Chapters, SponsorBlock & 1-Click Dead-Link Scanner:</b></color> Jump YouTube chapters, auto-skip sponsors, and validate/prune broken Community links cleanly in the NS8 Cockpit.",
+                "  <color=#A5B4FC><b>- 2-Level Series -> Season -> Episode Grouping:</b></color> Automatically groups TV shows and anime from Jellyfin & Plex into <b>[SERIES]</b> folders in exact <b>S01E01</b> order, plus Navidrome/Subsonic music.\n" +
+                "  <color=#A5B4FC><b>- 24/7 Auto-DJ Fallback & Event Timetable Scheduler:</b></color> Automatically starts a fallback radio/playlist when connected rooms run dry and triggers scheduled DJ sets / Event-Sync shows on time.\n" +
+                "  <color=#A5B4FC><b>- Chapters, SponsorBlock, Top Charts & Dead-Link Scanner:</b></color> Jump chapters, auto-skip sponsors, browse Community Top Charts & prune dead links in NS8 Cockpit.",
                 "Up to 2,048 Server-List Slots + 256 Playlist Slots  |  100% Usable Inside VR",
                 mat,
                 false,
                 null);
 
-            // 11. Right Wall Alcove 3: 06 / FAIR-PLAY, MODERATION & PRIVACY ANALYTICS
+            // 11. Right Wall Alcove 3: 06 / OPS SUITE: DISCORD, YOUTUBE DIAGNOSTICS & BACKUP
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_06_FairPlayModeration",
@@ -1790,14 +1837,14 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 rose,
-                "06 / FAIR-PLAY, MODERATION & PRIVACY ANALYTICS",
-                "Safe, Balanced & Hardened for Public Instances & Club Events",
-                "Purpose-built moderation, security, and privacy-first operations keep cinema nights, karaoke parties, and clubs running smoothly:\n\n" +
-                "  <color=#FDA4AF><b>- Round-Robin Fair Queue & Host/Guest Limits:</b></color> Rotates playback fairly across every player who queued tracks, enforces per-guest limits in Host Mode & displays <b>[Singer]</b> prefixes.\n" +
-                "  <color=#FDA4AF><b>- Synced Vote-to-Skip (50% Quorum) & Approval Queue:</b></color> Ignores disconnected voters automatically and supports Everyone / Master / Owner / Approval lock modes plus In-World 4-digit Room PIN.\n" +
-                "  <color=#FDA4AF><b>- Privacy-Safe Cockpit Analytics (0 IPs / 0 Usernames):</b></color> 7-day aggregated resolve counts, cache-hit %, source mix & yt-dlp error rate in NS8 Cockpit with zero PII storage.\n" +
-                "  <color=#FDA4AF><b>- SSRF-Hardened NS8 Backend & Zero-Trust Admin Cockpit:</b></color> Blocks private-IP attacks, validates branding uploads, schedules 5.2s VRChat downloads & guards admin APIs via 0600 loopback token.",
-                "Hardened NethServer 8 Relay  |  Quest VRAM Safe  |  Zero-Allocation UdonSharp Loops",
+                "06 / FAIR-PLAY, DISCORD WEBHOOKS & YOUTUBE DIAGNOSTICS",
+                "Zero-Trust Operations, Moderation & Restic Backup Hardening",
+                "Built for long-running communities with effortless diagnostics, moderation, and zero-PII privacy:\n\n" +
+                "  <color=#FDA4AF><b>- Round-Robin Fair Queue, Vote-to-Skip & Approval Mode:</b></color> Fair rotation across players, 50% active-voter quorum, Everyone/Master/Owner/Approval lock modes & In-World PIN.\n" +
+                "  <color=#FDA4AF><b>- YouTube Anti-Bot Diagnostics, Cookies (0600) & PO-Token/Proxy:</b></color> Run live extraction probes right inside NS8 Cockpit and upload Netscape cookies or PO-Token URLs safely with strict redaction.\n" +
+                "  <color=#FDA4AF><b>- Discord Webhooks (Events, Live ON AIR & yt-dlp Alerts):</b></color> Debounced SSRF-validated notifications keep staff & community channels informed automatically.\n" +
+                "  <color=#FDA4AF><b>- Privacy-Safe Analytics & Full NS8 Restic Backup:</b></color> 7-day metrics (0 IPs/PII), zero-trust 0600 loopback actions & complete state backup (profiles, live channels, schedules, branding).",
+                "Hardened NethServer 8 v2.0.0 Relay  |  Quest VRAM Safe  |  Zero-Allocation UdonSharp Loops",
                 mat,
                 false,
                 null);
@@ -1810,20 +1857,20 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 rose,
-                "07 / COMPARISON MATRIX -- VR-VIDEO v1.9.0 VS. TRADITIONAL PLAYERS",
-                "10 Reasons World Creators Upgrade to VR-Video v1.9.0",
-                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v1.9.0</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
-                "<color=#FDA4AF><b>01. Extractor Updates</b></color><pos=24%><color=#6EE7B7>Zero-reupload central NS8 yt-dlp</color><pos=64%><color=#94A3B8>Worlds break on platform changes</color>\n" +
-                "<color=#FDA4AF><b>02. Event Branding</b></color><pos=24%><color=#6EE7B7>Live Idle Poster Swap (0 Re-Upload)</color><pos=64%><color=#94A3B8>Baked static logo or black idle</color>\n" +
-                "<color=#FDA4AF><b>03. Watch-Party Sync</b></color><pos=24%><color=#6EE7B7>Multi-Instance Event-Sync (~1s)</color><pos=64%><color=#94A3B8>Single-instance sync only</color>\n" +
-                "<color=#FDA4AF><b>04. Radio & Playlists</b></color><pos=24%><color=#6EE7B7>40k Radio + YT/SC Sets + Spotify</color><pos=64%><color=#94A3B8>Manual single-URL pasting</color>\n" +
-                "<color=#FDA4AF><b>05. Karaoke Stage</b></color><pos=24%><color=#6EE7B7>3-Line Lyrics + Vocal Reduce + Sync</color><pos=64%><color=#94A3B8>Absent in standard VRC players</color>\n" +
-                "<color=#FDA4AF><b>06. Host & Security</b></color><pos=24%><color=#6EE7B7>Host Mode + Reorder + World PIN</color><pos=64%><color=#94A3B8>No remote or hijackable queues</color>\n" +
-                "<color=#FDA4AF><b>07. Twitch & AVPro</b></color><pos=24%><color=#6EE7B7>Auto-Aspect Fit + ST Stride Fix</color><pos=64%><color=#94A3B8>Stretched 9:16/4:3 & cropped HLS</color>\n" +
-                "<color=#FDA4AF><b>08. Audio & Toasts</b></color><pos=24%><color=#6EE7B7>5 Themes + Cover + 5s Track Toast</color><pos=64%><color=#94A3B8>Black screen; no up-next banner</color>\n" +
-                "<color=#FDA4AF><b>09. Library & Charts</b></color><pos=24%><color=#6EE7B7>2,048 Search + Series + Top Charts</color><pos=64%><color=#94A3B8>Manual page-by-page clicking</color>\n" +
-                "<color=#FDA4AF><b>10. Ops & Analytics</b></color><pos=24%><color=#6EE7B7>Link Scanner + Privacy Analytics</color><pos=64%><color=#94A3B8>No link checks or health metrics</color>",
-                "Direct-First Offline Safety Combined With Studio-Grade Cinema, Radio, Karaoke, Club & Watch-Party Features",
+                "07 / COMPARISON MATRIX -- VR-VIDEO v2.0.0 VS. TRADITIONAL PLAYERS",
+                "10 Reasons World Creators Upgrade to VR-Video v2.0.0",
+                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v2.0.0</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
+                "<color=#FDA4AF><b>01. Creator Event-API</b></color><pos=24%><color=#6EE7B7>Standard Events + Cinema Lighting Hook</color><pos=64%><color=#94A3B8>Custom hacks or no lighting hooks</color>\n" +
+                "<color=#FDA4AF><b>02. Portable Remote</b></color><pos=24%><color=#6EE7B7>Grabbable VRCPickup Tablet + Dock</color><pos=64%><color=#94A3B8>Walk back to fixed wall panel</color>\n" +
+                "<color=#FDA4AF><b>03. Live DJ & Auto-DJ</b></color><pos=24%><color=#6EE7B7>HTTPS Push-HLS + 24/7 Timetable</color><pos=64%><color=#94A3B8>External RTMP server + manual play</color>\n" +
+                "<color=#FDA4AF><b>04. Audio Polish</b></color><pos=24%><color=#6EE7B7>0.6s Fade + Zones + DSP Pitch/Norm</color><pos=64%><color=#94A3B8>Abrupt audio cuts & uneven volume</color>\n" +
+                "<color=#FDA4AF><b>05. Loop & A-B Repeat</b></color><pos=24%><color=#6EE7B7>3-State Loop + Synced A-B Repeat</color><pos=64%><color=#94A3B8>Single binary loop toggle only</color>\n" +
+                "<color=#FDA4AF><b>06. Multi-Zone & World</b></color><pos=24%><color=#6EE7B7>Secondary Aspect + 16 World Profiles</color><pos=64%><color=#94A3B8>1 aspect & 1 server per world</color>\n" +
+                "<color=#FDA4AF><b>07. PWA & Upvotes</b></color><pos=24%><color=#6EE7B7>Share-Target PWA + Upvote Queue</color><pos=64%><color=#94A3B8>No mobile app or crowd voting</color>\n" +
+                "<color=#FDA4AF><b>08. Library & Radio</b></color><pos=24%><color=#6EE7B7>Jellyfin/Plex/Subsonic + 40k Radio</color><pos=64%><color=#94A3B8>Manual single-URL pasting</color>\n" +
+                "<color=#FDA4AF><b>09. Karaoke & Visuals</b></color><pos=24%><color=#6EE7B7>3-Line Lyrics + Pitch + 5 Visualizers</color><pos=64%><color=#94A3B8>Black screen; no karaoke stage</color>\n" +
+                "<color=#FDA4AF><b>10. Ops & Diagnostics</b></color><pos=24%><color=#6EE7B7>YT Probe/Cookies + Discord + Restic</color><pos=64%><color=#94A3B8>Worlds break silently on YT changes</color>",
+                "Direct-First Offline Safety Combined With Studio-Grade Cinema, Live-DJ, Radio, Karaoke & Watch-Party Suite",
                 mat,
                 false,
                 null,
@@ -1837,14 +1884,14 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 cyan,
-                "08 / FOR WORLD CREATORS -- 1-CLICK VCC SETUP & 3 SKINS",
-                "Install com.vrvideo.player v1.9.0 via VRChat Creator Companion",
-                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v1.9.0</b> and drop in one of <b>3 self-contained Creator Prefab Skins</b>:\n\n" +
-                "  <color=#7DD3FC><b>1. VRVideo_ModernGlass.prefab:</b></color> Floating dark-glass 4-tab Control Deck + Auto-Aspect screen + Idle Branding + 5s Now-Playing Toast + Ambilight + 3-line Karaoke.\n" +
-                "  <color=#7DD3FC><b>2. VRVideo_CinemaConsole.prefab:</b></color> Tilted cinema podium + widescreen bezel + room Ambilight panels + Now-Playing Toast + 3-line Karaoke/CC bar.\n" +
-                "  <color=#7DD3FC><b>3. VRVideo_ClubDJDeck.prefab:</b></color> Compact DJ desk + 2 dedicated visualizerOnlyRenderers[] towers + Club Plasma & Vivid Ambilight + Event Branding.\n\n" +
-                "<color=#7DD3FC><b>1-Click Editor Tool (Tools -> VR-Video -> Player Setup & NS8 Baker):</b></color>\n" +
-                "  Spawn rigs, auto-link AudioLink, wire Ambilight/Karaoke/Toast, import offline playlists, or bake your own self-hosted NethServer 8 relay.\n" +
+                "08 / FOR WORLD CREATORS -- 1-CLICK VCC SETUP & 4 PREFABS",
+                "Install com.vrvideo.player v2.0.0 via VRChat Creator Companion",
+                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.0.0</b> and drop in any of <b>4 self-contained Creator Prefabs</b>:\n\n" +
+                "  <color=#7DD3FC><b>1. VRVideo_ModernGlass.prefab:</b></color> Floating dark-glass 4-tab Deck (3-State Loop + A-B Repeat) + Auto-Aspect + Event Branding + Toast + Ambilight.\n" +
+                "  <color=#7DD3FC><b>2. VRVideo_CinemaConsole.prefab:</b></color> Tilted cinema podium + widescreen bezel + room Ambilight panels + Karaoke/CC bar + Lighting Hook ready.\n" +
+                "  <color=#7DD3FC><b>3. VRVideo_ClubDJDeck.prefab:</b></color> Compact DJ desk + 2 visualizerOnlyRenderers[] towers + Club Plasma & Vivid Ambilight + Live-HLS ready.\n" +
+                "  <color=#7DD3FC><b>4. VRVideo_PortableRemote.prefab (NEW):</b></color> Grabbable VRCPickup tablet with transport, volume, Loop/A-B, Room QR & 1-click Dock snap-back.\n\n" +
+                "<color=#7DD3FC><b>1-Click Editor Tool (Tools -> VR-Video -> Player Setup & NS8 Baker):</b></color> Spawn rigs, bake NS8 v2.0.0 + World Profile Slug, wire AudioLink & Lighting Hook.\n" +
                 "  1-Click VCC: <b>generablack.github.io/VR-Video</b>   |   GitHub: <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge: <b>github.com/BLS-ISP/ns8-nethforge</b>",
                 "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  PC, Quest & iOS Ready",
                 mat,
@@ -2295,6 +2342,136 @@ namespace VRVideo.TestWorld
             l.shadows = LightShadows.None;
         }
 
+        // ------------------------------------------------------------------
+        // v2.0.0 Showcase Props: Secondary Zone Monitor, Portable Remote Station & Club Accent Rings
+        // ------------------------------------------------------------------
+
+        private static Renderer BuildBarDjPreviewMonitor(
+            Transform envParent,
+            Transform rigParent,
+            Renderer mainScreenRenderer,
+            MaterialPalette mat)
+        {
+            GameObject station = new GameObject("BarDjPreviewMonitorStation");
+            station.transform.SetParent(envParent, false);
+            station.transform.localPosition = new Vector3(-2.72f, 0f, -1.90f);
+            station.transform.localRotation = Quaternion.Euler(0f, 26f, 0f);
+
+            // Sculptural walnut & gunmetal floor stand
+            CreateBox(station.transform, "StandBase", new Vector3(0f, 0.04f, 0f), new Vector3(0.68f, 0.08f, 0.44f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(station.transform, "StandLed", new Vector3(0f, 0.02f, -0.225f), new Vector3(0.58f, 0.02f, 0.015f), mat.LedViolet, Vector3.zero, false, false);
+            CreateBox(station.transform, "StandColumn", new Vector3(0f, 0.62f, 0.06f), new Vector3(0.11f, 1.12f, 0.11f), mat.Gunmetal, Vector3.zero, true, true);
+            CreateBox(station.transform, "MonitorBezel", new Vector3(0f, 1.50f, 0.03f), new Vector3(1.36f, 0.80f, 0.05f), mat.BezelDark, new Vector3(-6f, 0f, 0f), true, true);
+            CreateBox(station.transform, "MonitorTrim", new Vector3(0f, 1.50f, 0.055f), new Vector3(1.42f, 0.86f, 0.025f), mat.Gunmetal, new Vector3(-6f, 0f, 0f), false, false);
+
+            GameObject screenQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            screenQuad.name = "BarDjPreviewScreen";
+            screenQuad.transform.SetParent(rigParent, false);
+            screenQuad.transform.position = station.transform.TransformPoint(new Vector3(0f, 1.50f, -0.004f));
+            screenQuad.transform.rotation = station.transform.rotation * Quaternion.Euler(-6f, 0f, 0f);
+            screenQuad.transform.localScale = new Vector3(1.28f, 0.72f, 1f);
+            Collider col = screenQuad.GetComponent<Collider>();
+            if (col != null) UnityEngine.Object.DestroyImmediate(col);
+            Renderer r = screenQuad.GetComponent<Renderer>();
+            if (mainScreenRenderer != null)
+            {
+                r.sharedMaterial = mainScreenRenderer.sharedMaterial;
+            }
+
+            CreateCompactBanner(
+                station.transform,
+                "BarDjPreviewPlaque",
+                new Vector3(0f, 2.08f, -0.02f),
+                new Vector3(-6f, 0f, 0f),
+                new Vector2(1.38f, 0.24f),
+                new Color(0.68f, 0.38f, 0.98f, 1f),
+                "BAR / DJ PREVIEW MONITOR (16:9)",
+                "VRVideoScreenManager -> secondaryScreens[]",
+                mat);
+
+            return r;
+        }
+
+        private static VRVideoPortableRemote BuildPortableRemoteLoungeStation(
+            Transform envParent,
+            Transform rigParent,
+            VRVideoPlayerCore core,
+            VRVideoAudioLinkBridge audioBridge,
+            VRVideoRemoteClient remote,
+            MaterialPalette mat)
+        {
+            GameObject table = new GameObject("PortableRemoteSideTable");
+            table.transform.SetParent(envParent, false);
+            table.transform.localPosition = new Vector3(2.25f, 0f, -2.50f);
+            table.transform.localRotation = Quaternion.Euler(0f, -24f, 0f);
+
+            // Walnut & gunmetal lounge side table + glowing dock cradle (top at y = 0.78m)
+            CreateBox(table.transform, "TablePlinth", new Vector3(0f, 0.03f, 0f), new Vector3(0.56f, 0.06f, 0.44f), mat.BezelDark, Vector3.zero, true, true);
+            CreateBox(table.transform, "TablePedestal", new Vector3(0f, 0.40f, 0f), new Vector3(0.14f, 0.70f, 0.14f), mat.Gunmetal, Vector3.zero, true, true);
+            CreateBox(table.transform, "TableTop", new Vector3(0f, 0.76f, 0f), new Vector3(0.62f, 0.05f, 0.48f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(table.transform, "DockPad", new Vector3(0f, 0.795f, 0.02f), new Vector3(0.44f, 0.02f, 0.28f), mat.BezelDark, Vector3.zero, false, false);
+            CreateBox(table.transform, "DockLedStrip", new Vector3(0f, 0.795f, -0.125f), new Vector3(0.40f, 0.018f, 0.018f), mat.LedCyan, Vector3.zero, false, false);
+
+            CreateCompactBanner(
+                table.transform,
+                "PortableRemotePlaque",
+                new Vector3(0f, 0.46f, -0.16f),
+                Vector3.zero,
+                new Vector2(0.66f, 0.20f),
+                new Color(0.20f, 0.84f, 0.62f, 1f),
+                "PORTABLE REMOTE (GRAB)",
+                "VRVideo_PortableRemote.prefab",
+                mat);
+
+            GameObject dockObj = new GameObject("PortableRemoteHomeDock");
+            dockObj.transform.SetParent(table.transform, false);
+            dockObj.transform.localPosition = new Vector3(0f, 0.92f, 0.01f);
+            dockObj.transform.localRotation = Quaternion.Euler(26f, 0f, 0f);
+
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.vrvideo.player/Runtime/Prefabs/VRVideo_PortableRemote.prefab");
+            GameObject tabletObj;
+            if (prefab != null)
+            {
+                tabletObj = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            }
+            else
+            {
+                tabletObj = VRVideoSetupWindow.CreatePortableRemotePrefabObject("Assets/VRVideoGenerated", false);
+            }
+            tabletObj.name = "VRVideo_PortableRemote";
+            tabletObj.transform.SetParent(rigParent, true);
+            tabletObj.transform.position = dockObj.transform.position;
+            tabletObj.transform.rotation = dockObj.transform.rotation;
+
+            VRVideoPortableRemote pr = tabletObj.GetComponent<VRVideoPortableRemote>();
+            if (pr != null)
+            {
+                pr.core = core;
+                pr.audioLinkBridge = audioBridge;
+                pr.remoteClient = remote;
+                pr.homeTransform = dockObj.transform;
+                UdonSharpEditorUtility.CopyProxyToUdon(pr);
+                EditorUtility.SetDirty(pr);
+            }
+
+            return pr;
+        }
+
+        private static GameObject BuildClubAudioAccentRings(Transform envParent, MaterialPalette mat)
+        {
+            GameObject ringsRoot = new GameObject("ClubAudioAccentRings");
+            ringsRoot.transform.SetParent(envParent, false);
+
+            // Neon club accent frames flanking the speaker stacks & stage apron (toggled ON by VRVideoCinemaLightingHook during Audio Club mode)
+            CreateBox(ringsRoot.transform, "ClubRingLeftTop", new Vector3(-7.40f, 3.38f, 10.12f), new Vector3(1.16f, 0.05f, 0.05f), mat.LedCyan, new Vector3(0f, 14f, 0f), false, false);
+            CreateBox(ringsRoot.transform, "ClubRingLeftBottom", new Vector3(-7.40f, 0.24f, 10.12f), new Vector3(1.16f, 0.05f, 0.05f), mat.LedViolet, new Vector3(0f, 14f, 0f), false, false);
+            CreateBox(ringsRoot.transform, "ClubRingRightTop", new Vector3(7.40f, 3.38f, 10.12f), new Vector3(1.16f, 0.05f, 0.05f), mat.LedViolet, new Vector3(0f, -14f, 0f), false, false);
+            CreateBox(ringsRoot.transform, "ClubRingRightBottom", new Vector3(7.40f, 0.24f, 10.12f), new Vector3(1.16f, 0.05f, 0.05f), mat.LedCyan, new Vector3(0f, -14f, 0f), false, false);
+            CreateBox(ringsRoot.transform, "ClubStageApronGlow", new Vector3(0f, 0.57f, 8.95f), new Vector3(13.6f, 0.04f, 0.06f), mat.LedViolet, Vector3.zero, false, false);
+
+            return ringsRoot;
+        }
+
         private static TMP_FontAsset ResolveDefaultTmpFont()
         {
             TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
@@ -2350,10 +2527,12 @@ namespace VRVideo.TestWorld
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoScreenManager.cs",
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoAudioLinkBridge.cs",
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoBackendBridge.cs",
+                "Packages/com.vrvideo.player/Runtime/Core/VRVideoCinemaLightingHook.cs",
                 "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoVisualizerDriver.cs",
                 "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoAmbilightDriver.cs",
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoUIController.cs",
-                "Packages/com.vrvideo.player/Runtime/UI/VRVideoSubtitleController.cs"
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoSubtitleController.cs",
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoPortableRemote.cs"
             };
 
             bool createdAny = false;
@@ -2524,7 +2703,7 @@ namespace VRVideo.TestWorld
                 "  <color=#7DD3FC><b>[IN 3] 256 Catalog + 2,048 Server Lists:</b></color> Auto-pulls Jellyfin, Navidrome, Plex, M3U, JSON & Community lists; call <b>PlayRemoteSlot(i)</b> or <b>PlayServerListSlot(...)</b>.\n" +
                 "  <color=#7DD3FC><b>[IN 4] Zero-Code Wall Buttons (Try Below!):</b></color> Point any Unity UI <b>Button.onClick</b> to <b>SendCustomEvent</b> (<b>OnPlayPausePressed</b>, <b>OnNextPressed</b>, <b>OnLoopPressed</b>, <b>OnMutePressed</b>).\n" +
                 "  <color=#7DD3FC><b>[IN 5] Sync & Moderation Knobs:</b></color> Configure <b>defaultLockMode</b>, <b>autoFallbackToNs8OnError</b>, <b>autoActivateRemoteRoomOnStart</b> & <b>voteSkipRatio</b> in Inspector.",
-                "Drop-In Skins: VRVideo_ModernGlass  |  VRVideo_CinemaConsole  |  VRVideo_ClubDJDeck",
+                "Drop-In Prefabs: ModernGlass  |  CinemaConsole  |  ClubDJDeck  |  PortableRemote",
                 mat,
                 false,
                 null,
@@ -2655,11 +2834,11 @@ namespace VRVideo.TestWorld
                 "CREATOR OUTPUTS  |  5 LIVE WORLD OUTPUTS & UDON HOOKS",
                 "Reusable Outputs You Can Bind to Any World Object",
                 "Connect unlimited screens, Ambilight walls, speakers, subtitle bars, and custom Udon scripts in seconds:\n\n" +
-                "  <color=#6EE7B7><b>[OUT 1] Unlimited Multi-Screens (Left Monitor):</b></color> Drag any <b>MeshRenderer</b> (using <b>VRVideo/ScreenVisualizer</b>) into <b>VRVideoScreenManager.screenRenderers[]</b> for synced video + 5 visualizers.\n" +
-                "  <color=#6EE7B7><b>[OUT 2] Real-Time GPU Ambilight (Right Panel):</b></color> Drag walls, coves or strips (using <b>VRVideo/Ambilight</b>) into <b>VRVideoAmbilightDriver.ambilightRenderers[]</b> -- zero extra cameras.\n" +
-                "  <color=#6EE7B7><b>[OUT 3] AudioLink + Multi-Speaker Audio:</b></color> Assign <b>VRVideoAudioLinkBridge.audioLinkBehaviour</b> & <b>extraSpeakers[]</b> for synced volume, mute & 2D/3D spatial blend.\n" +
-                "  <color=#6EE7B7><b>[OUT 4] World-Space Subtitles (SRT/VTT):</b></color> Wire any <b>TextMeshProUGUI</b> to <b>VRVideoSubtitleController.subtitleText</b> & <b>subtitleBackground</b> (local S/M/L sizing).\n" +
-                "  <color=#6EE7B7><b>[OUT 5] UdonSharp Event Listeners:</b></color> Add scripts to <b>VRVideoPlayerCore.uiListeners[]</b> for <b>OnVRVideoStateChanged</b>, <b>Catalog</b>, <b>Cover</b>, <b>Subtitles</b> & <b>RoomQr</b> events.",
+                "  <color=#6EE7B7><b>[OUT 1] Multi-Screens & Secondary Zones:</b></color> Drag MeshRenderers into <b>screenRenderers[]</b> or <b>secondaryScreens[]</b> (per-screen aspect overrides).\n" +
+                "  <color=#6EE7B7><b>[OUT 2] Real-Time GPU Ambilight (Right):</b></color> Drag walls, coves or strips into <b>ambilightRenderers[]</b> (<b>VRVideo/Ambilight</b>, zero extra cameras).\n" +
+                "  <color=#6EE7B7><b>[OUT 3] AudioLink, Smooth Fade & Zones:</b></color> Assign <b>audioLinkBehaviour</b> & <b>extraSpeakers[]</b> for 0.6s fade, <b>SetZoneVolumeMultiplier()</b> & 2D/3D blend.\n" +
+                "  <color=#6EE7B7><b>[OUT 4] Subtitles & Karaoke Pro Toast:</b></color> Wire TMP UI to <b>VRVideoSubtitleController</b> for 3-line Karaoke lyrics & 5s stage callouts.\n" +
+                "  <color=#6EE7B7><b>[OUT 5] Creator Event-API & Lighting Hook:</b></color> Add scripts to <b>creatorEventListeners[]</b> (<b>TrackStarted</b>, <b>PlaybackState</b>, <b>AudioMode</b>) or <b>VRVideoCinemaLightingHook</b>.",
                 "Test all live outputs below -- the monitor & Ambilight panel react immediately!",
                 mat,
                 false,

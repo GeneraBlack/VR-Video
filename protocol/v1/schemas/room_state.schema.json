@@ -41,6 +41,17 @@
     "pinProtected": {
       "type": "boolean"
     },
+    "upvoteQueueEnabled": {
+      "type": "boolean"
+    },
+    "autoDjUrl": {
+      "type": "string",
+      "maxLength": 2048
+    },
+    "autoDjTitle": {
+      "type": "string",
+      "maxLength": 160
+    },
     "items": {
       "type": "array",
       "maxItems": 16,
@@ -104,6 +115,26 @@
             "type": "boolean"
           },
           "playNow": {
+            "type": "boolean"
+          },
+          "vocalReduce": {
+            "type": "boolean"
+          },
+          "votes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pitchSemitones": {
+            "type": "integer",
+            "minimum": -4,
+            "maximum": 4
+          },
+          "playbackSpeed": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 2.0
+          },
+          "normalizeAudio": {
             "type": "boolean"
           },
           "sourceUrl": {

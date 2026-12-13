@@ -4,15 +4,18 @@ import asyncio
 import json
 import logging
 import re
+import shutil
 import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import httpx
 
+from . import MAX_COOKIES_BYTES
 from .community import sanitize_text
 from .models import (
     DEFAULT_AUDIO_EXTENSIONS,
@@ -39,6 +42,93 @@ MAX_SPONSORBLOCK_CACHE_ENTRIES = 1024
 MAX_AVAILABLE_AT_WAIT_SECONDS = 25.0
 AVAILABLE_AT_SAFETY_BUFFER_SECONDS = 1.0
 _YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
+_URL_CREDENTIALS_RE = re.compile(r"(https?|socks5h?|socks4a?)://[^/\s@]+@", re.IGNORECASE)
+_QUERY_SECRET_RE = re.compile(r"([?&](?:api_key|apikey|token|x-emby-token|x-plex-token|password|key)=)[^&\s\"']+", re.IGNORECASE)
+_DISCORD_SECRET_RE = re.compile(r"https?://(?:discord\.com|discordapp\.com)/api/webhooks/[^/\s\"']+/[^\s\"']+", re.IGNORECASE)
+_PEERTUBE_WATCH_RE = re.compile(r"^/(?:w/[A-Za-z0-9]{6,32}|videos/watch/[A-Za-z0-9-]{6,64})(?:/|$)")
+_BOT_DETECT_PATTERNS: tuple[str, ...] = (
+    "sign in to confirm",
+    "not a bot",
+    "confirm you're not a bot",
+    "bot check",
+    "po token",
+    "use --cookies",
+    "too many requests",
+    "http error 429",
+)
+
+
+def redact_secrets(
+    text: str,
+    settings: ServerSettings | None = None,
+    *,
+    cookies_path: Path | None = None,
+) -> str:
+    """Redact proxy credentials, PO-token URLs, cookie paths, and API tokens from logs/errors."""
+    out = str(text or "")
+    if settings is not None:
+        for secret_val in (
+            settings.ytdlpProxyUrl,
+            settings.ytdlpPoTokenProviderUrl,
+            settings.discordWebhookUrl,
+        ):
+            clean_val = (secret_val or "").strip()
+            if clean_val and clean_val in out:
+                out = out.replace(clean_val, "[REDACTED]")
+    if cookies_path is not None:
+        cp = str(cookies_path)
+        if cp and cp in out:
+            out = out.replace(cp, "[COOKIES_FILE]")
+    out = _URL_CREDENTIALS_RE.sub(r"\1://***@", out)
+    out = _QUERY_SECRET_RE.sub(r"\1[REDACTED]", out)
+    out = _DISCORD_SECRET_RE.sub("https://discord.com/api/webhooks/***/***", out)
+    return out
+
+
+def validate_netscape_cookies(raw_text: str) -> tuple[str, int]:
+    """Validate Netscape HTTP Cookie File format (max 512 KB) and return `(normalized_text, cookie_count)`."""
+    if not isinstance(raw_text, str):
+        raise ValueError("Cookies payload must be a UTF-8 string.")
+    cleaned = raw_text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    encoded = cleaned.encode("utf-8")
+    if len(encoded) == 0:
+        raise ValueError("Cookies file is empty.")
+    if len(encoded) > MAX_COOKIES_BYTES:
+        raise ValueError(f"Cookies file exceeds the {MAX_COOKIES_BYTES} byte limit.")
+
+    cookie_count = 0
+    for line in cleaned.split("\n"):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#HttpOnly_"):
+            candidate = stripped[len("#HttpOnly_"):]
+        elif stripped.startswith("#"):
+            continue
+        else:
+            candidate = stripped
+        cols = candidate.split("\t")
+        if len(cols) != 7:
+            raise ValueError("Invalid Netscape cookies.txt line: expected 7 tab-separated columns.")
+        domain, include_sub, path, secure, expiry, name, _val = cols
+        if not domain or not path or not name:
+            raise ValueError("Invalid Netscape cookies.txt line: missing domain, path, or cookie name.")
+        if include_sub.upper() not in ("TRUE", "FALSE") or secure.upper() not in ("TRUE", "FALSE"):
+            raise ValueError("Invalid Netscape cookies.txt line: boolean flags must be TRUE or FALSE.")
+        if not expiry.isdigit():
+            raise ValueError("Invalid Netscape cookies.txt line: expiry must be a non-negative integer.")
+        cookie_count += 1
+
+    if cookie_count == 0:
+        raise ValueError("Cookies file contains no valid Netscape cookie entries.")
+
+    if not cleaned.startswith("#"):
+        cleaned = "# Netscape HTTP Cookie File\n" + cleaned
+    if not cleaned.endswith("\n"):
+        cleaned += "\n"
+    if len(cleaned.encode("utf-8")) > MAX_COOKIES_BYTES:
+        raise ValueError(f"Cookies file exceeds the {MAX_COOKIES_BYTES} byte limit.")
+    return cleaned, cookie_count
 
 
 def extract_youtube_video_id(url: str) -> str | None:
@@ -240,6 +330,24 @@ def infer_media_type_hint(
     if host == "youtube.com" or host.endswith(".youtube.com"):
         if path.startswith("/live/") or (norm_path.endswith("/live") and len(norm_path) > len("/live")):
             return "live"
+
+    if host in ("vimeo.com", "www.vimeo.com", "player.vimeo.com"):
+        if "/event/" in path or path.startswith("/live/"):
+            return "live"
+        return "video"
+
+    if host == "live.bilibili.com":
+        return "live"
+    if host in ("bilibili.com", "www.bilibili.com", "m.bilibili.com", "b23.tv"):
+        return "video"
+
+    if host == "live.nicovideo.jp":
+        return "live"
+    if host in ("nicovideo.jp", "www.nicovideo.jp", "sp.nicovideo.jp", "nico.ms"):
+        return "video"
+
+    if _PEERTUBE_WATCH_RE.match(parsed.path or ""):
+        return "video"
 
     return detect_media_type_from_url(url, audio_extensions) or "video"
 
@@ -574,6 +682,7 @@ class MediaResolver:
         max_cache_entries: int = MAX_CACHE_ENTRIES,
         max_concurrent_extractions: int = MAX_CONCURRENT_EXTRACTIONS,
         http_client: httpx.AsyncClient | None = None,
+        data_dir: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.updater = updater
@@ -581,11 +690,47 @@ class MediaResolver:
         self._resolve_dns = resolve_dns
         self._max_cache_entries = max(16, max_cache_entries)
         self._http_client = http_client
+        self._data_dir = data_dir
         self._clock = clock
         self._cache: OrderedDict[tuple[str, Platform, bool], ResolvedStream] = OrderedDict()
         self._inflight: dict[tuple[str, Platform, bool], asyncio.Task[ResolvedStream]] = {}
         self._semaphore = asyncio.Semaphore(max(1, max_concurrent_extractions))
         self._sb_cache: OrderedDict[str, tuple[float, list[list[float]]]] = OrderedDict()
+
+    def set_data_dir(self, data_dir: Path | None) -> None:
+        self._data_dir = data_dir
+
+    def cookies_file_path(self) -> Path | None:
+        if self._data_dir is None:
+            return None
+        return self._data_dir / "ytdlp-cookies.txt"
+
+    def has_valid_cookies(self) -> bool:
+        path = self.cookies_file_path()
+        if path is None:
+            return False
+        try:
+            return path.is_file() and path.stat().st_size > 0
+        except OSError:
+            return False
+
+    def build_auth_args(self, settings: ServerSettings) -> list[str]:
+        """Build optional yt-dlp cookies, proxy, and PO-Token provider CLI flags."""
+        args: list[str] = []
+        cookies_path = self.cookies_file_path()
+        if cookies_path is not None:
+            try:
+                if cookies_path.is_file() and cookies_path.stat().st_size > 0:
+                    args.extend(["--cookies", str(cookies_path)])
+            except OSError:
+                pass
+        proxy_url = (settings.ytdlpProxyUrl or "").strip()
+        if proxy_url:
+            args.extend(["--proxy", proxy_url])
+        po_url = (settings.ytdlpPoTokenProviderUrl or "").strip()
+        if po_url:
+            args.extend(["--extractor-args", f"youtubepot-bgutilhttp:base_url={po_url}"])
+        return args
 
     def set_http_client(self, client: httpx.AsyncClient | None) -> None:
         self._http_client = client
@@ -765,7 +910,13 @@ class MediaResolver:
             if self._inflight.get(cache_key) is task:
                 self._inflight.pop(cache_key, None)
 
-    async def _run_ytdlp_json(self, args: list[str], timeout_s: float) -> dict:
+    async def _run_ytdlp_json(
+        self,
+        args: list[str],
+        timeout_s: float,
+        *,
+        settings: ServerSettings | None = None,
+    ) -> dict:
         cmd, env = self.updater.build_ytdlp_command(args)
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -787,7 +938,8 @@ class MediaResolver:
             raise
 
         if proc.returncode != 0:
-            err_text = stderr.decode("utf-8", errors="replace").strip()
+            raw_err = stderr.decode("utf-8", errors="replace").strip()
+            err_text = redact_secrets(raw_err, settings, cookies_path=self.cookies_file_path())
             err_lines = err_text.splitlines()
             logger.warning("yt-dlp failed (rc=%s): %s", proc.returncode, err_lines[-1] if err_lines else "")
             low_err = err_text.lower()
@@ -795,7 +947,7 @@ class MediaResolver:
                 message = "Twitch channel is currently offline."
             elif "live stream recording is not available" in low_err or "live event will begin" in low_err:
                 message = "Livestream is currently offline or unavailable."
-            elif "sign in to confirm" in low_err:
+            elif "sign in to confirm" in low_err or "not a bot" in low_err:
                 message = "Upstream platform requested verification (bot check)."
             else:
                 message = "Upstream media extraction failed."
@@ -809,6 +961,88 @@ class MediaResolver:
         if not isinstance(data, dict):
             raise ExtractionError("Media extractor returned unexpected payload.")
         return data
+
+    async def detect_deno_version(self) -> str:
+        """Detect installed Deno runtime version (returns empty string if unavailable)."""
+        exe = shutil.which("deno")
+        if not exe:
+            return ""
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                exe,
+                "--version",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=3.0)
+            if proc.returncode != 0:
+                return ""
+            first = stdout.decode("utf-8", errors="replace").strip().splitlines()
+            return first[0][:80] if first else ""
+        except Exception:
+            return ""
+
+    async def run_diagnostic_probe(self, url: str, settings: ServerSettings) -> dict[str, Any]:
+        """Run a bounded 20s yt-dlp diagnostic extraction probe with full secret redaction."""
+        validated = await validate_external_url_async(
+            url,
+            allowed_domains=settings.allowedDomains or None,
+            blocked_domains=settings.blockedDomains or None,
+            dns_resolver=self._dns_resolver,
+            resolve_dns=self._resolve_dns,
+        )
+        ytdlp_ver = self.updater.detect_version_sync()
+        deno_ver = await self.detect_deno_version()
+        has_cookies = self.has_valid_cookies()
+
+        args = [
+            "--no-config",
+            "--no-warnings",
+            "--no-playlist",
+            "--skip-download",
+            *ytdlp_js_runtime_args(),
+            *self.build_auth_args(settings),
+            "--socket-timeout",
+            "15",
+            "-J",
+            "--",
+            validated,
+        ]
+        try:
+            async with self._semaphore:
+                info = await self._run_ytdlp_json(args, timeout_s=20.0, settings=settings)
+        except ExtractionError as exc:
+            haystack = f"{exc}\n{exc.stderr}".lower()
+            bot_suspected = any(pat in haystack for pat in _BOT_DETECT_PATTERNS)
+            raw_summary = exc.stderr.splitlines()[-1] if exc.stderr.strip() else str(exc)
+            redacted = redact_secrets(raw_summary, settings, cookies_path=self.cookies_file_path())[:240]
+            return {
+                "ok": False,
+                "title": "",
+                "duration": 0.0,
+                "formatCount": 0,
+                "ytdlpVersion": ytdlp_ver,
+                "denoVersion": deno_ver,
+                "hasCookies": has_cookies,
+                "botDetectionSuspected": bot_suspected,
+                "errorSummary": redacted,
+            }
+
+        formats = info.get("formats")
+        fmt_count = len(formats) if isinstance(formats, list) else (1 if info.get("url") else 0)
+        dur_raw = info.get("duration")
+        duration = float(dur_raw) if isinstance(dur_raw, (int, float)) and dur_raw >= 0 else 0.0
+        return {
+            "ok": True,
+            "title": sanitize_text(str(info.get("title") or ""), 160),
+            "duration": duration,
+            "formatCount": fmt_count,
+            "ytdlpVersion": ytdlp_ver,
+            "denoVersion": deno_ver,
+            "hasCookies": has_cookies,
+            "botDetectionSuspected": False,
+            "errorSummary": "",
+        }
 
     async def _extract_with_ytdlp(
         self,
@@ -833,6 +1067,7 @@ class MediaResolver:
             "--no-playlist",
             "--skip-download",
             *ytdlp_js_runtime_args(),
+            *self.build_auth_args(settings),
             "--socket-timeout",
             "15",
         ]
@@ -846,7 +1081,7 @@ class MediaResolver:
         ]
         used_fallback = False
         try:
-            info = await self._run_ytdlp_json(args, timeout_s=30.0)
+            info = await self._run_ytdlp_json(args, timeout_s=30.0, settings=settings)
         except ExtractionError as exc:
             if not _is_format_unavailable_error(exc):
                 raise
@@ -861,7 +1096,7 @@ class MediaResolver:
                 "--",
                 source_url,
             ]
-            info = await self._run_ytdlp_json(fallback_args, timeout_s=30.0)
+            info = await self._run_ytdlp_json(fallback_args, timeout_s=30.0, settings=settings)
             used_fallback = True
 
         is_live = bool(info.get("is_live"))
@@ -1006,6 +1241,7 @@ class MediaResolver:
             "--flat-playlist",
             "--dump-single-json",
             *ytdlp_js_runtime_args(),
+            *self.build_auth_args(settings),
             "--socket-timeout",
             "15",
             "--playlist-end",
@@ -1014,7 +1250,7 @@ class MediaResolver:
             validated,
         ]
         async with self._semaphore:
-            data = await self._run_ytdlp_json(args, timeout_s=45.0)
+            data = await self._run_ytdlp_json(args, timeout_s=45.0, settings=settings)
 
         raw_entries = data.get("entries")
         if raw_entries is None:

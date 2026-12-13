@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Manage UTC scheduled event timetable rules via the local backend internal API."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
+TOKEN_FILE = STATE_DATA_DIR / ".internal-token"
+RULE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+def _emit(payload: dict) -> None:
+    json.dump(payload, sys.stdout)
+    sys.stdout.write("\n")
+
+
+def _read_internal_token() -> str:
+    try:
+        if not TOKEN_FILE.is_file():
+            return ""
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _parse_tcp_port() -> int:
+    raw = str(os.environ.get("TCP_PORT", "")).strip()
+    if not raw:
+        return 0
+    try:
+        port = int(raw)
+        return port if 1 <= port <= 65535 else 0
+    except ValueError:
+        return 0
+
+
+def _call_internal_api(
+    method: str,
+    url: str,
+    token: str,
+    body_dict: dict | None = None,
+    timeout: int = 15,
+) -> tuple[bool, dict | None, str, bool]:
+    headers = {
+        "X-VRVideo-Internal-Token": token,
+        "Accept": "application/json",
+    }
+    raw_data = None
+    if body_dict is not None:
+        raw_data = json.dumps(body_dict).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif method == "POST":
+        raw_data = b""
+
+    req = urllib.request.Request(
+        url,
+        data=raw_data,
+        method=method,
+        headers=headers,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            payload = json.loads(raw) if raw else {}
+            if not isinstance(payload, dict):
+                payload = {"data": payload}
+            return True, payload, "", False
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace").strip()
+        except OSError:
+            err_body = ""
+        detail = f"Backend returned HTTP {exc.code}."
+        if err_body:
+            try:
+                parsed = json.loads(err_body)
+                if isinstance(parsed, dict):
+                    err_obj = parsed.get("error")
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        detail = str(err_obj["message"])
+                    elif isinstance(parsed.get("detail"), str):
+                        detail = parsed["detail"]
+            except ValueError:
+                pass
+        return False, None, detail, False
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return False, None, f"VR-Video backend is offline or unreachable ({exc}).", True
+    except ValueError:
+        return False, None, "Invalid JSON response from VR-Video backend.", False
+
+
+def main() -> int:
+    raw_in = sys.stdin.read().strip()
+    try:
+        data = json.loads(raw_in) if raw_in else {}
+    except ValueError:
+        _emit({"ok": False, "schedules": [], "error": "Invalid JSON input."})
+        return 0
+    if not isinstance(data, dict):
+        data = {}
+
+    action = str(data.get("action", "list") or "list").strip().lower()
+    if action not in ("list", "save", "delete"):
+        _emit({"ok": False, "schedules": [], "error": f"Unsupported manage-schedules action: {action}"})
+        return 0
+
+    port = _parse_tcp_port()
+    token = _read_internal_token()
+    if not port:
+        _emit({"ok": False, "offline": True, "schedules": [], "error": "TCP_PORT is not configured."})
+        return 0
+    if not token:
+        _emit(
+            {
+                "ok": False,
+                "offline": True,
+                "schedules": [],
+                "error": "Internal API token not found (backend not started yet).",
+            }
+        )
+        return 0
+
+    base = f"http://127.0.0.1:{port}/api/v1/internal/schedules"
+
+    if action == "list":
+        ok, payload, err, offline = _call_internal_api("GET", base, token, timeout=10)
+        if not ok or payload is None:
+            _emit({"ok": False, "offline": offline, "schedules": [], "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        result.setdefault("offline", False)
+        result.setdefault("schedules", [])
+        _emit(result)
+        return 0
+
+    if action == "save":
+        raw_room = data.get("roomId", 0)
+        try:
+            room_id = int(raw_room)
+        except (TypeError, ValueError):
+            room_id = 0
+        if room_id < -1 or room_id > 511:
+            _emit({"ok": False, "error": "roomId must be -1 (all connected idle rooms) or 0..511."})
+            return 0
+
+        raw_day = data.get("dayOfWeek", "*")
+        if str(raw_day).strip() == "*":
+            day_of_week: str | int = "*"
+        else:
+            try:
+                day_int = int(raw_day)
+            except (TypeError, ValueError):
+                _emit({"ok": False, "error": "dayOfWeek must be '*' or 0..6."})
+                return 0
+            if day_int < 0 or day_int > 6:
+                _emit({"ok": False, "error": "dayOfWeek must be '*' or 0..6."})
+                return 0
+            day_of_week = day_int
+
+        body: dict[str, object] = {
+            "name": str(data.get("name", "") or "").strip()[:120],
+            "enabled": bool(data.get("enabled", True)),
+            "dayOfWeek": day_of_week,
+            "startTime": str(data.get("startTime", "") or "").strip(),
+            "roomId": room_id,
+            "sourceUrl": str(data.get("sourceUrl", "") or "").strip()[:2048],
+            "title": str(data.get("title", "") or "").strip()[:160],
+            "mediaType": str(data.get("mediaType", "auto") or "auto").strip().lower(),
+            "enableEventSync": bool(data.get("enableEventSync", False)),
+        }
+        rule_id = str(data.get("id", "") or "").strip()
+        if rule_id:
+            if not RULE_ID_RE.match(rule_id):
+                _emit({"ok": False, "error": "Invalid schedule id."})
+                return 0
+            body["id"] = rule_id
+
+        ok, payload, err, offline = _call_internal_api("POST", base, token, body_dict=body, timeout=15)
+        if not ok or payload is None:
+            _emit({"ok": False, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    # action == "delete"
+    rule_id = str(data.get("id", "") or "").strip()
+    if not rule_id or not RULE_ID_RE.match(rule_id):
+        _emit({"ok": False, "error": "Missing or invalid schedule id."})
+        return 0
+    quoted_id = urllib.parse.quote(rule_id, safe="")
+    ok, payload, err, offline = _call_internal_api("DELETE", f"{base}/{quoted_id}", token, timeout=15)
+    if not ok or payload is None:
+        _emit({"ok": False, "offline": offline, "error": err})
+        return 0
+    result = dict(payload)
+    result.setdefault("ok", True)
+    _emit(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

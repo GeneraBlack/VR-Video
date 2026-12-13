@@ -63,9 +63,28 @@ for bool_key in (
     "twitchPreferMasterHls",
     "enableRadioDirectory",
     "enableVocalReduction",
+    "enableLiveIngest",
+    "enableAudioDsp",
+    "enableAutoLoudnessNorm",
+    "enableAutoDj",
+    "discordNotifyEvents",
+    "discordNotifyCommunity",
+    "discordNotifyAlerts",
 ):
     if bool_key in data:
         settings[bool_key] = bool(data[bool_key])
+
+for str_key, max_len in (
+    ("autoDjDefaultUrl", 2048),
+    ("autoDjDefaultTitle", 160),
+    ("ytdlpPoTokenProviderUrl", 512),
+    ("ytdlpProxyUrl", 512),
+):
+    if str_key in data:
+        settings[str_key] = str(data[str_key] or "").strip()[:max_len]
+
+if not str(settings.get("autoDjDefaultTitle", "") or "").strip():
+    settings["autoDjDefaultTitle"] = "24/7 Auto-DJ"
 
 if "abandonedRoomClearMinutes" in data:
     try:
@@ -89,6 +108,11 @@ if data.get("clearCommunityPasscode"):
     settings["communityPasscodeHash"] = ""
 elif data.get("communityPasscode"):
     settings["communityPasscodeHash"] = hash_community_passcode(str(data["communityPasscode"]))
+
+if data.get("clearDiscordWebhook"):
+    settings["discordWebhookUrl"] = ""
+elif "discordWebhookUrl" in data and str(data["discordWebhookUrl"] or "").strip():
+    settings["discordWebhookUrl"] = str(data["discordWebhookUrl"]).strip()[:512]
 
 write_settings(settings)
 

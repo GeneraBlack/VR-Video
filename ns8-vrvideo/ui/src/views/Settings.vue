@@ -36,6 +36,18 @@
         />
       </cv-column>
     </cv-row>
+    <cv-row v-if="copiedToast">
+      <cv-column>
+        <NsInlineNotification
+          kind="info"
+          :title="copiedToast"
+          :showCloseButton="true"
+          @close="copiedToast = ''"
+        />
+      </cv-column>
+    </cv-row>
+
+    <!-- Card 1: Core Host, Relay, Media & Portal Settings -->
     <cv-row>
       <cv-column>
         <cv-tile light>
@@ -237,7 +249,10 @@
               :disabled="
                 loading.getConfiguration ||
                 loading.configureModule ||
-                (!enableMobileTranscode && !enableVocalReduction)
+                (!enableMobileTranscode &&
+                  !enableVocalReduction &&
+                  !enableAudioDsp &&
+                  !enableAutoLoudnessNorm)
               "
             />
 
@@ -349,7 +364,848 @@
       </cv-column>
     </cv-row>
 
-    <!-- Idle Screen Event Branding Card -->
+    <!-- Card 2: Audio DSP & 24/7 Auto-DJ -->
+    <cv-row class="mg-top">
+      <cv-column>
+        <cv-tile light>
+          <div class="card-header-row">
+            <div>
+              <h4>{{ $t("settings.dsp_autodj_title") }}</h4>
+              <p class="hint-text mg-bottom-sm">
+                {{ $t("settings.dsp_autodj_desc") }}
+              </p>
+            </div>
+          </div>
+
+          <NsToggle
+            value="enableAudioDsp"
+            :label="$t('settings.enable_audio_dsp')"
+            v-model="enableAudioDsp"
+            :disabled="loading.getConfiguration || loading.configureModule"
+            class="mg-bottom-sm"
+          >
+            <template slot="text-left">{{ $t("common.disabled") }}</template>
+            <template slot="text-right">{{ $t("common.enabled") }}</template>
+          </NsToggle>
+          <p class="hint-text mg-bottom">
+            {{ $t("settings.enable_audio_dsp_hint") }}
+          </p>
+          <NsInlineNotification
+            v-if="enableAudioDsp || enableAutoLoudnessNorm"
+            kind="warning"
+            :title="$t('settings.audio_dsp_cpu_title')"
+            :description="$t('settings.audio_dsp_cpu_notice')"
+            :showCloseButton="false"
+            class="mg-bottom"
+          />
+
+          <NsToggle
+            value="enableAutoLoudnessNorm"
+            :label="$t('settings.enable_auto_loudness_norm')"
+            v-model="enableAutoLoudnessNorm"
+            :disabled="loading.getConfiguration || loading.configureModule"
+            class="mg-bottom-sm"
+          >
+            <template slot="text-left">{{ $t("common.disabled") }}</template>
+            <template slot="text-right">{{ $t("common.enabled") }}</template>
+          </NsToggle>
+          <p class="hint-text mg-bottom">
+            {{ $t("settings.enable_auto_loudness_norm_hint") }}
+          </p>
+
+          <NsToggle
+            value="enableAutoDj"
+            :label="$t('settings.enable_auto_dj')"
+            v-model="enableAutoDj"
+            :disabled="loading.getConfiguration || loading.configureModule"
+            class="mg-bottom-sm"
+          >
+            <template slot="text-left">{{ $t("common.disabled") }}</template>
+            <template slot="text-right">{{ $t("common.enabled") }}</template>
+          </NsToggle>
+          <p class="hint-text mg-bottom">
+            {{ $t("settings.enable_auto_dj_hint") }}
+          </p>
+
+          <NsTextInput
+            :label="$t('settings.auto_dj_default_url')"
+            :placeholder="$t('settings.auto_dj_default_url_placeholder')"
+            v-model.trim="autoDjDefaultUrl"
+            maxlength="2048"
+            :disabled="loading.getConfiguration || loading.configureModule"
+          />
+          <NsTextInput
+            :label="$t('settings.auto_dj_default_title')"
+            placeholder="24/7 Auto-DJ"
+            v-model.trim="autoDjDefaultTitle"
+            maxlength="160"
+            :disabled="loading.getConfiguration || loading.configureModule"
+          />
+
+          <NsButton
+            kind="primary"
+            type="button"
+            :icon="Save20"
+            :loading="loading.configureModule"
+            :disabled="loading.getConfiguration || loading.configureModule"
+            @click="saveSettings"
+          >
+            {{ $t("common.save") }}
+          </NsButton>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
+    <!-- Card 3: Self-Hosted DJ Live Channels -->
+    <cv-row class="mg-top">
+      <cv-column>
+        <cv-tile light>
+          <div class="card-header-row">
+            <div>
+              <h4>{{ $t("settings.live_title") }}</h4>
+              <p class="hint-text mg-bottom-sm">
+                {{ $t("settings.live_desc") }}
+              </p>
+            </div>
+            <NsButton
+              kind="ghost"
+              size="small"
+              type="button"
+              :icon="Renew20"
+              :loading="loading.manageLive"
+              :disabled="loading.manageLive"
+              @click="loadLiveChannels"
+            >
+              {{ $t("settings.refresh") }}
+            </NsButton>
+          </div>
+
+          <NsToggle
+            value="enableLiveIngest"
+            :label="$t('settings.enable_live_ingest')"
+            v-model="enableLiveIngest"
+            :disabled="loading.getConfiguration || loading.configureModule"
+            class="mg-bottom"
+          >
+            <template slot="text-left">{{ $t("common.disabled") }}</template>
+            <template slot="text-right">{{ $t("common.enabled") }}</template>
+          </NsToggle>
+
+          <NsInlineNotification
+            v-if="error.manageLive"
+            kind="error"
+            :title="$t('action.manage-live')"
+            :description="error.manageLive"
+            :showCloseButton="true"
+            @close="error.manageLive = ''"
+            class="mg-bottom"
+          />
+          <NsInlineNotification
+            v-if="liveSuccessMsg"
+            kind="success"
+            :title="liveSuccessMsg"
+            :showCloseButton="true"
+            @close="liveSuccessMsg = ''"
+            class="mg-bottom"
+          />
+
+          <!-- One-Time Stream Key & FFmpeg Command Reveal Box -->
+          <div v-if="revealedLiveKey" class="secret-reveal-box mg-bottom">
+            <div class="secret-reveal-head">
+              <strong>
+                {{
+                  $t("settings.live_key_reveal_title", {
+                    slug: revealedLiveKey.slug,
+                  })
+                }}
+              </strong>
+              <NsButton
+                kind="ghost"
+                size="small"
+                type="button"
+                @click="revealedLiveKey = null"
+              >
+                {{ $t("settings.dismiss") }}
+              </NsButton>
+            </div>
+            <p class="hint-text mg-bottom-sm">
+              {{ $t("settings.live_key_reveal_hint") }}
+            </p>
+            <div class="copy-code-row mg-bottom-sm">
+              <code class="mono-code">{{ revealedLiveKey.streamKey }}</code>
+              <NsButton
+                kind="secondary"
+                size="small"
+                type="button"
+                :icon="Copy20"
+                @click="
+                  copyToClipboard(
+                    revealedLiveKey.streamKey,
+                    $t('settings.live_key_copied')
+                  )
+                "
+              >
+                {{ $t("settings.copy_key") }}
+              </NsButton>
+            </div>
+            <div v-if="revealedLiveKey.ffmpegPushCommand" class="copy-code-row">
+              <code class="mono-code">{{
+                revealedLiveKey.ffmpegPushCommand
+              }}</code>
+              <NsButton
+                kind="secondary"
+                size="small"
+                type="button"
+                :icon="Copy20"
+                @click="
+                  copyToClipboard(
+                    revealedLiveKey.ffmpegPushCommand,
+                    $t('settings.live_ffmpeg_copied')
+                  )
+                "
+              >
+                {{ $t("settings.copy_ffmpeg") }}
+              </NsButton>
+            </div>
+          </div>
+
+          <div v-if="liveChannels.length" class="item-list mg-bottom">
+            <div
+              v-for="ch in liveChannels"
+              :key="ch.slug"
+              class="item-row-card"
+            >
+              <div class="item-row-main">
+                <div class="item-row-title">
+                  <strong>{{ ch.title || ch.slug }}</strong>
+                  <span
+                    class="status-pill"
+                    :class="ch.isLive ? 'pill-live' : 'pill-offline'"
+                  >
+                    {{
+                      ch.isLive
+                        ? $t("settings.live_on_air")
+                        : $t("settings.live_offline")
+                    }}
+                  </span>
+                  <span class="meta-chip">{{ ch.slug }}</span>
+                  <span class="meta-chip">{{ ch.mode || "push" }}</span>
+                </div>
+                <div class="item-row-meta">
+                  <code>{{ formatAbsoluteUrl(ch.playbackUrl) }}</code>
+                </div>
+                <div
+                  v-if="ch.ffmpegPushCommand && (ch.mode || 'push') === 'push'"
+                  class="item-row-meta"
+                >
+                  <code class="mono-code-inline">{{
+                    ch.ffmpegPushCommand
+                  }}</code>
+                </div>
+              </div>
+              <div class="item-row-actions">
+                <NsButton
+                  kind="ghost"
+                  size="small"
+                  type="button"
+                  :icon="Copy20"
+                  @click="
+                    copyToClipboard(
+                      formatAbsoluteUrl(ch.playbackUrl),
+                      $t('settings.url_copied')
+                    )
+                  "
+                >
+                  {{ $t("settings.copy_url") }}
+                </NsButton>
+                <NsButton
+                  v-if="(ch.mode || 'push') === 'push'"
+                  kind="secondary"
+                  size="small"
+                  type="button"
+                  :icon="Reset20"
+                  :disabled="loading.manageLive"
+                  @click="rotateLiveChannelKey(ch.slug)"
+                >
+                  {{ $t("settings.live_rotate_key") }}
+                </NsButton>
+                <NsButton
+                  kind="danger--ghost"
+                  size="small"
+                  type="button"
+                  :icon="TrashCan20"
+                  :disabled="loading.manageLive"
+                  @click="deleteLiveChannel(ch.slug)"
+                >
+                  {{ $t("settings.delete") }}
+                </NsButton>
+              </div>
+            </div>
+          </div>
+          <p v-else class="hint-text mg-bottom">
+            {{ $t("settings.live_empty") }}
+          </p>
+
+          <div class="subform-box">
+            <h5 class="mg-bottom-sm">{{ $t("settings.live_create_heading") }}</h5>
+            <div class="form-grid-3">
+              <NsTextInput
+                :label="$t('settings.live_slug')"
+                placeholder="club-main"
+                v-model.trim="liveDraft.slug"
+                maxlength="32"
+                :disabled="loading.manageLive"
+              />
+              <NsTextInput
+                :label="$t('settings.live_channel_title')"
+                placeholder="Club Main Stage"
+                v-model.trim="liveDraft.title"
+                maxlength="120"
+                :disabled="loading.manageLive"
+              />
+              <NsTextInput
+                :label="$t('settings.live_pull_url')"
+                :placeholder="$t('settings.live_pull_url_placeholder')"
+                v-model.trim="liveDraft.pullUrl"
+                maxlength="2048"
+                :disabled="loading.manageLive"
+              />
+            </div>
+            <div class="inline-actions">
+              <NsButton
+                kind="primary"
+                type="button"
+                :icon="Add20"
+                :loading="loading.manageLive"
+                :disabled="!liveDraft.slug || loading.manageLive"
+                @click="createLiveChannel"
+              >
+                {{ $t("settings.live_create_btn") }}
+              </NsButton>
+              <NsButton
+                kind="secondary"
+                type="button"
+                :icon="Save20"
+                :loading="loading.configureModule"
+                :disabled="loading.getConfiguration || loading.configureModule"
+                @click="saveSettings"
+              >
+                {{ $t("settings.save_toggle_btn") }}
+              </NsButton>
+            </div>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
+    <!-- Card 4: Event Schedule / Timetable (UTC) -->
+    <cv-row class="mg-top">
+      <cv-column>
+        <cv-tile light>
+          <div class="card-header-row">
+            <div>
+              <h4>{{ $t("settings.schedules_title") }}</h4>
+              <p class="hint-text mg-bottom-sm">
+                {{ $t("settings.schedules_desc") }}
+              </p>
+            </div>
+            <NsButton
+              kind="ghost"
+              size="small"
+              type="button"
+              :icon="Renew20"
+              :loading="loading.manageSchedules"
+              :disabled="loading.manageSchedules"
+              @click="loadSchedules"
+            >
+              {{ $t("settings.refresh") }}
+            </NsButton>
+          </div>
+
+          <NsInlineNotification
+            v-if="error.manageSchedules"
+            kind="error"
+            :title="$t('action.manage-schedules')"
+            :description="error.manageSchedules"
+            :showCloseButton="true"
+            @close="error.manageSchedules = ''"
+            class="mg-bottom"
+          />
+          <NsInlineNotification
+            v-if="schedulesSuccessMsg"
+            kind="success"
+            :title="schedulesSuccessMsg"
+            :showCloseButton="true"
+            @close="schedulesSuccessMsg = ''"
+            class="mg-bottom"
+          />
+
+          <div v-if="schedules.length" class="item-list mg-bottom">
+            <div
+              v-for="rule in schedules"
+              :key="rule.id"
+              class="item-row-card"
+            >
+              <div class="item-row-main">
+                <div class="item-row-title">
+                  <strong>{{ rule.name || rule.title || rule.id }}</strong>
+                  <span class="meta-chip">
+                    {{ formatScheduleDay(rule.dayOfWeek) }} ·
+                    {{ rule.startTime }} UTC
+                  </span>
+                  <span class="meta-chip">
+                    {{ formatScheduleRoom(rule.roomId) }}
+                  </span>
+                  <span
+                    v-if="rule.enableEventSync"
+                    class="status-pill pill-accent"
+                  >
+                    Event-Sync
+                  </span>
+                </div>
+                <div class="item-row-meta">
+                  {{ rule.title ? rule.title + " · " : "" }}{{ rule.sourceUrl }}
+                </div>
+              </div>
+              <div class="item-row-actions">
+                <NsButton
+                  kind="danger--ghost"
+                  size="small"
+                  type="button"
+                  :icon="TrashCan20"
+                  :disabled="loading.manageSchedules"
+                  @click="deleteSchedule(rule.id)"
+                >
+                  {{ $t("settings.delete") }}
+                </NsButton>
+              </div>
+            </div>
+          </div>
+          <p v-else class="hint-text mg-bottom">
+            {{ $t("settings.schedules_empty") }}
+          </p>
+
+          <div class="subform-box">
+            <h5 class="mg-bottom-sm">
+              {{ $t("settings.schedules_add_heading") }}
+            </h5>
+            <div class="form-grid-3">
+              <NsTextInput
+                :label="$t('settings.schedule_name')"
+                placeholder="Friday Club Opening"
+                v-model.trim="scheduleDraft.name"
+                maxlength="120"
+                :disabled="loading.manageSchedules"
+              />
+              <cv-select
+                :label="$t('settings.schedule_day')"
+                v-model="scheduleDraft.dayOfWeek"
+                :disabled="loading.manageSchedules"
+              >
+                <cv-select-option value="*">{{
+                  $t("settings.day_every")
+                }}</cv-select-option>
+                <cv-select-option value="0">{{
+                  $t("settings.day_mon")
+                }}</cv-select-option>
+                <cv-select-option value="1">{{
+                  $t("settings.day_tue")
+                }}</cv-select-option>
+                <cv-select-option value="2">{{
+                  $t("settings.day_wed")
+                }}</cv-select-option>
+                <cv-select-option value="3">{{
+                  $t("settings.day_thu")
+                }}</cv-select-option>
+                <cv-select-option value="4">{{
+                  $t("settings.day_fri")
+                }}</cv-select-option>
+                <cv-select-option value="5">{{
+                  $t("settings.day_sat")
+                }}</cv-select-option>
+                <cv-select-option value="6">{{
+                  $t("settings.day_sun")
+                }}</cv-select-option>
+              </cv-select>
+              <NsTextInput
+                :label="$t('settings.schedule_time')"
+                placeholder="20:00"
+                v-model.trim="scheduleDraft.startTime"
+                maxlength="5"
+                :disabled="loading.manageSchedules"
+              />
+            </div>
+            <div class="form-grid-3">
+              <NsTextInput
+                type="number"
+                min="-1"
+                max="511"
+                :label="$t('settings.schedule_room_id')"
+                :helper-text="$t('settings.schedule_room_id_hint')"
+                v-model.number="scheduleDraft.roomId"
+                :disabled="loading.manageSchedules"
+              />
+              <NsTextInput
+                :label="$t('settings.schedule_url')"
+                placeholder="https://..."
+                v-model.trim="scheduleDraft.sourceUrl"
+                maxlength="2048"
+                :disabled="loading.manageSchedules"
+              />
+              <NsTextInput
+                :label="$t('settings.schedule_media_title')"
+                placeholder="DJ Set"
+                v-model.trim="scheduleDraft.title"
+                maxlength="160"
+                :disabled="loading.manageSchedules"
+              />
+            </div>
+            <div class="form-grid-2 mg-bottom-sm">
+              <cv-select
+                :label="$t('settings.schedule_media_type')"
+                v-model="scheduleDraft.mediaType"
+                :disabled="loading.manageSchedules"
+              >
+                <cv-select-option value="auto">Auto</cv-select-option>
+                <cv-select-option value="video">Video</cv-select-option>
+                <cv-select-option value="audio">Audio</cv-select-option>
+                <cv-select-option value="live">Live</cv-select-option>
+              </cv-select>
+              <div class="checkbox-align">
+                <cv-checkbox
+                  value="scheduleEventSync"
+                  :label="$t('settings.schedule_event_sync')"
+                  v-model="scheduleDraft.enableEventSync"
+                  :disabled="loading.manageSchedules"
+                />
+              </div>
+            </div>
+            <NsButton
+              kind="primary"
+              type="button"
+              :icon="Add20"
+              :loading="loading.manageSchedules"
+              :disabled="
+                !scheduleDraft.sourceUrl ||
+                !scheduleDraft.startTime ||
+                loading.manageSchedules
+              "
+              @click="saveSchedule"
+            >
+              {{ $t("settings.schedule_add_btn") }}
+            </NsButton>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
+    <!-- Card 5: YouTube Anti-Bot Diagnostics & Cookies -->
+    <cv-row class="mg-top">
+      <cv-column>
+        <cv-tile light>
+          <div class="card-header-row">
+            <div>
+              <h4>{{ $t("settings.ytdlp_auth_title") }}</h4>
+              <p class="hint-text mg-bottom-sm">
+                {{ $t("settings.ytdlp_auth_desc") }}
+              </p>
+            </div>
+            <span
+              class="branding-badge"
+              :class="{ active: hasYtdlpCookies }"
+            >
+              {{
+                hasYtdlpCookies
+                  ? $t("settings.cookies_status_active")
+                  : $t("settings.cookies_status_none")
+              }}
+            </span>
+          </div>
+
+          <NsInlineNotification
+            v-if="error.manageYtdlpAuth"
+            kind="error"
+            :title="$t('action.manage-ytdlp-auth')"
+            :description="error.manageYtdlpAuth"
+            :showCloseButton="true"
+            @close="error.manageYtdlpAuth = ''"
+            class="mg-bottom"
+          />
+          <NsInlineNotification
+            v-if="ytdlpAuthSuccessMsg"
+            kind="success"
+            :title="ytdlpAuthSuccessMsg"
+            :showCloseButton="true"
+            @close="ytdlpAuthSuccessMsg = ''"
+            class="mg-bottom"
+          />
+
+          <div class="branding-upload-row mg-bottom">
+            <label for="cookiesFileInput" class="branding-file-label">
+              {{ $t("settings.cookies_file_label") }}
+            </label>
+            <input
+              id="cookiesFileInput"
+              ref="cookiesFileInput"
+              type="file"
+              accept=".txt,text/plain"
+              class="branding-file-input"
+              :disabled="loading.manageYtdlpAuth"
+              @change="onCookiesFileSelected"
+            />
+          </div>
+          <div class="inline-actions mg-bottom">
+            <NsButton
+              kind="primary"
+              type="button"
+              :icon="Upload20"
+              :loading="loading.manageYtdlpAuth"
+              :disabled="!cookiesFileText || loading.manageYtdlpAuth"
+              @click="uploadYtdlpCookies"
+            >
+              {{ $t("settings.cookies_upload_btn") }}
+            </NsButton>
+            <NsButton
+              kind="danger--tertiary"
+              type="button"
+              :icon="TrashCan20"
+              :disabled="!hasYtdlpCookies || loading.manageYtdlpAuth"
+              @click="clearYtdlpCookies"
+            >
+              {{ $t("settings.cookies_clear_btn") }}
+            </NsButton>
+          </div>
+
+          <NsTextInput
+            :label="$t('settings.ytdlp_potoken_url')"
+            placeholder="http://127.0.0.1:4416"
+            v-model.trim="ytdlpPoTokenProviderUrl"
+            maxlength="512"
+            :disabled="loading.getConfiguration || loading.configureModule"
+          />
+          <NsTextInput
+            :label="$t('settings.ytdlp_proxy_url')"
+            placeholder="socks5://user:pass@proxy.example.com:1080"
+            v-model.trim="ytdlpProxyUrl"
+            maxlength="512"
+            :disabled="loading.getConfiguration || loading.configureModule"
+          />
+          <div class="inline-actions mg-bottom">
+            <NsButton
+              kind="secondary"
+              type="button"
+              :icon="Save20"
+              :loading="loading.configureModule"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              @click="saveSettings"
+            >
+              {{ $t("common.save") }}
+            </NsButton>
+          </div>
+
+          <div class="subform-box">
+            <h5 class="mg-bottom-sm">
+              {{ $t("settings.ytdlp_diag_heading") }}
+            </h5>
+            <NsTextInput
+              :label="$t('settings.ytdlp_diag_url')"
+              placeholder="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+              v-model.trim="ytdlpTestUrl"
+              maxlength="2048"
+              :disabled="loading.manageYtdlpAuth"
+            />
+            <NsButton
+              kind="primary"
+              type="button"
+              :icon="Play20"
+              :loading="loading.manageYtdlpAuth"
+              :disabled="!ytdlpTestUrl || loading.manageYtdlpAuth"
+              @click="runYtdlpExtractionTest"
+            >
+              {{ $t("settings.ytdlp_diag_btn") }}
+            </NsButton>
+
+            <div v-if="ytdlpDiagResult" class="diag-result-box mg-top-sm">
+              <div class="item-row-title mg-bottom-sm">
+                <span
+                  class="status-pill"
+                  :class="ytdlpDiagResult.ok ? 'pill-ok' : 'pill-live'"
+                >
+                  {{
+                    ytdlpDiagResult.ok
+                      ? $t("settings.ytdlp_diag_ok")
+                      : $t("settings.ytdlp_diag_fail")
+                  }}
+                </span>
+                <span
+                  v-if="ytdlpDiagResult.botDetectionSuspected"
+                  class="status-pill pill-warn"
+                >
+                  {{ $t("settings.ytdlp_diag_bot_detected") }}
+                </span>
+              </div>
+              <div class="diag-grid">
+                <div v-if="ytdlpDiagResult.title">
+                  <strong>{{ $t("settings.ytdlp_diag_field_title") }}:</strong>
+                  {{ ytdlpDiagResult.title }}
+                </div>
+                <div>
+                  <strong>{{ $t("settings.ytdlp_diag_field_formats") }}:</strong>
+                  {{ ytdlpDiagResult.formatCount || 0 }}
+                </div>
+                <div>
+                  <strong>yt-dlp:</strong>
+                  {{ ytdlpDiagResult.ytdlpVersion || "-" }}
+                </div>
+                <div>
+                  <strong>deno:</strong>
+                  {{ ytdlpDiagResult.denoVersion || "-" }}
+                </div>
+                <div>
+                  <strong>{{ $t("settings.ytdlp_diag_field_cookies") }}:</strong>
+                  {{
+                    ytdlpDiagResult.hasCookies
+                      ? $t("common.enabled")
+                      : $t("common.disabled")
+                  }}
+                </div>
+              </div>
+              <p v-if="ytdlpDiagResult.errorSummary" class="diag-error-text">
+                {{ ytdlpDiagResult.errorSummary }}
+              </p>
+            </div>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
+    <!-- Card 6: Discord Webhooks -->
+    <cv-row class="mg-top">
+      <cv-column>
+        <cv-tile light>
+          <div class="card-header-row">
+            <div>
+              <h4>{{ $t("settings.discord_title") }}</h4>
+              <p class="hint-text mg-bottom-sm">
+                {{ $t("settings.discord_desc") }}
+              </p>
+            </div>
+            <span
+              class="branding-badge"
+              :class="{ active: hasDiscordWebhook }"
+            >
+              {{
+                hasDiscordWebhook
+                  ? $t("settings.discord_status_active")
+                  : $t("settings.discord_status_none")
+              }}
+            </span>
+          </div>
+
+          <NsInlineNotification
+            v-if="error.manageWebhooks"
+            kind="error"
+            :title="$t('action.manage-webhooks')"
+            :description="error.manageWebhooks"
+            :showCloseButton="true"
+            @close="error.manageWebhooks = ''"
+            class="mg-bottom"
+          />
+          <NsInlineNotification
+            v-if="webhookSuccessMsg"
+            kind="success"
+            :title="webhookSuccessMsg"
+            :showCloseButton="true"
+            @close="webhookSuccessMsg = ''"
+            class="mg-bottom"
+          />
+
+          <NsTextInput
+            type="password"
+            :label="$t('settings.discord_webhook_url')"
+            :placeholder="
+              hasDiscordWebhook
+                ? $t('settings.discord_webhook_masked_placeholder')
+                : 'https://discord.com/api/webhooks/...'
+            "
+            v-model.trim="discordWebhookUrl"
+            maxlength="512"
+            :disabled="
+              loading.getConfiguration ||
+              loading.configureModule ||
+              clearDiscordWebhook
+            "
+          />
+          <cv-checkbox
+            v-if="hasDiscordWebhook"
+            value="clearDiscordWebhook"
+            :label="$t('settings.discord_clear_webhook')"
+            v-model="clearDiscordWebhook"
+            :disabled="loading.getConfiguration || loading.configureModule"
+            class="mg-bottom"
+          />
+
+          <NsToggle
+            value="discordNotifyEvents"
+            :label="$t('settings.discord_notify_events')"
+            v-model="discordNotifyEvents"
+            :disabled="loading.getConfiguration || loading.configureModule"
+            class="mg-bottom"
+          >
+            <template slot="text-left">{{ $t("common.disabled") }}</template>
+            <template slot="text-right">{{ $t("common.enabled") }}</template>
+          </NsToggle>
+          <NsToggle
+            value="discordNotifyCommunity"
+            :label="$t('settings.discord_notify_community')"
+            v-model="discordNotifyCommunity"
+            :disabled="loading.getConfiguration || loading.configureModule"
+            class="mg-bottom"
+          >
+            <template slot="text-left">{{ $t("common.disabled") }}</template>
+            <template slot="text-right">{{ $t("common.enabled") }}</template>
+          </NsToggle>
+          <NsToggle
+            value="discordNotifyAlerts"
+            :label="$t('settings.discord_notify_alerts')"
+            v-model="discordNotifyAlerts"
+            :disabled="loading.getConfiguration || loading.configureModule"
+            class="mg-bottom"
+          >
+            <template slot="text-left">{{ $t("common.disabled") }}</template>
+            <template slot="text-right">{{ $t("common.enabled") }}</template>
+          </NsToggle>
+
+          <div class="inline-actions">
+            <NsButton
+              kind="primary"
+              type="button"
+              :icon="Save20"
+              :loading="loading.configureModule"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              @click="saveSettings"
+            >
+              {{ $t("common.save") }}
+            </NsButton>
+            <NsButton
+              kind="secondary"
+              type="button"
+              :icon="Send20"
+              :loading="loading.manageWebhooks"
+              :disabled="
+                (!hasDiscordWebhook && !discordWebhookUrl) ||
+                loading.manageWebhooks
+              "
+              @click="testDiscordWebhook"
+            >
+              {{ $t("settings.discord_test_btn") }}
+            </NsButton>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
+    <!-- Card 7: Idle Screen Event Branding Card (Global) -->
     <cv-row class="mg-top">
       <cv-column>
         <cv-tile light>
@@ -434,6 +1290,231 @@
         </cv-tile>
       </cv-column>
     </cv-row>
+
+    <!-- Card 8: Multi-Tenant World Profiles -->
+    <cv-row class="mg-top">
+      <cv-column>
+        <cv-tile light>
+          <div class="card-header-row">
+            <div>
+              <h4>{{ $t("settings.profiles_title") }}</h4>
+              <p class="hint-text mg-bottom-sm">
+                {{ $t("settings.profiles_desc") }}
+              </p>
+            </div>
+            <NsButton
+              kind="ghost"
+              size="small"
+              type="button"
+              :icon="Renew20"
+              :loading="loading.manageProfiles"
+              :disabled="loading.manageProfiles"
+              @click="loadWorldProfiles"
+            >
+              {{ $t("settings.refresh") }}
+            </NsButton>
+          </div>
+
+          <NsInlineNotification
+            v-if="error.manageProfiles"
+            kind="error"
+            :title="$t('action.manage-profiles')"
+            :description="error.manageProfiles"
+            :showCloseButton="true"
+            @close="error.manageProfiles = ''"
+            class="mg-bottom"
+          />
+          <NsInlineNotification
+            v-if="profilesSuccessMsg"
+            kind="success"
+            :title="profilesSuccessMsg"
+            :showCloseButton="true"
+            @close="profilesSuccessMsg = ''"
+            class="mg-bottom"
+          />
+
+          <div v-if="worldProfiles.length" class="item-list mg-bottom">
+            <div
+              v-for="prof in worldProfiles"
+              :key="prof.slug"
+              class="item-row-card"
+            >
+              <div class="item-row-main">
+                <div class="item-row-title">
+                  <strong>{{ prof.name || prof.slug }}</strong>
+                  <span class="meta-chip">{{ prof.slug }}</span>
+                  <span
+                    class="status-pill"
+                    :class="prof.hasIdleBranding ? 'pill-ok' : 'pill-offline'"
+                  >
+                    {{
+                      prof.hasIdleBranding
+                        ? $t("settings.profile_branding_active")
+                        : $t("settings.profile_branding_default")
+                    }}
+                  </span>
+                  <span v-if="prof.defaultServerListId" class="meta-chip">
+                    list: {{ prof.defaultServerListId }}
+                  </span>
+                </div>
+                <div v-if="prof.notice" class="item-row-meta">
+                  {{ prof.notice }}
+                </div>
+                <div class="item-row-meta">
+                  <strong>config.json:</strong>
+                  <code>{{ profileConfigUrl(prof.slug) }}</code>
+                </div>
+                <div class="item-row-meta">
+                  <strong>idle.jpg:</strong>
+                  <code>{{ profileBrandingUrl(prof.slug) }}</code>
+                </div>
+                <div class="profile-branding-bar">
+                  <label class="branding-file-label">
+                    {{ $t("settings.profile_branding_upload_label") }}:
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      class="branding-file-input"
+                      :disabled="loading.manageProfiles"
+                      @change="onProfileBrandingFileSelected(prof.slug, $event)"
+                    />
+                  </label>
+                </div>
+              </div>
+              <div class="item-row-actions">
+                <NsButton
+                  kind="ghost"
+                  size="small"
+                  type="button"
+                  :icon="Copy20"
+                  @click="
+                    copyToClipboard(
+                      profileConfigUrl(prof.slug),
+                      $t('settings.profile_config_copied')
+                    )
+                  "
+                >
+                  config.json
+                </NsButton>
+                <NsButton
+                  kind="ghost"
+                  size="small"
+                  type="button"
+                  :icon="Copy20"
+                  @click="
+                    copyToClipboard(
+                      profileBrandingUrl(prof.slug),
+                      $t('settings.profile_branding_copied')
+                    )
+                  "
+                >
+                  idle.jpg
+                </NsButton>
+                <NsButton
+                  v-if="prof.hasIdleBranding"
+                  kind="secondary"
+                  size="small"
+                  type="button"
+                  :icon="Reset20"
+                  :disabled="loading.manageProfiles"
+                  @click="clearProfileBranding(prof.slug)"
+                >
+                  {{ $t("settings.profile_clear_branding") }}
+                </NsButton>
+                <NsButton
+                  kind="ghost"
+                  size="small"
+                  type="button"
+                  :icon="Edit20"
+                  :disabled="loading.manageProfiles"
+                  @click="editWorldProfile(prof)"
+                >
+                  {{ $t("settings.edit") }}
+                </NsButton>
+                <NsButton
+                  kind="danger--ghost"
+                  size="small"
+                  type="button"
+                  :icon="TrashCan20"
+                  :disabled="loading.manageProfiles"
+                  @click="deleteWorldProfile(prof.slug)"
+                >
+                  {{ $t("settings.delete") }}
+                </NsButton>
+              </div>
+            </div>
+          </div>
+          <p v-else class="hint-text mg-bottom">
+            {{ $t("settings.profiles_empty") }}
+          </p>
+
+          <div class="subform-box">
+            <h5 class="mg-bottom-sm">
+              {{ $t("settings.profiles_form_heading") }}
+            </h5>
+            <div class="form-grid-2">
+              <NsTextInput
+                :label="$t('settings.profile_slug')"
+                placeholder="club-neon"
+                v-model.trim="profileDraft.slug"
+                maxlength="32"
+                :disabled="loading.manageProfiles"
+              />
+              <NsTextInput
+                :label="$t('settings.profile_name')"
+                placeholder="Club Neon"
+                v-model.trim="profileDraft.name"
+                maxlength="120"
+                :disabled="loading.manageProfiles"
+              />
+            </div>
+            <NsTextInput
+              :label="$t('settings.profile_notice')"
+              placeholder="Welcome to Club Neon!"
+              v-model.trim="profileDraft.notice"
+              maxlength="240"
+              :disabled="loading.manageProfiles"
+            />
+            <div class="form-grid-2">
+              <NsTextInput
+                :label="$t('settings.profile_default_list')"
+                placeholder="movies"
+                v-model.trim="profileDraft.defaultServerListId"
+                maxlength="64"
+                :disabled="loading.manageProfiles"
+              />
+              <NsTextInput
+                :label="$t('settings.profile_autodj_url')"
+                placeholder="https://..."
+                v-model.trim="profileDraft.autoDjUrl"
+                maxlength="2048"
+                :disabled="loading.manageProfiles"
+              />
+            </div>
+            <div class="inline-actions">
+              <NsButton
+                kind="primary"
+                type="button"
+                :icon="Save20"
+                :loading="loading.manageProfiles"
+                :disabled="!profileDraft.slug || loading.manageProfiles"
+                @click="saveWorldProfile"
+              >
+                {{ $t("settings.profile_save_btn") }}
+              </NsButton>
+              <NsButton
+                v-if="profileDraft.slug || profileDraft.name"
+                kind="ghost"
+                type="button"
+                @click="resetProfileDraft"
+              >
+                {{ $t("settings.cancel") }}
+              </NsButton>
+            </div>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
   </cv-grid>
 </template>
 
@@ -450,6 +1531,35 @@ import Save20 from "@carbon/icons-vue/es/save/20";
 import Add20 from "@carbon/icons-vue/es/add/20";
 import Upload20 from "@carbon/icons-vue/es/upload/20";
 import Reset20 from "@carbon/icons-vue/es/reset/20";
+import TrashCan20 from "@carbon/icons-vue/es/trash-can/20";
+import Renew20 from "@carbon/icons-vue/es/renew/20";
+import Copy20 from "@carbon/icons-vue/es/copy/20";
+import Play20 from "@carbon/icons-vue/es/play/20";
+import Edit20 from "@carbon/icons-vue/es/edit/20";
+import Send20 from "@carbon/icons-vue/es/send/20";
+
+function emptyScheduleDraft() {
+  return {
+    name: "",
+    dayOfWeek: "*",
+    startTime: "20:00",
+    roomId: 0,
+    sourceUrl: "",
+    title: "",
+    mediaType: "auto",
+    enableEventSync: false,
+  };
+}
+
+function emptyProfileDraft() {
+  return {
+    slug: "",
+    name: "",
+    notice: "",
+    defaultServerListId: "",
+    autoDjUrl: "",
+  };
+}
 
 export default {
   name: "Settings",
@@ -459,6 +1569,9 @@ export default {
   },
   computed: {
     ...mapState(["instanceName", "core", "appName"]),
+    publicOrigin() {
+      return this.host ? `https://${this.host}` : "";
+    },
   },
   data() {
     return {
@@ -470,7 +1583,14 @@ export default {
       Add20,
       Upload20,
       Reset20,
+      TrashCan20,
+      Renew20,
+      Copy20,
+      Play20,
+      Edit20,
+      Send20,
       savedSuccess: false,
+      copiedToast: "",
       host: "",
       letsEncrypt: false,
       http2https: true,
@@ -493,6 +1613,36 @@ export default {
       twitchPreferMasterHls: false,
       enableRadioDirectory: true,
       enableVocalReduction: false,
+      enableLiveIngest: true,
+      enableAudioDsp: false,
+      enableAutoLoudnessNorm: false,
+      enableAutoDj: false,
+      autoDjDefaultUrl: "",
+      autoDjDefaultTitle: "24/7 Auto-DJ",
+      ytdlpPoTokenProviderUrl: "",
+      ytdlpProxyUrl: "",
+      hasYtdlpCookies: false,
+      cookiesFileText: "",
+      ytdlpTestUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      ytdlpDiagResult: null,
+      ytdlpAuthSuccessMsg: "",
+      hasDiscordWebhook: false,
+      discordWebhookUrl: "",
+      clearDiscordWebhook: false,
+      discordNotifyEvents: true,
+      discordNotifyCommunity: false,
+      discordNotifyAlerts: true,
+      webhookSuccessMsg: "",
+      liveChannels: [],
+      liveDraft: { slug: "", title: "", pullUrl: "" },
+      revealedLiveKey: null,
+      liveSuccessMsg: "",
+      schedules: [],
+      scheduleDraft: emptyScheduleDraft(),
+      schedulesSuccessMsg: "",
+      worldProfiles: [],
+      profileDraft: emptyProfileDraft(),
+      profilesSuccessMsg: "",
       hasIdleBranding: false,
       brandingBase64: "",
       brandingPreviewUrl: "",
@@ -503,11 +1653,21 @@ export default {
         getConfiguration: false,
         configureModule: false,
         manageBranding: false,
+        manageLive: false,
+        manageSchedules: false,
+        manageYtdlpAuth: false,
+        manageWebhooks: false,
+        manageProfiles: false,
       },
       error: {
         getConfiguration: "",
         configureModule: "",
         manageBranding: "",
+        manageLive: "",
+        manageSchedules: "",
+        manageYtdlpAuth: "",
+        manageWebhooks: "",
+        manageProfiles: "",
         host: "",
         notice: "",
         playlists: "",
@@ -526,8 +1686,66 @@ export default {
   },
   created() {
     this.getConfiguration();
+    this.loadLiveChannels();
+    this.loadSchedules();
+    this.loadWorldProfiles();
   },
   methods: {
+    formatAbsoluteUrl(relOrAbs) {
+      const val = String(relOrAbs || "").trim();
+      if (!val) return "";
+      if (val.startsWith("http://") || val.startsWith("https://")) return val;
+      return this.publicOrigin ? `${this.publicOrigin}${val}` : val;
+    },
+    profileConfigUrl(slug) {
+      const path = `/api/v1/profiles/${slug}/config.json`;
+      return this.publicOrigin ? `${this.publicOrigin}${path}` : path;
+    },
+    profileBrandingUrl(slug) {
+      const path = `/api/v1/profiles/${slug}/branding/idle.jpg`;
+      return this.publicOrigin ? `${this.publicOrigin}${path}` : path;
+    },
+    formatScheduleDay(day) {
+      if (String(day) === "*") return this.$t("settings.day_every");
+      const map = [
+        "day_mon",
+        "day_tue",
+        "day_wed",
+        "day_thu",
+        "day_fri",
+        "day_sat",
+        "day_sun",
+      ];
+      const key = map[Number(day)];
+      return key ? this.$t(`settings.${key}`) : String(day);
+    },
+    formatScheduleRoom(roomId) {
+      const n = Number(roomId);
+      if (n < 0) return this.$t("settings.schedule_all_idle_rooms");
+      const num = String(n + 1).padStart(2, "0");
+      return `Room ${num}`;
+    },
+    async copyToClipboard(text, message) {
+      const val = String(text || "");
+      if (!val) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(val);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = val;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+        this.copiedToast = message || this.$t("settings.url_copied");
+      } catch (_e) {
+        this.copiedToast = "";
+      }
+    },
     async getConfiguration() {
       this.loading.getConfiguration = true;
       this.error.getConfiguration = "";
@@ -620,6 +1838,26 @@ export default {
           ? Boolean(cfg.enableRadioDirectory)
           : true;
       this.enableVocalReduction = Boolean(cfg.enableVocalReduction);
+      this.enableLiveIngest =
+        cfg.enableLiveIngest !== undefined ? Boolean(cfg.enableLiveIngest) : true;
+      this.enableAudioDsp = Boolean(cfg.enableAudioDsp);
+      this.enableAutoLoudnessNorm = Boolean(cfg.enableAutoLoudnessNorm);
+      this.enableAutoDj = Boolean(cfg.enableAutoDj);
+      this.autoDjDefaultUrl = cfg.autoDjDefaultUrl || "";
+      this.autoDjDefaultTitle = cfg.autoDjDefaultTitle || "24/7 Auto-DJ";
+      this.ytdlpPoTokenProviderUrl = cfg.ytdlpPoTokenProviderUrl || "";
+      this.ytdlpProxyUrl = cfg.ytdlpProxyUrl || "";
+      this.hasYtdlpCookies = Boolean(cfg.hasYtdlpCookies);
+      this.hasDiscordWebhook = Boolean(cfg.hasDiscordWebhook);
+      this.discordNotifyEvents =
+        cfg.discordNotifyEvents !== undefined
+          ? Boolean(cfg.discordNotifyEvents)
+          : true;
+      this.discordNotifyCommunity = Boolean(cfg.discordNotifyCommunity);
+      this.discordNotifyAlerts =
+        cfg.discordNotifyAlerts !== undefined
+          ? Boolean(cfg.discordNotifyAlerts)
+          : true;
       this.hasIdleBranding = Boolean(cfg.hasIdleBranding);
       this.notice = cfg.notice || "";
       this.playlistsJson = JSON.stringify(cfg.playlists || [], null, 2);
@@ -714,54 +1952,75 @@ export default {
         this.configureModuleCompleted
       );
 
+      const payload = {
+        host: this.host,
+        lets_encrypt: this.letsEncrypt,
+        http2https: this.http2https,
+        autoUpdateYtdlp: this.autoUpdateYtdlp,
+        ytdlpUpdateIntervalHours: Math.max(
+          1,
+          Math.min(168, Number(this.ytdlpUpdateIntervalHours) || 12)
+        ),
+        relayEnabled: this.relayEnabled,
+        proxyMode: this.proxyMode,
+        maxVideoHeightPc: Math.max(
+          240,
+          Math.min(2160, Number(this.maxVideoHeightPc) || 1080)
+        ),
+        maxVideoHeightMobile: Math.max(
+          240,
+          Math.min(1080, Number(this.maxVideoHeightMobile) || 720)
+        ),
+        enableSubtitles: Boolean(this.enableSubtitles),
+        enableSponsorBlock: Boolean(this.enableSponsorBlock),
+        enableMobileTranscode: Boolean(this.enableMobileTranscode),
+        maxConcurrentTranscodes: Math.max(
+          1,
+          Math.min(4, Math.round(Number(this.maxConcurrentTranscodes) || 2))
+        ),
+        preferredAudioLang: ["auto", "deu", "eng"].includes(
+          this.preferredAudioLang
+        )
+          ? this.preferredAudioLang
+          : "auto",
+        enablePublicSearch: Boolean(this.enablePublicSearch),
+        enableWebRemoteRooms: Boolean(this.enableWebRemoteRooms),
+        abandonedRoomClearMinutes: Math.max(
+          5,
+          Math.min(720, Math.round(Number(this.abandonedRoomClearMinutes) || 15))
+        ),
+        enableSpotifyBridge: Boolean(this.enableSpotifyBridge),
+        enableKaraokeLyrics: Boolean(this.enableKaraokeLyrics),
+        twitchPreferMasterHls: Boolean(this.twitchPreferMasterHls),
+        enableRadioDirectory: Boolean(this.enableRadioDirectory),
+        enableVocalReduction: Boolean(this.enableVocalReduction),
+        enableLiveIngest: Boolean(this.enableLiveIngest),
+        enableAudioDsp: Boolean(this.enableAudioDsp),
+        enableAutoLoudnessNorm: Boolean(this.enableAutoLoudnessNorm),
+        enableAutoDj: Boolean(this.enableAutoDj),
+        autoDjDefaultUrl: String(this.autoDjDefaultUrl || "").trim(),
+        autoDjDefaultTitle:
+          String(this.autoDjDefaultTitle || "").trim() || "24/7 Auto-DJ",
+        ytdlpPoTokenProviderUrl: String(
+          this.ytdlpPoTokenProviderUrl || ""
+        ).trim(),
+        ytdlpProxyUrl: String(this.ytdlpProxyUrl || "").trim(),
+        discordNotifyEvents: Boolean(this.discordNotifyEvents),
+        discordNotifyCommunity: Boolean(this.discordNotifyCommunity),
+        discordNotifyAlerts: Boolean(this.discordNotifyAlerts),
+        notice: this.notice,
+        playlists: parsedPlaylists,
+      };
+      if (this.clearDiscordWebhook) {
+        payload.clearDiscordWebhook = true;
+      } else if (String(this.discordWebhookUrl || "").trim()) {
+        payload.discordWebhookUrl = String(this.discordWebhookUrl).trim();
+      }
+
       const res = await to(
         this.createModuleTaskForApp(this.instanceName, {
           action: taskAction,
-          data: {
-            host: this.host,
-            lets_encrypt: this.letsEncrypt,
-            http2https: this.http2https,
-            autoUpdateYtdlp: this.autoUpdateYtdlp,
-            ytdlpUpdateIntervalHours: Math.max(
-              1,
-              Math.min(168, Number(this.ytdlpUpdateIntervalHours) || 12)
-            ),
-            relayEnabled: this.relayEnabled,
-            proxyMode: this.proxyMode,
-            maxVideoHeightPc: Math.max(
-              240,
-              Math.min(2160, Number(this.maxVideoHeightPc) || 1080)
-            ),
-            maxVideoHeightMobile: Math.max(
-              240,
-              Math.min(1080, Number(this.maxVideoHeightMobile) || 720)
-            ),
-            enableSubtitles: Boolean(this.enableSubtitles),
-            enableSponsorBlock: Boolean(this.enableSponsorBlock),
-            enableMobileTranscode: Boolean(this.enableMobileTranscode),
-            maxConcurrentTranscodes: Math.max(
-              1,
-              Math.min(4, Math.round(Number(this.maxConcurrentTranscodes) || 2))
-            ),
-            preferredAudioLang: ["auto", "deu", "eng"].includes(
-              this.preferredAudioLang
-            )
-              ? this.preferredAudioLang
-              : "auto",
-            enablePublicSearch: Boolean(this.enablePublicSearch),
-            enableWebRemoteRooms: Boolean(this.enableWebRemoteRooms),
-            abandonedRoomClearMinutes: Math.max(
-              5,
-              Math.min(720, Math.round(Number(this.abandonedRoomClearMinutes) || 15))
-            ),
-            enableSpotifyBridge: Boolean(this.enableSpotifyBridge),
-            enableKaraokeLyrics: Boolean(this.enableKaraokeLyrics),
-            twitchPreferMasterHls: Boolean(this.twitchPreferMasterHls),
-            enableRadioDirectory: Boolean(this.enableRadioDirectory),
-            enableVocalReduction: Boolean(this.enableVocalReduction),
-            notice: this.notice,
-            playlists: parsedPlaylists,
-          },
+          data: payload,
           extra: {
             title: this.$t("settings.configure_instance", {
               instance: this.instanceName,
@@ -798,8 +2057,473 @@ export default {
     configureModuleCompleted() {
       this.loading.configureModule = false;
       this.savedSuccess = true;
+      this.discordWebhookUrl = "";
+      this.clearDiscordWebhook = false;
       this.getConfiguration();
     },
+
+    // ---- Live DJ Channels (manage-live) ----
+    async runManageLive(data, silent = false) {
+      this.loading.manageLive = true;
+      this.error.manageLive = "";
+      if (!silent) this.liveSuccessMsg = "";
+      const taskAction = "manage-live";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(`${taskAction}-aborted-${eventId}`, (res, ctx) => {
+        console.error(`${ctx.action} aborted`, res);
+        this.error.manageLive = this.$t("error.generic_error");
+        this.loading.manageLive = false;
+      });
+      this.core.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
+        this.loading.manageLive = false;
+        const out = (res && res.output) || {};
+        if (out.ok === false) {
+          if (!silent || !out.offline) {
+            this.error.manageLive = out.error || this.$t("error.generic_error");
+          }
+          return;
+        }
+        if (data.action === "list") {
+          this.liveChannels = Array.isArray(out.channels) ? out.channels : [];
+        } else if (data.action === "create") {
+          this.liveDraft = { slug: "", title: "", pullUrl: "" };
+          if (out.streamKey) {
+            this.revealedLiveKey = {
+              slug: (out.channel && out.channel.slug) || data.slug,
+              streamKey: out.streamKey,
+              ffmpegPushCommand: out.ffmpegPushCommand || "",
+            };
+          }
+          this.liveSuccessMsg = this.$t("settings.live_created_ok");
+          this.loadLiveChannels();
+        } else if (data.action === "rotate-key") {
+          if (out.streamKey) {
+            this.revealedLiveKey = {
+              slug: out.slug || data.slug,
+              streamKey: out.streamKey,
+              ffmpegPushCommand: out.ffmpegPushCommand || "",
+            };
+          }
+          this.liveSuccessMsg = this.$t("settings.live_rotated_ok");
+          this.loadLiveChannels();
+        } else if (data.action === "delete") {
+          if (this.revealedLiveKey && this.revealedLiveKey.slug === data.slug) {
+            this.revealedLiveKey = null;
+          }
+          this.liveSuccessMsg = this.$t("settings.live_deleted_ok");
+          this.loadLiveChannels();
+        }
+      });
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data,
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: silent,
+            eventId,
+          },
+        })
+      );
+      if (res[0]) {
+        console.error(`error creating task ${taskAction}`, res[0]);
+        this.error.manageLive = this.getErrorMessage(res[0]);
+        this.loading.manageLive = false;
+      }
+    },
+    loadLiveChannels() {
+      const payload = { action: "list" };
+      if (this.publicOrigin) {
+        payload.publicBaseUrl = this.publicOrigin;
+      }
+      this.runManageLive(payload, true);
+    },
+    createLiveChannel() {
+      const slug = String(this.liveDraft.slug || "").trim().toLowerCase();
+      if (!slug) return;
+      this.runManageLive({
+        action: "create",
+        slug,
+        title: String(this.liveDraft.title || "").trim() || slug,
+        pullUrl: String(this.liveDraft.pullUrl || "").trim(),
+        publicBaseUrl: this.publicOrigin,
+      });
+    },
+    rotateLiveChannelKey(slug) {
+      this.runManageLive({
+        action: "rotate-key",
+        slug,
+        publicBaseUrl: this.publicOrigin,
+      });
+    },
+    deleteLiveChannel(slug) {
+      this.runManageLive({ action: "delete", slug });
+    },
+
+    // ---- Event Schedule / Timetable (manage-schedules) ----
+    async runManageSchedules(data, silent = false) {
+      this.loading.manageSchedules = true;
+      this.error.manageSchedules = "";
+      if (!silent) this.schedulesSuccessMsg = "";
+      const taskAction = "manage-schedules";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(`${taskAction}-aborted-${eventId}`, (res, ctx) => {
+        console.error(`${ctx.action} aborted`, res);
+        this.error.manageSchedules = this.$t("error.generic_error");
+        this.loading.manageSchedules = false;
+      });
+      this.core.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
+        this.loading.manageSchedules = false;
+        const out = (res && res.output) || {};
+        if (out.ok === false) {
+          if (!silent || !out.offline) {
+            this.error.manageSchedules =
+              out.error || this.$t("error.generic_error");
+          }
+          return;
+        }
+        if (Array.isArray(out.schedules)) {
+          this.schedules = out.schedules;
+        }
+        if (data.action === "save") {
+          this.scheduleDraft = emptyScheduleDraft();
+          this.schedulesSuccessMsg = this.$t("settings.schedule_saved_ok");
+          if (!Array.isArray(out.schedules)) this.loadSchedules();
+        } else if (data.action === "delete") {
+          this.schedulesSuccessMsg = this.$t("settings.schedule_deleted_ok");
+          this.loadSchedules();
+        }
+      });
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data,
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: silent,
+            eventId,
+          },
+        })
+      );
+      if (res[0]) {
+        console.error(`error creating task ${taskAction}`, res[0]);
+        this.error.manageSchedules = this.getErrorMessage(res[0]);
+        this.loading.manageSchedules = false;
+      }
+    },
+    loadSchedules() {
+      this.runManageSchedules({ action: "list" }, true);
+    },
+    saveSchedule() {
+      const d = this.scheduleDraft;
+      if (!d.sourceUrl || !d.startTime) return;
+      this.runManageSchedules({
+        action: "save",
+        name: String(d.name || "").trim() || String(d.title || "").trim() || "Scheduled Set",
+        enabled: true,
+        dayOfWeek: d.dayOfWeek === "*" ? "*" : Number(d.dayOfWeek),
+        startTime: String(d.startTime || "").trim(),
+        roomId: Number(d.roomId),
+        sourceUrl: String(d.sourceUrl || "").trim(),
+        title: String(d.title || "").trim(),
+        mediaType: d.mediaType || "auto",
+        enableEventSync: Boolean(d.enableEventSync),
+      });
+    },
+    deleteSchedule(id) {
+      this.runManageSchedules({ action: "delete", id });
+    },
+
+    // ---- YouTube Cookies & Diagnostics (manage-ytdlp-auth) ----
+    onCookiesFileSelected(event) {
+      this.error.manageYtdlpAuth = "";
+      this.ytdlpAuthSuccessMsg = "";
+      this.cookiesFileText = "";
+      const files = event && event.target && event.target.files;
+      const file = files && files[0];
+      if (!file) return;
+      if (file.size > 512 * 1024) {
+        this.error.manageYtdlpAuth = this.$t("settings.cookies_err_size");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        this.cookiesFileText = String(reader.result || "");
+      };
+      reader.onerror = () => {
+        this.error.manageYtdlpAuth = this.$t("settings.cookies_err_read");
+      };
+      reader.readAsText(file, "utf-8");
+    },
+    async runManageYtdlpAuth(data) {
+      this.loading.manageYtdlpAuth = true;
+      this.error.manageYtdlpAuth = "";
+      this.ytdlpAuthSuccessMsg = "";
+      const taskAction = "manage-ytdlp-auth";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(`${taskAction}-aborted-${eventId}`, (res, ctx) => {
+        console.error(`${ctx.action} aborted`, res);
+        this.error.manageYtdlpAuth = this.$t("error.generic_error");
+        this.loading.manageYtdlpAuth = false;
+      });
+      this.core.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
+        this.loading.manageYtdlpAuth = false;
+        const out = (res && res.output) || {};
+        if (data.action === "test-extraction") {
+          if (out.offline) {
+            this.error.manageYtdlpAuth =
+              out.error || this.$t("error.generic_error");
+            return;
+          }
+          this.ytdlpDiagResult = out;
+          return;
+        }
+        if (out.ok === false) {
+          this.error.manageYtdlpAuth =
+            out.error || this.$t("error.generic_error");
+          return;
+        }
+        this.hasYtdlpCookies = Boolean(out.hasYtdlpCookies);
+        if (data.action === "upload-cookies") {
+          this.cookiesFileText = "";
+          if (this.$refs.cookiesFileInput) {
+            this.$refs.cookiesFileInput.value = "";
+          }
+          this.ytdlpAuthSuccessMsg = this.$t("settings.cookies_uploaded_ok");
+        } else if (data.action === "clear-cookies") {
+          this.ytdlpAuthSuccessMsg = this.$t("settings.cookies_cleared_ok");
+        }
+      });
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data,
+          extra: {
+            title: this.$t("action." + taskAction),
+            description: this.$t("common.processing"),
+            eventId,
+          },
+        })
+      );
+      if (res[0]) {
+        console.error(`error creating task ${taskAction}`, res[0]);
+        this.error.manageYtdlpAuth = this.getErrorMessage(res[0]);
+        this.loading.manageYtdlpAuth = false;
+      }
+    },
+    uploadYtdlpCookies() {
+      if (!this.cookiesFileText) return;
+      this.runManageYtdlpAuth({
+        action: "upload-cookies",
+        cookies: this.cookiesFileText,
+      });
+    },
+    clearYtdlpCookies() {
+      this.runManageYtdlpAuth({ action: "clear-cookies" });
+    },
+    runYtdlpExtractionTest() {
+      if (!this.ytdlpTestUrl) return;
+      this.ytdlpDiagResult = null;
+      this.runManageYtdlpAuth({
+        action: "test-extraction",
+        url: this.ytdlpTestUrl,
+      });
+    },
+
+    // ---- Discord Webhooks (manage-webhooks) ----
+    async testDiscordWebhook() {
+      this.loading.manageWebhooks = true;
+      this.error.manageWebhooks = "";
+      this.webhookSuccessMsg = "";
+      const taskAction = "manage-webhooks";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(`${taskAction}-aborted-${eventId}`, (res, ctx) => {
+        console.error(`${ctx.action} aborted`, res);
+        this.error.manageWebhooks = this.$t("error.generic_error");
+        this.loading.manageWebhooks = false;
+      });
+      this.core.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
+        this.loading.manageWebhooks = false;
+        const out = (res && res.output) || {};
+        if (out.ok === false) {
+          this.error.manageWebhooks =
+            out.error || out.message || this.$t("error.generic_error");
+          return;
+        }
+        this.webhookSuccessMsg = this.$t("settings.discord_test_ok");
+      });
+
+      const data = { action: "test" };
+      if (String(this.discordWebhookUrl || "").trim()) {
+        data.webhookUrl = String(this.discordWebhookUrl).trim();
+      }
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data,
+          extra: {
+            title: this.$t("action." + taskAction),
+            description: this.$t("common.processing"),
+            eventId,
+          },
+        })
+      );
+      if (res[0]) {
+        console.error(`error creating task ${taskAction}`, res[0]);
+        this.error.manageWebhooks = this.getErrorMessage(res[0]);
+        this.loading.manageWebhooks = false;
+      }
+    },
+
+    // ---- Multi-Tenant World Profiles (manage-profiles) ----
+    resetProfileDraft() {
+      this.profileDraft = emptyProfileDraft();
+    },
+    editWorldProfile(prof) {
+      this.profileDraft = {
+        slug: prof.slug || "",
+        name: prof.name || "",
+        notice: prof.notice || "",
+        defaultServerListId: prof.defaultServerListId || "",
+        autoDjUrl: prof.autoDjUrl || "",
+      };
+    },
+    onProfileBrandingFileSelected(slug, event) {
+      this.error.manageProfiles = "";
+      this.profilesSuccessMsg = "";
+      const files = event && event.target && event.target.files;
+      const file = files && files[0];
+      if (!file) return;
+      const mime = String(file.type || "").toLowerCase();
+      const name = String(file.name || "").toLowerCase();
+      const validType =
+        mime === "image/png" ||
+        mime === "image/jpeg" ||
+        name.endsWith(".png") ||
+        name.endsWith(".jpg") ||
+        name.endsWith(".jpeg");
+      if (!validType) {
+        this.error.manageProfiles = this.$t("settings.branding_err_type");
+        return;
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        this.error.manageProfiles = this.$t("settings.branding_err_size");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        const idx = result.indexOf(",");
+        const b64 = idx >= 0 ? result.slice(idx + 1).trim() : result.trim();
+        if (!b64) {
+          this.error.manageProfiles = this.$t("settings.branding_err_read");
+          return;
+        }
+        this.runManageProfiles({
+          action: "upload-branding",
+          slug,
+          imageBase64: b64,
+        });
+      };
+      reader.onerror = () => {
+        this.error.manageProfiles = this.$t("settings.branding_err_read");
+      };
+      reader.readAsDataURL(file);
+    },
+    async runManageProfiles(data, silent = false) {
+      this.loading.manageProfiles = true;
+      this.error.manageProfiles = "";
+      if (!silent) this.profilesSuccessMsg = "";
+      const taskAction = "manage-profiles";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(`${taskAction}-aborted-${eventId}`, (res, ctx) => {
+        console.error(`${ctx.action} aborted`, res);
+        this.error.manageProfiles = this.$t("error.generic_error");
+        this.loading.manageProfiles = false;
+      });
+      this.core.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
+        this.loading.manageProfiles = false;
+        const out = (res && res.output) || {};
+        if (out.ok === false) {
+          if (!silent || !out.offline) {
+            this.error.manageProfiles =
+              out.error || this.$t("error.generic_error");
+          }
+          return;
+        }
+        if (Array.isArray(out.profiles)) {
+          this.worldProfiles = out.profiles;
+        }
+        if (data.action === "save") {
+          this.resetProfileDraft();
+          this.profilesSuccessMsg = this.$t("settings.profile_saved_ok");
+          if (!Array.isArray(out.profiles)) this.loadWorldProfiles();
+        } else if (data.action === "delete") {
+          this.profilesSuccessMsg = this.$t("settings.profile_deleted_ok");
+          this.loadWorldProfiles();
+        } else if (data.action === "upload-branding") {
+          this.profilesSuccessMsg = this.$t(
+            "settings.profile_branding_uploaded_ok"
+          );
+          this.loadWorldProfiles();
+        } else if (data.action === "clear-branding") {
+          this.profilesSuccessMsg = this.$t(
+            "settings.profile_branding_cleared_ok"
+          );
+          this.loadWorldProfiles();
+        }
+      });
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data,
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: silent,
+            eventId,
+          },
+        })
+      );
+      if (res[0]) {
+        console.error(`error creating task ${taskAction}`, res[0]);
+        this.error.manageProfiles = this.getErrorMessage(res[0]);
+        this.loading.manageProfiles = false;
+      }
+    },
+    loadWorldProfiles() {
+      this.runManageProfiles({ action: "list" }, true);
+    },
+    saveWorldProfile() {
+      const slug = String(this.profileDraft.slug || "").trim().toLowerCase();
+      if (!slug) return;
+      this.runManageProfiles({
+        action: "save",
+        slug,
+        name: String(this.profileDraft.name || "").trim() || slug,
+        notice: String(this.profileDraft.notice || "").trim(),
+        defaultServerListId: String(
+          this.profileDraft.defaultServerListId || ""
+        ).trim(),
+        autoDjUrl: String(this.profileDraft.autoDjUrl || "").trim(),
+      });
+    },
+    deleteWorldProfile(slug) {
+      this.runManageProfiles({ action: "delete", slug });
+    },
+    clearProfileBranding(slug) {
+      this.runManageProfiles({ action: "clear-branding", slug });
+    },
+
+    // ---- Global Idle Branding (manage-branding) ----
     onBrandingFileSelected(event) {
       this.error.manageBranding = "";
       this.brandingSuccessMsg = "";
@@ -928,6 +2652,14 @@ export default {
   margin-bottom: $spacing-02;
 }
 
+.mg-top {
+  margin-top: $spacing-05;
+}
+
+.mg-top-sm {
+  margin-top: $spacing-03;
+}
+
 .section-heading {
   margin-top: $spacing-06;
   margin-bottom: $spacing-04;
@@ -949,10 +2681,7 @@ export default {
   margin-top: $spacing-05;
 }
 
-.mg-top {
-  margin-top: $spacing-05;
-}
-
+.card-header-row,
 .branding-header {
   display: flex;
   justify-content: space-between;
@@ -975,6 +2704,184 @@ export default {
 .branding-badge.active {
   background: #198038;
   color: #ffffff;
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.pill-live {
+  background: #da1e28;
+  color: #ffffff;
+}
+
+.pill-offline {
+  background: #525252;
+  color: #e0e0e0;
+}
+
+.pill-ok {
+  background: #198038;
+  color: #ffffff;
+}
+
+.pill-warn {
+  background: #f1c21b;
+  color: #161616;
+}
+
+.pill-accent {
+  background: #0f62fe;
+  color: #ffffff;
+}
+
+.meta-chip {
+  color: #c6c6c6;
+  font-size: 0.8rem;
+  background: #393939;
+  padding: 2px 8px;
+  border-radius: 8px;
+}
+
+.item-list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+}
+
+.item-row-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: $spacing-04;
+  padding: $spacing-04;
+  border: 1px solid #525252;
+  flex-wrap: wrap;
+}
+
+.item-row-main {
+  flex: 1;
+  min-width: 240px;
+}
+
+.item-row-title {
+  display: flex;
+  align-items: center;
+  gap: $spacing-02;
+  flex-wrap: wrap;
+}
+
+.item-row-meta {
+  color: #c6c6c6;
+  font-size: 0.82rem;
+  margin-top: $spacing-02;
+  word-break: break-all;
+}
+
+.item-row-actions {
+  display: flex;
+  gap: $spacing-02;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.subform-box {
+  padding-top: $spacing-04;
+  border-top: 1px solid #393939;
+}
+
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: $spacing-04;
+}
+
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: $spacing-04;
+}
+
+.checkbox-align {
+  display: flex;
+  align-items: center;
+  padding-top: $spacing-05;
+}
+
+.inline-actions,
+.branding-actions {
+  display: flex;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.secret-reveal-box {
+  padding: $spacing-04;
+  border: 1px solid #4589ff;
+  background: rgba(15, 98, 254, 0.12);
+}
+
+.secret-reveal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: $spacing-03;
+  margin-bottom: $spacing-02;
+}
+
+.copy-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+}
+
+.mono-code {
+  flex: 1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  color: #a6c8ff;
+  background: #161616;
+  padding: 6px 8px;
+  word-break: break-all;
+}
+
+.mono-code-inline {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  color: #a6c8ff;
+  word-break: break-all;
+}
+
+.diag-result-box {
+  padding: $spacing-04;
+  border: 1px solid #525252;
+  background: #161616;
+}
+
+.diag-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: $spacing-03;
+  font-size: 0.85rem;
+  color: #f4f4f4;
+}
+
+.diag-error-text {
+  margin-top: $spacing-03;
+  color: #ff8389;
+  font-size: 0.85rem;
+  word-break: break-word;
+}
+
+.profile-branding-bar {
+  margin-top: $spacing-03;
 }
 
 .branding-upload-row {
@@ -1002,11 +2909,5 @@ export default {
   height: auto;
   border: 1px solid #525252;
   display: block;
-}
-
-.branding-actions {
-  display: flex;
-  gap: $spacing-03;
-  flex-wrap: wrap;
 }
 </style>

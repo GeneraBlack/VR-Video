@@ -36,6 +36,13 @@ namespace VRVideo
         [Tooltip("Decorative MeshRenderers (e.g., tall AudioLink pillars) that always render the GPU visualizer (_VisualizerMix = 1.0) and never stretch video.")]
         public Renderer[] visualizerOnlyRenderers;
 
+        [Header("Multi-Zone Secondary Screens (v2.0.0)")]
+        [Tooltip("Optional secondary screens (e.g., Bar TV, DJ Preview Monitor) sharing the same zero-copy GPU texture with independent aspect overrides.")]
+        public Renderer[] secondaryScreens;
+
+        [Tooltip("Per-secondary-screen aspect override (-1 inherits main screen aspect, 0..5 overrides: Auto/16:9/21:9/4:3/9:16/Fill).")]
+        public int[] secondaryScreenAspectModes;
+
         [Header("Video Texture Sources")]
         [Tooltip("RenderTexture assigned to VRCUnityVideoPlayer.targetTexture.")]
         public RenderTexture unityVideoRenderTexture;
@@ -245,6 +252,42 @@ namespace VRVideo
         {
             EnsureInitialized();
             SetAspectMode((_aspectMode + 1) % ASPECT_MODE_COUNT);
+        }
+
+        public int GetEffectiveSecondaryAspectMode(int index)
+        {
+            EnsureInitialized();
+            if (secondaryScreenAspectModes != null && index >= 0 && index < secondaryScreenAspectModes.Length)
+            {
+                int mode = secondaryScreenAspectModes[index];
+                if (mode >= 0 && mode < ASPECT_MODE_COUNT)
+                {
+                    return mode;
+                }
+            }
+            return _aspectMode;
+        }
+
+        public void SetSecondaryScreenAspectMode(int index, int aspectMode)
+        {
+            EnsureInitialized();
+            if (secondaryScreenAspectModes == null || index < 0 || index >= secondaryScreenAspectModes.Length)
+            {
+                return;
+            }
+            if (aspectMode < 0)
+            {
+                secondaryScreenAspectModes[index] = -1;
+            }
+            else if (aspectMode >= ASPECT_MODE_COUNT)
+            {
+                secondaryScreenAspectModes[index] = ASPECT_MODE_COUNT - 1;
+            }
+            else
+            {
+                secondaryScreenAspectModes[index] = aspectMode;
+            }
+            _dirty = true;
         }
 
         public void SetBrightness(float val)
@@ -491,6 +534,43 @@ namespace VRVideo
                     _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
                     _mpb.SetFloat(_propProgress, _playbackProgress);
                     r.SetPropertyBlock(_mpb);
+                }
+            }
+
+            if (secondaryScreens != null)
+            {
+                for (int i = 0; i < secondaryScreens.Length; i++)
+                {
+                    Renderer sr = secondaryScreens[i];
+                    if (sr == null) continue;
+
+                    Vector3 lossy = sr.transform.lossyScale;
+                    float screenAspect = Mathf.Abs(lossy.x) / Mathf.Max(0.001f, Mathf.Abs(lossy.y));
+                    int effectiveAspect = GetEffectiveSecondaryAspectMode(i);
+
+                    sr.GetPropertyBlock(_mpb);
+                    if (activeTex != null)
+                    {
+                        _mpb.SetTexture(_propMainTex, activeTex);
+                    }
+                    if (hasCover)
+                    {
+                        _mpb.SetTexture(_propCoverTex, _coverTexture);
+                    }
+                    _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
+                    _mpb.SetFloat(_propHasIdleTex, hasIdleTexFlag);
+                    _mpb.SetFloat(_propIsAvPro, isAvProFlag);
+                    _mpb.SetVector(_propAvProTexST, avProTexSt);
+                    _mpb.SetFloat(_propScreenAspect, screenAspect);
+                    _mpb.SetFloat(_propVisualizerMix, _currentVisualizerMix);
+                    _mpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
+                    _mpb.SetFloat(_propStereoMode, (float)_stereoMode);
+                    _mpb.SetFloat(_propAspectMode, (float)effectiveAspect);
+                    _mpb.SetFloat(_propBrightness, _brightness);
+                    _mpb.SetFloat(_propGamma, _gamma);
+                    _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
+                    _mpb.SetFloat(_propProgress, _playbackProgress);
+                    sr.SetPropertyBlock(_mpb);
                 }
             }
 

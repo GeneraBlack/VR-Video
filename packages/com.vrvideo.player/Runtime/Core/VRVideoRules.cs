@@ -50,6 +50,11 @@ namespace VRVideo
 
         public const int VIS_MODE_COUNT = 5;
 
+        public const int LOOP_OFF = 0;
+        public const int LOOP_SINGLE = 1;
+        public const int LOOP_QUEUE = 2;
+        public const int LOOP_MODE_COUNT = 3;
+
         public static string[] GetDefaultAudioExtensions()
         {
             return new string[]
@@ -1491,6 +1496,186 @@ namespace VRVideo
             }
 
             string line1 = nowPrefix + cleanCurrent;
+            string cleanNext = SanitizeToastSegment(nextTitle, maxLineChars - nextPrefix.Length);
+            if (string.IsNullOrEmpty(cleanNext))
+            {
+                return line1;
+            }
+
+            return line1 + "\n" + nextPrefix + cleanNext;
+        }
+
+        // ---- v2.0.0 Pure Playback, Fade, A-B Repeat & Karaoke Pro Rules ----
+
+        /// <summary>
+        /// Cycles 3-state loop mode cleanly: LOOP_OFF (0) -> LOOP_SINGLE (1) -> LOOP_QUEUE (2) -> LOOP_OFF (0).
+        /// </summary>
+        public static int CycleLoopMode(int mode)
+        {
+            if (mode == LOOP_OFF) return LOOP_SINGLE;
+            if (mode == LOOP_SINGLE) return LOOP_QUEUE;
+            return LOOP_OFF;
+        }
+
+        /// <summary>
+        /// Returns a pure-ASCII display label for the 3-state loop mode ("Off", "Single", "Queue").
+        /// </summary>
+        public static string GetLoopModeLabel(int mode)
+        {
+            if (mode == LOOP_SINGLE) return "Single";
+            if (mode == LOOP_QUEUE) return "Queue";
+            return "Off";
+        }
+
+        /// <summary>
+        /// Evaluates whether A-B repeat should wrap playback back to loopStart.
+        /// Returns true only for non-live media when loopStart >= 0, loopEnd > loopStart + 1.0s,
+        /// and currentTime has reached or passed loopEnd.
+        /// </summary>
+        public static bool EvaluateAbLoop(float currentTime, float loopStart, float loopEnd, bool isLive)
+        {
+            if (isLive)
+            {
+                return false;
+            }
+            if (float.IsNaN(currentTime) || float.IsInfinity(currentTime) ||
+                float.IsNaN(loopStart) || float.IsInfinity(loopStart) ||
+                float.IsNaN(loopEnd) || float.IsInfinity(loopEnd))
+            {
+                return false;
+            }
+            return loopStart >= 0f && loopEnd > loopStart + 1.0f && currentTime >= loopEnd;
+        }
+
+        /// <summary>
+        /// Advances an audio fade gain smoothly from currentGain toward targetGain over fadeDuration.
+        /// Output is strictly clamped to [0, 1] and handles fadeDuration &lt;= 0 by snapping to targetGain.
+        /// </summary>
+        public static float ComputeFadeGain(float currentGain, float targetGain, float deltaTime, float fadeDuration)
+        {
+            float target = (float.IsNaN(targetGain) || float.IsInfinity(targetGain)) ? 1f : ClampVolume(targetGain);
+            float current = (float.IsNaN(currentGain) || float.IsInfinity(currentGain)) ? target : ClampVolume(currentGain);
+
+            if (float.IsNaN(fadeDuration) || float.IsInfinity(fadeDuration) || fadeDuration <= 0f)
+            {
+                return target;
+            }
+            if (float.IsNaN(deltaTime) || float.IsInfinity(deltaTime) || deltaTime <= 0f)
+            {
+                return current;
+            }
+
+            float step = deltaTime / fadeDuration;
+            if (current < target)
+            {
+                float nextUp = current + step;
+                return nextUp > target ? target : ClampVolume(nextUp);
+            }
+            if (current > target)
+            {
+                float nextDown = current - step;
+                return nextDown < target ? target : ClampVolume(nextDown);
+            }
+            return target;
+        }
+
+        private static string FormatPlaybackSpeedBadge(float playbackSpeed)
+        {
+            if (float.IsNaN(playbackSpeed) || float.IsInfinity(playbackSpeed) || playbackSpeed <= 0.1f)
+            {
+                return "";
+            }
+            float diff = playbackSpeed - 1.0f;
+            if (diff < 0f) diff = -diff;
+            if (diff <= 0.01f)
+            {
+                return "";
+            }
+
+            int hundredths = (int)(playbackSpeed * 100f + 0.5f);
+            int whole = hundredths / 100;
+            int frac = hundredths % 100;
+            if (frac == 0)
+            {
+                return "[" + whole.ToString() + ".0x]";
+            }
+            if ((frac % 10) == 0)
+            {
+                return "[" + whole.ToString() + "." + (frac / 10).ToString() + "x]";
+            }
+            string fracStr = frac < 10 ? ("0" + frac.ToString()) : frac.ToString();
+            return "[" + whole.ToString() + "." + fracStr + "x]";
+        }
+
+        /// <summary>
+        /// Formats a pure-ASCII 1- or 2-line Karaoke Stage / DSP banner toast,
+        /// including optional singer name, instrumental/pitch/speed badges, and upcoming track.
+        /// Sanitizes markup/newlines and guarantees every line is at most 96 characters.
+        /// </summary>
+        public static string FormatKaraokeStageToast(
+            string singer,
+            string title,
+            int pitchSemitones,
+            float playbackSpeed,
+            bool vocalReduce,
+            string nextTitle)
+        {
+            const int maxLineChars = 96;
+            const string nextPrefix = "UP NEXT: ";
+
+            string cleanSinger = SanitizeToastSegment(singer, 24);
+            string rawTitle = string.IsNullOrEmpty(title) ? "" : title.Trim();
+            if (!string.IsNullOrEmpty(cleanSinger))
+            {
+                string bracketPrefix = "[" + cleanSinger + "]";
+                if (rawTitle.StartsWith(bracketPrefix))
+                {
+                    rawTitle = rawTitle.Substring(bracketPrefix.Length).Trim();
+                }
+            }
+
+            string badges = "";
+            if (vocalReduce)
+            {
+                badges = badges + " [INST]";
+            }
+            if (pitchSemitones != 0)
+            {
+                string pitchSign = pitchSemitones > 0 ? "+" : "";
+                badges = badges + " [" + pitchSign + pitchSemitones.ToString() + "st]";
+            }
+            string speedBadge = FormatPlaybackSpeedBadge(playbackSpeed);
+            if (!string.IsNullOrEmpty(speedBadge))
+            {
+                badges = badges + " " + speedBadge;
+            }
+
+            string line1Prefix = !string.IsNullOrEmpty(cleanSinger)
+                ? ("KARAOKE [" + cleanSinger + "]: ")
+                : "KARAOKE: ";
+
+            int titleBudget = maxLineChars - line1Prefix.Length - badges.Length;
+            if (titleBudget < 4) titleBudget = 4;
+            string cleanTitle = SanitizeToastSegment(rawTitle, titleBudget);
+            if (string.IsNullOrEmpty(cleanTitle) && string.IsNullOrEmpty(cleanSinger))
+            {
+                return "";
+            }
+
+            string line1;
+            if (!string.IsNullOrEmpty(cleanTitle))
+            {
+                line1 = line1Prefix + cleanTitle + badges;
+            }
+            else
+            {
+                line1 = "KARAOKE: " + cleanSinger + badges;
+            }
+            if (line1.Length > maxLineChars)
+            {
+                line1 = line1.Substring(0, maxLineChars - 3).Trim() + "...";
+            }
+
             string cleanNext = SanitizeToastSegment(nextTitle, maxLineChars - nextPrefix.Length);
             if (string.IsNullOrEmpty(cleanNext))
             {

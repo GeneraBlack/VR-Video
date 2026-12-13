@@ -6,6 +6,10 @@ PORTAL_HTML = r"""<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1020" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" href="/static/icon-192.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b111e'/%3E%3Crect x='1' y='1' width='30' height='30' rx='7' fill='none' stroke='%2338bdf8' stroke-opacity='0.5' stroke-width='1.5'/%3E%3Cpolygon points='12,9 24,16 12,23' fill='%2338bdf8'/%3E%3C/svg%3E" />
   <title>VR-Video — Global Catalog &amp; Web Remote</title>
   <style>
@@ -346,6 +350,108 @@ PORTAL_HTML = r"""<!doctype html>
     .room-banner strong { color: var(--accent-text); font-variant-numeric: tabular-nums; }
     #roomBoundHint { color: var(--muted); font-size: 0.83rem; }
 
+    .shared-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.20), rgba(14, 165, 233, 0.14));
+      border: 1px solid rgba(52, 211, 153, 0.44);
+      margin-bottom: 16px;
+      font-size: 0.87rem;
+      box-shadow: 0 6px 20px rgba(2, 6, 23, 0.35);
+    }
+    .shared-banner-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex: 1;
+      min-width: 200px;
+      word-break: break-word;
+    }
+    .shared-banner-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* ---- Self-Hosted Live DJ Channels Strip ---- */
+    .live-channels-card {
+      margin-bottom: 18px !important;
+      padding: 14px 18px !important;
+      background: linear-gradient(135deg, rgba(225, 29, 72, 0.10), rgba(17, 24, 39, 0.94));
+      border-color: rgba(251, 113, 133, 0.28);
+    }
+    .live-channels-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .live-channels-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 10px;
+    }
+    .live-channel-chip {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 12px;
+      border-radius: var(--radius-md);
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+    }
+    .live-channel-chip.is-live {
+      border-color: rgba(251, 113, 133, 0.45);
+      box-shadow: 0 0 18px rgba(225, 29, 72, 0.14);
+    }
+    .live-channel-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .live-channel-title {
+      font-weight: 600;
+      font-size: 0.92rem;
+      color: #f8fafc;
+      word-break: break-word;
+    }
+    .pill.live-on-air {
+      background: rgba(225, 29, 72, 0.28);
+      border-color: rgba(251, 113, 133, 0.65);
+      color: #ffe4e6;
+      gap: 5px;
+    }
+    .pill.live-on-air::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #fb7185;
+      box-shadow: 0 0 8px rgba(251, 113, 133, 0.9);
+      animation: vrLivePulse 1.5s ease-in-out infinite;
+    }
+    .pill.live-offline {
+      background: rgba(148, 163, 184, 0.12);
+      border-color: var(--border);
+      color: var(--muted);
+    }
+    @keyframes vrLivePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.82); }
+    }
+
     /* ---- Tab 1 Desktop 2-Column Studio Grid ---- */
     .remote-workspace {
       display: grid;
@@ -600,6 +706,11 @@ PORTAL_HTML = r"""<!doctype html>
       border-color: rgba(167, 139, 250, 0.40);
       color: #ddd6fe;
     }
+    .room-label-tag.room-upvote-badge {
+      background: rgba(16, 185, 129, 0.18);
+      border-color: rgba(52, 211, 153, 0.40);
+      color: #6ee7b7;
+    }
     .host-controls {
       margin-top: 12px;
       border: 1px solid var(--border);
@@ -669,6 +780,39 @@ PORTAL_HTML = r"""<!doctype html>
       border-radius: var(--radius-sm);
       background: rgba(168, 85, 247, 0.11);
       border: 1px solid rgba(192, 132, 252, 0.30);
+    }
+    .dsp-opt-bar {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(14, 165, 233, 0.09);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+    }
+    .dsp-controls-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .dsp-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .dsp-field label {
+      margin: 0;
+      font-size: 0.79rem;
+      white-space: nowrap;
+    }
+    select.dsp-select {
+      width: auto;
+      min-height: 34px;
+      padding: 4px 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
     }
     .room-action-row {
       display: grid;
@@ -1161,6 +1305,18 @@ PORTAL_HTML = r"""<!doctype html>
       font-size: 0.78rem;
       border-radius: 6px;
     }
+    button.upvote-btn {
+      font-variant-numeric: tabular-nums;
+      gap: 4px;
+      padding: 2px 8px;
+      white-space: nowrap;
+    }
+    button.upvote-btn.voted {
+      background: var(--green-soft);
+      border-color: rgba(52, 211, 153, 0.55);
+      color: var(--green-text);
+      font-weight: 700;
+    }
     .result-actions-subrow {
       display: flex;
       gap: 6px;
@@ -1304,6 +1460,7 @@ PORTAL_HTML = r"""<!doctype html>
     }
     @media (prefers-reduced-motion: reduce) {
       .skel-box { animation: none; }
+      .pill.live-on-air::before { animation: none; }
       .result-thumb img { transition: none; }
     }
 
@@ -1462,6 +1619,21 @@ PORTAL_HTML = r"""<!doctype html>
       border-color: rgba(192, 132, 252, 0.44);
       color: #e9d5ff;
     }
+    .pill.dsp-pitch {
+      background: rgba(56, 189, 248, 0.20);
+      border-color: rgba(125, 211, 252, 0.42);
+      color: #bae6fd;
+    }
+    .pill.dsp-speed {
+      background: rgba(245, 158, 11, 0.20);
+      border-color: rgba(251, 191, 36, 0.42);
+      color: #fde68a;
+    }
+    .pill.dsp-norm {
+      background: rgba(16, 185, 129, 0.20);
+      border-color: rgba(52, 211, 153, 0.42);
+      color: #a7f3d0;
+    }
     .pill.play-count {
       background: rgba(245, 158, 11, 0.16);
       border-color: rgba(251, 191, 36, 0.38);
@@ -1588,6 +1760,18 @@ PORTAL_HTML = r"""<!doctype html>
         <span id="roomBoundHint" data-i18n="roomBoundHint">Results arrive directly in your VRChat instance within seconds.</span>
       </div>
 
+      <div id="sharedLinkBanner" class="shared-banner hidden" role="status">
+        <div class="shared-banner-info">
+          <span class="pill play-now" data-i18n="sharedLinkReadyBadge">Shared Link Ready</span>
+          <strong id="sharedLinkPreview"></strong>
+        </div>
+        <div class="shared-banner-actions">
+          <button id="sharedPlayNowBtn" type="button" class="play-now sm">Play Now in Room 01</button>
+          <button id="sharedQueueBtn" type="button" class="primary sm">+ Queue in Room 01</button>
+          <button id="sharedDismissBtn" type="button" class="sec sm queue-act-btn" aria-label="Dismiss shared link" data-i18n-aria="btnDismissSharedAria">&times;</button>
+        </div>
+      </div>
+
       <div class="remote-workspace">
         <aside class="remote-room-col">
           <div class="card">
@@ -1598,6 +1782,7 @@ PORTAL_HTML = r"""<!doctype html>
               <span id="roomLabelTag" class="room-label-tag hidden"></span>
               <span id="roomHostBadge" class="room-label-tag room-host-badge hidden" data-i18n="roomHostModeBadge">Host Mode</span>
               <span id="roomEventSyncBadge" class="room-label-tag room-sync-badge hidden" data-i18n="roomEventSyncBadge">Event-Sync</span>
+              <span id="roomUpvoteBadge" class="room-label-tag room-upvote-badge hidden" data-i18n="roomUpvoteBadge">Upvote Queue</span>
             </div>
 
             <div class="row-3">
@@ -1650,6 +1835,10 @@ PORTAL_HTML = r"""<!doctype html>
                   <input id="eventSyncToggle" type="checkbox" />
                   <span data-i18n="eventSyncLabel">Watch-Party Event-Sync (syncs all VRChat instances)</span>
                 </label>
+                <label class="check-row" for="upvoteQueueToggle">
+                  <input id="upvoteQueueToggle" type="checkbox" />
+                  <span data-i18n="upvoteQueueLabel">Democratic Upvote Queue (guests vote upcoming tracks up)</span>
+                </label>
                 <button id="saveHostPolicyBtn" type="button" class="sec sm" data-i18n="saveHostPolicyBtn">Save Host &amp; Event Settings</button>
               </div>
             </details>
@@ -1665,6 +1854,17 @@ PORTAL_HTML = r"""<!doctype html>
         </aside>
 
         <div class="remote-search-col">
+          <div id="liveChannelsCard" class="card live-channels-card hidden">
+            <div class="live-channels-head">
+              <div class="card-title-row">
+                <span class="pill live-on-air" aria-hidden="true">LIVE</span>
+                <h2 data-i18n="liveChannelsHeading">Live DJ Channels</h2>
+              </div>
+              <button id="refreshLiveChannelsBtn" type="button" class="sec sm" data-i18n="liveChannelsRefreshBtn">Refresh</button>
+            </div>
+            <div id="liveChannelsList" class="live-channels-strip"></div>
+          </div>
+
           <div class="card">
             <div class="card-head">
               <div class="card-title-row">
@@ -1702,6 +1902,39 @@ PORTAL_HTML = r"""<!doctype html>
                 <input id="vocalReduceToggle" type="checkbox" />
                 <span data-i18n="vocalReduceLabel">Instrumental (Beta) &mdash; reduce vocals on audio/karaoke tracks</span>
               </label>
+            </div>
+
+            <div id="audioDspWrap" class="dsp-opt-bar hidden">
+              <div class="dsp-controls-row">
+                <span class="pill dsp-pitch" data-i18n="dspControlsLabel">Audio DSP</span>
+                <div class="dsp-field">
+                  <label for="dspPitchSelect" data-i18n="dspPitchLabel">Pitch</label>
+                  <select id="dspPitchSelect" class="dsp-select">
+                    <option value="-4">-4 st</option>
+                    <option value="-3">-3 st</option>
+                    <option value="-2">-2 st</option>
+                    <option value="-1">-1 st</option>
+                    <option value="0" selected>0 st</option>
+                    <option value="1">+1 st</option>
+                    <option value="2">+2 st</option>
+                    <option value="3">+3 st</option>
+                    <option value="4">+4 st</option>
+                  </select>
+                </div>
+                <div class="dsp-field">
+                  <label for="dspSpeedSelect" data-i18n="dspSpeedLabel">Speed</label>
+                  <select id="dspSpeedSelect" class="dsp-select">
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1.0x</option>
+                    <option value="1.25">1.25x</option>
+                    <option value="1.5">1.5x</option>
+                  </select>
+                </div>
+                <label class="check-row" for="dspNormalizeToggle">
+                  <input id="dspNormalizeToggle" type="checkbox" />
+                  <span data-i18n="dspNormalizeLabel">Loudness Norm</span>
+                </label>
+              </div>
             </div>
 
             <div id="directUrlBar" class="direct-bar hidden">
@@ -2133,7 +2366,27 @@ PORTAL_HTML = r"""<!doctype html>
           catalogSortAria: "Sort catalog",
           catalogSortRecent: "Newest",
           catalogSortPopular: "Top Charts",
-          playCountTitle: "{count} plays"
+          playCountTitle: "{count} plays",
+          sharedLinkReadyBadge: "Shared Link Ready",
+          btnQueueInRoom: "+ Queue in {room}",
+          btnDismissSharedAria: "Dismiss shared link",
+          upvoteQueueLabel: "Democratic Upvote Queue (guests vote upcoming tracks up)",
+          roomUpvoteBadge: "Upvote Queue",
+          btnUpvoteItemTitle: "Upvote track in queue",
+          btnUnvoteItemTitle: "Remove your upvote",
+          msgVoteUpdated: "Vote updated ({votes}) \u2713",
+          errVoteFallback: "Could not submit vote (HTTP {status}).",
+          errVoteNetwork: "Network error while submitting vote.",
+          liveChannelsHeading: "Live DJ Channels",
+          liveChannelsRefreshBtn: "Refresh",
+          liveStatusOnAir: "ON AIR",
+          liveStatusOffline: "OFFLINE",
+          btnSendLiveToRoom: "Send Live to {room}",
+          dspControlsLabel: "Audio DSP",
+          dspPitchLabel: "Pitch",
+          dspSpeedLabel: "Speed",
+          dspNormalizeLabel: "Loudness Norm",
+          pillDspNorm: "NORM"
         },
         de: {
           pageTitle: "VR-Video — Globaler Katalog & Web-Remote",
@@ -2390,7 +2643,27 @@ PORTAL_HTML = r"""<!doctype html>
           catalogSortAria: "Katalog sortieren",
           catalogSortRecent: "Neueste",
           catalogSortPopular: "Top Charts",
-          playCountTitle: "{count} Aufrufe"
+          playCountTitle: "{count} Aufrufe",
+          sharedLinkReadyBadge: "Geteilter Link bereit",
+          btnQueueInRoom: "+ Warteschlange ({room})",
+          btnDismissSharedAria: "Geteilten Link schließen",
+          upvoteQueueLabel: "Demokratische Upvote-Queue (Gäste voten kommende Tracks hoch)",
+          roomUpvoteBadge: "Upvote-Queue",
+          btnUpvoteItemTitle: "Track in Warteschlange hochvoten",
+          btnUnvoteItemTitle: "Eigene Stimme entfernen",
+          msgVoteUpdated: "Stimme aktualisiert ({votes}) \u2713",
+          errVoteFallback: "Stimme konnte nicht gesendet werden (HTTP {status}).",
+          errVoteNetwork: "Netzwerkfehler beim Abstimmen.",
+          liveChannelsHeading: "Live-DJ-Kanäle",
+          liveChannelsRefreshBtn: "Aktualisieren",
+          liveStatusOnAir: "ON AIR",
+          liveStatusOffline: "OFFLINE",
+          btnSendLiveToRoom: "Live an {room} senden",
+          dspControlsLabel: "Audio-DSP",
+          dspPitchLabel: "Tonhöhe",
+          dspSpeedLabel: "Tempo",
+          dspNormalizeLabel: "Lautstärke-Norm",
+          pillDspNorm: "NORM"
         },
         ja: {
           pageTitle: "VR-Video — グローバルカタログ＆Webリモート",
@@ -2647,7 +2920,27 @@ PORTAL_HTML = r"""<!doctype html>
           catalogSortAria: "カタログの並び替え",
           catalogSortRecent: "新着順",
           catalogSortPopular: "人気チャート",
-          playCountTitle: "{count}回再生"
+          playCountTitle: "{count}回再生",
+          sharedLinkReadyBadge: "共有リンクの準備完了",
+          btnQueueInRoom: "{room} のキューに追加",
+          btnDismissSharedAria: "共有リンクを閉じる",
+          upvoteQueueLabel: "投票キュー（ゲストが次の曲を上位に投票可能）",
+          roomUpvoteBadge: "投票キュー",
+          btnUpvoteItemTitle: "この曲に投票する",
+          btnUnvoteItemTitle: "投票を取り消す",
+          msgVoteUpdated: "投票を更新しました（{votes}票）\u2713",
+          errVoteFallback: "投票を送信できませんでした（HTTP {status}）。",
+          errVoteNetwork: "投票中にネットワークエラーが発生しました。",
+          liveChannelsHeading: "ライブDJチャンネル",
+          liveChannelsRefreshBtn: "更新",
+          liveStatusOnAir: "配信中",
+          liveStatusOffline: "オフライン",
+          btnSendLiveToRoom: "{room} にライブ送信",
+          dspControlsLabel: "オーディオDSP",
+          dspPitchLabel: "ピッチ",
+          dspSpeedLabel: "速度",
+          dspNormalizeLabel: "音量正規化",
+          pillDspNorm: "NORM"
         },
         fr: {
           pageTitle: "VR-Video — Catalogue mondial & Télécommande Web",
@@ -2904,7 +3197,27 @@ PORTAL_HTML = r"""<!doctype html>
           catalogSortAria: "Trier le catalogue",
           catalogSortRecent: "Plus récents",
           catalogSortPopular: "Top Charts",
-          playCountTitle: "{count} lectures"
+          playCountTitle: "{count} lectures",
+          sharedLinkReadyBadge: "Lien partagé prêt",
+          btnQueueInRoom: "+ File dans {room}",
+          btnDismissSharedAria: "Fermer le lien partagé",
+          upvoteQueueLabel: "File par votes (les invités font monter les titres)",
+          roomUpvoteBadge: "File votée",
+          btnUpvoteItemTitle: "Voter pour cette piste",
+          btnUnvoteItemTitle: "Retirer votre vote",
+          msgVoteUpdated: "Vote mis à jour ({votes}) \u2713",
+          errVoteFallback: "Impossible d'envoyer le vote (HTTP {status}).",
+          errVoteNetwork: "Erreur réseau lors du vote.",
+          liveChannelsHeading: "Chaînes DJ en direct",
+          liveChannelsRefreshBtn: "Actualiser",
+          liveStatusOnAir: "EN DIRECT",
+          liveStatusOffline: "HORS LIGNE",
+          btnSendLiveToRoom: "Envoyer en direct à {room}",
+          dspControlsLabel: "DSP Audio",
+          dspPitchLabel: "Tonalité",
+          dspSpeedLabel: "Vitesse",
+          dspNormalizeLabel: "Normalisation",
+          pillDspNorm: "NORM"
         },
         es: {
           pageTitle: "VR-Video — Catálogo global y control remoto web",
@@ -3161,7 +3474,27 @@ PORTAL_HTML = r"""<!doctype html>
           catalogSortAria: "Ordenar catálogo",
           catalogSortRecent: "Más recientes",
           catalogSortPopular: "Top Charts",
-          playCountTitle: "{count} reproducciones"
+          playCountTitle: "{count} reproducciones",
+          sharedLinkReadyBadge: "Enlace compartido listo",
+          btnQueueInRoom: "+ Cola en {room}",
+          btnDismissSharedAria: "Cerrar enlace compartido",
+          upvoteQueueLabel: "Cola democrática por votos (los invitados votan pistas)",
+          roomUpvoteBadge: "Cola votada",
+          btnUpvoteItemTitle: "Votar por esta pista",
+          btnUnvoteItemTitle: "Quitar tu voto",
+          msgVoteUpdated: "Voto actualizado ({votes}) \u2713",
+          errVoteFallback: "No se pudo enviar el voto (HTTP {status}).",
+          errVoteNetwork: "Error de red al enviar el voto.",
+          liveChannelsHeading: "Canales DJ en vivo",
+          liveChannelsRefreshBtn: "Actualizar",
+          liveStatusOnAir: "AL AIRE",
+          liveStatusOffline: "SIN SEÑAL",
+          btnSendLiveToRoom: "Enviar en vivo a {room}",
+          dspControlsLabel: "DSP de audio",
+          dspPitchLabel: "Tono",
+          dspSpeedLabel: "Velocidad",
+          dspNormalizeLabel: "Norm. volumen",
+          pillDspNorm: "NORM"
         }
       };
 
@@ -3473,6 +3806,7 @@ PORTAL_HTML = r"""<!doctype html>
 
       // ---- Tab 1: Live Search & Web Remote ----
       var SINGER_STORAGE_KEY = "vrvideo_singer_name";
+      var LAST_ROOM_STORAGE_KEY = "vrvideo_last_room";
       var FAVORITES_STORAGE_KEY = "vrvideo_favorites";
       var HISTORY_STORAGE_KEY = "vrvideo_history";
       var MAX_FAVORITES = 50;
@@ -3488,9 +3822,11 @@ PORTAL_HTML = r"""<!doctype html>
       var roomLabelTag = document.getElementById("roomLabelTag");
       var roomHostBadge = document.getElementById("roomHostBadge");
       var roomEventSyncBadge = document.getElementById("roomEventSyncBadge");
+      var roomUpvoteBadge = document.getElementById("roomUpvoteBadge");
       var hostOnlyToggle = document.getElementById("hostOnlyToggle");
       var guestMaxInput = document.getElementById("guestMaxInput");
       var eventSyncToggle = document.getElementById("eventSyncToggle");
+      var upvoteQueueToggle = document.getElementById("upvoteQueueToggle");
       var saveHostPolicyBtn = document.getElementById("saveHostPolicyBtn");
       var singerNameInput = document.getElementById("singerNameInput");
       var clearRoomBtn = document.getElementById("clearRoomBtn");
@@ -3498,6 +3834,14 @@ PORTAL_HTML = r"""<!doctype html>
       var roomBadge = document.getElementById("roomBadge");
       var roomBoundBanner = document.getElementById("roomBoundBanner");
       var roomBoundLabel = document.getElementById("roomBoundLabel");
+      var sharedLinkBanner = document.getElementById("sharedLinkBanner");
+      var sharedLinkPreview = document.getElementById("sharedLinkPreview");
+      var sharedPlayNowBtn = document.getElementById("sharedPlayNowBtn");
+      var sharedQueueBtn = document.getElementById("sharedQueueBtn");
+      var sharedDismissBtn = document.getElementById("sharedDismissBtn");
+      var liveChannelsCard = document.getElementById("liveChannelsCard");
+      var liveChannelsList = document.getElementById("liveChannelsList");
+      var refreshLiveChannelsBtn = document.getElementById("refreshLiveChannelsBtn");
       var pinRequiredNote = document.getElementById("pinRequiredNote");
       var roomsDisabledNotice = document.getElementById("roomsDisabledNotice");
       var searchDisabledNotice = document.getElementById("searchDisabledNotice");
@@ -3512,6 +3856,10 @@ PORTAL_HTML = r"""<!doctype html>
       var filterChipRadio = document.getElementById("filterChipRadio");
       var vocalReduceWrap = document.getElementById("vocalReduceWrap");
       var vocalReduceToggle = document.getElementById("vocalReduceToggle");
+      var audioDspWrap = document.getElementById("audioDspWrap");
+      var dspPitchSelect = document.getElementById("dspPitchSelect");
+      var dspSpeedSelect = document.getElementById("dspSpeedSelect");
+      var dspNormalizeToggle = document.getElementById("dspNormalizeToggle");
       var directUrlBar = document.getElementById("directUrlBar");
       var directTwitchBadge = document.getElementById("directTwitchBadge");
       var directSoundcloudBadge = document.getElementById("directSoundcloudBadge");
@@ -3538,12 +3886,18 @@ PORTAL_HTML = r"""<!doctype html>
       var searchEnabled = true;
       var radioDirectoryEnabled = true;
       var vocalReductionAvailable = false;
+      var liveIngestEnabled = true;
+      var audioDspAvailable = false;
       var communityPasscodeRequired = false;
       var activeRoomPin = "";
       var activeRoomLabel = "";
       var roomPinProtected = false;
       var roomHostOnlyControl = false;
       var roomEventSyncEnabled = false;
+      var roomUpvoteQueueEnabled = false;
+      var votedSeqsByRoom = {};
+      var pendingSharedLink = null;
+      var liveChannelsData = [];
       var activeQueueActionBtns = [];
       var activeSearchFavBtns = [];
       var activeCatalogFavBtns = [];
@@ -3924,6 +4278,60 @@ PORTAL_HTML = r"""<!doctype html>
         return "";
       }
 
+      function extractFirstHttpUrl(rawText) {
+        var text = String(rawText || "").trim();
+        if (!text) return "";
+        var match = /https?:\/\/[^\s<>"'`]+/i.exec(text);
+        if (!match) return "";
+        var candidate = match[0].replace(/[).,;!?]+$/, "");
+        return parsePrefillHttpUrl(candidate);
+      }
+
+      function readStoredLastRoom() {
+        try {
+          var st = getStorageSafe();
+          if (!st || typeof st.getItem !== "function") return null;
+          var raw = st.getItem(LAST_ROOM_STORAGE_KEY);
+          if (raw === null || raw === undefined || raw === "") return null;
+          return parseRoomNumberParam(raw);
+        } catch (_e) {
+          return null;
+        }
+      }
+
+      function writeStoredLastRoom(roomId) {
+        try {
+          var st = getStorageSafe();
+          if (st && typeof st.setItem === "function") {
+            var clamped = Math.max(0, Math.min(MAX_ROOMS - 1, Number(roomId) || 0));
+            st.setItem(LAST_ROOM_STORAGE_KEY, String(clamped));
+          }
+        } catch (_e) {}
+      }
+
+      function updateSharedLinkBanner() {
+        if (!sharedLinkBanner) return;
+        if (!pendingSharedLink || !pendingSharedLink.url) {
+          sharedLinkBanner.classList.add("hidden");
+          return;
+        }
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        if (sharedLinkPreview) {
+          sharedLinkPreview.textContent = pendingSharedLink.title
+            ? (pendingSharedLink.title + " \u2014 " + pendingSharedLink.url)
+            : pendingSharedLink.url;
+        }
+        if (sharedPlayNowBtn && !sharedPlayNowBtn.disabled) {
+          sharedPlayNowBtn.textContent = t("btnPlayNowInRoom", { room: rLabel });
+          sharedPlayNowBtn.title = t("titlePlayNowInRoom", { room: rLabel });
+        }
+        if (sharedQueueBtn && !sharedQueueBtn.disabled) {
+          sharedQueueBtn.textContent = t("btnQueueInRoom", { room: rLabel });
+          sharedQueueBtn.title = t("titleQueueInRoom", { room: rLabel });
+        }
+        sharedLinkBanner.classList.remove("hidden");
+      }
+
       function updateRoomLabels() {
         var rLabel = formatRoomLabel(getSelectedRoom());
         roomBoundLabel.textContent = activeRoomLabel ? (rLabel + " \u00b7 " + activeRoomLabel) : rLabel;
@@ -3940,6 +4348,8 @@ PORTAL_HTML = r"""<!doctype html>
           directSendRoomBtn.textContent = t("btnQueue");
         }
         directSendRoomBtn.title = t("titleQueueInRoom", { room: rLabel });
+        updateSharedLinkBanner();
+        renderLiveChannels();
       }
 
       function initRouteBinding() {
@@ -3966,11 +4376,15 @@ PORTAL_HTML = r"""<!doctype html>
 
         if (boundRoom !== null) {
           roomNumberInput.value = String(boundRoom + 1);
+          writeStoredLastRoom(boundRoom);
           roomBoundBanner.classList.remove("hidden");
           roomBadge.classList.remove("hidden");
           setTab("remote");
         } else {
-          if (!roomNumberInput.value) {
+          var storedLastRoom = readStoredLastRoom();
+          if (storedLastRoom !== null) {
+            roomNumberInput.value = String(storedLastRoom + 1);
+          } else if (!roomNumberInput.value) {
             roomNumberInput.value = "1";
           }
           var tabParam = String(params.get("tab") || "").toLowerCase();
@@ -3982,9 +4396,22 @@ PORTAL_HTML = r"""<!doctype html>
             setTab("remote");
           }
         }
-        updateRoomLabels();
 
-        if (params.has("url")) {
+        var sharedUrlParam = params.get("shared_url") || "";
+        var sharedTextParam = params.get("shared_text") || "";
+        var sharedTitleParam = String(params.get("shared_title") || "").trim().slice(0, 140);
+        var hasSharedParams = params.has("shared_url") || params.has("shared_text") || params.has("shared_title");
+        var extractedSharedUrl = extractFirstHttpUrl(sharedUrlParam) || extractFirstHttpUrl(sharedTextParam);
+
+        if (extractedSharedUrl) {
+          liveQuery.value = extractedSharedUrl;
+          updateDirectUrlBar();
+          pendingSharedLink = {
+            url: extractedSharedUrl,
+            title: sharedTitleParam
+          };
+          setTab("remote");
+        } else if (params.has("url")) {
           var prefillUrl = parsePrefillHttpUrl(params.get("url"));
           if (prefillUrl) {
             liveQuery.value = prefillUrl;
@@ -3994,6 +4421,160 @@ PORTAL_HTML = r"""<!doctype html>
             }
           }
         }
+
+        if (hasSharedParams) {
+          try {
+            if (typeof window !== "undefined" && window.history && typeof window.history.replaceState === "function") {
+              params.delete("shared_url");
+              params.delete("shared_text");
+              params.delete("shared_title");
+              var cleanQuery = params.toString();
+              var cleanPath = (window.location.pathname || "/")
+                + (cleanQuery ? ("?" + cleanQuery) : "")
+                + (window.location.hash || "");
+              window.history.replaceState({}, "", cleanPath);
+            }
+          } catch (_histErr) {}
+        }
+
+        updateRoomLabels();
+      }
+
+      if (sharedPlayNowBtn) {
+        sharedPlayNowBtn.addEventListener("click", function () {
+          if (!pendingSharedLink || !pendingSharedLink.url) return;
+          var mt = detectDirectMediaType(pendingSharedLink.url);
+          sendToRoom(
+            {
+              url: pendingSharedLink.url,
+              title: pendingSharedLink.title || "",
+              artist: "",
+              mediaType: mt,
+              duration: 0,
+              thumbnailUrl: ""
+            },
+            sharedPlayNowBtn,
+            remoteMsg,
+            true
+          );
+        });
+      }
+
+      if (sharedQueueBtn) {
+        sharedQueueBtn.addEventListener("click", function () {
+          if (!pendingSharedLink || !pendingSharedLink.url) return;
+          var mt = detectDirectMediaType(pendingSharedLink.url);
+          sendToRoom(
+            {
+              url: pendingSharedLink.url,
+              title: pendingSharedLink.title || "",
+              artist: "",
+              mediaType: mt,
+              duration: 0,
+              thumbnailUrl: ""
+            },
+            sharedQueueBtn,
+            remoteMsg,
+            false
+          );
+        });
+      }
+
+      if (sharedDismissBtn) {
+        sharedDismissBtn.addEventListener("click", function () {
+          pendingSharedLink = null;
+          updateSharedLinkBanner();
+        });
+      }
+
+      function renderLiveChannels() {
+        if (!liveChannelsCard || !liveChannelsList) return;
+        if (!liveIngestEnabled || !Array.isArray(liveChannelsData) || !liveChannelsData.length) {
+          liveChannelsCard.classList.add("hidden");
+          clearNode(liveChannelsList);
+          return;
+        }
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        clearNode(liveChannelsList);
+        for (var i = 0; i < liveChannelsData.length; i++) {
+          (function (ch) {
+            if (!ch || typeof ch !== "object") return;
+            var isLive = Boolean(ch.isLive);
+            var rawPlayback = String(ch.playbackUrl || "").trim();
+            var fullPlaybackUrl = rawPlayback;
+            if (rawPlayback && rawPlayback.indexOf("/") === 0 && typeof window !== "undefined" && window.location && window.location.origin) {
+              fullPlaybackUrl = window.location.origin + rawPlayback;
+            }
+            var chip = document.createElement("div");
+            chip.className = "live-channel-chip" + (isLive ? " is-live" : "");
+
+            var top = document.createElement("div");
+            top.className = "live-channel-top";
+
+            var titleEl = document.createElement("div");
+            titleEl.className = "live-channel-title";
+            titleEl.textContent = String(ch.title || ch.slug || "Live DJ");
+            top.appendChild(titleEl);
+
+            var statusPill = document.createElement("span");
+            statusPill.className = "pill " + (isLive ? "live-on-air" : "live-offline");
+            statusPill.textContent = isLive ? t("liveStatusOnAir") : t("liveStatusOffline");
+            top.appendChild(statusPill);
+            chip.appendChild(top);
+
+            var sendLiveBtn = document.createElement("button");
+            sendLiveBtn.type = "button";
+            sendLiveBtn.className = (isLive ? "play-now" : "sec") + " sm";
+            sendLiveBtn.setAttribute("data-role", "live-send-room");
+            sendLiveBtn.textContent = t("btnSendLiveToRoom", { room: rLabel });
+            sendLiveBtn.disabled = !roomsEnabled || !fullPlaybackUrl;
+            sendLiveBtn.addEventListener("click", function () {
+              if (!fullPlaybackUrl) return;
+              sendToRoom(
+                {
+                  url: fullPlaybackUrl,
+                  title: String(ch.title || ch.slug || "Live DJ"),
+                  artist: "",
+                  mediaType: "live",
+                  duration: 0,
+                  thumbnailUrl: ""
+                },
+                sendLiveBtn,
+                remoteMsg,
+                true
+              );
+            });
+            chip.appendChild(sendLiveBtn);
+            liveChannelsList.appendChild(chip);
+          })(liveChannelsData[i]);
+        }
+        liveChannelsCard.classList.remove("hidden");
+      }
+
+      function loadLiveChannels() {
+        if (!liveIngestEnabled) {
+          liveChannelsData = [];
+          renderLiveChannels();
+          return;
+        }
+        fetch("/api/v1/live/channels")
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (res.status >= 200 && res.status < 300 && res.body && res.body.enabled !== false && Array.isArray(res.body.channels)) {
+              liveChannelsData = res.body.channels;
+            } else {
+              liveChannelsData = [];
+            }
+            renderLiveChannels();
+          })
+          .catch(function () {
+            liveChannelsData = [];
+            renderLiveChannels();
+          });
+      }
+
+      if (refreshLiveChannelsBtn) {
+        refreshLiveChannelsBtn.addEventListener("click", loadLiveChannels);
       }
 
       function renderRoomLivePill(data) {
@@ -4082,6 +4663,54 @@ PORTAL_HTML = r"""<!doctype html>
           });
       }
 
+      function toggleItemVote(seqNum, triggerBtn) {
+        var roomId = getSelectedRoom();
+        if (!roomsEnabled) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        var roomMap = votedSeqsByRoom[roomId] || {};
+        var currentlyVoted = Boolean(roomMap[seqNum]);
+        var nextVote = currentlyVoted ? 0 : 1;
+        if (triggerBtn) triggerBtn.disabled = true;
+        fetch("/api/v1/rooms/" + roomId + "/items/" + encodeURIComponent(String(seqNum)) + "/vote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ vote: nextVote })
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (res.status >= 200 && res.status < 300) {
+              if (!votedSeqsByRoom[roomId]) votedSeqsByRoom[roomId] = {};
+              var isNowVoted = (res.body && typeof res.body.voted === "boolean")
+                ? res.body.voted
+                : (nextVote === 1);
+              votedSeqsByRoom[roomId][seqNum] = isNowVoted;
+              var votesCount = (res.body && typeof res.body.votes === "number") ? res.body.votes : 0;
+              pinActionMsg.className = "msg ok";
+              pinActionMsg.textContent = t("msgVoteUpdated", { votes: votesCount });
+              if (res.body && res.body.state) {
+                renderRoomQueue(res.body.state);
+              } else {
+                loadRoomState();
+              }
+            } else {
+              if (triggerBtn) triggerBtn.disabled = false;
+              pinActionMsg.className = "msg err";
+              pinActionMsg.textContent = extractErrorMsg(
+                res.body,
+                t("errVoteFallback", { status: res.status })
+              );
+            }
+          })
+          .catch(function () {
+            if (triggerBtn) triggerBtn.disabled = false;
+            pinActionMsg.className = "msg err";
+            pinActionMsg.textContent = t("errVoteNetwork");
+          });
+      }
+
       function submitHostPolicy() {
         var roomId = getSelectedRoom();
         var rLabel = formatRoomLabel(roomId);
@@ -4107,6 +4736,7 @@ PORTAL_HTML = r"""<!doctype html>
             hostOnlyControl: Boolean(hostOnlyToggle && hostOnlyToggle.checked),
             guestMaxItems: guestLimit,
             eventSyncEnabled: Boolean(eventSyncToggle && eventSyncToggle.checked),
+            upvoteQueueEnabled: Boolean(upvoteQueueToggle && upvoteQueueToggle.checked),
             pin: getCleanPin()
           })
         })
@@ -4155,17 +4785,24 @@ PORTAL_HTML = r"""<!doctype html>
 
         roomHostOnlyControl = Boolean(data && data.hostOnlyControl);
         roomEventSyncEnabled = Boolean(data && data.eventSyncEnabled);
+        roomUpvoteQueueEnabled = Boolean(data && data.upvoteQueueEnabled);
         if (roomHostBadge) {
           roomHostBadge.classList.toggle("hidden", !roomHostOnlyControl);
         }
         if (roomEventSyncBadge) {
           roomEventSyncBadge.classList.toggle("hidden", !roomEventSyncEnabled);
         }
+        if (roomUpvoteBadge) {
+          roomUpvoteBadge.classList.toggle("hidden", !roomUpvoteQueueEnabled);
+        }
         if (hostOnlyToggle) {
           hostOnlyToggle.checked = roomHostOnlyControl;
         }
         if (eventSyncToggle) {
           eventSyncToggle.checked = roomEventSyncEnabled;
+        }
+        if (upvoteQueueToggle) {
+          upvoteQueueToggle.checked = roomUpvoteQueueEnabled;
         }
         if (guestMaxInput && (!document.activeElement || document.activeElement !== guestMaxInput)) {
           var gm = Number(data && data.guestMaxItems);
@@ -4227,6 +4864,24 @@ PORTAL_HTML = r"""<!doctype html>
             vrPill.textContent = t("pillVocalReduce");
             left.appendChild(vrPill);
           }
+          if (typeof it.pitchSemitones === "number" && it.pitchSemitones !== 0) {
+            var pitchPill = document.createElement("span");
+            pitchPill.className = "pill dsp-pitch";
+            pitchPill.textContent = (it.pitchSemitones > 0 ? "+" : "") + String(it.pitchSemitones) + "st";
+            left.appendChild(pitchPill);
+          }
+          if (typeof it.playbackSpeed === "number" && isFinite(it.playbackSpeed) && Math.abs(it.playbackSpeed - 1) > 0.01) {
+            var speedPill = document.createElement("span");
+            speedPill.className = "pill dsp-speed";
+            speedPill.textContent = String(it.playbackSpeed) + "x";
+            left.appendChild(speedPill);
+          }
+          if (it.normalizeAudio) {
+            var normPill = document.createElement("span");
+            normPill.className = "pill dsp-norm";
+            normPill.textContent = t("pillDspNorm");
+            left.appendChild(normPill);
+          }
           var singerName = String(it.submittedBy || "").trim();
           if (singerName) {
             var singerPill = document.createElement("span");
@@ -4242,6 +4897,24 @@ PORTAL_HTML = r"""<!doctype html>
             : (typeof it.slot === "number" ? it.slot : -1);
           var actWrap = document.createElement("span");
           actWrap.className = "queue-item-actions";
+
+          var curRoomId = getSelectedRoom();
+          var votesCount = (typeof it.votes === "number" && isFinite(it.votes)) ? Math.max(0, Math.floor(it.votes)) : 0;
+          var isVoted = Boolean(votedSeqsByRoom[curRoomId] && votedSeqsByRoom[curRoomId][itemSeq]);
+          var voteBtn = document.createElement("button");
+          voteBtn.type = "button";
+          voteBtn.className = "sec queue-act-btn upvote-btn" + (isVoted ? " voted" : "");
+          voteBtn.setAttribute("data-role", "queue-vote");
+          voteBtn.textContent = "\uD83D\uDC4D " + String(votesCount);
+          var voteTitle = isVoted ? t("btnUnvoteItemTitle") : t("btnUpvoteItemTitle");
+          voteBtn.title = voteTitle;
+          voteBtn.setAttribute("aria-label", voteTitle);
+          voteBtn.setAttribute("aria-pressed", isVoted ? "true" : "false");
+          voteBtn.disabled = !roomsEnabled || itemSeq < 0;
+          voteBtn.addEventListener("click", function () {
+            if (itemSeq >= 0) toggleItemVote(itemSeq, voteBtn);
+          });
+          actWrap.appendChild(voteBtn);
 
           var moveBtn = document.createElement("button");
           moveBtn.type = "button";
@@ -4369,6 +5042,7 @@ PORTAL_HTML = r"""<!doctype html>
       function applyRoomSelection(nextRoomId) {
         var clamped = Math.max(0, Math.min(MAX_ROOMS - 1, Number(nextRoomId) || 0));
         roomNumberInput.value = String(clamped + 1);
+        writeStoredLastRoom(clamped);
         activeRoomPin = "";
         activeRoomLabel = "";
         if (roomLabelInput) roomLabelInput.value = "";
@@ -4598,6 +5272,25 @@ PORTAL_HTML = r"""<!doctype html>
           || activeFilter === "soundcloud";
       }
 
+      function applyDspOptionsToPayload(payload, normalizedType) {
+        if (!audioDspAvailable || normalizedType === "live") return;
+        if (dspPitchSelect) {
+          var pitchNum = parseInt(dspPitchSelect.value, 10);
+          if (!isNaN(pitchNum) && pitchNum >= -4 && pitchNum <= 4 && pitchNum !== 0) {
+            payload.pitchSemitones = pitchNum;
+          }
+        }
+        if (dspSpeedSelect) {
+          var speedNum = parseFloat(dspSpeedSelect.value);
+          if (speedNum === 0.75 || speedNum === 1.25 || speedNum === 1.5) {
+            payload.playbackSpeed = speedNum;
+          }
+        }
+        if (dspNormalizeToggle && dspNormalizeToggle.checked) {
+          payload.normalizeAudio = true;
+        }
+      }
+
       function sendToRoom(entry, triggerBtn, feedbackEl, playNow) {
         var roomId = getSelectedRoom();
         var rLabel = formatRoomLabel(roomId);
@@ -4644,14 +5337,19 @@ PORTAL_HTML = r"""<!doctype html>
         if (shouldApplyVocalReduce(entry, normMt)) {
           payload.vocalReduce = true;
         }
+        applyDspOptionsToPayload(payload, normMt);
 
         function restoreTriggerBtn() {
           if (!triggerBtn) return;
           triggerBtn.disabled = false;
           var curRoomLabel = formatRoomLabel(getSelectedRoom());
           var role = triggerBtn.getAttribute ? triggerBtn.getAttribute("data-role") : "";
-          if (triggerBtn === directPlayNowBtn) {
+          if (triggerBtn === directPlayNowBtn || triggerBtn === sharedPlayNowBtn) {
             triggerBtn.textContent = t("btnPlayNowInRoom", { room: curRoomLabel });
+          } else if (triggerBtn === sharedQueueBtn) {
+            triggerBtn.textContent = t("btnQueueInRoom", { room: curRoomLabel });
+          } else if (role === "live-send-room") {
+            triggerBtn.textContent = t("btnSendLiveToRoom", { room: curRoomLabel });
           } else if (role === "catalog-play-now") {
             triggerBtn.textContent = t("btnPlayNowRoomShort", { room: curRoomLabel });
           } else {
@@ -5483,6 +6181,7 @@ PORTAL_HTML = r"""<!doctype html>
           if (shouldApplyVocalReduce(cur.track, trMt)) {
             payload.vocalReduce = true;
           }
+          applyDspOptionsToPayload(payload, trMt);
           fetch("/api/v1/rooms/" + roomId + "/enqueue", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -5811,6 +6510,7 @@ PORTAL_HTML = r"""<!doctype html>
           if (shouldApplyVocalReduce(cur.track, trMt)) {
             payload.vocalReduce = true;
           }
+          applyDspOptionsToPayload(payload, trMt);
           fetch("/api/v1/rooms/" + roomId + "/enqueue", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -6733,6 +7433,17 @@ PORTAL_HTML = r"""<!doctype html>
             if (vocalReduceWrap) {
               vocalReduceWrap.classList.toggle("hidden", !vocalReductionAvailable);
             }
+            audioDspAvailable = Boolean(h.audioDspEnabled);
+            if (audioDspWrap) {
+              audioDspWrap.classList.toggle("hidden", !audioDspAvailable);
+            }
+            liveIngestEnabled = h.liveIngestEnabled !== false;
+            if (liveIngestEnabled) {
+              loadLiveChannels();
+            } else {
+              liveChannelsData = [];
+              renderLiveChannels();
+            }
           })
           .catch(function () {
             lastHealthData = null;
@@ -6778,6 +7489,12 @@ PORTAL_HTML = r"""<!doctype html>
       loadHealth();
       loadRoomState();
       loadCommunity();
+
+      try {
+        if (typeof navigator !== "undefined" && navigator && "serviceWorker" in navigator && navigator.serviceWorker && typeof navigator.serviceWorker.register === "function") {
+          navigator.serviceWorker.register("/sw.js").catch(function () {});
+        }
+      } catch (_swErr) {}
     })();
   </script>
 </body>

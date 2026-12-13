@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import functools
 import hashlib
 import hmac
 import io
@@ -11,9 +12,11 @@ import os
 import re
 import secrets
 import shutil
+import struct
 import tempfile
 import time
 import uuid
+import zlib
 from collections import OrderedDict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -30,12 +33,16 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (
     COMMUNITY_HARD_STORAGE_CAP,
+    MAX_COOKIES_BYTES,
     MAX_DYNAMIC_SLOTS,
+    MAX_LIVE_CHANNELS,
     MAX_ROOM_SLOTS,
     MAX_ROOMS,
+    MAX_SCHEDULE_ENTRIES,
     MAX_SERVER_LIST_PAGES,
     MAX_SERVER_LIST_SLOTS,
     MAX_SLOTS,
+    MAX_WORLD_PROFILES,
     PROTOCOL_VERSION,
     SERVER_VERSION,
 )
@@ -60,6 +67,12 @@ from .hls_proxy import (
     sanitize_hls_segment_content_type,
 )
 from .link_checker import check_community_links
+from .live_ingest import (
+    MAX_SEGMENT_BYTES,
+    LiveChannelManager,
+    LiveIngestError,
+    live_content_type_for_filename,
+)
 from .models import (
     CommunitySubmission,
     CommunitySubmitRequest,
@@ -75,7 +88,14 @@ from .models import (
     utc_now_iso,
 )
 from .portal_html import PORTAL_HTML
-from .resolver import ExtractionError, MediaResolver, ResolvedStream, infer_media_type_hint
+from .profiles import ProfileError, WorldProfile, WorldProfileManager
+from .resolver import (
+    ExtractionError,
+    MediaResolver,
+    ResolvedStream,
+    infer_media_type_hint,
+    validate_netscape_cookies,
+)
 from .rooms import (
     RoomEnqueueRequest,
     RoomError,
@@ -86,7 +106,9 @@ from .rooms import (
     RoomPinError,
     RoomPinRequest,
     RoomSlotNotFoundError,
+    RoomVoteRequest,
 )
+from .scheduler import EventScheduler, ScheduleEntry, ScheduleError
 from .search import LiveSearchService, redact_api_key, sanitize_search_query
 from .security import UnsafeUrlError, validate_external_url_async
 from .server_lists import ServerListManager
@@ -107,6 +129,7 @@ from .transcoder import (
     decide_jellyfin_mobile_strategy,
 )
 from .updater import YtdlpUpdater
+from .webhooks import DiscordWebhookDispatcher, WebhookError, validate_discord_webhook_url
 
 logger = logging.getLogger(__name__)
 VALID_PLATFORMS: set[str] = {"pc", "android", "ios"}
@@ -137,6 +160,141 @@ class PlaylistResolveRequest(BaseModel):
 
 class BrandingUploadRequest(BaseModel):
     imageBase64: str = Field(min_length=1)
+
+
+class LiveChannelCreateRequest(BaseModel):
+    slug: str = Field(min_length=2, max_length=32)
+    title: str = Field(default="", max_length=120)
+    pullUrl: str = Field(default="", max_length=2048)
+    publicBaseUrl: str = Field(default="", max_length=512)
+
+
+class LiveChannelRotateRequest(BaseModel):
+    publicBaseUrl: str = Field(default="", max_length=512)
+
+
+class YtdlpCookiesUploadRequest(BaseModel):
+    cookies: str = Field(default="")
+    cookiesText: str = Field(default="")
+    content: str = Field(default="")
+
+
+class YtdlpTestRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+
+
+class WebhookTestRequest(BaseModel):
+    webhookUrl: str = Field(default="", max_length=2048)
+
+
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.0.0 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v200';
+const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS)).catch(() => undefined)
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) {
+    event.respondWith(fetch(req));
+    return;
+  }
+  if (url.pathname.startsWith('/static/') || url.pathname === '/manifest.webmanifest') {
+    event.respondWith(
+      caches.match(req).then((cached) => cached || fetch(req).then((resp) => {
+        if (resp && resp.ok) {
+          const clone = resp.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => undefined);
+        }
+        return resp;
+      }))
+    );
+    return;
+  }
+  event.respondWith(
+    fetch(req).catch(() => caches.match('/'))
+  );
+});
+"""
+
+
+@functools.lru_cache(maxsize=4)
+def _generate_pwa_icon_png(size: int) -> bytes:
+    """Deterministically generate a valid crisp VR-Video RGB PNG icon using pure stdlib."""
+    dim = max(32, min(int(size), 512))
+
+    def _chunk(chunk_type: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+
+    bg_rgb = b"\x0b\x10\x20"
+    card_rgb = b"\x16\x21\x3e"
+    ring_rgb = b"\x38\xbd\xf8"
+    play_rgb = b"\xf8\xfa\xfc"
+
+    margin = max(4, dim // 12)
+    ring_w = max(2, dim // 32)
+    tri_left = int(dim * 0.38)
+    tri_right = int(dim * 0.72)
+    tri_top = int(dim * 0.28)
+    tri_bot = int(dim * 0.72)
+    tri_mid = dim / 2.0
+    tri_half_h = (tri_bot - tri_top) / 2.0
+    tri_w = max(1, tri_right - tri_left)
+
+    rows: list[bytes] = []
+    for y in range(dim):
+        in_y_outer = margin <= y < (dim - margin)
+        in_y_inner = (margin + ring_w) <= y < (dim - margin - ring_w)
+        row_pixels = bytearray(1 + dim * 3)
+        row_pixels[0] = 0  # PNG filter type None
+        dy_from_mid = abs(y - tri_mid)
+        tri_max_x = (
+            tri_left + int((1.0 - (dy_from_mid / tri_half_h)) * tri_w)
+            if (tri_top <= y <= tri_bot and tri_half_h > 0)
+            else -1
+        )
+        for x in range(dim):
+            offset = 1 + x * 3
+            if tri_left <= x <= tri_max_x:
+                row_pixels[offset : offset + 3] = play_rgb
+            elif in_y_inner and (margin + ring_w) <= x < (dim - margin - ring_w):
+                row_pixels[offset : offset + 3] = card_rgb
+            elif in_y_outer and margin <= x < (dim - margin):
+                row_pixels[offset : offset + 3] = ring_rgb
+            else:
+                row_pixels[offset : offset + 3] = bg_rgb
+        rows.append(bytes(row_pixels))
+
+    ihdr = struct.pack(">IIBBBBB", dim, dim, 8, 2, 0, 0, 0)
+    idat = zlib.compress(b"".join(rows), level=6)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+
+
+def _extract_bearer_or_query_key(request: Request, query_key: str) -> str:
+    auth = (request.headers.get("authorization") or "").strip()
+    if auth.lower().startswith("bearer "):
+        tok = auth[7:].strip()
+        if tok:
+            return tok
+    return (query_key or "").strip()
 
 
 class _BrandingValidationError(RuntimeError):
@@ -387,10 +545,16 @@ class AppRuntime:
         hls_proxy: HlsProxyStore | None = None,
         spotify_bridge: SpotifyBridgeService | None = None,
         analytics: AnalyticsTracker | None = None,
+        live_manager: LiveChannelManager | None = None,
+        scheduler: EventScheduler | None = None,
+        webhook_dispatcher: DiscordWebhookDispatcher | None = None,
+        profile_manager: WorldProfileManager | None = None,
     ) -> None:
         self.store = StateStore(data_dir)
         self.updater = updater or YtdlpUpdater(ytdlp_dir)
-        self.resolver = resolver or MediaResolver(self.updater, http_client=http_client)
+        self.resolver = resolver or MediaResolver(self.updater, http_client=http_client, data_dir=self.store.data_dir)
+        if self.resolver._data_dir is None:
+            self.resolver.set_data_dir(self.store.data_dir)
         self.catalog_manager = CatalogManager(self.store, self.resolver)
         self.server_list_manager = ServerListManager(self.store, self.resolver, http_client=http_client)
         self.settings: ServerSettings = self.store.load_settings()
@@ -429,6 +593,14 @@ class AppRuntime:
             resolve_dns=self.resolver._resolve_dns,
         )
         self.analytics = analytics or AnalyticsTracker(self.store.data_dir / "analytics.json")
+        self.live_manager = live_manager or LiveChannelManager(self.store.data_dir)
+        self.scheduler = scheduler or EventScheduler(self.store.data_dir)
+        self.webhook_dispatcher = webhook_dispatcher or DiscordWebhookDispatcher(
+            http_client=http_client,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
+        )
+        self.profile_manager = profile_manager or WorldProfileManager(self.store.data_dir)
         self.internal_token: str = ""
         self._client_key_salt: str = secrets.token_hex(16)
         self.idle_branding_path: Path = self.store.data_dir / "idle-branding.jpg"
@@ -491,12 +663,14 @@ class AppRuntime:
         self.search_service.set_http_client(self._http_client)
         self.subtitle_manager.set_http_client(self._http_client)
         self.spotify_bridge.set_http_client(self._http_client)
+        self.webhook_dispatcher.set_http_client(self._http_client)
         await self.reload_from_disk()
         if self.enable_background_tasks:
             self._tasks.append(asyncio.create_task(self._config_watch_loop(), name="config-watch"))
             self._tasks.append(asyncio.create_task(self._playlist_refresh_loop(), name="playlist-refresh"))
             self._tasks.append(asyncio.create_task(self._room_cleanup_loop(), name="room-cleanup"))
             self._tasks.append(asyncio.create_task(self._ytdlp_update_loop(), name="ytdlp-auto-update"))
+            self._tasks.append(asyncio.create_task(self._scheduler_loop(), name="event-scheduler"))
 
     def make_client_key(self, client_ip: str) -> str:
         """Compute an ephemeral salted RAM-only short hash of client IP (never persisted or exposed)."""
@@ -548,6 +722,36 @@ class AppRuntime:
         self._branding_cache_sig = None
         self._branding_cache_ver = ""
 
+    def save_ytdlp_cookies(self, raw_text: str) -> tuple[int, int]:
+        """Validate and atomically persist Netscape yt-dlp cookies with 0600 permissions."""
+        normalized, cookie_count = validate_netscape_cookies(raw_text)
+        encoded = normalized.encode("utf-8")
+        self.store.ensure_dir()
+        target = self.store.data_dir / "ytdlp-cookies.txt"
+        fd, tmp_name = tempfile.mkstemp(dir=str(self.store.data_dir), prefix=".tmp-cookies-", suffix=".txt")
+        try:
+            if os.name == "posix":
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(encoded)
+            os.replace(tmp_name, target)
+            if os.name == "posix":
+                os.chmod(target, 0o600)
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+        self.resolver.clear_cache()
+        return len(encoded), cookie_count
+
+    def delete_ytdlp_cookies(self) -> None:
+        target = self.store.data_dir / "ytdlp-cookies.txt"
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self.resolver.clear_cache()
+
     def increment_community_play_count(self, url: str) -> bool:
         """Increment playCount in-memory for a matching community entry without blocking the hot path."""
         clean = (url or "").strip()
@@ -589,6 +793,7 @@ class AppRuntime:
         self._tasks.clear()
         self.flush_community_play_counts(force=True)
         self.analytics.flush(force=True)
+        await self.webhook_dispatcher.shutdown()
         await self.transcode_manager.shutdown()
         if self._http_client is not None and not self._external_http_client:
             await self._http_client.aclose()
@@ -679,6 +884,31 @@ class AppRuntime:
                     self.resolver.clear_cache()
             except Exception as exc:
                 logger.exception("Scheduled yt-dlp auto-update failed: %s", exc)
+
+    async def _scheduler_loop(self) -> None:
+        while True:
+            await asyncio.sleep(30.0)
+            try:
+                def _on_sched(rule: ScheduleEntry, rooms: list[int]) -> None:
+                    self.webhook_dispatcher.notify_background(
+                        "events",
+                        title=f"Scheduled Event Started: {rule.name}",
+                        description=rule.title or rule.name,
+                        settings=self.settings,
+                        fields=[
+                            {"name": "Rooms", "value": ", ".join(str(r + 1) for r in rooms[:8]), "inline": True},
+                            {"name": "Event-Sync", "value": "On" if rule.enableEventSync else "Off", "inline": True},
+                        ],
+                        color=0x5865F2,
+                    )
+
+                self.scheduler.tick_once(
+                    settings=self.settings,
+                    room_manager=self.room_manager,
+                    on_scheduled_event=_on_sched,
+                )
+            except Exception as exc:
+                logger.exception("Error running event scheduler / Auto-DJ tick: %s", exc)
 
 
 async def _fetch_upstream_with_redirects(
@@ -892,6 +1122,9 @@ async def _resolve_and_respond_media(
     jellyfin_api_key: str = "",
     media_source: dict[str, object] | None = None,
     vocal_reduce: bool = False,
+    pitch_semitones: int = 0,
+    playback_speed: float = 1.0,
+    normalize_audio: bool = False,
 ) -> Response:
     eff_lang = audio_lang if audio_lang and audio_lang != "auto" else runtime.settings.preferredAudioLang
     transcode_tag = ""
@@ -969,28 +1202,67 @@ async def _resolve_and_respond_media(
                 cache_hit=False,
                 ytdlp_error=True,
             )
+            runtime.webhook_dispatcher.record_ytdlp_error(
+                runtime.settings,
+                error_message=f"{exc}\n{exc.stderr}",
+            )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
-    # Opt-in Karaoke Vocal Reduction (ffmpeg center-cancel -> HLS audio; fail-open on error)
-    if vocal_reduce and runtime.settings.enableVocalReduction and not resolved.is_live:
-        try:
-            vr_job = await runtime.transcode_manager.ensure_vocal_reduced_audio_job(
-                resolved.stream_url,
-                settings=runtime.settings,
-            )
-            runtime.analytics.record_transcode(vocal_reduce=True)
-            vr_hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{vr_job.job_key}/index.m3u8"
-            return RedirectResponse(
-                url=vr_hls_url,
-                status_code=302,
-                headers={
-                    "Cache-Control": "no-store",
-                    "X-VRVideo-Media-Type": "audio",
-                    "X-VRVideo-Transcode": "vocal-reduce",
-                },
-            )
-        except TranscodeError as exc:
-            logger.warning("Vocal reduction skipped (fail-open): %s", exc)
+    # Opt-in Karaoke Vocal Reduction & Audio DSP (pitch, playback speed, loudnorm; fail-open on error)
+    if not resolved.is_live:
+        want_vocal = bool(vocal_reduce) and (
+            runtime.settings.enableVocalReduction or runtime.settings.enableAudioDsp
+        )
+        want_pitch = int(pitch_semitones) if runtime.settings.enableAudioDsp else 0
+        want_speed = float(playback_speed) if runtime.settings.enableAudioDsp else 1.0
+        want_norm = (bool(normalize_audio) and runtime.settings.enableAudioDsp) or bool(
+            runtime.settings.enableAutoLoudnessNorm
+        )
+
+        if want_vocal and want_pitch == 0 and abs(want_speed - 1.0) < 1e-6 and not want_norm:
+            try:
+                vr_job = await runtime.transcode_manager.ensure_vocal_reduced_audio_job(
+                    resolved.stream_url,
+                    settings=runtime.settings,
+                )
+                runtime.analytics.record_transcode(vocal_reduce=True)
+                vr_hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{vr_job.job_key}/index.m3u8"
+                return RedirectResponse(
+                    url=vr_hls_url,
+                    status_code=302,
+                    headers={
+                        "Cache-Control": "no-store",
+                        "X-VRVideo-Media-Type": "audio",
+                        "X-VRVideo-Transcode": "vocal-reduce",
+                    },
+                )
+            except TranscodeError as exc:
+                logger.warning("Vocal reduction skipped (fail-open): %s", exc)
+        elif want_vocal or want_pitch != 0 or abs(want_speed - 1.0) >= 1e-6 or want_norm:
+            dsp_is_video = resolved.media_type == "video" and not want_vocal
+            try:
+                dsp_job = await runtime.transcode_manager.ensure_audio_dsp_job(
+                    resolved.stream_url,
+                    vocal_reduce=want_vocal,
+                    pitch_semitones=want_pitch,
+                    playback_speed=want_speed,
+                    normalize_audio=want_norm,
+                    is_video=dsp_is_video,
+                    settings=runtime.settings,
+                )
+                runtime.analytics.record_transcode(vocal_reduce=want_vocal)
+                dsp_hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{dsp_job.job_key}/index.m3u8"
+                return RedirectResponse(
+                    url=dsp_hls_url,
+                    status_code=302,
+                    headers={
+                        "Cache-Control": "no-store",
+                        "X-VRVideo-Media-Type": "video" if dsp_is_video else "audio",
+                        "X-VRVideo-Transcode": "audio-dsp",
+                    },
+                )
+            except TranscodeError as exc:
+                logger.warning("Audio DSP transcode skipped (fail-open): %s", exc)
 
     # Stage 2 (opt-in NS8 ffmpeg HLS): only for mobile platforms & incompatible non-HLS video
     if (
@@ -1120,6 +1392,10 @@ def create_app(
     hls_proxy: HlsProxyStore | None = None,
     spotify_bridge: SpotifyBridgeService | None = None,
     analytics: AnalyticsTracker | None = None,
+    live_manager: LiveChannelManager | None = None,
+    scheduler: EventScheduler | None = None,
+    webhook_dispatcher: DiscordWebhookDispatcher | None = None,
+    profile_manager: WorldProfileManager | None = None,
 ) -> FastAPI:
     resolved_data = data_dir or Path(os.environ.get("VRVIDEO_DATA_DIR", "/data/state"))
     resolved_ytdlp = ytdlp_dir or Path(os.environ.get("VRVIDEO_YTDLP_DIR", "/data/ytdlp"))
@@ -1141,6 +1417,10 @@ def create_app(
         hls_proxy=hls_proxy,
         spotify_bridge=spotify_bridge,
         analytics=analytics,
+        live_manager=live_manager,
+        scheduler=scheduler,
+        webhook_dispatcher=webhook_dispatcher,
+        profile_manager=profile_manager,
     )
 
     @asynccontextmanager
@@ -1175,6 +1455,83 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     async def get_public_portal() -> HTMLResponse:
         return _portal_html_response()
+
+    @app.get("/manifest.webmanifest")
+    async def get_pwa_manifest() -> Response:
+        manifest = {
+            "name": "VR-Video Remote",
+            "short_name": "VR-Video",
+            "description": "VRChat Media Relay & Web-Remote Portal",
+            "start_url": "/",
+            "scope": "/",
+            "display": "standalone",
+            "background_color": "#0b1020",
+            "theme_color": "#0b1020",
+            "icons": [
+                {
+                    "src": "/static/icon-192.png",
+                    "sizes": "192x192",
+                    "type": "image/png",
+                    "purpose": "any maskable",
+                },
+                {
+                    "src": "/static/icon-512.png",
+                    "sizes": "512x512",
+                    "type": "image/png",
+                    "purpose": "any maskable",
+                },
+            ],
+            "share_target": {
+                "action": "/",
+                "method": "GET",
+                "enctype": "application/x-www-form-urlencoded",
+                "params": {
+                    "title": "shared_title",
+                    "text": "shared_text",
+                    "url": "shared_url",
+                },
+            },
+        }
+        return JSONResponse(
+            content=manifest,
+            media_type="application/manifest+json",
+            headers={
+                "Cache-Control": "public, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @app.get("/sw.js")
+    async def get_pwa_service_worker() -> Response:
+        return Response(
+            content=_PWA_SERVICE_WORKER_JS,
+            media_type="application/javascript",
+            headers={
+                "Cache-Control": "no-cache",
+                "Service-Worker-Allowed": "/",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @app.api_route("/static/icon-192.png", methods=["GET", "HEAD"])
+    async def get_pwa_icon_192(request: Request) -> Response:
+        headers = {
+            "Cache-Control": "public, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if request.method == "HEAD":
+            return Response(status_code=200, media_type="image/png", headers=headers)
+        return Response(content=_generate_pwa_icon_png(192), media_type="image/png", headers=headers)
+
+    @app.api_route("/static/icon-512.png", methods=["GET", "HEAD"])
+    async def get_pwa_icon_512(request: Request) -> Response:
+        headers = {
+            "Cache-Control": "public, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if request.method == "HEAD":
+            return Response(status_code=200, media_type="image/png", headers=headers)
+        return Response(content=_generate_pwa_icon_png(512), media_type="image/png", headers=headers)
 
     @app.get("/remote/{room}", response_class=HTMLResponse)
     async def get_remote_room_portal(room: int) -> Response:
@@ -1449,6 +1806,19 @@ def create_app(
                         assigned_slot = it.slot
                         break
 
+        if not already_existed:
+            runtime.webhook_dispatcher.notify_background(
+                "community",
+                title="New Community Track Submitted",
+                description=entry.title,
+                settings=runtime.settings,
+                fields=[
+                    {"name": "Type", "value": entry.mediaType, "inline": True},
+                    {"name": "Submitted By", "value": entry.submittedBy or "Anonymous", "inline": True},
+                ],
+                color=0x38BDF8,
+            )
+
         return JSONResponse(
             status_code=201,
             content={
@@ -1494,18 +1864,33 @@ def create_app(
             "radioDirectoryEnabled": runtime.settings.enableRadioDirectory,
             "vocalReductionEnabled": runtime.settings.enableVocalReduction,
             "hasIdleBranding": has_branding,
+            "liveIngestEnabled": runtime.settings.enableLiveIngest,
+            "audioDspEnabled": runtime.settings.enableAudioDsp,
+            "autoLoudnessNormEnabled": runtime.settings.enableAutoLoudnessNorm,
+            "autoDjEnabled": runtime.settings.enableAutoDj,
+            "hasYtdlpCookies": runtime.resolver.has_valid_cookies(),
+            "hasDiscordWebhook": bool(runtime.settings.discordWebhookUrl.strip()),
         }
 
-    @app.get("/api/v1/config.json")
-    async def get_config() -> JSONResponse:
+    def _build_remote_config_payload(
+        *,
+        notice_override: str = "",
+        world_profile_slug: str = "",
+        profile_default_server_list_id: str = "",
+        branding_override: tuple[bool, str] | None = None,
+    ) -> RemoteConfigPayload:
         rooms_on = runtime.settings.enableWebRemoteRooms
-        has_branding, branding_version = runtime.get_idle_branding_info()
-        payload = RemoteConfigPayload(
+        if branding_override is not None and branding_override[0]:
+            has_branding, branding_version = branding_override
+        else:
+            has_branding, branding_version = runtime.get_idle_branding_info()
+        effective_notice = (notice_override or runtime.settings.notice)[:240]
+        return RemoteConfigPayload(
             serverVersion=SERVER_VERSION,
             ytdlpVersion=runtime.updater.detect_version_sync(),
             updatedAt=utc_now_iso(),
             slotCount=MAX_SLOTS,
-            notice=runtime.settings.notice[:240],
+            notice=effective_notice,
             defaults=runtime.settings.defaults,
             domainBackendOverrides=runtime.settings.domainBackendOverrides,
             remoteRoomsCount=MAX_ROOMS if rooms_on else 0,
@@ -1519,7 +1904,16 @@ def create_app(
             idleBrandingVersion=branding_version,
             radioDirectoryEnabled=runtime.settings.enableRadioDirectory,
             vocalReductionEnabled=runtime.settings.enableVocalReduction,
+            liveIngestEnabled=runtime.settings.enableLiveIngest,
+            audioDspEnabled=runtime.settings.enableAudioDsp,
+            worldProfileSlug=world_profile_slug,
+            profileDefaultServerListId=profile_default_server_list_id,
         )
+
+    @app.get("/api/v1/config.json")
+    async def get_config() -> JSONResponse:
+        rooms_on = runtime.settings.enableWebRemoteRooms
+        payload = _build_remote_config_payload()
         return JSONResponse(
             content=payload.model_dump(mode="json"),
             headers={"Cache-Control": "no-store" if rooms_on else "public, max-age=30"},
@@ -1595,7 +1989,8 @@ def create_app(
 
         typed_platform: Platform = platform  # type: ignore[assignment]
         is_direct_server_stream = any(
-            marker in target.sourceUrl for marker in ("/Videos/", "/Audio/", "/Items/")
+            marker in target.sourceUrl
+            for marker in ("/Videos/", "/Audio/", "/Items/", "/library/parts/", "/rest/stream")
         )
         return await _resolve_and_respond_media(
             runtime,
@@ -2189,6 +2584,9 @@ def create_app(
                 has_subtitles=enq_has_subs,
                 play_now=body.playNow,
                 vocal_reduce=bool(body.vocalReduce),
+                pitch_semitones=int(body.pitchSemitones),
+                playback_speed=float(body.playbackSpeed),
+                normalize_audio=bool(body.normalizeAudio),
                 client_key=client_key,
             )
         except RoomPinError as exc:
@@ -2287,6 +2685,44 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.post("/api/v1/rooms/{room}/items/{seq}/vote")
+    async def vote_room_queue_item(
+        room: int,
+        seq: int,
+        body: RoomVoteRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room vote rate limit exceeded. Please retry shortly.")
+        client_key = runtime.make_client_key(client_ip)
+        try:
+            result = runtime.room_manager.toggle_item_vote(room, seq, client_key, int(body.vote))
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        if result is None:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Queue item seq {seq} not found in room {room}.",
+                details={"room": room, "seq": seq},
+            )
+        return JSONResponse(
+            content={
+                "ok": True,
+                "seq": result["seq"],
+                "votes": result["votes"],
+                "voted": result["voted"],
+                "revision": result["revision"],
+                "state": result["state"],
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.post("/api/v1/rooms/{room}/meta")
     async def set_room_meta(room: int, body: RoomMetaRequest, request: Request) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
@@ -2296,11 +2732,35 @@ def create_app(
             return _error_response(429, "RATE_LIMITED", "Room metadata rate limit exceeded. Please retry shortly.")
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+
+        validated_auto_dj_url: str | None = body.autoDjUrl
+        if validated_auto_dj_url is not None and validated_auto_dj_url.strip():
+            try:
+                validated_auto_dj_url = await validate_external_url_async(
+                    validated_auto_dj_url.strip(),
+                    allowed_domains=runtime.settings.allowedDomains or None,
+                    blocked_domains=runtime.settings.blockedDomains or None,
+                    dns_resolver=runtime.resolver._dns_resolver,
+                    resolve_dns=runtime.resolver._resolve_dns,
+                )
+            except UnsafeUrlError as exc:
+                return _error_response(400, "INVALID_URL", str(exc))
+
+        prev_event_sync = False
+        try:
+            prev_state = runtime.room_manager.get_state(room, mark_polled=False)
+            prev_event_sync = bool(prev_state.get("eventSyncEnabled"))
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
         try:
             has_policy_fields = (
                 body.hostOnlyControl is not None
                 or body.guestMaxItems is not None
                 or body.eventSyncEnabled is not None
+                or body.upvoteQueueEnabled is not None
+                or validated_auto_dj_url is not None
+                or body.autoDjTitle is not None
             )
             if has_policy_fields:
                 runtime.room_manager.configure_room_policy(
@@ -2308,6 +2768,9 @@ def create_app(
                     host_only_control=body.hostOnlyControl,
                     guest_max_items=body.guestMaxItems,
                     event_sync_enabled=body.eventSyncEnabled,
+                    upvote_queue_enabled=body.upvoteQueueEnabled,
+                    auto_dj_url=validated_auto_dj_url,
+                    auto_dj_title=body.autoDjTitle,
                     pin=body.pin,
                 )
             if body.label is not None:
@@ -2324,6 +2787,16 @@ def create_app(
         except RoomError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         state = runtime.room_manager.get_state(room, mark_polled=False)
+        if not prev_event_sync and state.get("eventSyncEnabled"):
+            room_name = state.get("roomLabel") or f"Room {room + 1}"
+            runtime.webhook_dispatcher.notify_background(
+                "events",
+                title=f"Event-Sync Activated: {room_name}",
+                description=f"Watch-Party Event-Sync is now live in Room {room + 1}.",
+                settings=runtime.settings,
+                fields=[{"name": "Room", "value": f"#{room + 1}", "inline": True}],
+                color=0x5865F2,
+            )
         return JSONResponse(
             content={
                 "ok": True,
@@ -2332,6 +2805,9 @@ def create_app(
                 "hostOnlyControl": state["hostOnlyControl"],
                 "guestMaxItems": state["guestMaxItems"],
                 "eventSyncEnabled": state["eventSyncEnabled"],
+                "upvoteQueueEnabled": state["upvoteQueueEnabled"],
+                "autoDjUrl": state["autoDjUrl"],
+                "autoDjTitle": state["autoDjTitle"],
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -2570,7 +3046,8 @@ def create_app(
 
         typed_platform: Platform = platform  # type: ignore[assignment]
         is_direct_server_stream = any(
-            marker in target.source_url for marker in ("/Videos/", "/Audio/", "/Items/")
+            marker in target.source_url
+            for marker in ("/Videos/", "/Audio/", "/Items/", "/library/parts/", "/rest/stream")
         )
         return await _resolve_and_respond_media(
             runtime,
@@ -2583,6 +3060,9 @@ def create_app(
             audio_lang=audioLang,
             direct_passthrough=is_direct_server_stream,
             vocal_reduce=target.vocal_reduce,
+            pitch_semitones=target.pitch_semitones,
+            playback_speed=target.playback_speed,
+            normalize_audio=target.normalize_audio,
         )
 
     @app.api_route("/api/v1/rooms/{room}/{platform}/{slot}", methods=["GET", "HEAD"])
@@ -2620,7 +3100,8 @@ def create_app(
 
         typed_platform: Platform = platform  # type: ignore[assignment]
         is_direct_server_stream = any(
-            marker in target.source_url for marker in ("/Videos/", "/Audio/", "/Items/")
+            marker in target.source_url
+            for marker in ("/Videos/", "/Audio/", "/Items/", "/library/parts/", "/rest/stream")
         )
         return await _resolve_and_respond_media(
             runtime,
@@ -2633,15 +3114,23 @@ def create_app(
             audio_lang=audioLang,
             direct_passthrough=is_direct_server_stream,
             vocal_reduce=target.vocal_reduce,
+            pitch_semitones=target.pitch_semitones,
+            playback_speed=target.playback_speed,
+            normalize_audio=target.normalize_audio,
         )
 
     # ------------------------------------------------------------------
-    # Stage 2 Mobile HLS & Vocal-Reduction Transcode Output (opt-in)
+    # Stage 2 Mobile HLS, Vocal-Reduction & Audio DSP Output (opt-in)
     # ------------------------------------------------------------------
 
     @app.api_route("/api/v1/transcode/{job_key}/{filename}", methods=["GET", "HEAD"])
     async def serve_transcoded_hls_asset(job_key: str, filename: str, request: Request) -> Response:
-        if not (runtime.settings.enableMobileTranscode or runtime.settings.enableVocalReduction):
+        if not (
+            runtime.settings.enableMobileTranscode
+            or runtime.settings.enableVocalReduction
+            or runtime.settings.enableAudioDsp
+            or runtime.settings.enableAutoLoudnessNorm
+        ):
             return _error_response(403, "INVALID_URL", "Transcoding is disabled on this server.")
         file_path = runtime.transcode_manager.get_hls_file(job_key, filename)
         if file_path is None:
@@ -2876,6 +3365,10 @@ def create_app(
                 cache_hit=False,
                 ytdlp_error=True,
             )
+            runtime.webhook_dispatcher.record_ytdlp_error(
+                runtime.settings,
+                error_message=f"{exc}\n{exc.stderr}",
+            )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
         if is_hls_resolved(resolved):
@@ -2940,6 +3433,578 @@ def create_app(
                 "Cache-Control": "no-store",
                 "X-VRVideo-Media-Type": resolved.media_type,
             },
+        )
+
+    # ------------------------------------------------------------------
+    # Self-Hosted DJ Live-HLS Ingest & Pull Channels (v2.0.0)
+    # ------------------------------------------------------------------
+
+    @app.get("/api/v1/live/channels")
+    async def list_public_live_channels(request: Request) -> JSONResponse:
+        if not runtime.settings.enableLiveIngest:
+            return JSONResponse(
+                content={"enabled": False, "channels": []},
+                headers={"Cache-Control": "no-store"},
+            )
+        base_url = _get_public_base_url(request)
+        channels = runtime.live_manager.list_public_channels(base_url)
+        return JSONResponse(
+            content={"enabled": True, "channels": channels},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.put("/api/v1/live/ingest/{slug}/{filename}")
+    async def ingest_live_hls_asset(
+        slug: str,
+        filename: str,
+        request: Request,
+        key: str = Query(default="", max_length=128),
+    ) -> JSONResponse:
+        if not runtime.settings.enableLiveIngest:
+            return _error_response(403, "INVALID_URL", "Live DJ ingest is disabled on this server.")
+
+        provided_key = _extract_bearer_or_query_key(request, key)
+        if not provided_key:
+            return _error_response(401, "INVALID_URL", "Missing live stream key.")
+
+        rec = runtime.live_manager.get_channel(slug)
+        if rec is None or not runtime.live_manager.verify_key(slug, provided_key):
+            return _error_response(403, "INVALID_URL", "Invalid live channel or stream key.")
+
+        cl_hdr = request.headers.get("content-length")
+        if cl_hdr:
+            try:
+                if int(cl_hdr) > MAX_SEGMENT_BYTES:
+                    return _error_response(
+                        413,
+                        "INVALID_URL",
+                        f"Uploaded HLS asset exceeds maximum {MAX_SEGMENT_BYTES} byte limit.",
+                    )
+            except ValueError:
+                pass
+
+        chunks: list[bytes] = []
+        total_len = 0
+        async for chunk in request.stream():
+            if not chunk:
+                continue
+            total_len += len(chunk)
+            if total_len > MAX_SEGMENT_BYTES:
+                return _error_response(
+                    413,
+                    "INVALID_URL",
+                    f"Uploaded HLS asset exceeds maximum {MAX_SEGMENT_BYTES} byte limit.",
+                )
+            chunks.append(chunk)
+        body_bytes = b"".join(chunks)
+
+        try:
+            result = runtime.live_manager.ingest_asset(slug, filename, body_bytes)
+        except LiveIngestError as exc:
+            err_code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, err_code, str(exc))
+
+        if result.get("becameLive"):
+            playback_url = f"{_get_public_base_url(request)}/api/v1/live/{result['slug']}/index.m3u8"
+            runtime.webhook_dispatcher.notify_background(
+                "events",
+                title=f"Live DJ Channel ON AIR: {result['title']}",
+                description=f"Channel `{result['slug']}` started broadcasting.",
+                settings=runtime.settings,
+                fields=[{"name": "Playback URL", "value": playback_url, "inline": False}],
+                color=0xEF4444,
+            )
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "slug": result["slug"],
+                "filename": result["filename"],
+                "sizeBytes": result["sizeBytes"],
+                "isLive": result["isLive"],
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/live/{slug}/index.m3u8", methods=["GET", "HEAD"])
+    async def get_live_channel_playlist(slug: str, request: Request) -> Response:
+        if not runtime.settings.enableLiveIngest:
+            return _error_response(403, "INVALID_URL", "Live DJ ingest is disabled on this server.")
+        rec = runtime.live_manager.get_channel(slug)
+        if rec is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Live channel '{slug}' not found.")
+
+        # Prefer active push ring-buffer if a DJ is pushing, otherwise fall back to pullUrl
+        push_file = runtime.live_manager.get_playback_file(rec.slug, "index.m3u8")
+        if push_file is not None:
+            headers = {
+                "Cache-Control": "no-store, max-age=0",
+                "X-Content-Type-Options": "nosniff",
+            }
+            if request.method == "HEAD":
+                return Response(status_code=200, media_type="application/vnd.apple.mpegurl", headers=headers)
+            try:
+                data = push_file.read_bytes()
+            except OSError:
+                return _error_response(404, "SLOT_NOT_FOUND", "Live playlist is temporarily unavailable.")
+            return Response(content=data, media_type="application/vnd.apple.mpegurl", headers=headers)
+
+        if rec.pull_url:
+            try:
+                validated_pull = await validate_external_url_async(
+                    rec.pull_url,
+                    allowed_domains=runtime.settings.allowedDomains or None,
+                    blocked_domains=runtime.settings.blockedDomains or None,
+                    dns_resolver=runtime.resolver._dns_resolver,
+                    resolve_dns=runtime.resolver._resolve_dns,
+                )
+            except UnsafeUrlError as exc:
+                return _error_response(400, "INVALID_URL", str(exc))
+
+            out_headers = {
+                "Cache-Control": "no-store, max-age=0",
+                "X-VRVideo-Media-Type": "live",
+            }
+            if runtime.settings.proxyMode and ".m3u8" in validated_pull.lower().split("?", 1)[0]:
+                try:
+                    entry = runtime.hls_proxy.register(
+                        validated_pull,
+                        kind="playlist",
+                        ext="m3u8",
+                        headers={},
+                        platform="pc",
+                    )
+                except UnsafeUrlError as exc:
+                    return _error_response(400, "INVALID_URL", str(exc))
+                proxy_url = f"{_get_public_base_url(request)}/api/v1/hls/{entry.token}.m3u8"
+                return RedirectResponse(url=proxy_url, status_code=302, headers=out_headers)
+            return RedirectResponse(url=validated_pull, status_code=302, headers=out_headers)
+
+        return _error_response(404, "SLOT_NOT_FOUND", f"Live channel '{rec.slug}' is currently offline.")
+
+    @app.api_route("/api/v1/live/{slug}/{segment}", methods=["GET", "HEAD"])
+    async def get_live_channel_segment(slug: str, segment: str, request: Request) -> Response:
+        if not runtime.settings.enableLiveIngest:
+            return _error_response(403, "INVALID_URL", "Live DJ ingest is disabled on this server.")
+        file_path = runtime.live_manager.get_playback_file(slug, segment)
+        if file_path is None:
+            return _error_response(404, "SLOT_NOT_FOUND", "Live HLS segment not found or channel offline.")
+        media_type = live_content_type_for_filename(segment)
+        headers = {
+            "Cache-Control": "no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if request.method == "HEAD":
+            return Response(status_code=200, media_type=media_type, headers=headers)
+        try:
+            data = file_path.read_bytes()
+        except OSError:
+            return _error_response(404, "SLOT_NOT_FOUND", "Live HLS segment is no longer available.")
+        return Response(content=data, media_type=media_type, headers=headers)
+
+    @app.get("/api/v1/internal/live/channels")
+    async def internal_list_live_channels(
+        request: Request,
+        publicBaseUrl: str = Query(default="", max_length=512),
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        base = publicBaseUrl.strip().rstrip("/") or _get_public_base_url(request)
+        channels = runtime.live_manager.list_admin_channels(base)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "enabled": runtime.settings.enableLiveIngest,
+                "maxChannels": MAX_LIVE_CHANNELS,
+                "channels": channels,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/live/channels")
+    async def internal_create_live_channel(body: LiveChannelCreateRequest, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        validated_pull = ""
+        if body.pullUrl.strip():
+            try:
+                validated_pull = await validate_external_url_async(
+                    body.pullUrl.strip(),
+                    allowed_domains=runtime.settings.allowedDomains or None,
+                    blocked_domains=runtime.settings.blockedDomains or None,
+                    dns_resolver=runtime.resolver._dns_resolver,
+                    resolve_dns=runtime.resolver._resolve_dns,
+                )
+            except UnsafeUrlError as exc:
+                return _error_response(400, "INVALID_URL", str(exc))
+
+        base = body.publicBaseUrl.strip().rstrip("/") or _get_public_base_url(request)
+        try:
+            channel, stream_key, ffmpeg_cmd = runtime.live_manager.create_channel(
+                slug=body.slug,
+                title=body.title or body.slug,
+                pull_url=validated_pull,
+                base_url=base,
+            )
+        except LiveIngestError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        return JSONResponse(
+            status_code=201,
+            content={
+                "ok": True,
+                "channel": channel,
+                "streamKey": stream_key,
+                "ffmpegPushCommand": ffmpeg_cmd,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/live/channels/{slug}/rotate")
+    async def internal_rotate_live_channel_key(
+        slug: str,
+        request: Request,
+        body: LiveChannelRotateRequest | None = None,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        base = (body.publicBaseUrl.strip().rstrip("/") if body else "") or _get_public_base_url(request)
+        try:
+            channel, new_key, ffmpeg_cmd = runtime.live_manager.rotate_key(slug, base_url=base)
+        except LiveIngestError as exc:
+            code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, code, str(exc))
+        return JSONResponse(
+            content={
+                "ok": True,
+                "slug": channel["slug"],
+                "streamKey": new_key,
+                "ffmpegPushCommand": ffmpeg_cmd,
+                "channel": channel,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/internal/live/channels/{slug}")
+    async def internal_delete_live_channel(slug: str, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            deleted = runtime.live_manager.delete_channel(slug)
+        except LiveIngestError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        if not deleted:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Live channel '{slug}' not found.")
+        return JSONResponse(
+            content={"ok": True, "slug": slug.strip().lower(), "deleted": True},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    # ------------------------------------------------------------------
+    # Event Timetable / Schedules (v2.0.0)
+    # ------------------------------------------------------------------
+
+    @app.get("/api/v1/internal/schedules")
+    async def internal_list_schedules(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        return JSONResponse(
+            content={
+                "ok": True,
+                "maxSchedules": MAX_SCHEDULE_ENTRIES,
+                "schedules": runtime.scheduler.list_schedules(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/schedules")
+    async def internal_upsert_schedule(body: ScheduleEntry, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            validated_url = await validate_external_url_async(
+                body.sourceUrl,
+                allowed_domains=runtime.settings.allowedDomains or None,
+                blocked_domains=runtime.settings.blockedDomains or None,
+                dns_resolver=runtime.resolver._dns_resolver,
+                resolve_dns=runtime.resolver._resolve_dns,
+            )
+        except UnsafeUrlError as exc:
+            return _error_response(400, "INVALID_URL", str(exc))
+
+        try:
+            saved = runtime.scheduler.upsert_schedule(body.model_copy(update={"sourceUrl": validated_url}))
+        except ScheduleError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={
+                "ok": True,
+                "schedule": saved.model_dump(mode="json"),
+                "schedules": runtime.scheduler.list_schedules(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/internal/schedules/{schedule_id}")
+    async def internal_delete_schedule(schedule_id: str, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        deleted = runtime.scheduler.delete_schedule(schedule_id)
+        if not deleted:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Schedule '{schedule_id}' not found.")
+        return JSONResponse(
+            content={"ok": True, "id": schedule_id, "deleted": True},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    # ------------------------------------------------------------------
+    # YouTube Anti-Bot Diagnostics, Cookies & PO-Token Admin (v2.0.0)
+    # ------------------------------------------------------------------
+
+    @app.post("/api/v1/internal/ytdlp/cookies")
+    async def internal_upload_ytdlp_cookies(body: YtdlpCookiesUploadRequest, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        raw_text = body.cookies or body.cookiesText or body.content
+        if not raw_text.strip():
+            return _error_response(400, "INVALID_URL", "Cookies content must not be empty.")
+        if len(raw_text.encode("utf-8")) > MAX_COOKIES_BYTES:
+            return _error_response(413, "INVALID_URL", f"Cookies file exceeds the {MAX_COOKIES_BYTES} byte limit.")
+        try:
+            size_bytes, cookie_count = runtime.save_ytdlp_cookies(raw_text)
+        except ValueError as exc:
+            status = 413 if "exceeds" in str(exc).lower() else 400
+            return _error_response(status, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={
+                "ok": True,
+                "hasYtdlpCookies": True,
+                "sizeBytes": size_bytes,
+                "cookieCount": cookie_count,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/internal/ytdlp/cookies")
+    async def internal_delete_ytdlp_cookies(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        runtime.delete_ytdlp_cookies()
+        return JSONResponse(
+            content={"ok": True, "hasYtdlpCookies": False},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/ytdlp/test")
+    async def internal_test_ytdlp_extraction(body: YtdlpTestRequest, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            result = await runtime.resolver.run_diagnostic_probe(body.url, runtime.settings)
+        except UnsafeUrlError as exc:
+            return _error_response(400, "INVALID_URL", str(exc))
+        return JSONResponse(content=result, headers={"Cache-Control": "no-store"})
+
+    # ------------------------------------------------------------------
+    # Discord Webhooks Test Endpoint (v2.0.0)
+    # ------------------------------------------------------------------
+
+    @app.post("/api/v1/internal/webhooks/test")
+    async def internal_test_discord_webhook(
+        request: Request,
+        body: WebhookTestRequest | None = None,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        override_url = body.webhookUrl.strip() if body else ""
+        if override_url:
+            try:
+                validate_discord_webhook_url(override_url)
+            except WebhookError as exc:
+                return _error_response(400, "INVALID_URL", str(exc))
+        result = await runtime.webhook_dispatcher.send_test(
+            runtime.settings,
+            webhook_url_override=override_url,
+        )
+        return JSONResponse(content=result, headers={"Cache-Control": "no-store"})
+
+    # ------------------------------------------------------------------
+    # Multi-Tenant World Profiles & Per-Profile Branding (v2.0.0)
+    # ------------------------------------------------------------------
+
+    @app.get("/api/v1/profiles/{slug}/config.json")
+    async def get_world_profile_config(slug: str) -> JSONResponse:
+        profile = runtime.profile_manager.get_profile(slug)
+        if profile is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
+        prof_branding = runtime.profile_manager.get_branding_info(profile.slug)
+        payload = _build_remote_config_payload(
+            notice_override=profile.notice,
+            world_profile_slug=profile.slug,
+            profile_default_server_list_id=profile.defaultServerListId,
+            branding_override=prof_branding,
+        )
+        rooms_on = runtime.settings.enableWebRemoteRooms
+        return JSONResponse(
+            content=payload.model_dump(mode="json"),
+            headers={"Cache-Control": "no-store" if rooms_on else "public, max-age=30"},
+        )
+
+    @app.api_route("/api/v1/profiles/{slug}/branding/idle.jpg", methods=["GET", "HEAD"])
+    async def get_world_profile_idle_branding(slug: str, request: Request) -> Response:
+        profile = runtime.profile_manager.get_profile(slug)
+        if profile is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
+
+        has_prof, prof_ver = runtime.profile_manager.get_branding_info(profile.slug)
+        if has_prof:
+            img_path = runtime.profile_manager.get_branding_path(profile.slug)
+            version = prof_ver
+        else:
+            has_global, global_ver = runtime.get_idle_branding_info()
+            if not has_global:
+                return _error_response(404, "SLOT_NOT_FOUND", "No idle branding image configured for this profile.")
+            img_path = runtime.idle_branding_path
+            version = global_ver
+
+        if img_path is None:
+            return _error_response(404, "SLOT_NOT_FOUND", "Idle branding image unavailable.")
+
+        etag = f'"{version}"'
+        headers = {
+            "ETag": etag,
+            "Cache-Control": "public, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        }
+        inm = (request.headers.get("if-none-match") or "").strip()
+        if inm and inm == etag:
+            return Response(status_code=304, headers=headers)
+        if request.method == "HEAD":
+            return Response(status_code=200, media_type="image/jpeg", headers=headers)
+        try:
+            data = img_path.read_bytes()
+        except OSError:
+            return _error_response(404, "SLOT_NOT_FOUND", "Idle branding image is no longer available.")
+        return Response(content=data, media_type="image/jpeg", headers=headers)
+
+    @app.get("/api/v1/internal/profiles")
+    async def internal_list_world_profiles(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        return JSONResponse(
+            content={
+                "ok": True,
+                "maxProfiles": MAX_WORLD_PROFILES,
+                "profiles": runtime.profile_manager.list_profiles(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/profiles")
+    async def internal_upsert_world_profile(body: WorldProfile, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        validated_dj = ""
+        if body.autoDjUrl.strip():
+            try:
+                validated_dj = await validate_external_url_async(
+                    body.autoDjUrl.strip(),
+                    allowed_domains=runtime.settings.allowedDomains or None,
+                    blocked_domains=runtime.settings.blockedDomains or None,
+                    dns_resolver=runtime.resolver._dns_resolver,
+                    resolve_dns=runtime.resolver._resolve_dns,
+                )
+            except UnsafeUrlError as exc:
+                return _error_response(400, "INVALID_URL", str(exc))
+
+        try:
+            saved = runtime.profile_manager.upsert_profile(body.model_copy(update={"autoDjUrl": validated_dj}))
+        except ProfileError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={
+                "ok": True,
+                "profile": saved,
+                "profiles": runtime.profile_manager.list_profiles(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/internal/profiles/{slug}")
+    async def internal_delete_world_profile(slug: str, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            deleted = runtime.profile_manager.delete_profile(slug)
+        except ProfileError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        if not deleted:
+            return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
+        return JSONResponse(
+            content={"ok": True, "slug": slug.strip().lower(), "deleted": True},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/profiles/{slug}/branding")
+    async def internal_upload_profile_branding(
+        slug: str,
+        body: BrandingUploadRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        if runtime.profile_manager.get_profile(slug) is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
+
+        raw_b64 = re.sub(r"\s+", "", _DATA_URI_IMAGE_RE.sub("", body.imageBase64.strip()))
+        if not raw_b64:
+            return _error_response(400, "INVALID_URL", "Invalid base64 image payload.")
+        if len(raw_b64) > int(MAX_BRANDING_IMAGE_BYTES * 4 / 3) + 64:
+            return _error_response(413, "INVALID_URL", "Image exceeds the 2 MB maximum size limit.")
+        try:
+            decoded = base64.b64decode(raw_b64, validate=True)
+        except (binascii.Error, ValueError):
+            return _error_response(400, "INVALID_URL", "Invalid base64 image payload.")
+        if len(decoded) > MAX_BRANDING_IMAGE_BYTES:
+            return _error_response(413, "INVALID_URL", "Image exceeds the 2 MB maximum size limit.")
+
+        try:
+            jpeg_bytes = await _normalize_branding_image_to_jpeg(
+                decoded,
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except _BrandingValidationError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        try:
+            version = runtime.profile_manager.save_branding_bytes(slug, jpeg_bytes)
+        except ProfileError as exc:
+            code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, code, str(exc))
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "slug": slug.strip().lower(),
+                "hasIdleBranding": True,
+                "idleBrandingVersion": version,
+                "sizeBytes": len(jpeg_bytes),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/internal/profiles/{slug}/branding")
+    async def internal_delete_profile_branding(slug: str, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            runtime.profile_manager.delete_branding(slug)
+        except ProfileError as exc:
+            code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, code, str(exc))
+        return JSONResponse(
+            content={"ok": True, "slug": slug.strip().lower(), "hasIdleBranding": False},
+            headers={"Cache-Control": "no-store"},
         )
 
     return app
