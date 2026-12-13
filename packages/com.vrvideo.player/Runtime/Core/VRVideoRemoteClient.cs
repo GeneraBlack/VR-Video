@@ -177,6 +177,7 @@ namespace VRVideo
         [HideInInspector] public bool[] roomStateItemHasThumbnails = new bool[0];
         [HideInInspector] public bool[] roomStateItemHasSubtitles = new bool[0];
         [HideInInspector] public string[] roomStateItemSubmitters = new string[0];
+        [HideInInspector] public bool[] roomStateItemPlayNow = new bool[0];
 
         // Active track subtitle cues (parsed from /api/v1/subs/{slot}.json or /api/v1/server-lists/subs/{slot}.json)
         [HideInInspector] public string activeSubLang = "";
@@ -1905,6 +1906,7 @@ namespace VRVideo
             bool[] hasThumbs = new bool[count];
             bool[] hasSubs = new bool[count];
             string[] submitters = new string[count];
+            bool[] playNowFlags = new bool[count];
 
             int cursor = 0;
             for (int i = 0; i < count; i++)
@@ -1923,6 +1925,7 @@ namespace VRVideo
                 hasThumbs[cursor] = ReadBool(d, "hasThumbnail", false);
                 hasSubs[cursor] = ReadBool(d, "hasSubtitles", false);
                 submitters[cursor] = ReadString(d, "submittedBy", "");
+                playNowFlags[cursor] = ReadBool(d, "playNow", false);
                 cursor++;
             }
 
@@ -1938,6 +1941,7 @@ namespace VRVideo
             roomStateItemHasThumbnails = hasThumbs;
             roomStateItemHasSubtitles = hasSubs;
             roomStateItemSubmitters = submitters;
+            roomStateItemPlayNow = playNowFlags;
 
             if (core != null)
             {

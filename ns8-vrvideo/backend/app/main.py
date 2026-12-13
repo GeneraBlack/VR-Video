@@ -1419,6 +1419,7 @@ def create_app(
                 pin=body.pin,
                 thumbnail_url=validated_thumb,
                 has_subtitles=body.hasSubtitles,
+                play_now=body.playNow,
             )
         except RoomPinError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))

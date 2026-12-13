@@ -545,7 +545,9 @@ namespace VRVideoCore.Tests
                 "Dictionary<",
                 "ToLowerInvariant(",
                 "StringComparison.",
-                "static readonly "
+                "static readonly ",
+                "System.Uri",
+                "using UnityEditor"
             };
 
             foreach (string file in files)
@@ -558,7 +560,54 @@ namespace VRVideoCore.Tests
                 Assert.False(
                     Regex.IsMatch(content, @"(?<![A-Za-z0-9_])Shader\.PropertyToID\("),
                     "Use VRCShader.PropertyToID instead of Shader.PropertyToID in UdonSharp: " + file);
+                Assert.False(
+                    Regex.IsMatch(content, @"\.fontSize\s*="),
+                    "Do not mutate TMP_Text.fontSize at runtime in UdonSharp: " + file);
+                Assert.False(
+                    Regex.IsMatch(content, @"[^\x00-\x7F]"),
+                    "Runtime UdonSharp scripts must stay pure ASCII for TMP compatibility: " + file);
             }
+        }
+
+        [Fact]
+        public void V163WebRemoteAutoConnectPlayNowAndSideQrContractsAreWired()
+        {
+            string repoRoot = FindRepoRoot();
+            string remoteClientPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoRemoteClient.cs");
+            string playerCorePath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoPlayerCore.cs");
+            string uiCtrlPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "UI", "VRVideoUIController.cs");
+            string setupWinPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Editor", "VRVideoSetupWindow.cs");
+
+            string remoteClient = File.ReadAllText(remoteClientPath);
+            Assert.Contains("public bool[] roomStateItemPlayNow = new bool[0];", remoteClient);
+            Assert.Contains("ReadBool(d, \"playNow\", false)", remoteClient);
+            Assert.Contains("roomStateItemPlayNow = playNowFlags;", remoteClient);
+
+            string playerCore = File.ReadAllText(playerCorePath);
+            Assert.Contains("public bool autoActivateRemoteRoomOnStart = true;", playerCore);
+            Assert.Contains("private bool _hasPlaybackFailed = false;", playerCore);
+            Assert.Contains("if (_trackEnded || _hasPlaybackFailed) return true;", playerCore);
+            Assert.Contains("UnityEngine.Random.Range(0, maxRooms)", playerCore);
+            Assert.Contains("PlayRoomSlotInternal(_syncedRemoteRoom, rSlot, rTitle, rType, rBackend, 0);", playerCore);
+            Assert.Contains("remoteClient.GetRoomPortalUrlDisplay(_syncedRemoteRoom)", playerCore);
+
+            string uiCtrl = File.ReadAllText(uiCtrlPath);
+            Assert.Contains("public GameObject sideQrPanel;", uiCtrl);
+            Assert.Contains("public RawImage sideQrImage;", uiCtrl);
+            Assert.Contains("public TextMeshProUGUI sideQrRoomLabel;", uiCtrl);
+            Assert.Contains("public TextMeshProUGUI sideQrUrlLabel;", uiCtrl);
+            Assert.Contains("sideQrPanel.SetActive(hasRemoteRooms);", uiCtrl);
+            Assert.Matches(@"private void RefreshAllUI\(\)[\s\S]*?RefreshRemoteRoomUI\(\);", uiCtrl);
+
+            string setupWin = File.ReadAllText(setupWinPath);
+            Assert.Contains("SideQrRemotePanel", setupWin);
+            Assert.Contains("new Vector2(825f, 0f)", setupWin);
+            Assert.Contains("new Vector2(330f, 640f)", setupWin);
+            Assert.Contains("ui.sideQrPanel = sideQrPanel;", setupWin);
+            Assert.Contains("ui.sideQrImage = sideQrRaw;", setupWin);
+            Assert.Contains("ui.sideQrRoomLabel", setupWin);
+            Assert.Contains("ui.sideQrUrlLabel", setupWin);
+            Assert.Contains("VR-Video v1.6.3", setupWin);
         }
     }
 }

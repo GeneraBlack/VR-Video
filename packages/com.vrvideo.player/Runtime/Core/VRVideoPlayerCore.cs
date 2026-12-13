@@ -37,6 +37,9 @@ namespace VRVideo
         [Header("NS8 Fallback Policy (Direct-First Like Standard Players)")]
         public bool autoFallbackToNs8OnError = true;
 
+        [Header("Web-Remote Auto-Connect")]
+        public bool autoActivateRemoteRoomOnStart = true;
+
         [Header("UI Listeners (Receive OnVRVideoStateChanged / Catalog / Cover / Subtitles / RoomQr)")]
         public UdonSharpBehaviour[] uiListeners;
 
@@ -118,6 +121,7 @@ namespace VRVideo
         private bool _isLoading = false;
         private bool _isReady = false;
         private bool _trackEnded = false;
+        private bool _hasPlaybackFailed = false;
         private bool _triedFallbackBackend = false;
         private bool _triedNs8Fallback = false;
         private int _activeFallbackSlot = -1;
@@ -156,6 +160,30 @@ namespace VRVideo
             if (!_hasDeserialized && Networking.IsOwner(gameObject))
             {
                 _syncedLockMode = defaultLockMode;
+
+                if (_syncedRemoteRoom < 0 &&
+                    autoActivateRemoteRoomOnStart &&
+                    remoteClient != null &&
+                    remoteClient.enableRemoteService &&
+                    remoteClient.HasBakedRoomSlots())
+                {
+                    int maxRooms = remoteClient.remoteRoomsCount > 0
+                        ? remoteClient.remoteRoomsCount
+                        : VRVideoRules.MAX_ROOMS;
+                    if (maxRooms > VRVideoRules.MAX_ROOMS) maxRooms = VRVideoRules.MAX_ROOMS;
+                    if (remoteClient.roomStateUrls != null && remoteClient.roomStateUrls.Length < maxRooms)
+                    {
+                        maxRooms = remoteClient.roomStateUrls.Length;
+                    }
+                    if (maxRooms > 0)
+                    {
+                        _syncedRemoteRoom = UnityEngine.Random.Range(0, maxRooms);
+                        _syncedRoomProcessedRevision = -1;
+                        _syncedRoomProcessedSeq = -1;
+                        RequestSerialization();
+                        ApplyRemoteRoomLocally();
+                    }
+                }
             }
 
             if (Networking.IsOwner(gameObject) &&
@@ -1013,7 +1041,15 @@ namespace VRVideo
                         string rTitle = remoteClient.roomStateItemTitles[bestIdx];
                         int rType = remoteClient.roomStateItemMediaTypes[bestIdx];
                         int rBackend = remoteClient.roomStateItemPreferredBackends[bestIdx];
-                        EnqueueRoomSlotInternal(_syncedRemoteRoom, rSlot, rTitle, rType, rBackend, 0);
+                        bool rPlayNow = (remoteClient.roomStateItemPlayNow != null && bestIdx < remoteClient.roomStateItemPlayNow.Length) && remoteClient.roomStateItemPlayNow[bestIdx];
+                        if (rPlayNow)
+                        {
+                            PlayRoomSlotInternal(_syncedRemoteRoom, rSlot, rTitle, rType, rBackend, 0);
+                        }
+                        else
+                        {
+                            EnqueueRoomSlotInternal(_syncedRemoteRoom, rSlot, rTitle, rType, rBackend, 0);
+                        }
                         enqueuedAny = true;
                     }
 
@@ -1049,6 +1085,7 @@ namespace VRVideo
             _isLoading = false;
             _isReady = true;
             _trackEnded = false;
+            _hasPlaybackFailed = false;
             _errorMessage = "";
             if (_syncedMediaType == VRVideoRules.MEDIA_AUDIO)
             {
@@ -1182,6 +1219,7 @@ namespace VRVideo
 
             if (error == VideoError.AccessDenied)
             {
+                _hasPlaybackFailed = true;
                 _errorMessage = "Access denied: Enable 'Allow Untrusted URLs' in VRChat Settings.";
                 _statusMessage = "Error";
                 NotifyUiStateChanged();
@@ -1195,11 +1233,12 @@ namespace VRVideo
                 if (_retryCount < maxRlRetries)
                 {
                     _retryCount++;
-                    _errorMessage = "VRChat 5s rate limit — retrying...";
+                    _errorMessage = "VRChat 5s rate limit - retrying...";
                     LoadOrDeferBackend(ResolveEffectiveUrl(), _activeBackend, "Waiting for cooldown...");
                 }
                 else
                 {
+                    _hasPlaybackFailed = true;
                     _statusMessage = "Rate limited";
                     _errorMessage = "VRChat video rate limit reached. Try again in 5s.";
                     NotifyUiStateChanged();
@@ -1273,11 +1312,35 @@ namespace VRVideo
             }
             else
             {
+                _hasPlaybackFailed = true;
                 _statusMessage = "Playback failed";
                 string helperHost = remoteClient != null ? remoteClient.GetFallbackHostDisplay() : "";
-                if (_syncedSlotIndex < 0 && _syncedServerListSlot < 0 && _syncedRoomId < 0 && _activeFallbackSlot < 0 && !string.IsNullOrEmpty(helperHost))
+                if (_syncedSlotIndex < 0 && _syncedServerListSlot < 0 && _syncedRoomId < 0 && _activeFallbackSlot < 0)
                 {
-                    _errorMessage = "Direct failed (" + error.ToString() + "). Use Web-Remote Tab or https://" + helperHost;
+                    if (_syncedRemoteRoom >= 0 && remoteClient != null)
+                    {
+                        string portalUrl = remoteClient.GetRoomPortalUrlDisplay(_syncedRemoteRoom);
+                        if (!string.IsNullOrEmpty(portalUrl))
+                        {
+                            _errorMessage = "Direct failed (" + error.ToString() + "). Use QR -> " + portalUrl;
+                        }
+                        else if (!string.IsNullOrEmpty(helperHost))
+                        {
+                            _errorMessage = "Direct failed (" + error.ToString() + "). Use Web-Remote Tab or https://" + helperHost;
+                        }
+                        else
+                        {
+                            _errorMessage = "Failed after retries (" + error.ToString() + ").";
+                        }
+                    }
+                    else if (!string.IsNullOrEmpty(helperHost))
+                    {
+                        _errorMessage = "Direct failed (" + error.ToString() + "). Use Web-Remote Tab or https://" + helperHost;
+                    }
+                    else
+                    {
+                        _errorMessage = "Failed after retries (" + error.ToString() + ").";
+                    }
                 }
                 else
                 {
@@ -1316,7 +1379,7 @@ namespace VRVideo
         private bool IsIdleForAutoStart()
         {
             if (_isReady || _isLoading) return false;
-            if (_trackEnded) return true;
+            if (_trackEnded || _hasPlaybackFailed) return true;
             if (_syncedSlotIndex >= 0 || _syncedServerListSlot >= 0) return false;
             if (_syncedRoomId >= 0 && _syncedRoomSlot >= 0) return false;
             return _syncedUrl == null || string.IsNullOrEmpty(_syncedUrl.Get());
@@ -1844,6 +1907,7 @@ namespace VRVideo
 
         private void StopPlaybackInternal()
         {
+            _hasPlaybackFailed = false;
             TakeOwnership();
             _syncedSlotIndex = -1;
             _syncedServerListSlot = -1;
@@ -2142,6 +2206,7 @@ namespace VRVideo
         {
             _loadToken++;
             _trackEnded = false;
+            _hasPlaybackFailed = false;
             _lastAutoSkippedEnd = -1f;
             StopAllBackends();
 

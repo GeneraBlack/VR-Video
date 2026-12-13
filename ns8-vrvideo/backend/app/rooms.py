@@ -65,6 +65,7 @@ class RoomEnqueueRequest(BaseModel):
     hasSubtitles: bool = False
     sourceId: str = Field(default="", max_length=64)
     jellyfinItemId: str = Field(default="", max_length=128)
+    playNow: bool = False
 
 
 class RoomPinRequest(BaseModel):
@@ -90,6 +91,7 @@ class RoomMediaTarget:
     thumbnail_url: str = ""
     has_thumbnail: bool = False
     has_subtitles: bool = False
+    play_now: bool = False
 
     def to_state_item(self) -> dict[str, Any]:
         return {
@@ -105,6 +107,7 @@ class RoomMediaTarget:
             "addedAt": self.added_at,
             "hasThumbnail": self.has_thumbnail,
             "hasSubtitles": self.has_subtitles,
+            "playNow": self.play_now,
             "sourceUrl": self.public_source_url,
         }
 
@@ -246,6 +249,7 @@ class RoomManager:
         pin: str = "",
         thumbnail_url: str = "",
         has_subtitles: bool = False,
+        play_now: bool = False,
     ) -> RoomMediaTarget:
         """Push a validated media URL into the room's next rotating slot (0..15) and bump revision."""
         rid = self.validate_room_id(room_id)
@@ -291,6 +295,7 @@ class RoomManager:
             thumbnail_url=clean_thumb,
             has_thumbnail=bool(clean_thumb),
             has_subtitles=bool(has_subtitles),
+            play_now=bool(play_now),
         )
 
         room.slots[slot] = target

@@ -21,6 +21,7 @@ PORTAL_HTML = r"""<!doctype html>
       --accent: #0f62fe;
       --accent-hover: #0353e9;
       --green: #198038;
+      --green-hover: #146c2e;
       --green-text: #42be65;
       --red-text: #ff8389;
       --purple: #8a3ffc;
@@ -131,6 +132,19 @@ PORTAL_HTML = r"""<!doctype html>
     }
 
     .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+    button.play-now {
+      background: var(--green);
+      color: #fff;
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 16px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 42px;
+    }
+    button.play-now:hover { background: var(--green-hover); }
+    button.play-now:disabled { opacity: 0.55; cursor: not-allowed; }
     button.primary {
       background: var(--accent);
       color: #fff;
@@ -158,6 +172,24 @@ PORTAL_HTML = r"""<!doctype html>
     button.sec:hover { background: #4c4c4c; }
     button.sec:disabled { opacity: 0.55; cursor: not-allowed; }
     button.sm { padding: 8px 12px; font-size: 0.84rem; min-height: 36px; }
+
+    .info-banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(25, 128, 56, 0.14);
+      border: 1px solid rgba(66, 190, 101, 0.42);
+      margin-bottom: 14px;
+      font-size: 0.87rem;
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .info-banner strong { color: var(--green-text); }
+    .info-banner code {
+      background: rgba(0, 0, 0, 0.32);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.82rem;
+    }
 
     .room-banner {
       display: flex;
@@ -285,7 +317,7 @@ PORTAL_HTML = r"""<!doctype html>
       flex-direction: column;
       gap: 6px;
       flex-shrink: 0;
-      min-width: 158px;
+      min-width: 176px;
     }
     @media (max-width: 620px) {
       .result-actions { flex-direction: row; flex-wrap: wrap; min-width: 0; }
@@ -367,6 +399,7 @@ PORTAL_HTML = r"""<!doctype html>
     .pill.audio { background: var(--purple); }
     .pill.live { background: var(--red); }
     .pill.slot { background: var(--teal); }
+    .pill.play-now { background: var(--green); color: #fff; }
     .pill.youtube { background: #a2191f; }
     .pill.twitch { background: #9146ff; color: #fff; }
     .pill.jellyfin { background: #0043ce; }
@@ -412,6 +445,10 @@ PORTAL_HTML = r"""<!doctype html>
     <!-- TAB 1: Live Search & Web Remote -->
     <section id="tabRemote" role="tabpanel">
       <div class="card">
+        <div id="universalInfoBanner" class="info-banner">
+          <strong>Universell f&uuml;r PC, Quest &amp; iOS:</strong> Spiele <strong>YouTube VOD/Live &amp; Twitch Livestreams</strong> sowie Medienserver-Inhalte mit 1 Klick direkt im VRChat-Raum ab &mdash; ganz ohne lokales <code>yt-dlp</code> auf PC oder Headset.
+        </div>
+
         <div id="roomBoundBanner" class="room-banner hidden">
           <span>QR-Remote aktiv: verbunden mit <strong id="roomBoundLabel">Room 01</strong></span>
           <span id="roomBoundHint">Treffer landen in wenigen Sekunden direkt in deiner VRChat-Instanz.</span>
@@ -445,7 +482,7 @@ PORTAL_HTML = r"""<!doctype html>
 
       <div class="card">
         <h2>Live-Suche (Medienserver, YouTube &amp; Twitch)</h2>
-        <p class="sub">Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube und Twitch-Livestreams (Kanalname oder twitch.tv/kanal) direkt vom Smartphone oder PC und sende Treffer mit einem Klick an den gew&auml;hlten VRChat-Raum oder in den globalen Katalog.</p>
+        <p class="sub">Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube und Twitch-Livestreams (Kanalname oder twitch.tv/kanal) direkt vom Smartphone oder PC und spiele Treffer mit einem Klick sofort im gew&auml;hlten VRChat-Raum ab oder f&uuml;ge sie zur Warteschlange hinzu.</p>
 
         <div id="searchDisabledNotice" class="msg err hidden">Die &ouml;ffentliche Live-Suche ist vom Administrator aktuell deaktiviert.</div>
 
@@ -467,7 +504,8 @@ PORTAL_HTML = r"""<!doctype html>
         <div id="directUrlBar" class="direct-bar hidden">
           <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span>Direkte URL erkannt: <strong id="directUrlPreview"></strong></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="directSendRoomBtn" type="button" class="primary sm">An Raum senden</button>
+            <button id="directPlayNowBtn" type="button" class="play-now sm">Sofort in Room 01 abspielen</button>
+            <button id="directSendRoomBtn" type="button" class="primary sm">+ Warteschlange</button>
             <button id="directAddCatalogBtn" type="button" class="sec sm">Zum Katalog</button>
           </div>
         </div>
@@ -738,6 +776,7 @@ PORTAL_HTML = r"""<!doctype html>
       var directUrlBar = document.getElementById("directUrlBar");
       var directTwitchBadge = document.getElementById("directTwitchBadge");
       var directUrlPreview = document.getElementById("directUrlPreview");
+      var directPlayNowBtn = document.getElementById("directPlayNowBtn");
       var directSendRoomBtn = document.getElementById("directSendRoomBtn");
       var directAddCatalogBtn = document.getElementById("directAddCatalogBtn");
       var remoteMsg = document.getElementById("remoteMsg");
@@ -787,7 +826,14 @@ PORTAL_HTML = r"""<!doctype html>
         var rLabel = formatRoomLabel(getSelectedRoom());
         roomBoundLabel.textContent = rLabel;
         roomBadge.textContent = rLabel;
-        directSendRoomBtn.textContent = "An " + rLabel + " senden";
+        if (!directPlayNowBtn.disabled) {
+          directPlayNowBtn.textContent = "Sofort in " + rLabel + " abspielen";
+        }
+        directPlayNowBtn.title = "Sofort in " + rLabel + " abspielen";
+        if (!directSendRoomBtn.disabled) {
+          directSendRoomBtn.textContent = "+ Warteschlange";
+        }
+        directSendRoomBtn.title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
       }
 
       function initRouteBinding() {
@@ -836,7 +882,7 @@ PORTAL_HTML = r"""<!doctype html>
         if (!items.length) {
           var empty = document.createElement("div");
           empty.className = "item-meta";
-          empty.textContent = "Noch keine Eintr\u00e4ge in diesem Raum — suche unten nach Medien und klicke auf \u201eAn " + rLabel + " senden\u201c.";
+          empty.textContent = "Noch keine Eintr\u00e4ge in diesem Raum — suche unten nach Medien und klicke auf \u201eSofort abspielen\u201c oder \u201e+ Warteschlange\u201c.";
           roomQueueItems.appendChild(empty);
           return;
         }
@@ -852,6 +898,12 @@ PORTAL_HTML = r"""<!doctype html>
             sp.className = "pill slot";
             sp.textContent = "#" + it.slot;
             left.appendChild(sp);
+          }
+          if (it.playNow) {
+            var pn = document.createElement("span");
+            pn.className = "pill play-now";
+            pn.textContent = "SOFORT";
+            left.appendChild(pn);
           }
           var tp = document.createElement("span");
           var mt = String(it.mediaType || "video").toLowerCase();
@@ -897,11 +949,21 @@ PORTAL_HTML = r"""<!doctype html>
         updateRoomLabels();
         roomBadge.classList.remove("hidden");
         loadRoomState();
-        // Update send button labels on currently visible cards
-        var sendBtns = searchResults.querySelectorAll("button[data-role='send-room']");
+        // Keep button labels and tooltips on currently visible cards in sync
         var rLabel = formatRoomLabel(getSelectedRoom());
+        var playBtns = searchResults.querySelectorAll("button[data-role='play-now-room']");
+        for (var p = 0; p < playBtns.length; p++) {
+          if (!playBtns[p].disabled) {
+            playBtns[p].textContent = "Sofort abspielen";
+          }
+          playBtns[p].title = "Sofort in " + rLabel + " abspielen";
+        }
+        var sendBtns = searchResults.querySelectorAll("button[data-role='send-room']");
         for (var i = 0; i < sendBtns.length; i++) {
-          sendBtns[i].textContent = "An " + rLabel + " senden";
+          if (!sendBtns[i].disabled) {
+            sendBtns[i].textContent = "+ Warteschlange";
+          }
+          sendBtns[i].title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
         }
         renderItems();
       });
@@ -916,10 +978,11 @@ PORTAL_HTML = r"""<!doctype html>
         return { source: "all", mediaType: "all" };
       }
 
-      function sendToRoom(entry, triggerBtn, feedbackEl) {
+      function sendToRoom(entry, triggerBtn, feedbackEl, playNow) {
         var roomId = getSelectedRoom();
         var rLabel = formatRoomLabel(roomId);
         var outEl = feedbackEl || remoteMsg;
+        var immediate = Boolean(playNow);
         if (!roomsEnabled) {
           outEl.className = "msg err";
           outEl.textContent = "Web-Remote-R\u00e4ume sind auf diesem Server deaktiviert.";
@@ -935,10 +998,12 @@ PORTAL_HTML = r"""<!doctype html>
         var prevText = triggerBtn ? triggerBtn.textContent : "";
         if (triggerBtn) {
           triggerBtn.disabled = true;
-          triggerBtn.textContent = "Sende\u2026";
+          triggerBtn.textContent = immediate ? "Starte\u2026" : "Sende\u2026";
         }
         outEl.className = "msg info";
-        outEl.textContent = "Sende an " + rLabel + "\u2026";
+        outEl.textContent = immediate
+          ? ("Starte sofort in " + rLabel + "\u2026")
+          : ("F\u00fcge zur Warteschlange in " + rLabel + " hinzu\u2026");
 
         var payload = {
           url: targetUrl,
@@ -950,8 +1015,19 @@ PORTAL_HTML = r"""<!doctype html>
           thumbnailUrl: isSafeImageUrl(entry.thumbnailUrl) ? entry.thumbnailUrl : "",
           submittedBy: (document.getElementById("subBy").value || "").trim(),
           sourceId: String(entry.sourceId || "").slice(0, 64),
-          jellyfinItemId: String(entry.jellyfinItemId || "").slice(0, 128)
+          jellyfinItemId: String(entry.jellyfinItemId || "").slice(0, 128),
+          playNow: immediate
         };
+
+        function restoreTriggerBtn() {
+          if (!triggerBtn) return;
+          triggerBtn.disabled = false;
+          if (triggerBtn === directPlayNowBtn) {
+            triggerBtn.textContent = "Sofort in " + formatRoomLabel(getSelectedRoom()) + " abspielen";
+          } else {
+            triggerBtn.textContent = prevText || (immediate ? "Sofort abspielen" : "+ Warteschlange");
+          }
+        }
 
         fetch("/api/v1/rooms/" + roomId + "/enqueue", {
           method: "POST",
@@ -965,29 +1041,22 @@ PORTAL_HTML = r"""<!doctype html>
               var slotInfo = (res.body && typeof res.body.slot === "number")
                 ? (" (Slot #" + res.body.slot + ")")
                 : "";
-              outEl.textContent = "An " + rLabel + " gesendet" + slotInfo + " — startet in VRChat!";
+              outEl.textContent = immediate
+                ? ("Startet sofort in " + rLabel + slotInfo + "...")
+                : ("Zur Warteschlange in " + rLabel + " hinzugef\u00fcgt" + slotInfo + "...");
               if (triggerBtn) {
-                triggerBtn.textContent = "Gesendet \u2713";
-                setTimeout(function () {
-                  triggerBtn.disabled = false;
-                  triggerBtn.textContent = prevText || ("An " + rLabel + " senden");
-                }, 1600);
+                triggerBtn.textContent = immediate ? "Startet \u2713" : "In Warteschlange \u2713";
+                setTimeout(restoreTriggerBtn, 1600);
               }
               loadRoomState();
             } else {
-              if (triggerBtn) {
-                triggerBtn.disabled = false;
-                triggerBtn.textContent = prevText;
-              }
+              restoreTriggerBtn();
               outEl.className = "msg err";
               outEl.textContent = extractErrorMsg(res.body, "Konnte nicht an " + rLabel + " senden (HTTP " + res.status + ").");
             }
           })
           .catch(function () {
-            if (triggerBtn) {
-              triggerBtn.disabled = false;
-              triggerBtn.textContent = prevText;
-            }
+            restoreTriggerBtn();
             outEl.className = "msg err";
             outEl.textContent = "Netzwerkfehler beim Senden an " + rLabel + ".";
           });
@@ -1172,20 +1241,32 @@ PORTAL_HTML = r"""<!doctype html>
             jellyfinItemId: raw.jellyfinItemId || ""
           };
 
+          var playNowBtn = document.createElement("button");
+          playNowBtn.type = "button";
+          playNowBtn.className = "play-now sm";
+          playNowBtn.setAttribute("data-role", "play-now-room");
+          playNowBtn.textContent = "Sofort abspielen";
+          playNowBtn.title = "Sofort in " + rLabel + " abspielen";
+          playNowBtn.addEventListener("click", function () {
+            sendToRoom(entryObj, playNowBtn, remoteMsg, true);
+          });
+          actions.appendChild(playNowBtn);
+
           var sendBtn = document.createElement("button");
           sendBtn.type = "button";
           sendBtn.className = "primary sm";
           sendBtn.setAttribute("data-role", "send-room");
-          sendBtn.textContent = "An " + rLabel + " senden";
+          sendBtn.textContent = "+ Warteschlange";
+          sendBtn.title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
           sendBtn.addEventListener("click", function () {
-            sendToRoom(entryObj, sendBtn, remoteMsg);
+            sendToRoom(entryObj, sendBtn, remoteMsg, false);
           });
           actions.appendChild(sendBtn);
 
           var catBtn = document.createElement("button");
           catBtn.type = "button";
           catBtn.className = "sec sm";
-          catBtn.textContent = "Zum Globalen Katalog";
+          catBtn.textContent = "+ Globaler Katalog";
           catBtn.addEventListener("click", function () {
             addSearchEntryToCatalog(entryObj, catBtn);
           });
@@ -1209,11 +1290,18 @@ PORTAL_HTML = r"""<!doctype html>
         }
       }
 
+      directPlayNowBtn.addEventListener("click", function () {
+        var norm = normalizeMediaUrl(liveQuery.value);
+        if (!norm) return;
+        var mt = isTwitchLiveUrl(norm) ? "live" : "auto";
+        sendToRoom({ url: norm, title: "", artist: "", mediaType: mt, duration: 0, thumbnailUrl: "" }, directPlayNowBtn, remoteMsg, true);
+      });
+
       directSendRoomBtn.addEventListener("click", function () {
         var norm = normalizeMediaUrl(liveQuery.value);
         if (!norm) return;
         var mt = isTwitchLiveUrl(norm) ? "live" : "auto";
-        sendToRoom({ url: norm, title: "", artist: "", mediaType: mt, duration: 0, thumbnailUrl: "" }, directSendRoomBtn, remoteMsg);
+        sendToRoom({ url: norm, title: "", artist: "", mediaType: mt, duration: 0, thumbnailUrl: "" }, directSendRoomBtn, remoteMsg, false);
       });
 
       directAddCatalogBtn.addEventListener("click", function () {
@@ -1406,19 +1494,30 @@ PORTAL_HTML = r"""<!doctype html>
           var btnGroup = document.createElement("div");
           btnGroup.className = "item-actions";
 
+          var catalogEntryObj = {
+            url: it.url || "",
+            title: it.title || "",
+            artist: it.artist || "",
+            mediaType: it.mediaType || "video",
+            duration: 0,
+            thumbnailUrl: ""
+          };
+
+          var playNowCatBtn = document.createElement("button");
+          playNowCatBtn.type = "button";
+          playNowCatBtn.className = "play-now sm";
+          playNowCatBtn.textContent = "Sofort (" + rLabel + ")";
+          playNowCatBtn.addEventListener("click", function () {
+            sendToRoom(catalogEntryObj, playNowCatBtn, subMsg, true);
+          });
+          btnGroup.appendChild(playNowCatBtn);
+
           var roomBtn = document.createElement("button");
           roomBtn.type = "button";
           roomBtn.className = "primary sm";
-          roomBtn.textContent = "An " + rLabel;
+          roomBtn.textContent = "+ Warteschlange";
           roomBtn.addEventListener("click", function () {
-            sendToRoom({
-              url: it.url || "",
-              title: it.title || "",
-              artist: it.artist || "",
-              mediaType: it.mediaType || "video",
-              duration: 0,
-              thumbnailUrl: ""
-            }, roomBtn, subMsg);
+            sendToRoom(catalogEntryObj, roomBtn, subMsg, false);
           });
           btnGroup.appendChild(roomBtn);
 

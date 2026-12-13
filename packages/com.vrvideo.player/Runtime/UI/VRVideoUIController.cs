@@ -91,6 +91,12 @@ namespace VRVideo
         public TextMeshProUGUI remoteUrlLabel;
         public RawImage remoteQrImage;
 
+        [Header("Always-Visible Side QR Remote Panel (Optional)")]
+        public GameObject sideQrPanel;
+        public RawImage sideQrImage;
+        public TextMeshProUGUI sideQrRoomLabel;
+        public TextMeshProUGUI sideQrUrlLabel;
+
         private int _activeTab = 0;
         private int _currentPage = 0;
         private int _selectedPlaylistIndex = -1; // -1 = Local Playlist, 0..N-1 = NS8 Remote Playlists
@@ -728,7 +734,8 @@ namespace VRVideo
             RefreshTabBadge();
             RefreshTrackBrowser();
             RefreshServerListBrowser();
-            RefreshDisplayAndRemoteUI();
+            RefreshDisplayUI();
+            RefreshRemoteRoomUI();
         }
 
         private void RefreshFairPlayAndApprovalUI()
@@ -792,6 +799,12 @@ namespace VRVideo
         }
 
         private void RefreshDisplayAndRemoteUI()
+        {
+            RefreshDisplayUI();
+            RefreshRemoteRoomUI();
+        }
+
+        private void RefreshDisplayUI()
         {
             if (screenManager != null)
             {
@@ -859,55 +872,82 @@ namespace VRVideo
                 if (gammaSlider != null) gammaSlider.value = screenManager.GetGamma();
                 _updatingSliders = false;
             }
-
-            RefreshRemoteRoomUI();
         }
 
         private void RefreshRemoteRoomUI()
         {
+            bool hasRemoteRooms = remoteClient != null && remoteClient.enableRemoteService && remoteClient.HasBakedRoomSlots();
+            if (sideQrPanel != null)
+            {
+                sideQrPanel.SetActive(hasRemoteRooms);
+            }
+
             int room = core != null ? core.GetRemoteRoom() : -1;
+
+            string roomLabelFull;
+            string roomLabelCompact;
+            if (room < 0)
+            {
+                roomLabelFull = "Web Remote: Off";
+                roomLabelCompact = "Room: Off";
+            }
+            else
+            {
+                int displayNum = room + 1;
+                string numStr = displayNum < 10 ? ("0" + displayNum.ToString()) : displayNum.ToString();
+                string pinBadge = (remoteClient != null && remoteClient.roomStateId == room && remoteClient.roomStatePinProtected)
+                    ? " [PIN]"
+                    : "";
+                roomLabelFull = "Web Remote: Room " + numStr + pinBadge;
+                roomLabelCompact = "Room " + numStr + pinBadge;
+            }
 
             if (remoteRoomLabel != null)
             {
-                if (room < 0)
-                {
-                    remoteRoomLabel.text = "Web Remote: Off";
-                }
-                else
-                {
-                    int displayNum = room + 1;
-                    string numStr = displayNum < 10 ? ("0" + displayNum.ToString()) : displayNum.ToString();
-                    string pinBadge = (remoteClient != null && remoteClient.roomStateId == room && remoteClient.roomStatePinProtected)
-                        ? " [PIN]"
-                        : "";
-                    remoteRoomLabel.text = "Web Remote: Room " + numStr + pinBadge;
-                }
+                remoteRoomLabel.text = roomLabelFull;
+            }
+            if (sideQrRoomLabel != null)
+            {
+                sideQrRoomLabel.text = roomLabelCompact;
+            }
+
+            string urlText;
+            if (room < 0)
+            {
+                urlText = hasRemoteRooms
+                    ? "Select Room 01-16 to connect phone remote"
+                    : "NS8 Web Remote unavailable";
+            }
+            else
+            {
+                string urlDisp = remoteClient != null ? remoteClient.GetRoomPortalUrlDisplay(room) : "";
+                urlText = !string.IsNullOrEmpty(urlDisp)
+                    ? urlDisp
+                    : ("Room " + (room + 1).ToString() + " Active");
             }
 
             if (remoteUrlLabel != null)
             {
-                if (room < 0)
-                {
-                    remoteUrlLabel.text = (remoteClient != null && remoteClient.HasBakedRoomSlots())
-                        ? "Select Room 01-16 to connect phone remote"
-                        : "NS8 Web Remote unavailable";
-                }
-                else
-                {
-                    string urlDisp = remoteClient != null ? remoteClient.GetRoomPortalUrlDisplay(room) : "";
-                    remoteUrlLabel.text = !string.IsNullOrEmpty(urlDisp)
-                        ? urlDisp
-                        : ("Room " + (room + 1).ToString() + " Active");
-                }
+                remoteUrlLabel.text = urlText;
             }
+            if (sideQrUrlLabel != null)
+            {
+                sideQrUrlLabel.text = urlText;
+            }
+
+            Texture2D qrTex = (room >= 0 && remoteClient != null)
+                ? remoteClient.GetCurrentRoomQrTexture()
+                : null;
 
             if (remoteQrImage != null)
             {
-                Texture2D qrTex = (room >= 0 && remoteClient != null)
-                    ? remoteClient.GetCurrentRoomQrTexture()
-                    : null;
                 remoteQrImage.texture = qrTex;
                 remoteQrImage.enabled = (qrTex != null);
+            }
+            if (sideQrImage != null)
+            {
+                sideQrImage.texture = qrTex;
+                sideQrImage.enabled = (qrTex != null);
             }
         }
 

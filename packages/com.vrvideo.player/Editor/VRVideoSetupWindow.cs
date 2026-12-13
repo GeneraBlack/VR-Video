@@ -20,7 +20,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v1.6.0):
+    /// 1-click VRChat World Creator Setup Window (v1.6.3):
     /// - Spawns complete wired VR-Video rigs in 3 Creator Prefab Skins (ModernGlass, CinemaConsole, ClubDJDeck)
     /// - Builds the 4-Tab Control Deck (Control, Playlists, Server Lists, Display & Remote with QR + Comfort + Fair-Play)
     /// - Generates self-contained drop-in VPM Creator Prefabs under Packages/com.vrvideo.player/Runtime/Prefabs/
@@ -68,7 +68,7 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v1.6 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v1.6.3 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Runs 100% standalone in VRChat for direct URLs and baked playlists. " +
                 "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, cover art, subtitles, live search, and QR smartphone remote.",
@@ -1181,6 +1181,90 @@ namespace VRVideo.Editor
             ui.remoteUrlLabel.alignment = TextAlignmentOptions.Center;
             ui.remoteUrlLabel.enableWordWrapping = true;
             ui.remoteUrlLabel.overflowMode = TextOverflowModes.Ellipsis;
+
+            // ---- Always-Visible Side QR Remote Wing (Right Edge of ControlPanelCanvas) ----
+            GameObject sideQrPanel = new GameObject("SideQrRemotePanel");
+            sideQrPanel.transform.SetParent(canvasObj.transform, false);
+            RectTransform sideQrRt = sideQrPanel.AddComponent<RectTransform>();
+            sideQrRt.anchoredPosition = new Vector2(825f, 0f);
+            sideQrRt.sizeDelta = new Vector2(330f, 640f);
+            Image sideQrBg = sideQrPanel.AddComponent<Image>();
+            sideQrBg.color = new Color(0.06f, 0.09f, 0.14f, 0.95f);
+            ui.sideQrPanel = sideQrPanel;
+
+            GameObject sideAccentObj = new GameObject("SideQrAccentStrip");
+            sideAccentObj.transform.SetParent(sideQrPanel.transform, false);
+            RectTransform sideAccentRt = sideAccentObj.AddComponent<RectTransform>();
+            sideAccentRt.anchorMin = new Vector2(0f, 1f);
+            sideAccentRt.anchorMax = new Vector2(1f, 1f);
+            sideAccentRt.offsetMin = new Vector2(0f, -8f);
+            sideAccentRt.offsetMax = Vector2.zero;
+            Image sideAccentImg = sideAccentObj.AddComponent<Image>();
+            sideAccentImg.color = new Color(0.20f, 0.83f, 0.60f, 1f);
+
+            TextMeshProUGUI sideHeader = CreateLabel(sideQrPanel.transform, "SideQrHeader", "YOUTUBE / TWITCH REMOTE", new Vector2(0f, 282f), new Vector2(304f, 30f), 16f);
+            sideHeader.alignment = TextAlignmentOptions.Center;
+            sideHeader.color = new Color(0.20f, 0.88f, 0.68f, 1f);
+            sideHeader.fontStyle = FontStyles.Bold;
+            sideHeader.enableWordWrapping = false;
+            sideHeader.overflowMode = TextOverflowModes.Ellipsis;
+
+            TextMeshProUGUI sideSubtitle = CreateLabel(sideQrPanel.transform, "SideQrSubtitle", "PC, Quest & iOS (No local yt-dlp)", new Vector2(0f, 252f), new Vector2(304f, 24f), 13f);
+            sideSubtitle.alignment = TextAlignmentOptions.Center;
+            sideSubtitle.color = new Color(0.72f, 0.80f, 0.90f, 1f);
+            sideSubtitle.enableWordWrapping = false;
+            sideSubtitle.overflowMode = TextOverflowModes.Ellipsis;
+
+            CreateButton(sideQrPanel.transform, "SidePrevRemoteRoomBtn", "<", new Vector2(-124f, 204f), new Vector2(46f, 38f), ui, "OnPrevRemoteRoomPressed");
+            ui.sideQrRoomLabel = CreateLabel(sideQrPanel.transform, "SideQrRoomLabel", "Room 01", new Vector2(0f, 204f), new Vector2(190f, 36f), 16f);
+            ui.sideQrRoomLabel.alignment = TextAlignmentOptions.Center;
+            ui.sideQrRoomLabel.fontStyle = FontStyles.Bold;
+            ui.sideQrRoomLabel.enableWordWrapping = false;
+            ui.sideQrRoomLabel.overflowMode = TextOverflowModes.Ellipsis;
+            CreateButton(sideQrPanel.transform, "SideNextRemoteRoomBtn", ">", new Vector2(124f, 204f), new Vector2(46f, 38f), ui, "OnNextRemoteRoomPressed");
+
+            GameObject sideQrCard = new GameObject("SideQrCardBackdrop");
+            sideQrCard.transform.SetParent(sideQrPanel.transform, false);
+            RectTransform sideQrCardRt = sideQrCard.AddComponent<RectTransform>();
+            sideQrCardRt.anchoredPosition = new Vector2(0f, 36f);
+            sideQrCardRt.sizeDelta = new Vector2(266f, 266f);
+            Image sideQrCardImg = sideQrCard.AddComponent<Image>();
+            sideQrCardImg.color = Color.white;
+
+            TextMeshProUGUI sideQrPlaceholder = CreateLabel(sideQrCard.transform, "SideQrPlaceholderLabel", "Loading QR...", Vector2.zero, new Vector2(230f, 48f), 15f);
+            sideQrPlaceholder.alignment = TextAlignmentOptions.Center;
+            sideQrPlaceholder.color = new Color(0.20f, 0.25f, 0.34f, 1f);
+
+            GameObject sideQrImgObj = new GameObject("SideQrImage");
+            sideQrImgObj.transform.SetParent(sideQrCard.transform, false);
+            RectTransform sideQrImgRt = sideQrImgObj.AddComponent<RectTransform>();
+            sideQrImgRt.anchoredPosition = Vector2.zero;
+            sideQrImgRt.sizeDelta = new Vector2(248f, 248f);
+            RawImage sideQrRaw = sideQrImgObj.AddComponent<RawImage>();
+            sideQrRaw.color = Color.white;
+            sideQrRaw.enabled = false;
+            ui.sideQrImage = sideQrRaw;
+
+            ui.sideQrUrlLabel = CreateLabel(sideQrPanel.transform, "SideQrUrlLabel", "Select Room 01-16", new Vector2(0f, -152f), new Vector2(298f, 72f), 14f);
+            ui.sideQrUrlLabel.alignment = TextAlignmentOptions.Center;
+            ui.sideQrUrlLabel.color = new Color(0.42f, 0.88f, 1.0f, 1f);
+            ui.sideQrUrlLabel.enableWordWrapping = true;
+            ui.sideQrUrlLabel.overflowMode = TextOverflowModes.Ellipsis;
+
+            GameObject sideDividerObj = new GameObject("SideQrDivider");
+            sideDividerObj.transform.SetParent(sideQrPanel.transform, false);
+            RectTransform sideDividerRt = sideDividerObj.AddComponent<RectTransform>();
+            sideDividerRt.anchoredPosition = new Vector2(0f, -208f);
+            sideDividerRt.sizeDelta = new Vector2(276f, 2f);
+            Image sideDividerImg = sideDividerObj.AddComponent<Image>();
+            sideDividerImg.color = new Color(0.20f, 0.83f, 0.60f, 0.30f);
+
+            TextMeshProUGUI sideFooter = CreateLabel(sideQrPanel.transform, "SideQrFooterLabel", "Scan QR or open URL -> Play Now!", new Vector2(0f, -258f), new Vector2(298f, 56f), 14f);
+            sideFooter.alignment = TextAlignmentOptions.Center;
+            sideFooter.color = new Color(0.84f, 0.94f, 0.90f, 1f);
+            sideFooter.fontStyle = FontStyles.Bold;
+            sideFooter.enableWordWrapping = true;
+            sideFooter.overflowMode = TextOverflowModes.Ellipsis;
 
             tabPl.SetActive(false);
             tabSrv.SetActive(false);
