@@ -1,0 +1,94 @@
+name: Build & Publish VR-Video NS8 Module + VPM Repo
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    name: Test Protocol, NS8 Backend, NS8 Rules, VPM & C# Core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python test & backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ns8-vrvideo/backend/requirements.txt pytest jsonschema
+
+      - name: Run Python test suites
+        env:
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/ns8-vrvideo/backend
+        run: pytest protocol/tests ns8-vrvideo/backend/tests tests/test_vpm_packaging.py -v
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Run .NET C# & UdonSharp static compliance tests
+        run: dotnet test tests/VRVideoCore.Tests/VRVideoCore.Tests.csproj
+
+  build-ns8:
+    name: Build NS8 Module & App Images
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build NS8 Cockpit UI
+        working-directory: ns8-vrvideo/ui
+        run: |
+          npm ci --legacy-peer-deps --no-audit --no-fund
+          npm run build
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set image tag and lowercase repo prefix
+        id: meta
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "${{ github.ref_type }}" != "tag" ]; then TAG="latest"; fi
+          echo "repo_prefix=ghcr.io/${OWNER_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push vrvideo-app image
+        uses: docker/build-push-action@v6
+        with:
+          context: ns8-vrvideo/backend
+          file: ns8-vrvideo/backend/Containerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ steps.meta.outputs.repo_prefix }}/vrvideo-app:${{ steps.meta.outputs.tag }}
+
+      - name: Build and push NS8 vrvideo module image
+        uses: docker/build-push-action@v6
+        with:
+          context: ns8-vrvideo
+          file: ns8-vrvideo/Dockerfile
+          build-args: |
+            APP_IMAGE=${{ steps.meta.outputs.repo_prefix }}/vrvideo-app:${{ steps.meta.outputs.tag }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ${{ steps.meta.outputs.repo_prefix }}/vrvideo:${{ steps.meta.outputs.tag }}

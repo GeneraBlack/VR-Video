@@ -1,6 +1,8 @@
 import Vue from "vue";
 import VueI18n from "vue-i18n";
+import CarbonComponentsVue from "@carbon/vue";
 import ns8Lib from "@nethserver/ns8-ui-lib";
+import "carbon-components/css/carbon-components.min.css";
 import enMessages from "../public/i18n/en/translation.json";
 import deMessages from "../public/i18n/de/translation.json";
 import App from "./App.vue";
@@ -8,6 +10,7 @@ import router from "./router";
 import store from "./store";
 
 Vue.use(VueI18n);
+Vue.use(CarbonComponentsVue);
 Vue.use(ns8Lib);
 
 const coreLang =

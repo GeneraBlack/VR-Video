@@ -1,0 +1,13 @@
+{
+  "notice": "VR-Video NS8 Relay online",
+  "relayEnabled": true,
+  "proxyMode": false,
+  "maxVideoHeightPc": 1080,
+  "maxVideoHeightMobile": 720,
+  "streamCacheTtlSeconds": 900,
+  "playlistRefreshMinutes": 30,
+  "autoUpdateYtdlp": true,
+  "ytdlpUpdateIntervalHours": 12,
+  "allowedDomains": [],
+  "blockedDomains": []
+}

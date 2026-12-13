@@ -1,0 +1,17 @@
+services:
+  vrvideo-app:
+    build:
+      context: ./backend
+      dockerfile: Containerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      VRVIDEO_DATA_DIR: /data/state
+      VRVIDEO_YTDLP_DIR: /data/ytdlp
+    volumes:
+      - ./sample-data:/data/state
+      - vrvideo_ytdlp:/data/ytdlp
+    restart: unless-stopped
+
+volumes:
+  vrvideo_ytdlp:

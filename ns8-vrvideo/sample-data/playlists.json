@@ -1,0 +1,27 @@
+{
+  "playlists": [
+    {
+      "id": "demo-mix",
+      "title": "Demo Audio & Video Mix",
+      "kind": "playlist",
+      "entries": [
+        {
+          "url": "https://download.samplelib.com/mp3/sample-15s.mp3",
+          "title": "Demo MP3 — Audio-Visualizer Test",
+          "artist": "SampleLib",
+          "duration": 15,
+          "mediaType": "audio",
+          "preferredBackend": "unity"
+        },
+        {
+          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+          "title": "Big Buck Bunny (Direct HTTPS MP4)",
+          "artist": "Blender Foundation",
+          "duration": 596,
+          "mediaType": "video",
+          "preferredBackend": "auto"
+        }
+      ]
+    }
+  ]
+}

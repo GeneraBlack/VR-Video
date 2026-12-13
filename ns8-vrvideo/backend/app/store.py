@@ -24,7 +24,7 @@ class StateStore:
         if not self.settings_path.exists():
             return ServerSettings()
         try:
-            raw = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            raw = json.loads(self.settings_path.read_text(encoding="utf-8-sig"))
             return ServerSettings.model_validate(raw)
         except Exception:
             return ServerSettings()
@@ -36,7 +36,7 @@ class StateStore:
         if not self.playlists_path.exists():
             return []
         try:
-            raw = json.loads(self.playlists_path.read_text(encoding="utf-8"))
+            raw = json.loads(self.playlists_path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             return []
         if isinstance(raw, dict):

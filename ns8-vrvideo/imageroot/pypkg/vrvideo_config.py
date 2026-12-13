@@ -41,7 +41,7 @@ def read_settings() -> dict:
     if not SETTINGS_FILE.exists():
         return dict(DEFAULT_SETTINGS)
     try:
-        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8-sig"))
         merged = dict(DEFAULT_SETTINGS)
         merged.update(data)
         return merged
@@ -59,7 +59,7 @@ def read_playlists() -> list:
     if not PLAYLISTS_FILE.exists():
         return []
     try:
-        raw = json.loads(PLAYLISTS_FILE.read_text(encoding="utf-8"))
+        raw = json.loads(PLAYLISTS_FILE.read_text(encoding="utf-8-sig"))
         if isinstance(raw, dict):
             return list(raw.get("playlists", []))
         if isinstance(raw, list):

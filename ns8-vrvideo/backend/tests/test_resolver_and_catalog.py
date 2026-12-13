@@ -79,6 +79,19 @@ def test_catalog_revision_persists_across_restarts_and_survives_transient_errors
     assert cat3.playlists[0].items[0].slot == original_slot
 
 
+def test_store_reads_utf8_bom_encoded_json_files(tmp_path: Path) -> None:
+    store = StateStore(tmp_path / "state")
+    store.settings_path.write_text('{"notice": "BOM Safe"}', encoding="utf-8-sig")
+    store.playlists_path.write_text(
+        '{"playlists": [{"id": "bom-mix", "title": "BOM Mix", "kind": "playlist", "entries": []}]}',
+        encoding="utf-8-sig",
+    )
+    assert store.load_settings().notice == "BOM Safe"
+    loaded = store.load_playlist_sources()
+    assert len(loaded) == 1
+    assert loaded[0].id == "bom-mix"
+
+
 def test_singleflight_deduplicates_concurrent_extractions(tmp_path: Path) -> None:
     updater = YtdlpUpdater(tmp_path / "ytdlp")
     call_count = 0
