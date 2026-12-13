@@ -228,22 +228,22 @@ namespace VRVideo.TestWorld
                 EditorUtility.SetDirty(audioBridge);
             }
 
-            // Pre-populate Demo Local Playlist so Audio-Only Visualizer & Video work immediately without NS8
+            // Pre-populate Demo Local Playlist with verified HTTP 200 Direct HTTPS MP3 & H.264 MP4 URLs
             if (core != null)
             {
                 List<string> demoUrls = new List<string>
                 {
                     "https://download.samplelib.com/mp3/sample-15s.mp3",
-                    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-                    "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+                    "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/720/Big_Buck_Bunny_720_10s_5MB.mp4",
+                    "https://download.samplelib.com/mp4/sample-20s.mp4",
                     "https://download.samplelib.com/mp3/sample-12s.mp3"
                 };
                 List<string> demoTitles = new List<string>
                 {
-                    "[AUDIO] Demo MP3 — Audio-Visualizer Test 1",
-                    "[VIDEO] Big Buck Bunny (Direct HTTPS MP4 — PC/Quest/iOS)",
-                    "[YOUTUBE] Big Buck Bunny 60fps (YouTube Test)",
-                    "[AUDIO] Demo MP3 — Audio-Visualizer Test 2"
+                    "[AUDIO] Demo MP3 -- Audio-Visualizer Test 1 (15s)",
+                    "[VIDEO] Big Buck Bunny 720p (Direct H.264 MP4 -- PC/Quest/iOS)",
+                    "[VIDEO] Sample Clip 20s (Direct H.264 MP4 -- PC/Quest/iOS)",
+                    "[AUDIO] Demo MP3 -- Audio-Visualizer Test 2 (12s)"
                 };
                 List<int> demoTypes = new List<int>
                 {
@@ -611,7 +611,7 @@ namespace VRVideo.TestWorld
                 "Automatic Audio Visualizer + AudioLink",
                 "Most VRChat video players leave your screens pitch black when playing MP3s, podcasts, or internet radio. VR-Video handles audio-only media automatically:\n\n" +
                 "  <color=#D8B4FE><b>- Smart Audio Detection:</b></color> Automatically recognizes .mp3, .ogg, .wav, .flac, .m4a, .aac, .opus, and NS8 audio-typed entries.\n" +
-                "  <color=#D8B4FE><b>- First-Class AudioLink Integration:</b></color> Routes audio tracks to UnityVideo so AudioLink receives clean real-time FFT bands (Bass, Low-Mid, High-Mid, Treble) across the entire world.\n" +
+                "  <color=#D8B4FE><b>- First-Class AudioLink Integration:</b></color> Routes stereo audio straight into AudioLink so the entire world receives clean real-time FFT bands (Bass, Low-Mid, High-Mid, Treble) on PC, Quest, and iOS.\n" +
                 "  <color=#D8B4FE><b>- Multi-Screen GPU Shader:</b></color> Drives the Main Screen, Side Wall Screen, and Stage Accent Pillars simultaneously in VR Single-Pass Instanced Stereo.\n" +
                 "  <color=#D8B4FE><b>- 3 Modes + Standalone Fallback:</b></color> Switch live between <b>Spectrum Bars</b>, <b>Radial Rings</b>, and <b>Waveform</b> -- even in worlds without AudioLink installed.",
                 "Shader: VRVideo/ScreenVisualizer  |  Quest & PC Optimized  |  Zero Extra Cameras",

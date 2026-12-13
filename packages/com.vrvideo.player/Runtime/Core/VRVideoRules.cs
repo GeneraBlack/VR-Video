@@ -205,8 +205,9 @@ namespace VRVideo
 
         /// <summary>
         /// Chooses the optimal VRChat video backend (AVPro vs UnityVideo).
-        /// Audio-only media prefers UnityVideo so AudioLink and GetSpectrumData receive
-        /// reliable PCM audio samples across PC, Quest/Android, and iOS.
+        /// Audio-only media (.mp3, .flac, .ogg, .aac, .m4a, .opus) prefers AVPro because
+        /// VRCUnityVideoPlayer (Windows MediaFoundation) rejects audio-only files without a video track,
+        /// while AVPro plays audio-only reliably across PC/Quest/iOS and feeds AudioLink via VRCAVProVideoSpeaker.
         /// </summary>
         public static int ResolveBackend(
             int requestedBackend,
@@ -245,7 +246,7 @@ namespace VRVideo
 
             if (mediaType == MEDIA_AUDIO)
             {
-                return BACKEND_UNITY;
+                return BACKEND_AVPRO;
             }
 
             string host = ExtractHost(url);

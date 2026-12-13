@@ -75,6 +75,11 @@ namespace VRVideo
         private bool _queueInitialized = false;
         private int _loadToken = 0;
         private int _pendingRetryToken = -1;
+        private int _deferredLoadToken = -1;
+        private VRCUrl _deferredUrl;
+        private int _deferredBackend = VRVideoRules.BACKEND_AVPRO;
+        private float _lastLoadUrlTime = -100f;
+        private const float VRCHAT_LOAD_COOLDOWN_SECONDS = 5.4f;
         private int _activeBackend = VRVideoRules.BACKEND_AUTO;
         private BaseVRCVideoPlayer _activePlayer;
         private bool _isLoading = false;
@@ -629,19 +634,37 @@ namespace VRVideo
                 return;
             }
 
+            if (error == VideoError.RateLimited)
+            {
+                _lastLoadUrlTime = Time.realtimeSinceStartup;
+                int maxRlRetries = GetMaxRetries();
+                if (_retryCount < maxRlRetries)
+                {
+                    _retryCount++;
+                    _errorMessage = "VRChat 5s rate limit — retrying...";
+                    LoadOrDeferBackend(ResolveEffectiveUrl(), _activeBackend, "Waiting for cooldown...");
+                }
+                else
+                {
+                    _statusMessage = "Rate limited";
+                    _errorMessage = "VRChat video rate limit reached. Try again in 5s.";
+                    NotifyUiStateChanged();
+                }
+                return;
+            }
+
             bool hasAvPro = avProPlayer != null;
             bool hasUnity = unityVideoPlayer != null;
-            if (!_triedFallbackBackend && hasAvPro && hasUnity && error != VideoError.RateLimited)
+            if (!_triedFallbackBackend && hasAvPro && hasUnity)
             {
                 _triedFallbackBackend = true;
                 int fallback = VRVideoRules.GetFallbackBackend(_activeBackend, hasAvPro, hasUnity);
-                _statusMessage = "Switching backend...";
-                LoadWithSpecificBackend(ResolveEffectiveUrl(), fallback);
+                LoadOrDeferBackend(ResolveEffectiveUrl(), fallback, "Switching backend...");
                 NotifyUiStateChanged();
                 return;
             }
 
-            if (_syncedSlotIndex < 0 && _syncedServerListSlot < 0 && !_triedNs8Fallback && error != VideoError.RateLimited)
+            if (_syncedSlotIndex < 0 && _syncedServerListSlot < 0 && !_triedNs8Fallback)
             {
                 bool fbIsServerList = false;
                 int fbSlot = ResolveNs8FallbackSlotForDirectUrl();
@@ -662,7 +685,6 @@ namespace VRVideo
                         _activeFallbackSlot = fbSlot;
                         _activeFallbackIsServerList = fbIsServerList;
                         _triedFallbackBackend = false;
-                        _statusMessage = "Fallback: NS8 Relay...";
                         _errorMessage = "";
 
                         int platformDefault = remoteClient.GetPlatformDefaultBackend();
@@ -675,7 +697,7 @@ namespace VRVideo
                             remoteClient.domainOverrideBackends,
                             hasAvPro,
                             hasUnity);
-                        LoadWithSpecificBackend(fbUrl, fbBackend);
+                        LoadOrDeferBackend(fbUrl, fbBackend, "Fallback: NS8 Relay...");
                         NotifyUiStateChanged();
                         return;
                     }
@@ -966,7 +988,52 @@ namespace VRVideo
                 avProPlayer != null,
                 unityVideoPlayer != null);
 
-            LoadWithSpecificBackend(targetUrl, chosenBackend);
+            LoadOrDeferBackend(targetUrl, chosenBackend, "Loading (cooldown)...");
+        }
+
+        private float ComputeLoadCooldownRemaining()
+        {
+            float elapsed = Time.realtimeSinceStartup - _lastLoadUrlTime;
+            float remaining = VRCHAT_LOAD_COOLDOWN_SECONDS - elapsed;
+            return remaining > 0f ? remaining : 0f;
+        }
+
+        private void LoadOrDeferBackend(VRCUrl targetUrl, int backendId, string waitingStatus)
+        {
+            if (targetUrl == null || string.IsNullOrEmpty(targetUrl.Get())) return;
+
+            float wait = ComputeLoadCooldownRemaining();
+            if (wait > 0.1f)
+            {
+                StopAllBackends();
+                _activeBackend = backendId;
+                _isLoading = true;
+                _isReady = false;
+                _deferredUrl = targetUrl;
+                _deferredBackend = backendId;
+                _deferredLoadToken = _loadToken;
+                _statusMessage = string.IsNullOrEmpty(waitingStatus) ? "Waiting (cooldown)..." : waitingStatus;
+                SendCustomEventDelayedSeconds(nameof(_ExecuteDeferredLoad), wait);
+                NotifyUiStateChanged();
+                return;
+            }
+
+            LoadWithSpecificBackend(targetUrl, backendId);
+        }
+
+        public void _ExecuteDeferredLoad()
+        {
+            if (_deferredLoadToken != _loadToken)
+            {
+                return;
+            }
+            _deferredLoadToken = -1;
+            if (_deferredUrl == null || string.IsNullOrEmpty(_deferredUrl.Get()))
+            {
+                return;
+            }
+            LoadWithSpecificBackend(_deferredUrl, _deferredBackend);
+            NotifyUiStateChanged();
         }
 
         private void LoadWithSpecificBackend(VRCUrl targetUrl, int backendId)
@@ -995,6 +1062,7 @@ namespace VRVideo
                 audioLinkBridge.SetActiveBackend(_activeBackend);
             }
 
+            _lastLoadUrlTime = Time.realtimeSinceStartup;
             _activePlayer.LoadURL(targetUrl);
         }
 

@@ -298,6 +298,8 @@ namespace VRVideo.Editor
             SetSerializedEnumByName(unityVideo, "renderMode", "RenderTexture");
             SetSerializedObjectRef(unityVideo, "targetTexture", unityRt);
             SetSerializedArrayElementRef(unityVideo, "targetAudioSources", unityAudio);
+            SetSerializedBool(unityVideo, "autoPlay", false);
+            SetSerializedInt(unityVideo, "maximumResolution", 1080);
 
             // ---- AVPro Backend + Non-Culled Proxy Renderer ----
             GameObject avProBackendObj = new GameObject("AVProBackend");
@@ -307,7 +309,10 @@ namespace VRVideo.Editor
             avProBridge.core = core;
             avProBridge.backendId = VRVideoRules.BACKEND_AVPRO;
 
+            SetSerializedBool(avProVideo, "autoPlay", false);
+            SetSerializedInt(avProVideo, "maximumResolution", 1080);
             SetSerializedObjectRef(avSpeaker, "videoPlayer", avProVideo);
+            SetSerializedEnumByName(avSpeaker, "mode", "StereoMix");
 
             GameObject avProProxy = GameObject.CreatePrimitive(PrimitiveType.Quad);
             avProProxy.name = "AVProTextureProxy";
@@ -555,6 +560,30 @@ namespace VRVideo.Editor
                 }
             }
             Debug.LogWarning("[VRVideo] Enum value '" + enumEntryName + "' not found on " + target.GetType().Name + "." + propertyName);
+        }
+
+        private static void SetSerializedBool(UnityEngine.Object target, string propertyName, bool value)
+        {
+            if (target == null) return;
+            SerializedObject so = new SerializedObject(target);
+            SerializedProperty prop = so.FindProperty(propertyName);
+            if (prop != null && prop.propertyType == SerializedPropertyType.Boolean)
+            {
+                prop.boolValue = value;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
+        private static void SetSerializedInt(UnityEngine.Object target, string propertyName, int value)
+        {
+            if (target == null) return;
+            SerializedObject so = new SerializedObject(target);
+            SerializedProperty prop = so.FindProperty(propertyName);
+            if (prop != null && prop.propertyType == SerializedPropertyType.Integer)
+            {
+                prop.intValue = value;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
         }
 
         private static void SetSerializedObjectRef(UnityEngine.Object target, string propertyName, UnityEngine.Object value)

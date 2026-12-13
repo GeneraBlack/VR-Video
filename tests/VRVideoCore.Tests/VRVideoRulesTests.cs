@@ -39,19 +39,19 @@ namespace VRVideoCore.Tests
         }
 
         [Fact]
-        public void AudioOnlyPrefersUnityVideoForAudioLinkAndVisualizerFidelity()
+        public void AudioOnlyPrefersAvProForCrossPlatformAudioStreamSupportAndAudioLink()
         {
             int backend = VRVideoRules.ResolveBackend(
                 VRVideoRules.BACKEND_AUTO,
                 VRVideoRules.MEDIA_AUDIO,
                 "https://cdn.example.com/song.mp3",
-                VRVideoRules.BACKEND_AVPRO,
+                VRVideoRules.BACKEND_UNITY,
                 null,
                 null,
                 hasAvPro: true,
                 hasUnity: true);
 
-            Assert.Equal(VRVideoRules.BACKEND_UNITY, backend);
+            Assert.Equal(VRVideoRules.BACKEND_AVPRO, backend);
         }
 
         [Fact]

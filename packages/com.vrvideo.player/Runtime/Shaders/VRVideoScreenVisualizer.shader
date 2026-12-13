@@ -102,25 +102,28 @@ Shader "VRVideo/ScreenVisualizer"
 
             float4 GetFourBands()
             {
+                float t = _Time.y;
+                float4 result = float4(
+                    0.18 + 0.10 * sin(t * 2.1),
+                    0.15 + 0.08 * sin(t * 3.1 + 1.0),
+                    0.12 + 0.07 * sin(t * 4.3 + 2.0),
+                    0.10 + 0.06 * sin(t * 5.7 + 3.0)
+                ) * _VRV_IsPlaying;
+
                 if (HasAudioLink())
                 {
                     float b = SampleAudioLinkPixel(float2(0.0, 0.0)).r;
                     float lm = SampleAudioLinkPixel(float2(0.0, 1.0)).r;
                     float hm = SampleAudioLinkPixel(float2(0.0, 2.0)).r;
                     float tr = SampleAudioLinkPixel(float2(0.0, 3.0)).r;
-                    return saturate(float4(b, lm, hm, tr));
+                    result = saturate(float4(b, lm, hm, tr));
                 }
-                if (_UdonVRVHasLocalAudio > 0.5)
+                else if (_UdonVRVHasLocalAudio > 0.5)
                 {
-                    return saturate(_UdonVRVBands);
+                    result = saturate(_UdonVRVBands);
                 }
-                float t = _Time.y;
-                return float4(
-                    0.18 + 0.10 * sin(t * 2.1),
-                    0.15 + 0.08 * sin(t * 3.1 + 1.0),
-                    0.12 + 0.07 * sin(t * 4.3 + 2.0),
-                    0.10 + 0.06 * sin(t * 5.7 + 3.0)
-                ) * _VRV_IsPlaying;
+
+                return result;
             }
 
             float GetSpectrumBin(float norm01)
