@@ -5,11 +5,29 @@ import Settings from "../views/Settings.vue";
 
 Vue.use(VueRouter);
 
-export default new VueRouter({
-  mode: "hash",
-  routes: [
-    { path: "/", redirect: "/status" },
-    { path: "/status", name: "status", component: Status },
-    { path: "/settings", name: "settings", component: Settings },
-  ],
+const routes = [
+  {
+    path: "/",
+    name: "Status",
+    component: Status,
+    alias: "/status",
+  },
+  {
+    path: "/settings",
+    name: "Settings",
+    component: Settings,
+  },
+  {
+    path: "/about",
+    name: "About",
+    component: () =>
+      import(/* webpackChunkName: "about" */ "../views/About.vue"),
+  },
+];
+
+const router = new VueRouter({
+  base: process.env.BASE_URL,
+  routes,
 });
+
+export default router;

@@ -5,6 +5,7 @@ import os
 import sys
 
 import agent
+import agent.tasks
 from vrvideo_config import read_playlists, read_settings, write_playlists, write_settings
 
 data = json.load(sys.stdin)

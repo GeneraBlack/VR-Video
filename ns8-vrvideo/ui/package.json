@@ -1,6 +1,6 @@
 {
   "name": "ns8-vrvideo-ui",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "scripts": {
     "serve": "vue-cli-service serve",
@@ -10,16 +10,23 @@
     "@carbon/icons-vue": "^10.142.0",
     "@carbon/vue": "^2.45.1",
     "@nethserver/ns8-ui-lib": "^2.2.2",
+    "await-to-js": "^3.0.0",
+    "axios": "^1.7.9",
     "carbon-components": "^10.58.12",
     "core-js": "^3.36.0",
     "lottie-web-vue": "^1.2.1",
+    "sass": "^1.77.8",
     "vue": "^2.7.16",
+    "vue-axios": "^3.5.2",
+    "vue-date-fns": "^2.0.1",
+    "vue-debounce": "^4.0.0",
     "vue-i18n": "^8.28.2",
     "vue-router": "^3.6.5",
     "vuex": "^3.6.2"
   },
   "devDependencies": {
     "@vue/cli-service": "^5.0.8",
+    "sass-loader": "^12.6.0",
     "vue-template-compiler": "^2.7.16"
   }
 }

@@ -9,9 +9,10 @@ old_env = agent.read_envfile("environment")
 for key in ("TRAEFIK_HOST", "TRAEFIK_LETS_ENCRYPT", "TRAEFIK_HTTP2HTTPS"):
     if key in old_env:
         agent.set_env(key, old_env[key])
-agent.set_env(
-    "VRVIDEO_APP_IMAGE",
-    os.environ.get("VRVIDEO_APP_IMAGE", old_env.get("VRVIDEO_APP_IMAGE", "ghcr.io/generablack/vrvideo-app:1.0.0")),
-)
+if not os.environ.get("VRVIDEO_APP_IMAGE"):
+    agent.set_env(
+        "VRVIDEO_APP_IMAGE",
+        old_env.get("VRVIDEO_APP_IMAGE", "ghcr.io/generablack/vrvideo-app:1.0.1"),
+    )
 agent.dump_env()
 sys.exit(0)

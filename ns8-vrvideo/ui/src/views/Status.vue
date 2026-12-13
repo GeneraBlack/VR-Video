@@ -5,6 +5,37 @@
         <h2>{{ $t("status.title") }}</h2>
       </cv-column>
     </cv-row>
+    <cv-row v-if="error.getStatus">
+      <cv-column>
+        <NsInlineNotification
+          kind="error"
+          :title="$t('action.get-status')"
+          :description="error.getStatus"
+          :showCloseButton="false"
+        />
+      </cv-column>
+    </cv-row>
+    <cv-row v-if="error.getConfiguration">
+      <cv-column>
+        <NsInlineNotification
+          kind="error"
+          :title="$t('action.get-configuration')"
+          :description="error.getConfiguration"
+          :showCloseButton="false"
+        />
+      </cv-column>
+    </cv-row>
+    <cv-row v-if="error.updateYtdlp">
+      <cv-column>
+        <NsInlineNotification
+          kind="error"
+          :title="$t('action.update-ytdlp')"
+          :description="error.updateYtdlp"
+          :showCloseButton="true"
+          @close="error.updateYtdlp = ''"
+        />
+      </cv-column>
+    </cv-row>
     <cv-row v-if="updateMessage">
       <cv-column>
         <NsInlineNotification
@@ -22,20 +53,38 @@
           light
           :title="config.app_url || $t('status.not_configured')"
           :description="$t('status.service_url')"
-          :icon="Globe20"
-          :loading="loading"
+          :icon="Globe32"
+          :loading="loading.getConfiguration"
+          class="min-height-card"
         >
           <template slot="content">
             <div class="card-actions">
               <NsButton
-                kind="secondary"
-                :icon="Renew20"
-                :loading="updatingYtdlp"
-                :disabled="updatingYtdlp"
-                @click="triggerYtdlpUpdate"
+                v-if="!config.app_url"
+                kind="ghost"
+                :icon="Settings20"
+                @click="goToAppPage(instanceName, 'settings')"
               >
-                {{ $t("status.update_ytdlp_now") }}
+                {{ $t("status.configure_now") }}
               </NsButton>
+              <template v-else>
+                <NsButton
+                  kind="ghost"
+                  :icon="Launch20"
+                  @click="openRelayHealth"
+                >
+                  {{ $t("status.open_health") }}
+                </NsButton>
+                <NsButton
+                  kind="secondary"
+                  :icon="Renew20"
+                  :loading="loading.updateYtdlp"
+                  :disabled="loading.updateYtdlp"
+                  @click="triggerYtdlpUpdate"
+                >
+                  {{ $t("status.update_ytdlp_now") }}
+                </NsButton>
+              </template>
             </div>
           </template>
         </NsInfoCard>
@@ -46,120 +95,549 @@
           :title="String((config.playlists || []).length)"
           :description="$t('status.playlists_configured')"
           :icon="Application32"
-          :loading="loading"
+          :loading="loading.getConfiguration"
+          class="min-height-card"
         />
       </cv-column>
       <cv-column :md="4" :max="4">
         <NsInfoCard
           light
-          :title="status.node ? String(status.node) : '-'"
-          :description="$t('status.node')"
+          :title="installationNodeTitle"
+          :titleTooltip="installationNodeTitleTooltip"
+          :description="$t('status.installation_node')"
           :icon="Chip32"
-          :loading="loading"
+          :loading="loading.getStatus"
+          class="min-height-card"
         />
+      </cv-column>
+      <cv-column :md="4" :max="4">
+        <NsBackupCard
+          :title="core.$t('backup.title')"
+          :noBackupMessage="core.$t('backup.no_backup_configured')"
+          :goToBackupLabel="core.$t('backup.go_to_backup')"
+          :repositoryLabel="core.$t('backup.repository')"
+          :statusLabel="core.$t('common.status')"
+          :statusSuccessLabel="core.$t('common.success')"
+          :statusNotRunLabel="core.$t('backup.backup_has_not_run_yet')"
+          :statusErrorLabel="core.$t('error.error')"
+          :completedLabel="core.$t('backup.completed')"
+          :durationLabel="core.$t('backup.duration')"
+          :totalSizeLabel="core.$t('backup.total_size')"
+          :totalFileCountLabel="core.$t('backup.total_file_count')"
+          :backupDisabledLabel="core.$t('common.disabled')"
+          :showMoreLabel="core.$t('common.show_more')"
+          :multipleUncertainStatusLabel="
+            core.$t('backup.some_backups_failed_or_are_pending')
+          "
+          :moduleId="instanceName"
+          :moduleUiName="instanceLabel"
+          :repositories="backupRepositories"
+          :backups="backups"
+          :loading="loading.listBackupRepositories || loading.listBackups"
+          :coreContext="core"
+          light
+        />
+      </cv-column>
+      <cv-column :md="4" :max="4">
+        <NsSystemLogsCard
+          :title="core.$t('system_logs.card_title')"
+          :description="
+            core.$t('system_logs.card_description', {
+              name: instanceLabel || instanceName,
+            })
+          "
+          :buttonLabel="core.$t('system_logs.card_button_label')"
+          :router="core.$router"
+          context="module"
+          :moduleId="instanceName"
+          light
+        />
+      </cv-column>
+    </cv-row>
+
+    <!-- services -->
+    <cv-row>
+      <cv-column class="page-subtitle">
+        <h4>{{ $tc("status.services", 2) }}</h4>
+      </cv-column>
+    </cv-row>
+    <cv-row v-if="!loading.getStatus">
+      <cv-column v-if="!(status.services || []).length">
+        <cv-tile light>
+          <NsEmptyState :title="$t('status.no_services')" />
+        </cv-tile>
+      </cv-column>
+      <cv-column
+        v-else
+        v-for="(service, index) in status.services"
+        :key="index"
+        :md="4"
+        :max="4"
+      >
+        <NsSystemdServiceCard
+          light
+          class="min-height-card"
+          :serviceName="service.name"
+          :active="service.active"
+          :failed="service.failed"
+          :enabled="service.enabled"
+          :icon="Cube32"
+        />
+      </cv-column>
+    </cv-row>
+    <cv-row v-else>
+      <cv-column :md="4" :max="4">
+        <cv-tile light>
+          <cv-skeleton-text :paragraph="true" :line-count="4" />
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
+    <!-- images -->
+    <cv-row>
+      <cv-column class="page-subtitle">
+        <h4>{{ $tc("status.app_images", 2) }}</h4>
+      </cv-column>
+    </cv-row>
+    <cv-row>
+      <cv-column>
+        <cv-tile light>
+          <div v-if="!loading.getStatus">
+            <NsEmptyState
+              v-if="!(status.images || []).length"
+              :title="$t('status.no_images')"
+            />
+            <cv-structured-list v-else>
+              <template slot="headings">
+                <cv-structured-list-heading>{{
+                  $t("status.name")
+                }}</cv-structured-list-heading>
+                <cv-structured-list-heading>{{
+                  $t("status.size")
+                }}</cv-structured-list-heading>
+                <cv-structured-list-heading>{{
+                  $t("status.created")
+                }}</cv-structured-list-heading>
+              </template>
+              <template slot="items">
+                <cv-structured-list-item
+                  v-for="(image, index) in status.images"
+                  :key="index"
+                >
+                  <cv-structured-list-data class="break-word">{{
+                    image.name
+                  }}</cv-structured-list-data>
+                  <cv-structured-list-data>{{
+                    typeof image.size === "number"
+                      ? $options.filters.byteFormat(image.size)
+                      : image.size
+                  }}</cv-structured-list-data>
+                  <cv-structured-list-data class="break-word">{{
+                    image.created
+                  }}</cv-structured-list-data>
+                </cv-structured-list-item>
+              </template>
+            </cv-structured-list>
+          </div>
+          <cv-skeleton-text v-else :paragraph="true" :line-count="5" />
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
+    <!-- volumes -->
+    <cv-row>
+      <cv-column class="page-subtitle">
+        <h4>{{ $tc("status.app_volumes", 2) }}</h4>
+      </cv-column>
+    </cv-row>
+    <cv-row>
+      <cv-column>
+        <cv-tile light>
+          <div v-if="!loading.getStatus">
+            <NsEmptyState
+              v-if="!(status.volumes || []).length"
+              :title="$t('status.no_volumes')"
+            />
+            <cv-structured-list v-else>
+              <template slot="headings">
+                <cv-structured-list-heading>{{
+                  $t("status.name")
+                }}</cv-structured-list-heading>
+                <cv-structured-list-heading>{{
+                  $t("status.mount")
+                }}</cv-structured-list-heading>
+                <cv-structured-list-heading>{{
+                  $t("status.created")
+                }}</cv-structured-list-heading>
+              </template>
+              <template slot="items">
+                <cv-structured-list-item
+                  v-for="(volume, index) in status.volumes"
+                  :key="index"
+                >
+                  <cv-structured-list-data>{{
+                    volume.name
+                  }}</cv-structured-list-data>
+                  <cv-structured-list-data class="break-word">{{
+                    volume.mount
+                  }}</cv-structured-list-data>
+                  <cv-structured-list-data>{{
+                    volume.created
+                  }}</cv-structured-list-data>
+                </cv-structured-list-item>
+              </template>
+            </cv-structured-list>
+          </div>
+          <cv-skeleton-text v-else :paragraph="true" :line-count="5" />
+        </cv-tile>
       </cv-column>
     </cv-row>
   </cv-grid>
 </template>
 
 <script>
+import to from "await-to-js";
 import { mapState } from "vuex";
-import { TaskService, UtilService } from "@nethserver/ns8-ui-lib";
-import Globe20 from "@carbon/icons-vue/es/globe/20";
+import {
+  QueryParamService,
+  TaskService,
+  UtilService,
+  PageTitleService,
+} from "@nethserver/ns8-ui-lib";
+import Globe32 from "@carbon/icons-vue/es/globe/32";
 import Renew20 from "@carbon/icons-vue/es/renew/20";
+import Launch20 from "@carbon/icons-vue/es/launch/20";
+import Settings20 from "@carbon/icons-vue/es/settings/20";
 import Application32 from "@carbon/icons-vue/es/application/32";
 import Chip32 from "@carbon/icons-vue/es/chip/32";
+import Cube32 from "@carbon/icons-vue/es/cube/32";
 
 export default {
   name: "Status",
-  mixins: [TaskService, UtilService],
-  computed: {
-    ...mapState(["instanceName", "core"]),
+  mixins: [TaskService, QueryParamService, UtilService, PageTitleService],
+  pageTitle() {
+    return this.$t("status.title") + " - " + this.appName;
   },
   data() {
     return {
-      Globe20,
+      q: {
+        page: "status",
+      },
+      urlCheckInterval: null,
+      Globe32,
       Renew20,
+      Launch20,
+      Settings20,
       Application32,
       Chip32,
-      loading: true,
-      updatingYtdlp: false,
-      updateMessage: "",
-      status: {},
+      Cube32,
+      status: {
+        instance: "",
+        node: null,
+        node_ui_name: "",
+        services: [],
+        images: [],
+        volumes: [],
+      },
       config: {},
+      backupRepositories: [],
+      backups: [],
+      updateMessage: "",
+      loading: {
+        getStatus: false,
+        getConfiguration: false,
+        listBackupRepositories: false,
+        listBackups: false,
+        updateYtdlp: false,
+      },
+      error: {
+        getStatus: "",
+        getConfiguration: "",
+        listBackupRepositories: "",
+        listBackups: "",
+        updateYtdlp: "",
+      },
     };
   },
+  computed: {
+    ...mapState(["instanceName", "instanceLabel", "core", "appName"]),
+    installationNodeTitle() {
+      if (this.status && this.status.node) {
+        if (this.status.node_ui_name) {
+          return this.status.node_ui_name;
+        }
+        return this.$t("status.node") + " " + this.status.node;
+      }
+      return "-";
+    },
+    installationNodeTitleTooltip() {
+      if (this.status && this.status.node_ui_name) {
+        return this.$t("status.node") + " " + this.status.node;
+      }
+      return "";
+    },
+  },
+  beforeRouteEnter(toRoute, from, next) {
+    next((vm) => {
+      vm.watchQueryData(vm);
+      vm.urlCheckInterval = vm.initUrlBindingForApp(vm, vm.q.page);
+    });
+  },
+  beforeRouteLeave(toRoute, from, next) {
+    clearInterval(this.urlCheckInterval);
+    next();
+  },
   created() {
-    this.loadStatus();
-    this.loadConfig();
+    this.getStatus();
+    this.getConfiguration();
+    this.listBackupRepositories();
   },
   methods: {
-    async loadStatus() {
-      this.loading = true;
-      try {
-        const taskAction = "get-status";
-        const eventId = this.getUuid();
-        this.$root.$once(`${taskAction}-aborted-${eventId}`, (err) => {
-          this.loading = false;
-          this.createErrorNotificationForApp(err, this.$t("error.cannot_retrieve_module_info"));
-        });
-        this.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
-          this.status = res.output || {};
-          this.loading = false;
-        });
-        await this.createModuleTaskForApp(this.instanceName, {
-          action: taskAction,
-          extra: { title: this.$t("action.get-status"), isNotificationHidden: true, eventId },
-        });
-      } catch (err) {
-        this.loading = false;
-        this.createErrorNotificationForApp(err, this.$t("error.cannot_retrieve_module_info"));
+    openRelayHealth() {
+      if (this.config && this.config.app_url) {
+        window.open(`${this.config.app_url}/api/v1/health`, "_blank", "noopener");
       }
     },
-    async loadConfig() {
-      try {
-        const taskAction = "get-configuration";
-        const eventId = this.getUuid();
-        this.$root.$once(`${taskAction}-aborted-${eventId}`, (err) => {
-          this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
-        });
-        this.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
-          this.config = res.output || {};
-        });
-        await this.createModuleTaskForApp(this.instanceName, {
+    async getStatus() {
+      this.loading.getStatus = true;
+      this.error.getStatus = "";
+      const taskAction = "get-status";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        this.getStatusAborted
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        this.getStatusCompleted
+      );
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
           action: taskAction,
-          extra: { title: this.$t("action.get-configuration"), isNotificationHidden: true, eventId },
-        });
-      } catch (err) {
-        this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: true,
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.getStatus = this.getErrorMessage(err);
+        this.loading.getStatus = false;
       }
+    },
+    getStatusAborted(taskResult, taskContext) {
+      console.error(`${taskContext.action} aborted`, taskResult);
+      this.error.getStatus = this.$t("error.generic_error");
+      this.loading.getStatus = false;
+    },
+    getStatusCompleted(_taskContext, taskResult) {
+      this.status = taskResult.output || {};
+      this.loading.getStatus = false;
+    },
+    async getConfiguration() {
+      this.loading.getConfiguration = true;
+      this.error.getConfiguration = "";
+      const taskAction = "get-configuration";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        this.getConfigurationAborted
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        this.getConfigurationCompleted
+      );
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: true,
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.getConfiguration = this.getErrorMessage(err);
+        this.loading.getConfiguration = false;
+      }
+    },
+    getConfigurationAborted(taskResult, taskContext) {
+      console.error(`${taskContext.action} aborted`, taskResult);
+      this.error.getConfiguration = this.$t("error.generic_error");
+      this.loading.getConfiguration = false;
+    },
+    getConfigurationCompleted(_taskContext, taskResult) {
+      this.config = taskResult.output || {};
+      this.loading.getConfiguration = false;
     },
     async triggerYtdlpUpdate() {
-      this.updatingYtdlp = true;
+      this.loading.updateYtdlp = true;
+      this.error.updateYtdlp = "";
       this.updateMessage = "";
-      try {
-        const taskAction = "update-ytdlp";
-        const eventId = this.getUuid();
-        this.$root.$once(`${taskAction}-aborted-${eventId}`, (err) => {
-          this.updatingYtdlp = false;
-          this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
-        });
-        this.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
-          this.updatingYtdlp = false;
-          const out = res.output || {};
-          this.updateMessage = out.currentVersion
-            ? `yt-dlp: ${out.previousVersion} -> ${out.currentVersion}`
-            : this.$t("status.ytdlp_updated");
-        });
-        await this.createModuleTaskForApp(this.instanceName, {
+      const taskAction = "update-ytdlp";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        this.updateYtdlpAborted
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        this.updateYtdlpCompleted
+      );
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
           action: taskAction,
-          extra: { title: this.$t("action.update-ytdlp"), eventId },
-        });
-      } catch (err) {
-        this.updatingYtdlp = false;
-        this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
+          extra: {
+            title: this.$t("action." + taskAction),
+            description: this.$t("common.processing"),
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.updateYtdlp = this.getErrorMessage(err);
+        this.loading.updateYtdlp = false;
       }
+    },
+    updateYtdlpAborted(taskResult, taskContext) {
+      console.error(`${taskContext.action} aborted`, taskResult);
+      this.error.updateYtdlp = this.$t("error.generic_error");
+      this.loading.updateYtdlp = false;
+    },
+    updateYtdlpCompleted(_taskContext, taskResult) {
+      this.loading.updateYtdlp = false;
+      const out = (taskResult && taskResult.output) || {};
+      this.updateMessage = out.currentVersion
+        ? `yt-dlp: ${out.previousVersion} -> ${out.currentVersion}`
+        : this.$t("status.ytdlp_updated");
+    },
+    async listBackupRepositories() {
+      this.loading.listBackupRepositories = true;
+      this.error.listBackupRepositories = "";
+      const taskAction = "list-backup-repositories";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        this.listBackupRepositoriesAborted
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        this.listBackupRepositoriesCompleted
+      );
+
+      const res = await to(
+        this.createClusterTaskForApp({
+          action: taskAction,
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: true,
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.listBackupRepositories = this.getErrorMessage(err);
+        this.loading.listBackupRepositories = false;
+      }
+    },
+    listBackupRepositoriesAborted(taskResult, taskContext) {
+      console.error(`${taskContext.action} aborted`, taskResult);
+      this.error.listBackupRepositories = this.$t("error.generic_error");
+      this.loading.listBackupRepositories = false;
+    },
+    listBackupRepositoriesCompleted(_taskContext, taskResult) {
+      const repos =
+        (taskResult && taskResult.output && taskResult.output.repositories) || [];
+      this.backupRepositories = repos.sort(this.sortByProperty("name"));
+      this.loading.listBackupRepositories = false;
+      this.listBackups();
+    },
+    async listBackups() {
+      this.loading.listBackups = true;
+      this.error.listBackups = "";
+      const taskAction = "list-backups";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        this.listBackupsAborted
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        this.listBackupsCompleted
+      );
+
+      const res = await to(
+        this.createClusterTaskForApp({
+          action: taskAction,
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: true,
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.listBackups = this.getErrorMessage(err);
+        this.loading.listBackups = false;
+      }
+    },
+    listBackupsAborted(taskResult, taskContext) {
+      console.error(`${taskContext.action} aborted`, taskResult);
+      this.error.listBackups = this.$t("error.generic_error");
+      this.loading.listBackups = false;
+    },
+    listBackupsCompleted(_taskContext, taskResult) {
+      const backups =
+        (taskResult && taskResult.output && taskResult.output.backups) || [];
+      backups.sort(this.sortByProperty("name"));
+      for (const backup of backups) {
+        const repo = this.backupRepositories.find(
+          (r) => r.id == backup.repository
+        );
+        if (repo) {
+          backup.repoName = repo.name;
+        }
+      }
+      this.backups = backups;
+      this.loading.listBackups = false;
     },
   },
 };
 </script>
+
+<style scoped lang="scss">
+@import "../styles/carbon-utils";
+
+.break-word {
+  word-wrap: break-word;
+  max-width: 30vw;
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-03;
+  justify-content: center;
+  margin-top: $spacing-04;
+}
+</style>

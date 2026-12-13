@@ -5,14 +5,14 @@ Wants=network-online.target
 
 [Service]
 Environment=PODMAN_SYSTEMD_UNIT=%n
-EnvironmentFile=%S/state/environment
-WorkingDirectory=%S/state
+EnvironmentFile=%E/state/environment
+WorkingDirectory=%E/state
 Restart=always
 RestartSec=5
 TimeoutStartSec=120
 TimeoutStopSec=30
 ExecStartPre=/bin/rm -f %t/vrvideo-app.pid %t/vrvideo-app.cid
-ExecStartPre=/bin/mkdir -p %S/state/data %S/state/ytdlp
+ExecStartPre=/bin/mkdir -p %E/state/data %E/state/ytdlp
 ExecStart=/usr/bin/podman run \
     --conmon-pidfile %t/vrvideo-app.pid \
     --cidfile %t/vrvideo-app.cid \
@@ -22,8 +22,8 @@ ExecStart=/usr/bin/podman run \
     --pull=missing \
     --detach \
     --publish 127.0.0.1:${TCP_PORT}:8080 \
-    --volume %S/state/data:/data/state:Z \
-    --volume %S/state/ytdlp:/data/ytdlp:Z \
+    --volume %E/state/data:/data/state:Z \
+    --volume %E/state/ytdlp:/data/ytdlp:Z \
     --env VRVIDEO_DATA_DIR=/data/state \
     --env VRVIDEO_YTDLP_DIR=/data/ytdlp \
     ${VRVIDEO_APP_IMAGE}

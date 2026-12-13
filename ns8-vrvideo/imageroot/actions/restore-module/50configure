@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 import agent
+import agent.tasks
 
 host = os.environ.get("TRAEFIK_HOST", "").strip().lower()
 if host:

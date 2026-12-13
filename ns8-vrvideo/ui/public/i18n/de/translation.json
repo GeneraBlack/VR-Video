@@ -8,7 +8,11 @@
     "disabled": "Deaktiviert"
   },
   "action": {
+    "get-name": "Namen abrufen",
+    "get-module-info": "Modulinformationen abrufen",
     "list-installed-modules": "Installierte Module auflisten",
+    "list-backup-repositories": "Backup-Repositories auflisten",
+    "list-backups": "Backups auflisten",
     "get-status": "Status abrufen",
     "get-configuration": "Konfiguration abrufen",
     "configure-module": "VR-Video konfigurieren",
@@ -22,6 +26,10 @@
     "generic_error": "Ein Fehler ist aufgetreten",
     "validation_error": "Validierungsfehler",
     "network_error": "Netzwerkfehler",
+    "network_timeout": "Netzwerk-Zeitüberschreitung",
+    "401": "Ungültige Authentifizierung",
+    "403": "Vorgang nicht autorisiert",
+    "404": "Ressource nicht gefunden",
     "cannot_retrieve_installed_modules": "Installierte Module konnten nicht abgerufen werden",
     "cannot_retrieve_module_info": "Modulinformationen konnten nicht abgerufen werden",
     "host_required": "Hostname (FQDN) ist erforderlich",
@@ -33,17 +41,29 @@
   "status": {
     "title": "Status",
     "app_instance": "App-Instanz",
+    "installation_node": "Installationsknoten",
     "service_url": "VRChat-Relay-URL",
     "not_configured": "Nicht konfiguriert",
+    "configure_now": "Konfigurieren",
+    "open_health": "Health-JSON",
     "update_ytdlp_now": "yt-dlp jetzt aktualisieren",
     "ytdlp_updated": "yt-dlp-Extraktoren wurden erfolgreich aktualisiert.",
     "playlists_configured": "Konfigurierte Playlists",
-    "services": "Dienste",
-    "app_images": "App-Images",
+    "services": "Dienst | Dienste",
+    "app_images": "App-Image | App-Images",
+    "app_volumes": "App-Volume | App-Volumes",
+    "name": "Name",
+    "size": "Größe",
+    "created": "Erstellt",
+    "mount": "Einhängepunkt",
+    "no_services": "Keine Dienste",
+    "no_images": "Keine Images",
+    "no_volumes": "Keine Volumes",
     "node": "Knoten"
   },
   "settings": {
     "title": "Einstellungen",
+    "configure_instance": "{instance} konfigurieren",
     "host": "Hostname (FQDN)",
     "host_placeholder": "media.example.com",
     "lets_encrypt": "Let's-Encrypt-Zertifikat anfordern",
@@ -58,5 +78,8 @@
     "playlists_json": "Verwaltete Playlists (JSON-Array)",
     "playlists_json_invalid": "Playlists müssen ein gültiges JSON-Array sein",
     "saved_ok": "Konfiguration gespeichert und sofort für verbundene Welten aktiv."
+  },
+  "about": {
+    "title": "Über"
   }
 }

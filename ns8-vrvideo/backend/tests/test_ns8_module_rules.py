@@ -43,6 +43,11 @@ def test_systemd_unit_uses_localhost_binding_and_pull_missing() -> None:
     assert "--pull=always" not in unit
     assert "--pull=missing" in unit
     assert "127.0.0.1:${TCP_PORT}:8080" in unit
+    assert "EnvironmentFile=%E/state/environment" in unit
+    assert "WorkingDirectory=%E/state" in unit
+    assert "%E/state/data:/data/state:Z" in unit
+    assert "%E/state/ytdlp:/data/ytdlp:Z" in unit
+    assert "%S/state" not in unit
 
 
 def test_backup_restore_clone_files_exist() -> None:
@@ -72,11 +77,35 @@ def test_no_unprivileged_redis_writes_in_actions() -> None:
 
 
 def test_cockpit_views_handle_task_aborts() -> None:
-    for view in (UI_ROOT / "src" / "views").glob("*.vue"):
+    for view in list((UI_ROOT / "src" / "views").glob("*.vue")) + [UI_ROOT / "src" / "App.vue"]:
         content = view.read_text(encoding="utf-8")
-        if "createModuleTaskForApp(" in content:
+        if "createModuleTaskForApp(" in content or "createClusterTaskForApp(" in content:
             assert "-aborted-${eventId}" in content, f"{view} missing -aborted- listener"
-            assert "mapState" in content, f"{view} missing Vuex mapState for instanceName"
+            assert "this.core.$root.$once(" in content, f"{view} must listen on this.core.$root.$once"
+            assert "this.$root.$once(" not in content, f"{view} listens on iframe $root instead of core.$root"
+            assert "mapState" in content, f"{view} missing Vuex mapState for instanceName/core"
+
+
+def test_cockpit_ui_uses_official_ns8_core_shell_and_axios() -> None:
+    index_html = (UI_ROOT / "public" / "index.html").read_text(encoding="utf-8")
+    assert '/cluster-admin/css/core.css' in index_html
+    assert 'id="ns8-app"' in index_html
+
+    main_js = (UI_ROOT / "src" / "main.js").read_text(encoding="utf-8")
+    assert "VueAxios" in main_js and "axios" in main_js
+    assert "Filters" in main_js
+    assert "carbon-components/css/carbon-components" not in main_js
+    assert '$mount("#ns8-app")' in main_js
+
+    app_vue = (UI_ROOT / "src" / "App.vue").read_text(encoding="utf-8")
+    assert "window.parent.location.hash" in app_vue
+    assert "<AppSideMenu" in app_vue
+    assert "<AppMobileSideMenu" in app_vue
+    assert '"changeRoute"' in app_vue
+
+    assert (UI_ROOT / "src" / "components" / "AppSideMenu.vue").exists()
+    assert (UI_ROOT / "src" / "components" / "AppMobileSideMenu.vue").exists()
+    assert (UI_ROOT / "src" / "views" / "About.vue").exists()
 
 
 def test_dockerfile_strips_crlf_and_sets_executable_bits() -> None:

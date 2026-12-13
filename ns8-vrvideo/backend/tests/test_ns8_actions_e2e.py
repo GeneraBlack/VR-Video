@@ -114,8 +114,10 @@ def _run_action(
 def test_ns8_action_lifecycle_end_to_end_with_backend(tmp_path: Path) -> None:
     tmp_home = tmp_path / "home"
     shim_dir = tmp_path / "shim"
-    shim_dir.mkdir(parents=True)
-    (shim_dir / "agent.py").write_text(AGENT_SHIM_CODE, encoding="utf-8")
+    agent_pkg = shim_dir / "agent"
+    agent_pkg.mkdir(parents=True)
+    (agent_pkg / "__init__.py").write_text(AGENT_SHIM_CODE, encoding="utf-8")
+    (agent_pkg / "tasks.py").write_text("from . import tasks as _t\nrun = _t.run\n", encoding="utf-8")
 
     # 1. create-module/20initialize
     init_res = _run_action(tmp_home, shim_dir, "create-module/20initialize")

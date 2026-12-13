@@ -8,7 +8,11 @@
     "disabled": "Disabled"
   },
   "action": {
+    "get-name": "Get name",
+    "get-module-info": "Get module info",
     "list-installed-modules": "List installed modules",
+    "list-backup-repositories": "List backup repositories",
+    "list-backups": "List backups",
     "get-status": "Get status",
     "get-configuration": "Get configuration",
     "configure-module": "Configure VR-Video",
@@ -22,6 +26,10 @@
     "generic_error": "Something went wrong",
     "validation_error": "Validation error",
     "network_error": "Network error",
+    "network_timeout": "Network timeout",
+    "401": "Invalid authentication",
+    "403": "Operation not authorized",
+    "404": "Resource not found",
     "cannot_retrieve_installed_modules": "Cannot retrieve installed modules",
     "cannot_retrieve_module_info": "Cannot retrieve module info",
     "host_required": "Host FQDN is required",
@@ -32,18 +40,30 @@
   },
   "status": {
     "title": "Status",
-    "app_instance": "App instance",
+    "app_instance": "Application instance",
+    "installation_node": "Installation node",
     "service_url": "VRChat Relay URL",
     "not_configured": "Not configured",
+    "configure_now": "Configure",
+    "open_health": "Health JSON",
     "update_ytdlp_now": "Update yt-dlp now",
     "ytdlp_updated": "yt-dlp extractor update finished successfully.",
     "playlists_configured": "Configured playlists",
-    "services": "Services",
-    "app_images": "App images",
+    "services": "Service | Services",
+    "app_images": "Application image | Application images",
+    "app_volumes": "Application volume | Application volumes",
+    "name": "Name",
+    "size": "Size",
+    "created": "Created",
+    "mount": "Mount",
+    "no_services": "No services",
+    "no_images": "No images",
+    "no_volumes": "No volumes",
     "node": "Node"
   },
   "settings": {
     "title": "Settings",
+    "configure_instance": "Configure {instance}",
     "host": "FQDN Hostname",
     "host_placeholder": "media.example.com",
     "lets_encrypt": "Request Let's Encrypt certificate",
@@ -58,5 +78,8 @@
     "playlists_json": "Managed Playlists (JSON array)",
     "playlists_json_invalid": "Playlists must be a valid JSON array",
     "saved_ok": "Configuration saved and applied to live worlds."
+  },
+  "about": {
+    "title": "About"
   }
 }

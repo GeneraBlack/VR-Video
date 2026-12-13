@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 import agent
+import agent.tasks
 
 subprocess.run(["systemctl", "--user", "disable", "--now", "vrvideo.service"], check=False)
 

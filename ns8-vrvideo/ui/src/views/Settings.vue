@@ -5,6 +5,27 @@
         <h2>{{ $t("settings.title") }}</h2>
       </cv-column>
     </cv-row>
+    <cv-row v-if="error.getConfiguration">
+      <cv-column>
+        <NsInlineNotification
+          kind="error"
+          :title="$t('action.get-configuration')"
+          :description="error.getConfiguration"
+          :showCloseButton="false"
+        />
+      </cv-column>
+    </cv-row>
+    <cv-row v-if="error.configureModule">
+      <cv-column>
+        <NsInlineNotification
+          kind="error"
+          :title="$t('action.configure-module')"
+          :description="error.configureModule"
+          :showCloseButton="true"
+          @close="error.configureModule = ''"
+        />
+      </cv-column>
+    </cv-row>
     <cv-row v-if="savedSuccess">
       <cv-column>
         <NsInlineNotification
@@ -24,13 +45,15 @@
               :placeholder="$t('settings.host_placeholder')"
               v-model.trim="host"
               :invalid-message="error.host"
-              :disabled="loading || saving"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              ref="host"
             />
             <NsToggle
               value="lets_encrypt"
               :label="$t('settings.lets_encrypt')"
               v-model="letsEncrypt"
-              :disabled="loading || saving"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
             >
               <template slot="text-left">{{ $t("common.disabled") }}</template>
               <template slot="text-right">{{ $t("common.enabled") }}</template>
@@ -39,7 +62,8 @@
               value="http2https"
               :label="$t('settings.http2https')"
               v-model="http2https"
-              :disabled="loading || saving"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
             >
               <template slot="text-left">{{ $t("common.disabled") }}</template>
               <template slot="text-right">{{ $t("common.enabled") }}</template>
@@ -48,7 +72,8 @@
               value="autoUpdateYtdlp"
               :label="$t('settings.auto_update_ytdlp')"
               v-model="autoUpdateYtdlp"
-              :disabled="loading || saving"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
             >
               <template slot="text-left">{{ $t("common.disabled") }}</template>
               <template slot="text-right">{{ $t("common.enabled") }}</template>
@@ -57,25 +82,30 @@
               type="number"
               :label="$t('settings.ytdlp_interval_hours')"
               v-model.number="ytdlpUpdateIntervalHours"
-              :disabled="loading || saving || !autoUpdateYtdlp"
+              :disabled="
+                loading.getConfiguration ||
+                loading.configureModule ||
+                !autoUpdateYtdlp
+              "
             />
             <NsTextInput
               type="number"
               :label="$t('settings.max_height_pc')"
               v-model.number="maxVideoHeightPc"
-              :disabled="loading || saving"
+              :disabled="loading.getConfiguration || loading.configureModule"
             />
             <NsTextInput
               type="number"
               :label="$t('settings.max_height_mobile')"
               v-model.number="maxVideoHeightMobile"
-              :disabled="loading || saving"
+              :disabled="loading.getConfiguration || loading.configureModule"
             />
             <NsToggle
               value="relayEnabled"
               :label="$t('settings.relay_enabled')"
               v-model="relayEnabled"
-              :disabled="loading || saving"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
             >
               <template slot="text-left">{{ $t("common.disabled") }}</template>
               <template slot="text-right">{{ $t("common.enabled") }}</template>
@@ -84,7 +114,8 @@
               value="proxyMode"
               :label="$t('settings.proxy_mode')"
               v-model="proxyMode"
-              :disabled="loading || saving"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
             >
               <template slot="text-left">{{ $t("common.disabled") }}</template>
               <template slot="text-right">{{ $t("common.enabled") }}</template>
@@ -94,20 +125,23 @@
               v-model.trim="notice"
               maxlength="240"
               :invalid-message="error.notice"
-              :disabled="loading || saving"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              ref="notice"
             />
             <cv-text-area
               :label="$t('settings.playlists_json')"
               v-model="playlistsJson"
               :invalid-message="error.playlists"
               :rows="10"
-              :disabled="loading || saving"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
+              ref="playlists"
             />
             <NsButton
               kind="primary"
               :icon="Save20"
-              :loading="saving"
-              :disabled="loading || saving"
+              :loading="loading.configureModule"
+              :disabled="loading.getConfiguration || loading.configureModule"
             >
               {{ $t("common.save") }}
             </NsButton>
@@ -119,21 +153,32 @@
 </template>
 
 <script>
+import to from "await-to-js";
 import { mapState } from "vuex";
-import { TaskService, UtilService } from "@nethserver/ns8-ui-lib";
+import {
+  QueryParamService,
+  TaskService,
+  UtilService,
+  PageTitleService,
+} from "@nethserver/ns8-ui-lib";
 import Save20 from "@carbon/icons-vue/es/save/20";
 
 export default {
   name: "Settings",
-  mixins: [TaskService, UtilService],
+  mixins: [TaskService, QueryParamService, UtilService, PageTitleService],
+  pageTitle() {
+    return this.$t("settings.title") + " - " + this.appName;
+  },
   computed: {
-    ...mapState(["instanceName", "core"]),
+    ...mapState(["instanceName", "core", "appName"]),
   },
   data() {
     return {
+      q: {
+        page: "settings",
+      },
+      urlCheckInterval: null,
       Save20,
-      loading: true,
-      saving: false,
       savedSuccess: false,
       host: "",
       letsEncrypt: false,
@@ -146,62 +191,105 @@ export default {
       maxVideoHeightMobile: 720,
       notice: "",
       playlistsJson: "[]",
+      loading: {
+        getConfiguration: false,
+        configureModule: false,
+      },
       error: {
+        getConfiguration: "",
+        configureModule: "",
         host: "",
         notice: "",
         playlists: "",
       },
     };
   },
+  beforeRouteEnter(toRoute, from, next) {
+    next((vm) => {
+      vm.watchQueryData(vm);
+      vm.urlCheckInterval = vm.initUrlBindingForApp(vm, vm.q.page);
+    });
+  },
+  beforeRouteLeave(toRoute, from, next) {
+    clearInterval(this.urlCheckInterval);
+    next();
+  },
   created() {
     this.getConfiguration();
   },
   methods: {
     async getConfiguration() {
-      this.loading = true;
-      try {
-        const taskAction = "get-configuration";
-        const eventId = this.getUuid();
-        this.$root.$once(`${taskAction}-aborted-${eventId}`, (err) => {
-          this.loading = false;
-          this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
-        });
-        this.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
-          const cfg = res.output || {};
-          this.host = cfg.host || "";
-          this.letsEncrypt = Boolean(cfg.lets_encrypt);
-          this.http2https = cfg.http2https !== undefined ? Boolean(cfg.http2https) : true;
-          this.autoUpdateYtdlp = cfg.autoUpdateYtdlp !== undefined ? Boolean(cfg.autoUpdateYtdlp) : true;
-          this.ytdlpUpdateIntervalHours = Number(cfg.ytdlpUpdateIntervalHours || 12);
-          this.relayEnabled = cfg.relayEnabled !== undefined ? Boolean(cfg.relayEnabled) : true;
-          this.proxyMode = Boolean(cfg.proxyMode);
-          this.maxVideoHeightPc = Number(cfg.maxVideoHeightPc || 1080);
-          this.maxVideoHeightMobile = Number(cfg.maxVideoHeightMobile || 720);
-          this.notice = cfg.notice || "";
-          this.playlistsJson = JSON.stringify(cfg.playlists || [], null, 2);
-          this.loading = false;
-        });
-        await this.createModuleTaskForApp(this.instanceName, {
+      this.loading.getConfiguration = true;
+      this.error.getConfiguration = "";
+      const taskAction = "get-configuration";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        this.getConfigurationAborted
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        this.getConfigurationCompleted
+      );
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
           action: taskAction,
-          extra: { title: this.$t("action.get-configuration"), isNotificationHidden: true, eventId },
-        });
-      } catch (err) {
-        this.loading = false;
-        this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: true,
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.getConfiguration = this.getErrorMessage(err);
+        this.loading.getConfiguration = false;
       }
+    },
+    getConfigurationAborted(taskResult, taskContext) {
+      console.error(`${taskContext.action} aborted`, taskResult);
+      this.error.getConfiguration = this.$t("error.generic_error");
+      this.loading.getConfiguration = false;
+    },
+    getConfigurationCompleted(_taskContext, taskResult) {
+      const cfg = (taskResult && taskResult.output) || {};
+      this.host = cfg.host || "";
+      this.letsEncrypt = Boolean(cfg.lets_encrypt);
+      this.http2https =
+        cfg.http2https !== undefined ? Boolean(cfg.http2https) : true;
+      this.autoUpdateYtdlp =
+        cfg.autoUpdateYtdlp !== undefined ? Boolean(cfg.autoUpdateYtdlp) : true;
+      this.ytdlpUpdateIntervalHours = Number(
+        cfg.ytdlpUpdateIntervalHours || 12
+      );
+      this.relayEnabled =
+        cfg.relayEnabled !== undefined ? Boolean(cfg.relayEnabled) : true;
+      this.proxyMode = Boolean(cfg.proxyMode);
+      this.maxVideoHeightPc = Number(cfg.maxVideoHeightPc || 1080);
+      this.maxVideoHeightMobile = Number(cfg.maxVideoHeightMobile || 720);
+      this.notice = cfg.notice || "";
+      this.playlistsJson = JSON.stringify(cfg.playlists || [], null, 2);
+      this.loading.getConfiguration = false;
     },
     async saveSettings() {
       this.error.host = "";
       this.error.notice = "";
       this.error.playlists = "";
+      this.error.configureModule = "";
       this.savedSuccess = false;
 
       if (!this.host) {
         this.error.host = this.$t("error.host_required");
+        this.focusElement("host");
         return;
       }
       if (this.notice.length > 240) {
         this.error.notice = this.$t("error.notice_too_long");
+        this.focusElement("notice");
         return;
       }
 
@@ -216,52 +304,94 @@ export default {
         return;
       }
 
-      this.saving = true;
-      try {
-        const taskAction = "configure-module";
-        const eventId = this.getUuid();
-        this.$root.$once(`${taskAction}-aborted-${eventId}`, (err) => {
-          this.saving = false;
-          this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
-        });
-        this.$root.$once(`${taskAction}-validation-failed-${eventId}`, (validationErrors) => {
-          this.saving = false;
-          for (const err of validationErrors || []) {
-            if (err.field === "host") {
-              this.error.host = this.$t(`error.${err.error}`);
-            } else if (err.field === "notice") {
-              this.error.notice = this.$t(`error.${err.error}`);
-            } else if (err.field === "playlists") {
-              this.error.playlists = this.$t(`error.${err.error}`);
-            }
-          }
-        });
-        this.$root.$once(`${taskAction}-completed-${eventId}`, () => {
-          this.saving = false;
-          this.savedSuccess = true;
-        });
-        await this.createModuleTaskForApp(this.instanceName, {
+      this.loading.configureModule = true;
+      const taskAction = "configure-module";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        this.configureModuleAborted
+      );
+      this.core.$root.$once(
+        `${taskAction}-validation-failed-${eventId}`,
+        this.configureModuleValidationFailed
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        this.configureModuleCompleted
+      );
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
           action: taskAction,
           data: {
             host: this.host,
             lets_encrypt: this.letsEncrypt,
             http2https: this.http2https,
             autoUpdateYtdlp: this.autoUpdateYtdlp,
-            ytdlpUpdateIntervalHours: Math.max(1, Math.min(168, Number(this.ytdlpUpdateIntervalHours) || 12)),
+            ytdlpUpdateIntervalHours: Math.max(
+              1,
+              Math.min(168, Number(this.ytdlpUpdateIntervalHours) || 12)
+            ),
             relayEnabled: this.relayEnabled,
             proxyMode: this.proxyMode,
-            maxVideoHeightPc: Math.max(240, Math.min(2160, Number(this.maxVideoHeightPc) || 1080)),
-            maxVideoHeightMobile: Math.max(240, Math.min(1080, Number(this.maxVideoHeightMobile) || 720)),
+            maxVideoHeightPc: Math.max(
+              240,
+              Math.min(2160, Number(this.maxVideoHeightPc) || 1080)
+            ),
+            maxVideoHeightMobile: Math.max(
+              240,
+              Math.min(1080, Number(this.maxVideoHeightMobile) || 720)
+            ),
             notice: this.notice,
             playlists: parsedPlaylists,
           },
-          extra: { title: this.$t("action.configure-module"), eventId },
-        });
-      } catch (err) {
-        this.saving = false;
-        this.createErrorNotificationForApp(err, this.$t("error.generic_error"));
+          extra: {
+            title: this.$t("settings.configure_instance", {
+              instance: this.instanceName,
+            }),
+            description: this.$t("common.processing"),
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.configureModule = this.getErrorMessage(err);
+        this.loading.configureModule = false;
       }
+    },
+    configureModuleAborted(taskResult, taskContext) {
+      console.error(`${taskContext.action} aborted`, taskResult);
+      this.error.configureModule = this.$t("error.generic_error");
+      this.loading.configureModule = false;
+    },
+    configureModuleValidationFailed(validationErrors) {
+      this.loading.configureModule = false;
+      for (const err of validationErrors || []) {
+        if (err.field === "host") {
+          this.error.host = this.$t(`error.${err.error}`);
+        } else if (err.field === "notice") {
+          this.error.notice = this.$t(`error.${err.error}`);
+        } else if (err.field === "playlists") {
+          this.error.playlists = this.$t(`error.${err.error}`);
+        }
+      }
+    },
+    configureModuleCompleted() {
+      this.loading.configureModule = false;
+      this.savedSuccess = true;
+      this.getConfiguration();
     },
   },
 };
 </script>
+
+<style scoped lang="scss">
+@import "../styles/carbon-utils";
+
+.mg-bottom {
+  margin-bottom: $spacing-05;
+}
+</style>
