@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import io
 import random
@@ -14,8 +15,9 @@ from typing import Any, Literal
 import segno
 from pydantic import BaseModel, Field, field_validator
 
+from . import MAX_ROOM_BRANDING_CACHE_BYTES
 from .community import default_title_from_url, sanitize_text
-from .models import MediaType, PreferredBackend, utc_now_iso
+from .models import MediaType, PreferredBackend, RoomBrandingMode, utc_now_iso
 from .search import redact_api_key
 
 MAX_ROOMS = 512
@@ -128,6 +130,7 @@ class RoomMetaRequest(BaseModel):
     upvoteQueueEnabled: bool | None = None
     autoDjUrl: str | None = Field(default=None, max_length=2048)
     autoDjTitle: str | None = Field(default=None, max_length=160)
+    brandingMode: RoomBrandingMode | None = None
     pin: str = Field(default="", max_length=16)
 
 
@@ -216,6 +219,11 @@ class _RoomChannel:
     upvote_queue_enabled: bool = False
     auto_dj_url: str = ""
     auto_dj_title: str = ""
+    branding_mode: RoomBrandingMode = "global"
+    branding_bytes: bytes = field(default=b"", repr=False)
+    branding_version: str = ""
+    branding_seq: int = 0
+    branding_pin_tag: str = ""
 
 
 def generate_room_qr_png(url: str, *, scale: int = 8, border: int = 2) -> bytes:
@@ -242,6 +250,7 @@ class RoomManager:
         max_dynamic_slots: int = MAX_DYNAMIC_SLOTS,
         inactivity_ttl_seconds: float = DEFAULT_INACTIVITY_TTL_SECONDS,
         abandoned_clear_seconds: float = DEFAULT_ABANDONED_CLEAR_SECONDS,
+        max_branding_cache_bytes: int = MAX_ROOM_BRANDING_CACHE_BYTES,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], float] = time.time,
     ) -> None:
@@ -250,6 +259,7 @@ class RoomManager:
         self.max_dynamic_slots = max(1, min(int(max_dynamic_slots), MAX_DYNAMIC_SLOTS))
         self._inactivity_ttl_seconds = max(1.0, float(inactivity_ttl_seconds))
         self._abandoned_clear_seconds = max(1.0, float(abandoned_clear_seconds))
+        self._max_branding_cache_bytes = max(1, int(max_branding_cache_bytes))
         self._clock = clock
         self._wall_clock = wall_clock
         self._rooms: dict[int, _RoomChannel] = {
@@ -261,6 +271,12 @@ class RoomManager:
         self._dyn_alloc_order: dict[int, int] = {}
         self._dyn_alloc_counter: int = 0
         self._qr_cache: OrderedDict[tuple[int, str, int, int], bytes] = OrderedDict()
+        self._branding_lru: OrderedDict[int, int] = OrderedDict()
+        self._branding_cache_bytes: int = 0
+
+    @property
+    def branding_cache_bytes(self) -> int:
+        return self._branding_cache_bytes
 
     def configure_abandoned_clear_minutes(self, minutes: int) -> None:
         """Update abandoned-room auto-clear timeout (5..720 minutes) live."""
@@ -351,7 +367,23 @@ class RoomManager:
             or room.event_sync_enabled
             or room.upvote_queue_enabled
             or room.auto_dj_url
+            or room.branding_bytes
+            or room.branding_mode != "global"
         )
+
+    def _evict_room_branding_cache(self, room_id: int) -> None:
+        old_size = self._branding_lru.pop(room_id, 0)
+        if old_size:
+            self._branding_cache_bytes = max(0, self._branding_cache_bytes - old_size)
+
+    def _reset_room_branding(self, room: _RoomChannel, *, reset_seq_and_pin: bool = True) -> None:
+        self._evict_room_branding_cache(room.room_id)
+        room.branding_bytes = b""
+        room.branding_version = ""
+        room.branding_mode = "global"
+        if reset_seq_and_pin:
+            room.branding_seq = 0
+            room.branding_pin_tag = ""
 
     def _reset_room_policy_and_queue(self, room: _RoomChannel, *, reset_guest_limit: bool = True) -> None:
         room.slots.clear()
@@ -365,18 +397,20 @@ class RoomManager:
         room.upvote_queue_enabled = False
         room.auto_dj_url = ""
         room.auto_dj_title = ""
+        self._reset_room_branding(room, reset_seq_and_pin=True)
 
     def _check_expiry(self, room: _RoomChannel) -> bool:
         now = self._clock()
+        has_state = bool(room.has_activity or room.branding_bytes or room.branding_mode != "global")
         if room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS:
-            if room.has_activity:
+            if has_state:
                 room.last_activity_mono = now
             return False
 
         if room.ever_polled and (now - room.last_poll_mono) >= self._abandoned_clear_seconds:
             room.ever_polled = False
             room.last_poll_mono = -1e9
-            if room.has_activity:
+            if has_state:
                 self._reset_room_policy_and_queue(room, reset_guest_limit=True)
                 room.pin = ""
                 room.room_label = ""
@@ -387,7 +421,7 @@ class RoomManager:
                 return True
             return False
 
-        if not room.has_activity:
+        if not has_state:
             return False
 
         if (now - room.last_activity_mono) >= self._inactivity_ttl_seconds:
@@ -425,6 +459,139 @@ class RoomManager:
             return True
         candidate = (pin or "").strip()
         return hmac.compare_digest(candidate, room.pin)
+
+    def has_pin(self, room_id: int) -> bool:
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        return bool(room.pin)
+
+    @staticmethod
+    def _check_branding_pin(room: _RoomChannel, pin: str, require_pin: bool) -> None:
+        candidate = (pin or "").strip()
+        if room.pin:
+            if not hmac.compare_digest(candidate, room.pin):
+                raise RoomPinError("Invalid room PIN.", status_code=403)
+            return
+        if require_pin:
+            raise RoomPinError("Room PIN required for room branding.", status_code=403)
+
+    def check_branding_pin(self, room_id: int, pin: str, *, require_pin: bool = False) -> None:
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._check_branding_pin(room, pin, require_pin)
+
+    def set_room_branding_image(
+        self,
+        room_id: int,
+        jpeg_bytes: bytes,
+        *,
+        pin: str = "",
+        require_pin: bool = False,
+    ) -> dict[str, Any]:
+        """Store an ephemeral custom JPEG idle poster for a room inside the bounded LRU cache."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._check_branding_pin(room, pin, require_pin)
+
+        if not isinstance(jpeg_bytes, (bytes, bytearray)) or len(jpeg_bytes) == 0:
+            raise RoomError("Branding image payload must not be empty.", status_code=400)
+        data = bytes(jpeg_bytes)
+        new_size = len(data)
+        if new_size > self._max_branding_cache_bytes:
+            raise RoomError("Room branding image exceeds cache capacity.", status_code=413)
+
+        self._evict_room_branding_cache(rid)
+        while self._branding_lru and (self._branding_cache_bytes + new_size) > self._max_branding_cache_bytes:
+            evicted_rid, evicted_size = self._branding_lru.popitem(last=False)
+            self._branding_cache_bytes = max(0, self._branding_cache_bytes - evicted_size)
+            evicted_room = self._rooms.get(evicted_rid)
+            if evicted_room is not None:
+                evicted_room.branding_bytes = b""
+                evicted_room.branding_version = ""
+                if evicted_room.branding_mode == "custom":
+                    evicted_room.branding_mode = "global"
+                evicted_room.revision += 1
+                evicted_room.updated_at = utc_now_iso()
+                evicted_room.has_activity = self._compute_has_activity(evicted_room)
+
+        room.branding_bytes = data
+        room.branding_mode = "custom"
+        room.branding_version = hashlib.sha256(data).hexdigest()[:16]
+        room.branding_seq += 1
+        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, pin)
+        self._branding_lru[rid] = new_size
+        self._branding_lru.move_to_end(rid)
+        self._branding_cache_bytes += new_size
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = True
+        return {
+            "room": rid,
+            "brandingMode": room.branding_mode,
+            "brandingVersion": room.branding_version,
+            "brandingSeq": room.branding_seq,
+            "brandingPinTag": room.branding_pin_tag,
+            "sizeBytes": new_size,
+            "revision": room.revision,
+        }
+
+    def set_room_branding_mode(
+        self,
+        room_id: int,
+        mode: RoomBrandingMode,
+        *,
+        pin: str = "",
+        clear_image: bool = False,
+        require_pin: bool = False,
+    ) -> dict[str, Any]:
+        """Switch a room's idle branding mode ('global', 'custom', 'none'), optionally purging its poster."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._check_branding_pin(room, pin, require_pin)
+
+        if mode not in ("global", "custom", "none"):
+            raise RoomError("brandingMode must be 'global', 'custom', or 'none'.", status_code=400)
+        if mode == "custom" and (clear_image or not room.branding_bytes):
+            raise RoomError("No custom room branding uploaded yet.", status_code=400)
+
+        if clear_image:
+            self._evict_room_branding_cache(rid)
+            room.branding_bytes = b""
+            room.branding_version = ""
+
+        room.branding_mode = mode
+        room.branding_seq += 1
+        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, pin)
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "brandingMode": room.branding_mode,
+            "brandingVersion": room.branding_version if room.branding_mode == "custom" else "",
+            "brandingSeq": room.branding_seq,
+            "brandingPinTag": room.branding_pin_tag,
+            "hasRoomBranding": bool(room.branding_bytes),
+            "revision": room.revision,
+        }
+
+    def get_room_branding(self, room_id: int) -> tuple[bytes, str] | None:
+        """Return (jpeg_bytes, branding_version) only when the room is actively in 'custom' mode."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if room.branding_mode != "custom" or not room.branding_bytes:
+            return None
+        if rid in self._branding_lru:
+            self._branding_lru.move_to_end(rid)
+        return (room.branding_bytes, room.branding_version)
 
     def set_pin(self, room_id: int, new_pin: str, *, current_pin: str = "") -> bool:
         """Set a 4-digit room PIN or clear it (empty string). Returns True if PIN is now active."""
@@ -720,6 +887,7 @@ class RoomManager:
                     "pinProtected": bool(room.pin),
                     "hostOnlyControl": room.host_only_control,
                     "eventSyncEnabled": room.event_sync_enabled,
+                    "brandingMode": room.branding_mode,
                     "latestTitle": latest_title,
                     "updatedAt": room.updated_at,
                     "revision": room.revision,
@@ -1010,6 +1178,11 @@ class RoomManager:
             "upvoteQueueEnabled": room.upvote_queue_enabled,
             "autoDjUrl": room.auto_dj_url,
             "autoDjTitle": room.auto_dj_title,
+            "brandingMode": room.branding_mode,
+            "brandingVersion": room.branding_version if room.branding_mode == "custom" else "",
+            "brandingSeq": room.branding_seq,
+            "brandingPinTag": room.branding_pin_tag,
+            "hasRoomBranding": bool(room.branding_bytes),
             "eventStartedAt": event_started_iso,
             "eventStartedAtUnix": event_started_unix,
             "serverNow": server_now_iso,

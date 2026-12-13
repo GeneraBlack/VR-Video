@@ -86,6 +86,8 @@ config = {
     "enablePublicSearch": bool(settings.get("enablePublicSearch", True)),
     "enableWebRemoteRooms": bool(settings.get("enableWebRemoteRooms", True)),
     "abandonedRoomClearMinutes": abandoned_room_clear_minutes,
+    "enableRoomBranding": bool(settings.get("enableRoomBranding", True)),
+    "roomBrandingRequirePin": bool(settings.get("roomBrandingRequirePin", False)),
     "enableSpotifyBridge": bool(settings.get("enableSpotifyBridge", True)),
     "enableKaraokeLyrics": bool(settings.get("enableKaraokeLyrics", True)),
     "twitchPreferMasterHls": bool(settings.get("twitchPreferMasterHls", False)),

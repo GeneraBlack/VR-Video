@@ -91,6 +91,9 @@ namespace VRVideo
         [Header("Optional Pre-Baked Idle Event Branding (v1.9+)")]
         public VRCUrl idleBrandingUrl;
 
+        [Header("Optional Pre-Baked Per-Room Branding (v2.1+)")]
+        public VRCUrl[] roomBrandingUrls;
+
         [Header("Connected Core Controller")]
         public VRVideoPlayerCore core;
 
@@ -128,6 +131,10 @@ namespace VRVideo
         [HideInInspector] public bool remoteLiveIngestEnabled = false;
         [HideInInspector] public bool remoteAudioDspEnabled = false;
         [HideInInspector] public string remoteWorldProfileSlug = "";
+
+        // Additive remote feature flags (v2.1.0)
+        [HideInInspector] public bool remoteRoomBrandingEnabled = true;
+        [HideInInspector] public bool remoteRoomBrandingRequirePin = false;
 
         // Flattened live catalog state (zero-GC Udon-friendly arrays)
         [HideInInspector] public int catalogRevision = -1;
@@ -212,6 +219,10 @@ namespace VRVideo
         [HideInInspector] public double roomStateEventStartedAtUnix = 0.0;
         [HideInInspector] public double roomStateServerNowUnix = 0.0;
         [HideInInspector] public float roomStatePollLocalTime = 0f;
+        [HideInInspector] public int roomStateBrandingMode = VRVideoRules.BRANDING_GLOBAL;
+        [HideInInspector] public string roomStateBrandingVersion = "";
+        [HideInInspector] public int roomStateBrandingSeq = 0;
+        [HideInInspector] public string roomStateBrandingPinTag = "";
         [HideInInspector] public int roomStateItemCount = 0;
         [HideInInspector] public int[] roomStateItemSlots = new int[0];
         [HideInInspector] public int[] roomStateItemDynSlots = new int[0];
@@ -297,6 +308,7 @@ namespace VRVideo
         private Texture2D _currentIdleBrandingTexture;
         private IVRCImageDownload _activeBrandingDownload;
         private string _loadedBrandingVersion = "";
+        private string _pendingBrandingVersion = "";
         private int _brandingRequestGen = 0;
 
         private void Start()
@@ -891,6 +903,34 @@ namespace VRVideo
             return _currentIdleBrandingTexture;
         }
 
+        public bool HasBakedRoomBrandingUrls()
+        {
+            return enableRemoteService &&
+                roomBrandingUrls != null &&
+                roomBrandingUrls.Length > 0 &&
+                roomBrandingUrls[0] != null &&
+                !string.IsNullOrEmpty(roomBrandingUrls[0].Get());
+        }
+
+        private bool HasPendingBrandingRequest()
+        {
+            if (_imgInFlight && _imgInFlightKind == IMG_KIND_BRANDING && _imgInFlightGen == _brandingRequestGen)
+            {
+                return true;
+            }
+            if (_schedulersInitialized && _imgQueueKinds != null && _imgQueueGens != null)
+            {
+                for (int i = 0; i < _imgQueueCount; i++)
+                {
+                    if (_imgQueueKinds[i] == IMG_KIND_BRANDING && _imgQueueGens[i] == _brandingRequestGen)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         public void RequestIdleBranding()
         {
             if (!enableRemoteService || !remoteHasIdleBranding || idleBrandingUrl == null || string.IsNullOrEmpty(idleBrandingUrl.Get()))
@@ -899,19 +939,66 @@ namespace VRVideo
                 return;
             }
 
-            if (_currentIdleBrandingTexture != null && _loadedBrandingVersion == remoteIdleBrandingVersion)
+            string key = "global:" + remoteIdleBrandingVersion;
+            if (_currentIdleBrandingTexture != null && _loadedBrandingVersion == key)
             {
                 if (core != null) core.OnRemoteIdleBrandingUpdated(_currentIdleBrandingTexture);
                 return;
             }
 
+            if (_pendingBrandingVersion == key && HasPendingBrandingRequest())
+            {
+                return;
+            }
+
             _brandingRequestGen++;
-            EnqueueImageRequest(idleBrandingUrl, IMG_KIND_BRANDING, IMG_PRIO_BRANDING, 0, false, _brandingRequestGen);
+            _pendingBrandingVersion = key;
+            EnqueueImageRequest(idleBrandingUrl, IMG_KIND_BRANDING, IMG_PRIO_BRANDING, -1, false, _brandingRequestGen);
+        }
+
+        public void RequestRoomIdleBranding(int roomId, string version)
+        {
+            if (!enableRemoteService)
+            {
+                ClearIdleBrandingTexture();
+                return;
+            }
+
+            if (roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS || string.IsNullOrEmpty(version))
+            {
+                RequestIdleBranding();
+                return;
+            }
+
+            if (roomBrandingUrls == null || roomId >= roomBrandingUrls.Length ||
+                roomBrandingUrls[roomId] == null || string.IsNullOrEmpty(roomBrandingUrls[roomId].Get()))
+            {
+                // Older scene without pre-baked roomBrandingUrls falls back cleanly to global branding
+                RequestIdleBranding();
+                return;
+            }
+
+            string key = "room:" + roomId.ToString() + ":" + version;
+            if (_currentIdleBrandingTexture != null && _loadedBrandingVersion == key)
+            {
+                if (core != null) core.OnRemoteIdleBrandingUpdated(_currentIdleBrandingTexture);
+                return;
+            }
+
+            if (_pendingBrandingVersion == key && HasPendingBrandingRequest())
+            {
+                return;
+            }
+
+            _brandingRequestGen++;
+            _pendingBrandingVersion = key;
+            EnqueueImageRequest(roomBrandingUrls[roomId], IMG_KIND_BRANDING, IMG_PRIO_BRANDING, roomId, false, _brandingRequestGen);
         }
 
         public void ClearIdleBrandingTexture()
         {
             _brandingRequestGen++;
+            _pendingBrandingVersion = "";
             RemoveQueuedImageKind(IMG_KIND_BRANDING);
 
             bool hadBranding = _currentIdleBrandingTexture != null || !string.IsNullOrEmpty(_loadedBrandingVersion);
@@ -1579,7 +1666,8 @@ namespace VRVideo
                     IVRCImageDownload previous = _activeBrandingDownload;
                     _activeBrandingDownload = result;
                     _currentIdleBrandingTexture = result.Result;
-                    _loadedBrandingVersion = remoteIdleBrandingVersion;
+                    _loadedBrandingVersion = _pendingBrandingVersion;
+                    _pendingBrandingVersion = "";
 
                     if (core != null)
                     {
@@ -1607,6 +1695,7 @@ namespace VRVideo
         public override void OnImageLoadError(IVRCImageDownload result)
         {
             int kind = _imgInFlightKind;
+            int meta = _imgInFlightMeta;
             int gen = _imgInFlightGen;
 
             _imgInFlight = false;
@@ -1626,9 +1715,18 @@ namespace VRVideo
             {
                 ClearCoverTexture();
             }
-            else if (kind == IMG_KIND_BRANDING && gen == _brandingRequestGen && _currentIdleBrandingTexture == null)
+            else if (kind == IMG_KIND_BRANDING && gen == _brandingRequestGen)
             {
-                _loadedBrandingVersion = "";
+                _pendingBrandingVersion = "";
+                if (meta >= 0)
+                {
+                    // Missing/evicted per-room branding falls back cleanly to global branding
+                    RequestIdleBranding();
+                }
+                else if (_currentIdleBrandingTexture == null)
+                {
+                    _loadedBrandingVersion = "";
+                }
             }
 
             if (_imgQueueCount > 0)
@@ -1670,6 +1768,8 @@ namespace VRVideo
             remoteLiveIngestEnabled = ReadBool(root, "liveIngestEnabled", remoteLiveIngestEnabled);
             remoteAudioDspEnabled = ReadBool(root, "audioDspEnabled", remoteAudioDspEnabled);
             remoteWorldProfileSlug = ReadString(root, "worldProfileSlug", "");
+            remoteRoomBrandingEnabled = ReadBool(root, "roomBrandingEnabled", true);
+            remoteRoomBrandingRequirePin = ReadBool(root, "roomBrandingRequirePin", false);
 
             DataToken featToken;
             if (root.TryGetValue("features", out featToken) && featToken.TokenType == TokenType.DataDictionary)
@@ -1686,6 +1786,8 @@ namespace VRVideo
                 remoteLiveIngestEnabled = ReadBool(feats, "liveIngestEnabled", remoteLiveIngestEnabled);
                 remoteAudioDspEnabled = ReadBool(feats, "audioDspEnabled", remoteAudioDspEnabled);
                 remoteWorldProfileSlug = ReadString(feats, "worldProfileSlug", remoteWorldProfileSlug);
+                remoteRoomBrandingEnabled = ReadBool(feats, "roomBrandingEnabled", remoteRoomBrandingEnabled);
+                remoteRoomBrandingRequirePin = ReadBool(feats, "roomBrandingRequirePin", remoteRoomBrandingRequirePin);
             }
 
             DataToken freeRoomsToken;
@@ -1787,9 +1889,14 @@ namespace VRVideo
             }
 
             remoteConfigLoaded = true;
-            if (remoteHasIdleBranding)
+            if (core != null)
             {
-                if (_currentIdleBrandingTexture == null || _loadedBrandingVersion != remoteIdleBrandingVersion)
+                core.HandleRemoteConfigUpdated();
+            }
+            else if (remoteHasIdleBranding)
+            {
+                string globalKey = "global:" + remoteIdleBrandingVersion;
+                if (_currentIdleBrandingTexture == null || _loadedBrandingVersion != globalKey)
                 {
                     RequestIdleBranding();
                 }
@@ -1797,11 +1904,6 @@ namespace VRVideo
             else if (prevHasIdleBranding || _currentIdleBrandingTexture != null || !string.IsNullOrEmpty(_loadedBrandingVersion))
             {
                 ClearIdleBrandingTexture();
-            }
-
-            if (core != null)
-            {
-                core.HandleRemoteConfigUpdated();
             }
         }
 
@@ -2334,6 +2436,10 @@ namespace VRVideo
             bool upvoteQueueEnabled = ReadBool(root, "upvoteQueueEnabled", false);
             double eventStartedAtUnix = ReadDouble(root, "eventStartedAtUnix", 0.0);
             double serverNowUnix = ReadDouble(root, "serverNowUnix", 0.0);
+            int brandingMode = VRVideoRules.ParseRoomBrandingMode(ReadString(root, "brandingMode", "global"));
+            string brandingVersion = ReadString(root, "brandingVersion", "");
+            int brandingSeq = ReadInt(root, "brandingSeq", 0, 0, 2000000000);
+            string brandingPinTag = ReadString(root, "brandingPinTag", "");
 
             DataToken itemsTok;
             if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
@@ -2399,6 +2505,10 @@ namespace VRVideo
             roomStateEventStartedAtUnix = eventStartedAtUnix;
             roomStateServerNowUnix = serverNowUnix;
             roomStatePollLocalTime = Time.time;
+            roomStateBrandingMode = brandingMode;
+            roomStateBrandingVersion = brandingVersion;
+            roomStateBrandingSeq = brandingSeq;
+            roomStateBrandingPinTag = brandingPinTag;
             roomStateItemCount = cursor;
             roomStateItemSlots = slots;
             roomStateItemDynSlots = dynSlots;

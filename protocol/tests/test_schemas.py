@@ -323,3 +323,58 @@ def test_v200_additive_config_room_state_and_server_list_kinds() -> None:
         ],
     }
     sli_validator.validate(sli)
+
+
+def test_v210_additive_room_branding_config_and_room_state() -> None:
+    cfg_validator = _validator("config")
+    cfg = _load_json(FIXTURES_DIR / "config.valid.json")
+    cfg.update(
+        {
+            "serverVersion": "2.1.0",
+            "roomBrandingEnabled": True,
+            "roomBrandingRequirePin": False,
+        }
+    )
+    cfg_validator.validate(cfg)
+
+    bad_cfg_enabled = dict(cfg, roomBrandingEnabled="yes")
+    with pytest.raises(ValidationError):
+        cfg_validator.validate(bad_cfg_enabled)
+
+    bad_cfg_pin = dict(cfg, roomBrandingRequirePin=1)
+    with pytest.raises(ValidationError):
+        cfg_validator.validate(bad_cfg_pin)
+
+    room_validator = _validator("room_state")
+    for mode in ("global", "custom", "none"):
+        room_state = {
+            "protocolVersion": 1,
+            "room": 12,
+            "revision": 4,
+            "updatedAt": "2026-12-13T10:00:00Z",
+            "brandingMode": mode,
+            "brandingVersion": "0123456789abcdef" if mode == "custom" else "",
+            "brandingSeq": 3,
+            "brandingPinTag": "deadbeef",
+            "hasRoomBranding": mode == "custom",
+            "items": [],
+        }
+        room_validator.validate(room_state)
+
+    base_state = {
+        "protocolVersion": 1,
+        "room": 12,
+        "revision": 4,
+        "updatedAt": "2026-12-13T10:00:00Z",
+        "items": [],
+    }
+    room_validator.validate(base_state)
+
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, brandingMode="invalid"))
+
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, brandingSeq=-1))
+
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, hasRoomBranding="true"))

@@ -144,6 +144,12 @@
     "idleBrandingVersion": {
       "type": "string"
     },
+    "roomBrandingEnabled": {
+      "type": "boolean"
+    },
+    "roomBrandingRequirePin": {
+      "type": "boolean"
+    },
     "radioDirectoryEnabled": {
       "type": "boolean"
     },

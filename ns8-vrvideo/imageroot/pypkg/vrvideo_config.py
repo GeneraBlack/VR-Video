@@ -42,6 +42,8 @@ DEFAULT_SETTINGS = {
     "enablePublicSearch": True,
     "enableWebRemoteRooms": True,
     "abandonedRoomClearMinutes": 15,
+    "enableRoomBranding": True,
+    "roomBrandingRequirePin": False,
     "enableSpotifyBridge": True,
     "enableKaraokeLyrics": True,
     "twitchPreferMasterHls": False,

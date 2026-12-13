@@ -20,7 +20,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v2.0.0):
+    /// 1-click VRChat World Creator Setup Window (v2.1.0):
     /// - Spawns complete wired VR-Video rigs in 3 Creator Prefab Skins (ModernGlass, CinemaConsole, ClubDJDeck)
     ///   plus the grabbable VRVideo_PortableRemote handheld tablet prefab (4 self-contained VPM Creator Prefabs total)
     /// - Builds the 4-Tab Control Deck (Control with 3-State Loop & A-B Repeat, Playlists, Server Lists, Display & Remote)
@@ -72,10 +72,10 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v2.0.0 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v2.1.0 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Runs 100% standalone in VRChat for direct URLs and baked playlists. " +
-                "Connect your NethServer 8 VR-Video v2.0.0 module once for zero-reupload yt-dlp updates, Live DJ Push-HLS, Multi-Tenant World Profiles, Public Creator Event-API + Cinema Lighting Hook, Grabbable Portable Remote, 3-State Loop & A-B Repeat, Smooth 0.6s Audio Fade, Upvote Queue, Auto-DJ, Audio DSP, and 512 Rooms + 512 Shared Slots QR PWA remote.",
+                "Connect your NethServer 8 VR-Video v2.1.0 module once for zero-reupload yt-dlp updates, Per-Room Idle Branding (Global / Custom / None), Live DJ Push-HLS, Multi-Tenant World Profiles, Public Creator Event-API + Cinema Lighting Hook, Grabbable Portable Remote, 3-State Loop & A-B Repeat, Smooth 0.6s Audio Fade, Upvote Queue, Auto-DJ, Audio DSP, and 512 Rooms + 512 Shared Slots QR PWA remote.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);
@@ -252,9 +252,10 @@ namespace VRVideo.Editor
             remote.subtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/subs/", ".json", clamped);
             remote.serverListSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/server-lists/subs/", ".json", clampedServerSlots);
 
-            // 512 collision-free Web-Remote rooms + 512 shared dynamic media & subtitle pool slots per platform + idle branding (v2.0.0)
+            // 512 collision-free Web-Remote rooms + 512 shared dynamic media & subtitle pool slots per platform + global & per-room idle branding (v2.1.0)
             remote.roomStateUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/state.json", VRVideoRules.MAX_ROOMS);
             remote.roomQrUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/qr.png", VRVideoRules.MAX_ROOMS);
+            remote.roomBrandingUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/branding/idle.jpg", VRVideoRules.MAX_ROOMS);
             remote.dynamicPcSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/pc/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicAndroidSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/android/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicIosSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/ios/", VRVideoRules.MAX_DYNAMIC_SLOTS);
@@ -274,7 +275,7 @@ namespace VRVideo.Editor
             UdonSharpEditorUtility.CopyProxyToUdon(remote);
             EditorUtility.SetDirty(remote);
             Debug.Log("[VRVideo] Baked NS8 v1 endpoints (" + clamped + " playlist slots, " + clampedServerSlots +
-                " server-list slots, thumbs, subs, idle branding" +
+                " server-list slots, thumbs, subs, global & per-room idle branding" +
                 (string.IsNullOrEmpty(cleanSlug) ? "" : (", profile=" + cleanSlug)) +
                 ", 512 Rooms + 512 Shared Media & Lyric Slots) for " + cleanBase);
             return true;
@@ -710,7 +711,7 @@ namespace VRVideo.Editor
                 }
             }
 
-            // 4th self-contained VPM Creator Prefab: Grabbable Handheld Portable Remote Tablet (v2.0.0)
+            // 4th self-contained VPM Creator Prefab: Grabbable Handheld Portable Remote Tablet (v2.1.0)
             GameObject portableRemote = CreatePortableRemotePrefabObject(PackagePrefabAssetsDir, false);
             portableRemote.name = "VRVideo_PortableRemote";
             string portablePath = PackagePrefabsDir + "/VRVideo_PortableRemote.prefab";

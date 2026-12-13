@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0] — 2026-12-13
+- **Per-Room Idle Branding (`Global` / `Custom` / `None`) via Web Remote:** Rooms `01..512` can now choose between the NS8 server's Global/World-Profile poster (`Global`), a room-specific custom event/club poster uploaded from the Smartphone Web Remote (`Custom`), or a clean dark idle screen (`None`) — strictly additive within `protocolVersion: 1`.
+  - Added `VRVideoRules.BRANDING_GLOBAL` / `BRANDING_CUSTOM` / `BRANDING_NONE` and `VRVideoRules.ParseRoomBrandingMode(...)`.
+  - Added 512 pre-baked `VRVideoRemoteClient.roomBrandingUrls` (`/api/v1/rooms/0..511/branding/idle.jpg`), additive `state.json` fields (`roomStateBrandingMode`, `roomStateBrandingVersion`, `roomStateBrandingSeq`, `roomStateBrandingPinTag`), additive `config.json` flags (`remoteRoomBrandingEnabled`, `remoteRoomBrandingRequirePin`), `RequestRoomIdleBranding(roomId, version)` with composite cache keys (`global:<ver>` / `room:<id>:<ver>`), strict `IVRCImageDownload.Dispose()` VRAM safety, and automatic fallback to Global Branding on older scenes or missing/evicted room posters.
+  - Added `[UdonSynced]` multiplayer branding state (`_syncedRoomBrandingMode`, `_syncedRoomBrandingVersion`) and `ApplyIdleBrandingLocally()` in `VRVideoPlayerCore` with **In-World Room PIN Lock** verification (`ComputeRoomPinTag`) against unauthorized remote branding changes and automatic reset on room switch.
+  - Updated `VRVideoSetupWindow.BakeNs8Slots(...)`, regenerated all 4 VPM Creator Prefabs, and updated the Showcase World (`VRVideoTestWorldBuilder.cs`) to `v2.1.0`.
+
 ## [2.0.1] — 2026-12-13
 - **Fix AVPro D3D11 Upside-Down Video (Double Vertical Flip):** Fixed `VRVideo/ScreenVisualizer` (`VRVideoScreenVisualizer.shader`) so that when `VRCAVProVideoScreen` already provides a negative Y scale in `_AVProTexST` (`_AVProTexST.y < -0.001`), the UV transform is applied once without also running the manual `#if UNITY_UV_STARTS_AT_TOP` `1.0 - vidUv.y` flip.
 

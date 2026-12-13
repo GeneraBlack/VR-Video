@@ -58,6 +58,8 @@ for bool_key in (
     "enableMobileTranscode",
     "enablePublicSearch",
     "enableWebRemoteRooms",
+    "enableRoomBranding",
+    "roomBrandingRequirePin",
     "enableSpotifyBridge",
     "enableKaraokeLyrics",
     "twitchPreferMasterHls",

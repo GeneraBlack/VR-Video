@@ -107,10 +107,12 @@ namespace VRVideo
         [UdonSynced] private int[] _pendingSubmitterIds = new int[VRVideoRules.MAX_PENDING_QUEUE];
         [UdonSynced] private int _pendingCount = 0;
 
-        // Synced Web-Remote Room, In-World Room PIN Lock & SponsorBlock Auto-Skip
+        // Synced Web-Remote Room, Per-Room Idle Branding, In-World Room PIN Lock & SponsorBlock Auto-Skip
         [UdonSynced] private int _syncedRemoteRoom = -1; // -1 = Off, 0..511 = Room 01..512
         [UdonSynced] private int _syncedRoomProcessedRevision = -1;
         [UdonSynced] private int _syncedRoomProcessedSeq = -1;
+        [UdonSynced] private int _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
+        [UdonSynced] private string _syncedRoomBrandingVersion = "";
         [UdonSynced] private bool _syncedWorldPinEnabled = false;
         [UdonSynced] private string _syncedWorldPin = "";
         [UdonSynced] private bool _syncedAutoSkipSponsors = false;
@@ -217,10 +219,12 @@ namespace VRVideo
                     ? localPlaylistMediaTypes[0]
                     : VRVideoRules.MEDIA_VIDEO;
                 PlayDirectUrlInternal(localPlaylistUrls[0], title, mType, VRVideoRules.BACKEND_AUTO, 0, GetLocalPlayerId());
+                ApplyIdleBrandingLocally();
             }
             else
             {
                 ApplyRemoteRoomLocally();
+                ApplyIdleBrandingLocally();
                 NotifyUiStateChanged();
             }
         }
@@ -814,6 +818,8 @@ namespace VRVideo
             _syncedRemoteRoom = picked;
             _syncedRoomProcessedRevision = -1;
             _syncedRoomProcessedSeq = -1;
+            _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
+            _syncedRoomBrandingVersion = "";
             RequestSerialization();
             ApplyRemoteRoomLocally();
             NotifyUiStateChanged();
@@ -892,6 +898,8 @@ namespace VRVideo
             _syncedRemoteRoom = roomId;
             _syncedRoomProcessedRevision = -1;
             _syncedRoomProcessedSeq = -1;
+            _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
+            _syncedRoomBrandingVersion = "";
             RequestSerialization();
             ApplyRemoteRoomLocally();
             NotifyUiStateChanged();
@@ -900,6 +908,16 @@ namespace VRVideo
         public int GetRemoteRoom()
         {
             return _syncedRemoteRoom;
+        }
+
+        public int GetRoomBrandingMode()
+        {
+            return _syncedRoomBrandingMode;
+        }
+
+        public string GetRoomBrandingVersion()
+        {
+            return _syncedRoomBrandingVersion != null ? _syncedRoomBrandingVersion : "";
         }
 
         public void CycleRemoteRoom()
@@ -1190,6 +1208,7 @@ namespace VRVideo
             }
 
             ApplyRemoteRoomLocally();
+            ApplyIdleBrandingLocally();
             NotifyUiStateChanged();
         }
 
@@ -1238,6 +1257,7 @@ namespace VRVideo
                 _waitingForFreeRoomFromConfig = false;
                 AssignFreeRemoteRoomAsOwner();
             }
+            ApplyIdleBrandingLocally();
             NotifyUiStateChanged();
         }
 
@@ -1454,9 +1474,46 @@ namespace VRVideo
                     }
                 }
 
+                // Sync per-room idle branding mode & version (v2.1.0), enforcing In-World PIN Lock
+                int nextBrandingMode = remoteClient.roomStateBrandingMode;
+                string nextBrandingVer = remoteClient.roomStateBrandingVersion != null
+                    ? remoteClient.roomStateBrandingVersion
+                    : "";
+                if (nextBrandingMode != VRVideoRules.BRANDING_CUSTOM)
+                {
+                    nextBrandingVer = "";
+                }
+                else if (string.IsNullOrEmpty(nextBrandingVer))
+                {
+                    nextBrandingMode = VRVideoRules.BRANDING_GLOBAL;
+                }
+
+                bool brandingAllowed = true;
+                if (_syncedWorldPinEnabled && !string.IsNullOrEmpty(_syncedWorldPin) && nextBrandingMode != VRVideoRules.BRANDING_GLOBAL)
+                {
+                    string expectedTag = VRVideoRules.ComputeRoomPinTag(_syncedRemoteRoom, remoteClient.roomStateBrandingSeq, _syncedWorldPin);
+                    string actualTag = remoteClient.roomStateBrandingPinTag != null ? remoteClient.roomStateBrandingPinTag : "";
+                    if (string.IsNullOrEmpty(actualTag) || actualTag != expectedTag)
+                    {
+                        brandingAllowed = false;
+                    }
+                }
+
+                if (brandingAllowed)
+                {
+                    string curBrandingVer = _syncedRoomBrandingVersion != null ? _syncedRoomBrandingVersion : "";
+                    if (nextBrandingMode != _syncedRoomBrandingMode || nextBrandingVer != curBrandingVer)
+                    {
+                        _syncedRoomBrandingMode = nextBrandingMode;
+                        _syncedRoomBrandingVersion = nextBrandingVer;
+                        RequestSerialization();
+                    }
+                }
+
                 TryAlignEventSyncAsOwner(false);
             }
 
+            ApplyIdleBrandingLocally();
             NotifyUiStateChanged();
         }
 
@@ -2526,6 +2583,28 @@ namespace VRVideo
             else if (_syncedRemoteRoom >= 0 && Networking.IsOwner(gameObject) && remoteClient != null && remoteClient.enableRemoteService)
             {
                 EnsureRoomPollScheduled();
+            }
+
+            ApplyIdleBrandingLocally();
+        }
+
+        private void ApplyIdleBrandingLocally()
+        {
+            if (remoteClient == null || !remoteClient.enableRemoteService) return;
+
+            if (_syncedRemoteRoom >= 0 && _syncedRoomBrandingMode == VRVideoRules.BRANDING_NONE)
+            {
+                remoteClient.ClearIdleBrandingTexture();
+            }
+            else if (_syncedRemoteRoom >= 0 &&
+                _syncedRoomBrandingMode == VRVideoRules.BRANDING_CUSTOM &&
+                !string.IsNullOrEmpty(_syncedRoomBrandingVersion))
+            {
+                remoteClient.RequestRoomIdleBranding(_syncedRemoteRoom, _syncedRoomBrandingVersion);
+            }
+            else
+            {
+                remoteClient.RequestIdleBranding();
             }
         }
 

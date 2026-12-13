@@ -774,6 +774,93 @@ PORTAL_HTML = r"""<!doctype html>
       text-align: center;
       font-weight: 600;
     }
+    .room-branding-wrap {
+      margin-top: 4px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .room-branding-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .room-branding-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #f8fafc;
+    }
+    .room-branding-wrap label {
+      margin: 2px 0 4px;
+      font-size: 0.78rem;
+    }
+    .room-branding-wrap select {
+      min-height: 38px;
+      padding: 7px 10px;
+      font-size: 0.84rem;
+    }
+    .room-branding-preview {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: var(--radius-sm);
+      background: #060911;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 8px;
+    }
+    .room-branding-preview.has-img {
+      padding: 0;
+    }
+    .room-branding-preview-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .room-branding-preview-empty {
+      font-size: 0.78rem;
+      color: var(--subtle);
+      line-height: 1.35;
+      padding: 4px 8px;
+    }
+    .room-branding-file {
+      width: 100%;
+      max-width: 100%;
+      font-size: 0.78rem;
+      color: var(--muted);
+      background: var(--input-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 6px 8px;
+    }
+    .room-branding-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    @media (max-width: 360px) {
+      .room-branding-actions {
+        grid-template-columns: 1fr;
+      }
+    }
+    .pill.branding-custom {
+      background: rgba(139, 92, 246, 0.24);
+      border-color: rgba(167, 139, 250, 0.48);
+      color: #ddd6fe;
+    }
+    .pill.branding-none {
+      background: rgba(148, 163, 184, 0.14);
+      border-color: rgba(148, 163, 184, 0.30);
+      color: var(--muted);
+    }
     .vocal-opt-bar {
       margin-top: 10px;
       padding: 8px 12px;
@@ -1840,6 +1927,34 @@ PORTAL_HTML = r"""<!doctype html>
                   <span data-i18n="upvoteQueueLabel">Democratic Upvote Queue (guests vote upcoming tracks up)</span>
                 </label>
                 <button id="saveHostPolicyBtn" type="button" class="sec sm" data-i18n="saveHostPolicyBtn">Save Host &amp; Event Settings</button>
+                <div id="roomBrandingWrap" class="room-branding-wrap">
+                  <div class="room-branding-head">
+                    <span class="room-branding-title" data-i18n="roomBrandingHeading">Room Idle Branding</span>
+                    <span id="roomBrandingBadge" class="pill">Global</span>
+                  </div>
+                  <div>
+                    <label for="roomBrandingModeSelect" data-i18n="roomBrandingModeLabel">Idle screen mode</label>
+                    <select id="roomBrandingModeSelect" aria-label="Idle screen mode" data-i18n-aria="roomBrandingModeLabel">
+                      <option value="global" data-i18n="roomBrandingOptGlobal">Global (Server Default)</option>
+                      <option value="custom" data-i18n="roomBrandingOptCustom">Room Custom Poster</option>
+                      <option value="none" data-i18n="roomBrandingOptNone">Hidden (Blank Idle Screen)</option>
+                    </select>
+                  </div>
+                  <div id="roomBrandingPreviewBox" class="room-branding-preview">
+                    <img id="roomBrandingPreviewImg" class="room-branding-preview-img hidden" alt="" loading="lazy" />
+                    <span id="roomBrandingPreviewEmpty" class="room-branding-preview-empty"></span>
+                  </div>
+                  <div>
+                    <label for="roomBrandingFileInput" data-i18n="roomBrandingFileLabel">Room poster image (PNG / JPEG, max. 2 MB)</label>
+                    <input id="roomBrandingFileInput" type="file" accept="image/png,image/jpeg" class="room-branding-file" />
+                  </div>
+                  <div class="room-branding-actions">
+                    <button id="roomBrandingUploadBtn" type="button" class="primary sm" data-i18n="roomBrandingUploadBtn">Upload Room Poster</button>
+                    <button id="roomBrandingResetBtn" type="button" class="sec sm" data-i18n="roomBrandingResetBtn">Reset to Global</button>
+                  </div>
+                  <div id="roomBrandingPinNote" class="pin-note hidden"></div>
+                  <div id="roomBrandingMsg" class="msg hidden" aria-live="polite"></div>
+                </div>
               </div>
             </details>
 
@@ -2386,7 +2501,40 @@ PORTAL_HTML = r"""<!doctype html>
           dspPitchLabel: "Pitch",
           dspSpeedLabel: "Speed",
           dspNormalizeLabel: "Loudness Norm",
-          pillDspNorm: "NORM"
+          pillDspNorm: "NORM",
+          roomBrandingHeading: "Room Idle Branding",
+          roomBrandingBadgeGlobal: "Global",
+          roomBrandingBadgeCustom: "Room Custom",
+          roomBrandingBadgeNone: "Hidden",
+          roomBrandingModeLabel: "Idle screen mode",
+          roomBrandingOptGlobal: "Global (Server Default)",
+          roomBrandingOptCustom: "Room Custom Poster",
+          roomBrandingOptNone: "Hidden (Blank Idle Screen)",
+          roomBrandingPreviewNone: "Default dark idle screen (no poster)",
+          roomBrandingPreviewHidden: "Global branding hidden for this room",
+          roomBrandingFileLabel: "Room poster image (PNG / JPEG, max. 2 MB)",
+          roomBrandingUploadBtn: "Upload Room Poster",
+          roomBrandingUploading: "Uploading\u2026",
+          roomBrandingResetBtn: "Reset to Global",
+          roomBrandingResetting: "Resetting\u2026",
+          roomBrandingPinNotice: "Enter the 4-digit Room PIN above to change room branding.",
+          roomBrandingPinRequiredAdmin: "This server requires a 4-digit Room PIN for room branding — set and enter a PIN above.",
+          roomBrandingPickFilePrompt: "Select a PNG/JPEG image below and click Upload Room Poster.",
+          roomBrandingModeSaving: "Updating branding mode for {room}\u2026",
+          roomBrandingModeSaved: "Room branding mode updated \u2713",
+          roomBrandingUploadedOk: "Custom room poster uploaded and active \u2713",
+          roomBrandingResetOk: "Room branding reset to Global \u2713",
+          errRoomBrandingDisabled: "Per-room idle branding is disabled on this server.",
+          errRoomBrandingNoFile: "Please choose a PNG or JPEG image first.",
+          errRoomBrandingType: "Only PNG or JPEG images are supported.",
+          errRoomBrandingSize: "Image file exceeds the 2 MB limit.",
+          errRoomBrandingRead: "Could not read the selected image file.",
+          errRoomBrandingModeFallback: "Could not update branding mode for {room} (HTTP {status}).",
+          errRoomBrandingModeNetwork: "Network error while updating room branding mode.",
+          errRoomBrandingUploadFallback: "Could not upload room poster for {room} (HTTP {status}).",
+          errRoomBrandingUploadNetwork: "Network error while uploading room poster.",
+          errRoomBrandingResetFallback: "Could not reset room branding for {room} (HTTP {status}).",
+          errRoomBrandingResetNetwork: "Network error while resetting room branding."
         },
         de: {
           pageTitle: "VR-Video — Globaler Katalog & Web-Remote",
@@ -2663,7 +2811,40 @@ PORTAL_HTML = r"""<!doctype html>
           dspPitchLabel: "Tonhöhe",
           dspSpeedLabel: "Tempo",
           dspNormalizeLabel: "Lautstärke-Norm",
-          pillDspNorm: "NORM"
+          pillDspNorm: "NORM",
+          roomBrandingHeading: "Raum-Idle-Branding",
+          roomBrandingBadgeGlobal: "Global",
+          roomBrandingBadgeCustom: "Eigenes Poster",
+          roomBrandingBadgeNone: "Ausgeblendet",
+          roomBrandingModeLabel: "Idle-Screen-Modus",
+          roomBrandingOptGlobal: "Global (Server-Standard)",
+          roomBrandingOptCustom: "Eigenes Raum-Poster",
+          roomBrandingOptNone: "Ausgeblendet (Dunkler Idle-Screen)",
+          roomBrandingPreviewNone: "Standard-Leerlaufbild (kein Poster)",
+          roomBrandingPreviewHidden: "Globales Branding für diesen Raum ausgeblendet",
+          roomBrandingFileLabel: "Raum-Poster-Bild (PNG / JPEG, max. 2 MB)",
+          roomBrandingUploadBtn: "Raum-Poster hochladen",
+          roomBrandingUploading: "Lade hoch\u2026",
+          roomBrandingResetBtn: "Auf Global zurücksetzen",
+          roomBrandingResetting: "Setze zurück\u2026",
+          roomBrandingPinNotice: "Gib oben die 4-stellige Raum-PIN ein, um das Raum-Branding zu ändern.",
+          roomBrandingPinRequiredAdmin: "Dieser Server verlangt eine 4-stellige Raum-PIN für Raum-Branding — setze und gib oben eine PIN ein.",
+          roomBrandingPickFilePrompt: "Wähle unten ein PNG-/JPEG-Bild aus und klicke auf „Raum-Poster hochladen“.",
+          roomBrandingModeSaving: "Aktualisiere Branding-Modus für {room}\u2026",
+          roomBrandingModeSaved: "Raum-Branding-Modus aktualisiert \u2713",
+          roomBrandingUploadedOk: "Eigenes Raum-Poster hochgeladen und aktiv \u2713",
+          roomBrandingResetOk: "Raum-Branding auf Global zurückgesetzt \u2713",
+          errRoomBrandingDisabled: "Raum-spezifisches Idle-Branding ist auf diesem Server deaktiviert.",
+          errRoomBrandingNoFile: "Bitte zuerst eine PNG- oder JPEG-Bilddatei auswählen.",
+          errRoomBrandingType: "Es werden nur PNG- oder JPEG-Bilder unterstützt.",
+          errRoomBrandingSize: "Die Bilddatei überschreitet das Limit von 2 MB.",
+          errRoomBrandingRead: "Die ausgewählte Bilddatei konnte nicht gelesen werden.",
+          errRoomBrandingModeFallback: "Branding-Modus für {room} konnte nicht aktualisiert werden (HTTP {status}).",
+          errRoomBrandingModeNetwork: "Netzwerkfehler beim Aktualisieren des Raum-Brandings.",
+          errRoomBrandingUploadFallback: "Raum-Poster für {room} konnte nicht hochgeladen werden (HTTP {status}).",
+          errRoomBrandingUploadNetwork: "Netzwerkfehler beim Hochladen des Raum-Posters.",
+          errRoomBrandingResetFallback: "Raum-Branding für {room} konnte nicht zurückgesetzt werden (HTTP {status}).",
+          errRoomBrandingResetNetwork: "Netzwerkfehler beim Zurücksetzen des Raum-Brandings."
         },
         ja: {
           pageTitle: "VR-Video — グローバルカタログ＆Webリモート",
@@ -2940,7 +3121,40 @@ PORTAL_HTML = r"""<!doctype html>
           dspPitchLabel: "ピッチ",
           dspSpeedLabel: "速度",
           dspNormalizeLabel: "音量正規化",
-          pillDspNorm: "NORM"
+          pillDspNorm: "NORM",
+          roomBrandingHeading: "ルーム待機画面ブランディング",
+          roomBrandingBadgeGlobal: "グローバル",
+          roomBrandingBadgeCustom: "カスタムポスター",
+          roomBrandingBadgeNone: "非表示",
+          roomBrandingModeLabel: "待機画面モード",
+          roomBrandingOptGlobal: "グローバル（サーバー標準）",
+          roomBrandingOptCustom: "ルーム専用カスタムポスター",
+          roomBrandingOptNone: "非表示（暗い待機画面）",
+          roomBrandingPreviewNone: "標準の暗い待機画面（ポスターなし）",
+          roomBrandingPreviewHidden: "このルームではグローバル表示を非表示にしています",
+          roomBrandingFileLabel: "ルームポスター画像（PNG / JPEG・最大 2 MB）",
+          roomBrandingUploadBtn: "ポスターをアップロード",
+          roomBrandingUploading: "アップロード中\u2026",
+          roomBrandingResetBtn: "グローバルに戻す",
+          roomBrandingResetting: "リセット中\u2026",
+          roomBrandingPinNotice: "ルームブランディングを変更するには上で4桁のルームPINを入力してください。",
+          roomBrandingPinRequiredAdmin: "このサーバーではルームブランディングに4桁のルームPINが必要です — 上でPINを設定・入力してください。",
+          roomBrandingPickFilePrompt: "下でPNG/JPEG画像を選び、「ポスターをアップロード」を押してください。",
+          roomBrandingModeSaving: "{room} のブランディングモードを更新中\u2026",
+          roomBrandingModeSaved: "ルームブランディングモードを更新しました \u2713",
+          roomBrandingUploadedOk: "カスタムルームポスターをアップロードしました \u2713",
+          roomBrandingResetOk: "ルームブランディングをグローバルに戻しました \u2713",
+          errRoomBrandingDisabled: "このサーバーではルーム別ブランディングが無効です。",
+          errRoomBrandingNoFile: "先にPNGまたはJPEG画像を選択してください。",
+          errRoomBrandingType: "PNGまたはJPEG画像のみ対応しています。",
+          errRoomBrandingSize: "画像ファイルが2 MBの上限を超えています。",
+          errRoomBrandingRead: "選択した画像ファイルを読み込めませんでした。",
+          errRoomBrandingModeFallback: "{room} のブランディングモードを更新できませんでした（HTTP {status}）。",
+          errRoomBrandingModeNetwork: "ブランディングモード更新中にネットワークエラーが発生しました。",
+          errRoomBrandingUploadFallback: "{room} のポスターをアップロードできませんでした（HTTP {status}）。",
+          errRoomBrandingUploadNetwork: "ポスターのアップロード中にネットワークエラーが発生しました。",
+          errRoomBrandingResetFallback: "{room} のブランディングをリセットできませんでした（HTTP {status}）。",
+          errRoomBrandingResetNetwork: "ブランディングのリセット中にネットワークエラーが発生しました。"
         },
         fr: {
           pageTitle: "VR-Video — Catalogue mondial & Télécommande Web",
@@ -3217,7 +3431,40 @@ PORTAL_HTML = r"""<!doctype html>
           dspPitchLabel: "Tonalité",
           dspSpeedLabel: "Vitesse",
           dspNormalizeLabel: "Normalisation",
-          pillDspNorm: "NORM"
+          pillDspNorm: "NORM",
+          roomBrandingHeading: "Habillage d'écran de la salle",
+          roomBrandingBadgeGlobal: "Global",
+          roomBrandingBadgeCustom: "Affiche personnalisée",
+          roomBrandingBadgeNone: "Masqué",
+          roomBrandingModeLabel: "Mode d'écran d'attente",
+          roomBrandingOptGlobal: "Global (Par défaut du serveur)",
+          roomBrandingOptCustom: "Affiche personnalisée de salle",
+          roomBrandingOptNone: "Masqué (Écran d'attente vide)",
+          roomBrandingPreviewNone: "Écran d'attente sombre par défaut (aucune affiche)",
+          roomBrandingPreviewHidden: "Habillage global masqué pour cette salle",
+          roomBrandingFileLabel: "Affiche de salle (PNG / JPEG, max. 2 Mo)",
+          roomBrandingUploadBtn: "Envoyer l'affiche",
+          roomBrandingUploading: "Envoi\u2026",
+          roomBrandingResetBtn: "Réinitialiser (Global)",
+          roomBrandingResetting: "Réinitialisation\u2026",
+          roomBrandingPinNotice: "Saisissez le PIN de salle à 4 chiffres ci-dessus pour modifier l'habillage.",
+          roomBrandingPinRequiredAdmin: "Ce serveur exige un PIN de salle à 4 chiffres pour l'habillage — définissez et saisissez un PIN ci-dessus.",
+          roomBrandingPickFilePrompt: "Sélectionnez une image PNG/JPEG ci-dessous puis cliquez sur « Envoyer l'affiche ».",
+          roomBrandingModeSaving: "Mise à jour du mode d'habillage pour {room}\u2026",
+          roomBrandingModeSaved: "Mode d'habillage de salle mis à jour \u2713",
+          roomBrandingUploadedOk: "Affiche personnalisée envoyée et active \u2713",
+          roomBrandingResetOk: "Habillage de la salle réinitialisé sur Global \u2713",
+          errRoomBrandingDisabled: "L'habillage par salle est désactivé sur ce serveur.",
+          errRoomBrandingNoFile: "Veuillez d'abord choisir une image PNG ou JPEG.",
+          errRoomBrandingType: "Seules les images PNG ou JPEG sont prises en charge.",
+          errRoomBrandingSize: "Le fichier image dépasse la limite de 2 Mo.",
+          errRoomBrandingRead: "Impossible de lire le fichier image sélectionné.",
+          errRoomBrandingModeFallback: "Impossible de mettre à jour le mode d'habillage pour {room} (HTTP {status}).",
+          errRoomBrandingModeNetwork: "Erreur réseau lors de la mise à jour de l'habillage.",
+          errRoomBrandingUploadFallback: "Impossible d'envoyer l'affiche pour {room} (HTTP {status}).",
+          errRoomBrandingUploadNetwork: "Erreur réseau lors de l'envoi de l'affiche.",
+          errRoomBrandingResetFallback: "Impossible de réinitialiser l'habillage pour {room} (HTTP {status}).",
+          errRoomBrandingResetNetwork: "Erreur réseau lors de la réinitialisation de l'habillage."
         },
         es: {
           pageTitle: "VR-Video — Catálogo global y control remoto web",
@@ -3494,7 +3741,40 @@ PORTAL_HTML = r"""<!doctype html>
           dspPitchLabel: "Tono",
           dspSpeedLabel: "Velocidad",
           dspNormalizeLabel: "Norm. volumen",
-          pillDspNorm: "NORM"
+          pillDspNorm: "NORM",
+          roomBrandingHeading: "Imagen en espera de la sala",
+          roomBrandingBadgeGlobal: "Global",
+          roomBrandingBadgeCustom: "Póster de sala",
+          roomBrandingBadgeNone: "Oculto",
+          roomBrandingModeLabel: "Modo de pantalla en espera",
+          roomBrandingOptGlobal: "Global (Predeterminado del servidor)",
+          roomBrandingOptCustom: "Póster personalizado de sala",
+          roomBrandingOptNone: "Oculto (Pantalla en espera oscura)",
+          roomBrandingPreviewNone: "Pantalla oscura predeterminada (sin póster)",
+          roomBrandingPreviewHidden: "Imagen global oculta para esta sala",
+          roomBrandingFileLabel: "Póster de sala (PNG / JPEG, máx. 2 MB)",
+          roomBrandingUploadBtn: "Subir póster de sala",
+          roomBrandingUploading: "Subiendo\u2026",
+          roomBrandingResetBtn: "Restablecer a Global",
+          roomBrandingResetting: "Restableciendo\u2026",
+          roomBrandingPinNotice: "Introduce arriba el PIN de sala de 4 dígitos para cambiar la imagen.",
+          roomBrandingPinRequiredAdmin: "Este servidor requiere un PIN de sala de 4 dígitos para el póster — establece e introduce un PIN arriba.",
+          roomBrandingPickFilePrompt: "Elige una imagen PNG/JPEG abajo y pulsa «Subir póster de sala».",
+          roomBrandingModeSaving: "Actualizando modo de imagen para {room}\u2026",
+          roomBrandingModeSaved: "Modo de imagen de sala actualizado \u2713",
+          roomBrandingUploadedOk: "Póster personalizado de sala subido y activo \u2713",
+          roomBrandingResetOk: "Imagen de sala restablecida a Global \u2713",
+          errRoomBrandingDisabled: "La imagen en espera por sala está desactivada en este servidor.",
+          errRoomBrandingNoFile: "Elige primero una imagen PNG o JPEG.",
+          errRoomBrandingType: "Solo se admiten imágenes PNG o JPEG.",
+          errRoomBrandingSize: "La imagen supera el límite de 2 MB.",
+          errRoomBrandingRead: "No se pudo leer el archivo de imagen seleccionado.",
+          errRoomBrandingModeFallback: "No se pudo actualizar el modo de imagen para {room} (HTTP {status}).",
+          errRoomBrandingModeNetwork: "Error de red al actualizar el modo de imagen.",
+          errRoomBrandingUploadFallback: "No se pudo subir el póster para {room} (HTTP {status}).",
+          errRoomBrandingUploadNetwork: "Error de red al subir el póster de la sala.",
+          errRoomBrandingResetFallback: "No se pudo restablecer la imagen para {room} (HTTP {status}).",
+          errRoomBrandingResetNetwork: "Error de red al restablecer la imagen de la sala."
         }
       };
 
@@ -3828,6 +4108,17 @@ PORTAL_HTML = r"""<!doctype html>
       var eventSyncToggle = document.getElementById("eventSyncToggle");
       var upvoteQueueToggle = document.getElementById("upvoteQueueToggle");
       var saveHostPolicyBtn = document.getElementById("saveHostPolicyBtn");
+      var roomBrandingWrap = document.getElementById("roomBrandingWrap");
+      var roomBrandingBadge = document.getElementById("roomBrandingBadge");
+      var roomBrandingModeSelect = document.getElementById("roomBrandingModeSelect");
+      var roomBrandingPreviewBox = document.getElementById("roomBrandingPreviewBox");
+      var roomBrandingPreviewImg = document.getElementById("roomBrandingPreviewImg");
+      var roomBrandingPreviewEmpty = document.getElementById("roomBrandingPreviewEmpty");
+      var roomBrandingFileInput = document.getElementById("roomBrandingFileInput");
+      var roomBrandingUploadBtn = document.getElementById("roomBrandingUploadBtn");
+      var roomBrandingResetBtn = document.getElementById("roomBrandingResetBtn");
+      var roomBrandingPinNote = document.getElementById("roomBrandingPinNote");
+      var roomBrandingMsg = document.getElementById("roomBrandingMsg");
       var singerNameInput = document.getElementById("singerNameInput");
       var clearRoomBtn = document.getElementById("clearRoomBtn");
       var pinActionMsg = document.getElementById("pinActionMsg");
@@ -3888,6 +4179,14 @@ PORTAL_HTML = r"""<!doctype html>
       var vocalReductionAvailable = false;
       var liveIngestEnabled = true;
       var audioDspAvailable = false;
+      var MAX_ROOM_BRANDING_BYTES = 2 * 1024 * 1024;
+      var roomBrandingEnabled = true;
+      var roomBrandingRequirePin = false;
+      var globalIdleBrandingAvailable = false;
+      var roomBrandingMode = "global";
+      var roomBrandingVersion = "";
+      var roomHasCustomBranding = false;
+      var roomBrandingBusy = false;
       var communityPasscodeRequired = false;
       var activeRoomPin = "";
       var activeRoomLabel = "";
@@ -4768,6 +5067,368 @@ PORTAL_HTML = r"""<!doctype html>
           });
       }
 
+      function normalizeBrandingMode(raw) {
+        var m = String(raw || "").toLowerCase().trim();
+        if (m === "custom" || m === "none") return m;
+        return "global";
+      }
+
+      function setRoomBrandingMessage(kind, text) {
+        if (!roomBrandingMsg) return;
+        if (!text) {
+          roomBrandingMsg.className = "msg hidden";
+          roomBrandingMsg.textContent = "";
+          return;
+        }
+        roomBrandingMsg.className = "msg " + (kind || "info");
+        roomBrandingMsg.textContent = text;
+      }
+
+      function clearRoomBrandingFileInput() {
+        if (!roomBrandingFileInput) return;
+        try {
+          roomBrandingFileInput.value = "";
+        } catch (_e) {}
+      }
+
+      function validateRoomBrandingFile(file) {
+        if (!file) return t("errRoomBrandingNoFile");
+        var mime = String(file.type || "").toLowerCase();
+        var name = String(file.name || "").toLowerCase();
+        var okType = mime === "image/png"
+          || mime === "image/jpeg"
+          || /\.png$/i.test(name)
+          || /\.jpe?g$/i.test(name);
+        if (!okType) return t("errRoomBrandingType");
+        if (typeof file.size === "number" && file.size > MAX_ROOM_BRANDING_BYTES) {
+          return t("errRoomBrandingSize");
+        }
+        return "";
+      }
+
+      function renderRoomBrandingState() {
+        var enabled = roomsEnabled && roomBrandingEnabled;
+        if (roomBrandingWrap) {
+          roomBrandingWrap.classList.toggle("hidden", !roomBrandingEnabled);
+        }
+        var mode = normalizeBrandingMode(roomBrandingMode);
+        if (roomBrandingBadge) {
+          if (mode === "custom") {
+            roomBrandingBadge.className = "pill branding-custom";
+            roomBrandingBadge.textContent = t("roomBrandingBadgeCustom");
+          } else if (mode === "none") {
+            roomBrandingBadge.className = "pill branding-none";
+            roomBrandingBadge.textContent = t("roomBrandingBadgeNone");
+          } else {
+            roomBrandingBadge.className = "pill";
+            roomBrandingBadge.textContent = t("roomBrandingBadgeGlobal");
+          }
+        }
+        if (roomBrandingModeSelect) {
+          roomBrandingModeSelect.value = mode;
+          roomBrandingModeSelect.disabled = !enabled || roomBrandingBusy;
+        }
+        if (roomBrandingFileInput) {
+          roomBrandingFileInput.disabled = !enabled || roomBrandingBusy;
+        }
+        if (roomBrandingUploadBtn) {
+          roomBrandingUploadBtn.disabled = !enabled || roomBrandingBusy;
+          if (!roomBrandingBusy) {
+            roomBrandingUploadBtn.textContent = t("roomBrandingUploadBtn");
+          }
+        }
+        if (roomBrandingResetBtn) {
+          roomBrandingResetBtn.disabled = !enabled || roomBrandingBusy || (mode === "global" && !roomHasCustomBranding);
+          if (!roomBrandingBusy) {
+            roomBrandingResetBtn.textContent = t("roomBrandingResetBtn");
+          }
+        }
+        if (roomBrandingPinNote) {
+          var showPinHint = roomBrandingRequirePin || roomPinProtected;
+          roomBrandingPinNote.classList.toggle("hidden", !showPinHint);
+          if (showPinHint) {
+            roomBrandingPinNote.textContent = (roomBrandingRequirePin && !roomPinProtected)
+              ? t("roomBrandingPinRequiredAdmin")
+              : t("roomBrandingPinNotice");
+          } else {
+            roomBrandingPinNote.textContent = "";
+          }
+        }
+
+        var roomId = getSelectedRoom();
+        var previewUrl = "";
+        if (mode === "custom" && roomBrandingVersion) {
+          previewUrl = "/api/v1/rooms/" + roomId + "/branding/idle.jpg?v=" + encodeURIComponent(roomBrandingVersion);
+        } else if (mode === "global" && globalIdleBrandingAvailable) {
+          previewUrl = "/api/v1/branding/idle.jpg";
+        }
+
+        if (roomBrandingPreviewImg && roomBrandingPreviewEmpty) {
+          if (previewUrl) {
+            if (roomBrandingPreviewImg.src !== previewUrl) {
+              roomBrandingPreviewImg.src = previewUrl;
+            }
+            roomBrandingPreviewImg.classList.remove("hidden");
+            roomBrandingPreviewEmpty.classList.add("hidden");
+            if (roomBrandingPreviewBox) roomBrandingPreviewBox.classList.add("has-img");
+          } else {
+            roomBrandingPreviewImg.src = "";
+            roomBrandingPreviewImg.classList.add("hidden");
+            roomBrandingPreviewEmpty.classList.remove("hidden");
+            roomBrandingPreviewEmpty.textContent = mode === "none"
+              ? t("roomBrandingPreviewHidden")
+              : t("roomBrandingPreviewNone");
+            if (roomBrandingPreviewBox) roomBrandingPreviewBox.classList.remove("has-img");
+          }
+        }
+      }
+
+      if (roomBrandingPreviewImg) {
+        roomBrandingPreviewImg.addEventListener("error", function () {
+          roomBrandingPreviewImg.classList.add("hidden");
+          if (roomBrandingPreviewBox) roomBrandingPreviewBox.classList.remove("has-img");
+          if (roomBrandingPreviewEmpty) {
+            roomBrandingPreviewEmpty.classList.remove("hidden");
+            roomBrandingPreviewEmpty.textContent = normalizeBrandingMode(roomBrandingMode) === "none"
+              ? t("roomBrandingPreviewHidden")
+              : t("roomBrandingPreviewNone");
+          }
+        });
+      }
+
+      function submitRoomBrandingMode(nextMode) {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        var desired = normalizeBrandingMode(nextMode);
+        if (!roomsEnabled) {
+          setRoomBrandingMessage("err", t("errRoomsDisabled"));
+          renderRoomBrandingState();
+          return;
+        }
+        if (!roomBrandingEnabled) {
+          setRoomBrandingMessage("err", t("errRoomBrandingDisabled"));
+          renderRoomBrandingState();
+          return;
+        }
+        if (desired === "custom" && !roomHasCustomBranding) {
+          setRoomBrandingMessage("info", t("roomBrandingPickFilePrompt"));
+          return;
+        }
+        roomBrandingBusy = true;
+        renderRoomBrandingState();
+        if (roomBrandingModeSelect) roomBrandingModeSelect.value = desired;
+        setRoomBrandingMessage("info", t("roomBrandingModeSaving", { room: rLabel }));
+
+        fetch("/api/v1/rooms/" + roomId + "/meta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            brandingMode: desired,
+            pin: getCleanPin()
+          })
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            roomBrandingBusy = false;
+            if (res.status >= 200 && res.status < 300) {
+              roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || desired);
+              if (res.body && typeof res.body.brandingVersion === "string") {
+                roomBrandingVersion = res.body.brandingVersion;
+              }
+              if (res.body && typeof res.body.hasRoomBranding === "boolean") {
+                roomHasCustomBranding = res.body.hasRoomBranding;
+              }
+              setRoomBrandingMessage("ok", t("roomBrandingModeSaved"));
+              if (res.body && res.body.state) {
+                renderRoomQueue(res.body.state);
+              } else {
+                renderRoomBrandingState();
+                loadRoomState();
+              }
+            } else {
+              setRoomBrandingMessage(
+                "err",
+                extractErrorMsg(res.body, t("errRoomBrandingModeFallback", { room: rLabel, status: res.status }))
+              );
+              renderRoomBrandingState();
+            }
+          })
+          .catch(function () {
+            roomBrandingBusy = false;
+            setRoomBrandingMessage("err", t("errRoomBrandingModeNetwork"));
+            renderRoomBrandingState();
+          });
+      }
+
+      function uploadRoomBrandingPoster() {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          setRoomBrandingMessage("err", t("errRoomsDisabled"));
+          return;
+        }
+        if (!roomBrandingEnabled) {
+          setRoomBrandingMessage("err", t("errRoomBrandingDisabled"));
+          return;
+        }
+        var files = roomBrandingFileInput && roomBrandingFileInput.files;
+        var file = files && files[0];
+        var fileErr = validateRoomBrandingFile(file);
+        if (fileErr) {
+          setRoomBrandingMessage("err", fileErr);
+          return;
+        }
+        if (typeof FileReader !== "function") {
+          setRoomBrandingMessage("err", t("errRoomBrandingRead"));
+          return;
+        }
+        roomBrandingBusy = true;
+        renderRoomBrandingState();
+        if (roomBrandingUploadBtn) {
+          roomBrandingUploadBtn.textContent = t("roomBrandingUploading");
+        }
+
+        var reader = new FileReader();
+        reader.onload = function () {
+          var result = String(reader.result || "");
+          var commaIdx = result.indexOf(",");
+          var b64 = commaIdx >= 0 ? result.slice(commaIdx + 1).trim() : result.trim();
+          if (!b64) {
+            roomBrandingBusy = false;
+            renderRoomBrandingState();
+            setRoomBrandingMessage("err", t("errRoomBrandingRead"));
+            return;
+          }
+          fetch("/api/v1/rooms/" + roomId + "/branding", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              imageBase64: b64,
+              pin: getCleanPin()
+            })
+          })
+            .then(readJsonSafe)
+            .then(function (res) {
+              roomBrandingBusy = false;
+              if (res.status >= 200 && res.status < 300) {
+                roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || "custom");
+                roomBrandingVersion = String((res.body && res.body.brandingVersion) || "");
+                roomHasCustomBranding = true;
+                clearRoomBrandingFileInput();
+                setRoomBrandingMessage("ok", t("roomBrandingUploadedOk"));
+                if (res.body && res.body.state) {
+                  renderRoomQueue(res.body.state);
+                } else {
+                  renderRoomBrandingState();
+                  loadRoomState();
+                }
+              } else {
+                renderRoomBrandingState();
+                setRoomBrandingMessage(
+                  "err",
+                  extractErrorMsg(res.body, t("errRoomBrandingUploadFallback", { room: rLabel, status: res.status }))
+                );
+              }
+            })
+            .catch(function () {
+              roomBrandingBusy = false;
+              renderRoomBrandingState();
+              setRoomBrandingMessage("err", t("errRoomBrandingUploadNetwork"));
+            });
+        };
+        reader.onerror = function () {
+          roomBrandingBusy = false;
+          renderRoomBrandingState();
+          setRoomBrandingMessage("err", t("errRoomBrandingRead"));
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function resetRoomBrandingToGlobal() {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          setRoomBrandingMessage("err", t("errRoomsDisabled"));
+          return;
+        }
+        if (!roomBrandingEnabled) {
+          setRoomBrandingMessage("err", t("errRoomBrandingDisabled"));
+          return;
+        }
+        roomBrandingBusy = true;
+        renderRoomBrandingState();
+        if (roomBrandingResetBtn) {
+          roomBrandingResetBtn.textContent = t("roomBrandingResetting");
+        }
+
+        var pinVal = getCleanPin();
+        var delUrl = "/api/v1/rooms/" + roomId + "/branding?mode=global&pin=" + encodeURIComponent(pinVal);
+        var headers = {};
+        if (pinVal) {
+          headers["X-Room-Pin"] = pinVal;
+        }
+        fetch(delUrl, {
+          method: "DELETE",
+          headers: headers
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            roomBrandingBusy = false;
+            if (res.status >= 200 && res.status < 300) {
+              roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || "global");
+              roomBrandingVersion = String((res.body && res.body.brandingVersion) || "");
+              roomHasCustomBranding = false;
+              clearRoomBrandingFileInput();
+              setRoomBrandingMessage("ok", t("roomBrandingResetOk"));
+              if (res.body && res.body.state) {
+                renderRoomQueue(res.body.state);
+              } else {
+                renderRoomBrandingState();
+                loadRoomState();
+              }
+            } else {
+              renderRoomBrandingState();
+              setRoomBrandingMessage(
+                "err",
+                extractErrorMsg(res.body, t("errRoomBrandingResetFallback", { room: rLabel, status: res.status }))
+              );
+            }
+          })
+          .catch(function () {
+            roomBrandingBusy = false;
+            renderRoomBrandingState();
+            setRoomBrandingMessage("err", t("errRoomBrandingResetNetwork"));
+          });
+      }
+
+      if (roomBrandingModeSelect) {
+        roomBrandingModeSelect.addEventListener("change", function () {
+          submitRoomBrandingMode(roomBrandingModeSelect.value);
+        });
+      }
+      if (roomBrandingFileInput) {
+        roomBrandingFileInput.addEventListener("change", function () {
+          var files = roomBrandingFileInput.files;
+          var file = files && files[0];
+          if (!file) {
+            setRoomBrandingMessage("", "");
+            return;
+          }
+          var err = validateRoomBrandingFile(file);
+          if (err) {
+            setRoomBrandingMessage("err", err);
+          } else {
+            setRoomBrandingMessage("", "");
+          }
+        });
+      }
+      if (roomBrandingUploadBtn) {
+        roomBrandingUploadBtn.addEventListener("click", uploadRoomBrandingPoster);
+      }
+      if (roomBrandingResetBtn) {
+        roomBrandingResetBtn.addEventListener("click", resetRoomBrandingToGlobal);
+      }
+
       function renderRoomQueue(data) {
         lastRoomStateData = data;
         lastRoomStateStatus = "loaded";
@@ -4813,8 +5474,14 @@ PORTAL_HTML = r"""<!doctype html>
         if (roomLabelInput && (!document.activeElement || document.activeElement !== roomLabelInput)) {
           roomLabelInput.value = activeRoomLabel;
         }
+        roomBrandingMode = normalizeBrandingMode(data && data.brandingMode);
+        roomBrandingVersion = String((data && data.brandingVersion) || "").trim();
+        roomHasCustomBranding = Boolean(
+          data && (data.hasRoomBranding || (roomBrandingMode === "custom" && roomBrandingVersion))
+        );
         updateRoomLabels();
         renderRoomLivePill(data);
+        renderRoomBrandingState();
         if (clearRoomBtn) {
           clearRoomBtn.disabled = !roomsEnabled || !items.length;
         }
@@ -4955,6 +5622,7 @@ PORTAL_HTML = r"""<!doctype html>
           renderRoomQueue(lastRoomStateData);
         } else {
           renderRoomLivePill(null);
+          renderRoomBrandingState();
           if (lastRoomStateStatus === "loading") {
             roomStatusText.textContent = t("roomStatusLoading", { room: rLabel });
           } else if (lastRoomStateStatus === "disabled") {
@@ -4984,6 +5652,7 @@ PORTAL_HTML = r"""<!doctype html>
               roomsDisabledNotice.classList.remove("hidden");
               roomStatusText.textContent = t("roomStatusDisabled", { room: rLabel });
               renderRoomLivePill(null);
+              renderRoomBrandingState();
               if (clearRoomBtn) clearRoomBtn.disabled = true;
               clearNode(roomQueueItems);
               return;
@@ -5045,10 +5714,16 @@ PORTAL_HTML = r"""<!doctype html>
         writeStoredLastRoom(clamped);
         activeRoomPin = "";
         activeRoomLabel = "";
+        roomBrandingMode = "global";
+        roomBrandingVersion = "";
+        roomHasCustomBranding = false;
         if (roomLabelInput) roomLabelInput.value = "";
+        clearRoomBrandingFileInput();
+        setRoomBrandingMessage("", "");
         pinActionMsg.className = "msg hidden";
         pinActionMsg.textContent = "";
         updateRoomLabels();
+        renderRoomBrandingState();
         roomBadge.classList.remove("hidden");
         loadRoomState();
         syncCardRoomTitles();
@@ -5117,6 +5792,7 @@ PORTAL_HTML = r"""<!doctype html>
                 ? t("pinActive")
                 : t("pinRemoved");
               pinRequiredNote.classList.toggle("hidden", !isActive);
+              renderRoomBrandingState();
               loadRoomState();
             } else {
               pinActionMsg.className = "msg err";
@@ -7438,6 +8114,10 @@ PORTAL_HTML = r"""<!doctype html>
               audioDspWrap.classList.toggle("hidden", !audioDspAvailable);
             }
             liveIngestEnabled = h.liveIngestEnabled !== false;
+            roomBrandingEnabled = h.roomBrandingEnabled !== false;
+            roomBrandingRequirePin = Boolean(h.roomBrandingRequirePin);
+            globalIdleBrandingAvailable = Boolean(h.hasIdleBranding);
+            renderRoomBrandingState();
             if (liveIngestEnabled) {
               loadLiveChannels();
             } else {
@@ -7483,6 +8163,7 @@ PORTAL_HTML = r"""<!doctype html>
 
       applyTranslations();
       initRouteBinding();
+      renderRoomBrandingState();
       renderSearchResults([], "");
       renderPersonalLibrary();
       renderHealthFooter();

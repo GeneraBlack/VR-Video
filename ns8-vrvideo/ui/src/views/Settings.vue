@@ -1266,7 +1266,7 @@
             />
           </div>
 
-          <div class="branding-actions">
+          <div class="branding-actions mg-bottom">
             <NsButton
               kind="primary"
               type="button"
@@ -1286,6 +1286,54 @@
             >
               {{ $t("settings.branding_reset_btn") }}
             </NsButton>
+          </div>
+
+          <div class="subform-box">
+            <h5 class="mg-bottom-sm">
+              {{ $t("settings.room_branding_subheading") }}
+            </h5>
+            <NsToggle
+              value="enableRoomBranding"
+              :label="$t('settings.enable_room_branding')"
+              v-model="enableRoomBranding"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.enable_room_branding_hint") }}
+            </p>
+            <NsToggle
+              value="roomBrandingRequirePin"
+              :label="$t('settings.room_branding_require_pin')"
+              v-model="roomBrandingRequirePin"
+              :disabled="
+                loading.getConfiguration ||
+                loading.configureModule ||
+                !enableRoomBranding
+              "
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.room_branding_require_pin_hint") }}
+            </p>
+            <div class="inline-actions">
+              <NsButton
+                kind="secondary"
+                type="button"
+                :icon="Save20"
+                :loading="loading.configureModule"
+                :disabled="loading.getConfiguration || loading.configureModule"
+                @click="saveSettings"
+              >
+                {{ $t("common.save") }}
+              </NsButton>
+            </div>
           </div>
         </cv-tile>
       </cv-column>
@@ -1608,6 +1656,8 @@ export default {
       enablePublicSearch: true,
       enableWebRemoteRooms: true,
       abandonedRoomClearMinutes: 15,
+      enableRoomBranding: true,
+      roomBrandingRequirePin: false,
       enableSpotifyBridge: true,
       enableKaraokeLyrics: true,
       twitchPreferMasterHls: false,
@@ -1824,6 +1874,11 @@ export default {
         5,
         Math.min(720, Math.round(Number(cfg.abandonedRoomClearMinutes) || 15))
       );
+      this.enableRoomBranding =
+        cfg.enableRoomBranding !== undefined
+          ? Boolean(cfg.enableRoomBranding)
+          : true;
+      this.roomBrandingRequirePin = Boolean(cfg.roomBrandingRequirePin);
       this.enableSpotifyBridge =
         cfg.enableSpotifyBridge !== undefined
           ? Boolean(cfg.enableSpotifyBridge)
@@ -1989,6 +2044,8 @@ export default {
           5,
           Math.min(720, Math.round(Number(this.abandonedRoomClearMinutes) || 15))
         ),
+        enableRoomBranding: Boolean(this.enableRoomBranding),
+        roomBrandingRequirePin: Boolean(this.roomBrandingRequirePin),
         enableSpotifyBridge: Boolean(this.enableSpotifyBridge),
         enableKaraokeLyrics: Boolean(this.enableKaraokeLyrics),
         twitchPreferMasterHls: Boolean(this.twitchPreferMasterHls),

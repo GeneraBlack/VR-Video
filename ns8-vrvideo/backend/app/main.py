@@ -7,6 +7,7 @@ import functools
 import hashlib
 import hmac
 import io
+import json
 import logging
 import os
 import re
@@ -44,6 +45,7 @@ from . import (
     MAX_SLOTS,
     MAX_WORLD_PROFILES,
     PROTOCOL_VERSION,
+    ROOM_BRANDING_UPLOAD_LIMIT_PER_10MIN,
     SERVER_VERSION,
 )
 from .analytics import AnalyticsTracker, classify_media_source
@@ -83,6 +85,7 @@ from .models import (
     Platform,
     PreferredBackend,
     RemoteConfigPayload,
+    RoomBrandingMode,
     ServerListSourceConfig,
     ServerSettings,
     utc_now_iso,
@@ -162,6 +165,11 @@ class BrandingUploadRequest(BaseModel):
     imageBase64: str = Field(min_length=1)
 
 
+class RoomBrandingUploadRequest(BaseModel):
+    imageBase64: str = Field(min_length=1)
+    pin: str = Field(default="", max_length=16)
+
+
 class LiveChannelCreateRequest(BaseModel):
     slug: str = Field(min_length=2, max_length=32)
     title: str = Field(default="", max_length=120)
@@ -187,8 +195,8 @@ class WebhookTestRequest(BaseModel):
     webhookUrl: str = Field(default="", max_length=2048)
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.0.0 Offline Shell Service Worker */
-const CACHE_NAME = 'vrvideo-shell-v200';
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.1.0 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v210';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -537,6 +545,7 @@ class AppRuntime:
         relay_rate_limit_per_min: int = 90,
         search_rate_limit_per_min: int = 10,
         room_rate_limit_per_min: int = 20,
+        room_branding_rate_limit_per_10min: int = ROOM_BRANDING_UPLOAD_LIMIT_PER_10MIN,
         thumbnail_proxy: ThumbnailProxy | None = None,
         search_service: LiveSearchService | None = None,
         room_manager: RoomManager | None = None,
@@ -613,6 +622,10 @@ class AppRuntime:
         self.rate_limiter = SimpleRateLimiter(max_requests=relay_rate_limit_per_min, window_seconds=60.0)
         self.search_rate_limiter = SimpleRateLimiter(max_requests=search_rate_limit_per_min, window_seconds=60.0)
         self.room_enqueue_limiter = SimpleRateLimiter(max_requests=room_rate_limit_per_min, window_seconds=60.0)
+        self.room_branding_upload_limiter = SimpleRateLimiter(
+            max_requests=room_branding_rate_limit_per_10min,
+            window_seconds=600.0,
+        )
         self.room_pin_fail_limiter = SimpleRateLimiter(max_requests=5, window_seconds=900.0)
         self.community_burst_limiter = SimpleRateLimiter(max_requests=5, window_seconds=60.0)
         self.community_submit_limiter = SimpleRateLimiter(max_requests=10, window_seconds=3600.0)
@@ -1384,6 +1397,7 @@ def create_app(
     relay_rate_limit_per_min: int = 90,
     search_rate_limit_per_min: int = 10,
     room_rate_limit_per_min: int = 20,
+    room_branding_rate_limit_per_10min: int = ROOM_BRANDING_UPLOAD_LIMIT_PER_10MIN,
     thumbnail_proxy: ThumbnailProxy | None = None,
     search_service: LiveSearchService | None = None,
     room_manager: RoomManager | None = None,
@@ -1409,6 +1423,7 @@ def create_app(
         relay_rate_limit_per_min=relay_rate_limit_per_min,
         search_rate_limit_per_min=search_rate_limit_per_min,
         room_rate_limit_per_min=room_rate_limit_per_min,
+        room_branding_rate_limit_per_10min=room_branding_rate_limit_per_10min,
         thumbnail_proxy=thumbnail_proxy,
         search_service=search_service,
         room_manager=room_manager,
@@ -1864,6 +1879,8 @@ def create_app(
             "radioDirectoryEnabled": runtime.settings.enableRadioDirectory,
             "vocalReductionEnabled": runtime.settings.enableVocalReduction,
             "hasIdleBranding": has_branding,
+            "roomBrandingEnabled": runtime.settings.enableRoomBranding,
+            "roomBrandingRequirePin": runtime.settings.roomBrandingRequirePin,
             "liveIngestEnabled": runtime.settings.enableLiveIngest,
             "audioDspEnabled": runtime.settings.enableAudioDsp,
             "autoLoudnessNormEnabled": runtime.settings.enableAutoLoudnessNorm,
@@ -1902,6 +1919,8 @@ def create_app(
             preferredAudioLang=runtime.settings.preferredAudioLang,
             hasIdleBranding=has_branding,
             idleBrandingVersion=branding_version,
+            roomBrandingEnabled=runtime.settings.enableRoomBranding,
+            roomBrandingRequirePin=runtime.settings.roomBrandingRequirePin,
             radioDirectoryEnabled=runtime.settings.enableRadioDirectory,
             vocalReductionEnabled=runtime.settings.enableVocalReduction,
             liveIngestEnabled=runtime.settings.enableLiveIngest,
@@ -2746,6 +2765,9 @@ def create_app(
             except UnsafeUrlError as exc:
                 return _error_response(400, "INVALID_URL", str(exc))
 
+        if body.brandingMode is not None and not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+
         prev_event_sync = False
         try:
             prev_state = runtime.room_manager.get_state(room, mark_polled=False)
@@ -2762,6 +2784,14 @@ def create_app(
                 or validated_auto_dj_url is not None
                 or body.autoDjTitle is not None
             )
+            if body.brandingMode is not None:
+                runtime.room_manager.check_branding_pin(
+                    room,
+                    body.pin,
+                    require_pin=runtime.settings.roomBrandingRequirePin,
+                )
+                if body.brandingMode == "custom" and not prev_state.get("hasRoomBranding"):
+                    raise RoomError("No custom room branding uploaded yet.", status_code=400)
             if has_policy_fields:
                 runtime.room_manager.configure_room_policy(
                     room,
@@ -2775,13 +2805,21 @@ def create_app(
                 )
             if body.label is not None:
                 runtime.room_manager.set_room_label(room, body.label, pin=body.pin)
-            elif not has_policy_fields:
+            if body.brandingMode is not None:
+                runtime.room_manager.set_room_branding_mode(
+                    room,
+                    body.brandingMode,
+                    pin=body.pin,
+                    clear_image=False,
+                    require_pin=runtime.settings.roomBrandingRequirePin,
+                )
+            if not has_policy_fields and body.label is None and body.brandingMode is None:
                 # Validate room ID and PIN even on empty meta payload
                 runtime.room_manager.configure_room_policy(room, pin=body.pin)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
         except RoomPinError as exc:
-            if exc.status_code == 403:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         except RoomError as exc:
@@ -2808,6 +2846,199 @@ def create_app(
                 "upvoteQueueEnabled": state["upvoteQueueEnabled"],
                 "autoDjUrl": state["autoDjUrl"],
                 "autoDjTitle": state["autoDjTitle"],
+                "brandingMode": state["brandingMode"],
+                "brandingVersion": state["brandingVersion"],
+                "brandingSeq": state["brandingSeq"],
+                "hasRoomBranding": state["hasRoomBranding"],
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/rooms/{room}/branding/idle.jpg", methods=["GET", "HEAD"])
+    async def get_room_idle_branding_image(room: int, request: Request) -> Response:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(404, "SLOT_NOT_FOUND", "Per-room idle branding is disabled on this server.")
+        try:
+            branding = runtime.room_manager.get_room_branding(room)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        if branding is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"No custom idle branding configured for room {room}.")
+        jpeg_bytes, version = branding
+        etag = f'"{version}"'
+        headers = {
+            "ETag": etag,
+            "Cache-Control": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        }
+        inm = (request.headers.get("if-none-match") or "").strip()
+        if inm and (inm == etag or inm == f"W/{etag}"):
+            return Response(status_code=304, headers=headers)
+        if request.method == "HEAD":
+            return Response(
+                status_code=200,
+                media_type="image/jpeg",
+                headers={**headers, "Content-Length": str(len(jpeg_bytes))},
+            )
+        return Response(content=jpeg_bytes, media_type="image/jpeg", headers=headers)
+
+    @app.post("/api/v1/rooms/{room}/branding")
+    async def upload_room_idle_branding(
+        room: int,
+        body: RoomBrandingUploadRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        if runtime.room_branding_upload_limiter.is_limited(client_ip):
+            return _error_response(
+                429,
+                "RATE_LIMITED",
+                "Room branding upload rate limit exceeded. Please try again later.",
+            )
+
+        try:
+            runtime.room_manager.check_branding_pin(
+                room,
+                body.pin,
+                require_pin=runtime.settings.roomBrandingRequirePin,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        runtime.room_branding_upload_limiter.record(client_ip)
+
+        raw_b64 = re.sub(r"\s+", "", _DATA_URI_IMAGE_RE.sub("", body.imageBase64.strip()))
+        if not raw_b64:
+            return _error_response(400, "INVALID_URL", "Invalid base64 image payload.")
+        if len(raw_b64) > int(MAX_BRANDING_IMAGE_BYTES * 4 / 3) + 64:
+            return _error_response(413, "INVALID_URL", "Image exceeds the 2 MB maximum size limit.")
+        try:
+            decoded = base64.b64decode(raw_b64, validate=True)
+        except (binascii.Error, ValueError):
+            return _error_response(400, "INVALID_URL", "Invalid base64 image payload.")
+        if len(decoded) > MAX_BRANDING_IMAGE_BYTES:
+            return _error_response(413, "INVALID_URL", "Image exceeds the 2 MB maximum size limit.")
+
+        try:
+            jpeg_bytes = await _normalize_branding_image_to_jpeg(
+                decoded,
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except _BrandingValidationError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        try:
+            res = runtime.room_manager.set_room_branding_image(
+                room,
+                jpeg_bytes,
+                pin=body.pin,
+                require_pin=runtime.settings.roomBrandingRequirePin,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "room": room,
+                "brandingMode": "custom",
+                "brandingVersion": res["brandingVersion"],
+                "brandingSeq": res["brandingSeq"],
+                "sizeBytes": len(jpeg_bytes),
+                "brandingUrl": f"/api/v1/rooms/{room}/branding/idle.jpg",
+                "state": runtime.room_manager.get_state(room, mark_polled=False),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/rooms/{room}/branding")
+    async def delete_room_idle_branding(
+        room: int,
+        request: Request,
+        mode: str | None = Query(default=None, max_length=16),
+        pin: str = Query(default="", max_length=16),
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+
+        body_data: dict[str, Any] = {}
+        raw_body = await request.body()
+        if raw_body and raw_body.strip():
+            try:
+                parsed = json.loads(raw_body)
+            except ValueError:
+                return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+            if not isinstance(parsed, dict):
+                return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+            body_data = parsed
+
+        body_pin_raw = body_data.get("pin")
+        if body_pin_raw is not None and not isinstance(body_pin_raw, str):
+            return _error_response(400, "INVALID_URL", "Invalid room PIN parameter.")
+        header_pin = (request.headers.get("x-room-pin") or "").strip()
+        eff_pin = (pin or "").strip() or header_pin or (body_pin_raw or "").strip()
+        if len(eff_pin) > 16:
+            return _error_response(400, "INVALID_URL", "Invalid room PIN parameter.")
+
+        body_mode_raw = body_data.get("mode")
+        if body_mode_raw is not None and not isinstance(body_mode_raw, str):
+            return _error_response(400, "INVALID_URL", "mode must be 'global' or 'none'.")
+        raw_mode = mode if mode is not None else (body_mode_raw if body_mode_raw is not None else "global")
+        eff_mode = raw_mode.strip().lower()
+        if eff_mode not in ("global", "none"):
+            return _error_response(400, "INVALID_URL", "mode must be 'global' or 'none'.")
+        typed_mode: RoomBrandingMode = eff_mode  # type: ignore[assignment]
+
+        try:
+            res = runtime.room_manager.set_room_branding_mode(
+                room,
+                typed_mode,
+                pin=eff_pin,
+                clear_image=True,
+                require_pin=runtime.settings.roomBrandingRequirePin,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "room": room,
+                "brandingMode": res["brandingMode"],
+                "brandingVersion": "",
+                "brandingSeq": res["brandingSeq"],
+                "state": runtime.room_manager.get_state(room, mark_polled=False),
             },
             headers={"Cache-Control": "no-store"},
         )

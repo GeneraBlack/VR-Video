@@ -55,6 +55,10 @@ namespace VRVideo
         public const int LOOP_QUEUE = 2;
         public const int LOOP_MODE_COUNT = 3;
 
+        public const int BRANDING_GLOBAL = 0;
+        public const int BRANDING_CUSTOM = 1;
+        public const int BRANDING_NONE = 2;
+
         public static string[] GetDefaultAudioExtensions()
         {
             return new string[]
@@ -1683,6 +1687,26 @@ namespace VRVideo
             }
 
             return line1 + "\n" + nextPrefix + cleanNext;
+        }
+
+        // ---- v2.1.0 Per-Room Idle Branding Rules ----
+
+        /// <summary>
+        /// Parses a room idle branding mode string ("global", "custom", "none") into
+        /// BRANDING_GLOBAL (0), BRANDING_CUSTOM (1), or BRANDING_NONE (2).
+        /// Null, blank, or unrecognized values default safely to BRANDING_GLOBAL.
+        /// </summary>
+        public static int ParseRoomBrandingMode(string rawMode)
+        {
+            if (string.IsNullOrEmpty(rawMode))
+            {
+                return BRANDING_GLOBAL;
+            }
+
+            string lower = rawMode.Trim().ToLower();
+            if (lower == "custom") return BRANDING_CUSTOM;
+            if (lower == "none") return BRANDING_NONE;
+            return BRANDING_GLOBAL;
         }
     }
 }

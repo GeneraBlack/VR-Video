@@ -1,9 +1,9 @@
 {
   "name": "com.vrvideo.player",
   "displayName": "VR-Video Player",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "unity": "2022.3",
-  "description": "Update-stable VRChat cross-platform (PC/Quest/Android/iOS) video & audio player with Public Creator Event-API + drop-in VRVideoCinemaLightingHook, grabbable VRVideo_PortableRemote tablet prefab, 0.6s smooth audio fade & audio zones, 3-state loop (Off/Single/Queue) & synced A-B repeat, multi-zone secondary screens, Karaoke Pro stage callouts, Multi-Tenant World Profiles, Swappable Idle Event Branding, Multi-Instance Watch-Party Event-Sync, Auto-Aspect Twitch/AVPro scaling, AudioLink + 5 GPU visualizers, GPU Ambilight, 3D cinema comfort, World PIN Lock, Fair Queue, Vote-to-Skip, Approval Queue, QR Web-Remote, and optional NethServer 8 v2.0.0 relay.",
+  "description": "Update-stable VRChat cross-platform (PC/Quest/Android/iOS) video & audio player with Per-Room Idle Branding (Global / Custom / None via Web Remote with [UdonSynced] multiplayer sync & In-World PIN protection), Public Creator Event-API + drop-in VRVideoCinemaLightingHook, grabbable VRVideo_PortableRemote tablet prefab, 0.6s smooth audio fade & audio zones, 3-state loop (Off/Single/Queue) & synced A-B repeat, multi-zone secondary screens, Karaoke Pro stage callouts, Multi-Tenant World Profiles, Swappable Idle Event Branding, Multi-Instance Watch-Party Event-Sync, Auto-Aspect Twitch/AVPro scaling, AudioLink + 5 GPU visualizers, GPU Ambilight, 3D cinema comfort, World PIN Lock, Fair Queue, Vote-to-Skip, Approval Queue, QR Web-Remote, and optional NethServer 8 v2.1.0 relay.",
   "author": {
     "name": "GeneraBlack / BLS-ISP",
     "email": "info@bls-isp.de",

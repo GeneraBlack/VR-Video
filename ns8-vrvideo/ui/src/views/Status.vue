@@ -387,6 +387,14 @@
                     <span v-if="rm.pinProtected" class="room-pill pin">{{
                       $t("status.room_pin_protected")
                     }}</span>
+                    <span
+                      v-if="rm.brandingMode === 'custom'"
+                      class="room-pill branding-custom"
+                    >{{ $t("status.room_branding_custom") }}</span>
+                    <span
+                      v-else-if="rm.brandingMode === 'none'"
+                      class="room-pill branding-none"
+                    >{{ $t("status.room_branding_none") }}</span>
                   </div>
                 </cv-structured-list-data>
                 <cv-structured-list-data>
@@ -1220,6 +1228,17 @@ export default {
 .room-pill.pin {
   background: #8e6a00;
   color: #ffffff;
+}
+
+.room-pill.branding-custom {
+  background: #6929c4;
+  color: #ffffff;
+}
+
+.room-pill.branding-none {
+  background: #393939;
+  color: #c6c6c6;
+  border: 1px solid #6f6f6f;
 }
 
 .room-latest-title {

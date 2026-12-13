@@ -12,6 +12,7 @@ PreferredAudioLang = Literal["auto", "deu", "eng"]
 MediaType = Literal["video", "audio", "live"]
 PlaylistKind = Literal["playlist", "live", "radio"]
 ServerListKind = Literal["jellyfin", "plex", "subsonic", "json_catalog", "manual"]
+RoomBrandingMode = Literal["global", "custom", "none"]
 ErrorCode = Literal[
     "INVALID_URL",
     "SLOT_NOT_FOUND",
@@ -72,6 +73,8 @@ class RemoteConfigPayload(BaseModel):
     preferredAudioLang: PreferredAudioLang = "auto"
     hasIdleBranding: bool = False
     idleBrandingVersion: str = ""
+    roomBrandingEnabled: bool = True
+    roomBrandingRequirePin: bool = False
     radioDirectoryEnabled: bool = True
     vocalReductionEnabled: bool = False
     liveIngestEnabled: bool = True
@@ -185,6 +188,8 @@ class ServerSettings(BaseModel):
     preferredAudioLang: PreferredAudioLang = "auto"
     enablePublicSearch: bool = True
     enableWebRemoteRooms: bool = True
+    enableRoomBranding: bool = True
+    roomBrandingRequirePin: bool = False
     abandonedRoomClearMinutes: int = Field(default=15, ge=5, le=720)
     enableSpotifyBridge: bool = True
     enableKaraokeLyrics: bool = True
