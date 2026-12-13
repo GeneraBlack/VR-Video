@@ -1048,6 +1048,15 @@ namespace VRVideoCore.Tests
             Assert.Contains("\"StageOutputPlaque_VisualizerTower\"", worldBuilder);
             Assert.Contains("\"StageOutputPlaque_Subtitles\"", worldBuilder);
             Assert.Contains("UnityEventTools.AddStringPersistentListener(", worldBuilder);
+
+            // Architectural VR-Video Brand Logo Medallions & VRChat Upload Thumbnail Textures
+            Assert.Contains("VRVideo_LogoEmblem.png", worldBuilder);
+            Assert.Contains("VRVideo_WorldThumbnail_4x3.png", worldBuilder);
+            Assert.Contains("VRVideo_WorldThumbnail_16x9.png", worldBuilder);
+            Assert.Contains("BuildBrandLogoMedallions(", worldBuilder);
+            Assert.Contains("\"RearCenterBrandMedallion\"", worldBuilder);
+            Assert.Contains("\"StageWingBrandMedallionLeft\"", worldBuilder);
+            Assert.Contains("\"StageWingBrandMedallionRight\"", worldBuilder);
         }
     }
 }

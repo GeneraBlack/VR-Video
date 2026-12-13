@@ -63,6 +63,7 @@ namespace VRVideo.TestWorld
             public Material LedViolet;
             public Material LedEmerald;
             public Material StageAmbilight;
+            public Material LogoEmblem;
         }
 
         [MenuItem("Tools/VR-Video/Build Test World Scene")]
@@ -270,8 +271,9 @@ namespace VRVideo.TestWorld
             BuildTieredCinemaLounge(env.transform, mat);
             BuildSideMultiScreenLoungeNook(env.transform, mat);
 
-            // ---- Curated English Feature Overview Exhibition ----
+            // ---- Curated English Feature Overview Exhibition & Architectural Brand Medallions ----
             BuildShowcaseExhibitionBoards(env.transform, mat);
+            BuildBrandLogoMedallions(env.transform, mat);
 
             // ---- VRCWorld / VRCSceneDescriptor + SpawnPoint ----
             GameObject spawnObj = new GameObject("SpawnPoint");
@@ -631,6 +633,12 @@ namespace VRVideo.TestWorld
             // Real-Time GPU Ambilight shader material
             p.StageAmbilight = CreateAmbilightMaterial("StageAmbilightMat.mat");
 
+            // Brand Logo Emblem (1024x1024 Unlit/Texture) + VRChat World Thumbnail textures
+            Texture2D texLogo = ConfigureAndLoadTexture("VRVideo_LogoEmblem.png", TextureWrapMode.Clamp, 1024);
+            ConfigureAndLoadTexture("VRVideo_WorldThumbnail_4x3.png", TextureWrapMode.Clamp, 2048);
+            ConfigureAndLoadTexture("VRVideo_WorldThumbnail_16x9.png", TextureWrapMode.Clamp, 2048);
+            p.LogoEmblem = CreateUnlitTextureMaterial("LogoEmblemMat.mat", texLogo);
+
             AssetDatabase.SaveAssets();
             return p;
         }
@@ -653,7 +661,7 @@ namespace VRVideo.TestWorld
             }
         }
 
-        private static Texture2D ConfigureAndLoadTexture(string fileName, TextureWrapMode wrapMode)
+        private static Texture2D ConfigureAndLoadTexture(string fileName, TextureWrapMode wrapMode, int maxSize = 512)
         {
             string assetPath = TexturesDir + "/" + fileName;
             TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
@@ -665,11 +673,100 @@ namespace VRVideo.TestWorld
                 importer.filterMode = FilterMode.Trilinear;
                 importer.anisoLevel = 8;
                 importer.mipmapEnabled = true;
-                importer.maxTextureSize = 512;
+                importer.maxTextureSize = maxSize;
                 importer.textureCompression = TextureImporterCompression.Compressed;
                 importer.SaveAndReimport();
             }
             return AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+        }
+
+        private static Material CreateUnlitTextureMaterial(string fileName, Texture2D mainTex)
+        {
+            string path = MaterialsDir + "/" + fileName;
+            Shader shader = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (shader != null && mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", mainTex);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void BuildBrandLogoMedallions(Transform envParent, MaterialPalette mat)
+        {
+            if (mat.LogoEmblem == null) return;
+
+            GameObject root = new GameObject("BrandLogoMedallions");
+            root.transform.SetParent(envParent, false);
+
+            // 1. Grand Rear Gallery Center Hero Crest between Board_07_Comparison and Board_08_ForCreators
+            CreateFramedLogoMedallion(
+                root.transform,
+                "RearCenterBrandMedallion",
+                new Vector3(0f, 2.75f, -13.62f),
+                new Vector3(0f, 180f, 0f),
+                2.05f,
+                mat);
+
+            // 2. Symmetrical Stage Proscenium Wing Crests above the Left & Right Studio Monitor Speakers
+            CreateFramedLogoMedallion(
+                root.transform,
+                "StageWingBrandMedallionLeft",
+                new Vector3(-7.40f, 5.20f, 11.42f),
+                Vector3.zero,
+                1.32f,
+                mat);
+
+            CreateFramedLogoMedallion(
+                root.transform,
+                "StageWingBrandMedallionRight",
+                new Vector3(7.40f, 5.20f, 11.42f),
+                Vector3.zero,
+                1.32f,
+                mat);
+        }
+
+        private static void CreateFramedLogoMedallion(
+            Transform parent,
+            string name,
+            Vector3 pos,
+            Vector3 euler,
+            float sizeMeters,
+            MaterialPalette mat)
+        {
+            GameObject med = new GameObject(name);
+            med.transform.SetParent(parent, false);
+            med.transform.localPosition = pos;
+            med.transform.localRotation = Quaternion.Euler(euler);
+
+            // Layered architectural obsidian bezel + brushed gunmetal outer frame (+localZ behind emblem)
+            CreateBox(med.transform, "InnerBezel", new Vector3(0f, 0f, 0.04f), new Vector3(sizeMeters + 0.12f, sizeMeters + 0.12f, 0.06f), mat.BezelDark, Vector3.zero, false, false);
+            CreateBox(med.transform, "OuterGunmetalFrame", new Vector3(0f, 0f, 0.075f), new Vector3(sizeMeters + 0.19f, sizeMeters + 0.19f, 0.03f), mat.Gunmetal, Vector3.zero, false, false);
+
+            // Slim glowing cyan & emerald LED accent strips top and bottom
+            CreateBox(med.transform, "TopLedBar", new Vector3(0f, sizeMeters * 0.5f + 0.075f, 0.015f), new Vector3(sizeMeters * 0.88f, 0.022f, 0.02f), mat.LedCyan, Vector3.zero, false, false);
+            CreateBox(med.transform, "BottomLedBar", new Vector3(0f, -sizeMeters * 0.5f - 0.075f, 0.015f), new Vector3(sizeMeters * 0.88f, 0.022f, 0.02f), mat.LedEmerald, Vector3.zero, false, false);
+
+            // Self-lit Unlit/Texture brand logo quad (front faces local -Z)
+            GameObject quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            quad.name = "LogoSurface";
+            quad.transform.SetParent(med.transform, false);
+            quad.transform.localPosition = new Vector3(0f, 0f, 0.005f);
+            quad.transform.localRotation = Quaternion.identity;
+            quad.transform.localScale = new Vector3(sizeMeters, sizeMeters, 1f);
+            Collider col = quad.GetComponent<Collider>();
+            if (col != null) UnityEngine.Object.DestroyImmediate(col);
+            Renderer r = quad.GetComponent<Renderer>();
+            r.sharedMaterial = mat.LogoEmblem;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
         }
 
         private static float Hash01(int x, int y, int seed)
