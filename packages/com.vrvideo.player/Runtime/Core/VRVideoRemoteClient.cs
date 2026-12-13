@@ -35,6 +35,7 @@ namespace VRVideo
         private const int STR_KIND_SL_PAGE = 4;
         private const int STR_KIND_SUBTITLES = 5;
         private const int STR_KIND_ROOM_STATE = 6;
+        private const int STR_KIND_SL_SEARCH_INDEX = 7;
 
         private const int STR_PRIO_INTERACTIVE = 1; // Active room poll / server-list page
         private const int STR_PRIO_PLAYBACK = 2;    // Subtitles for active track
@@ -60,6 +61,7 @@ namespace VRVideo
 
         [Header("NS8 Server Lists (Up to 2,048 Slots / 32 Pages)")]
         public VRCUrl serverListIndexUrl;
+        public VRCUrl serverListSearchIndexUrl;
         public VRCUrl[] serverListPageUrls;
         public VRCUrl[] serverListPcSlots;
         public VRCUrl[] serverListAndroidSlots;
@@ -149,6 +151,20 @@ namespace VRVideo
         [HideInInspector] public string[] serverListKinds = new string[0];
         [HideInInspector] public int[] serverListStartSlots = new int[0];
         [HideInInspector] public int[] serverListItemCounts = new int[0];
+
+        // Flattened CSR Series Group arrays parsed from server-lists/index.json lists[i].groups[]
+        [HideInInspector] public int[] serverListGroupOffsets = new int[0];
+        [HideInInspector] public int[] serverListGroupCounts = new int[0];
+        [HideInInspector] public string[] allServerGroupNames = new string[0];
+        [HideInInspector] public int[] allServerGroupStartSlots = new int[0];
+        [HideInInspector] public int[] allServerGroupItemCounts = new int[0];
+        [HideInInspector] public int[] allServerGroupSeasonCounts = new int[0];
+
+        // Flat global search index state parsed from /api/v1/server-lists/search-index.json
+        [HideInInspector] public bool serverSearchIndexLoaded = false;
+        [HideInInspector] public int serverSearchIndexRevision = -1;
+        [HideInInspector] public string[] allServerSlotTitles = new string[0];
+        [HideInInspector] public int[] allServerSlotMediaTypes = new int[0];
 
         // Active 64-item server list page cache (loaded on demand for low memory / Quest safety)
         [HideInInspector] public int loadedServerListPage = -1;
@@ -659,6 +675,15 @@ namespace VRVideo
                 return;
             }
             EnqueueStringRequest(serverListIndexUrl, STR_KIND_SL_INDEX, STR_PRIO_BACKGROUND, 0, false, 0, false);
+        }
+
+        public void FetchServerListSearchIndex()
+        {
+            if (!enableRemoteService || serverListSearchIndexUrl == null || string.IsNullOrEmpty(serverListSearchIndexUrl.Get()))
+            {
+                return;
+            }
+            EnqueueStringRequest(serverListSearchIndexUrl, STR_KIND_SL_SEARCH_INDEX, STR_PRIO_BACKGROUND, 0, false, 0, false);
         }
 
         public void FetchServerListPage(int pageIndex)
@@ -1248,9 +1273,14 @@ namespace VRVideo
                 {
                     ParseCatalogJson(result.Result);
                 }
-                else if (serverListIndexUrl != null && loadedUrl == serverListIndexUrl.Get())
+                else if (serverListIndexUrl != null && !string.IsNullOrEmpty(serverListIndexUrl.Get()) && loadedUrl == serverListIndexUrl.Get())
                 {
                     ParseServerListIndexJson(result.Result);
+                }
+                else if ((inFlightKind == STR_KIND_SL_SEARCH_INDEX && (string.IsNullOrEmpty(loadedUrl) || loadedUrl == expectedUrl)) ||
+                         (serverListSearchIndexUrl != null && !string.IsNullOrEmpty(serverListSearchIndexUrl.Get()) && loadedUrl == serverListSearchIndexUrl.Get()))
+                {
+                    ParseServerListSearchIndexJson(result.Result);
                 }
                 else if (inFlightKind == STR_KIND_SL_PAGE && (string.IsNullOrEmpty(loadedUrl) || loadedUrl == expectedUrl))
                 {
@@ -1752,7 +1782,14 @@ namespace VRVideo
 
             int rev = ReadInt(root, "revision", 0, 0, 2000000000);
             bool revisionChanged = !serverListsLoaded || rev != serverListsRevision;
-            if (!revisionChanged) return;
+            if (!revisionChanged)
+            {
+                if (serverListCount > 0 && (rev != serverSearchIndexRevision || !serverSearchIndexLoaded))
+                {
+                    FetchServerListSearchIndex();
+                }
+                return;
+            }
 
             DataToken listsTok;
             if (!root.TryGetValue("lists", out listsTok) || listsTok.TokenType != TokenType.DataList)
@@ -1767,17 +1804,75 @@ namespace VRVideo
             string[] kinds = new string[lCount];
             int[] startSlots = new int[lCount];
             int[] itemCounts = new int[lCount];
+            int[] groupOffsets = new int[lCount];
+            int[] groupCounts = new int[lCount];
 
+            // Pass 1: parse list headers and count optional groups[] entries for exact CSR allocation
+            int totalGroups = 0;
             for (int i = 0; i < lCount; i++)
             {
                 DataToken item = listArr[i];
-                if (item.TokenType != TokenType.DataDictionary) continue;
+                if (item.TokenType != TokenType.DataDictionary)
+                {
+                    ids[i] = "list-" + i.ToString();
+                    titles[i] = "Server List " + (i + 1).ToString();
+                    kinds[i] = "jellyfin";
+                    continue;
+                }
                 DataDictionary d = item.DataDictionary;
                 ids[i] = ReadString(d, "id", "list-" + i.ToString());
                 titles[i] = ReadString(d, "title", "Server List " + (i + 1).ToString());
                 kinds[i] = ReadString(d, "kind", "jellyfin");
                 startSlots[i] = ReadInt(d, "startSlot", 0, 0, VRVideoRules.MAX_SERVER_LIST_SLOTS - 1);
                 itemCounts[i] = ReadInt(d, "itemCount", 0, 0, VRVideoRules.MAX_SERVER_LIST_SLOTS);
+
+                DataToken groupsTok;
+                if (d.TryGetValue("groups", out groupsTok) && groupsTok.TokenType == TokenType.DataList)
+                {
+                    totalGroups += groupsTok.DataList.Count;
+                }
+            }
+
+            // Pass 2: populate flattened CSR Series Group arrays
+            string[] flatGroupNames = new string[totalGroups];
+            int[] flatGroupStartSlots = new int[totalGroups];
+            int[] flatGroupItemCounts = new int[totalGroups];
+            int[] flatGroupSeasonCounts = new int[totalGroups];
+            int groupCursor = 0;
+
+            for (int i = 0; i < lCount; i++)
+            {
+                groupOffsets[i] = groupCursor;
+                int groupAdded = 0;
+                DataToken item = listArr[i];
+                if (item.TokenType == TokenType.DataDictionary)
+                {
+                    DataDictionary d = item.DataDictionary;
+                    DataToken groupsTok;
+                    if (d.TryGetValue("groups", out groupsTok) && groupsTok.TokenType == TokenType.DataList)
+                    {
+                        DataList gList = groupsTok.DataList;
+                        for (int g = 0; g < gList.Count && groupCursor < totalGroups; g++)
+                        {
+                            DataToken gTok = gList[g];
+                            if (gTok.TokenType != TokenType.DataDictionary) continue;
+                            DataDictionary gd = gTok.DataDictionary;
+                            string gName = ReadString(gd, "name", "");
+                            int gStart = ReadInt(gd, "startSlot", -1, -1, VRVideoRules.MAX_SERVER_LIST_SLOTS - 1);
+                            int gItems = ReadInt(gd, "itemCount", 0, 0, VRVideoRules.MAX_SERVER_LIST_SLOTS);
+                            if (string.IsNullOrEmpty(gName) || gStart < 0 || gItems <= 0) continue;
+                            int gSeasons = ReadInt(gd, "seasonCount", 1, 1, 999);
+
+                            flatGroupNames[groupCursor] = gName;
+                            flatGroupStartSlots[groupCursor] = gStart;
+                            flatGroupItemCounts[groupCursor] = gItems;
+                            flatGroupSeasonCounts[groupCursor] = gSeasons;
+                            groupCursor++;
+                            groupAdded++;
+                        }
+                    }
+                }
+                groupCounts[i] = groupAdded;
             }
 
             serverListCount = lCount;
@@ -1786,6 +1881,12 @@ namespace VRVideo
             serverListKinds = kinds;
             serverListStartSlots = startSlots;
             serverListItemCounts = itemCounts;
+            serverListGroupOffsets = groupOffsets;
+            serverListGroupCounts = groupCounts;
+            allServerGroupNames = flatGroupNames;
+            allServerGroupStartSlots = flatGroupStartSlots;
+            allServerGroupItemCounts = flatGroupItemCounts;
+            allServerGroupSeasonCounts = flatGroupSeasonCounts;
             serverListsTotalItems = ReadInt(root, "totalItems", 0, 0, VRVideoRules.MAX_SERVER_LIST_SLOTS);
             serverListsTotalPages = ReadInt(root, "totalPages", 0, 0, VRVideoRules.MAX_SERVER_LIST_PAGES);
             serverListsRevision = rev;
@@ -1799,6 +1900,88 @@ namespace VRVideo
                     : 0;
                 FetchServerListPage(initialPage);
             }
+
+            if (serverListCount > 0 && (rev != serverSearchIndexRevision || !serverSearchIndexLoaded))
+            {
+                FetchServerListSearchIndex();
+            }
+            else if (serverListCount == 0)
+            {
+                serverSearchIndexLoaded = false;
+                serverSearchIndexRevision = rev;
+                allServerSlotTitles = new string[0];
+                allServerSlotMediaTypes = new int[0];
+            }
+
+            if (core != null)
+            {
+                core.HandleRemoteServerListsUpdated();
+            }
+        }
+
+        private void ParseServerListSearchIndexJson(string json)
+        {
+            DataToken rootToken;
+            if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
+            {
+                return;
+            }
+
+            DataDictionary root = rootToken.DataDictionary;
+            if (!IsSupportedProtocolV1(root)) return;
+
+            int rev = ReadInt(root, "revision", 0, 0, 2000000000);
+            DataToken titlesTok;
+            if (!root.TryGetValue("titles", out titlesTok) || titlesTok.TokenType != TokenType.DataList)
+            {
+                return;
+            }
+
+            DataList titleList = titlesTok.DataList;
+            int count = titleList.Count;
+            if (count > VRVideoRules.MAX_SERVER_LIST_SLOTS)
+            {
+                count = VRVideoRules.MAX_SERVER_LIST_SLOTS;
+            }
+
+            DataList mediaTypeList = null;
+            DataToken mediaTypesTok;
+            if (root.TryGetValue("mediaTypes", out mediaTypesTok) && mediaTypesTok.TokenType == TokenType.DataList)
+            {
+                mediaTypeList = mediaTypesTok.DataList;
+            }
+
+            string[] titles = new string[count];
+            int[] mediaTypes = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                DataToken tTok = titleList[i];
+                titles[i] = tTok.TokenType == TokenType.String ? tTok.String : "";
+
+                int mType = VRVideoRules.MEDIA_VIDEO;
+                if (mediaTypeList != null && i < mediaTypeList.Count)
+                {
+                    DataToken mtTok = mediaTypeList[i];
+                    if (mtTok.TokenType == TokenType.Double)
+                    {
+                        int mtVal = (int)mtTok.Double;
+                        if (mtVal == VRVideoRules.MEDIA_AUDIO || mtVal == VRVideoRules.MEDIA_LIVE)
+                        {
+                            mType = mtVal;
+                        }
+                    }
+                    else if (mtTok.TokenType == TokenType.String)
+                    {
+                        mType = VRVideoRules.ParseMediaTypeString(mtTok.String);
+                    }
+                }
+                mediaTypes[i] = mType;
+            }
+
+            allServerSlotTitles = titles;
+            allServerSlotMediaTypes = mediaTypes;
+            serverSearchIndexRevision = rev;
+            serverSearchIndexLoaded = true;
 
             if (core != null)
             {

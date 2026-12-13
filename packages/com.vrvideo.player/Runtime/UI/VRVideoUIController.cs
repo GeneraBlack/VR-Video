@@ -78,6 +78,8 @@ namespace VRVideo
         public TMP_InputField serverListFilterInput;
         public TextMeshProUGUI serverListHeaderLabel;
         public TextMeshProUGUI serverListPageLabel;
+        public GameObject serverBackToSeriesButton;
+        public TextMeshProUGUI serverBackToSeriesLabel;
         public Button[] serverRowButtons;
         public TextMeshProUGUI[] serverRowLabels;
 
@@ -111,6 +113,10 @@ namespace VRVideo
         private int _playlistTypeFilter = -1; // -1 = All, MEDIA_LIVE, MEDIA_AUDIO, MEDIA_VIDEO
         private string _serverListFilterQuery = "";
         private int[] _displayedServerSlots = new int[8];
+        private int _selectedServerGroupIndex = -1;
+        private int[] _displayedServerGroupIndices = new int[8];
+        private bool _showingSeriesOverview = false;
+        private int _lastServerListsRevision = -1;
         private bool _updatingFilterInputs = false;
         private int _visualizerMode = 0;
         private bool _updatingSliders = false;
@@ -217,6 +223,12 @@ namespace VRVideo
             if (remoteClient != null && remoteClient.enableRemoteService && !remoteClient.serverListsLoaded)
             {
                 remoteClient.FetchServerListIndex();
+            }
+            else if (remoteClient != null && remoteClient.enableRemoteService &&
+                     remoteClient.serverListsLoaded && remoteClient.serverListCount > 0 &&
+                     !remoteClient.serverSearchIndexLoaded)
+            {
+                remoteClient.FetchServerListSearchIndex();
             }
             EnsureActiveServerListPageLoaded();
             RefreshServerListBrowser();
@@ -631,7 +643,7 @@ namespace VRVideo
             }
         }
 
-        // ---- Server Lists Tab Navigation & In-World VR Search / A-Z Jump ----
+        // ---- Server Lists Tab Navigation & In-World VR Search / A-Z Jump / Series Folders ----
 
         public void OnServerListFilterChanged()
         {
@@ -641,18 +653,23 @@ namespace VRVideo
                 : "";
             if (nextQuery == _serverListFilterQuery) return;
             _serverListFilterQuery = nextQuery;
+            _serverListUiPage = 0;
             RefreshServerListBrowser();
         }
 
         public void OnClearServerListFilterPressed()
         {
-            _serverListFilterQuery = "";
-            if (serverListFilterInput != null)
-            {
-                _updatingFilterInputs = true;
-                serverListFilterInput.text = "";
-                _updatingFilterInputs = false;
-            }
+            ClearServerListFilterSilent();
+            _serverListUiPage = 0;
+            EnsureActiveServerListPageLoaded();
+            RefreshServerListBrowser();
+        }
+
+        public void OnServerBackToSeriesPressed()
+        {
+            _selectedServerGroupIndex = -1;
+            _serverListUiPage = 0;
+            ClearServerListFilterSilent();
             RefreshServerListBrowser();
         }
 
@@ -665,10 +682,11 @@ namespace VRVideo
         private void JumpServerToBucket(int bucketIndex)
         {
             if (!HasServerLists()) return;
+            ClampSelectedServerList();
             int rowCount = serverRowButtons != null ? serverRowButtons.Length : 8;
             if (rowCount <= 0) rowCount = 8;
-            int listItems = GetSelectedServerListItemCount();
-            _serverListUiPage = VRVideoRules.ComputeServerListBucketPage(listItems, rowCount, bucketIndex, 5);
+            int totalEntries = GetActiveServerTotalEntries();
+            _serverListUiPage = VRVideoRules.ComputeServerListBucketPage(totalEntries, rowCount, bucketIndex, 5);
             EnsureActiveServerListPageLoaded();
             RefreshServerListBrowser();
         }
@@ -678,6 +696,7 @@ namespace VRVideo
             if (!HasServerLists()) return;
             _selectedServerListIndex--;
             if (_selectedServerListIndex < 0) _selectedServerListIndex = remoteClient.serverListCount - 1;
+            _selectedServerGroupIndex = -1;
             _serverListUiPage = 0;
             EnsureActiveServerListPageLoaded();
             RefreshServerListBrowser();
@@ -687,6 +706,7 @@ namespace VRVideo
         {
             if (!HasServerLists()) return;
             _selectedServerListIndex = (_selectedServerListIndex + 1) % remoteClient.serverListCount;
+            _selectedServerGroupIndex = -1;
             _serverListUiPage = 0;
             EnsureActiveServerListPageLoaded();
             RefreshServerListBrowser();
@@ -700,10 +720,11 @@ namespace VRVideo
         private void JumpServerUiPage(int delta)
         {
             if (!HasServerLists()) return;
+            ClampSelectedServerList();
             int rowCount = serverRowButtons != null ? serverRowButtons.Length : 8;
             if (rowCount <= 0) rowCount = 8;
-            int listItems = GetSelectedServerListItemCount();
-            int totalUiPages = listItems > 0 ? ((listItems - 1) / rowCount + 1) : 1;
+            int totalEntries = GetActiveServerTotalEntries();
+            int totalUiPages = totalEntries > 0 ? ((totalEntries - 1) / rowCount + 1) : 1;
 
             _serverListUiPage += delta;
             if (_serverListUiPage < 0) _serverListUiPage = 0;
@@ -713,34 +734,49 @@ namespace VRVideo
             RefreshServerListBrowser();
         }
 
-        public void OnServerRow0() { TriggerServerRow(0); }
-        public void OnServerRow1() { TriggerServerRow(1); }
-        public void OnServerRow2() { TriggerServerRow(2); }
-        public void OnServerRow3() { TriggerServerRow(3); }
-        public void OnServerRow4() { TriggerServerRow(4); }
-        public void OnServerRow5() { TriggerServerRow(5); }
-        public void OnServerRow6() { TriggerServerRow(6); }
-        public void OnServerRow7() { TriggerServerRow(7); }
+        public void OnServerRow0() { ActivateServerRow(0); }
+        public void OnServerRow1() { ActivateServerRow(1); }
+        public void OnServerRow2() { ActivateServerRow(2); }
+        public void OnServerRow3() { ActivateServerRow(3); }
+        public void OnServerRow4() { ActivateServerRow(4); }
+        public void OnServerRow5() { ActivateServerRow(5); }
+        public void OnServerRow6() { ActivateServerRow(6); }
+        public void OnServerRow7() { ActivateServerRow(7); }
 
-        private void TriggerServerRow(int rowOffset)
+        private void ActivateServerRow(int row)
         {
             if (core == null || !HasServerLists() || serverRowButtons == null) return;
             int rowCount = serverRowButtons.Length;
-            if (rowOffset < 0 || rowOffset >= rowCount) return;
+            if (row < 0 || row >= rowCount) return;
 
             EnsureDisplayedServerSlotsCapacity(rowCount);
-            int globalSlot = _displayedServerSlots[rowOffset];
+
+            if (_showingSeriesOverview)
+            {
+                int groupIdx = _displayedServerGroupIndices[row];
+                int groupCount = GetSelectedServerListGroupCount();
+                if (groupIdx < 0 || groupIdx >= groupCount) return;
+
+                _selectedServerGroupIndex = groupIdx;
+                _serverListUiPage = 0;
+                ClearServerListFilterSilent();
+                EnsureActiveServerListPageLoaded();
+                RefreshServerListBrowser();
+                return;
+            }
+
+            int globalSlot = _displayedServerSlots[row];
             if (globalSlot < 0)
             {
                 string trimmedFilter = _serverListFilterQuery != null ? _serverListFilterQuery.Trim() : "";
                 if (trimmedFilter.Length > 0) return;
 
-                int ordinal = _serverListUiPage * rowCount + rowOffset;
-                int listItems = GetSelectedServerListItemCount();
-                if (ordinal < 0 || ordinal >= listItems) return;
+                int ordinal = _serverListUiPage * rowCount + row;
+                int rangeItems = GetActiveServerRangeItemCount();
+                if (ordinal < 0 || ordinal >= rangeItems) return;
 
-                int startSlot = remoteClient.serverListStartSlots[_selectedServerListIndex];
-                globalSlot = startSlot + ordinal;
+                int rangeStart = GetActiveServerRangeStartSlot();
+                globalSlot = rangeStart + ordinal;
             }
 
             int itemIdx = remoteClient.FindPageItemIndexBySlot(globalSlot);
@@ -753,6 +789,16 @@ namespace VRVideo
                 title = remoteClient.pageItemTitles[itemIdx];
                 mediaType = remoteClient.pageItemMediaTypes[itemIdx];
                 prefBackend = remoteClient.pageItemPreferredBackends[itemIdx];
+            }
+            else if (HasGlobalSearchIndex() &&
+                     globalSlot >= 0 &&
+                     globalSlot < remoteClient.allServerSlotTitles.Length &&
+                     !string.IsNullOrEmpty(remoteClient.allServerSlotTitles[globalSlot]))
+            {
+                title = remoteClient.allServerSlotTitles[globalSlot];
+                mediaType = (remoteClient.allServerSlotMediaTypes != null && globalSlot < remoteClient.allServerSlotMediaTypes.Length)
+                    ? remoteClient.allServerSlotMediaTypes[globalSlot]
+                    : VRVideoRules.MEDIA_VIDEO;
             }
 
             if (queueInputMode)
@@ -1394,7 +1440,18 @@ namespace VRVideo
             }
         }
 
-        // ---- Server Lists Helpers ----
+        // ---- Server Lists Helpers (Global 2,048-Slot Search & 2-Level Series Grouping) ----
+
+        private void ClearServerListFilterSilent()
+        {
+            _serverListFilterQuery = "";
+            if (serverListFilterInput != null)
+            {
+                _updatingFilterInputs = true;
+                serverListFilterInput.text = "";
+                _updatingFilterInputs = false;
+            }
+        }
 
         private void EnsureDisplayedServerSlotsCapacity(int rowCount)
         {
@@ -1408,16 +1465,60 @@ namespace VRVideo
                 }
                 _displayedServerSlots = next;
             }
+            if (_displayedServerGroupIndices == null || _displayedServerGroupIndices.Length < rowCount)
+            {
+                int[] nextGroups = new int[rowCount];
+                for (int i = 0; i < rowCount; i++)
+                {
+                    nextGroups[i] = -1;
+                }
+                _displayedServerGroupIndices = nextGroups;
+            }
         }
 
         private void ResetDisplayedServerSlots(int rowCount)
         {
             EnsureDisplayedServerSlotsCapacity(rowCount);
-            if (_displayedServerSlots == null) return;
-            for (int i = 0; i < _displayedServerSlots.Length; i++)
+            if (_displayedServerSlots != null)
             {
-                _displayedServerSlots[i] = -1;
+                for (int i = 0; i < _displayedServerSlots.Length; i++)
+                {
+                    _displayedServerSlots[i] = -1;
+                }
             }
+            if (_displayedServerGroupIndices != null)
+            {
+                for (int i = 0; i < _displayedServerGroupIndices.Length; i++)
+                {
+                    _displayedServerGroupIndices[i] = -1;
+                }
+            }
+        }
+
+        private bool HasGlobalSearchIndex()
+        {
+            return remoteClient != null &&
+                   remoteClient.serverSearchIndexLoaded &&
+                   remoteClient.allServerSlotTitles != null &&
+                   remoteClient.allServerSlotTitles.Length > 0;
+        }
+
+        private string FormatGlobalSearchSlotRowText(int globalSlot)
+        {
+            if (HasGlobalSearchIndex() &&
+                globalSlot >= 0 &&
+                globalSlot < remoteClient.allServerSlotTitles.Length &&
+                !string.IsNullOrEmpty(remoteClient.allServerSlotTitles[globalSlot]))
+            {
+                int mediaType = (remoteClient.allServerSlotMediaTypes != null && globalSlot < remoteClient.allServerSlotMediaTypes.Length)
+                    ? remoteClient.allServerSlotMediaTypes[globalSlot]
+                    : VRVideoRules.MEDIA_VIDEO;
+                string prefix = mediaType == VRVideoRules.MEDIA_AUDIO
+                    ? "[AUDIO] "
+                    : (mediaType == VRVideoRules.MEDIA_LIVE ? "[LIVE] " : "[VIDEO] ");
+                return prefix + remoteClient.allServerSlotTitles[globalSlot];
+            }
+            return "Slot #" + globalSlot.ToString();
         }
 
         private string FormatServerListItemRowText(int itemIdx, int globalSlot)
@@ -1441,12 +1542,48 @@ namespace VRVideo
                 }
                 return line;
             }
-            return "Slot #" + globalSlot.ToString();
+            return FormatGlobalSearchSlotRowText(globalSlot);
         }
 
         private bool HasServerLists()
         {
             return remoteClient != null && remoteClient.serverListsLoaded && remoteClient.serverListCount > 0;
+        }
+
+        private int GetSelectedServerListGroupOffset()
+        {
+            if (!HasServerLists() || remoteClient.serverListGroupOffsets == null) return 0;
+            if (_selectedServerListIndex < 0 || _selectedServerListIndex >= remoteClient.serverListGroupOffsets.Length) return 0;
+            int offset = remoteClient.serverListGroupOffsets[_selectedServerListIndex];
+            return offset < 0 ? 0 : offset;
+        }
+
+        private int GetSelectedServerListGroupCount()
+        {
+            if (!HasServerLists()) return 0;
+            if (remoteClient.serverListGroupCounts == null ||
+                remoteClient.serverListGroupOffsets == null ||
+                remoteClient.allServerGroupNames == null ||
+                remoteClient.allServerGroupStartSlots == null ||
+                remoteClient.allServerGroupItemCounts == null)
+            {
+                return 0;
+            }
+            if (_selectedServerListIndex < 0 ||
+                _selectedServerListIndex >= remoteClient.serverListGroupCounts.Length ||
+                _selectedServerListIndex >= remoteClient.serverListGroupOffsets.Length)
+            {
+                return 0;
+            }
+            int offset = remoteClient.serverListGroupOffsets[_selectedServerListIndex];
+            int count = remoteClient.serverListGroupCounts[_selectedServerListIndex];
+            if (offset < 0 || count <= 0) return 0;
+
+            int maxAvail = remoteClient.allServerGroupNames.Length - offset;
+            if (remoteClient.allServerGroupStartSlots.Length - offset < maxAvail) maxAvail = remoteClient.allServerGroupStartSlots.Length - offset;
+            if (remoteClient.allServerGroupItemCounts.Length - offset < maxAvail) maxAvail = remoteClient.allServerGroupItemCounts.Length - offset;
+            if (maxAvail <= 0) return 0;
+            return count < maxAvail ? count : maxAvail;
         }
 
         private void ClampSelectedServerList()
@@ -1455,12 +1592,26 @@ namespace VRVideo
             {
                 _selectedServerListIndex = 0;
                 _serverListUiPage = 0;
+                _selectedServerGroupIndex = -1;
+                _lastServerListsRevision = -1;
                 return;
+            }
+            if (remoteClient.serverListsRevision != _lastServerListsRevision)
+            {
+                _lastServerListsRevision = remoteClient.serverListsRevision;
+                _selectedServerGroupIndex = -1;
+                _serverListUiPage = 0;
             }
             if (_selectedServerListIndex < 0 || _selectedServerListIndex >= remoteClient.serverListCount)
             {
                 _selectedServerListIndex = 0;
                 _serverListUiPage = 0;
+                _selectedServerGroupIndex = -1;
+            }
+            int groupCount = GetSelectedServerListGroupCount();
+            if (groupCount <= 0 || _selectedServerGroupIndex >= groupCount)
+            {
+                _selectedServerGroupIndex = -1;
             }
         }
 
@@ -1471,16 +1622,117 @@ namespace VRVideo
             return remoteClient.serverListItemCounts[_selectedServerListIndex];
         }
 
+        private int GetActiveServerRangeStartSlot()
+        {
+            if (!HasServerLists()) return 0;
+            int groupCount = GetSelectedServerListGroupCount();
+            if (groupCount > 0 && _selectedServerGroupIndex >= 0 && _selectedServerGroupIndex < groupCount)
+            {
+                int flatIdx = GetSelectedServerListGroupOffset() + _selectedServerGroupIndex;
+                return remoteClient.allServerGroupStartSlots[flatIdx];
+            }
+            if (_selectedServerListIndex < 0 || _selectedServerListIndex >= remoteClient.serverListStartSlots.Length) return 0;
+            return remoteClient.serverListStartSlots[_selectedServerListIndex];
+        }
+
+        private int GetActiveServerRangeItemCount()
+        {
+            if (!HasServerLists()) return 0;
+            int groupCount = GetSelectedServerListGroupCount();
+            if (groupCount > 0 && _selectedServerGroupIndex >= 0 && _selectedServerGroupIndex < groupCount)
+            {
+                int flatIdx = GetSelectedServerListGroupOffset() + _selectedServerGroupIndex;
+                return remoteClient.allServerGroupItemCounts[flatIdx];
+            }
+            return GetSelectedServerListItemCount();
+        }
+
+        private int CountMatchingServerGroups(string query)
+        {
+            int groupCount = GetSelectedServerListGroupCount();
+            if (groupCount <= 0) return 0;
+            if (string.IsNullOrEmpty(query)) return groupCount;
+
+            int offset = GetSelectedServerListGroupOffset();
+            int matches = 0;
+            for (int g = 0; g < groupCount; g++)
+            {
+                string gName = remoteClient.allServerGroupNames[offset + g];
+                if (VRVideoRules.MatchesFilterQuery(gName, "", query))
+                {
+                    matches++;
+                }
+            }
+            return matches;
+        }
+
+        private int CountMatchingGlobalSlots(int startSlot, int endSlotExclusive, string query)
+        {
+            if (!HasGlobalSearchIndex() || startSlot < 0) return 0;
+            int maxSlot = endSlotExclusive;
+            if (remoteClient.allServerSlotTitles.Length < maxSlot) maxSlot = remoteClient.allServerSlotTitles.Length;
+            if (maxSlot <= startSlot) return 0;
+
+            int matches = 0;
+            for (int slot = startSlot; slot < maxSlot; slot++)
+            {
+                string title = remoteClient.allServerSlotTitles[slot];
+                if (string.IsNullOrEmpty(title)) continue;
+                if (VRVideoRules.MatchesFilterQuery(title, "", query))
+                {
+                    matches++;
+                }
+            }
+            return matches;
+        }
+
+        private int GetActiveServerTotalEntries()
+        {
+            if (!HasServerLists()) return 0;
+            string trimmedFilter = _serverListFilterQuery != null ? _serverListFilterQuery.Trim() : "";
+            bool hasFilter = trimmedFilter.Length > 0;
+            int groupCount = GetSelectedServerListGroupCount();
+
+            if (groupCount > 0 && _selectedServerGroupIndex < 0)
+            {
+                return hasFilter ? CountMatchingServerGroups(trimmedFilter) : groupCount;
+            }
+
+            int rangeStart = GetActiveServerRangeStartSlot();
+            int rangeItems = GetActiveServerRangeItemCount();
+            if (hasFilter && HasGlobalSearchIndex())
+            {
+                return CountMatchingGlobalSlots(rangeStart, rangeStart + rangeItems, trimmedFilter);
+            }
+            return rangeItems;
+        }
+
         private void EnsureActiveServerListPageLoaded()
         {
             if (!HasServerLists()) return;
+            ClampSelectedServerList();
+
+            int groupCount = GetSelectedServerListGroupCount();
+            if (groupCount > 0 && _selectedServerGroupIndex < 0)
+            {
+                // Mode A (Series Folder Overview) uses index.json CSR arrays directly without page fetch
+                return;
+            }
+
+            string trimmedFilter = _serverListFilterQuery != null ? _serverListFilterQuery.Trim() : "";
+            if (trimmedFilter.Length > 0 && HasGlobalSearchIndex())
+            {
+                // Global search uses allServerSlotTitles directly without waiting for page fetches
+                return;
+            }
+
             int rowCount = serverRowButtons != null ? serverRowButtons.Length : 8;
             if (rowCount <= 0) rowCount = 8;
-            int listItems = GetSelectedServerListItemCount();
-            if (listItems <= 0) return;
+            int rangeItems = GetActiveServerRangeItemCount();
+            if (rangeItems <= 0) return;
 
-            int startSlot = remoteClient.serverListStartSlots[_selectedServerListIndex];
-            int firstGlobalSlot = startSlot + _serverListUiPage * rowCount;
+            int rangeStart = GetActiveServerRangeStartSlot();
+            int firstGlobalSlot = rangeStart + _serverListUiPage * rowCount;
             int requiredServerPage = VRVideoRules.ComputeServerListPage(firstGlobalSlot);
 
             if (remoteClient.loadedServerListPage != requiredServerPage &&
@@ -1500,6 +1752,8 @@ namespace VRVideo
             ClampSelectedServerList();
             if (!HasServerLists())
             {
+                _showingSeriesOverview = false;
+                if (serverBackToSeriesButton != null) serverBackToSeriesButton.SetActive(false);
                 if (serverListHeaderLabel != null)
                 {
                     string host = remoteClient != null ? remoteClient.GetFallbackHostDisplay() : "";
@@ -1518,23 +1772,186 @@ namespace VRVideo
 
             string listTitle = remoteClient.serverListTitles[_selectedServerListIndex];
             int listItems = GetSelectedServerListItemCount();
-            int startSlot = remoteClient.serverListStartSlots[_selectedServerListIndex];
-            int endSlotExclusive = startSlot + listItems;
-            int totalUiPages = listItems > 0 ? ((listItems - 1) / rowCount + 1) : 1;
+            int groupCount = GetSelectedServerListGroupCount();
+            int groupOffset = GetSelectedServerListGroupOffset();
+            string trimmedFilter = _serverListFilterQuery != null ? _serverListFilterQuery.Trim() : "";
+            bool hasFilter = trimmedFilter.Length > 0;
+
+            // ---- Mode A: Series Folder Overview (active list has groups and no series opened) ----
+            if (groupCount > 0 && _selectedServerGroupIndex < 0)
+            {
+                _showingSeriesOverview = true;
+                if (serverBackToSeriesButton != null) serverBackToSeriesButton.SetActive(false);
+
+                if (serverListHeaderLabel != null)
+                {
+                    serverListHeaderLabel.text = listTitle + " (" + groupCount.ToString() + " Series | " + listItems.ToString() + " Ep.)";
+                }
+
+                int totalSeriesMatches = hasFilter ? CountMatchingServerGroups(trimmedFilter) : groupCount;
+                int totalSeriesPages = totalSeriesMatches > 0 ? ((totalSeriesMatches - 1) / rowCount + 1) : 1;
+                if (_serverListUiPage >= totalSeriesPages) _serverListUiPage = totalSeriesPages - 1;
+                if (_serverListUiPage < 0) _serverListUiPage = 0;
+
+                int skipCount = _serverListUiPage * rowCount;
+                int seenMatches = 0;
+                int displayed = 0;
+
+                for (int g = 0; g < groupCount && displayed < rowCount; g++)
+                {
+                    int flatIdx = groupOffset + g;
+                    string gName = remoteClient.allServerGroupNames[flatIdx];
+                    if (hasFilter && !VRVideoRules.MatchesFilterQuery(gName, "", trimmedFilter)) continue;
+
+                    if (seenMatches >= skipCount)
+                    {
+                        int gItems = remoteClient.allServerGroupItemCounts[flatIdx];
+                        int gSeasons = (remoteClient.allServerGroupSeasonCounts != null && flatIdx < remoteClient.allServerGroupSeasonCounts.Length)
+                            ? remoteClient.allServerGroupSeasonCounts[flatIdx]
+                            : 1;
+
+                        _displayedServerGroupIndices[displayed] = g;
+                        _displayedServerSlots[displayed] = -1;
+                        if (serverRowButtons[displayed] != null) serverRowButtons[displayed].interactable = true;
+                        if (displayed < serverRowLabels.Length && serverRowLabels[displayed] != null)
+                        {
+                            serverRowLabels[displayed].text = "[SERIES] " + gName + " (" + gItems.ToString() + " Ep." +
+                                (gSeasons > 1 ? (" | " + gSeasons.ToString() + "S") : "") + ")";
+                        }
+                        displayed++;
+                    }
+                    seenMatches++;
+                }
+
+                for (int r = displayed; r < rowCount; r++)
+                {
+                    _displayedServerGroupIndices[r] = -1;
+                    _displayedServerSlots[r] = -1;
+                    if (serverRowButtons[r] != null) serverRowButtons[r].interactable = false;
+                    if (r < serverRowLabels.Length && serverRowLabels[r] != null)
+                    {
+                        serverRowLabels[r].text = (totalSeriesMatches == 0 && r == 0 && hasFilter)
+                            ? "No matching series (click Clear)"
+                            : "-";
+                    }
+                }
+
+                if (serverListPageLabel != null)
+                {
+                    if (hasFilter)
+                    {
+                        serverListPageLabel.text = "Search: " + totalSeriesMatches.ToString() + " series (Page " +
+                            (_serverListUiPage + 1).ToString() + "/" + totalSeriesPages.ToString() + ")";
+                    }
+                    else
+                    {
+                        serverListPageLabel.text = "Series Page " + (_serverListUiPage + 1).ToString() + " / " + totalSeriesPages.ToString();
+                    }
+                }
+                return;
+            }
+
+            // ---- Mode B (Inside a Series Group) & Mode C (Flat List: Movies / Music / Manual) ----
+            _showingSeriesOverview = false;
+            int rangeStartSlot;
+            int rangeItemCount;
+
+            if (groupCount > 0 && _selectedServerGroupIndex >= 0 && _selectedServerGroupIndex < groupCount)
+            {
+                int flatGIdx = groupOffset + _selectedServerGroupIndex;
+                string gName = remoteClient.allServerGroupNames[flatGIdx];
+                rangeStartSlot = remoteClient.allServerGroupStartSlots[flatGIdx];
+                rangeItemCount = remoteClient.allServerGroupItemCounts[flatGIdx];
+
+                if (serverBackToSeriesButton != null) serverBackToSeriesButton.SetActive(true);
+                if (serverBackToSeriesLabel != null) serverBackToSeriesLabel.text = "< Series";
+                if (serverListHeaderLabel != null)
+                {
+                    serverListHeaderLabel.text = gName + " (" + rangeItemCount.ToString() + " Ep.)";
+                }
+            }
+            else
+            {
+                rangeStartSlot = remoteClient.serverListStartSlots[_selectedServerListIndex];
+                rangeItemCount = listItems;
+
+                if (serverBackToSeriesButton != null) serverBackToSeriesButton.SetActive(false);
+                if (serverListHeaderLabel != null)
+                {
+                    serverListHeaderLabel.text = listTitle + " (" + listItems.ToString() + ")";
+                }
+            }
+
+            int endSlotExclusive = rangeStartSlot + rangeItemCount;
+
+            // Global search across ALL slots in [rangeStartSlot .. endSlotExclusive) when search index is loaded
+            if (hasFilter && HasGlobalSearchIndex())
+            {
+                int maxSlot = endSlotExclusive;
+                if (remoteClient.allServerSlotTitles.Length < maxSlot) maxSlot = remoteClient.allServerSlotTitles.Length;
+
+                int matchCount = CountMatchingGlobalSlots(rangeStartSlot, maxSlot, trimmedFilter);
+                int totalPages = matchCount > 0 ? ((matchCount - 1) / rowCount + 1) : 1;
+                if (_serverListUiPage >= totalPages) _serverListUiPage = totalPages - 1;
+                if (_serverListUiPage < 0) _serverListUiPage = 0;
+
+                int skipCount = _serverListUiPage * rowCount;
+                int seen = 0;
+                int displayed = 0;
+
+                for (int slot = rangeStartSlot; slot < maxSlot && displayed < rowCount; slot++)
+                {
+                    string slotTitle = remoteClient.allServerSlotTitles[slot];
+                    if (string.IsNullOrEmpty(slotTitle)) continue;
+                    if (!VRVideoRules.MatchesFilterQuery(slotTitle, "", trimmedFilter)) continue;
+
+                    if (seen >= skipCount)
+                    {
+                        _displayedServerSlots[displayed] = slot;
+                        if (serverRowButtons[displayed] != null) serverRowButtons[displayed].interactable = true;
+                        if (displayed < serverRowLabels.Length && serverRowLabels[displayed] != null)
+                        {
+                            int pageIdx = remoteClient.FindPageItemIndexBySlot(slot);
+                            serverRowLabels[displayed].text = pageIdx >= 0
+                                ? FormatServerListItemRowText(pageIdx, slot)
+                                : FormatGlobalSearchSlotRowText(slot);
+                        }
+                        displayed++;
+                    }
+                    seen++;
+                }
+
+                for (int r = displayed; r < rowCount; r++)
+                {
+                    _displayedServerSlots[r] = -1;
+                    if (serverRowButtons[r] != null) serverRowButtons[r].interactable = false;
+                    if (r < serverRowLabels.Length && serverRowLabels[r] != null)
+                    {
+                        serverRowLabels[r].text = (matchCount == 0 && r == 0)
+                            ? "No matches across all items (click Clear)"
+                            : "-";
+                    }
+                }
+
+                if (serverListPageLabel != null)
+                {
+                    serverListPageLabel.text = "Search: " + matchCount.ToString() + " matches (Page " +
+                        (_serverListUiPage + 1).ToString() + "/" + totalPages.ToString() + ")";
+                }
+                return;
+            }
+
+            int totalUiPages = rangeItemCount > 0 ? ((rangeItemCount - 1) / rowCount + 1) : 1;
             if (_serverListUiPage >= totalUiPages) _serverListUiPage = totalUiPages - 1;
             if (_serverListUiPage < 0) _serverListUiPage = 0;
 
-            int firstGlobalSlot = startSlot + _serverListUiPage * rowCount;
+            int firstGlobalSlot = rangeStartSlot + _serverListUiPage * rowCount;
             int neededServerPage = VRVideoRules.ComputeServerListPage(firstGlobalSlot);
             bool pageReady = remoteClient.loadedServerListPage == neededServerPage;
+            bool hasGlobalIndex = HasGlobalSearchIndex();
 
-            if (serverListHeaderLabel != null)
-            {
-                serverListHeaderLabel.text = listTitle + " (" + listItems.ToString() + ")";
-            }
-
-            string trimmedFilter = _serverListFilterQuery != null ? _serverListFilterQuery.Trim() : "";
-            if (trimmedFilter.Length > 0)
+            // Fallback filter over currently loaded 64-item page if global search index is not yet loaded
+            if (hasFilter)
             {
                 if (!pageReady)
                 {
@@ -1564,7 +1981,7 @@ namespace VRVideo
                 for (int i = 0; i < pageCount; i++)
                 {
                     int slot = remoteClient.pageItemSlots[i];
-                    if (slot < startSlot || slot >= endSlotExclusive) continue;
+                    if (slot < rangeStartSlot || slot >= endSlotExclusive) continue;
 
                     string title = (remoteClient.pageItemTitles != null && i < remoteClient.pageItemTitles.Length)
                         ? remoteClient.pageItemTitles[i]
@@ -1609,7 +2026,7 @@ namespace VRVideo
 
             if (serverListPageLabel != null)
             {
-                serverListPageLabel.text = pageReady
+                serverListPageLabel.text = (pageReady || hasGlobalIndex)
                     ? ("Page " + (_serverListUiPage + 1).ToString() + " / " + totalUiPages.ToString())
                     : ("Loading page " + (_serverListUiPage + 1).ToString() + "...");
             }
@@ -1617,12 +2034,19 @@ namespace VRVideo
             for (int r = 0; r < rowCount; r++)
             {
                 int ordinal = _serverListUiPage * rowCount + r;
-                bool inRange = ordinal < listItems;
-                int globalSlot = (inRange && pageReady) ? (startSlot + ordinal) : -1;
+                bool inRange = ordinal < rangeItemCount;
+                int slotCandidate = rangeStartSlot + ordinal;
+                bool slotIndexReady = inRange && hasGlobalIndex &&
+                    slotCandidate >= 0 &&
+                    slotCandidate < remoteClient.allServerSlotTitles.Length &&
+                    !string.IsNullOrEmpty(remoteClient.allServerSlotTitles[slotCandidate]);
+                bool rowReady = inRange && (pageReady || slotIndexReady);
+                int globalSlot = rowReady ? slotCandidate : -1;
+
                 _displayedServerSlots[r] = globalSlot;
                 if (serverRowButtons[r] != null)
                 {
-                    serverRowButtons[r].interactable = inRange && pageReady;
+                    serverRowButtons[r].interactable = rowReady;
                 }
                 if (r >= serverRowLabels.Length || serverRowLabels[r] == null) continue;
 
@@ -1631,7 +2055,7 @@ namespace VRVideo
                     serverRowLabels[r].text = "-";
                     continue;
                 }
-                if (!pageReady)
+                if (!rowReady)
                 {
                     serverRowLabels[r].text = "Loading from NS8...";
                     continue;

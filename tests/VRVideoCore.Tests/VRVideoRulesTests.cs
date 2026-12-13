@@ -607,7 +607,7 @@ namespace VRVideoCore.Tests
             Assert.Contains("ui.sideQrImage = sideQrRaw;", setupWin);
             Assert.Contains("ui.sideQrRoomLabel", setupWin);
             Assert.Contains("ui.sideQrUrlInputField", setupWin);
-            Assert.Contains("VR-Video v1.6.4", setupWin);
+            Assert.Contains("VR-Video v1.6.5", setupWin);
         }
 
         [Theory]
@@ -671,7 +671,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.6.4\"", pkgJson);
+            Assert.Contains("\"version\": \"1.6.5\"", pkgJson);
 
             string remoteClient = File.ReadAllText(remoteClientPath);
             Assert.Contains("return \"https://\" + host + \"/r/\" + (roomId + 1).ToString();", remoteClient);
@@ -696,7 +696,7 @@ namespace VRVideoCore.Tests
             Assert.Contains("if (sideQrUrlLabel != null)", uiCtrl);
 
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.6.4", setupWin);
+            Assert.Contains("VR-Video v1.6.5", setupWin);
             Assert.Contains("CreateReadOnlyCopyField(", setupWin);
             Assert.Contains("CreateSearchInputField(", setupWin);
             Assert.Contains("\"SideQrUrlInputField\"", setupWin);
@@ -717,10 +717,83 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
 
             string worldBuilder = File.ReadAllText(worldBuilderPath);
-            Assert.Contains("VR-VIDEO v1.6.4", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.6.5", worldBuilder);
             Assert.Contains("/r/1", worldBuilder);
-            Assert.Contains("com.vrvideo.player v1.6.4", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.6.5", worldBuilder);
             Assert.DoesNotContain("v1.6.3", worldBuilder);
+            Assert.DoesNotContain("v1.6.4", worldBuilder);
+            Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
+        }
+
+        [Fact]
+        public void V165GlobalSearchIndexAndSeriesGroupingContractsAreWired()
+        {
+            string repoRoot = FindRepoRoot();
+            string pkgJsonPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "package.json");
+            string remoteClientPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoRemoteClient.cs");
+            string uiCtrlPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "UI", "VRVideoUIController.cs");
+            string setupWinPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Editor", "VRVideoSetupWindow.cs");
+            string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
+
+            string pkgJson = File.ReadAllText(pkgJsonPath);
+            Assert.Contains("\"version\": \"1.6.5\"", pkgJson);
+
+            string remoteClient = File.ReadAllText(remoteClientPath);
+            Assert.Contains("private const int STR_KIND_SL_SEARCH_INDEX = 7;", remoteClient);
+            Assert.Contains("public VRCUrl serverListSearchIndexUrl;", remoteClient);
+            Assert.Contains("public int[] serverListGroupOffsets = new int[0];", remoteClient);
+            Assert.Contains("public int[] serverListGroupCounts = new int[0];", remoteClient);
+            Assert.Contains("public string[] allServerGroupNames = new string[0];", remoteClient);
+            Assert.Contains("public int[] allServerGroupStartSlots = new int[0];", remoteClient);
+            Assert.Contains("public int[] allServerGroupItemCounts = new int[0];", remoteClient);
+            Assert.Contains("public int[] allServerGroupSeasonCounts = new int[0];", remoteClient);
+            Assert.Contains("public bool serverSearchIndexLoaded = false;", remoteClient);
+            Assert.Contains("public int serverSearchIndexRevision = -1;", remoteClient);
+            Assert.Contains("public string[] allServerSlotTitles = new string[0];", remoteClient);
+            Assert.Contains("public int[] allServerSlotMediaTypes = new int[0];", remoteClient);
+            Assert.Contains("public void FetchServerListSearchIndex()", remoteClient);
+            Assert.Contains("private void ParseServerListSearchIndexJson(string json)", remoteClient);
+            Assert.Contains("ParseServerListSearchIndexJson(result.Result);", remoteClient);
+            Assert.Matches(@"private void ParseServerListIndexJson\(string json\)[\s\S]*?FetchServerListSearchIndex\(\);", remoteClient);
+            Assert.Contains("\"groups\"", remoteClient);
+            Assert.Contains("\"seasonCount\"", remoteClient);
+            Assert.Contains("\"mediaTypes\"", remoteClient);
+
+            string uiCtrl = File.ReadAllText(uiCtrlPath);
+            Assert.Contains("public GameObject serverBackToSeriesButton;", uiCtrl);
+            Assert.Contains("public TextMeshProUGUI serverBackToSeriesLabel;", uiCtrl);
+            Assert.Contains("private int _selectedServerGroupIndex = -1;", uiCtrl);
+            Assert.Contains("private int[] _displayedServerGroupIndices = new int[8];", uiCtrl);
+            Assert.Contains("private bool _showingSeriesOverview = false;", uiCtrl);
+            Assert.Contains("public void OnServerBackToSeriesPressed()", uiCtrl);
+            Assert.Contains("\"[SERIES] \"", uiCtrl);
+            Assert.Contains("remoteClient.serverSearchIndexLoaded", uiCtrl);
+            Assert.Contains("remoteClient.allServerSlotTitles", uiCtrl);
+            Assert.Contains("remoteClient.allServerSlotMediaTypes", uiCtrl);
+            Assert.Contains("if (serverBackToSeriesButton != null)", uiCtrl);
+            Assert.Contains("if (serverBackToSeriesLabel != null)", uiCtrl);
+            Assert.Matches(@"public void OnServerListFilterChanged\(\)[\s\S]*?_serverListUiPage = 0;", uiCtrl);
+            Assert.Matches(@"public void OnPrevServerListPressed\(\)[\s\S]*?_selectedServerGroupIndex = -1;", uiCtrl);
+            Assert.Matches(@"public void OnNextServerListPressed\(\)[\s\S]*?_selectedServerGroupIndex = -1;", uiCtrl);
+
+            string setupWin = File.ReadAllText(setupWinPath);
+            Assert.Contains("VR-Video v1.6.5", setupWin);
+            Assert.Contains("remote.serverListSearchIndexUrl = new VRCUrl(cleanBase + \"/api/v1/server-lists/search-index.json\");", setupWin);
+            Assert.Contains("\"ServerBackToSeriesBtn\"", setupWin);
+            Assert.Contains("\"< Series\"", setupWin);
+            Assert.Contains("\"OnServerBackToSeriesPressed\"", setupWin);
+            Assert.Contains("ui.serverBackToSeriesButton =", setupWin);
+            Assert.Contains("ui.serverBackToSeriesLabel =", setupWin);
+            Assert.Contains("backToSeriesBtn.gameObject.SetActive(false);", setupWin);
+            Assert.Contains("Search ALL items or series (VR keyboard)...", setupWin);
+            Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
+
+            string worldBuilder = File.ReadAllText(worldBuilderPath);
+            Assert.Contains("VR-VIDEO v1.6.5", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.6.5", worldBuilder);
+            Assert.Contains("Full 2,048-Item In-World Search", worldBuilder);
+            Assert.Contains("Series -> Season -> Episode Grouping", worldBuilder);
+            Assert.DoesNotContain("v1.6.4", worldBuilder);
             Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
         }
     }

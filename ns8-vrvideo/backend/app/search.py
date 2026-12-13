@@ -18,6 +18,7 @@ from .community import sanitize_text
 from .models import MediaType, ResolvedServerListTarget, ServerListSourceConfig, ServerSettings
 from .resolver import ytdlp_js_runtime_args
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
+from .server_lists import extract_series_episode_info
 from .updater import YtdlpUpdater
 
 logger = logging.getLogger(__name__)
@@ -147,6 +148,9 @@ class SearchResultItem(BaseModel):
     hasThumbnail: bool = False
     slot: int | None = None
     jellyfinItemId: str = Field(default="", max_length=128)
+    seriesName: str = Field(default="", max_length=160)
+    seasonNumber: int = Field(default=0, ge=0)
+    episodeNumber: int = Field(default=0, ge=0)
 
 
 class SearchResponsePayload(BaseModel):
@@ -336,14 +340,20 @@ class LiveSearchService:
                 else:
                     results.extend(outcome)
 
-        # Deduplicate results by canonical redacted URL while preserving order
+        # Deduplicate results by canonical redacted URL and jellyfinItemId while preserving order
         deduped: list[SearchResultItem] = []
         seen_urls: set[str] = set()
+        seen_jf_ids: set[str] = set()
         for item in results:
             key_url = item.url.strip()
+            jf_id = item.jellyfinItemId.strip()
             if key_url in seen_urls:
                 continue
+            if jf_id and jf_id in seen_jf_ids:
+                continue
             seen_urls.add(key_url)
+            if jf_id:
+                seen_jf_ids.add(jf_id)
             deduped.append(item)
 
         payload = SearchResponsePayload(
@@ -393,7 +403,7 @@ class LiveSearchService:
         )
         items_out: list[SearchResultItem] = []
         queried_roots: set[tuple[str, str, str]] = set()
-        seen_item_ids: set[tuple[str, str]] = set()
+        seen_item_ids: set[str] = set()
 
         try:
             for src in jf_sources:
@@ -429,6 +439,9 @@ class LiveSearchService:
                     "limit": max(1, min(limit, DEFAULT_JELLYFIN_LIMIT)),
                     "fields": "Genres,RunTimeTicks,ProductionYear,SeriesName,ParentIndexNumber,IndexNumber,Artists,ImageTags",
                 }
+                if media_type == "episode":
+                    params["sortBy"] = "SeriesSortName,ParentIndexNumber,IndexNumber"
+                    params["sortOrder"] = "Ascending"
                 if src.parentId:
                     params["parentId"] = src.parentId
 
@@ -446,9 +459,9 @@ class LiveSearchService:
                     if not isinstance(raw, dict):
                         continue
                     item_id = sanitize_text(str(raw.get("Id") or ""), 128)
-                    if not item_id or (base, item_id) in seen_item_ids:
+                    if not item_id or item_id in seen_item_ids:
                         continue
-                    seen_item_ids.add((base, item_id))
+                    seen_item_ids.add(item_id)
 
                     safe_id = quote(item_id, safe="")
                     raw_type = str(raw.get("Type") or "").strip().lower()
@@ -484,6 +497,17 @@ class LiveSearchService:
                         title = base_name or item_id
                         if isinstance(year, int) and year > 1800 and f"({year})" not in title:
                             title = f"{title} ({year})"
+
+                    if raw_type == "episode":
+                        parsed_series, parsed_season, parsed_ep = extract_series_episode_info(
+                            title,
+                            series_name=series_name,
+                            season_num=season_num,
+                            ep_num=ep_num,
+                        )
+                        parsed_series = sanitize_text(parsed_series, 160)
+                    else:
+                        parsed_series, parsed_season, parsed_ep = "", 0, 0
 
                     ticks = raw.get("RunTimeTicks")
                     duration = float(ticks) / 10_000_000.0 if isinstance(ticks, (int, float)) and ticks > 0 else 0.0
@@ -536,6 +560,9 @@ class LiveSearchService:
                             thumbnailUrl=thumb_url[:2048],
                             hasThumbnail=has_thumb,
                             jellyfinItemId=item_id,
+                            seriesName=parsed_series,
+                            seasonNumber=parsed_season,
+                            episodeNumber=parsed_ep,
                         )
                     )
         finally:
@@ -565,12 +592,20 @@ class LiveSearchService:
             if src is not None and src.kind == "jellyfin":
                 continue
 
+            parsed_series, parsed_season, parsed_ep = extract_series_episode_info(
+                entry.title,
+                series_name=entry.seriesName,
+                season_num=entry.seasonNumber if entry.seasonNumber > 0 else None,
+                ep_num=entry.episodeNumber if entry.episodeNumber > 0 else None,
+            )
+            parsed_series = sanitize_text(parsed_series, 160)
+
             title_low = entry.title.lower()
-            haystack = f"{title_low} {entry.subtitle.lower()} {entry.listId.lower()}"
+            haystack = f"{title_low} {parsed_series.lower()} {entry.subtitle.lower()} {entry.listId.lower()}"
             if not all(tok in haystack for tok in tokens):
                 continue
 
-            is_episode = bool(_EPISODE_PATTERN.search(entry.title))
+            is_episode = bool(parsed_series) or bool(_EPISODE_PATTERN.search(entry.title))
             if media_type == "audio" and entry.mediaType != "audio":
                 continue
             if media_type == "episode" and (entry.mediaType != "video" or not is_episode):
@@ -593,6 +628,9 @@ class LiveSearchService:
             else:
                 itype = "movie"
 
+            has_thumb = bool(entry.thumbnailUrl)
+            thumb_url = f"/api/v1/server-lists/thumb/{entry.slot}.jpg" if has_thumb else ""
+
             score = 0 if title_low.startswith(tokens[0]) else (1 if tokens[0] in title_low else 2)
             scored.append(
                 (
@@ -609,9 +647,13 @@ class LiveSearchService:
                         mediaType=entry.mediaType,
                         itemType=itype,
                         url=public_url[:2048],
-                        thumbnailUrl="",
-                        hasThumbnail=False,
+                        thumbnailUrl=thumb_url,
+                        hasThumbnail=has_thumb,
                         slot=entry.slot,
+                        jellyfinItemId=entry.jellyfinItemId,
+                        seriesName=parsed_series,
+                        seasonNumber=parsed_season,
+                        episodeNumber=parsed_ep,
                     ),
                 )
             )

@@ -20,7 +20,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v1.6.4):
+    /// 1-click VRChat World Creator Setup Window (v1.6.5):
     /// - Spawns complete wired VR-Video rigs in 3 Creator Prefab Skins (ModernGlass, CinemaConsole, ClubDJDeck)
     /// - Builds the 4-Tab Control Deck (Control, Playlists, Server Lists, Display & Remote with QR + Comfort + Fair-Play)
     /// - Generates self-contained drop-in VPM Creator Prefabs under Packages/com.vrvideo.player/Runtime/Prefabs/
@@ -68,7 +68,7 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v1.6.4 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v1.6.5 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Runs 100% standalone in VRChat for direct URLs and baked playlists. " +
                 "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, cover art, subtitles, live search, and QR smartphone remote.",
@@ -197,8 +197,9 @@ namespace VRVideo.Editor
             remote.androidSlotUrls = CreateVrcUrlPool(cleanBase + "/api/v1/m/android/", clamped);
             remote.iosSlotUrls = CreateVrcUrlPool(cleanBase + "/api/v1/m/ios/", clamped);
 
-            // Server Lists index, 32 compact 64-item page URLs, and platform media slots (0..2047)
+            // Server Lists index, global 2,048-slot search index, 32 compact 64-item page URLs, and platform media slots (0..2047)
             remote.serverListIndexUrl = new VRCUrl(cleanBase + "/api/v1/server-lists/index.json");
+            remote.serverListSearchIndexUrl = new VRCUrl(cleanBase + "/api/v1/server-lists/search-index.json");
             remote.serverListPageUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/server-lists/p/", ".json", VRVideoRules.MAX_SERVER_LIST_PAGES);
             remote.serverListPcSlots = CreateVrcUrlPool(cleanBase + "/api/v1/s/pc/", clampedServerSlots);
             remote.serverListAndroidSlots = CreateVrcUrlPool(cleanBase + "/api/v1/s/android/", clampedServerSlots);
@@ -1093,11 +1094,11 @@ namespace VRVideo.Editor
             CreateButton(tabSrv.transform, "SrvModeBtn", "Play / Queue", new Vector2(445, 158), new Vector2(125, 36), ui, "OnToggleInputMode");
             CreateButton(tabSrv.transform, "SrvSyncBtn", "Sync", new Vector2(560, 158), new Vector2(85, 36), ui, "OnRefreshCatalogPressed");
 
-            // Row 2 (y = +116, h = 34): VR Filter + Clear + 5 A-Z Quick-Jump Buckets + All
+            // Row 2 (y = +116, h = 34): Global VR Search + Clear + 5 A-Z Quick-Jump Buckets + All
             ui.serverListFilterInput = CreateSearchInputField(
                 tabSrv.transform,
                 "ServerListFilterInput",
-                "Filter loaded server page (VR keyboard)...",
+                "Search ALL items or series (VR keyboard)...",
                 new Vector2(-335f, 116f),
                 new Vector2(505f, 34f),
                 ui,
@@ -1110,15 +1111,29 @@ namespace VRVideo.Editor
             CreateButton(tabSrv.transform, "SrvJumpTZBtn", "T-Z", new Vector2(440f, 116f), new Vector2(92f, 34f), ui, "OnServerJumpBucket4");
             CreateButton(tabSrv.transform, "SrvJumpAllBtn", "All", new Vector2(540f, 116f), new Vector2(88f, 34f), ui, "OnClearServerListFilterPressed");
 
-            // Row 3 (y = +76, h = 32): Pagination Controls
-            CreateButton(tabSrv.transform, "SrvPrev5Btn", "<< -5", new Vector2(-460, 76), new Vector2(110, 32), ui, "OnServerPagePrev5Pressed");
-            CreateButton(tabSrv.transform, "SrvPrevBtn", "< Page", new Vector2(-335, 76), new Vector2(120, 32), ui, "OnServerPagePrevPressed");
-            ui.serverListPageLabel = CreateLabel(tabSrv.transform, "ServerListPageLabel", "Page 1 / 1", new Vector2(0, 76), new Vector2(460, 28), 15);
+            // Row 3 (y = +76, h = 32): Conditional Back-to-Series + Pagination Controls (zero overlap)
+            Button backToSeriesBtn;
+            ui.serverBackToSeriesLabel = CreateButtonWithRef(
+                tabSrv.transform,
+                "ServerBackToSeriesBtn",
+                "< Series",
+                new Vector2(-540f, 76f),
+                new Vector2(110f, 32f),
+                ui,
+                "OnServerBackToSeriesPressed",
+                out backToSeriesBtn);
+            backToSeriesBtn.GetComponent<Image>().color = new Color(0.10f, 0.46f, 0.34f, 1f);
+            ui.serverBackToSeriesButton = backToSeriesBtn.gameObject;
+            backToSeriesBtn.gameObject.SetActive(false);
+
+            CreateButton(tabSrv.transform, "SrvPrev5Btn", "<<", new Vector2(-435f, 76f), new Vector2(78f, 32f), ui, "OnServerPagePrev5Pressed");
+            CreateButton(tabSrv.transform, "SrvPrevBtn", "< Page", new Vector2(-332f, 76f), new Vector2(108f, 32f), ui, "OnServerPagePrevPressed");
+            ui.serverListPageLabel = CreateLabel(tabSrv.transform, "ServerListPageLabel", "Page 1 / 1", new Vector2(0f, 76f), new Vector2(440f, 28f), 15);
             ui.serverListPageLabel.alignment = TextAlignmentOptions.Center;
             ui.serverListPageLabel.enableWordWrapping = false;
             ui.serverListPageLabel.overflowMode = TextOverflowModes.Ellipsis;
-            CreateButton(tabSrv.transform, "SrvNextBtn", "Page >", new Vector2(335, 76), new Vector2(120, 32), ui, "OnServerPageNextPressed");
-            CreateButton(tabSrv.transform, "SrvNext5Btn", "+5 >>", new Vector2(460, 76), new Vector2(110, 32), ui, "OnServerPageNext5Pressed");
+            CreateButton(tabSrv.transform, "SrvNextBtn", "Page >", new Vector2(332f, 76f), new Vector2(108f, 32f), ui, "OnServerPageNextPressed");
+            CreateButton(tabSrv.transform, "SrvNext5Btn", ">>", new Vector2(435f, 76f), new Vector2(78f, 32f), ui, "OnServerPageNext5Pressed");
 
             ui.serverRowButtons = new Button[8];
             ui.serverRowLabels = new TextMeshProUGUI[8];

@@ -324,6 +324,101 @@ PORTAL_HTML = r"""<!doctype html>
       .result-actions button { flex: 1; }
     }
 
+    .series-card {
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .series-head {
+      display: flex;
+      gap: 12px;
+      padding: 12px;
+      align-items: center;
+      width: 100%;
+      background: transparent;
+      border: 0;
+      color: inherit;
+      text-align: left;
+      font: inherit;
+      cursor: pointer;
+    }
+    .series-head:hover { background: var(--surface-alt); }
+    .series-chevron {
+      font-size: 1.15rem;
+      color: var(--muted);
+      padding: 0 6px;
+      flex-shrink: 0;
+      user-select: none;
+    }
+    .series-body {
+      padding: 0 12px 12px;
+      border-top: 1px solid var(--border);
+    }
+    .season-tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 10px 0 8px;
+    }
+    .season-pill {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 32px;
+    }
+    .season-pill:hover { border-color: #78a9ff; color: #fff; }
+    .season-pill.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .episode-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .episode-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .episode-info { flex: 1; min-width: 180px; }
+    .episode-title {
+      font-weight: 600;
+      font-size: 0.89rem;
+      word-break: break-word;
+    }
+    .episode-meta {
+      font-size: 0.78rem;
+      color: var(--subtle);
+      margin-top: 3px;
+      word-break: break-word;
+    }
+    .episode-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    @media (max-width: 620px) {
+      .series-head { flex-wrap: wrap; }
+      .episode-actions { width: 100%; }
+      .episode-actions button { flex: 1; }
+    }
+
     .room-queue {
       margin-top: 12px;
       padding-top: 12px;
@@ -492,10 +587,10 @@ PORTAL_HTML = r"""<!doctype html>
             <button id="liveSearchBtn" type="submit" class="primary">Suchen</button>
           </div>
           <div class="chips" role="group" aria-label="Suchfilter" id="filterChips">
-            <button type="button" class="chip active" data-filter="all" aria-pressed="true">All</button>
-            <button type="button" class="chip" data-filter="movies" aria-pressed="false">Movies</button>
-            <button type="button" class="chip" data-filter="series" aria-pressed="false">Series</button>
-            <button type="button" class="chip" data-filter="music" aria-pressed="false">Music</button>
+            <button type="button" class="chip active" data-filter="all" aria-pressed="true">Alle</button>
+            <button type="button" class="chip" data-filter="movies" aria-pressed="false">Filme</button>
+            <button type="button" class="chip" data-filter="series" aria-pressed="false">Serien</button>
+            <button type="button" class="chip" data-filter="music" aria-pressed="false">Musik</button>
             <button type="button" class="chip" data-filter="youtube" aria-pressed="false">YouTube</button>
             <button type="button" class="chip" data-filter="twitch" aria-pressed="false">Twitch</button>
           </div>
@@ -1044,6 +1139,9 @@ PORTAL_HTML = r"""<!doctype html>
           ? ("Starte sofort in " + rLabel + "\u2026")
           : ("F\u00fcge zur Warteschlange in " + rLabel + " hinzu\u2026");
 
+        var rawThumb = String(entry.thumbnailUrl || "").trim();
+        var safeRemoteThumb = /^https?:\/\//i.test(rawThumb) ? rawThumb : "";
+
         var payload = {
           url: targetUrl,
           title: String(entry.title || "").slice(0, 160),
@@ -1051,7 +1149,7 @@ PORTAL_HTML = r"""<!doctype html>
           mediaType: normalizeMediaType(entry.mediaType),
           pin: getCleanPin(),
           duration: Number(entry.duration || 0) || 0,
-          thumbnailUrl: isSafeImageUrl(entry.thumbnailUrl) ? entry.thumbnailUrl : "",
+          thumbnailUrl: safeRemoteThumb,
           submittedBy: (document.getElementById("subBy").value || "").trim(),
           sourceId: String(entry.sourceId || "").slice(0, 64),
           jellyfinItemId: String(entry.jellyfinItemId || "").slice(0, 128),
@@ -1173,6 +1271,473 @@ PORTAL_HTML = r"""<!doctype html>
           });
       }
 
+      function parseSeriesEpisodeFromTitle(title) {
+        var s = String(title || "").trim();
+        var m = /^(.*?)\s+S(\d{1,2})E(\d{1,3})\b/i.exec(s);
+        if (!m) return { seriesName: "", seasonNumber: 0, episodeNumber: 0 };
+        var name = String(m[1] || "").trim().replace(/[-\u2013\u2014]+$/, "").trim();
+        if (!name) return { seriesName: "", seasonNumber: 0, episodeNumber: 0 };
+        return {
+          seriesName: name,
+          seasonNumber: parseInt(m[2], 10) || 0,
+          episodeNumber: parseInt(m[3], 10) || 0
+        };
+      }
+
+      function formatEpisodeCode(seasonNum, epNum) {
+        var sn = Math.max(0, Number(seasonNum) || 0);
+        var en = Math.max(0, Number(epNum) || 0);
+        if (sn > 0 && en > 0) return "S" + pad2(sn) + "E" + pad2(en);
+        if (en > 0) return "E" + pad2(en);
+        return "";
+      }
+
+      function formatSeasonLabel(seasonNum) {
+        var sn = Math.max(0, Number(seasonNum) || 0);
+        return sn > 0 ? ("Staffel " + String(sn)) : "Specials";
+      }
+
+      function formatSeriesCountSummary(seasonCount, episodeCount) {
+        var sc = Math.max(1, Number(seasonCount) || 1);
+        var ec = Math.max(0, Number(episodeCount) || 0);
+        var sLbl = sc === 1 ? "1 Staffel" : (String(sc) + " Staffeln");
+        var eLbl = ec === 1 ? "1 Episode" : (String(ec) + " Episoden");
+        return sLbl + " \u00b7 " + eLbl;
+      }
+
+      function stripEpisodeTitlePrefix(fullTitle, seriesName) {
+        var t = String(fullTitle || "").trim();
+        if (!t) return "Episode";
+        var m = /\bS\d{1,2}E\d{1,3}\b\s*[-\u2013\u2014:]?\s*(.*)$/i.exec(t);
+        if (m && m[1] && m[1].trim()) {
+          return m[1].trim();
+        }
+        var sn = String(seriesName || "").trim();
+        if (sn && t.toLowerCase().indexOf(sn.toLowerCase()) === 0) {
+          var rest = t.slice(sn.length).replace(/^[\s\-\u2013\u2014:]+/, "").trim();
+          if (rest) return rest;
+        }
+        return t;
+      }
+
+      function sortEpisodesAsc(a, b) {
+        var sa = Number(a.seasonNumber || 0) || 0;
+        var sb = Number(b.seasonNumber || 0) || 0;
+        if (sa !== sb) return sa - sb;
+        var ea = Number(a.episodeNumber || 0) || 0;
+        var eb = Number(b.episodeNumber || 0) || 0;
+        if (ea !== eb) return ea - eb;
+        var ta = String(a.title || "").toLowerCase();
+        var tb = String(b.title || "").toLowerCase();
+        if (ta < tb) return -1;
+        if (ta > tb) return 1;
+        return (Number(a.slot || 0) || 0) - (Number(b.slot || 0) || 0);
+      }
+
+      function buildEpisodeRowElement(ep, seriesName) {
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        var row = document.createElement("div");
+        row.className = "episode-row";
+
+        var info = document.createElement("div");
+        info.className = "episode-info";
+
+        var titleLine = document.createElement("div");
+        titleLine.className = "episode-title";
+
+        var code = formatEpisodeCode(ep.seasonNumber, ep.episodeNumber);
+        if (code) {
+          var codePill = document.createElement("span");
+          codePill.className = "pill slot";
+          codePill.textContent = code;
+          titleLine.appendChild(codePill);
+        }
+
+        var fullTitle = String(ep.title || ep.url || "Episode");
+        var displayTitle = code ? stripEpisodeTitlePrefix(fullTitle, seriesName) : fullTitle;
+        titleLine.title = fullTitle;
+        titleLine.appendChild(document.createTextNode(displayTitle));
+        info.appendChild(titleLine);
+
+        var metaParts = [];
+        var durStr = formatDuration(ep.duration);
+        if (durStr) metaParts.push(durStr);
+        if (ep.subtitle) metaParts.push(String(ep.subtitle));
+        if (metaParts.length) {
+          var metaEl = document.createElement("div");
+          metaEl.className = "episode-meta";
+          metaEl.textContent = metaParts.join(" \u00b7 ");
+          info.appendChild(metaEl);
+        }
+        row.appendChild(info);
+
+        var actions = document.createElement("div");
+        actions.className = "episode-actions";
+
+        var epEntry = {
+          url: ep.url || ep.sourceUrl || "",
+          title: fullTitle,
+          artist: seriesName || ep.artist || "",
+          mediaType: String(ep.mediaType || "video").toLowerCase(),
+          duration: Number(ep.duration || 0) || 0,
+          thumbnailUrl: ep.thumbnailUrl || "",
+          sourceId: ep.sourceId || ep.listId || "",
+          jellyfinItemId: ep.jellyfinItemId || ""
+        };
+
+        var playBtn = document.createElement("button");
+        playBtn.type = "button";
+        playBtn.className = "play-now sm";
+        playBtn.setAttribute("data-role", "play-now-room");
+        playBtn.textContent = "Sofort abspielen";
+        playBtn.title = "Sofort in " + rLabel + " abspielen";
+        playBtn.addEventListener("click", function () {
+          sendToRoom(epEntry, playBtn, remoteMsg, true);
+        });
+        actions.appendChild(playBtn);
+
+        var queueBtn = document.createElement("button");
+        queueBtn.type = "button";
+        queueBtn.className = "primary sm";
+        queueBtn.setAttribute("data-role", "send-room");
+        queueBtn.textContent = "+ Warteschlange";
+        queueBtn.title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
+        queueBtn.addEventListener("click", function () {
+          sendToRoom(epEntry, queueBtn, remoteMsg, false);
+        });
+        actions.appendChild(queueBtn);
+
+        row.appendChild(actions);
+        return row;
+      }
+
+      function buildSeriesCardElement(seriesObj, autoExpand) {
+        var seriesName = String(seriesObj.name || "Serie");
+        var rawSeasons = Array.isArray(seriesObj.seasons) ? seriesObj.seasons.slice() : [];
+        rawSeasons.sort(function (a, b) {
+          return (Number(a.seasonNumber || 0) || 0) - (Number(b.seasonNumber || 0) || 0);
+        });
+
+        var normalizedSeasons = [];
+        var allEpisodes = [];
+        var coverThumb = String(seriesObj.thumbnailUrl || "");
+
+        for (var si = 0; si < rawSeasons.length; si++) {
+          var sObj = rawSeasons[si];
+          var sNum = Math.max(0, Number(sObj.seasonNumber || 0) || 0);
+          var sEps = Array.isArray(sObj.episodes) ? sObj.episodes.slice() : [];
+          sEps.sort(sortEpisodesAsc);
+          if (!sEps.length) continue;
+          for (var ei = 0; ei < sEps.length; ei++) {
+            if (!coverThumb && sEps[ei].thumbnailUrl && isSafeImageUrl(sEps[ei].thumbnailUrl)) {
+              coverThumb = String(sEps[ei].thumbnailUrl);
+            }
+            allEpisodes.push(sEps[ei]);
+          }
+          normalizedSeasons.push({ seasonNumber: sNum, episodes: sEps });
+        }
+
+        var seasonCount = Math.max(1, normalizedSeasons.length);
+        var episodeCount = allEpisodes.length;
+
+        var card = document.createElement("article");
+        card.className = "series-card";
+        card.setAttribute("data-series-name", seriesName);
+
+        var headBtn = document.createElement("button");
+        headBtn.type = "button";
+        headBtn.className = "series-head";
+        headBtn.setAttribute("aria-expanded", autoExpand ? "true" : "false");
+
+        var thumbBox = document.createElement("div");
+        thumbBox.className = "result-thumb";
+        if (isSafeImageUrl(coverThumb)) {
+          var img = document.createElement("img");
+          img.src = coverThumb;
+          img.alt = "";
+          img.loading = "lazy";
+          img.referrerPolicy = "no-referrer";
+          img.addEventListener("error", function () {
+            clearNode(thumbBox);
+            thumbBox.textContent = "SERIE";
+          });
+          thumbBox.appendChild(img);
+        } else {
+          thumbBox.textContent = "SERIE";
+        }
+        headBtn.appendChild(thumbBox);
+
+        var headBody = document.createElement("div");
+        headBody.className = "result-body";
+
+        var titleEl = document.createElement("div");
+        titleEl.className = "result-title";
+        titleEl.textContent = seriesName;
+        headBody.appendChild(titleEl);
+
+        var subEl = document.createElement("div");
+        subEl.className = "result-sub";
+        subEl.textContent = formatSeriesCountSummary(seasonCount, episodeCount);
+        headBody.appendChild(subEl);
+
+        var badges = document.createElement("div");
+        badges.className = "result-badges";
+        var sPill = document.createElement("span");
+        sPill.className = "pill jellyfin";
+        sPill.textContent = "SERIE";
+        badges.appendChild(sPill);
+        headBody.appendChild(badges);
+
+        headBtn.appendChild(headBody);
+
+        var chevron = document.createElement("span");
+        chevron.className = "series-chevron";
+        chevron.setAttribute("aria-hidden", "true");
+        chevron.textContent = autoExpand ? "\u25be" : "\u25b8";
+        headBtn.appendChild(chevron);
+
+        card.appendChild(headBtn);
+
+        var bodyWrap = document.createElement("div");
+        bodyWrap.className = "series-body";
+        if (!autoExpand) {
+          bodyWrap.classList.add("hidden");
+        }
+
+        var epListEl = document.createElement("div");
+        epListEl.className = "episode-list";
+
+        var selectedSeason = "all";
+
+        function renderEpisodesForSeason() {
+          clearNode(epListEl);
+          var listToShow = allEpisodes;
+          if (selectedSeason !== "all") {
+            listToShow = [];
+            for (var k = 0; k < normalizedSeasons.length; k++) {
+              if (normalizedSeasons[k].seasonNumber === selectedSeason) {
+                listToShow = normalizedSeasons[k].episodes;
+                break;
+              }
+            }
+          }
+          for (var j = 0; j < listToShow.length; j++) {
+            epListEl.appendChild(buildEpisodeRowElement(listToShow[j], seriesName));
+          }
+        }
+
+        if (normalizedSeasons.length > 1) {
+          var seasonTabs = document.createElement("div");
+          seasonTabs.className = "season-tabs";
+          seasonTabs.setAttribute("role", "group");
+          seasonTabs.setAttribute("aria-label", "Staffeln");
+
+          var tabButtons = [];
+
+          function updateSeasonTabsUI() {
+            for (var tb = 0; tb < tabButtons.length; tb++) {
+              var isAct = tabButtons[tb].key === selectedSeason;
+              tabButtons[tb].el.classList.toggle("active", isAct);
+              tabButtons[tb].el.setAttribute("aria-pressed", isAct ? "true" : "false");
+            }
+            renderEpisodesForSeason();
+          }
+
+          var allBtn = document.createElement("button");
+          allBtn.type = "button";
+          allBtn.className = "season-pill";
+          allBtn.classList.add("active");
+          allBtn.setAttribute("data-season-num", "all");
+          allBtn.setAttribute("aria-pressed", "true");
+          allBtn.textContent = "Alle";
+          allBtn.addEventListener("click", function () {
+            selectedSeason = "all";
+            updateSeasonTabsUI();
+          });
+          seasonTabs.appendChild(allBtn);
+          tabButtons.push({ key: "all", el: allBtn });
+
+          for (var snIdx = 0; snIdx < normalizedSeasons.length; snIdx++) {
+            (function (seasonEntry) {
+              var pill = document.createElement("button");
+              pill.type = "button";
+              pill.className = "season-pill";
+              pill.setAttribute("data-season-num", String(seasonEntry.seasonNumber));
+              pill.setAttribute("aria-pressed", "false");
+              pill.textContent = formatSeasonLabel(seasonEntry.seasonNumber);
+              pill.addEventListener("click", function () {
+                selectedSeason = seasonEntry.seasonNumber;
+                updateSeasonTabsUI();
+              });
+              seasonTabs.appendChild(pill);
+              tabButtons.push({ key: seasonEntry.seasonNumber, el: pill });
+            })(normalizedSeasons[snIdx]);
+          }
+
+          bodyWrap.appendChild(seasonTabs);
+        }
+
+        renderEpisodesForSeason();
+        bodyWrap.appendChild(epListEl);
+        card.appendChild(bodyWrap);
+
+        var isExpanded = Boolean(autoExpand);
+        headBtn.addEventListener("click", function () {
+          isExpanded = !isExpanded;
+          headBtn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+          bodyWrap.classList.toggle("hidden", !isExpanded);
+          chevron.textContent = isExpanded ? "\u25be" : "\u25b8";
+        });
+
+        return card;
+      }
+
+      function renderSeriesCards(seriesList, queryText) {
+        clearNode(searchResults);
+        if (!seriesList.length) {
+          var empty = document.createElement("p");
+          empty.className = "sub";
+          empty.textContent = queryText
+            ? "Keine Serien f\u00fcr \u201e" + queryText + "\u201c gefunden."
+            : "Keine Serien in den verbundenen Server-Listen gefunden.";
+          searchResults.appendChild(empty);
+          return;
+        }
+        var autoExpand = seriesList.length === 1;
+        for (var i = 0; i < seriesList.length; i++) {
+          searchResults.appendChild(buildSeriesCardElement(seriesList[i], autoExpand));
+        }
+      }
+
+      function buildFlatResultCardElement(raw, rLabel) {
+        var itemUrl = raw.url || raw.streamUrl || raw.sourceUrl || "";
+        var itemTitle = raw.title || raw.name || itemUrl || "Unbekannter Titel";
+        var itemSub = raw.subtitle || raw.artist || raw.channel || raw.seriesName || "";
+        var itemType = String(raw.mediaType || "video").toLowerCase();
+        var displayType = String(raw.itemType || raw.mediaType || "video").toLowerCase();
+        var itemSource = String(raw.source || "").toLowerCase();
+        var sourceLabel = String(raw.sourceName || raw.source || "").trim();
+        var itemThumb = raw.thumbnailUrl || raw.thumbUrl || raw.thumbnail || raw.imageUrl || "";
+        var itemDuration = Number(raw.duration || 0) || 0;
+
+        var card = document.createElement("article");
+        card.className = "result-card";
+
+        var thumbBox = document.createElement("div");
+        thumbBox.className = "result-thumb";
+        var fallbackLabel = itemType === "audio"
+          ? "AUDIO"
+          : (itemSource === "twitch" ? "TWITCH" : (itemSource === "youtube" ? "YOUTUBE" : "VIDEO"));
+        if (isSafeImageUrl(itemThumb)) {
+          var img = document.createElement("img");
+          img.src = itemThumb;
+          img.alt = "";
+          img.loading = "lazy";
+          img.referrerPolicy = "no-referrer";
+          img.addEventListener("error", function () {
+            clearNode(thumbBox);
+            thumbBox.textContent = fallbackLabel;
+          });
+          thumbBox.appendChild(img);
+        } else {
+          thumbBox.textContent = fallbackLabel;
+        }
+        card.appendChild(thumbBox);
+
+        var body = document.createElement("div");
+        body.className = "result-body";
+
+        var titleEl = document.createElement("div");
+        titleEl.className = "result-title";
+        titleEl.textContent = itemTitle;
+        body.appendChild(titleEl);
+
+        if (itemSub) {
+          var subEl = document.createElement("div");
+          subEl.className = "result-sub";
+          subEl.textContent = itemSub;
+          body.appendChild(subEl);
+        }
+
+        var badges = document.createElement("div");
+        badges.className = "result-badges";
+
+        if (sourceLabel) {
+          var srcPill = document.createElement("span");
+          srcPill.className = "pill " + (
+            itemSource === "youtube"
+              ? "youtube"
+              : (itemSource === "twitch" ? "twitch" : (itemSource === "jellyfin" ? "jellyfin" : ""))
+          );
+          srcPill.textContent = sourceLabel.toUpperCase();
+          badges.appendChild(srcPill);
+        }
+
+        var typePill = document.createElement("span");
+        typePill.className = "pill " + (itemType === "audio" ? "audio" : (itemType === "live" ? "live" : ""));
+        typePill.textContent = displayType.toUpperCase();
+        badges.appendChild(typePill);
+
+        var durStr = formatDuration(itemDuration);
+        if (durStr) {
+          var durPill = document.createElement("span");
+          durPill.className = "pill duration";
+          durPill.textContent = durStr;
+          badges.appendChild(durPill);
+        }
+
+        body.appendChild(badges);
+        card.appendChild(body);
+
+        var actions = document.createElement("div");
+        actions.className = "result-actions";
+
+        var entryObj = {
+          url: itemUrl,
+          title: itemTitle,
+          artist: raw.artist || itemSub,
+          mediaType: itemType,
+          duration: itemDuration,
+          thumbnailUrl: itemThumb,
+          sourceId: raw.sourceId || "",
+          jellyfinItemId: raw.jellyfinItemId || ""
+        };
+
+        var playNowBtn = document.createElement("button");
+        playNowBtn.type = "button";
+        playNowBtn.className = "play-now sm";
+        playNowBtn.setAttribute("data-role", "play-now-room");
+        playNowBtn.textContent = "Sofort abspielen";
+        playNowBtn.title = "Sofort in " + rLabel + " abspielen";
+        playNowBtn.addEventListener("click", function () {
+          sendToRoom(entryObj, playNowBtn, remoteMsg, true);
+        });
+        actions.appendChild(playNowBtn);
+
+        var sendBtn = document.createElement("button");
+        sendBtn.type = "button";
+        sendBtn.className = "primary sm";
+        sendBtn.setAttribute("data-role", "send-room");
+        sendBtn.textContent = "+ Warteschlange";
+        sendBtn.title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
+        sendBtn.addEventListener("click", function () {
+          sendToRoom(entryObj, sendBtn, remoteMsg, false);
+        });
+        actions.appendChild(sendBtn);
+
+        var catBtn = document.createElement("button");
+        catBtn.type = "button";
+        catBtn.className = "sec sm";
+        catBtn.textContent = "+ Globaler Katalog";
+        catBtn.addEventListener("click", function () {
+          addSearchEntryToCatalog(entryObj, catBtn);
+        });
+        actions.appendChild(catBtn);
+
+        card.appendChild(actions);
+        return card;
+      }
+
       function renderSearchResults(items, queryText) {
         clearNode(searchResults);
         if (!items.length) {
@@ -1180,140 +1745,143 @@ PORTAL_HTML = r"""<!doctype html>
           empty.className = "sub";
           empty.textContent = queryText
             ? "Keine Treffer f\u00fcr \u201e" + queryText + "\u201c gefunden."
-            : "Gib oben einen Suchbegriff ein (z. B. Filmtitel, Serie, Song, YouTube-Suche oder Twitch-Kanalname).";
+            : "Gib oben einen Suchbegriff ein (z. B. Filmtitel, Serie, Song, YouTube-Suche oder Twitch-Kanalname) oder klicke auf \u201eSerien\u201c.";
           searchResults.appendChild(empty);
           return;
         }
 
         var rLabel = formatRoomLabel(getSelectedRoom());
-        items.forEach(function (raw) {
-          var itemUrl = raw.url || raw.streamUrl || raw.sourceUrl || "";
-          var itemTitle = raw.title || raw.name || itemUrl || "Unbekannter Titel";
-          var itemSub = raw.subtitle || raw.artist || raw.channel || raw.seriesName || "";
-          var itemType = String(raw.mediaType || "video").toLowerCase();
-          var displayType = String(raw.itemType || raw.mediaType || "video").toLowerCase();
-          var itemSource = String(raw.source || "").toLowerCase();
-          var sourceLabel = String(raw.sourceName || raw.source || "").trim();
-          var itemThumb = raw.thumbnailUrl || raw.thumbUrl || raw.thumbnail || raw.imageUrl || "";
-          var itemDuration = Number(raw.duration || 0) || 0;
+        var entries = [];
+        var seriesByKey = {};
 
-          var card = document.createElement("article");
-          card.className = "result-card";
+        for (var i = 0; i < items.length; i++) {
+          var raw = items[i];
+          var rawSeries = String(raw.seriesName || "").trim();
+          var rawSeason = Math.max(0, Number(raw.seasonNumber || 0) || 0);
+          var rawEp = Math.max(0, Number(raw.episodeNumber || 0) || 0);
+          var isEpType = String(raw.itemType || "").toLowerCase() === "episode";
 
-          var thumbBox = document.createElement("div");
-          thumbBox.className = "result-thumb";
-          var fallbackLabel = itemType === "audio"
-            ? "AUDIO"
-            : (itemSource === "twitch" ? "TWITCH" : (itemSource === "youtube" ? "YOUTUBE" : "VIDEO"));
-          if (isSafeImageUrl(itemThumb)) {
-            var img = document.createElement("img");
-            img.src = itemThumb;
-            img.alt = "";
-            img.loading = "lazy";
-            img.referrerPolicy = "no-referrer";
-            img.addEventListener("error", function () {
-              clearNode(thumbBox);
-              thumbBox.textContent = fallbackLabel;
+          if (!rawSeries && (isEpType || /\bS\d{1,2}E\d{1,3}\b/i.test(String(raw.title || "")))) {
+            var parsed = parseSeriesEpisodeFromTitle(raw.title || raw.name || "");
+            if (parsed.seriesName) {
+              rawSeries = parsed.seriesName;
+              if (!rawSeason) rawSeason = parsed.seasonNumber;
+              if (!rawEp) rawEp = parsed.episodeNumber;
+            }
+          }
+
+          if (rawSeries) {
+            var sKey = rawSeries.toLowerCase();
+            var grp = seriesByKey[sKey];
+            if (!grp) {
+              grp = {
+                name: rawSeries,
+                thumbnailUrl: "",
+                seasonsMap: {}
+              };
+              seriesByKey[sKey] = grp;
+              entries.push({ kind: "series", group: grp });
+            }
+            var epThumb = raw.thumbnailUrl || raw.thumbUrl || raw.thumbnail || raw.imageUrl || "";
+            if (!grp.thumbnailUrl && isSafeImageUrl(epThumb)) {
+              grp.thumbnailUrl = epThumb;
+            }
+            var seasonKey = String(rawSeason);
+            if (!grp.seasonsMap[seasonKey]) {
+              grp.seasonsMap[seasonKey] = { seasonNumber: rawSeason, episodes: [] };
+            }
+            grp.seasonsMap[seasonKey].episodes.push({
+              slot: typeof raw.slot === "number" ? raw.slot : 0,
+              title: raw.title || raw.name || raw.url || "Episode",
+              subtitle: raw.subtitle || "",
+              artist: raw.artist || rawSeries,
+              duration: Number(raw.duration || 0) || 0,
+              mediaType: String(raw.mediaType || "video").toLowerCase(),
+              seasonNumber: rawSeason,
+              episodeNumber: rawEp,
+              url: raw.url || raw.streamUrl || raw.sourceUrl || "",
+              thumbnailUrl: epThumb,
+              sourceId: raw.sourceId || "",
+              jellyfinItemId: raw.jellyfinItemId || ""
             });
-            thumbBox.appendChild(img);
           } else {
-            thumbBox.textContent = fallbackLabel;
+            entries.push({ kind: "item", raw: raw });
           }
-          card.appendChild(thumbBox);
+        }
 
-          var body = document.createElement("div");
-          body.className = "result-body";
-
-          var titleEl = document.createElement("div");
-          titleEl.className = "result-title";
-          titleEl.textContent = itemTitle;
-          body.appendChild(titleEl);
-
-          if (itemSub) {
-            var subEl = document.createElement("div");
-            subEl.className = "result-sub";
-            subEl.textContent = itemSub;
-            body.appendChild(subEl);
-          }
-
-          var badges = document.createElement("div");
-          badges.className = "result-badges";
-
-          if (sourceLabel) {
-            var srcPill = document.createElement("span");
-            srcPill.className = "pill " + (
-              itemSource === "youtube"
-                ? "youtube"
-                : (itemSource === "twitch" ? "twitch" : (itemSource === "jellyfin" ? "jellyfin" : ""))
+        var autoExpandSingleSeries = entries.length === 1 && entries[0].kind === "series";
+        for (var eIdx = 0; eIdx < entries.length; eIdx++) {
+          var entry = entries[eIdx];
+          if (entry.kind === "series") {
+            var seasonKeys = Object.keys(entry.group.seasonsMap);
+            var seasonsArr = [];
+            for (var sk = 0; sk < seasonKeys.length; sk++) {
+              seasonsArr.push(entry.group.seasonsMap[seasonKeys[sk]]);
+            }
+            searchResults.appendChild(
+              buildSeriesCardElement(
+                {
+                  name: entry.group.name,
+                  thumbnailUrl: entry.group.thumbnailUrl,
+                  seasons: seasonsArr
+                },
+                autoExpandSingleSeries
+              )
             );
-            srcPill.textContent = sourceLabel.toUpperCase();
-            badges.appendChild(srcPill);
+          } else {
+            searchResults.appendChild(buildFlatResultCardElement(entry.raw, rLabel));
           }
+        }
+      }
 
-          var typePill = document.createElement("span");
-          typePill.className = "pill " + (itemType === "audio" ? "audio" : (itemType === "live" ? "live" : ""));
-          typePill.textContent = displayType.toUpperCase();
-          badges.appendChild(typePill);
+      function executeSeriesBrowse() {
+        var q = (liveQuery.value || "").trim();
+        updateDirectUrlBar();
+        if (!searchEnabled) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = "Die \u00f6ffentliche Live-Suche ist aktuell deaktiviert.";
+          return;
+        }
 
-          var durStr = formatDuration(itemDuration);
-          if (durStr) {
-            var durPill = document.createElement("span");
-            durPill.className = "pill duration";
-            durPill.textContent = durStr;
-            badges.appendChild(durPill);
-          }
+        var seq = ++lastSearchSeq;
+        var endpoint = q ? ("/api/v1/series?q=" + encodeURIComponent(q)) : "/api/v1/series";
 
-          body.appendChild(badges);
-          card.appendChild(body);
+        liveSearchBtn.disabled = true;
+        remoteMsg.className = "msg info";
+        remoteMsg.textContent = q ? ("Lade Serien f\u00fcr \u201e" + q + "\u201c\u2026") : "Lade alle Serien\u2026";
 
-          var actions = document.createElement("div");
-          actions.className = "result-actions";
-
-          var entryObj = {
-            url: itemUrl,
-            title: itemTitle,
-            artist: raw.artist || itemSub,
-            mediaType: itemType,
-            duration: itemDuration,
-            thumbnailUrl: itemThumb,
-            sourceId: raw.sourceId || "",
-            jellyfinItemId: raw.jellyfinItemId || ""
-          };
-
-          var playNowBtn = document.createElement("button");
-          playNowBtn.type = "button";
-          playNowBtn.className = "play-now sm";
-          playNowBtn.setAttribute("data-role", "play-now-room");
-          playNowBtn.textContent = "Sofort abspielen";
-          playNowBtn.title = "Sofort in " + rLabel + " abspielen";
-          playNowBtn.addEventListener("click", function () {
-            sendToRoom(entryObj, playNowBtn, remoteMsg, true);
+        fetch(endpoint)
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (seq !== lastSearchSeq) return;
+            liveSearchBtn.disabled = false;
+            if (res.status === 403) {
+              searchEnabled = false;
+              searchDisabledNotice.classList.remove("hidden");
+              remoteMsg.className = "msg err";
+              remoteMsg.textContent = extractErrorMsg(res.body, "Serien-Ansicht ist auf diesem Server deaktiviert.");
+              renderSeriesCards([], q);
+              return;
+            }
+            if (res.status >= 200 && res.status < 300) {
+              var list = Array.isArray(res.body && res.body.series) ? res.body.series : [];
+              remoteMsg.className = "msg";
+              remoteMsg.textContent = list.length
+                ? (list.length === 1 ? "1 Serie gefunden." : (String(list.length) + " Serien gefunden."))
+                : "";
+              renderSeriesCards(list, q);
+            } else {
+              remoteMsg.className = "msg err";
+              remoteMsg.textContent = extractErrorMsg(res.body, "Serien konnten nicht geladen werden (HTTP " + res.status + ").");
+              clearNode(searchResults);
+            }
+          })
+          .catch(function () {
+            if (seq !== lastSearchSeq) return;
+            liveSearchBtn.disabled = false;
+            remoteMsg.className = "msg err";
+            remoteMsg.textContent = "Netzwerkfehler beim Laden der Serien.";
           });
-          actions.appendChild(playNowBtn);
-
-          var sendBtn = document.createElement("button");
-          sendBtn.type = "button";
-          sendBtn.className = "primary sm";
-          sendBtn.setAttribute("data-role", "send-room");
-          sendBtn.textContent = "+ Warteschlange";
-          sendBtn.title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
-          sendBtn.addEventListener("click", function () {
-            sendToRoom(entryObj, sendBtn, remoteMsg, false);
-          });
-          actions.appendChild(sendBtn);
-
-          var catBtn = document.createElement("button");
-          catBtn.type = "button";
-          catBtn.className = "sec sm";
-          catBtn.textContent = "+ Globaler Katalog";
-          catBtn.addEventListener("click", function () {
-            addSearchEntryToCatalog(entryObj, catBtn);
-          });
-          actions.appendChild(catBtn);
-
-          card.appendChild(actions);
-          searchResults.appendChild(card);
-        });
       }
 
       function updateDirectUrlBar() {
@@ -1424,13 +1992,28 @@ PORTAL_HTML = r"""<!doctype html>
           clearTimeout(searchDebounceTimer);
           searchDebounceTimer = null;
         }
-        executeLiveSearch(true);
+        if (activeFilter === "series" && !normalizeMediaUrl((liveQuery.value || "").trim())) {
+          executeSeriesBrowse();
+        } else {
+          executeLiveSearch(true);
+        }
       });
 
       liveQuery.addEventListener("input", function () {
         updateDirectUrlBar();
         if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
         var val = (liveQuery.value || "").trim();
+        if (activeFilter === "series") {
+          if (normalizeMediaUrl(val)) return;
+          if (!val) {
+            executeSeriesBrowse();
+            return;
+          }
+          searchDebounceTimer = setTimeout(function () {
+            executeSeriesBrowse();
+          }, 350);
+          return;
+        }
         if (!val) {
           executeLiveSearch(false);
           return;
@@ -1453,8 +2036,18 @@ PORTAL_HTML = r"""<!doctype html>
           allBtns[i].classList.toggle("active", isAct);
           allBtns[i].setAttribute("aria-pressed", isAct ? "true" : "false");
         }
-        if ((liveQuery.value || "").trim().length >= 2) {
+        if (searchDebounceTimer) {
+          clearTimeout(searchDebounceTimer);
+          searchDebounceTimer = null;
+        }
+        if (activeFilter === "series") {
+          executeSeriesBrowse();
+        } else if ((liveQuery.value || "").trim().length >= 2) {
           executeLiveSearch(true);
+        } else {
+          remoteMsg.className = "msg";
+          remoteMsg.textContent = "";
+          renderSearchResults([], "");
         }
       });
 

@@ -17,9 +17,9 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat Showcase & Documentation World (v1.6.4)
+    /// Builds a complete, ready-to-upload English VRChat Showcase & Documentation World (v1.6.5)
     /// (PC, Quest/Android, iOS) demonstrating all VR-Video differentiation features:
-    /// YouTube VOD/Live & Twitch Livestreams, In-World VR Search / Live Filter / A-Z Jump,
+    /// YouTube VOD/Live & Twitch Livestreams, Full 2,048-Item In-World Search & Series -> Season -> Episode Grouping,
     /// Copyable Short /r/1..16 Remote URLs + Side QR, Cover-Art + 5 GPU Visualizer themes, Real-Time GPU Ambilight,
     /// 3D SBS/OU Cinema & Comfort, Synced SRT/VTT Subtitles, YouTube Chapters & SponsorBlock,
     /// Quest/iOS Smart-Transcode, Fair-Queue / Vote-to-Skip / Approval, and 3 Drop-In Creator Prefab Skins.
@@ -641,8 +641,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(6.6f, 0.62f),
                 cyan,
-                "VR-VIDEO v1.6.4  |  NEXT-GEN VRCHAT CINEMA, LIVESTREAMS & VISUALIZER",
-                "In-World VR Search & A-Z Jump  |  Copyable /r/1..16 URLs  |  YouTube & Twitch Live  |  Ambilight  |  CC",
+                "VR-VIDEO v1.6.5  |  NEXT-GEN VRCHAT CINEMA, LIVESTREAMS & VISUALIZER",
+                "Full 2,048-Item In-World Search  |  Series -> Season -> Episode Grouping  |  /r/1..16 QR  |  Ambilight  |  CC",
                 frameMat);
 
             // 2. Side Screen Sync Plaque above SideWallScreen
@@ -665,8 +665,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(0.86f, 0.34f),
                 emerald,
-                "VR-VIDEO v1.6.4 CONTROL DECK",
-                "4 Tabs  |  In-World VR Search & A-Z  |  Copyable /r/ URL & QR",
+                "VR-VIDEO v1.6.5 CONTROL DECK",
+                "4 Tabs  |  Full 2,048-Item Search & Series Folders  |  /r/ URL & QR",
                 frameMat);
 
             // 4. Front-Left Freestanding Welcome Monolith (faces SpawnPoint directly)
@@ -677,13 +677,13 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -35f, 0f),
                 new Vector2(3.4f, 2.05f),
                 cyan,
-                "WELCOME  |  VR-VIDEO v1.6.4 SHOWCASE",
-                "VR-First Cinema, Livestreams, In-World Search & Visualizer",
-                "<b>VR-Video v1.6.4</b> is an open, update-stable VRChat cinema, livestream, and club player built for PC, Quest/Android, and iOS -- 100% usable inside VR without a phone, with optional NethServer 8 (NS8) superpowers:\n\n" +
-                "  <color=#7DD3FC><b>- VR-First In-World Search & A-Z Jump:</b></color> Search Playlists by title/artist, filter <b>Live / Audio / Video</b>, and jump 2,048-slot Server Lists with 1-click <b>A-D / E-I / J-N / O-S / T-Z</b> buttons -- no phone needed.\n" +
-                "  <color=#7DD3FC><b>- Copyable Short URLs (/r/1../r/16) + Side QR:</b></color> Every instance auto-activates a Room 01-16 with a clickable read-only short URL (<b>/r/1</b>..<b>/r/16</b>) to copy in VR/Desktop or scan via QR for YouTube, <b>Twitch Live</b> & Jellyfin 1-Click Play Now.\n" +
+                "WELCOME  |  VR-VIDEO v1.6.5 SHOWCASE",
+                "VR-First Cinema, Full 2,048-Item Search & Series Grouping",
+                "<b>VR-Video v1.6.5</b> is an open, update-stable VRChat cinema, livestream, and club player built for PC, Quest/Android, and iOS -- 100% usable inside VR without a phone, with optional NethServer 8 (NS8) superpowers:\n\n" +
+                "  <color=#7DD3FC><b>- Full 2,048-Item In-World Search & Series -> Season -> Episode Grouping:</b></color> Search ALL 2,048 server-list slots instantly across every page, browse 2-level <b>[SERIES]</b> folders in exact <b>S01E01</b> order, or filter Playlists by <b>Live / Audio / Video</b>.\n" +
+                "  <color=#7DD3FC><b>- Copyable Short URLs (/r/1../r/16) + Side QR:</b></color> Every instance auto-activates a Room 01-16 with a clickable read-only short URL (<b>/r/1</b>..<b>/r/16</b>) to copy in VR/Desktop or scan via QR for YouTube, <b>Twitch Live</b> & grouped Jellyfin Series.\n" +
                 "  <color=#7DD3FC><b>- Visuals, Subtitles & Fair-Play:</b></color> Cover-Art cards, <b>5 GPU Visualizer modes</b>, real-time <b>GPU Ambilight</b>, 3D SBS/OU, CC subtitles, chapters, SponsorBlock, Fair Queue, Vote-to-Skip & Approval mode.",
-                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   VPM Package: com.vrvideo.player v1.6.4",
+                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   VPM Package: com.vrvideo.player v1.6.5",
                 frameMat,
                 true);
 
@@ -695,11 +695,11 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 35f, 0f),
                 new Vector2(3.4f, 2.05f),
                 emerald,
-                "LIVE DEMO  |  TEST VR-FIRST SEARCH & /r/ REMOTE",
-                "Try VR-Video v1.6.4 at the Control Deck",
+                "LIVE DEMO  |  TEST FULL 2,048-ITEM SEARCH & SERIES",
+                "Try VR-Video v1.6.5 at the Control Deck",
                 "Walk up to the center 4-Tab Control Deck (100% usable inside VR without a phone!) and test live:\n\n" +
-                "  <color=#6EE7B7><b>[1] Copyable Short URLs (/r/1../r/16) + Side QR:</b></color> Click the short URL field (<b>https://vrvideo.bls-isp.net/r/1</b>..<b>/r/16</b>) on the Side QR wing or Tab 3 to copy right in VR/Desktop, or scan the QR on your phone for 1-Click Play Now.\n" +
-                "  <color=#6EE7B7><b>[2] In-World VR Search, Live Filter & A-Z Jump:</b></color> Open <b>Playlists</b> (Tab 1) to type with the VR keyboard and cycle <b>Filter: All / Live / Audio / Video</b>, or open <b>Server Lists</b> (Tab 2) to filter and 1-click <b>A-D..T-Z</b> jump across 2,048 slots.\n" +
+                "  <color=#6EE7B7><b>[1] Full 2,048-Item In-World Search & Series Folders (Tab 2):</b></color> Open <b>Server Lists</b> to search ALL 2,048 items across all 32 pages with the VR keyboard, open <b>[SERIES]</b> folders for ordered <b>S01E01..</b> episodes, and return with <b>< Series</b>.\n" +
+                "  <color=#6EE7B7><b>[2] Copyable Short URLs (/r/1../r/16) + Side QR:</b></color> Click the short URL field (<b>https://vrvideo.bls-isp.net/r/1</b>..<b>/r/16</b>) on the Side QR wing or Tab 3 to copy right in VR/Desktop, or scan QR for grouped Series -> Season -> Episode cards.\n" +
                 "  <color=#6EE7B7><b>[3] Cover-Art, 5 Visualizers, Ambilight & 3D (Tab 3):</b></color> Play any <b>[AUDIO] Demo MP3</b> and cycle all 5 GPU themes, or toggle 3D SBS/OU, 21:9/4:3 Aspect, Ambilight, Spatial Audio & <b>CC Subtitles</b>.\n" +
                 "  <color=#6EE7B7><b>[4] Fair-Play & Chapters (Tab 0):</b></color> Toggle <b>Fair Queue</b>, cast a <b>Vote Skip</b>, test <b>Lock: Approval</b>, or jump chapters & auto-skip sponsors.",
                 "Tip: Enable \"Allow Untrusted URLs\" in VRChat Settings -> Comfort & Safety",
@@ -757,7 +757,7 @@ namespace VRVideo.TestWorld
                 "REMOTE, SUBTITLES & FAIR-PLAY  |  03 OF 03",
                 "QR Smartphone Remote, Subtitles & Moderation",
                 "Designed for lively public hangouts, cinema nights, and DJ clubs without chaos:\n\n" +
-                "  <color=#FCD34D><b>- VR-First Search, A-Z Jump & Copyable /r/1..16 Remote:</b></color> Search Playlists (with <b>Live / Audio / Video</b> filter) and jump 2,048-slot Server Lists via <b>A-D..T-Z</b> directly in VR -- or copy the short <b>/r/1</b>..<b>/r/16</b> URL / scan Side QR for phone search.\n" +
+                "  <color=#FCD34D><b>- Full 2,048-Item In-World Search & Series -> Season -> Episode Grouping:</b></color> Search ALL 2,048 server-list items across every page in VR, browse <b>[SERIES]</b> folders in episode order, or use <b>/r/1</b>..<b>/r/16</b> QR remote.\n" +
                 "  <color=#FCD34D><b>- Synced SRT/VTT Subtitles (CC):</b></color> Optional local subtitle overlay below the main screen with S / M / L font sizes and O(log N) binary-search sync.\n" +
                 "  <color=#FCD34D><b>- YouTube Chapters & SponsorBlock:</b></color> Skip cleanly between chapters or enable synced owner auto-skip for sponsor segments.\n" +
                 "  <color=#FCD34D><b>- Social Fair-Play:</b></color> Toggle <b>Round-Robin Fair Queue</b> so nobody hogs the playlist, <b>Vote-to-Skip</b> (50% quorum), and <b>Lock: Approval</b> (guests propose, hosts Approve/Reject).",
@@ -765,7 +765,7 @@ namespace VRVideo.TestWorld
                 frameMat,
                 false);
 
-            // 9. Right Wall #1 -- Comparison: VR-Video v1.6.4 vs. Traditional VRChat Players
+            // 9. Right Wall #1 -- Comparison: VR-Video v1.6.5 vs. Traditional VRChat Players
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_04_Comparison",
@@ -773,17 +773,17 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.2f, 2.45f),
                 rose,
-                "COMPARISON  |  WHY VR-VIDEO v1.6.4 STANDS OUT",
-                "VR-Video v1.6.4 vs. Traditional VRChat Players",
+                "COMPARISON  |  WHY VR-VIDEO v1.6.5 STANDS OUT",
+                "VR-Video v1.6.5 vs. Traditional VRChat Players",
                 "<color=#FDA4AF><b>Zero-Reupload Resilience, Livestreams & Quest Support</b></color>\n" +
                 "  <color=#94A3B8>[Traditional]</color> Worlds break on YouTube/Twitch changes; Quest fails on HEVC/MKV/AC3.\n" +
                 "  <color=#6EE7B7>[VR-Video]   </color> Central NS8 yt-dlp + YouTube/Twitch Live HLS + Quest Smart-Transcode.\n\n" +
                 "<color=#FDA4AF><b>Visuals, Cover-Art, Ambilight & 3D Comfort</b></color>\n" +
                 "  <color=#94A3B8>[Traditional]</color> Black audio screens; no GPU room glow, 3D SBS/OU, or gamma.\n" +
                 "  <color=#6EE7B7>[VR-Video]   </color> Cover-Art card + 5 AudioLink GPU themes + 9-tap GPU Ambilight + 3D/Aspect.\n\n" +
-                "<color=#FDA4AF><b>VR-First In-World Search, Copyable /r/ URLs & Subtitles</b></color>\n" +
-                "  <color=#94A3B8>[Traditional]</color> Endless paging or phone-only search; no synced subtitles or chapters.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> In-VR Search + Live Filter + A-Z Jump + Copyable /r/1..16 + Side QR + CC.\n\n" +
+                "<color=#FDA4AF><b>Full 2,048-Item In-World Search, Series Grouping & /r/ Remote</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Endless paging, flat ungrouped episodes, or phone-only search; no CC.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Full 2,048-Item Search + Series -> Season -> Episode Grouping + /r/1..16 + CC.\n\n" +
                 "<color=#FDA4AF><b>Public Instance Fair-Play & Moderation</b></color>\n" +
                 "  <color=#94A3B8>[Traditional]</color> All-or-nothing lock; one user floods the queue.\n" +
                 "  <color=#6EE7B7>[VR-Video]   </color> Round-Robin Fair Queue, Vote-to-Skip quorum & Approval submission queue.",
@@ -801,7 +801,7 @@ namespace VRVideo.TestWorld
                 indigo,
                 "FOR WORLD CREATORS  |  3 DROP-IN PREFAB SKINS",
                 "Install in 60 Seconds via VCC / VPM",
-                "Add <b>com.vrvideo.player v1.6.4</b> via VRChat Creator Companion (VCC) and drag in one of <b>3 self-contained Creator Prefab Skins</b>:\n\n" +
+                "Add <b>com.vrvideo.player v1.6.5</b> via VRChat Creator Companion (VCC) and drag in one of <b>3 self-contained Creator Prefab Skins</b>:\n\n" +
                 "  <color=#A5B4FC><b>1. VRVideo_ModernGlass.prefab:</b></color> Sleek floating dark-glass 4-tab panel + 16:9 screen + subtle Ambilight rim + subtitle bar.\n" +
                 "  <color=#A5B4FC><b>2. VRVideo_CinemaConsole.prefab:</b></color> Tilted cinema podium + widescreen bezel + room Ambilight panels + subtitle bar.\n" +
                 "  <color=#A5B4FC><b>3. VRVideo_ClubDJDeck.prefab:</b></color> Compact DJ desk + 2 AudioLink visualizer pillars + Club Plasma & Vivid Ambilight preset.\n\n" +

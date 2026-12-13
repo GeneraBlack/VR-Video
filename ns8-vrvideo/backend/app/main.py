@@ -71,7 +71,7 @@ from .rooms import (
     RoomPinRequest,
     RoomSlotNotFoundError,
 )
-from .search import LiveSearchService, redact_api_key
+from .search import LiveSearchService, redact_api_key, sanitize_search_query
 from .security import UnsafeUrlError, validate_external_url_async
 from .server_lists import ServerListManager
 from .store import StateStore
@@ -1037,6 +1037,13 @@ def create_app(
             headers={"Cache-Control": "public, max-age=30"},
         )
 
+    @app.get("/api/v1/server-lists/search-index.json")
+    async def get_server_lists_search_index() -> JSONResponse:
+        return JSONResponse(
+            content=runtime.server_list_manager.search_index.model_dump(mode="json"),
+            headers={"Cache-Control": "public, max-age=30"},
+        )
+
     @app.get("/api/v1/server-lists/p/{page}.json")
     async def get_server_lists_page(page: int) -> JSONResponse:
         if page < 0 or page >= MAX_SERVER_LIST_PAGES:
@@ -1308,6 +1315,29 @@ def create_app(
             cached_entries=list(runtime.server_list_manager._slots.values()),
         )
         return JSONResponse(content=payload.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/v1/series")
+    async def list_grouped_series(
+        request: Request,
+        q: str = Query(default="", max_length=120),
+        limit: int = Query(default=100, ge=1, le=200),
+    ) -> JSONResponse:
+        if not runtime.settings.enablePublicSearch:
+            return _error_response(403, "INVALID_URL", "Public live search is disabled on this server.")
+        client_ip = _get_client_ip(request)
+        if not runtime.search_rate_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Search rate limit exceeded. Please retry shortly.")
+        clean_q = sanitize_search_query(q)
+        series = runtime.server_list_manager.get_grouped_series(clean_q, limit=limit)
+        return JSONResponse(
+            content={
+                "protocolVersion": PROTOCOL_VERSION,
+                "query": clean_q,
+                "count": len(series),
+                "series": series,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     # ------------------------------------------------------------------
     # Web-Remote Rooms (v1.4): 16 isolated channels + QR codes

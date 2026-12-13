@@ -213,6 +213,9 @@ class ServerListEntrySource(BaseModel):
     jellyfinBaseUrl: str = ""
     jellyfinApiKey: str = ""
     mediaSource: dict[str, Any] | None = None
+    seriesName: str = ""
+    seasonNumber: int = 0
+    episodeNumber: int = 0
 
 
 class ServerListSourceConfig(BaseModel):
@@ -236,6 +239,15 @@ class ServerListSourceConfig(BaseModel):
     entries: list[ServerListEntrySource] = Field(default_factory=list)
 
 
+class ServerListGroupSummary(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    startSlot: int = Field(ge=0, le=2047)
+    itemCount: int = Field(ge=1, le=2048)
+    seasonCount: int = Field(default=1, ge=1)
+
+
 class ServerListSummary(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -244,6 +256,18 @@ class ServerListSummary(BaseModel):
     kind: ServerListKind
     startSlot: int = Field(ge=0, le=2047)
     itemCount: int = Field(ge=0, le=2048)
+    groups: list[ServerListGroupSummary] = Field(default_factory=list)
+
+
+class ServerListSearchIndexPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    protocolVersion: Literal[1] = 1
+    revision: int = Field(default=0, ge=0)
+    maxSlots: int = Field(default=2048, ge=1, le=2048)
+    totalItems: int = Field(default=0, ge=0)
+    titles: list[str] = Field(default_factory=list)
+    mediaTypes: list[int] = Field(default_factory=list)
 
 
 class ServerListIndexPayload(BaseModel):
@@ -272,6 +296,9 @@ class ServerListItem(BaseModel):
     sourceUrl: str = Field(default="", max_length=2048)
     hasThumbnail: bool = False
     hasSubtitles: bool = False
+    seriesName: str = ""
+    seasonNumber: int = 0
+    episodeNumber: int = 0
 
 
 class ServerListPagePayload(BaseModel):
@@ -301,6 +328,9 @@ class ResolvedServerListTarget(BaseModel):
     jellyfinBaseUrl: str = ""
     jellyfinApiKey: str = ""
     mediaSource: dict[str, Any] | None = None
+    seriesName: str = ""
+    seasonNumber: int = 0
+    episodeNumber: int = 0
 
 
 class CommunitySubmission(BaseModel):

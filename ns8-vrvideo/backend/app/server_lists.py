@@ -4,8 +4,9 @@ import asyncio
 import json
 import logging
 import math
+import re
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -14,9 +15,11 @@ from .models import (
     MediaType,
     ResolvedServerListTarget,
     ServerListEntrySource,
+    ServerListGroupSummary,
     ServerListIndexPayload,
     ServerListItem,
     ServerListPagePayload,
+    ServerListSearchIndexPayload,
     ServerListSourceConfig,
     ServerListSummary,
     ServerSettings,
@@ -32,6 +35,63 @@ logger = logging.getLogger(__name__)
 MAX_REMOTE_CATALOG_BYTES = 16 * 1024 * 1024
 JELLYFIN_PAGE_BATCH = 200
 UI_ROW_ALIGNMENT = 8
+_SERIES_EPISODE_RE = re.compile(r"^(.*?)\s+S(\d{1,2})E(\d{1,3})\b", re.IGNORECASE)
+_SEASON_EPISODE_CODE_RE = re.compile(r"\bS(\d{1,2})E(\d{1,3})\b", re.IGNORECASE)
+_MEDIA_TYPE_TO_INT: dict[str, int] = {
+    "video": 0,
+    "audio": 1,
+    "live": 2,
+}
+_REDACTED_QUERY_KEYS: frozenset[str] = frozenset({"api_key", "apikey", "token", "x-emby-token"})
+
+
+def _coerce_nonneg_int(val: Any) -> int | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return max(0, val)
+    if isinstance(val, float):
+        return max(0, int(val))
+    if isinstance(val, str):
+        s = val.strip()
+        if s.isdigit():
+            return max(0, int(s))
+    return None
+
+
+def extract_series_episode_info(
+    title: str,
+    series_name: str = "",
+    season_num: Any = None,
+    ep_num: Any = None,
+) -> tuple[str, int, int]:
+    """Extract normalized (seriesName, seasonNumber, episodeNumber) with SxxEyy title fallback."""
+    clean_title = str(title or "").strip()
+    clean_series = str(series_name or "").strip()
+    season = _coerce_nonneg_int(season_num)
+    episode = _coerce_nonneg_int(ep_num)
+
+    if not clean_series and clean_title:
+        match = _SERIES_EPISODE_RE.match(clean_title)
+        if match:
+            candidate = match.group(1).strip().rstrip("-\u2013\u2014").strip()
+            if candidate:
+                clean_series = candidate
+                if season is None:
+                    season = int(match.group(2))
+                if episode is None:
+                    episode = int(match.group(3))
+    elif clean_series and (season is None or episode is None) and clean_title:
+        code_match = _SEASON_EPISODE_CODE_RE.search(clean_title)
+        if code_match:
+            if season is None:
+                season = int(code_match.group(1))
+            if episode is None:
+                episode = int(code_match.group(2))
+
+    if not clean_series:
+        return "", 0, 0
+    return clean_series[:160], season if season is not None else 0, episode if episode is not None else 0
 
 
 def _format_duration_minutes(seconds: float) -> str:
@@ -70,17 +130,35 @@ def parse_cdnbean_or_generic_items(
         # CDNBean episode schema vs movie schema vs generic schema
         series_name = str(raw.get("SeriesName") or raw.get("seriesName") or "").strip()
         ep_title = str(raw.get("EpisodeTitle") or raw.get("episodeTitle") or "").strip()
-        season_num = raw.get("SeasonNumber") if raw.get("SeasonNumber") is not None else raw.get("ParentIndexNumber")
-        ep_num = raw.get("EpisodeNumber") if raw.get("EpisodeNumber") is not None else raw.get("IndexNumber")
+        season_num = (
+            raw.get("SeasonNumber")
+            if raw.get("SeasonNumber") is not None
+            else (
+                raw.get("seasonNumber")
+                if raw.get("seasonNumber") is not None
+                else raw.get("ParentIndexNumber")
+            )
+        )
+        ep_num = (
+            raw.get("EpisodeNumber")
+            if raw.get("EpisodeNumber") is not None
+            else (
+                raw.get("episodeNumber")
+                if raw.get("episodeNumber") is not None
+                else raw.get("IndexNumber")
+            )
+        )
         base_title = str(raw.get("title") or raw.get("Title") or raw.get("Name") or "").strip()
         year = raw.get("Year") or raw.get("ProductionYear")
 
+        c_season = _coerce_nonneg_int(season_num)
+        c_ep = _coerce_nonneg_int(ep_num)
         if series_name:
             code = ""
-            if isinstance(season_num, int) and isinstance(ep_num, int):
-                code = f" S{season_num:02d}E{ep_num:02d}"
-            elif isinstance(ep_num, int):
-                code = f" E{ep_num:02d}"
+            if c_season is not None and c_ep is not None:
+                code = f" S{c_season:02d}E{c_ep:02d}"
+            elif c_ep is not None:
+                code = f" E{c_ep:02d}"
             label = f"{series_name}{code}"
             if ep_title and ep_title.lower() not in label.lower():
                 label = f"{label} - {ep_title}"
@@ -89,6 +167,13 @@ def parse_cdnbean_or_generic_items(
             title = base_title or url
             if isinstance(year, int) and year > 1800 and f"({year})" not in title:
                 title = f"{title} ({year})"
+
+        parsed_series, parsed_season, parsed_ep = extract_series_episode_info(
+            title,
+            series_name=series_name,
+            season_num=season_num,
+            ep_num=ep_num,
+        )
 
         dur_seconds = 0.0
         if isinstance(raw.get("duration"), (int, float)) and raw["duration"] > 0:
@@ -160,6 +245,9 @@ def parse_cdnbean_or_generic_items(
                 jellyfinBaseUrl=jf_base_url,
                 jellyfinApiKey=jf_api_key,
                 mediaSource=media_source,
+                seriesName=parsed_series,
+                seasonNumber=parsed_season,
+                episodeNumber=parsed_ep,
             )
         )
     return out
@@ -191,6 +279,13 @@ class ServerListManager:
         )
         self._pages: dict[int, ServerListPagePayload] = {}
         self._slots: dict[int, ResolvedServerListTarget] = {}
+        self._search_index: ServerListSearchIndexPayload = ServerListSearchIndexPayload(
+            revision=self._revision,
+            maxSlots=MAX_SERVER_LIST_SLOTS,
+            totalItems=0,
+            titles=[],
+            mediaTypes=[],
+        )
         self._last_entries_by_id: dict[str, list[ServerListEntrySource]] = {}
 
     def set_http_client(self, client: httpx.AsyncClient | None) -> None:
@@ -201,11 +296,129 @@ class ServerListManager:
         return self._index
 
     @property
+    def search_index(self) -> ServerListSearchIndexPayload:
+        return self._search_index
+
+    @property
     def slot_count(self) -> int:
         return len(self._slots)
 
     def get_slot(self, slot: int) -> ResolvedServerListTarget | None:
         return self._slots.get(slot)
+
+    def get_grouped_series(self, query: str = "", limit: int = 100) -> list[dict[str, Any]]:
+        """Return grouped Series -> Seasons -> Episodes using strictly redacted/proxy URLs."""
+        clean_q = str(query or "").strip().lower()
+        tokens = [t for t in clean_q.split() if t]
+        capped_limit = max(1, min(int(limit), 200))
+
+        buckets: dict[str, dict[str, Any]] = {}
+        for slot in sorted(self._slots):
+            target = self._slots[slot]
+            s_name = target.seriesName.strip()
+            s_season = max(0, int(target.seasonNumber or 0))
+            s_ep = max(0, int(target.episodeNumber or 0))
+            if not s_name:
+                s_name, s_season, s_ep = extract_series_episode_info(target.title)
+            if not s_name:
+                continue
+
+            key = s_name.lower()
+            bucket = buckets.get(key)
+            if bucket is None:
+                bucket = {
+                    "name": s_name,
+                    "listId": target.listId,
+                    "startSlot": slot,
+                    "thumbnailUrl": "",
+                    "hasThumbnail": False,
+                    "episodes": [],
+                }
+                buckets[key] = bucket
+
+            ep_has_thumb = bool(target.thumbnailUrl)
+            ep_thumb_url = f"/api/v1/server-lists/thumb/{slot}.jpg" if ep_has_thumb else ""
+            if ep_has_thumb and not bucket["thumbnailUrl"]:
+                bucket["thumbnailUrl"] = ep_thumb_url
+                bucket["hasThumbnail"] = True
+
+            safe_public_url = self._strip_api_key(target.publicSourceUrl or target.sourceUrl)[:2048]
+            bucket["episodes"].append(
+                {
+                    "slot": slot,
+                    "listId": target.listId,
+                    "sourceId": target.listId,
+                    "title": target.title,
+                    "subtitle": target.subtitle,
+                    "duration": max(0.0, float(target.duration or 0.0)),
+                    "mediaType": target.mediaType,
+                    "seriesName": s_name,
+                    "seasonNumber": s_season,
+                    "episodeNumber": s_ep,
+                    "url": safe_public_url,
+                    "sourceUrl": safe_public_url,
+                    "hasThumbnail": ep_has_thumb,
+                    "thumbnailUrl": ep_thumb_url,
+                    "hasSubtitles": bool(target.hasSubtitles),
+                    "jellyfinItemId": target.jellyfinItemId,
+                }
+            )
+
+        out: list[dict[str, Any]] = []
+        for bucket in sorted(buckets.values(), key=lambda b: str(b["name"]).lower()):
+            name_low = str(bucket["name"]).lower()
+            eps: list[dict[str, Any]] = bucket["episodes"]
+            if tokens:
+                if all(tok in name_low for tok in tokens):
+                    matched_eps = eps
+                else:
+                    matched_eps = [
+                        ep
+                        for ep in eps
+                        if all(
+                            tok in f"{name_low} {str(ep['title']).lower()} {str(ep['subtitle']).lower()}"
+                            for tok in tokens
+                        )
+                    ]
+                    if not matched_eps:
+                        continue
+            else:
+                matched_eps = eps
+
+            seasons_map: dict[int, list[dict[str, Any]]] = {}
+            for ep in matched_eps:
+                seasons_map.setdefault(int(ep["seasonNumber"]), []).append(ep)
+
+            seasons_list: list[dict[str, Any]] = []
+            for s_num in sorted(seasons_map):
+                s_eps = sorted(
+                    seasons_map[s_num],
+                    key=lambda e: (int(e["episodeNumber"]), str(e["title"]).lower(), int(e["slot"])),
+                )
+                seasons_list.append(
+                    {
+                        "seasonNumber": s_num,
+                        "episodeCount": len(s_eps),
+                        "episodes": s_eps,
+                    }
+                )
+
+            out.append(
+                {
+                    "name": bucket["name"],
+                    "listId": bucket["listId"],
+                    "startSlot": bucket["startSlot"],
+                    "seasonCount": max(1, len(seasons_list)),
+                    "episodeCount": len(matched_eps),
+                    "hasThumbnail": bool(bucket["hasThumbnail"]),
+                    "thumbnailUrl": bucket["thumbnailUrl"],
+                    "seasons": seasons_list,
+                }
+            )
+            if len(out) >= capped_limit:
+                break
+
+        return out
 
     def get_page(self, page: int) -> ServerListPagePayload:
         existing = self._pages.get(page)
@@ -277,12 +490,61 @@ class ServerListManager:
                 start_slot = cursor
                 count_for_list = 0
 
+                prepared: list[tuple[ServerListEntrySource, str, int, int]] = []
                 for entry in entries:
-                    if cursor >= MAX_SERVER_LIST_SLOTS:
-                        break
                     url = entry.url.strip()
                     if not url:
                         continue
+                    s_name = entry.seriesName.strip()
+                    s_season = max(0, int(entry.seasonNumber or 0))
+                    s_ep = max(0, int(entry.episodeNumber or 0))
+                    if not s_name or (s_season == 0 and s_ep == 0):
+                        s_name, s_season, s_ep = extract_series_episode_info(
+                            entry.title,
+                            series_name=s_name,
+                            season_num=s_season if s_season > 0 else None,
+                            ep_num=s_ep if s_ep > 0 else None,
+                        )
+                    prepared.append((entry, s_name, s_season, s_ep))
+
+                if any(s_name for _, s_name, _, _ in prepared):
+                    prepared.sort(
+                        key=lambda tup: (
+                            tup[1].lower() if tup[1] else "~" + tup[0].title.lower(),
+                            tup[2],
+                            tup[3],
+                            tup[0].title.lower(),
+                        )
+                    )
+
+                list_groups: list[ServerListGroupSummary] = []
+                cur_group_key = ""
+                cur_group_name = ""
+                cur_group_start = 0
+                cur_group_count = 0
+                cur_group_seasons: set[int] = set()
+
+                def _flush_group() -> None:
+                    nonlocal cur_group_key, cur_group_name, cur_group_start, cur_group_count, cur_group_seasons
+                    if cur_group_key and cur_group_count > 0:
+                        list_groups.append(
+                            ServerListGroupSummary(
+                                name=cur_group_name,
+                                startSlot=cur_group_start,
+                                itemCount=cur_group_count,
+                                seasonCount=max(1, len(cur_group_seasons)),
+                            )
+                        )
+                    cur_group_key = ""
+                    cur_group_name = ""
+                    cur_group_start = 0
+                    cur_group_count = 0
+                    cur_group_seasons = set()
+
+                for entry, s_name, s_season, s_ep in prepared:
+                    if cursor >= MAX_SERVER_LIST_SLOTS:
+                        break
+                    url = entry.url.strip()
 
                     media_type = self._resolve_media_type(source, entry, settings)
                     preferred = entry.preferredBackend if entry.preferredBackend != "auto" else source.preferredBackend
@@ -290,11 +552,27 @@ class ServerListManager:
                     subtitle = entry.subtitle.strip()[:160]
                     duration = max(0.0, float(entry.duration or 0.0))
 
-                    public_url = self._strip_api_key(url) if source.apiKey else url
+                    public_url = self._strip_api_key(url)
                     slot = cursor
                     cursor += 1
                     count_for_list += 1
                     total_items += 1
+
+                    g_key = s_name.lower() if s_name else ""
+                    if g_key:
+                        if g_key == cur_group_key:
+                            cur_group_count += 1
+                            if s_season > 0:
+                                cur_group_seasons.add(s_season)
+                        else:
+                            _flush_group()
+                            cur_group_key = g_key
+                            cur_group_name = s_name
+                            cur_group_start = slot
+                            cur_group_count = 1
+                            cur_group_seasons = {s_season} if s_season > 0 else set()
+                    else:
+                        _flush_group()
 
                     new_slots[slot] = ResolvedServerListTarget(
                         slot=slot,
@@ -312,6 +590,9 @@ class ServerListManager:
                         jellyfinBaseUrl=entry.jellyfinBaseUrl,
                         jellyfinApiKey=entry.jellyfinApiKey,
                         mediaSource=entry.mediaSource,
+                        seriesName=s_name,
+                        seasonNumber=s_season,
+                        episodeNumber=s_ep,
                     )
 
                     page_idx = slot // SERVER_LIST_PAGE_SIZE
@@ -327,8 +608,13 @@ class ServerListManager:
                             sourceUrl=public_url[:2048],
                             hasThumbnail=bool(entry.thumbnailUrl),
                             hasSubtitles=bool(entry.hasSubtitles),
+                            seriesName=s_name,
+                            seasonNumber=s_season,
+                            episodeNumber=s_ep,
                         )
                     )
+
+                _flush_group()
 
                 summaries.append(
                     ServerListSummary(
@@ -337,6 +623,7 @@ class ServerListManager:
                         kind=source.kind,
                         startSlot=start_slot,
                         itemCount=count_for_list,
+                        groups=list_groups,
                     )
                 )
 
@@ -361,6 +648,20 @@ class ServerListManager:
                 totalItems=total_items,
                 totalPages=total_pages,
                 lists=summaries,
+            )
+            index_titles: list[str] = [""] * cursor
+            index_media_types: list[int] = [0] * cursor
+            for slot_idx, target in new_slots.items():
+                if 0 <= slot_idx < cursor:
+                    index_titles[slot_idx] = target.title
+                    index_media_types[slot_idx] = _MEDIA_TYPE_TO_INT.get(target.mediaType, 0)
+            self._search_index = ServerListSearchIndexPayload(
+                protocolVersion=1,
+                revision=self._revision,
+                maxSlots=MAX_SERVER_LIST_SLOTS,
+                totalItems=total_items,
+                titles=index_titles,
+                mediaTypes=index_media_types,
             )
             self.store.save_server_lists_revision(self._revision)
             return self._index
@@ -394,10 +695,14 @@ class ServerListManager:
         try:
             while len(results) < limit_cap:
                 batch_limit = min(JELLYFIN_PAGE_BATCH, limit_cap - len(results))
+                item_types_val = source.itemTypes or "Movie"
+                sort_by_val = source.sortBy or "SortName"
+                if "episode" in item_types_val.lower() and sort_by_val == "SortName":
+                    sort_by_val = "SeriesSortName,ParentIndexNumber,IndexNumber"
                 params: dict[str, str | int] = {
                     "recursive": "true",
-                    "includeItemTypes": source.itemTypes or "Movie",
-                    "sortBy": source.sortBy or "SortName",
+                    "includeItemTypes": item_types_val,
+                    "sortBy": sort_by_val,
                     "sortOrder": source.sortOrder or "Ascending",
                     "startIndex": start_index,
                     "limit": batch_limit,
@@ -553,16 +858,21 @@ class ServerListManager:
 
     @staticmethod
     def _strip_api_key(url: str) -> str:
-        idx = url.find("api_key=")
-        if idx < 0:
-            return url
-        prefix = url[:idx].rstrip("&?")
-        rest = url[idx:]
-        amp = rest.find("&")
-        if amp >= 0:
-            joiner = "&" if "?" in prefix else "?"
-            return prefix + joiner + rest[amp + 1 :]
-        return prefix
+        raw = (url or "").strip()
+        if not raw:
+            return ""
+        try:
+            parts = urlsplit(raw)
+        except ValueError:
+            return raw
+        if not parts.query:
+            return raw
+        params = parse_qsl(parts.query, keep_blank_values=True)
+        if not any(k.lower() in _REDACTED_QUERY_KEYS for k, _ in params):
+            return raw
+        kept = [(k, v) for k, v in params if k.lower() not in _REDACTED_QUERY_KEYS]
+        new_query = urlencode(kept, doseq=True)
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, new_query, parts.fragment))
 
     @staticmethod
     def _resolve_media_type(
