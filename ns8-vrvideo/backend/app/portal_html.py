@@ -6,213 +6,328 @@ PORTAL_HTML = r"""<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b111e'/%3E%3Crect x='1' y='1' width='30' height='30' rx='7' fill='none' stroke='%2338bdf8' stroke-opacity='0.5' stroke-width='1.5'/%3E%3Cpolygon points='12,9 24,16 12,23' fill='%2338bdf8'/%3E%3C/svg%3E" />
   <title>VR-Video — Global Catalog &amp; Web Remote</title>
   <style>
     :root {
       color-scheme: dark;
-      --bg: #161616;
-      --surface: #262626;
-      --surface-alt: #1e1e1e;
-      --border: #393939;
-      --border-strong: #525252;
-      --text: #f4f4f4;
-      --muted: #c6c6c6;
-      --subtle: #a8a8a8;
-      --accent: #0f62fe;
-      --accent-hover: #0353e9;
-      --green: #198038;
-      --green-hover: #146c2e;
-      --green-text: #42be65;
-      --red-text: #ff8389;
-      --purple: #8a3ffc;
-      --teal: #005d5d;
-      --red: #da1e28;
-      --warn: #f1c21b;
+      --bg: #0a0e17;
+      --bg-glow-top: rgba(14, 165, 233, 0.14);
+      --bg-glow-right: rgba(16, 185, 129, 0.08);
+      --surface: #111827;
+      --surface-glass: rgba(17, 24, 39, 0.86);
+      --surface-elevated: #172133;
+      --surface-hover: #1e2a40;
+      --input-bg: #0b111e;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.26);
+      --border-focus: rgba(56, 189, 248, 0.72);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --subtle: #78889e;
+      --accent: #0ea5e9;
+      --accent-hover: #0284c7;
+      --accent-text: #7dd3fc;
+      --accent-soft: rgba(14, 165, 233, 0.14);
+      --green: #10b981;
+      --green-hover: #059669;
+      --green-text: #34d399;
+      --green-soft: rgba(16, 185, 129, 0.14);
+      --red-text: #fda4af;
+      --red-soft: rgba(244, 63, 94, 0.14);
+      --purple: #8b5cf6;
+      --teal: #0d9488;
+      --red: #e11d48;
+      --warn: #fbbf24;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --shadow-card: 0 12px 32px rgba(2, 6, 23, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      --shadow-btn: 0 2px 10px rgba(2, 6, 23, 0.35);
     }
-    * { box-sizing: border-box; }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+      background:
+        radial-gradient(960px 480px at 14% -4%, var(--bg-glow-top), transparent 65%),
+        radial-gradient(820px 440px at 88% -2%, var(--bg-glow-right), transparent 62%),
+        var(--bg);
+      background-repeat: no-repeat;
       color: var(--text);
       min-height: 100vh;
-      padding: 18px 14px 48px;
-      line-height: 1.4;
+      padding: 20px 16px 56px;
+      line-height: 1.48;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     }
-    .wrap { width: 100%; max-width: 880px; margin: 0 auto; }
+
+    .wrap {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+    }
+
+    /* ---- Top Brand Header ---- */
     .hero {
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 16px;
+      gap: 14px;
+      padding: 14px 18px;
+      margin-bottom: 18px;
+      border-radius: var(--radius-lg);
+      background: var(--surface-glass);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
     }
-    .hero-title { display: flex; flex-direction: column; gap: 2px; }
-    h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.01em; }
-    .hero-sub { margin: 0; font-size: 0.84rem; color: var(--subtle); }
-    .hero-badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .hero-brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+      background: linear-gradient(145deg, rgba(14, 165, 233, 0.24), rgba(16, 185, 129, 0.16));
+      border: 1px solid rgba(56, 189, 248, 0.36);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--accent-text);
+      box-shadow: 0 0 22px rgba(14, 165, 233, 0.18);
+    }
+    .hero-title {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.28rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+      line-height: 1.2;
+    }
+    .hero-sub {
+      margin: 0;
+      font-size: 0.83rem;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+    .hero-badges {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
     .badge {
-      padding: 4px 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
       border-radius: 999px;
-      background: var(--green);
-      color: #fff;
+      background: var(--green-soft);
+      border: 1px solid rgba(52, 211, 153, 0.30);
+      color: var(--green-text);
       font-weight: 600;
       font-size: 0.78rem;
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
     }
-    .badge.room { background: var(--accent); }
-    .badge.off { background: #6f6f6f; }
-    select.lang-select {
-      width: auto;
-      min-height: 30px;
-      padding: 4px 10px;
+    .badge::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+    .badge.room {
+      background: var(--accent-soft);
+      border-color: rgba(56, 189, 248, 0.36);
+      color: var(--accent-text);
+    }
+    .badge.off {
+      background: rgba(148, 163, 184, 0.12);
+      border-color: var(--border);
+      color: var(--muted);
+    }
+    .lang-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 10px;
+      min-height: 34px;
       border-radius: 999px;
       border: 1px solid var(--border-strong);
-      background: var(--surface);
+      background: var(--surface-elevated);
+      color: var(--muted);
+      transition: border-color 0.16s ease, background 0.16s ease;
+    }
+    .lang-wrap:hover {
+      border-color: var(--border-focus);
+      background: var(--surface-hover);
       color: var(--text);
-      font-size: 0.78rem;
+    }
+    .lang-wrap svg { flex-shrink: 0; opacity: 0.85; }
+    select.lang-select {
+      width: auto;
+      min-height: 32px;
+      padding: 4px 2px 4px 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      color: var(--text);
+      font-size: 0.8rem;
       font-weight: 600;
       cursor: pointer;
       line-height: 1.2;
     }
-    select.lang-select:hover {
-      border-color: #78a9ff;
-      background: #303030;
-    }
-
-    .tabs {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 8px;
-      margin-bottom: 16px;
-    }
-    @media (max-width: 640px) {
-      .tabs { grid-template-columns: 1fr; }
-    }
-    .tab-btn {
-      background: var(--surface);
-      color: var(--muted);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 11px 14px;
-      font-size: 0.92rem;
-      font-weight: 600;
-      cursor: pointer;
-      min-height: 44px;
-      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-    }
-    .tab-btn:hover { background: #303030; color: #fff; }
-    .tab-btn.active {
-      background: var(--accent);
-      color: #fff;
-      border-color: var(--accent);
-    }
-
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 20px;
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
-      margin-bottom: 16px;
-    }
-    @media (max-width: 620px) {
-      .card { padding: 16px; }
-    }
-    .card h2 { margin: 0 0 8px; font-size: 1.12rem; }
-    p.sub { margin: 0 0 14px; color: var(--muted); line-height: 1.45; font-size: 0.92rem; }
-    label { display: block; font-size: 0.83rem; color: var(--muted); margin: 10px 0 6px; }
-    input[type="url"],
-    input[type="text"],
-    input[type="number"],
-    input[type="search"],
-    input[type="password"],
-    select {
-      width: 100%;
-      padding: 11px 12px;
-      border-radius: 6px;
-      border: 1px solid var(--border-strong);
-      background: var(--bg);
-      color: var(--text);
-      font-size: 0.96rem;
-      min-height: 44px;
-    }
-    input:focus, select:focus, button:focus-visible {
+    select.lang-select:focus { outline: none; }
+    .lang-wrap:focus-within {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
-
-    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .row-3 { display: grid; grid-template-columns: 0.95fr 1.35fr auto; gap: 10px; align-items: end; }
-    @media (max-width: 640px) {
-      .row, .row-3 { grid-template-columns: 1fr; }
-    }
-    .room-picker { display: flex; gap: 6px; align-items: stretch; }
-    .room-picker input[type="number"] { flex: 1; min-width: 72px; text-align: center; font-weight: 600; }
-    .room-picker button { min-width: 40px; min-height: 44px; padding: 0 12px; font-weight: 700; }
-    .pin-group { display: flex; gap: 6px; align-items: stretch; }
-    .pin-group input { flex: 1; min-width: 90px; }
-    .pin-group button { white-space: nowrap; min-height: 44px; }
-
-    .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
-    button.play-now {
-      background: var(--green);
-      color: #fff;
-      border: 0;
-      border-radius: 6px;
-      padding: 10px 16px;
-      font-size: 0.92rem;
-      font-weight: 600;
-      cursor: pointer;
-      min-height: 42px;
-    }
-    button.play-now:hover { background: var(--green-hover); }
-    button.play-now:disabled { opacity: 0.55; cursor: not-allowed; }
-    button.primary {
-      background: var(--accent);
-      color: #fff;
-      border: 0;
-      border-radius: 6px;
-      padding: 10px 16px;
-      font-size: 0.92rem;
-      font-weight: 600;
-      cursor: pointer;
-      min-height: 42px;
-    }
-    button.primary:hover { background: var(--accent-hover); }
-    button.primary:disabled { opacity: 0.55; cursor: not-allowed; }
-    button.sec {
-      background: #393939;
-      color: #fff;
-      border: 1px solid #4c4c4c;
-      border-radius: 6px;
-      padding: 9px 14px;
-      font-size: 0.88rem;
-      font-weight: 500;
-      cursor: pointer;
-      min-height: 40px;
-    }
-    button.sec:hover { background: #4c4c4c; }
-    button.sec:disabled { opacity: 0.55; cursor: not-allowed; }
-    button.sm { padding: 8px 12px; font-size: 0.84rem; min-height: 36px; }
-
-    .info-banner {
-      padding: 10px 14px;
-      border-radius: 8px;
-      background: rgba(25, 128, 56, 0.14);
-      border: 1px solid rgba(66, 190, 101, 0.42);
-      margin-bottom: 14px;
-      font-size: 0.87rem;
+    select.lang-select option {
+      background: #0f172a;
       color: var(--text);
-      line-height: 1.45;
     }
-    .info-banner strong { color: var(--green-text); }
+
+    /* ---- Segmented Navigation Bar ---- */
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      padding: 5px;
+      margin-bottom: 18px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    .tab-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 44px;
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .tab-btn::before {
+      content: "";
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+      background-color: currentColor;
+      opacity: 0.82;
+      -webkit-mask-position: center;
+      mask-position: center;
+      -webkit-mask-repeat: no-repeat;
+      mask-repeat: no-repeat;
+      -webkit-mask-size: contain;
+      mask-size: contain;
+    }
+    #tabBtnRemote::before {
+      -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'/%3E%3C/svg%3E");
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'/%3E%3C/svg%3E");
+    }
+    #tabBtnCatalog::before {
+      -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h16'/%3E%3Cpath d='M4 12h16'/%3E%3Cpath d='M4 18h10'/%3E%3C/svg%3E");
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h16'/%3E%3Cpath d='M4 12h16'/%3E%3Cpath d='M4 18h10'/%3E%3C/svg%3E");
+    }
+    #tabBtnRelay::before {
+      -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
+    }
+    .tab-btn:hover {
+      background: var(--surface-elevated);
+      color: #f8fafc;
+    }
+    .tab-btn.active {
+      background: linear-gradient(180deg, rgba(14, 165, 233, 0.24), rgba(14, 165, 233, 0.14));
+      color: #f8fafc;
+      border-color: rgba(56, 189, 248, 0.42);
+      box-shadow: 0 4px 16px rgba(14, 165, 233, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .tab-btn.active::before {
+      background-color: var(--accent-text);
+      opacity: 1;
+    }
+    @media (max-width: 640px) {
+      .tabs {
+        gap: 4px;
+        padding: 4px;
+      }
+      .tab-btn {
+        flex-direction: column;
+        gap: 4px;
+        padding: 8px 6px;
+        font-size: 0.77rem;
+        line-height: 1.2;
+        text-align: center;
+      }
+    }
+    @media (max-width: 360px) {
+      .tabs { grid-template-columns: 1fr; }
+      .tab-btn { flex-direction: row; font-size: 0.86rem; }
+    }
+
+    /* ---- Banners ---- */
+    .info-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 11px 16px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.11), rgba(14, 165, 233, 0.07));
+      border: 1px solid rgba(52, 211, 153, 0.24);
+      margin-bottom: 16px;
+      font-size: 0.86rem;
+      color: #dbe6f3;
+      line-height: 1.48;
+    }
+    .info-banner-icon {
+      width: 18px;
+      height: 18px;
+      margin-top: 2px;
+      color: var(--green-text);
+      flex-shrink: 0;
+    }
+    .info-banner strong { color: #f8fafc; font-weight: 600; }
     .info-banner code {
-      background: rgba(0, 0, 0, 0.32);
-      padding: 1px 5px;
-      border-radius: 4px;
-      font-size: 0.82rem;
+      background: rgba(2, 6, 23, 0.55);
+      border: 1px solid var(--border);
+      color: var(--accent-text);
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 0.81rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      white-space: nowrap;
     }
 
     .room-banner {
@@ -221,142 +336,494 @@ PORTAL_HTML = r"""<!doctype html>
       align-items: center;
       gap: 10px;
       flex-wrap: wrap;
-      padding: 10px 14px;
-      border-radius: 8px;
-      background: rgba(15, 98, 254, 0.16);
-      border: 1px solid rgba(69, 137, 255, 0.45);
-      margin-bottom: 14px;
-      font-size: 0.9rem;
+      padding: 11px 16px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(90deg, rgba(14, 165, 233, 0.18), rgba(14, 165, 233, 0.07));
+      border: 1px solid rgba(56, 189, 248, 0.36);
+      margin-bottom: 16px;
+      font-size: 0.88rem;
     }
-    .room-banner strong { color: #78a9ff; }
-    .pin-note { font-size: 0.8rem; color: var(--warn); margin-top: 6px; }
+    .room-banner strong { color: var(--accent-text); font-variant-numeric: tabular-nums; }
+    #roomBoundHint { color: var(--muted); font-size: 0.83rem; }
 
+    /* ---- Tab 1 Desktop 2-Column Studio Grid ---- */
+    .remote-workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 356px;
+      grid-template-areas: "search room";
+      gap: 18px;
+      align-items: start;
+    }
+    .remote-room-col {
+      grid-area: room;
+      position: sticky;
+      top: 18px;
+    }
+    .remote-search-col {
+      grid-area: search;
+      min-width: 0;
+    }
+    @media (max-width: 960px) {
+      .remote-workspace {
+        grid-template-columns: 1fr;
+        grid-template-areas:
+          "room"
+          "search";
+      }
+      .remote-room-col {
+        position: static;
+      }
+    }
+
+    /* ---- Cards & Typography ---- */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: var(--shadow-card);
+      margin-bottom: 18px;
+    }
+    .remote-workspace .card { margin-bottom: 0; }
+    @media (max-width: 620px) {
+      .card { padding: 16px; border-radius: 14px; }
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+    .card-title-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .card-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      color: var(--accent-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .card-icon.emerald {
+      background: var(--green-soft);
+      border-color: rgba(52, 211, 153, 0.26);
+      color: var(--green-text);
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 1.08rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: #f8fafc;
+    }
+    p.sub {
+      margin: 0 0 16px;
+      color: var(--muted);
+      line-height: 1.5;
+      font-size: 0.89rem;
+    }
+    label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin: 12px 0 6px;
+      letter-spacing: 0.01em;
+    }
+
+    /* ---- Inputs & Selects ---- */
+    input[type="url"],
+    input[type="text"],
+    input[type="number"],
+    input[type="search"],
+    input[type="password"],
+    select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--input-bg);
+      color: var(--text);
+      font-size: 0.94rem;
+      min-height: 44px;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+    }
+    input::placeholder { color: var(--subtle); }
+    input:hover:not(:focus):not(:disabled),
+    select:hover:not(:focus):not(:disabled) {
+      border-color: rgba(148, 163, 184, 0.42);
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.22);
+    }
+    button:focus-visible {
+      outline: 2px solid var(--accent-text);
+      outline-offset: 2px;
+    }
+
+    /* ---- Room Sidebar Controls ---- */
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .row-3 {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .row-3 label { margin-top: 2px; }
+    @media (max-width: 960px) and (min-width: 641px) {
+      .row-3 {
+        display: grid;
+        grid-template-columns: 0.95fr 1.35fr auto;
+        gap: 12px;
+        align-items: end;
+      }
+    }
+    @media (max-width: 640px) {
+      .row { grid-template-columns: 1fr; }
+    }
+    .room-picker {
+      display: flex;
+      gap: 6px;
+      align-items: stretch;
+    }
+    .room-picker input[type="number"] {
+      flex: 1;
+      min-width: 72px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 1.06rem;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.02em;
+    }
+    .room-picker button {
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0 12px;
+      font-weight: 700;
+      font-size: 1rem;
+    }
+    .pin-group { display: flex; gap: 6px; align-items: stretch; }
+    .pin-group input {
+      flex: 1;
+      min-width: 86px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      letter-spacing: 0.14em;
+    }
+    .pin-group input::placeholder {
+      font-family: inherit;
+      letter-spacing: normal;
+    }
+    .pin-group button { white-space: nowrap; min-height: 44px; }
+    .pin-note {
+      font-size: 0.8rem;
+      color: var(--warn);
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: rgba(251, 191, 36, 0.10);
+      border: 1px solid rgba(251, 191, 36, 0.28);
+    }
+
+    /* ---- Buttons ---- */
+    .actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    button.play-now,
+    button.primary,
+    button.sec {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: var(--radius-sm);
+      font-size: 0.89rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 42px;
+      padding: 9px 15px;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+    }
+    button.play-now:active:not(:disabled),
+    button.primary:active:not(:disabled),
+    button.sec:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+    button.play-now {
+      background: linear-gradient(180deg, #10b981, #059669);
+      color: #ffffff;
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.24);
+    }
+    button.play-now:hover:not(:disabled) {
+      background: linear-gradient(180deg, #14c98d, #059669);
+      box-shadow: 0 6px 18px rgba(16, 185, 129, 0.34);
+    }
+    button.play-now:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+
+    button.primary {
+      background: linear-gradient(180deg, #0ea5e9, #0284c7);
+      color: #ffffff;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      box-shadow: 0 4px 14px rgba(14, 165, 233, 0.22);
+    }
+    button.primary:hover:not(:disabled) {
+      background: linear-gradient(180deg, #22b2f2, #0284c7);
+      box-shadow: 0 6px 18px rgba(14, 165, 233, 0.32);
+    }
+    button.primary:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+
+    button.sec {
+      background: var(--surface-elevated);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      font-weight: 500;
+      min-height: 40px;
+    }
+    button.sec:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: rgba(148, 163, 184, 0.44);
+    }
+    button.sec:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.sm {
+      padding: 7px 12px;
+      font-size: 0.82rem;
+      min-height: 36px;
+    }
+
+    /* ---- Spotlight Search Bar & Filter Pills ---- */
     .search-bar {
       display: flex;
       gap: 8px;
-      align-items: stretch;
+      align-items: center;
+      padding: 5px 5px 5px 14px;
+      border-radius: var(--radius-md);
+      background: var(--input-bg);
+      border: 1px solid var(--border-strong);
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
     }
-    .search-bar input { flex: 1; min-width: 0; }
+    .search-bar:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.22);
+    }
+    .search-bar-icon {
+      width: 18px;
+      height: 18px;
+      color: var(--subtle);
+      flex-shrink: 0;
+    }
+    .search-bar input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      background: transparent;
+      padding: 8px 6px;
+      min-height: 40px;
+      box-shadow: none;
+    }
+    .search-bar input:focus {
+      box-shadow: none;
+      border: 0;
+    }
+    .search-bar button {
+      min-height: 40px;
+      padding: 8px 18px;
+      flex-shrink: 0;
+    }
     @media (max-width: 480px) {
-      .search-bar { flex-direction: column; }
+      .search-bar {
+        flex-wrap: wrap;
+        padding: 8px 10px;
+      }
+      .search-bar button { width: 100%; }
     }
 
     .chips {
       display: flex;
-      gap: 8px;
+      gap: 7px;
       flex-wrap: wrap;
       margin-top: 12px;
     }
     .chip {
-      background: var(--bg);
+      background: var(--surface-elevated);
       color: var(--muted);
-      border: 1px solid var(--border-strong);
+      border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 7px 14px;
-      font-size: 0.85rem;
+      padding: 6px 14px;
+      font-size: 0.82rem;
       font-weight: 600;
       cursor: pointer;
-      min-height: 36px;
+      min-height: 34px;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     }
-    .chip:hover { border-color: #78a9ff; color: #fff; }
+    .chip:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      color: #f8fafc;
+    }
     .chip.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
+      background: var(--accent-soft);
+      border-color: rgba(56, 189, 248, 0.55);
+      color: var(--accent-text);
     }
 
+    /* ---- Direct URL Action Bar ---- */
     .direct-bar {
-      margin-top: 12px;
-      padding: 12px;
-      border-radius: 8px;
-      background: var(--surface-alt);
-      border: 1px solid var(--border-strong);
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(90deg, rgba(14, 165, 233, 0.12), rgba(16, 185, 129, 0.08));
+      border: 1px solid rgba(56, 189, 248, 0.34);
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
       gap: 10px;
     }
-    .direct-bar-text { font-size: 0.86rem; color: var(--muted); word-break: break-all; flex: 1; min-width: 180px; }
+    .direct-bar-text {
+      font-size: 0.85rem;
+      color: var(--muted);
+      word-break: break-all;
+      flex: 1;
+      min-width: 180px;
+    }
+    .direct-bar-text strong { color: #f8fafc; }
 
+    /* ---- Media Search Result Cards ---- */
     .results-grid {
       display: flex;
       flex-direction: column;
       gap: 10px;
-      margin-top: 12px;
+      margin-top: 14px;
     }
     .result-card {
       display: flex;
-      gap: 12px;
+      gap: 14px;
       padding: 12px;
-      border-radius: 8px;
-      background: var(--bg);
+      border-radius: var(--radius-md);
+      background: var(--surface-elevated);
       border: 1px solid var(--border);
       align-items: center;
+      transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
     }
-    @media (max-width: 620px) {
+    .result-card:hover {
+      border-color: rgba(56, 189, 248, 0.34);
+      background: #1a2539;
+    }
+    @media (max-width: 640px) {
       .result-card { flex-direction: column; align-items: stretch; }
     }
     .result-thumb {
-      width: 112px;
-      height: 68px;
-      border-radius: 6px;
-      background: #1f1f1f;
+      width: 148px;
+      height: 84px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #162238, #0f172a);
       border: 1px solid var(--border);
       overflow: hidden;
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      color: var(--subtle);
+      color: var(--accent-text);
       font-size: 0.72rem;
       font-weight: 700;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.08em;
     }
-    @media (max-width: 620px) {
-      .result-thumb { width: 100%; height: 150px; }
+    .result-thumb.thumb-audio {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.28), rgba(14, 165, 233, 0.18));
+      color: #ddd6fe;
+    }
+    .result-thumb.thumb-twitch {
+      background: linear-gradient(135deg, rgba(145, 70, 255, 0.32), rgba(30, 27, 75, 0.9));
+      color: #e9d5ff;
+    }
+    .result-thumb.thumb-youtube {
+      background: linear-gradient(135deg, rgba(220, 38, 38, 0.30), rgba(30, 27, 45, 0.9));
+      color: #fecaca;
+    }
+    .result-thumb.thumb-series {
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.30), rgba(15, 23, 42, 0.92));
+      color: #bfdbfe;
+    }
+    @media (max-width: 640px) {
+      .result-thumb { width: 100%; height: auto; aspect-ratio: 16 / 9; }
     }
     .result-thumb img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
+      transition: transform 0.25s ease;
+    }
+    .result-card:hover .result-thumb img,
+    .series-head:hover .result-thumb img {
+      transform: scale(1.04);
     }
     .result-body { flex: 1; min-width: 0; }
     .result-title {
       font-weight: 600;
       font-size: 0.96rem;
+      color: #f8fafc;
       word-break: break-word;
       margin-bottom: 4px;
+      line-height: 1.32;
     }
     .result-sub {
-      font-size: 0.83rem;
-      color: var(--subtle);
+      font-size: 0.82rem;
+      color: var(--muted);
       word-break: break-word;
-      margin-bottom: 6px;
+      margin-bottom: 8px;
     }
-    .result-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .result-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
     .result-actions {
       display: flex;
       flex-direction: column;
       gap: 6px;
       flex-shrink: 0;
-      min-width: 176px;
+      min-width: 164px;
     }
-    @media (max-width: 620px) {
-      .result-actions { flex-direction: row; flex-wrap: wrap; min-width: 0; }
-      .result-actions button { flex: 1; }
+    @media (max-width: 640px) {
+      .result-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
+        min-width: 0;
+      }
+      .result-actions button.play-now {
+        grid-column: 1 / -1;
+      }
     }
 
+    /* ---- Collapsible Series Cards ---- */
     .series-card {
-      border-radius: 10px;
-      background: var(--bg);
+      border-radius: var(--radius-md);
+      background: var(--surface-elevated);
       border: 1px solid var(--border);
       overflow: hidden;
+      transition: border-color 0.16s ease;
     }
+    .series-card:hover { border-color: rgba(56, 189, 248, 0.30); }
     .series-head {
       display: flex;
-      gap: 12px;
+      gap: 14px;
       padding: 12px;
       align-items: center;
       width: 100%;
@@ -366,46 +833,56 @@ PORTAL_HTML = r"""<!doctype html>
       text-align: left;
       font: inherit;
       cursor: pointer;
+      transition: background 0.15s ease;
     }
-    .series-head:hover { background: var(--surface-alt); }
+    .series-head:hover { background: var(--surface-hover); }
     .series-chevron {
-      font-size: 1.15rem;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1rem;
       color: var(--muted);
-      padding: 0 6px;
       flex-shrink: 0;
       user-select: none;
     }
     .series-body {
-      padding: 0 12px 12px;
+      padding: 0 14px 14px;
       border-top: 1px solid var(--border);
+      background: rgba(10, 14, 23, 0.45);
     }
     .season-tabs {
       display: flex;
       gap: 6px;
       flex-wrap: wrap;
-      padding: 10px 0 8px;
+      padding: 12px 0 8px;
     }
     .season-pill {
-      background: var(--surface);
+      background: var(--surface-elevated);
       color: var(--muted);
       border: 1px solid var(--border-strong);
       border-radius: 999px;
       padding: 5px 12px;
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       font-weight: 600;
       cursor: pointer;
       min-height: 32px;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     }
-    .season-pill:hover { border-color: #78a9ff; color: #fff; }
+    .season-pill:hover { border-color: var(--accent); color: #fff; }
     .season-pill.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
+      background: var(--accent-soft);
+      border-color: rgba(56, 189, 248, 0.55);
+      color: var(--accent-text);
     }
     .episode-list {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 7px;
       margin-top: 8px;
     }
     .episode-row {
@@ -413,16 +890,22 @@ PORTAL_HTML = r"""<!doctype html>
       justify-content: space-between;
       align-items: center;
       gap: 10px;
-      padding: 9px 10px;
-      border-radius: 6px;
-      background: var(--surface-alt);
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
       border: 1px solid var(--border);
       flex-wrap: wrap;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .episode-row:hover {
+      border-color: rgba(56, 189, 248, 0.30);
+      background: var(--surface-elevated);
     }
     .episode-info { flex: 1; min-width: 180px; }
     .episode-title {
       font-weight: 600;
       font-size: 0.89rem;
+      color: #f1f5f9;
       word-break: break-word;
     }
     .episode-meta {
@@ -430,6 +913,7 @@ PORTAL_HTML = r"""<!doctype html>
       color: var(--subtle);
       margin-top: 3px;
       word-break: break-word;
+      font-variant-numeric: tabular-nums;
     }
     .episode-actions {
       display: flex;
@@ -437,15 +921,16 @@ PORTAL_HTML = r"""<!doctype html>
       flex-wrap: wrap;
       flex-shrink: 0;
     }
-    @media (max-width: 620px) {
+    @media (max-width: 640px) {
       .series-head { flex-wrap: wrap; }
       .episode-actions { width: 100%; }
       .episode-actions button { flex: 1; }
     }
 
+    /* ---- Room Queue Tray ---- */
     .room-queue {
-      margin-top: 12px;
-      padding-top: 12px;
+      margin-top: 14px;
+      padding-top: 14px;
       border-top: 1px solid var(--border);
     }
     .room-queue-head {
@@ -454,124 +939,283 @@ PORTAL_HTML = r"""<!doctype html>
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      margin-bottom: 8px;
-      font-size: 0.86rem;
+      margin-bottom: 10px;
+      font-size: 0.83rem;
+      font-weight: 600;
       color: var(--muted);
     }
-    .queue-chips { display: flex; flex-direction: column; gap: 6px; }
+    #roomRevText {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.10);
+      border: 1px solid var(--border);
+      color: var(--subtle);
+    }
+    .queue-chips { display: flex; flex-direction: column; gap: 7px; }
     .queue-item {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      padding: 7px 10px;
-      border-radius: 6px;
-      background: var(--bg);
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--input-bg);
       border: 1px solid var(--border);
-      font-size: 0.84rem;
+      font-size: 0.83rem;
+      line-height: 1.35;
+      word-break: break-word;
     }
 
-    .msg { margin-top: 12px; font-size: 0.9rem; min-height: 1.3em; }
+    /* ---- Empty States & Loading Skeletons ---- */
+    .empty-state {
+      padding: 24px 18px;
+      border-radius: var(--radius-md);
+      border: 1px dashed var(--border-strong);
+      background: rgba(11, 17, 30, 0.55);
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.88rem;
+      line-height: 1.5;
+      margin: 4px 0 0;
+    }
+    .queue-chips .empty-state {
+      padding: 14px 12px;
+      font-size: 0.82rem;
+      text-align: left;
+    }
+    .skeleton-card {
+      display: flex;
+      gap: 14px;
+      padding: 12px;
+      border-radius: var(--radius-md);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      align-items: center;
+    }
+    .skel-box {
+      border-radius: 6px;
+      background: linear-gradient(90deg, rgba(148, 163, 184, 0.08) 25%, rgba(148, 163, 184, 0.16) 50%, rgba(148, 163, 184, 0.08) 75%);
+      background-size: 200% 100%;
+      animation: vrShimmer 1.4s ease-in-out infinite;
+    }
+    .skel-thumb { width: 148px; height: 84px; border-radius: 9px; flex-shrink: 0; }
+    .skel-lines { flex: 1; display: flex; flex-direction: column; gap: 9px; }
+    .skel-line { height: 14px; width: 72%; }
+    .skel-line.short { height: 11px; width: 42%; }
+    @keyframes vrShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .skel-box { animation: none; }
+      .result-thumb img { transition: none; }
+    }
+
+    /* ---- Feedback Messages ---- */
+    .msg {
+      margin-top: 12px;
+      font-size: 0.87rem;
+      min-height: 1.3em;
+      font-weight: 500;
+    }
     .msg.ok { color: var(--green-text); }
     .msg.err { color: var(--red-text); }
-    .msg.info { color: #78a9ff; }
-    .hidden { display: none; }
+    .msg.info { color: var(--accent-text); }
+    .hidden { display: none !important; }
 
+    /* ---- Community Catalog List ---- */
     .list-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-      margin-bottom: 12px;
+      margin-bottom: 14px;
     }
-    .list-head h2 { margin: 0; font-size: 1.1rem; }
+    .list-head h2 { margin: 0; font-size: 1.08rem; }
+    .count-chip {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(56, 189, 248, 0.30);
+      color: var(--accent-text);
+      font-size: 0.78rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      vertical-align: middle;
+    }
     .search-box { max-width: 280px; }
-    .items { display: flex; flex-direction: column; gap: 8px; }
+    .items { display: flex; flex-direction: column; gap: 9px; }
     .item {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
       padding: 12px 14px;
-      border-radius: 8px;
-      background: var(--bg);
+      border-radius: var(--radius-md);
+      background: var(--surface-elevated);
       border: 1px solid var(--border);
       flex-wrap: wrap;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .item:hover {
+      border-color: rgba(56, 189, 248, 0.30);
+      background: #1a2539;
     }
     .item-main { min-width: 0; flex: 1; }
-    .item-title { font-weight: 600; font-size: 0.95rem; word-break: break-word; }
-    .item-meta { font-size: 0.82rem; color: var(--subtle); margin-top: 4px; word-break: break-all; }
-    .item-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .item-title {
+      font-weight: 600;
+      font-size: 0.94rem;
+      color: #f8fafc;
+      word-break: break-word;
+    }
+    .item-meta {
+      font-size: 0.81rem;
+      color: var(--subtle);
+      margin-top: 4px;
+      word-break: break-all;
+    }
+    .item-actions { display: flex; gap: 7px; flex-wrap: wrap; }
 
+    /* ---- Refined Semantic Pills ---- */
     .pill {
-      display: inline-block;
-      padding: 2px 7px;
-      border-radius: 4px;
-      font-size: 0.72rem;
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.7rem;
       font-weight: 700;
       margin-right: 4px;
-      background: #393939;
-      color: var(--text);
-      letter-spacing: 0.02em;
+      background: rgba(148, 163, 184, 0.14);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      letter-spacing: 0.03em;
+      font-variant-numeric: tabular-nums;
     }
-    .pill.audio { background: var(--purple); }
-    .pill.live { background: var(--red); }
-    .pill.slot { background: var(--teal); }
-    .pill.play-now { background: var(--green); color: #fff; }
-    .pill.youtube { background: #a2191f; }
-    .pill.twitch { background: #9146ff; color: #fff; }
-    .pill.jellyfin { background: #0043ce; }
-    .pill.duration { background: #2d2d2d; color: var(--muted); }
+    .pill.audio {
+      background: rgba(139, 92, 246, 0.20);
+      border-color: rgba(167, 139, 250, 0.36);
+      color: #ddd6fe;
+    }
+    .pill.live {
+      background: rgba(225, 29, 72, 0.22);
+      border-color: rgba(251, 113, 133, 0.42);
+      color: #fecdd3;
+    }
+    .pill.slot {
+      background: rgba(13, 148, 136, 0.20);
+      border-color: rgba(45, 212, 191, 0.34);
+      color: #99f6e4;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .pill.play-now {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: rgba(52, 211, 153, 0.44);
+      color: #6ee7b7;
+    }
+    .pill.youtube {
+      background: rgba(220, 38, 38, 0.22);
+      border-color: rgba(248, 113, 113, 0.38);
+      color: #fecaca;
+    }
+    .pill.twitch {
+      background: rgba(145, 70, 255, 0.24);
+      border-color: rgba(192, 132, 252, 0.44);
+      color: #f3e8ff;
+    }
+    .pill.jellyfin {
+      background: rgba(37, 99, 235, 0.22);
+      border-color: rgba(96, 165, 250, 0.40);
+      color: #bfdbfe;
+    }
+    .pill.duration {
+      background: rgba(15, 23, 42, 0.7);
+      border-color: var(--border);
+      color: var(--muted);
+    }
 
+    /* ---- Tab 3 Relay Card ---- */
+    .relay-card { max-width: 760px; margin: 0 auto; }
     .out-wrap {
-      margin-top: 14px;
-      padding: 14px;
-      border-radius: 8px;
-      background: var(--bg);
-      border: 1px solid var(--border);
+      margin-top: 16px;
+      padding: 16px;
+      border-radius: var(--radius-md);
+      background: var(--input-bg);
+      border: 1px solid rgba(56, 189, 248, 0.28);
     }
+    .out-wrap input[readonly] {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.86rem;
+      color: var(--accent-text);
+    }
+
+    /* ---- Footer ---- */
     .footer {
-      margin-top: 14px;
-      font-size: 0.82rem;
+      margin-top: 22px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 0.81rem;
       color: var(--subtle);
       display: flex;
       justify-content: space-between;
+      align-items: center;
       flex-wrap: wrap;
       gap: 8px;
+      font-variant-numeric: tabular-nums;
     }
   </style>
 </head>
 <body>
   <main class="wrap">
-    <div class="hero">
-      <div class="hero-title">
-        <h1 data-i18n="heroTitle">VR-Video — Global Catalog</h1>
-        <p class="hero-sub" data-i18n="heroSub">Live search, smartphone remote for VRChat rooms &amp; community catalog</p>
+    <header class="hero">
+      <div class="hero-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="14" rx="3" />
+            <polygon points="10 8.5 15.5 11 10 13.5 10 8.5" fill="currentColor" stroke="none" />
+            <path d="M7 21h10" />
+          </svg>
+        </div>
+        <div class="hero-title">
+          <h1 data-i18n="heroTitle">VR-Video — Global Catalog</h1>
+          <p class="hero-sub" data-i18n="heroSub">Live search, smartphone remote for VRChat rooms &amp; community catalog</p>
+        </div>
       </div>
       <div class="hero-badges">
-        <select id="langSelect" class="lang-select" aria-label="Language" data-i18n-aria="langSelectAria">
-          <option value="en">EN (English)</option>
-          <option value="de">DE (Deutsch)</option>
-          <option value="ja">JA (日本語)</option>
-          <option value="fr">FR (Fran&ccedil;ais)</option>
-          <option value="es">ES (Espa&ntilde;ol)</option>
-        </select>
+        <div class="lang-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="2" y1="12" x2="22" y2="12" />
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+          </svg>
+          <select id="langSelect" class="lang-select" aria-label="Language" data-i18n-aria="langSelectAria">
+            <option value="en">EN (English)</option>
+            <option value="de">DE (Deutsch)</option>
+            <option value="ja">JA (日本語)</option>
+            <option value="fr">FR (Fran&ccedil;ais)</option>
+            <option value="es">ES (Espa&ntilde;ol)</option>
+          </select>
+        </div>
         <span class="badge room hidden" id="roomBadge">Room 01</span>
         <span class="badge" id="verBadge">NS8 Relay</span>
       </div>
-    </div>
+    </header>
 
-    <div class="tabs" role="tablist">
+    <nav class="tabs" role="tablist">
       <button type="button" class="tab-btn active" id="tabBtnRemote" role="tab" aria-selected="true" data-i18n="tabRemote">Live Search &amp; Remote</button>
       <button type="button" class="tab-btn" id="tabBtnCatalog" role="tab" aria-selected="false" data-i18n="tabCatalog">Global Catalog</button>
       <button type="button" class="tab-btn" id="tabBtnRelay" role="tab" aria-selected="false" data-i18n="tabRelay">Direct Fallback Link</button>
-    </div>
+    </nav>
 
     <!-- TAB 1: Live Search & Web Remote -->
     <section id="tabRemote" role="tabpanel">
-      <div class="card">
-        <div id="universalInfoBanner" class="info-banner">
+      <div id="universalInfoBanner" class="info-banner">
+        <svg class="info-banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5z" /><path d="M2 17l10 5 10-5" /><path d="M2 12l10 5 10-5" /></svg>
+        <div>
           <strong data-i18n="bannerUniversalLead">Universal for PC, Quest &amp; iOS:</strong>
           <span data-i18n="bannerUniversalMid1">Play</span>
           <strong data-i18n="bannerUniversalSources">YouTube VOD/Live &amp; Twitch Livestreams</strong>
@@ -579,84 +1223,108 @@ PORTAL_HTML = r"""<!doctype html>
           <code>yt-dlp</code>
           <span data-i18n="bannerUniversalTail">needed on PC or headset.</span>
         </div>
-
-        <div id="roomBoundBanner" class="room-banner hidden">
-          <span><span data-i18n="roomBoundPrefix">QR Remote active: connected to</span> <strong id="roomBoundLabel">Room 01</strong></span>
-          <span id="roomBoundHint" data-i18n="roomBoundHint">Results arrive directly in your VRChat instance within seconds.</span>
-        </div>
-
-        <div id="roomsDisabledNotice" class="msg err hidden" data-i18n="roomsDisabledNotice">Web Remote rooms are currently disabled by the administrator.</div>
-
-        <div class="row-3">
-          <div>
-            <label for="roomNumberInput" data-i18n="roomTargetLabel">Target room in VRChat (Room 01&ndash;512)</label>
-            <div class="room-picker">
-              <button id="roomPrevBtn" type="button" class="sec sm" aria-label="Previous room" data-i18n-aria="roomPrevAria">&lt;</button>
-              <input id="roomNumberInput" type="number" inputmode="numeric" min="1" max="512" value="1" aria-label="Room number 1 to 512" data-i18n-aria="roomNumberAria" />
-              <button id="roomNextBtn" type="button" class="sec sm" aria-label="Next room" data-i18n-aria="roomNextAria">&gt;</button>
-            </div>
-          </div>
-          <div>
-            <label for="roomPin" data-i18n="roomPinLabel">Room PIN (optional, 4 digits)</label>
-            <div class="pin-group">
-              <input id="roomPin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{0,4}" placeholder="e.g. 1234" data-i18n-placeholder="roomPinPlaceholder" autocomplete="off" />
-              <button id="setPinBtn" type="button" class="sec sm" title="Enter 4 digits to lock, leave empty to remove" data-i18n-title="setPinTitle" data-i18n="setPinBtn">Set / Remove PIN</button>
-            </div>
-          </div>
-          <div>
-            <button id="refreshRoomBtn" type="button" class="sec" style="width:100%" data-i18n="refreshRoomBtn">Refresh Room</button>
-          </div>
-        </div>
-        <div id="pinRequiredNote" class="pin-note hidden" data-i18n="pinRequiredNote">This room requires a 4-digit PIN from the in-world panel.</div>
-        <div id="pinActionMsg" class="msg hidden"></div>
-
-        <div class="room-queue">
-          <div class="room-queue-head">
-            <span id="roomStatusText">Checking room status&hellip;</span>
-            <span id="roomRevText"></span>
-          </div>
-          <div id="roomQueueItems" class="queue-chips"></div>
-        </div>
       </div>
 
-      <div class="card">
-        <h2 data-i18n="liveSearchHeading">Live Search (Media Server, YouTube &amp; Twitch)</h2>
-        <p class="sub" data-i18n="liveSearchDesc">Search connected Jellyfin/catalog libraries, YouTube and Twitch livestreams (channel name or twitch.tv/channel) directly from your phone or PC, and play results immediately in the selected VRChat room or add them to the queue.</p>
+      <div id="roomBoundBanner" class="room-banner hidden">
+        <span><span data-i18n="roomBoundPrefix">QR Remote active: connected to</span> <strong id="roomBoundLabel">Room 01</strong></span>
+        <span id="roomBoundHint" data-i18n="roomBoundHint">Results arrive directly in your VRChat instance within seconds.</span>
+      </div>
 
-        <div id="searchDisabledNotice" class="msg err hidden" data-i18n="searchDisabledNotice">Public live search is currently disabled by the administrator.</div>
+      <div class="remote-workspace">
+        <aside class="remote-room-col">
+          <div class="card">
+            <div id="roomsDisabledNotice" class="msg err hidden" data-i18n="roomsDisabledNotice">Web Remote rooms are currently disabled by the administrator.</div>
 
-        <form id="liveSearchForm">
-          <div class="search-bar">
-            <input id="liveQuery" type="search" maxlength="200" placeholder="Title, series, YouTube, Twitch channel or paste URL (youtube.com / twitch.tv/...)&hellip;" data-i18n-placeholder="liveQueryPlaceholder" autocomplete="off" />
-            <button id="liveSearchBtn" type="submit" class="primary" data-i18n="searchBtn">Search</button>
+            <div class="row-3">
+              <div>
+                <label for="roomNumberInput" data-i18n="roomTargetLabel">Target room in VRChat (Room 01&ndash;512)</label>
+                <div class="room-picker">
+                  <button id="roomPrevBtn" type="button" class="sec sm" aria-label="Previous room" data-i18n-aria="roomPrevAria">&lt;</button>
+                  <input id="roomNumberInput" type="number" inputmode="numeric" min="1" max="512" value="1" aria-label="Room number 1 to 512" data-i18n-aria="roomNumberAria" />
+                  <button id="roomNextBtn" type="button" class="sec sm" aria-label="Next room" data-i18n-aria="roomNextAria">&gt;</button>
+                </div>
+              </div>
+              <div>
+                <label for="roomPin" data-i18n="roomPinLabel">Room PIN (optional, 4 digits)</label>
+                <div class="pin-group">
+                  <input id="roomPin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{0,4}" placeholder="e.g. 1234" data-i18n-placeholder="roomPinPlaceholder" autocomplete="off" />
+                  <button id="setPinBtn" type="button" class="sec sm" title="Enter 4 digits to lock, leave empty to remove" data-i18n-title="setPinTitle" data-i18n="setPinBtn">Set / Remove PIN</button>
+                </div>
+              </div>
+              <div>
+                <button id="refreshRoomBtn" type="button" class="sec" style="width:100%" data-i18n="refreshRoomBtn">Refresh Room</button>
+              </div>
+            </div>
+            <div id="pinRequiredNote" class="pin-note hidden" data-i18n="pinRequiredNote">This room requires a 4-digit PIN from the in-world panel.</div>
+            <div id="pinActionMsg" class="msg hidden" aria-live="polite"></div>
+
+            <div class="room-queue">
+              <div class="room-queue-head">
+                <span id="roomStatusText">Checking room status&hellip;</span>
+                <span id="roomRevText"></span>
+              </div>
+              <div id="roomQueueItems" class="queue-chips"></div>
+            </div>
           </div>
-          <div class="chips" role="group" aria-label="Search filters" data-i18n-aria="filterChipsAria" id="filterChips">
-            <button type="button" class="chip active" data-filter="all" aria-pressed="true" data-i18n="filterAll">All</button>
-            <button type="button" class="chip" data-filter="movies" aria-pressed="false" data-i18n="filterMovies">Movies</button>
-            <button type="button" class="chip" data-filter="series" aria-pressed="false" data-i18n="filterSeries">Series</button>
-            <button type="button" class="chip" data-filter="music" aria-pressed="false" data-i18n="filterMusic">Music</button>
-            <button type="button" class="chip" data-filter="youtube" aria-pressed="false" data-i18n="filterYoutube">YouTube</button>
-            <button type="button" class="chip" data-filter="twitch" aria-pressed="false" data-i18n="filterTwitch">Twitch</button>
-          </div>
-        </form>
+        </aside>
 
-        <div id="directUrlBar" class="direct-bar hidden">
-          <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span><span data-i18n="directUrlDetected">Direct URL detected:</span> <strong id="directUrlPreview"></strong></div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="directPlayNowBtn" type="button" class="play-now sm">Play Now in Room 01</button>
-            <button id="directSendRoomBtn" type="button" class="primary sm">+ Queue</button>
-            <button id="directAddCatalogBtn" type="button" class="sec sm" data-i18n="btnAddCatalog">+ Catalog</button>
+        <div class="remote-search-col">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title-row">
+                <span class="card-icon" aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                </span>
+                <h2 data-i18n="liveSearchHeading">Live Search (Media Server, YouTube &amp; Twitch)</h2>
+              </div>
+            </div>
+            <p class="sub" data-i18n="liveSearchDesc">Search connected Jellyfin/catalog libraries, YouTube and Twitch livestreams (channel name or twitch.tv/channel) directly from your phone or PC, and play results immediately in the selected VRChat room or add them to the queue.</p>
+
+            <div id="searchDisabledNotice" class="msg err hidden" data-i18n="searchDisabledNotice">Public live search is currently disabled by the administrator.</div>
+
+            <form id="liveSearchForm">
+              <div class="search-bar">
+                <svg class="search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                <input id="liveQuery" type="search" maxlength="200" placeholder="Title, series, YouTube, Twitch channel or paste URL (youtube.com / twitch.tv/...)&hellip;" data-i18n-placeholder="liveQueryPlaceholder" autocomplete="off" />
+                <button id="liveSearchBtn" type="submit" class="primary" data-i18n="searchBtn">Search</button>
+              </div>
+              <div class="chips" role="group" aria-label="Search filters" data-i18n-aria="filterChipsAria" id="filterChips">
+                <button type="button" class="chip active" data-filter="all" aria-pressed="true" data-i18n="filterAll">All</button>
+                <button type="button" class="chip" data-filter="movies" aria-pressed="false" data-i18n="filterMovies">Movies</button>
+                <button type="button" class="chip" data-filter="series" aria-pressed="false" data-i18n="filterSeries">Series</button>
+                <button type="button" class="chip" data-filter="music" aria-pressed="false" data-i18n="filterMusic">Music</button>
+                <button type="button" class="chip" data-filter="youtube" aria-pressed="false" data-i18n="filterYoutube">YouTube</button>
+                <button type="button" class="chip" data-filter="twitch" aria-pressed="false" data-i18n="filterTwitch">Twitch</button>
+              </div>
+            </form>
+
+            <div id="directUrlBar" class="direct-bar hidden">
+              <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span><span data-i18n="directUrlDetected">Direct URL detected:</span> <strong id="directUrlPreview"></strong></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button id="directPlayNowBtn" type="button" class="play-now sm">Play Now in Room 01</button>
+                <button id="directSendRoomBtn" type="button" class="primary sm">+ Queue</button>
+                <button id="directAddCatalogBtn" type="button" class="sec sm" data-i18n="btnAddCatalog">+ Catalog</button>
+              </div>
+            </div>
+
+            <div id="remoteMsg" class="msg" aria-live="polite"></div>
+            <div id="searchResults" class="results-grid"></div>
           </div>
         </div>
-
-        <div id="remoteMsg" class="msg"></div>
-        <div id="searchResults" class="results-grid"></div>
       </div>
     </section>
 
     <!-- TAB 2: Community Catalog Submission & Live Browser -->
     <section id="tabCatalog" class="hidden" role="tabpanel">
       <div class="card">
+        <div class="card-head">
+          <div class="card-title-row">
+            <span class="card-icon emerald" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+            </span>
+            <h2 data-i18n="submitBtn">Add to Global Catalog</h2>
+          </div>
+        </div>
         <p class="sub"><span data-i18n="catalogDescBefore">Add YouTube videos &amp; livestreams, Twitch livestreams (twitch.tv/channel), audio (MP3/OGG/WAV/FLAC with automatic visualizer) or video URLs here. Submitted links immediately appear in the global catalog and can be played in all VRChat worlds with the VR-Video Player (PC, Quest &amp; iOS) under</span> <strong><span data-i18n="catalogPlaylistsLabel">Playlists</span> &rarr; <span id="plTitleSpan">Community (Global)</span></strong><span data-i18n="catalogDescAfter">.</span></p>
 
         <div id="disabledNotice" class="msg err hidden" data-i18n="catalogDisabledNotice">Public submissions are currently disabled by the administrator.</div>
@@ -701,13 +1369,13 @@ PORTAL_HTML = r"""<!doctype html>
             <button id="submitBtn" type="submit" class="primary" data-i18n="submitBtn">Add to Global Catalog</button>
             <button id="refreshBtn" type="button" class="sec" data-i18n="refreshCatalogBtn">Refresh Catalog</button>
           </div>
-          <div id="subMsg" class="msg"></div>
+          <div id="subMsg" class="msg" aria-live="polite"></div>
         </form>
       </div>
 
       <div class="card">
         <div class="list-head">
-          <h2><span data-i18n="catalogHeading">Current Community Catalog</span> (<span id="countSpan">0</span>/<span id="maxSpan">100</span>)</h2>
+          <h2><span data-i18n="catalogHeading">Current Community Catalog</span> <span class="count-chip"><span id="countSpan">0</span>/<span id="maxSpan">100</span></span></h2>
           <input id="searchBox" class="search-box" type="text" placeholder="Search..." data-i18n-placeholder="catalogSearchPlaceholder" />
         </div>
         <div id="itemsContainer" class="items"></div>
@@ -716,7 +1384,15 @@ PORTAL_HTML = r"""<!doctype html>
 
     <!-- TAB 3: Direct Ad-hoc Fallback Helper -->
     <section id="tabRelay" class="hidden" role="tabpanel">
-      <div class="card">
+      <div class="card relay-card">
+        <div class="card-head">
+          <div class="card-title-row">
+            <span class="card-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
+            </span>
+            <h2 data-i18n="tabRelay">Direct Fallback Link</h2>
+          </div>
+        </div>
         <p class="sub" data-i18n="relayDesc">For one-off links without adding to the global catalog: convert a YouTube, Twitch livestream or media URL into a direct VRChat fallback link and paste it straight into the player URL field.</p>
 
         <label for="srcUrl" data-i18n="relayUrlLabel">Media URL (YouTube, Twitch livestream, direct link)</label>
@@ -747,15 +1423,15 @@ PORTAL_HTML = r"""<!doctype html>
             <button id="copyBtn" type="button" class="primary" data-i18n="btnCopyLink">Copy Link</button>
             <button id="clearBtn" type="button" class="sec" data-i18n="btnClear">Clear</button>
           </div>
-          <div id="msg" class="msg"></div>
+          <div id="msg" class="msg" aria-live="polite"></div>
         </div>
       </div>
     </section>
 
-    <div class="footer">
+    <footer class="footer">
       <span id="srvInfo">Checking server status&hellip;</span>
       <span data-i18n="footerTagline">Protocol v1 &middot; Syncs directly into VRChat</span>
-    </div>
+    </footer>
   </main>
 
   <script>
@@ -2096,7 +2772,7 @@ PORTAL_HTML = r"""<!doctype html>
 
         if (!items.length) {
           var empty = document.createElement("div");
-          empty.className = "item-meta";
+          empty.className = "empty-state";
           empty.textContent = t("roomQueueEmpty");
           roomQueueItems.appendChild(empty);
           return;
@@ -2650,7 +3326,7 @@ PORTAL_HTML = r"""<!doctype html>
         headBtn.setAttribute("aria-expanded", autoExpand ? "true" : "false");
 
         var thumbBox = document.createElement("div");
-        thumbBox.className = "result-thumb";
+        thumbBox.className = "result-thumb thumb-series";
         var seriesBadgeTxt = t("pillSeries");
         if (isSafeImageUrl(coverThumb)) {
           var img = document.createElement("img");
@@ -2793,12 +3469,34 @@ PORTAL_HTML = r"""<!doctype html>
         return card;
       }
 
+      function renderLoadingSkeleton() {
+        clearNode(searchResults);
+        for (var k = 0; k < 3; k++) {
+          var sk = document.createElement("div");
+          sk.className = "skeleton-card";
+          sk.setAttribute("aria-hidden", "true");
+          var skThumb = document.createElement("div");
+          skThumb.className = "skel-box skel-thumb";
+          var skLines = document.createElement("div");
+          skLines.className = "skel-lines";
+          var skL1 = document.createElement("div");
+          skL1.className = "skel-box skel-line";
+          var skL2 = document.createElement("div");
+          skL2.className = "skel-box skel-line short";
+          skLines.appendChild(skL1);
+          skLines.appendChild(skL2);
+          sk.appendChild(skThumb);
+          sk.appendChild(skLines);
+          searchResults.appendChild(sk);
+        }
+      }
+
       function renderSeriesCards(seriesList, queryText) {
         lastSearchState = { mode: "series", items: [], series: seriesList, query: queryText || "" };
         clearNode(searchResults);
         if (!seriesList.length) {
           var empty = document.createElement("p");
-          empty.className = "sub";
+          empty.className = "empty-state";
           empty.textContent = queryText
             ? t("seriesEmptyQuery", { query: queryText })
             : t("seriesEmptyAll");
@@ -2826,7 +3524,10 @@ PORTAL_HTML = r"""<!doctype html>
         card.className = "result-card";
 
         var thumbBox = document.createElement("div");
-        thumbBox.className = "result-thumb";
+        var thumbVariant = itemType === "audio"
+          ? " thumb-audio"
+          : (itemSource === "twitch" ? " thumb-twitch" : (itemSource === "youtube" ? " thumb-youtube" : ""));
+        thumbBox.className = "result-thumb" + thumbVariant;
         var fallbackLabel = itemType === "audio"
           ? "AUDIO"
           : (itemSource === "twitch" ? "TWITCH" : (itemSource === "youtube" ? "YOUTUBE" : "VIDEO"));
@@ -2945,7 +3646,7 @@ PORTAL_HTML = r"""<!doctype html>
         clearNode(searchResults);
         if (!items.length) {
           var empty = document.createElement("p");
-          empty.className = "sub";
+          empty.className = "empty-state";
           empty.textContent = queryText
             ? t("searchEmptyQuery", { query: queryText })
             : t("searchEmptyHint");
@@ -3087,6 +3788,7 @@ PORTAL_HTML = r"""<!doctype html>
         lastSearchSummary = { kind: "none", count: 0, warnings: [] };
         remoteMsg.className = "msg info";
         remoteMsg.textContent = q ? t("msgLoadingSeriesQuery", { query: q }) : t("msgLoadingSeriesAll");
+        renderLoadingSkeleton();
 
         fetch(endpoint)
           .then(readJsonSafe)
@@ -3191,6 +3893,7 @@ PORTAL_HTML = r"""<!doctype html>
         lastSearchSummary = { kind: "none", count: 0, warnings: [] };
         remoteMsg.className = "msg info";
         remoteMsg.textContent = t("msgSearchingQuery", { query: q });
+        renderLoadingSkeleton();
 
         fetch(endpoint)
           .then(readJsonSafe)
@@ -3327,7 +4030,7 @@ PORTAL_HTML = r"""<!doctype html>
         });
         if (!filtered.length) {
           var empty = document.createElement("p");
-          empty.className = "sub";
+          empty.className = "empty-state";
           empty.textContent = allItems.length ? t("catalogEmptyFiltered") : t("catalogEmptyAll");
           itemsContainer.appendChild(empty);
           return;
