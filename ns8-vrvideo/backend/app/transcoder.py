@@ -38,6 +38,8 @@ SAFE_FFMPEG_RW_TIMEOUT_US = "15000000"
 COMPATIBLE_MOBILE_VIDEO_CODECS: frozenset[str] = frozenset({"h264", "avc1"})
 COMPATIBLE_MOBILE_AUDIO_CODECS: frozenset[str] = frozenset({"aac", "mp3", ""})
 COMPATIBLE_MOBILE_CONTAINERS: frozenset[str] = frozenset({"mp4", "mov", "m4v", "m4a", "hls", "applehttp"})
+SAFE_STATIC_AUDIO_CONTAINERS: frozenset[str] = frozenset({"mp3", "m4a", "aac", "mp4"})
+SAFE_STATIC_AUDIO_CODECS: frozenset[str] = frozenset({"mp3", "aac", "mp4a", ""})
 INCOMPATIBLE_CONTAINERS: frozenset[str] = frozenset(
     {"mkv", "matroska", "avi", "wmv", "flv", "ts", "mpegts", "webm", "ogv", "ogg"}
 )
@@ -232,6 +234,48 @@ def build_jellyfin_hls_url(
     if api_key:
         params["api_key"] = api_key
     return f"{clean_base}/Videos/{safe_id}/master.m3u8?{urlencode(params)}"
+
+
+def build_jellyfin_audio_stream_url(
+    jellyfin_base_url: str,
+    item_id: str,
+    media_source: dict[str, Any] | None = None,
+    *,
+    api_key: str = "",
+    bitrate: int = 320000,
+) -> str:
+    """Build a universally playable Jellyfin audio stream URL for VRChat AVPro/Unity.
+
+    Uses direct static passthrough (0% Jellyfin CPU) ONLY when container and audio codec
+    are natively supported across PC AVPro MediaFoundation, Android/Quest ExoPlayer, and
+    iOS AVFoundation (MP3/M4A/AAC/MP4 with MP3/AAC codec). Otherwise instructs Jellyfin
+    to transcode on-the-fly to 320kbps stereo MP3 (audio/mpeg, 0% NS8 CPU).
+    """
+    base = jellyfin_base_url.strip().rstrip("/")
+    safe_id = quote(item_id.strip(), safe="")
+    api_suffix = f"&api_key={quote(api_key, safe='')}" if api_key else ""
+
+    container = ""
+    audio_codec = ""
+    if isinstance(media_source, dict):
+        container = str(media_source.get("Container") or "").strip().lower().split(",", 1)[0].strip()
+        streams = media_source.get("MediaStreams")
+        if isinstance(streams, list):
+            first_audio = next(
+                (s for s in streams if isinstance(s, dict) and str(s.get("Type") or "").strip().lower() == "audio"),
+                None,
+            )
+            if first_audio is not None:
+                audio_codec = str(first_audio.get("Codec") or "").strip().lower()
+
+    if container in SAFE_STATIC_AUDIO_CONTAINERS and audio_codec in SAFE_STATIC_AUDIO_CODECS:
+        return f"{base}/Audio/{safe_id}/stream.{container}?Static=true{api_suffix}"
+
+    safe_bitrate = max(64_000, int(bitrate))
+    return (
+        f"{base}/Audio/{safe_id}/stream.mp3"
+        f"?audioCodec=mp3&audioBitRate={safe_bitrate}&maxAudioChannels=2{api_suffix}"
+    )
 
 
 def decide_jellyfin_mobile_strategy(

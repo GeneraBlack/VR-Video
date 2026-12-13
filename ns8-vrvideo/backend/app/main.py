@@ -81,6 +81,7 @@ from .transcoder import (
     TranscodeBusyError,
     TranscodeError,
     TranscodeManager,
+    build_jellyfin_audio_stream_url,
     decide_jellyfin_mobile_strategy,
 )
 from .updater import YtdlpUpdater
@@ -591,6 +592,15 @@ async def _resolve_and_respond_media(
     eff_lang = audio_lang if audio_lang and audio_lang != "auto" else runtime.settings.preferredAudioLang
     transcode_tag = ""
     resolved: ResolvedStream | None = None
+
+    # Normalize Jellyfin audio streams (FLAC/lossless/unknown -> 320kbps stereo MP3; MP3/M4A/AAC -> Static)
+    if media_type == "audio" and jellyfin_base_url and jellyfin_item_id:
+        source_url = build_jellyfin_audio_stream_url(
+            jellyfin_base_url,
+            jellyfin_item_id,
+            media_source,
+            api_key=jellyfin_api_key,
+        )
 
     # Stage 1 (0% NS8 CPU): Jellyfin native HLS transcode / AudioStreamIndex selection
     if (

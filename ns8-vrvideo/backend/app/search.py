@@ -19,6 +19,7 @@ from .models import MediaType, ResolvedServerListTarget, ServerListSourceConfig,
 from .resolver import ytdlp_js_runtime_args
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
 from .server_lists import extract_series_episode_info
+from .transcoder import build_jellyfin_audio_stream_url
 from .updater import YtdlpUpdater
 
 logger = logging.getLogger(__name__)
@@ -437,7 +438,7 @@ class LiveSearchService:
                     "recursive": "true",
                     "includeItemTypes": include_types,
                     "limit": max(1, min(limit, DEFAULT_JELLYFIN_LIMIT)),
-                    "fields": "Genres,RunTimeTicks,ProductionYear,SeriesName,ParentIndexNumber,IndexNumber,Artists,ImageTags",
+                    "fields": "Genres,RunTimeTicks,ProductionYear,SeriesName,ParentIndexNumber,IndexNumber,Artists,ImageTags,MediaSources",
                 }
                 if media_type == "episode":
                     params["sortBy"] = "SeriesSortName,ParentIndexNumber,IndexNumber"
@@ -465,8 +466,18 @@ class LiveSearchService:
 
                     safe_id = quote(item_id, safe="")
                     raw_type = str(raw.get("Type") or "").strip().lower()
+                    raw_media_sources = raw.get("MediaSources")
+                    primary_ms = (
+                        raw_media_sources[0]
+                        if isinstance(raw_media_sources, list)
+                        and raw_media_sources
+                        and isinstance(raw_media_sources[0], dict)
+                        else None
+                    )
                     if raw_type == "audio":
-                        public_stream = redact_api_key(f"{base}/Audio/{safe_id}/stream?Static=true")
+                        public_stream = redact_api_key(
+                            build_jellyfin_audio_stream_url(base, item_id, primary_ms, api_key="")
+                        )
                         mt: MediaType = "audio"
                         item_type: Literal["movie", "episode", "audio", "video", "live"] = "audio"
                     elif raw_type == "episode":
@@ -914,13 +925,14 @@ class LiveSearchService:
                 base = src.baseUrl.strip().rstrip("/")
                 safe_id = quote(clean_item_id, safe="")
                 if media_type == "audio":
-                    public_url = f"{base}/Audio/{safe_id}/stream?Static=true"
+                    public_url = build_jellyfin_audio_stream_url(base, clean_item_id, None, api_key="")
+                    internal_url = build_jellyfin_audio_stream_url(base, clean_item_id, None, api_key=src.apiKey)
                 else:
                     public_url = f"{base}/Videos/{safe_id}/stream.mp4?Static=true"
-                if src.apiKey:
-                    internal_url = f"{public_url}&api_key={quote(src.apiKey, safe='')}"
-                else:
-                    internal_url = public_url
+                    if src.apiKey:
+                        internal_url = f"{public_url}&api_key={quote(src.apiKey, safe='')}"
+                    else:
+                        internal_url = public_url
                 return internal_url, redact_api_key(public_url)
         return None
 

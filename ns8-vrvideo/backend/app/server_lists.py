@@ -30,6 +30,7 @@ from .security import validate_external_url_async
 from .store import StateStore
 from .subtitles import select_jellyfin_subtitle_stream
 from .thumbnails import extract_jellyfin_thumbnail_url
+from .transcoder import build_jellyfin_audio_stream_url
 
 logger = logging.getLogger(__name__)
 MAX_REMOTE_CATALOG_BYTES = 16 * 1024 * 1024
@@ -736,8 +737,20 @@ class ServerListManager:
                     is_audio = item_type.lower() == "audio" or source.mediaTypeOverride == "audio"
                     api_suffix = f"&api_key={quote(source.apiKey, safe='')}" if source.apiKey else ""
 
+                    media_sources = item.get("MediaSources")
+                    primary_ms = (
+                        media_sources[0]
+                        if isinstance(media_sources, list) and media_sources and isinstance(media_sources[0], dict)
+                        else None
+                    )
+
                     if is_audio:
-                        stream_url = f"{base}/Audio/{safe_id}/stream?Static=true{api_suffix}"
+                        stream_url = build_jellyfin_audio_stream_url(
+                            base,
+                            item_id,
+                            primary_ms,
+                            api_key=source.apiKey,
+                        )
                         media_type: MediaType = "audio"
                     else:
                         stream_url = f"{base}/Videos/{safe_id}/stream.mp4?Static=true{api_suffix}"
@@ -758,12 +771,6 @@ class ServerListManager:
                         else ""
                     )
 
-                    media_sources = item.get("MediaSources")
-                    primary_ms = (
-                        media_sources[0]
-                        if isinstance(media_sources, list) and media_sources and isinstance(media_sources[0], dict)
-                        else None
-                    )
                     ms_streams = primary_ms.get("MediaStreams") if primary_ms else None
                     has_subs = bool(
                         isinstance(ms_streams, list)

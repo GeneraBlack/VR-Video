@@ -161,9 +161,13 @@ def test_jellyfin_server_lists_pagination_alignment_and_api_key_redaction(tmp_pa
         assert mov_resp.headers["x-vrvideo-media-type"] == "video"
 
         # Resolve Jellyfin audio slot 16 directly with audio media type header
+        # Without MediaSources metadata, Jellyfin audio defaults safely to 320kbps MP3 transcode
         aud_resp = client.get("/api/v1/s/pc/16", follow_redirects=False)
         assert aud_resp.status_code == 302
-        assert "/Audio/aud0/stream?Static=true" in aud_resp.headers["location"]
+        assert (
+            "/Audio/aud0/stream.mp3?audioCodec=mp3&audioBitRate=320000&maxAudioChannels=2"
+            in aud_resp.headers["location"]
+        )
         assert aud_resp.headers["x-vrvideo-media-type"] == "audio"
 
         # Out-of-range page/slot returns clean 404 error contract
