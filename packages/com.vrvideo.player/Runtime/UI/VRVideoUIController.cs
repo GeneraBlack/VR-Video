@@ -8,9 +8,11 @@ using VRC.SDKBase;
 namespace VRVideo
 {
     /// <summary>
-    /// Quest/iOS-friendly In-World UI controller for VRVideoPlayerCore.
-    /// Uses fixed paginated catalog/playlist buttons (zero runtime Instantiate)
-    /// and updates smoothly from OnVRVideoStateChanged / OnVRVideoCatalogUpdated callbacks.
+    /// Quest/iOS-friendly 3-Tab In-World UI controller for VRVideoPlayerCore:
+    /// - Tab 0 (Control): Standard VRChat video player controls, direct URL bar, AudioLink/Visualizer
+    /// - Tab 1 (Playlists): Local baked playlists & managed NS8 playlists
+    /// - Tab 2 (Server Lists): Paginated NS8 media server lists (Jellyfin / CDNBean / JSON catalogs, up to 2,048 slots)
+    /// Uses fixed pooled rows (zero runtime Instantiate) for optimal mobile/VR frame times.
     /// </summary>
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
     public class VRVideoUIController : UdonSharpBehaviour
@@ -20,6 +22,15 @@ namespace VRVideo
         public VRVideoRemoteClient remoteClient;
         public VRVideoAudioLinkBridge audioLinkBridge;
         public Renderer[] visualizerTargetRenderers;
+
+        [Header("Tabs (0 = Control, 1 = Playlists, 2 = Server Lists)")]
+        public GameObject tabControlPanel;
+        public GameObject tabPlaylistsPanel;
+        public GameObject tabServerListsPanel;
+        public Image tabControlBg;
+        public Image tabPlaylistsBg;
+        public Image tabServerListsBg;
+        public TextMeshProUGUI tabServerListsLabel;
 
         [Header("URL Input")]
         public VRCUrlInputField urlInputField;
@@ -42,12 +53,21 @@ namespace VRVideo
         public Slider seekSlider;
         public Slider volumeSlider;
 
-        [Header("Paginated Track Browser (Fixed Slots for Zero-GC Mobile Performance)")]
+        [Header("Tab 1: Paginated Playlist Track Browser")]
         public Button[] trackRowButtons;
         public TextMeshProUGUI[] trackRowLabels;
 
+        [Header("Tab 2: Paginated NS8 Server Lists Browser")]
+        public TextMeshProUGUI serverListHeaderLabel;
+        public TextMeshProUGUI serverListPageLabel;
+        public Button[] serverRowButtons;
+        public TextMeshProUGUI[] serverRowLabels;
+
+        private int _activeTab = 0;
         private int _currentPage = 0;
-        private int _selectedPlaylistIndex = -1; // -1 = Local Playlist (Direct), 0..N-1 = NS8 Remote Playlists
+        private int _selectedPlaylistIndex = -1; // -1 = Local Playlist, 0..N-1 = NS8 Remote Playlists
+        private int _selectedServerListIndex = 0;
+        private int _serverListUiPage = 0;
         private int _visualizerMode = 0;
         private bool _updatingSliders = false;
         private float _nextTimeRefresh = 0f;
@@ -67,6 +87,7 @@ namespace VRVideo
                 _updatingSliders = false;
             }
 
+            ApplyActiveTab();
             RefreshAllUI();
         }
 
@@ -92,7 +113,54 @@ namespace VRVideo
             RefreshNotice();
         }
 
-        // ---- User Input Callbacks ----
+        public void OnVRVideoServerListsUpdated()
+        {
+            ClampSelectedServerList();
+            RefreshServerListBrowser();
+            RefreshTabBadge();
+        }
+
+        // ---- Tab Switching ----
+
+        public void OnTabControlPressed()
+        {
+            _activeTab = 0;
+            ApplyActiveTab();
+        }
+
+        public void OnTabPlaylistsPressed()
+        {
+            _activeTab = 1;
+            ApplyActiveTab();
+            RefreshTrackBrowser();
+        }
+
+        public void OnTabServerListsPressed()
+        {
+            _activeTab = 2;
+            ApplyActiveTab();
+            if (remoteClient != null && remoteClient.enableRemoteService && !remoteClient.serverListsLoaded)
+            {
+                remoteClient.FetchServerListIndex();
+            }
+            EnsureActiveServerListPageLoaded();
+            RefreshServerListBrowser();
+        }
+
+        private void ApplyActiveTab()
+        {
+            if (tabControlPanel != null) tabControlPanel.SetActive(_activeTab == 0);
+            if (tabPlaylistsPanel != null) tabPlaylistsPanel.SetActive(_activeTab == 1);
+            if (tabServerListsPanel != null) tabServerListsPanel.SetActive(_activeTab == 2);
+
+            Color activeColor = new Color(0.11f, 0.45f, 0.88f, 1f);
+            Color inactiveColor = new Color(0.13f, 0.17f, 0.24f, 1f);
+            if (tabControlBg != null) tabControlBg.color = _activeTab == 0 ? activeColor : inactiveColor;
+            if (tabPlaylistsBg != null) tabPlaylistsBg.color = _activeTab == 1 ? activeColor : inactiveColor;
+            if (tabServerListsBg != null) tabServerListsBg.color = _activeTab == 2 ? activeColor : inactiveColor;
+        }
+
+        // ---- User Input Callbacks (Control Tab) ----
 
         public void OnUrlSubmitted()
         {
@@ -197,8 +265,11 @@ namespace VRVideo
             {
                 remoteClient.FetchConfig();
                 remoteClient.FetchCatalog();
+                remoteClient.FetchServerListIndex();
             }
         }
+
+        // ---- Playlist Tab Navigation ----
 
         public void OnNextPlaylistPressed()
         {
@@ -251,7 +322,6 @@ namespace VRVideo
             }
         }
 
-        // Fixed row click handlers (UdonSharp buttons call parameterless methods)
         public void OnTrackRow0() { TriggerTrackRow(0); }
         public void OnTrackRow1() { TriggerTrackRow(1); }
         public void OnTrackRow2() { TriggerTrackRow(2); }
@@ -281,6 +351,89 @@ namespace VRVideo
             {
                 if (queueInputMode) core.EnqueueDirectUrl(core.localPlaylistUrls[targetOrdinal]);
                 else core.PlayLocalPlaylistIndex(targetOrdinal);
+            }
+        }
+
+        // ---- Server Lists Tab Navigation ----
+
+        public void OnPrevServerListPressed()
+        {
+            if (!HasServerLists()) return;
+            _selectedServerListIndex--;
+            if (_selectedServerListIndex < 0) _selectedServerListIndex = remoteClient.serverListCount - 1;
+            _serverListUiPage = 0;
+            EnsureActiveServerListPageLoaded();
+            RefreshServerListBrowser();
+        }
+
+        public void OnNextServerListPressed()
+        {
+            if (!HasServerLists()) return;
+            _selectedServerListIndex = (_selectedServerListIndex + 1) % remoteClient.serverListCount;
+            _serverListUiPage = 0;
+            EnsureActiveServerListPageLoaded();
+            RefreshServerListBrowser();
+        }
+
+        public void OnServerPagePrev5Pressed() { JumpServerUiPage(-5); }
+        public void OnServerPagePrevPressed() { JumpServerUiPage(-1); }
+        public void OnServerPageNextPressed() { JumpServerUiPage(1); }
+        public void OnServerPageNext5Pressed() { JumpServerUiPage(5); }
+
+        private void JumpServerUiPage(int delta)
+        {
+            if (!HasServerLists()) return;
+            int rowCount = serverRowButtons != null ? serverRowButtons.Length : 8;
+            if (rowCount <= 0) rowCount = 8;
+            int listItems = GetSelectedServerListItemCount();
+            int totalUiPages = listItems > 0 ? ((listItems - 1) / rowCount + 1) : 1;
+
+            _serverListUiPage += delta;
+            if (_serverListUiPage < 0) _serverListUiPage = 0;
+            if (_serverListUiPage >= totalUiPages) _serverListUiPage = totalUiPages - 1;
+
+            EnsureActiveServerListPageLoaded();
+            RefreshServerListBrowser();
+        }
+
+        public void OnServerRow0() { TriggerServerRow(0); }
+        public void OnServerRow1() { TriggerServerRow(1); }
+        public void OnServerRow2() { TriggerServerRow(2); }
+        public void OnServerRow3() { TriggerServerRow(3); }
+        public void OnServerRow4() { TriggerServerRow(4); }
+        public void OnServerRow5() { TriggerServerRow(5); }
+        public void OnServerRow6() { TriggerServerRow(6); }
+        public void OnServerRow7() { TriggerServerRow(7); }
+
+        private void TriggerServerRow(int rowOffset)
+        {
+            if (core == null || !HasServerLists() || serverRowButtons == null) return;
+            int rowCount = serverRowButtons.Length;
+            int ordinal = _serverListUiPage * rowCount + rowOffset;
+            int listItems = GetSelectedServerListItemCount();
+            if (ordinal < 0 || ordinal >= listItems) return;
+
+            int startSlot = remoteClient.serverListStartSlots[_selectedServerListIndex];
+            int globalSlot = startSlot + ordinal;
+            int itemIdx = remoteClient.FindPageItemIndexBySlot(globalSlot);
+
+            string title = "Server #" + globalSlot.ToString();
+            int mediaType = VRVideoRules.MEDIA_VIDEO;
+            int prefBackend = VRVideoRules.BACKEND_AUTO;
+            if (itemIdx >= 0)
+            {
+                title = remoteClient.pageItemTitles[itemIdx];
+                mediaType = remoteClient.pageItemMediaTypes[itemIdx];
+                prefBackend = remoteClient.pageItemPreferredBackends[itemIdx];
+            }
+
+            if (queueInputMode)
+            {
+                core.EnqueueServerListSlot(globalSlot, title, mediaType, prefBackend);
+            }
+            else
+            {
+                core.PlayServerListSlot(globalSlot, title, mediaType, prefBackend);
             }
         }
 
@@ -346,7 +499,22 @@ namespace VRVideo
             RefreshNotice();
             RefreshVisualizerLabel();
             RefreshTimeAndSeek();
+            RefreshTabBadge();
             RefreshTrackBrowser();
+            RefreshServerListBrowser();
+        }
+
+        private void RefreshTabBadge()
+        {
+            if (tabServerListsLabel == null) return;
+            if (HasServerLists() && remoteClient.serverListsTotalItems > 0)
+            {
+                tabServerListsLabel.text = "Server-Listen (" + remoteClient.serverListsTotalItems.ToString() + ")";
+            }
+            else
+            {
+                tabServerListsLabel.text = "Server-Listen";
+            }
         }
 
         private void RefreshNotice()
@@ -529,6 +697,143 @@ namespace VRVideo
                 else
                 {
                     trackRowLabels[r].text = "Track " + (ord + 1).ToString();
+                }
+            }
+        }
+
+        // ---- Server Lists Helpers ----
+
+        private bool HasServerLists()
+        {
+            return remoteClient != null && remoteClient.serverListsLoaded && remoteClient.serverListCount > 0;
+        }
+
+        private void ClampSelectedServerList()
+        {
+            if (!HasServerLists())
+            {
+                _selectedServerListIndex = 0;
+                _serverListUiPage = 0;
+                return;
+            }
+            if (_selectedServerListIndex < 0 || _selectedServerListIndex >= remoteClient.serverListCount)
+            {
+                _selectedServerListIndex = 0;
+                _serverListUiPage = 0;
+            }
+        }
+
+        private int GetSelectedServerListItemCount()
+        {
+            if (!HasServerLists()) return 0;
+            if (_selectedServerListIndex < 0 || _selectedServerListIndex >= remoteClient.serverListItemCounts.Length) return 0;
+            return remoteClient.serverListItemCounts[_selectedServerListIndex];
+        }
+
+        private void EnsureActiveServerListPageLoaded()
+        {
+            if (!HasServerLists()) return;
+            int rowCount = serverRowButtons != null ? serverRowButtons.Length : 8;
+            if (rowCount <= 0) rowCount = 8;
+            int listItems = GetSelectedServerListItemCount();
+            if (listItems <= 0) return;
+
+            int startSlot = remoteClient.serverListStartSlots[_selectedServerListIndex];
+            int firstGlobalSlot = startSlot + _serverListUiPage * rowCount;
+            int requiredServerPage = VRVideoRules.ComputeServerListPage(firstGlobalSlot);
+
+            if (remoteClient.loadedServerListPage != requiredServerPage &&
+                !(remoteClient.isLoadingServerListPage && remoteClient.requestedServerListPage == requiredServerPage))
+            {
+                remoteClient.FetchServerListPage(requiredServerPage);
+            }
+        }
+
+        private void RefreshServerListBrowser()
+        {
+            if (serverRowButtons == null || serverRowLabels == null) return;
+            int rowCount = serverRowButtons.Length;
+            if (rowCount <= 0) return;
+
+            ClampSelectedServerList();
+            if (!HasServerLists())
+            {
+                if (serverListHeaderLabel != null)
+                {
+                    string host = remoteClient != null ? remoteClient.GetFallbackHostDisplay() : "";
+                    serverListHeaderLabel.text = string.IsNullOrEmpty(host)
+                        ? "No NS8 Server Configured"
+                        : "No Server Lists on " + host + " (add in NS8 Cockpit)";
+                }
+                if (serverListPageLabel != null) serverListPageLabel.text = "Seite 0 / 0";
+                for (int r = 0; r < rowCount; r++)
+                {
+                    if (serverRowButtons[r] != null) serverRowButtons[r].interactable = false;
+                    if (r < serverRowLabels.Length && serverRowLabels[r] != null) serverRowLabels[r].text = "-";
+                }
+                return;
+            }
+
+            string listTitle = remoteClient.serverListTitles[_selectedServerListIndex];
+            int listItems = GetSelectedServerListItemCount();
+            int startSlot = remoteClient.serverListStartSlots[_selectedServerListIndex];
+            int totalUiPages = listItems > 0 ? ((listItems - 1) / rowCount + 1) : 1;
+            if (_serverListUiPage >= totalUiPages) _serverListUiPage = totalUiPages - 1;
+
+            int firstGlobalSlot = startSlot + _serverListUiPage * rowCount;
+            int neededServerPage = VRVideoRules.ComputeServerListPage(firstGlobalSlot);
+            bool pageReady = remoteClient.loadedServerListPage == neededServerPage;
+
+            if (serverListHeaderLabel != null)
+            {
+                serverListHeaderLabel.text = listTitle + " (" + listItems.ToString() + ")";
+            }
+            if (serverListPageLabel != null)
+            {
+                serverListPageLabel.text = pageReady
+                    ? ("Seite " + (_serverListUiPage + 1).ToString() + " / " + totalUiPages.ToString())
+                    : ("Lade Seite " + (_serverListUiPage + 1).ToString() + "...");
+            }
+
+            for (int r = 0; r < rowCount; r++)
+            {
+                int ordinal = _serverListUiPage * rowCount + r;
+                bool inRange = ordinal < listItems;
+                if (serverRowButtons[r] != null)
+                {
+                    serverRowButtons[r].interactable = inRange && pageReady;
+                }
+                if (r >= serverRowLabels.Length || serverRowLabels[r] == null) continue;
+
+                if (!inRange)
+                {
+                    serverRowLabels[r].text = "-";
+                    continue;
+                }
+                if (!pageReady)
+                {
+                    serverRowLabels[r].text = "Lade aus NS8...";
+                    continue;
+                }
+
+                int globalSlot = startSlot + ordinal;
+                int itemIdx = remoteClient.FindPageItemIndexBySlot(globalSlot);
+                if (itemIdx >= 0)
+                {
+                    string prefix = remoteClient.pageItemMediaTypes[itemIdx] == VRVideoRules.MEDIA_AUDIO
+                        ? "[AUDIO] "
+                        : (remoteClient.pageItemMediaTypes[itemIdx] == VRVideoRules.MEDIA_LIVE ? "[LIVE] " : "[VIDEO] ");
+                    string line = prefix + remoteClient.pageItemTitles[itemIdx];
+                    string sub = remoteClient.pageItemSubtitles[itemIdx];
+                    if (!string.IsNullOrEmpty(sub))
+                    {
+                        line = line + "  |  " + sub;
+                    }
+                    serverRowLabels[r].text = line;
+                }
+                else
+                {
+                    serverRowLabels[r].text = "Slot #" + globalSlot.ToString();
                 }
             }
         }

@@ -10,6 +10,7 @@ BackendChoice = Literal["avpro", "unity"]
 PreferredBackend = Literal["auto", "avpro", "unity"]
 MediaType = Literal["video", "audio", "live"]
 PlaylistKind = Literal["playlist", "live", "radio"]
+ServerListKind = Literal["jellyfin", "json_catalog", "manual"]
 ErrorCode = Literal[
     "INVALID_URL",
     "SLOT_NOT_FOUND",
@@ -155,3 +156,92 @@ class ResolvedSlotTarget(BaseModel):
     mediaType: MediaType = "video"
     preferredBackend: PreferredBackend = "auto"
     sourceId: str = ""
+
+
+class ServerListEntrySource(BaseModel):
+    url: str
+    title: str = ""
+    subtitle: str = ""
+    duration: float = 0.0
+    mediaType: MediaType | None = None
+    preferredBackend: PreferredBackend = "auto"
+
+
+class ServerListSourceConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    title: str = Field(min_length=1, max_length=120)
+    kind: ServerListKind = "jellyfin"
+    baseUrl: str | None = None
+    apiKey: str = ""
+    sourceUrl: str | None = None
+    itemTypes: str = "Movie"
+    parentId: str = ""
+    genres: str = ""
+    searchTerm: str = ""
+    sortBy: str = "SortName"
+    sortOrder: Literal["Ascending", "Descending"] = "Ascending"
+    maxItems: int = Field(default=500, ge=1, le=2048)
+    mediaTypeOverride: MediaType | None = None
+    preferredBackend: PreferredBackend = "auto"
+    entries: list[ServerListEntrySource] = Field(default_factory=list)
+
+
+class ServerListSummary(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    title: str
+    kind: ServerListKind
+    startSlot: int = Field(ge=0, le=2047)
+    itemCount: int = Field(ge=0, le=2048)
+
+
+class ServerListIndexPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    protocolVersion: Literal[1] = 1
+    revision: int = Field(default=0, ge=0)
+    updatedAt: str = Field(default_factory=utc_now_iso)
+    pageSize: int = 64
+    maxSlots: int = 2048
+    totalItems: int = Field(default=0, ge=0)
+    totalPages: int = Field(default=0, ge=0, le=32)
+    lists: list[ServerListSummary] = Field(default_factory=list)
+
+
+class ServerListItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    slot: int = Field(ge=0, le=2047)
+    listId: str
+    title: str = Field(min_length=1, max_length=160)
+    subtitle: str = Field(default="", max_length=160)
+    duration: float = Field(default=0.0, ge=0.0)
+    mediaType: MediaType = "video"
+    preferredBackend: PreferredBackend = "auto"
+    sourceUrl: str = Field(default="", max_length=2048)
+
+
+class ServerListPagePayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    protocolVersion: Literal[1] = 1
+    revision: int = Field(default=0, ge=0)
+    page: int = Field(ge=0, le=31)
+    pageSize: int = 64
+    totalPages: int = Field(default=0, ge=0, le=32)
+    items: list[ServerListItem] = Field(default_factory=list)
+
+
+class ResolvedServerListTarget(BaseModel):
+    slot: int
+    listId: str
+    sourceUrl: str
+    publicSourceUrl: str = ""
+    title: str
+    subtitle: str = ""
+    duration: float = 0.0
+    mediaType: MediaType = "video"
+    preferredBackend: PreferredBackend = "auto"

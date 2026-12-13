@@ -6,7 +6,14 @@ import sys
 
 import agent
 import agent.tasks
-from vrvideo_config import read_playlists, read_settings, write_playlists, write_settings
+from vrvideo_config import (
+    read_playlists,
+    read_server_lists,
+    read_settings,
+    write_playlists,
+    write_server_lists,
+    write_settings,
+)
 
 data = json.load(sys.stdin)
 domain_name = str(data["host"]).strip().lower()
@@ -43,6 +50,11 @@ if "playlists" in data and isinstance(data["playlists"], list):
     write_playlists(data["playlists"])
 else:
     write_playlists(read_playlists())
+
+if "serverLists" in data and isinstance(data["serverLists"], list):
+    write_server_lists(data["serverLists"])
+else:
+    write_server_lists(read_server_lists())
 
 tcp_port = os.environ["TCP_PORT"]
 response = agent.tasks.run(

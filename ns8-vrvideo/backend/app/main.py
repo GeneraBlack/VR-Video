@@ -17,7 +17,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import MAX_SLOTS, PROTOCOL_VERSION, SERVER_VERSION
+from . import (
+    MAX_SERVER_LIST_PAGES,
+    MAX_SERVER_LIST_SLOTS,
+    MAX_SLOTS,
+    PROTOCOL_VERSION,
+    SERVER_VERSION,
+)
 from .catalog import CatalogManager
 from .models import (
     ErrorCode,
@@ -30,6 +36,7 @@ from .models import (
 )
 from .resolver import ExtractionError, MediaResolver, ResolvedStream
 from .security import UnsafeUrlError, validate_external_url_async
+from .server_lists import ServerListManager
 from .store import StateStore
 from .updater import YtdlpUpdater
 
@@ -235,6 +242,7 @@ class AppRuntime:
         self.updater = updater or YtdlpUpdater(ytdlp_dir)
         self.resolver = resolver or MediaResolver(self.updater)
         self.catalog_manager = CatalogManager(self.store, self.resolver)
+        self.server_list_manager = ServerListManager(self.store, self.resolver, http_client=http_client)
         self.settings: ServerSettings = self.store.load_settings()
         self.enable_background_tasks = enable_background_tasks
         self.rate_limiter = SimpleRateLimiter(max_requests=relay_rate_limit_per_min, window_seconds=60.0)
@@ -252,6 +260,7 @@ class AppRuntime:
                 follow_redirects=False,
                 timeout=httpx.Timeout(20.0, read=60.0),
             )
+        self.server_list_manager.set_http_client(self._http_client)
         await self.reload_from_disk()
         if self.enable_background_tasks:
             self._tasks.append(asyncio.create_task(self._config_watch_loop(), name="config-watch"))
@@ -271,8 +280,10 @@ class AppRuntime:
     async def reload_from_disk(self) -> None:
         self.settings = self.store.load_settings()
         sources = self.store.load_playlist_sources()
+        server_list_sources = self.store.load_server_list_sources()
         self.store.has_config_changed()
         await self.catalog_manager.rebuild(self.settings, sources)
+        await self.server_list_manager.rebuild(self.settings, server_list_sources)
 
     async def _config_watch_loop(self) -> None:
         while True:
@@ -298,7 +309,9 @@ class AppRuntime:
             await asyncio.sleep(interval_s)
             try:
                 sources = self.store.load_playlist_sources()
+                server_list_sources = self.store.load_server_list_sources()
                 await self.catalog_manager.rebuild(self.settings, sources)
+                await self.server_list_manager.rebuild(self.settings, server_list_sources)
             except Exception as exc:
                 logger.exception("Error refreshing playlists: %s", exc)
 
@@ -489,6 +502,8 @@ def create_app(
             "ytdlpStatus": runtime.updater.last_status,
             "assignedSlots": runtime.catalog_manager.slot_count,
             "playlistCount": len(runtime.catalog_manager.catalog.playlists),
+            "serverListCount": len(runtime.server_list_manager.index.lists),
+            "serverListSlots": runtime.server_list_manager.slot_count,
         }
 
     @app.get("/api/v1/config.json")
@@ -512,6 +527,95 @@ def create_app(
         return JSONResponse(
             content=runtime.catalog_manager.catalog.model_dump(mode="json"),
             headers={"Cache-Control": "public, max-age=30"},
+        )
+
+    @app.get("/api/v1/server-lists/index.json")
+    async def get_server_lists_index() -> JSONResponse:
+        return JSONResponse(
+            content=runtime.server_list_manager.index.model_dump(mode="json"),
+            headers={"Cache-Control": "public, max-age=30"},
+        )
+
+    @app.get("/api/v1/server-lists/p/{page}.json")
+    async def get_server_lists_page(page: int) -> JSONResponse:
+        if page < 0 or page >= MAX_SERVER_LIST_PAGES:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Server list page {page} is out of valid range 0..{MAX_SERVER_LIST_PAGES - 1}.",
+                details={"page": page},
+            )
+        return JSONResponse(
+            content=runtime.server_list_manager.get_page(page).model_dump(mode="json"),
+            headers={"Cache-Control": "public, max-age=30"},
+        )
+
+    @app.api_route("/api/v1/s/{platform}/{slot}", methods=["GET", "HEAD"])
+    async def resolve_server_list_media(
+        platform: str,
+        slot: int,
+        request: Request,
+        mode: Literal["auto", "redirect", "proxy"] = Query(default="auto"),
+    ):
+        if platform not in VALID_PLATFORMS:
+            return _error_response(
+                400,
+                "UNSUPPORTED_PLATFORM",
+                f"Unsupported platform '{platform}'. Expected one of: pc, android, ios.",
+            )
+        if slot < 0 or slot >= MAX_SERVER_LIST_SLOTS:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Server list slot {slot} is out of valid range 0..{MAX_SERVER_LIST_SLOTS - 1}.",
+                details={"slot": slot},
+            )
+        if mode == "proxy" and not runtime.settings.proxyMode:
+            return _error_response(403, "INVALID_URL", "Stream proxy mode is disabled on this server.")
+
+        target = runtime.server_list_manager.get_slot(slot)
+        if target is None:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Server list slot {slot} is not assigned to any active item.",
+                details={"slot": slot},
+            )
+
+        typed_platform: Platform = platform  # type: ignore[assignment]
+        is_direct_server_stream = any(
+            marker in target.sourceUrl for marker in ("/Videos/", "/Audio/", "/Items/")
+        )
+        try:
+            resolved = await runtime.resolver.resolve_stream(
+                target.sourceUrl,
+                typed_platform,
+                runtime.settings,
+                audio_only=(target.mediaType == "audio"),
+                direct_passthrough=is_direct_server_stream,
+            )
+        except UnsafeUrlError as exc:
+            return _error_response(400, "INVALID_URL", str(exc))
+        except ExtractionError as exc:
+            return _error_response(502, "EXTRACTION_FAILED", str(exc))
+
+        use_proxy = runtime.settings.proxyMode and mode != "redirect"
+        if use_proxy:
+            return await _proxy_stream_response(
+                runtime,
+                resolved,
+                request,
+                platform=typed_platform,
+                head_only=(request.method == "HEAD"),
+            )
+
+        return RedirectResponse(
+            url=resolved.stream_url,
+            status_code=302,
+            headers={
+                "Cache-Control": "no-store",
+                "X-VRVideo-Media-Type": resolved.media_type,
+            },
         )
 
     @app.api_route("/api/v1/m/{platform}/{slot}", methods=["GET", "HEAD"])

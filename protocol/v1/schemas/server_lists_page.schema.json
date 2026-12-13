@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrvideo.local/protocol/v1/schemas/server_lists_page.schema.json",
+  "title": "VR-Video v1 Server Lists Page",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "revision",
+    "page",
+    "pageSize",
+    "totalPages",
+    "items"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "protocolVersion": { "type": "integer", "const": 1 },
+    "revision": { "type": "integer", "minimum": 0 },
+    "page": { "type": "integer", "minimum": 0, "maximum": 31 },
+    "pageSize": { "type": "integer", "minimum": 8, "maximum": 128 },
+    "totalPages": { "type": "integer", "minimum": 0, "maximum": 32 },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slot", "listId", "title", "duration", "mediaType"],
+        "additionalProperties": true,
+        "properties": {
+          "slot": { "type": "integer", "minimum": 0, "maximum": 2047 },
+          "listId": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "subtitle": { "type": "string", "maxLength": 160 },
+          "duration": { "type": "number", "minimum": 0 },
+          "mediaType": { "type": "string", "enum": ["video", "audio", "live"] },
+          "preferredBackend": { "type": "string", "enum": ["auto", "avpro", "unity"] },
+          "sourceUrl": { "type": "string", "maxLength": 2048 }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrvideo.local/protocol/v1/schemas/server_lists_index.schema.json",
+  "title": "VR-Video v1 Server Lists Index",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "revision",
+    "updatedAt",
+    "pageSize",
+    "maxSlots",
+    "totalItems",
+    "totalPages",
+    "lists"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "protocolVersion": { "type": "integer", "const": 1 },
+    "revision": { "type": "integer", "minimum": 0 },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "pageSize": { "type": "integer", "minimum": 8, "maximum": 128 },
+    "maxSlots": { "type": "integer", "minimum": 64, "maximum": 2048 },
+    "totalItems": { "type": "integer", "minimum": 0 },
+    "totalPages": { "type": "integer", "minimum": 0, "maximum": 32 },
+    "lists": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "kind", "startSlot", "itemCount"],
+        "additionalProperties": true,
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "kind": { "type": "string", "enum": ["jellyfin", "json_catalog", "manual"] },
+          "startSlot": { "type": "integer", "minimum": 0, "maximum": 2047 },
+          "itemCount": { "type": "integer", "minimum": 0, "maximum": 2048 }
+        }
+      }
+    }
+  }
+}

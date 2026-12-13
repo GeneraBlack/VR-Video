@@ -18,6 +18,12 @@ const routes = [
     component: Settings,
   },
   {
+    path: "/server-lists",
+    name: "ServerLists",
+    component: () =>
+      import(/* webpackChunkName: "server-lists" */ "../views/ServerLists.vue"),
+  },
+  {
     path: "/about",
     name: "About",
     component: () =>

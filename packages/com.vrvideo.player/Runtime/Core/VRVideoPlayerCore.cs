@@ -48,6 +48,7 @@ namespace VRVideo
         // ---- Synced Network State ----
         [UdonSynced] private VRCUrl _syncedUrl = VRCUrl.Empty;
         [UdonSynced] private int _syncedSlotIndex = -1;
+        [UdonSynced] private int _syncedServerListSlot = -1;
         [UdonSynced] private int _syncedMediaType = VRVideoRules.MEDIA_VIDEO;
         [UdonSynced] private int _syncedBackendOverride = VRVideoRules.BACKEND_AUTO;
         [UdonSynced] private bool _syncedPaused = false;
@@ -61,6 +62,7 @@ namespace VRVideo
 
         [UdonSynced] private VRCUrl[] _queueUrls = new VRCUrl[VRVideoRules.MAX_QUEUE_SIZE];
         [UdonSynced] private int[] _queueSlots = new int[VRVideoRules.MAX_QUEUE_SIZE];
+        [UdonSynced] private int[] _queueServerListSlots = new int[VRVideoRules.MAX_QUEUE_SIZE];
         [UdonSynced] private int[] _queueMediaTypes = new int[VRVideoRules.MAX_QUEUE_SIZE];
         [UdonSynced] private string[] _queueTitles = new string[VRVideoRules.MAX_QUEUE_SIZE];
         [UdonSynced] private int _queueCount = 0;
@@ -80,6 +82,7 @@ namespace VRVideo
         private bool _triedFallbackBackend = false;
         private bool _triedNs8Fallback = false;
         private int _activeFallbackSlot = -1;
+        private bool _activeFallbackIsServerList = false;
         private int _activeLocalPlaylistIndex = -1;
         private int _retryCount = 0;
         private float _nextSyncCheckTime = 0f;
@@ -184,6 +187,37 @@ namespace VRVideo
             PlayRemoteSlotInternal(slotIndex);
         }
 
+        public void PlayServerListSlot(int slotIndex, string title, int mediaType, int preferredBackend)
+        {
+            if (!CanLocalPlayerControl() || remoteClient == null) return;
+            PlayServerListSlotInternal(slotIndex, title, mediaType, preferredBackend);
+        }
+
+        public void EnqueueServerListSlot(int slotIndex, string title, int mediaType, int preferredBackend)
+        {
+            if (!CanLocalPlayerControl() || remoteClient == null) return;
+            if (slotIndex < 0 || slotIndex >= VRVideoRules.MAX_SERVER_LIST_SLOTS) return;
+            if (_queueCount >= VRVideoRules.MAX_QUEUE_SIZE) return;
+            EnsureQueueArrays();
+
+            if (IsIdleForAutoStart())
+            {
+                PlayServerListSlotInternal(slotIndex, title, mediaType, preferredBackend);
+                return;
+            }
+
+            TakeOwnership();
+            int idx = _queueCount;
+            _queueUrls[idx] = VRCUrl.Empty;
+            _queueSlots[idx] = -1;
+            _queueServerListSlots[idx] = slotIndex;
+            _queueMediaTypes[idx] = mediaType;
+            _queueTitles[idx] = string.IsNullOrEmpty(title) ? ("Server #" + slotIndex.ToString()) : title;
+            _queueCount++;
+            RequestSerialization();
+            NotifyUiStateChanged();
+        }
+
         public void EnqueueDirectUrl(VRCUrl url)
         {
             if (!CanLocalPlayerControl() || url == null || string.IsNullOrEmpty(url.Get())) return;
@@ -203,6 +237,7 @@ namespace VRVideo
             int idx = _queueCount;
             _queueUrls[idx] = url;
             _queueSlots[idx] = -1;
+            _queueServerListSlots[idx] = -1;
             _queueMediaTypes[idx] = mType;
             _queueTitles[idx] = raw;
             _queueCount++;
@@ -236,6 +271,7 @@ namespace VRVideo
             int idx = _queueCount;
             _queueUrls[idx] = VRCUrl.Empty;
             _queueSlots[idx] = slotIndex;
+            _queueServerListSlots[idx] = -1;
             _queueMediaTypes[idx] = mType;
             _queueTitles[idx] = title;
             _queueCount++;
@@ -258,6 +294,7 @@ namespace VRVideo
             {
                 _queueUrls[i] = VRCUrl.Empty;
                 _queueSlots[i] = -1;
+                _queueServerListSlots[i] = -1;
                 _queueMediaTypes[i] = VRVideoRules.MEDIA_VIDEO;
                 _queueTitles[i] = "";
             }
@@ -356,6 +393,7 @@ namespace VRVideo
             _triedFallbackBackend = false;
             _triedNs8Fallback = false;
             _activeFallbackSlot = -1;
+            _activeFallbackIsServerList = false;
             StartLocalLoad();
         }
 
@@ -364,6 +402,7 @@ namespace VRVideo
             if (!CanLocalPlayerControl()) return;
             TakeOwnership();
             _syncedSlotIndex = -1;
+            _syncedServerListSlot = -1;
             _syncedUrl = VRCUrl.Empty;
             _syncedTitle = "";
             _syncedPaused = true;
@@ -414,6 +453,7 @@ namespace VRVideo
                 _triedFallbackBackend = false;
                 _triedNs8Fallback = false;
                 _activeFallbackSlot = -1;
+                _activeFallbackIsServerList = false;
                 _activeLocalPlaylistIndex = -1;
                 StartLocalLoad();
             }
@@ -464,6 +504,18 @@ namespace VRVideo
             }
         }
 
+        public void HandleRemoteServerListsUpdated()
+        {
+            if (uiListeners == null) return;
+            for (int i = 0; i < uiListeners.Length; i++)
+            {
+                if (uiListeners[i] != null)
+                {
+                    uiListeners[i].SendCustomEvent("OnVRVideoServerListsUpdated");
+                }
+            }
+        }
+
         // ---- Video Backend Callbacks (Routed via VRVideoBackendBridge) ----
 
         public void HandleBackendReady(int backendId)
@@ -482,7 +534,7 @@ namespace VRVideo
             {
                 _statusMessage = "Playing (NS8 Fallback)";
             }
-            else if (_syncedSlotIndex >= 0)
+            else if (_syncedSlotIndex >= 0 || _syncedServerListSlot >= 0)
             {
                 _statusMessage = "Playing (NS8)";
             }
@@ -589,16 +641,26 @@ namespace VRVideo
                 return;
             }
 
-            if (_syncedSlotIndex < 0 && !_triedNs8Fallback && error != VideoError.RateLimited)
+            if (_syncedSlotIndex < 0 && _syncedServerListSlot < 0 && !_triedNs8Fallback && error != VideoError.RateLimited)
             {
+                bool fbIsServerList = false;
                 int fbSlot = ResolveNs8FallbackSlotForDirectUrl();
+                if (fbSlot < 0 && autoFallbackToNs8OnError && remoteClient != null && remoteClient.HasBakedServerListSlots() &&
+                    _syncedUrl != null && !string.IsNullOrEmpty(_syncedUrl.Get()))
+                {
+                    fbSlot = remoteClient.FindServerListSlotBySourceUrl(_syncedUrl.Get());
+                    fbIsServerList = fbSlot >= 0;
+                }
                 if (fbSlot >= 0 && remoteClient != null)
                 {
-                    VRCUrl fbUrl = remoteClient.GetSlotUrl(fbSlot);
+                    VRCUrl fbUrl = fbIsServerList
+                        ? remoteClient.GetServerListSlotUrl(fbSlot)
+                        : remoteClient.GetSlotUrl(fbSlot);
                     if (fbUrl != null && !string.IsNullOrEmpty(fbUrl.Get()))
                     {
                         _triedNs8Fallback = true;
                         _activeFallbackSlot = fbSlot;
+                        _activeFallbackIsServerList = fbIsServerList;
                         _triedFallbackBackend = false;
                         _statusMessage = "Fallback: NS8 Relay...";
                         _errorMessage = "";
@@ -663,7 +725,7 @@ namespace VRVideo
         private bool IsIdleForAutoStart()
         {
             if (_isReady || _isLoading) return false;
-            if (_syncedSlotIndex >= 0) return false;
+            if (_syncedSlotIndex >= 0 || _syncedServerListSlot >= 0) return false;
             return _syncedUrl == null || string.IsNullOrEmpty(_syncedUrl.Get());
         }
 
@@ -675,7 +737,11 @@ namespace VRVideo
             {
                 if (_queueUrls[i] == null) _queueUrls[i] = VRCUrl.Empty;
                 if (_queueTitles[i] == null) _queueTitles[i] = "";
-                if (i >= _queueCount) _queueSlots[i] = -1;
+                if (i >= _queueCount)
+                {
+                    _queueSlots[i] = -1;
+                    _queueServerListSlots[i] = -1;
+                }
             }
         }
 
@@ -698,10 +764,31 @@ namespace VRVideo
 
             TakeOwnership();
             _syncedSlotIndex = slotIndex;
+            _syncedServerListSlot = -1;
             _syncedUrl = VRCUrl.Empty;
             _syncedMediaType = mType;
             _syncedBackendOverride = prefBackend;
             _syncedTitle = title;
+            _syncedPaused = false;
+            _localPaused = false;
+            _syncedPauseTime = 0f;
+            _syncedStartServerTime = Networking.GetServerTimeInSeconds();
+            _syncedPlaybackNonce++;
+            CommitAndApply();
+        }
+
+        private void PlayServerListSlotInternal(int slotIndex, string title, int mediaType, int preferredBackend)
+        {
+            if (remoteClient == null || slotIndex < 0 || slotIndex >= VRVideoRules.MAX_SERVER_LIST_SLOTS) return;
+            EnsureQueueArrays();
+
+            TakeOwnership();
+            _syncedSlotIndex = -1;
+            _syncedServerListSlot = slotIndex;
+            _syncedUrl = VRCUrl.Empty;
+            _syncedMediaType = mediaType;
+            _syncedBackendOverride = preferredBackend;
+            _syncedTitle = string.IsNullOrEmpty(title) ? ("Server #" + slotIndex.ToString()) : title;
             _syncedPaused = false;
             _localPaused = false;
             _syncedPauseTime = 0f;
@@ -717,6 +804,7 @@ namespace VRVideo
 
             VRCUrl nextUrl = _queueUrls[0];
             int nextSlot = _queueSlots[0];
+            int nextServerListSlot = _queueServerListSlots[0];
             int nextMediaType = _queueMediaTypes[0];
             string nextTitle = _queueTitles[0];
 
@@ -725,16 +813,22 @@ namespace VRVideo
             {
                 _queueUrls[i - 1] = _queueUrls[i];
                 _queueSlots[i - 1] = _queueSlots[i];
+                _queueServerListSlots[i - 1] = _queueServerListSlots[i];
                 _queueMediaTypes[i - 1] = _queueMediaTypes[i];
                 _queueTitles[i - 1] = _queueTitles[i];
             }
             _queueCount = VRVideoRules.ShiftQueueOnPop(_queueCount);
             _queueUrls[_queueCount] = VRCUrl.Empty;
             _queueSlots[_queueCount] = -1;
+            _queueServerListSlots[_queueCount] = -1;
             _queueMediaTypes[_queueCount] = VRVideoRules.MEDIA_VIDEO;
             _queueTitles[_queueCount] = "";
 
-            if (nextSlot >= 0)
+            if (nextServerListSlot >= 0)
+            {
+                PlayServerListSlotInternal(nextServerListSlot, nextTitle, nextMediaType, VRVideoRules.BACKEND_AUTO);
+            }
+            else if (nextSlot >= 0)
             {
                 PlayRemoteSlotInternal(nextSlot);
             }
@@ -760,6 +854,7 @@ namespace VRVideo
             TakeOwnership();
             _activeLocalPlaylistIndex = localPlaylistIndex;
             _syncedSlotIndex = -1;
+            _syncedServerListSlot = -1;
             _syncedUrl = url;
             _syncedTitle = string.IsNullOrEmpty(title) ? url.Get() : title;
             _syncedMediaType = mediaType;
@@ -815,6 +910,7 @@ namespace VRVideo
             _triedFallbackBackend = false;
             _triedNs8Fallback = false;
             _activeFallbackSlot = -1;
+            _activeFallbackIsServerList = false;
             RequestSerialization();
             StartLocalLoad();
             NotifyUiStateChanged();
@@ -824,7 +920,13 @@ namespace VRVideo
         {
             if (_activeFallbackSlot >= 0 && remoteClient != null)
             {
-                return remoteClient.GetSlotUrl(_activeFallbackSlot);
+                return _activeFallbackIsServerList
+                    ? remoteClient.GetServerListSlotUrl(_activeFallbackSlot)
+                    : remoteClient.GetSlotUrl(_activeFallbackSlot);
+            }
+            if (_syncedServerListSlot >= 0 && remoteClient != null)
+            {
+                return remoteClient.GetServerListSlotUrl(_syncedServerListSlot);
             }
             if (_syncedSlotIndex >= 0 && remoteClient != null)
             {

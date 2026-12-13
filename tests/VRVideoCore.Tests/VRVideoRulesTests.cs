@@ -168,6 +168,20 @@ namespace VRVideoCore.Tests
             Assert.Equal(-1, VRVideoRules.FindMatchingSlot("https://example.org/unknown.mp4", catalogSources, catalogSlots, 2));
         }
 
+        [Fact]
+        public void ComputesServerListPageAndFindsSlotIndex()
+        {
+            Assert.Equal(0, VRVideoRules.ComputeServerListPage(0));
+            Assert.Equal(0, VRVideoRules.ComputeServerListPage(63));
+            Assert.Equal(1, VRVideoRules.ComputeServerListPage(64));
+            Assert.Equal(31, VRVideoRules.ComputeServerListPage(2047));
+            Assert.Equal(31, VRVideoRules.ComputeServerListPage(9999));
+
+            int[] slots = new int[] { 64, 65, 72 };
+            Assert.Equal(2, VRVideoRules.FindServerListItemIndexBySlot(slots, 3, 72));
+            Assert.Equal(-1, VRVideoRules.FindServerListItemIndexBySlot(slots, 3, 99));
+        }
+
         internal static string FindRepoRoot()
         {
             DirectoryInfo dir = new DirectoryInfo(AppContext.BaseDirectory);

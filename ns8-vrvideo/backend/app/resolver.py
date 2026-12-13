@@ -135,6 +135,7 @@ class MediaResolver:
         settings: ServerSettings,
         *,
         audio_only: bool = False,
+        direct_passthrough: bool = False,
     ) -> ResolvedStream:
         require_https = platform in ("android", "ios")
         validated = await validate_external_url_async(
@@ -146,8 +147,10 @@ class MediaResolver:
             require_https=False,
         )
 
-        # Direct media files pass through cleanly without spawning yt-dlp
+        # Direct media files (or direct Jellyfin/media-server streams) pass through cleanly without yt-dlp
         direct_type = detect_media_type_from_url(validated, settings.defaults.audioExtensions)
+        if direct_type is None and direct_passthrough:
+            direct_type = "audio" if audio_only else "video"
         if direct_type is not None:
             if require_https and not validated.lower().startswith("https://"):
                 raise ExtractionError("Direct media URL must use HTTPS on Android/Quest and iOS.")

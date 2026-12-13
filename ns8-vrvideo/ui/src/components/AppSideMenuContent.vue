@@ -18,6 +18,13 @@
         <span>{{ $t("status.title") }}</span>
       </cv-side-nav-link>
       <cv-side-nav-link
+        @click="goToAppPage(instanceName, 'server-lists')"
+        :class="{ 'current-page': isLinkActive('server-lists') }"
+      >
+        <template v-slot:nav-icon><Catalog20 /></template>
+        <span>{{ $t("server_lists.title") }}</span>
+      </cv-side-nav-link>
+      <cv-side-nav-link
         @click="goToAppPage(instanceName, 'settings')"
         :class="{ 'current-page': isLinkActive('settings') }"
       >
@@ -39,6 +46,7 @@
 import Settings20 from "@carbon/icons-vue/es/settings/20";
 import Information20 from "@carbon/icons-vue/es/information/20";
 import Activity20 from "@carbon/icons-vue/es/activity/20";
+import Catalog20 from "@carbon/icons-vue/es/catalog/20";
 import { mapState } from "vuex";
 import { QueryParamService, UtilService } from "@nethserver/ns8-ui-lib";
 
@@ -48,6 +56,7 @@ export default {
     Settings20,
     Information20,
     Activity20,
+    Catalog20,
   },
   mixins: [QueryParamService, UtilService],
   data() {

@@ -29,6 +29,13 @@ namespace VRVideo
         public VRCUrl[] androidSlotUrls;
         public VRCUrl[] iosSlotUrls;
 
+        [Header("NS8 Server Lists (Up to 2,048 Slots / 32 Pages)")]
+        public VRCUrl serverListIndexUrl;
+        public VRCUrl[] serverListPageUrls;
+        public VRCUrl[] serverListPcSlots;
+        public VRCUrl[] serverListAndroidSlots;
+        public VRCUrl[] serverListIosSlots;
+
         [Header("Connected Core Controller")]
         public VRVideoPlayerCore core;
 
@@ -69,6 +76,30 @@ namespace VRVideo
         [HideInInspector] public int[] trackPlaylistIndices = new int[0];
         [HideInInspector] public string[] trackSourceUrls = new string[0];
 
+        // Server Lists index state (lightweight metadata)
+        [HideInInspector] public bool serverListsLoaded = false;
+        [HideInInspector] public int serverListsRevision = -1;
+        [HideInInspector] public int serverListsTotalItems = 0;
+        [HideInInspector] public int serverListsTotalPages = 0;
+        [HideInInspector] public int serverListCount = 0;
+        [HideInInspector] public string[] serverListIds = new string[0];
+        [HideInInspector] public string[] serverListTitles = new string[0];
+        [HideInInspector] public string[] serverListKinds = new string[0];
+        [HideInInspector] public int[] serverListStartSlots = new int[0];
+        [HideInInspector] public int[] serverListItemCounts = new int[0];
+
+        // Active 64-item server list page cache (loaded on demand for low memory / Quest safety)
+        [HideInInspector] public int loadedServerListPage = -1;
+        [HideInInspector] public int requestedServerListPage = -1;
+        [HideInInspector] public bool isLoadingServerListPage = false;
+        [HideInInspector] public int pageItemCount = 0;
+        [HideInInspector] public int[] pageItemSlots = new int[0];
+        [HideInInspector] public string[] pageItemTitles = new string[0];
+        [HideInInspector] public string[] pageItemSubtitles = new string[0];
+        [HideInInspector] public int[] pageItemMediaTypes = new int[0];
+        [HideInInspector] public int[] pageItemPreferredBackends = new int[0];
+        [HideInInspector] public string[] pageItemSourceUrls = new string[0];
+
         private void Start()
         {
             remoteAudioExtensions = VRVideoRules.GetDefaultAudioExtensions();
@@ -79,6 +110,7 @@ namespace VRVideo
             {
                 FetchConfig();
                 FetchCatalog();
+                FetchServerListIndex();
                 ScheduleNextRefresh();
             }
         }
@@ -151,6 +183,81 @@ namespace VRVideo
             return VRVideoRules.FindMatchingSlot(rawUrl, trackSourceUrls, trackSlots, trackCount);
         }
 
+        public int FindServerListSlotBySourceUrl(string rawUrl)
+        {
+            if (string.IsNullOrEmpty(rawUrl) || pageItemCount <= 0) return -1;
+            string targetKey = VRVideoRules.NormalizeUrlForMatch(rawUrl);
+            if (string.IsNullOrEmpty(targetKey)) return -1;
+            for (int i = 0; i < pageItemCount && i < pageItemSourceUrls.Length && i < pageItemSlots.Length; i++)
+            {
+                if (!string.IsNullOrEmpty(pageItemSourceUrls[i]) &&
+                    VRVideoRules.NormalizeUrlForMatch(pageItemSourceUrls[i]) == targetKey)
+                {
+                    return pageItemSlots[i];
+                }
+            }
+            return -1;
+        }
+
+        public VRCUrl GetServerListSlotUrl(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= VRVideoRules.MAX_SERVER_LIST_SLOTS)
+            {
+                return VRCUrl.Empty;
+            }
+            VRCUrl[] activePool = GetActiveServerListSlotPool();
+            if (activePool == null || slotIndex >= activePool.Length)
+            {
+                return VRCUrl.Empty;
+            }
+            return activePool[slotIndex] != null ? activePool[slotIndex] : VRCUrl.Empty;
+        }
+
+        private VRCUrl[] GetActiveServerListSlotPool()
+        {
+#if UNITY_ANDROID
+            if (serverListAndroidSlots != null && serverListAndroidSlots.Length > 0) return serverListAndroidSlots;
+            return serverListPcSlots;
+#elif UNITY_IOS
+            if (serverListIosSlots != null && serverListIosSlots.Length > 0) return serverListIosSlots;
+            return serverListPcSlots;
+#else
+            return serverListPcSlots;
+#endif
+        }
+
+        public bool HasBakedServerListSlots()
+        {
+            VRCUrl[] pool = GetActiveServerListSlotPool();
+            return enableRemoteService && pool != null && pool.Length > 0;
+        }
+
+        public int FindPageItemIndexBySlot(int slotIndex)
+        {
+            return VRVideoRules.FindServerListItemIndexBySlot(pageItemSlots, pageItemCount, slotIndex);
+        }
+
+        public void FetchServerListIndex()
+        {
+            if (!enableRemoteService || serverListIndexUrl == null || string.IsNullOrEmpty(serverListIndexUrl.Get()))
+            {
+                return;
+            }
+            VRCStringDownloader.LoadUrl(serverListIndexUrl, (IUdonEventReceiver)this);
+        }
+
+        public void FetchServerListPage(int pageIndex)
+        {
+            if (!enableRemoteService || serverListPageUrls == null) return;
+            if (pageIndex < 0 || pageIndex >= serverListPageUrls.Length) return;
+            VRCUrl pageUrl = serverListPageUrls[pageIndex];
+            if (pageUrl == null || string.IsNullOrEmpty(pageUrl.Get())) return;
+
+            requestedServerListPage = pageIndex;
+            isLoadingServerListPage = true;
+            VRCStringDownloader.LoadUrl(pageUrl, (IUdonEventReceiver)this);
+        }
+
         public bool HasBakedSlots()
         {
             VRCUrl[] activePool = GetActiveSlotPool();
@@ -193,9 +300,10 @@ namespace VRVideo
         public void _ScheduledRefresh()
         {
             if (!enableRemoteService) return;
-            // Refresh both config.json and catalog.json so remote notice/overrides take effect live
+            // Refresh config.json, catalog.json, and server-lists index so NS8 changes take effect live
             FetchConfig();
             FetchCatalog();
+            FetchServerListIndex();
             ScheduleNextRefresh();
         }
 
@@ -221,10 +329,26 @@ namespace VRVideo
             {
                 ParseCatalogJson(result.Result);
             }
+            else if (serverListIndexUrl != null && loadedUrl == serverListIndexUrl.Get())
+            {
+                ParseServerListIndexJson(result.Result);
+            }
+            else if (serverListPageUrls != null)
+            {
+                for (int p = 0; p < serverListPageUrls.Length; p++)
+                {
+                    if (serverListPageUrls[p] != null && loadedUrl == serverListPageUrls[p].Get())
+                    {
+                        ParseServerListPageJson(result.Result, p);
+                        return;
+                    }
+                }
+            }
         }
 
         public override void OnStringLoadError(IVRCStringDownload result)
         {
+            isLoadingServerListPage = false;
             Debug.LogWarning("[VRVideo] Remote service request failed (" +
                 (result != null ? result.Error : "unknown") + "). Continuing in standalone mode.");
         }
@@ -436,6 +560,134 @@ namespace VRVideo
             if (core != null)
             {
                 core.HandleRemoteCatalogUpdated();
+            }
+        }
+
+        private void ParseServerListIndexJson(string json)
+        {
+            DataToken rootToken;
+            if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
+            {
+                return;
+            }
+
+            DataDictionary root = rootToken.DataDictionary;
+            if (!IsSupportedProtocolV1(root)) return;
+
+            int rev = ReadInt(root, "revision", 0, 0, 2000000000);
+            bool revisionChanged = !serverListsLoaded || rev != serverListsRevision;
+            if (!revisionChanged) return;
+
+            DataToken listsTok;
+            if (!root.TryGetValue("lists", out listsTok) || listsTok.TokenType != TokenType.DataList)
+            {
+                return;
+            }
+
+            DataList listArr = listsTok.DataList;
+            int lCount = listArr.Count;
+            string[] ids = new string[lCount];
+            string[] titles = new string[lCount];
+            string[] kinds = new string[lCount];
+            int[] startSlots = new int[lCount];
+            int[] itemCounts = new int[lCount];
+
+            for (int i = 0; i < lCount; i++)
+            {
+                DataToken item = listArr[i];
+                if (item.TokenType != TokenType.DataDictionary) continue;
+                DataDictionary d = item.DataDictionary;
+                ids[i] = ReadString(d, "id", "list-" + i.ToString());
+                titles[i] = ReadString(d, "title", "Server List " + (i + 1).ToString());
+                kinds[i] = ReadString(d, "kind", "jellyfin");
+                startSlots[i] = ReadInt(d, "startSlot", 0, 0, VRVideoRules.MAX_SERVER_LIST_SLOTS - 1);
+                itemCounts[i] = ReadInt(d, "itemCount", 0, 0, VRVideoRules.MAX_SERVER_LIST_SLOTS);
+            }
+
+            serverListCount = lCount;
+            serverListIds = ids;
+            serverListTitles = titles;
+            serverListKinds = kinds;
+            serverListStartSlots = startSlots;
+            serverListItemCounts = itemCounts;
+            serverListsTotalItems = ReadInt(root, "totalItems", 0, 0, VRVideoRules.MAX_SERVER_LIST_SLOTS);
+            serverListsTotalPages = ReadInt(root, "totalPages", 0, 0, VRVideoRules.MAX_SERVER_LIST_PAGES);
+            serverListsRevision = rev;
+            serverListsLoaded = true;
+            loadedServerListPage = -1;
+
+            if (serverListsTotalPages > 0)
+            {
+                int initialPage = (requestedServerListPage >= 0 && requestedServerListPage < serverListsTotalPages)
+                    ? requestedServerListPage
+                    : 0;
+                FetchServerListPage(initialPage);
+            }
+
+            if (core != null)
+            {
+                core.HandleRemoteServerListsUpdated();
+            }
+        }
+
+        private void ParseServerListPageJson(string json, int fallbackPageIndex)
+        {
+            isLoadingServerListPage = false;
+            DataToken rootToken;
+            if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
+            {
+                return;
+            }
+
+            DataDictionary root = rootToken.DataDictionary;
+            if (!IsSupportedProtocolV1(root)) return;
+
+            int pageIdx = ReadInt(root, "page", fallbackPageIndex, 0, VRVideoRules.MAX_SERVER_LIST_PAGES - 1);
+            DataToken itemsTok;
+            if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
+            {
+                return;
+            }
+
+            DataList items = itemsTok.DataList;
+            int count = items.Count;
+            int[] slots = new int[count];
+            string[] titles = new string[count];
+            string[] subtitles = new string[count];
+            int[] mTypes = new int[count];
+            int[] backends = new int[count];
+            string[] srcUrls = new string[count];
+
+            int cursor = 0;
+            for (int i = 0; i < count; i++)
+            {
+                DataToken tok = items[i];
+                if (tok.TokenType != TokenType.DataDictionary) continue;
+                DataDictionary d = tok.DataDictionary;
+                int slot = ReadInt(d, "slot", -1, -1, VRVideoRules.MAX_SERVER_LIST_SLOTS - 1);
+                if (slot < 0) continue;
+
+                slots[cursor] = slot;
+                titles[cursor] = ReadString(d, "title", "Item " + slot.ToString());
+                subtitles[cursor] = ReadString(d, "subtitle", "");
+                mTypes[cursor] = VRVideoRules.ParseMediaTypeString(ReadString(d, "mediaType", "video"));
+                backends[cursor] = VRVideoRules.ParseBackendString(ReadString(d, "preferredBackend", "auto"), VRVideoRules.BACKEND_AUTO);
+                srcUrls[cursor] = ReadString(d, "sourceUrl", "");
+                cursor++;
+            }
+
+            pageItemCount = cursor;
+            pageItemSlots = slots;
+            pageItemTitles = titles;
+            pageItemSubtitles = subtitles;
+            pageItemMediaTypes = mTypes;
+            pageItemPreferredBackends = backends;
+            pageItemSourceUrls = srcUrls;
+            loadedServerListPage = pageIdx;
+
+            if (core != null)
+            {
+                core.HandleRemoteServerListsUpdated();
             }
         }
 

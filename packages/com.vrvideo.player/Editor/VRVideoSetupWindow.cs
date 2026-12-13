@@ -32,6 +32,7 @@ namespace VRVideo.Editor
 
         private string _ns8BaseUrl = "https://vrvideo.bls-isp.net";
         private int _slotCount = VRVideoRules.MAX_SLOTS;
+        private int _serverListSlotCount = VRVideoRules.MAX_SERVER_LIST_SLOTS;
         private string _youtubePlaylistUrl = "";
         private string _manualUrlsText = "";
         private VRVideoPlayerCore _targetCore;
@@ -72,16 +73,17 @@ namespace VRVideo.Editor
             EditorGUILayout.Space(12);
             EditorGUILayout.LabelField("2. NethServer 8 v1 Slot Baker (Update Without World Re-Upload)", EditorStyles.boldLabel);
             _ns8BaseUrl = EditorGUILayout.TextField("NS8 Relay Base URL", _ns8BaseUrl);
-            _slotCount = EditorGUILayout.IntSlider("Baked Platform Slots", _slotCount, 16, VRVideoRules.MAX_SLOTS);
+            _slotCount = EditorGUILayout.IntSlider("Baked Playlist Slots", _slotCount, 16, VRVideoRules.MAX_SLOTS);
+            _serverListSlotCount = EditorGUILayout.IntSlider("Baked Server-List Slots", _serverListSlotCount, 64, VRVideoRules.MAX_SERVER_LIST_SLOTS);
 
             if (GUILayout.Button("Bake NS8 v1 Endpoints & Platform Slots (PC / Android / iOS)", GUILayout.Height(28)))
             {
                 if (_targetRemote == null) AutoDetectAndLinkAudioLink();
                 if (_targetRemote != null)
                 {
-                    if (BakeNs8Slots(_targetRemote, _ns8BaseUrl, _slotCount))
+                    if (BakeNs8Slots(_targetRemote, _ns8BaseUrl, _slotCount, _serverListSlotCount))
                     {
-                        _lastStatus = "Baked " + _slotCount + " slots x 3 platforms for " + _ns8BaseUrl.Trim();
+                        _lastStatus = "Baked " + _slotCount + " playlist slots + " + _serverListSlotCount + " server-list slots x 3 platforms for " + _ns8BaseUrl.Trim();
                     }
                     else
                     {
@@ -131,6 +133,11 @@ namespace VRVideo.Editor
 
         public static bool BakeNs8Slots(VRVideoRemoteClient remote, string baseUrl, int count)
         {
+            return BakeNs8Slots(remote, baseUrl, count, VRVideoRules.MAX_SERVER_LIST_SLOTS);
+        }
+
+        public static bool BakeNs8Slots(VRVideoRemoteClient remote, string baseUrl, int count, int serverListCount)
+        {
             if (remote == null) return false;
             Uri parsed;
             if (!IsValidHttpUrl(baseUrl, out parsed))
@@ -141,6 +148,7 @@ namespace VRVideo.Editor
 
             string cleanBase = parsed.AbsoluteUri.TrimEnd('/');
             int clamped = Mathf.Clamp(count, 1, VRVideoRules.MAX_SLOTS);
+            int clampedServerSlots = Mathf.Clamp(serverListCount, 0, VRVideoRules.MAX_SERVER_LIST_SLOTS);
             Undo.RecordObject(remote, "Bake VR-Video NS8 Slots");
 
             // Assign distinct VRCUrl instances so configUrl/catalogUrl never alias VRCUrl.Empty
@@ -152,9 +160,26 @@ namespace VRVideo.Editor
             remote.androidSlotUrls = CreateVrcUrlPool(cleanBase + "/api/v1/m/android/", clamped);
             remote.iosSlotUrls = CreateVrcUrlPool(cleanBase + "/api/v1/m/ios/", clamped);
 
+            // Server Lists index, 32 compact 64-item page URLs, and platform media slots (0..2047)
+            remote.serverListIndexUrl = new VRCUrl(cleanBase + "/api/v1/server-lists/index.json");
+            remote.serverListPageUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/server-lists/p/", ".json", VRVideoRules.MAX_SERVER_LIST_PAGES);
+            remote.serverListPcSlots = CreateVrcUrlPool(cleanBase + "/api/v1/s/pc/", clampedServerSlots);
+            remote.serverListAndroidSlots = CreateVrcUrlPool(cleanBase + "/api/v1/s/android/", clampedServerSlots);
+            remote.serverListIosSlots = CreateVrcUrlPool(cleanBase + "/api/v1/s/ios/", clampedServerSlots);
+
             EditorUtility.SetDirty(remote);
-            Debug.Log("[VRVideo] Baked NS8 v1 protocol endpoints and " + clamped + " platform slots for " + cleanBase);
+            Debug.Log("[VRVideo] Baked NS8 v1 endpoints (" + clamped + " playlist slots + " + clampedServerSlots + " server-list slots) for " + cleanBase);
             return true;
+        }
+
+        private static VRCUrl[] CreateVrcUrlPoolWithSuffix(string prefix, string suffix, int count)
+        {
+            VRCUrl[] pool = new VRCUrl[count];
+            for (int i = 0; i < count; i++)
+            {
+                pool[i] = new VRCUrl(prefix + i + suffix);
+            }
+            return pool;
         }
 
         private static VRCUrl[] CreateVrcUrlPool(string prefix, int count)
@@ -370,34 +395,61 @@ namespace VRVideo.Editor
             ui.audioLinkBridge = audioBridge;
             ui.visualizerTargetRenderers = new Renderer[] { mainScreen };
 
-            ui.titleText = CreateLabel(canvasObj.transform, "TitleText", "VR-Video Ready", new Vector2(-310, 282), new Vector2(620, 36), 24);
-            ui.statusText = CreateLabel(canvasObj.transform, "StatusText", "Idle", new Vector2(380, 282), new Vector2(460, 32), 18);
-            ui.noticeText = CreateLabel(canvasObj.transform, "NoticeText", "Standalone Mode", new Vector2(-310, 246), new Vector2(620, 24), 15);
-            ui.errorText = CreateLabel(canvasObj.transform, "ErrorText", "", new Vector2(380, 246), new Vector2(460, 24), 15);
+            ui.titleText = CreateLabel(canvasObj.transform, "TitleText", "VR-Video Ready", new Vector2(-310, 286), new Vector2(620, 34), 24);
+            ui.statusText = CreateLabel(canvasObj.transform, "StatusText", "Idle", new Vector2(380, 286), new Vector2(460, 30), 18);
+            ui.noticeText = CreateLabel(canvasObj.transform, "NoticeText", "Direct Player", new Vector2(-310, 254), new Vector2(620, 22), 14);
+            ui.errorText = CreateLabel(canvasObj.transform, "ErrorText", "", new Vector2(380, 254), new Vector2(460, 22), 14);
 
-            ui.urlInputField = CreateUrlInputField(canvasObj.transform, "UrlInputField", new Vector2(-120, 198), new Vector2(960, 44), ui);
-            ui.inputModeLabel = CreateButton(canvasObj.transform, "InputModeBtn", "Mode: Play Now", new Vector2(485, 198), new Vector2(210, 44), ui, "OnToggleInputMode");
+            // ---- Top 3-Tab Switcher Bar ----
+            Button tabCtrlBtn;
+            CreateButtonWithRef(canvasObj.transform, "TabControlBtn", "Steuerung", new Vector2(-415, 212), new Vector2(390, 40), ui, "OnTabControlPressed", out tabCtrlBtn);
+            ui.tabControlBg = tabCtrlBtn.GetComponent<Image>();
 
-            ui.seekSlider = CreateSlider(canvasObj.transform, "SeekSlider", new Vector2(-140, 145), new Vector2(920, 24), ui, "OnSeekSliderChanged");
-            ui.timeText = CreateLabel(canvasObj.transform, "TimeText", "00:00 / 00:00", new Vector2(460, 145), new Vector2(260, 28), 17);
+            Button tabPlBtn;
+            CreateButtonWithRef(canvasObj.transform, "TabPlaylistsBtn", "Playlists", new Vector2(0, 212), new Vector2(390, 40), ui, "OnTabPlaylistsPressed", out tabPlBtn);
+            ui.tabPlaylistsBg = tabPlBtn.GetComponent<Image>();
 
-            CreateButton(canvasObj.transform, "PlayPauseBtn", "Play / Pause", new Vector2(-530, 92), new Vector2(150, 42), ui, "OnPlayPausePressed");
-            CreateButton(canvasObj.transform, "StopBtn", "Stop", new Vector2(-390, 92), new Vector2(100, 42), ui, "OnStopPressed");
-            CreateButton(canvasObj.transform, "NextBtn", "Next", new Vector2(-280, 92), new Vector2(100, 42), ui, "OnNextPressed");
-            CreateButton(canvasObj.transform, "ReloadBtn", "Reload", new Vector2(-165, 92), new Vector2(110, 42), ui, "OnReloadPressed");
-            CreateButton(canvasObj.transform, "LoopBtn", "Loop", new Vector2(-50, 92), new Vector2(95, 42), ui, "OnLoopPressed");
-            ui.lockLabel = CreateButton(canvasObj.transform, "LockBtn", "Lock: Everyone", new Vector2(90, 92), new Vector2(160, 42), ui, "OnLockPressed");
-            ui.backendLabel = CreateButton(canvasObj.transform, "BackendBtn", "Backend: Auto", new Vector2(265, 92), new Vector2(160, 42), ui, "OnCycleBackendPressed");
-            ui.visualizerModeLabel = CreateButton(canvasObj.transform, "VisBtn", "Vis: Spectrum", new Vector2(440, 92), new Vector2(160, 42), ui, "OnCycleVisualizerModePressed");
+            Button tabSrvBtn;
+            ui.tabServerListsLabel = CreateButtonWithRef(canvasObj.transform, "TabServerListsBtn", "Server-Listen", new Vector2(415, 212), new Vector2(390, 40), ui, "OnTabServerListsPressed", out tabSrvBtn);
+            ui.tabServerListsBg = tabSrvBtn.GetComponent<Image>();
 
-            CreateButton(canvasObj.transform, "MuteBtn", "Mute", new Vector2(-555, 38), new Vector2(100, 36), ui, "OnMutePressed");
-            ui.volumeSlider = CreateSlider(canvasObj.transform, "VolumeSlider", new Vector2(-380, 38), new Vector2(220, 22), ui, "OnVolumeSliderChanged");
-            CreateButton(canvasObj.transform, "ClearQueueBtn", "Clear Queue", new Vector2(-180, 38), new Vector2(140, 36), ui, "OnClearQueuePressed");
-            CreateButton(canvasObj.transform, "PlaylistBtn", "Playlist >", new Vector2(-25, 38), new Vector2(140, 36), ui, "OnNextPlaylistPressed");
-            CreateButton(canvasObj.transform, "PrevPageBtn", "< Page", new Vector2(115, 38), new Vector2(110, 36), ui, "OnPrevPagePressed");
-            CreateButton(canvasObj.transform, "NextPageBtn", "Page >", new Vector2(235, 38), new Vector2(110, 36), ui, "OnNextPagePressed");
-            CreateButton(canvasObj.transform, "RefreshBtn", "Sync NS8", new Vector2(365, 38), new Vector2(125, 36), ui, "OnRefreshCatalogPressed");
-            ui.pageLabel = CreateLabel(canvasObj.transform, "PageLabel", "Playlist (1/1)", new Vector2(525, 38), new Vector2(175, 28), 15);
+            // ---- Tab 0: Control Panel ----
+            GameObject tabCtrl = CreateTabContainer(canvasObj.transform, "TabControlPanel");
+            ui.tabControlPanel = tabCtrl;
+
+            ui.urlInputField = CreateUrlInputField(tabCtrl.transform, "UrlInputField", new Vector2(-120, 145), new Vector2(960, 46), ui);
+            ui.inputModeLabel = CreateButton(tabCtrl.transform, "InputModeBtn", "Mode: Play Now", new Vector2(485, 145), new Vector2(210, 46), ui, "OnToggleInputMode");
+
+            ui.seekSlider = CreateSlider(tabCtrl.transform, "SeekSlider", new Vector2(-140, 82), new Vector2(920, 26), ui, "OnSeekSliderChanged");
+            ui.timeText = CreateLabel(tabCtrl.transform, "TimeText", "00:00 / 00:00", new Vector2(460, 82), new Vector2(260, 28), 18);
+
+            CreateButton(tabCtrl.transform, "PlayPauseBtn", "Play / Pause", new Vector2(-520, 18), new Vector2(160, 46), ui, "OnPlayPausePressed");
+            CreateButton(tabCtrl.transform, "StopBtn", "Stop", new Vector2(-370, 18), new Vector2(110, 46), ui, "OnStopPressed");
+            CreateButton(tabCtrl.transform, "NextBtn", "Next", new Vector2(-250, 18), new Vector2(110, 46), ui, "OnNextPressed");
+            CreateButton(tabCtrl.transform, "ReloadBtn", "Reload", new Vector2(-125, 18), new Vector2(120, 46), ui, "OnReloadPressed");
+            CreateButton(tabCtrl.transform, "LoopBtn", "Loop", new Vector2(0, 18), new Vector2(105, 46), ui, "OnLoopPressed");
+            ui.lockLabel = CreateButton(tabCtrl.transform, "LockBtn", "Lock: Everyone", new Vector2(150, 18), new Vector2(170, 46), ui, "OnLockPressed");
+            ui.backendLabel = CreateButton(tabCtrl.transform, "BackendBtn", "Backend: Auto", new Vector2(335, 18), new Vector2(170, 46), ui, "OnCycleBackendPressed");
+            ui.visualizerModeLabel = CreateButton(tabCtrl.transform, "VisBtn", "Vis: Spectrum", new Vector2(515, 18), new Vector2(165, 46), ui, "OnCycleVisualizerModePressed");
+
+            CreateButton(tabCtrl.transform, "MuteBtn", "Mute", new Vector2(-535, -52), new Vector2(130, 42), ui, "OnMutePressed");
+            ui.volumeSlider = CreateSlider(tabCtrl.transform, "VolumeSlider", new Vector2(-265, -52), new Vector2(370, 24), ui, "OnVolumeSliderChanged");
+            CreateButton(tabCtrl.transform, "ClearQueueBtn", "Clear Queue", new Vector2(65, -52), new Vector2(170, 42), ui, "OnClearQueuePressed");
+            CreateButton(tabCtrl.transform, "SyncNs8Btn", "Sync NS8", new Vector2(255, -52), new Vector2(160, 42), ui, "OnRefreshCatalogPressed");
+            CreateButton(tabCtrl.transform, "OpenServerListsShortcut", "Server-Listen >", new Vector2(465, -52), new Vector2(220, 42), ui, "OnTabServerListsPressed");
+
+            ui.queueSummaryText = CreateLabel(tabCtrl.transform, "QueueSummary", "Queue: Empty", new Vector2(0, -135), new Vector2(1200, 32), 18);
+
+            // ---- Tab 1: Playlists Panel ----
+            GameObject tabPl = CreateTabContainer(canvasObj.transform, "TabPlaylistsPanel");
+            ui.tabPlaylistsPanel = tabPl;
+
+            CreateButton(tabPl.transform, "PlaylistBtn", "Playlist >", new Vector2(-505, 148), new Vector2(170, 40), ui, "OnNextPlaylistPressed");
+            ui.pageLabel = CreateLabel(tabPl.transform, "PageLabel", "Local Playlist (1/1)", new Vector2(-180, 148), new Vector2(430, 32), 18);
+            CreateButton(tabPl.transform, "PrevPageBtn", "< Page", new Vector2(140, 148), new Vector2(120, 40), ui, "OnPrevPagePressed");
+            CreateButton(tabPl.transform, "NextPageBtn", "Page >", new Vector2(275, 148), new Vector2(120, 40), ui, "OnNextPagePressed");
+            CreateButton(tabPl.transform, "PlModeBtn", "Play / Queue", new Vector2(415, 148), new Vector2(135, 40), ui, "OnToggleInputMode");
+            CreateButton(tabPl.transform, "RefreshBtn", "Sync", new Vector2(545, 148), new Vector2(100, 40), ui, "OnRefreshCatalogPressed");
 
             ui.trackRowButtons = new Button[8];
             ui.trackRowLabels = new TextMeshProUGUI[8];
@@ -406,14 +458,14 @@ namespace VRVideo.Editor
                 int col = i / 4;
                 int row = i % 4;
                 float x = col == 0 ? -305f : 305f;
-                float y = -22f - row * 56f;
+                float y = 78f - row * 68f;
                 Button rowBtn;
                 TextMeshProUGUI rowLabel = CreateButtonWithRef(
-                    canvasObj.transform,
+                    tabPl.transform,
                     "TrackRow" + i,
                     "-",
                     new Vector2(x, y),
-                    new Vector2(585f, 46f),
+                    new Vector2(585f, 56f),
                     ui,
                     "OnTrackRow" + i,
                     out rowBtn);
@@ -422,9 +474,64 @@ namespace VRVideo.Editor
                 ui.trackRowLabels[i] = rowLabel;
             }
 
-            ui.queueSummaryText = CreateLabel(canvasObj.transform, "QueueSummary", "Queue: Empty", new Vector2(0, -280), new Vector2(1200, 28), 16);
+            // ---- Tab 2: Server Lists Panel (NS8 Jellyfin / CDNBean / JSON Catalogs) ----
+            GameObject tabSrv = CreateTabContainer(canvasObj.transform, "TabServerListsPanel");
+            ui.tabServerListsPanel = tabSrv;
+
+            CreateButton(tabSrv.transform, "PrevSrvListBtn", "< Liste", new Vector2(-530, 154), new Vector2(120, 38), ui, "OnPrevServerListPressed");
+            ui.serverListHeaderLabel = CreateLabel(tabSrv.transform, "ServerListHeader", "Server-Listen", new Vector2(-110, 154), new Vector2(680, 32), 19);
+            ui.serverListHeaderLabel.alignment = TextAlignmentOptions.Center;
+            CreateButton(tabSrv.transform, "NextSrvListBtn", "Liste >", new Vector2(310, 154), new Vector2(120, 38), ui, "OnNextServerListPressed");
+            CreateButton(tabSrv.transform, "SrvModeBtn", "Play / Queue", new Vector2(445, 154), new Vector2(125, 38), ui, "OnToggleInputMode");
+            CreateButton(tabSrv.transform, "SrvSyncBtn", "Sync", new Vector2(560, 154), new Vector2(85, 38), ui, "OnRefreshCatalogPressed");
+
+            CreateButton(tabSrv.transform, "SrvPrev5Btn", "<< -5", new Vector2(-460, 108), new Vector2(110, 34), ui, "OnServerPagePrev5Pressed");
+            CreateButton(tabSrv.transform, "SrvPrevBtn", "< Seite", new Vector2(-335, 108), new Vector2(120, 34), ui, "OnServerPagePrevPressed");
+            ui.serverListPageLabel = CreateLabel(tabSrv.transform, "ServerListPageLabel", "Seite 1 / 1", new Vector2(0, 108), new Vector2(460, 28), 16);
+            ui.serverListPageLabel.alignment = TextAlignmentOptions.Center;
+            CreateButton(tabSrv.transform, "SrvNextBtn", "Seite >", new Vector2(335, 108), new Vector2(120, 34), ui, "OnServerPageNextPressed");
+            CreateButton(tabSrv.transform, "SrvNext5Btn", "+5 >>", new Vector2(460, 108), new Vector2(110, 34), ui, "OnServerPageNext5Pressed");
+
+            ui.serverRowButtons = new Button[8];
+            ui.serverRowLabels = new TextMeshProUGUI[8];
+            for (int i = 0; i < 8; i++)
+            {
+                int col = i / 4;
+                int row = i % 4;
+                float x = col == 0 ? -305f : 305f;
+                float y = 44f - row * 64f;
+                Button sBtn;
+                TextMeshProUGUI sLabel = CreateButtonWithRef(
+                    tabSrv.transform,
+                    "ServerRow" + i,
+                    "-",
+                    new Vector2(x, y),
+                    new Vector2(585f, 54f),
+                    ui,
+                    "OnServerRow" + i,
+                    out sBtn);
+                sLabel.alignment = TextAlignmentOptions.MidlineLeft;
+                sLabel.fontSize = 14;
+                ui.serverRowButtons[i] = sBtn;
+                ui.serverRowLabels[i] = sLabel;
+            }
+
+            tabPl.SetActive(false);
+            tabSrv.SetActive(false);
 
             return ui;
+        }
+
+        private static GameObject CreateTabContainer(Transform parent, string name)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            RectTransform rt = go.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            return go;
         }
 
         private static void SetSerializedEnumByName(UnityEngine.Object target, string propertyName, string enumEntryName)

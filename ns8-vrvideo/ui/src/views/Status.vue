@@ -102,6 +102,27 @@
       <cv-column :md="4" :max="4">
         <NsInfoCard
           light
+          :title="String((config.serverLists || []).length)"
+          :description="$t('status.server_lists_configured')"
+          :icon="Catalog32"
+          :loading="loading.getConfiguration"
+          class="min-height-card"
+        >
+          <template slot="content">
+            <div class="card-actions">
+              <NsButton
+                kind="ghost"
+                @click="goToAppPage(instanceName, 'server-lists')"
+              >
+                {{ $t("server_lists.manage") }}
+              </NsButton>
+            </div>
+          </template>
+        </NsInfoCard>
+      </cv-column>
+      <cv-column :md="4" :max="4">
+        <NsInfoCard
+          light
           :title="installationNodeTitle"
           :titleTooltip="installationNodeTitleTooltip"
           :description="$t('status.installation_node')"
@@ -309,6 +330,7 @@ import Renew20 from "@carbon/icons-vue/es/renew/20";
 import Launch20 from "@carbon/icons-vue/es/launch/20";
 import Settings20 from "@carbon/icons-vue/es/settings/20";
 import Application32 from "@carbon/icons-vue/es/application/32";
+import Catalog32 from "@carbon/icons-vue/es/catalog/32";
 import Chip32 from "@carbon/icons-vue/es/chip/32";
 import Cube32 from "@carbon/icons-vue/es/cube/32";
 
@@ -329,6 +351,7 @@ export default {
       Launch20,
       Settings20,
       Application32,
+      Catalog32,
       Chip32,
       Cube32,
       status: {

@@ -26,6 +26,9 @@ namespace VRVideo
         public const int PLATFORM_IOS = 2;
 
         public const int MAX_SLOTS = 256;
+        public const int MAX_SERVER_LIST_SLOTS = 2048;
+        public const int SERVER_LIST_PAGE_SIZE = 64;
+        public const int MAX_SERVER_LIST_PAGES = 32;
         public const int MAX_QUEUE_SIZE = 32;
 
         public static string[] GetDefaultAudioExtensions()
@@ -604,6 +607,28 @@ namespace VRVideo
                 }
             }
 
+            return -1;
+        }
+
+        public static int ComputeServerListPage(int globalSlot)
+        {
+            if (globalSlot < 0) return 0;
+            int page = globalSlot / SERVER_LIST_PAGE_SIZE;
+            if (page >= MAX_SERVER_LIST_PAGES) return MAX_SERVER_LIST_PAGES - 1;
+            return page;
+        }
+
+        public static int FindServerListItemIndexBySlot(int[] pageSlots, int pageItemCount, int targetSlot)
+        {
+            if (pageSlots == null || pageItemCount <= 0 || targetSlot < 0) return -1;
+            int limit = pageItemCount < pageSlots.Length ? pageItemCount : pageSlots.Length;
+            for (int i = 0; i < limit; i++)
+            {
+                if (pageSlots[i] == targetSlot)
+                {
+                    return i;
+                }
+            }
             return -1;
         }
     }

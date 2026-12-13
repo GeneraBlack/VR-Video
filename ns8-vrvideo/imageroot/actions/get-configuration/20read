@@ -4,10 +4,11 @@ import json
 import os
 import sys
 
-from vrvideo_config import read_playlists, read_settings
+from vrvideo_config import read_playlists, read_server_lists, read_settings
 
 settings = read_settings()
 playlists = read_playlists()
+server_lists = read_server_lists()
 host = os.environ.get("TRAEFIK_HOST", "")
 
 config = {
@@ -27,6 +28,7 @@ config = {
     "allowedDomains": settings.get("allowedDomains", []),
     "blockedDomains": settings.get("blockedDomains", []),
     "playlists": playlists,
+    "serverLists": server_lists,
 }
 
 json.dump(config, sys.stdout)

@@ -55,6 +55,28 @@ if "playlists" in data:
                 )
                 break
 
+if "serverLists" in data:
+    slists = data["serverLists"]
+    if not isinstance(slists, list):
+        errors.append(
+            {"field": "serverLists", "parameter": "serverLists", "value": "", "error": "server_lists_invalid"}
+        )
+    else:
+        for idx, sl in enumerate(slists):
+            if not isinstance(sl, dict):
+                errors.append(
+                    {"field": "serverLists", "parameter": f"serverLists[{idx}]", "value": "", "error": "server_lists_invalid"}
+                )
+                break
+            sid = str(sl.get("id", ""))
+            stitle = str(sl.get("title", "")).strip()
+            skind = str(sl.get("kind", "jellyfin"))
+            if not PLAYLIST_ID_RE.match(sid) or not stitle or len(stitle) > 120 or skind not in ("jellyfin", "json_catalog", "manual"):
+                errors.append(
+                    {"field": "serverLists", "parameter": f"serverLists[{idx}]", "value": sid, "error": "server_lists_invalid"}
+                )
+                break
+
 if errors:
     agent.set_status("validation-failed")
     json.dump(errors, sys.stdout)

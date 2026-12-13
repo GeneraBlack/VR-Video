@@ -41,6 +41,28 @@
           "maxItems": { "type": "integer", "minimum": 1, "maximum": 256 }
         }
       }
+    },
+    "serverLists": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "kind"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$", "maxLength": 64 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "kind": { "type": "string", "enum": ["jellyfin", "json_catalog", "manual"] },
+          "baseUrl": { "type": ["string", "null"] },
+          "sourceUrl": { "type": ["string", "null"] },
+          "apiKey": { "type": "string" },
+          "itemTypes": { "type": "string" },
+          "parentId": { "type": "string" },
+          "genres": { "type": "string" },
+          "searchTerm": { "type": "string" },
+          "sortBy": { "type": "string" },
+          "sortOrder": { "type": "string", "enum": ["Ascending", "Descending"] },
+          "maxItems": { "type": "integer", "minimum": 1, "maximum": 2048 }
+        }
+      }
     }
   }
 }

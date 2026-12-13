@@ -36,7 +36,8 @@
     "host_invalid_fqdn": "Enter a valid domain name (e.g. media.example.com)",
     "hostname_already_in_use": "Hostname is already in use by another route",
     "notice_too_long": "Notice banner must be at most 240 characters",
-    "playlists_invalid": "Playlists contain invalid entries"
+    "playlists_invalid": "Playlists contain invalid entries",
+    "server_lists_invalid": "Server lists contain invalid entries"
   },
   "status": {
     "title": "Status",
@@ -49,6 +50,7 @@
     "update_ytdlp_now": "Update yt-dlp now",
     "ytdlp_updated": "yt-dlp extractor update finished successfully.",
     "playlists_configured": "Configured playlists",
+    "server_lists_configured": "Configured server lists",
     "services": "Service | Services",
     "app_images": "Application image | Application images",
     "app_volumes": "Application volume | Application volumes",
@@ -81,5 +83,40 @@
   },
   "about": {
     "title": "About"
+  },
+  "server_lists": {
+    "title": "Server Lists",
+    "manage": "Manage server lists",
+    "configured_title": "Configured Server Lists (up to 2,048 VRChat slots)",
+    "subtitle": "Connect Jellyfin media servers (e.g. CDNBean), import JSON/CSV catalogs, or add URL lists. Live worlds browse them in the 'Server Lists' tab without re-uploading.",
+    "empty_title": "No server lists configured yet",
+    "configure_host_first_title": "Configure FQDN first",
+    "configure_host_first_desc": "Please set and save your hostname in Settings before saving server lists.",
+    "add_heading": "Add Server List",
+    "edit_heading": "Edit Server List",
+    "field_title": "Display Title",
+    "field_title_placeholder": "Movies (Jellyfin)",
+    "field_id": "List ID (slug)",
+    "field_kind": "Source Type",
+    "kind_jellyfin": "Jellyfin Media Server API (Live)",
+    "kind_json_catalog": "CDNBean / JSON / CSV Catalog",
+    "kind_manual": "Manual URL List",
+    "jellyfin_url": "Jellyfin Server Base URL",
+    "jellyfin_types": "Item Types",
+    "jellyfin_genres": "Genre filter (optional, comma-separated)",
+    "jellyfin_search": "Search filter (optional)",
+    "jellyfin_sort": "Sort order",
+    "jellyfin_apikey": "API Key (optional, leave empty for public Jellyfin servers)",
+    "json_url": "Remote JSON Catalog URL (optional)",
+    "json_file_import": "Or import local CDNBean JSON / CSV file",
+    "manual_lines": "URLs (one per line, optional 'Title | URL')",
+    "manual_lines_placeholder": "Movie Title | https://cdn.example.com/Videos/id/stream.mp4?Static=true",
+    "max_items": "Max items (1-2048)",
+    "add_btn": "Add to list",
+    "update_btn": "Update list entry",
+    "edit": "Edit",
+    "delete": "Remove",
+    "cancel": "Cancel",
+    "saved_ok": "Server lists saved and published to VRChat worlds."
   }
 }

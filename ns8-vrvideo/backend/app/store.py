@@ -5,7 +5,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from .models import PlaylistSourceConfig, ServerSettings
+from .models import PlaylistSourceConfig, ServerListSourceConfig, ServerSettings
 
 
 class StateStore:
@@ -15,8 +15,10 @@ class StateStore:
         self.data_dir = data_dir
         self.settings_path = self.data_dir / "settings.json"
         self.playlists_path = self.data_dir / "playlists.json"
+        self.server_lists_path = self.data_dir / "server-lists.json"
         self.slot_map_path = self.data_dir / "slot-map.json"
         self.revision_path = self.data_dir / "catalog-revision.json"
+        self.server_lists_revision_path = self.data_dir / "server-lists-revision.json"
         self._last_mtimes: dict[Path, float] = {}
 
     def ensure_dir(self) -> None:
@@ -77,6 +79,42 @@ class StateStore:
         payload = {"playlists": [p.model_dump(mode="json") for p in playlists]}
         self._atomic_write_json(self.playlists_path, payload)
 
+    def load_server_list_sources(self) -> list[ServerListSourceConfig]:
+        if not self._safe_exists(self.server_lists_path):
+            return []
+        try:
+            raw = json.loads(self.server_lists_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return []
+        if isinstance(raw, dict):
+            raw = raw.get("serverLists", [])
+        if not isinstance(raw, list):
+            return []
+        valid: list[ServerListSourceConfig] = []
+        for item in raw:
+            try:
+                valid.append(ServerListSourceConfig.model_validate(item))
+            except Exception:
+                continue
+        return valid
+
+    def save_server_list_sources(self, server_lists: list[ServerListSourceConfig]) -> None:
+        payload = {"serverLists": [s.model_dump(mode="json") for s in server_lists]}
+        self._atomic_write_json(self.server_lists_path, payload)
+
+    def load_server_lists_revision(self) -> int:
+        if not self._safe_exists(self.server_lists_revision_path):
+            return 0
+        try:
+            raw = json.loads(self.server_lists_revision_path.read_text(encoding="utf-8"))
+            rev = int(raw.get("revision", 0))
+            return rev if rev >= 0 else 0
+        except (OSError, ValueError, TypeError, AttributeError):
+            return 0
+
+    def save_server_lists_revision(self, revision: int) -> None:
+        self._atomic_write_json(self.server_lists_revision_path, {"revision": max(0, int(revision))})
+
     def load_slot_assignments(self) -> dict[str, int]:
         """Persisted mapping of canonical sourceUrl -> slot index for slot stability."""
         if not self._safe_exists(self.slot_map_path):
@@ -96,7 +134,7 @@ class StateStore:
 
     def has_config_changed(self) -> bool:
         changed = False
-        for path in (self.settings_path, self.playlists_path):
+        for path in (self.settings_path, self.playlists_path, self.server_lists_path):
             try:
                 mtime = path.stat().st_mtime if path.exists() else 0.0
             except OSError:

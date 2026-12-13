@@ -7,6 +7,7 @@ from pathlib import Path
 STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
 SETTINGS_FILE = STATE_DATA_DIR / "settings.json"
 PLAYLISTS_FILE = STATE_DATA_DIR / "playlists.json"
+SERVER_LISTS_FILE = STATE_DATA_DIR / "server-lists.json"
 
 DEFAULT_SETTINGS = {
     "notice": "",
@@ -71,3 +72,21 @@ def read_playlists() -> list:
 
 def write_playlists(playlists: list) -> None:
     atomic_write_json(PLAYLISTS_FILE, {"playlists": playlists})
+
+
+def read_server_lists() -> list:
+    if not SERVER_LISTS_FILE.exists():
+        return []
+    try:
+        raw = json.loads(SERVER_LISTS_FILE.read_text(encoding="utf-8-sig"))
+        if isinstance(raw, dict):
+            return list(raw.get("serverLists", []))
+        if isinstance(raw, list):
+            return raw
+    except (OSError, ValueError):
+        return []
+    return []
+
+
+def write_server_lists(server_lists: list) -> None:
+    atomic_write_json(SERVER_LISTS_FILE, {"serverLists": server_lists})
