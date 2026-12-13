@@ -83,7 +83,7 @@ def _strip_ytdlp_prefix(cmd: tuple[str, ...]) -> list[str]:
 
 
 def test_v180_version_and_server_settings_defaults(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.1.0"
+    assert SERVER_VERSION == "2.2.0"
     assert PROTOCOL_VERSION == 1
 
     defaults = ServerSettings()
@@ -114,7 +114,7 @@ def test_v180_version_and_server_settings_defaults(tmp_path: Path) -> None:
     )
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "2.1.0"
+        assert health["serverVersion"] == "2.2.0"
         assert health["abandonedRoomClearMinutes"] == 15
         assert health["enableSpotifyBridge"] is True
         assert health["enableKaraokeLyrics"] is True
@@ -309,8 +309,12 @@ def test_room_meta_endpoint_and_zero_trust_internal_admin_api(tmp_path: Path) ->
             "guestMaxItems": 2,
             "eventSyncEnabled": False,
             "upvoteQueueEnabled": False,
+            "autoDjMode": "global",
             "autoDjUrl": "",
             "autoDjTitle": "",
+            "autoDjActive": False,
+            "autoDjEffectiveTitle": "",
+            "autoDjStartedNow": False,
             "brandingMode": "global",
             "brandingVersion": "",
             "brandingSeq": 0,

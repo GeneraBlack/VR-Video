@@ -10,12 +10,14 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 from . import MAX_ROOMS, MAX_SCHEDULE_ENTRIES
-from .community import sanitize_text
+from .community import default_title_from_url, sanitize_text
 from .models import MediaType, ServerSettings
+from .radio import CURATED_RADIO_STATIONS, is_radio_audio_stream_url
 from .resolver import infer_media_type_hint
 
 logger = logging.getLogger(__name__)
@@ -41,6 +43,72 @@ _DAY_NAME_MAP: dict[str, int] = {
 
 AUTO_DJ_COOLDOWN_SECONDS = 60.0
 MAX_FIRED_WINDOW_CACHE = 512
+
+_AUTO_DJ_VIDEO_HOSTS: tuple[str, ...] = (
+    "youtube.com",
+    "youtu.be",
+    "twitch.tv",
+    "kick.com",
+    "vimeo.com",
+    "bilibili.com",
+    "b23.tv",
+    "nicovideo.jp",
+    "nico.ms",
+)
+
+
+def infer_auto_dj_media_type(url: str, settings: ServerSettings | None = None) -> MediaType:
+    """Classify Auto-DJ stream URLs, defaulting radio/Icecast/Shoutcast/unknown streams to 'audio'.
+
+    Only returns 'video' or 'live' when the URL explicitly targets YouTube/Twitch/Kick/Vimeo
+    (or similar video platforms) or ends with a direct video file extension (.mp4/.m4v/.webm).
+    """
+    clean_url = (url or "").strip()
+    if not clean_url:
+        return "audio"
+
+    active_settings = settings or ServerSettings()
+    parsed = urlparse(clean_url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    path = (parsed.path or "").lower()
+
+    if any(host == vh or host.endswith(f".{vh}") for vh in _AUTO_DJ_VIDEO_HOSTS):
+        return infer_media_type_hint(clean_url, active_settings.defaults.audioExtensions)
+
+    if path.endswith((".mp4", ".m4v", ".webm")):
+        return "video"
+
+    known_urls = {st.url.strip().lower() for st in CURATED_RADIO_STATIONS}
+    known_urls.update(st.url.strip().lower() for st in active_settings.radioCustomStations)
+    if is_radio_audio_stream_url(clean_url, known_radio_urls=known_urls):
+        return "audio"
+
+    return "audio"
+
+
+def _resolve_room_auto_dj_target(
+    room_info: dict[str, Any],
+    settings: ServerSettings,
+) -> tuple[str, str] | None:
+    """Resolve effective `(url, title)` for a room honoring 3-mode Auto-DJ (`global`/`custom`/`off`)."""
+    raw_mode = str(room_info.get("autoDjMode") or "").strip().lower()
+    room_dj_url = str(room_info.get("autoDjUrl") or "").strip()
+    room_dj_title = sanitize_text(str(room_info.get("autoDjTitle") or ""), 160)
+
+    if raw_mode == "off":
+        return None
+    if raw_mode == "custom" or (not raw_mode and room_dj_url):
+        if not room_dj_url:
+            return None
+        return (room_dj_url, room_dj_title or default_title_from_url(room_dj_url))
+
+    if not settings.enableAutoDj:
+        return None
+    global_dj_url = settings.autoDjDefaultUrl.strip()
+    if not global_dj_url:
+        return None
+    global_dj_title = sanitize_text(settings.autoDjDefaultTitle, 160) or "24/7 Auto-DJ"
+    return (global_dj_url, global_dj_title)
 
 
 class ScheduleError(RuntimeError):
@@ -317,26 +385,21 @@ class EventScheduler:
         # 2. 24/7 Auto-DJ fallback for connected rooms whose queue is still empty
         if settings.enableWebRemoteRooms:
             refreshed_connected: list[dict[str, Any]] = room_manager.get_connected_rooms()
-            global_dj_url = settings.autoDjDefaultUrl.strip() if settings.enableAutoDj else ""
-            global_dj_title = sanitize_text(settings.autoDjDefaultTitle, 160) or "24/7 Auto-DJ"
 
             for room_info in refreshed_connected:
                 if room_info["queueCount"] > 0:
                     continue
                 rid = int(room_info["room"])
-                room_dj_url = str(room_info.get("autoDjUrl") or "").strip()
-                room_dj_title = sanitize_text(str(room_info.get("autoDjTitle") or ""), 160)
-
-                dj_url = room_dj_url or global_dj_url
-                if not dj_url:
+                resolved = _resolve_room_auto_dj_target(room_info, settings)
+                if resolved is None:
                     continue
-                dj_title = room_dj_title or global_dj_title
+                dj_url, dj_title = resolved
 
                 last_epoch = self._autodj_last_epoch.get(rid, -1e18)
                 if (now_epoch - last_epoch) < self.auto_dj_cooldown_seconds:
                     continue
 
-                dj_media_type = infer_media_type_hint(dj_url, settings.defaults.audioExtensions)
+                dj_media_type = infer_auto_dj_media_type(dj_url, settings)
                 try:
                     room_manager.system_enqueue(
                         rid,
@@ -348,7 +411,9 @@ class EventScheduler:
                         enable_event_sync=False,
                     )
                     self._autodj_last_epoch[rid] = now_epoch
-                    auto_dj_triggered.append({"room": rid, "title": dj_title})
+                    auto_dj_triggered.append(
+                        {"room": rid, "title": dj_title, "mediaType": dj_media_type}
+                    )
                 except Exception as exc:
                     logger.warning("Auto-DJ enqueue failed for room %s: %s", rid, exc)
 
@@ -356,3 +421,55 @@ class EventScheduler:
             "scheduledTriggered": scheduled_triggered,
             "autoDjTriggered": auto_dj_triggered,
         }
+
+    def trigger_room_auto_dj_if_idle(
+        self,
+        room_id: int,
+        *,
+        settings: ServerSettings,
+        room_manager: Any,
+        now_utc: datetime | None = None,
+    ) -> dict[str, Any] | None:
+        """Immediately enqueue effective Auto-DJ into a single empty room (zero 30s wait)."""
+        if not settings.enableWebRemoteRooms:
+            return None
+        state = room_manager.get_state(room_id, mark_polled=False)
+        if state.get("items"):
+            return None
+
+        resolved = _resolve_room_auto_dj_target(state, settings)
+        if resolved is None:
+            return None
+        dj_url, dj_title = resolved
+        dj_media_type = infer_auto_dj_media_type(dj_url, settings)
+
+        now = now_utc or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        else:
+            now = now.astimezone(timezone.utc)
+        now_epoch = now.timestamp()
+
+        rid = int(room_id)
+        try:
+            target = room_manager.system_enqueue(
+                rid,
+                source_url=dj_url,
+                title=dj_title,
+                media_type=dj_media_type,
+                submitted_by="Auto-DJ",
+                play_now=True,
+                enable_event_sync=False,
+            )
+            self._autodj_last_epoch[rid] = now_epoch
+            return {
+                "room": rid,
+                "slot": target.slot,
+                "seq": target.seq,
+                "title": target.title,
+                "mediaType": target.media_type,
+                "sourceUrl": target.public_source_url,
+            }
+        except Exception as exc:
+            logger.warning("Immediate Auto-DJ kickoff failed for room %s: %s", rid, exc)
+            return None

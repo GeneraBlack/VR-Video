@@ -50,6 +50,24 @@
     "enableKaraokeLyrics": { "type": "boolean" },
     "twitchPreferMasterHls": { "type": "boolean" },
     "enableRadioDirectory": { "type": "boolean" },
+    "publishRadioCatalog": { "type": "boolean" },
+    "radioCatalogTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "radioCatalogMaxItems": { "type": "integer", "minimum": 8, "maximum": 48 },
+    "radioCustomStations": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "required": ["name", "url"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "url": { "type": "string", "minLength": 8, "maxLength": 2048, "pattern": "^https?://" },
+          "genre": { "type": "string", "maxLength": 48 },
+          "country": { "type": "string", "maxLength": 48 },
+          "favicon": { "type": "string", "maxLength": 2048 }
+        }
+      }
+    },
     "enableVocalReduction": { "type": "boolean" },
     "enableLiveIngest": { "type": "boolean" },
     "enableAudioDsp": { "type": "boolean" },

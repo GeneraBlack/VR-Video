@@ -427,6 +427,25 @@
             {{ $t("settings.enable_auto_dj_hint") }}
           </p>
 
+          <cv-select
+            :label="$t('settings.auto_dj_preset_label')"
+            v-model="selectedAutoDjPreset"
+            :disabled="loading.getConfiguration || loading.configureModule"
+            @change="applyAutoDjPreset"
+            class="mg-bottom"
+          >
+            <cv-select-option value="">
+              {{ $t("settings.auto_dj_preset_placeholder") }}
+            </cv-select-option>
+            <cv-select-option
+              v-for="preset in autoDjRadioPresets"
+              :key="preset.url"
+              :value="preset.url"
+            >
+              {{ preset.label }}
+            </cv-select-option>
+          </cv-select>
+
           <NsTextInput
             :label="$t('settings.auto_dj_default_url')"
             :placeholder="$t('settings.auto_dj_default_url_placeholder')"
@@ -441,6 +460,158 @@
             maxlength="160"
             :disabled="loading.getConfiguration || loading.configureModule"
           />
+
+          <div class="subform-box mg-top">
+            <h5 class="mg-bottom-sm">
+              {{ $t("settings.radio_catalog_subheading") }}
+            </h5>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.radio_catalog_desc") }}
+            </p>
+            <NsToggle
+              value="publishRadioCatalog"
+              :label="$t('settings.publish_radio_catalog')"
+              v-model="publishRadioCatalog"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <div class="form-grid-2">
+              <NsTextInput
+                :label="$t('settings.radio_catalog_title')"
+                placeholder="Web Radio (24/7)"
+                v-model.trim="radioCatalogTitle"
+                maxlength="120"
+                :disabled="
+                  loading.getConfiguration ||
+                  loading.configureModule ||
+                  !publishRadioCatalog
+                "
+              />
+              <NsTextInput
+                type="number"
+                min="8"
+                max="48"
+                :label="$t('settings.radio_catalog_max_items')"
+                v-model.number="radioCatalogMaxItems"
+                :disabled="
+                  loading.getConfiguration ||
+                  loading.configureModule ||
+                  !publishRadioCatalog
+                "
+              />
+            </div>
+
+            <div class="mg-top-sm">
+              <h6 class="mg-bottom-sm">
+                {{ $t("settings.radio_custom_heading") }} ({{
+                  radioCustomStations.length
+                }}/32)
+              </h6>
+              <NsInlineNotification
+                v-if="error.radioCustom"
+                kind="error"
+                :title="$t('error.validation_error')"
+                :description="error.radioCustom"
+                :showCloseButton="true"
+                @close="error.radioCustom = ''"
+                class="mg-bottom-sm"
+              />
+              <div v-if="radioCustomStations.length" class="item-list mg-bottom">
+                <div
+                  v-for="(st, idx) in radioCustomStations"
+                  :key="st.url + '_' + idx"
+                  class="item-row-card"
+                >
+                  <div class="item-row-main">
+                    <div class="item-row-title">
+                      <strong>{{ st.name }}</strong>
+                      <span v-if="st.genre" class="meta-chip">{{
+                        st.genre
+                      }}</span>
+                      <span v-if="st.country" class="meta-chip">{{
+                        st.country
+                      }}</span>
+                    </div>
+                    <div class="item-row-meta">
+                      <code>{{ st.url }}</code>
+                    </div>
+                  </div>
+                  <div class="item-row-actions">
+                    <NsButton
+                      kind="danger--ghost"
+                      size="small"
+                      type="button"
+                      :icon="TrashCan20"
+                      :disabled="
+                        loading.getConfiguration || loading.configureModule
+                      "
+                      @click="removeCustomRadioStation(idx)"
+                    >
+                      {{ $t("settings.delete") }}
+                    </NsButton>
+                  </div>
+                </div>
+              </div>
+              <p v-else class="hint-text mg-bottom">
+                {{ $t("settings.radio_custom_empty") }}
+              </p>
+
+              <div class="form-grid-2">
+                <NsTextInput
+                  :label="$t('settings.radio_custom_name')"
+                  placeholder="My Club Radio"
+                  v-model.trim="radioCustomDraft.name"
+                  maxlength="120"
+                  :disabled="loading.getConfiguration || loading.configureModule"
+                />
+                <NsTextInput
+                  :label="$t('settings.radio_custom_url')"
+                  placeholder="https://stream.example.com/radio.mp3"
+                  v-model.trim="radioCustomDraft.url"
+                  maxlength="2048"
+                  :disabled="loading.getConfiguration || loading.configureModule"
+                />
+              </div>
+              <div class="form-grid-2">
+                <NsTextInput
+                  :label="$t('settings.radio_custom_genre')"
+                  placeholder="synthwave"
+                  v-model.trim="radioCustomDraft.genre"
+                  maxlength="48"
+                  :disabled="loading.getConfiguration || loading.configureModule"
+                />
+                <NsTextInput
+                  :label="$t('settings.radio_custom_country')"
+                  placeholder="DE"
+                  v-model.trim="radioCustomDraft.country"
+                  maxlength="48"
+                  :disabled="loading.getConfiguration || loading.configureModule"
+                />
+              </div>
+              <div class="inline-actions mg-bottom">
+                <NsButton
+                  kind="secondary"
+                  size="small"
+                  type="button"
+                  :icon="Add20"
+                  :disabled="
+                    loading.getConfiguration ||
+                    loading.configureModule ||
+                    radioCustomStations.length >= 32
+                  "
+                  @click="addCustomRadioStation"
+                >
+                  {{ $t("settings.radio_custom_add_btn") }}
+                </NsButton>
+                <span v-if="radioCustomDirty" class="hint-text">
+                  {{ $t("settings.radio_custom_save_hint") }}
+                </span>
+              </div>
+            </div>
+          </div>
 
           <NsButton
             kind="primary"
@@ -1586,6 +1757,108 @@ import Play20 from "@carbon/icons-vue/es/play/20";
 import Edit20 from "@carbon/icons-vue/es/edit/20";
 import Send20 from "@carbon/icons-vue/es/send/20";
 
+const BUILTIN_AUTO_DJ_RADIO_PRESETS = [
+  {
+    label: "SomaFM — Groove Salad (Chillout / Ambient)",
+    title: "SomaFM: Groove Salad",
+    url: "https://ice1.somafm.com/groovesalad-128-mp3",
+  },
+  {
+    label: "Nightride FM (Synthwave / Retrowave)",
+    title: "Nightride FM",
+    url: "https://stream.nightride.fm/nightride.mp3",
+  },
+  {
+    label: "Chillsynth FM (Chill Synthwave)",
+    title: "Chillsynth FM",
+    url: "https://stream.nightride.fm/chillsynth.mp3",
+  },
+  {
+    label: "Datawave FM (Cyberpunk / Synthwave)",
+    title: "Datawave FM",
+    url: "https://stream.nightride.fm/datawave.mp3",
+  },
+  {
+    label: "SomaFM — Drone Zone (Ambient / Space)",
+    title: "SomaFM: Drone Zone",
+    url: "https://ice1.somafm.com/dronezone-128-mp3",
+  },
+  {
+    label: "SomaFM — Space Station Soma (Space Electronica)",
+    title: "SomaFM: Space Station Soma",
+    url: "https://ice1.somafm.com/spacestation-128-mp3",
+  },
+  {
+    label: "SomaFM — DEF CON Radio (Club / Electronic)",
+    title: "SomaFM: DEF CON Radio",
+    url: "https://ice1.somafm.com/defcon-128-mp3",
+  },
+  {
+    label: "SomaFM — Beat Blender (Deep House / Downtempo)",
+    title: "SomaFM: Beat Blender",
+    url: "https://ice1.somafm.com/beatblender-128-mp3",
+  },
+  {
+    label: "SomaFM — Lush (Dreamy Vocals / Chill)",
+    title: "SomaFM: Lush",
+    url: "https://ice1.somafm.com/lush-128-mp3",
+  },
+  {
+    label: "SomaFM — Secret Agent (Lounge / Jazz)",
+    title: "SomaFM: Secret Agent",
+    url: "https://ice1.somafm.com/secretagent-128-mp3",
+  },
+  {
+    label: "SomaFM — Underground 80s (Synthpop / New Wave)",
+    title: "SomaFM: Underground 80s",
+    url: "https://ice1.somafm.com/u80s-128-mp3",
+  },
+  {
+    label: "SomaFM — Indie Pop Rocks! (Indie / Rock)",
+    title: "SomaFM: Indie Pop Rocks!",
+    url: "https://ice1.somafm.com/indiepop-128-mp3",
+  },
+  {
+    label: "Radio Paradise — Main Mix (Rock / Pop)",
+    title: "Radio Paradise — Main Mix",
+    url: "https://stream.radioparadise.com/mp3-192",
+  },
+  {
+    label: "Radio Paradise — Mellow Mix (Chill / Acoustic)",
+    title: "Radio Paradise — Mellow Mix",
+    url: "https://stream.radioparadise.com/mellow-192",
+  },
+  {
+    label: "REYFM — Lo-Fi (24/7 Lo-Fi Beats)",
+    title: "REYFM — Lo-Fi",
+    url: "https://listen.reyfm.de/lofi_192kbps.mp3",
+  },
+  {
+    label: "Dance Wave! (EDM / Club Dance)",
+    title: "Dance Wave!",
+    url: "https://dancewave.online/dance.mp3",
+  },
+  {
+    label: "Deutschlandfunk Nova (Deutsch / Pop & Kultur)",
+    title: "Deutschlandfunk Nova",
+    url: "https://st03.sslstream.dlf.de/dlf/03/128/mp3/stream.mp3",
+  },
+  {
+    label: "R/a/dio (Anime / J-Pop)",
+    title: "R/a/dio",
+    url: "https://relay0.r-a-d.io/main.mp3",
+  },
+];
+
+function emptyRadioCustomDraft() {
+  return {
+    name: "",
+    url: "",
+    genre: "",
+    country: "",
+  };
+}
+
 function emptyScheduleDraft() {
   return {
     name: "",
@@ -1662,6 +1935,14 @@ export default {
       enableKaraokeLyrics: true,
       twitchPreferMasterHls: false,
       enableRadioDirectory: true,
+      publishRadioCatalog: true,
+      radioCatalogTitle: "Web Radio (24/7)",
+      radioCatalogMaxItems: 24,
+      radioCustomStations: [],
+      radioCustomDraft: emptyRadioCustomDraft(),
+      radioCustomDirty: false,
+      autoDjRadioPresets: BUILTIN_AUTO_DJ_RADIO_PRESETS,
+      selectedAutoDjPreset: "",
       enableVocalReduction: false,
       enableLiveIngest: true,
       enableAudioDsp: false,
@@ -1721,6 +2002,7 @@ export default {
         host: "",
         notice: "",
         playlists: "",
+        radioCustom: "",
       },
     };
   },
@@ -1892,6 +2174,34 @@ export default {
         cfg.enableRadioDirectory !== undefined
           ? Boolean(cfg.enableRadioDirectory)
           : true;
+      this.publishRadioCatalog =
+        cfg.publishRadioCatalog !== undefined
+          ? Boolean(cfg.publishRadioCatalog)
+          : true;
+      this.radioCatalogTitle =
+        String(cfg.radioCatalogTitle || "").trim() || "Web Radio (24/7)";
+      this.radioCatalogMaxItems = Math.max(
+        8,
+        Math.min(48, Math.round(Number(cfg.radioCatalogMaxItems) || 24))
+      );
+      this.radioCustomStations = Array.isArray(cfg.radioCustomStations)
+        ? cfg.radioCustomStations
+            .filter(
+              (item) =>
+                item &&
+                typeof item === "object" &&
+                typeof item.name === "string" &&
+                typeof item.url === "string"
+            )
+            .slice(0, 32)
+            .map((item) => ({
+              name: String(item.name || "").trim().slice(0, 120),
+              url: String(item.url || "").trim().slice(0, 2048),
+              genre: String(item.genre || "").trim().slice(0, 48),
+              country: String(item.country || "").trim().slice(0, 48),
+            }))
+        : [];
+      this.radioCustomDirty = false;
       this.enableVocalReduction = Boolean(cfg.enableVocalReduction);
       this.enableLiveIngest =
         cfg.enableLiveIngest !== undefined ? Boolean(cfg.enableLiveIngest) : true;
@@ -1900,6 +2210,10 @@ export default {
       this.enableAutoDj = Boolean(cfg.enableAutoDj);
       this.autoDjDefaultUrl = cfg.autoDjDefaultUrl || "";
       this.autoDjDefaultTitle = cfg.autoDjDefaultTitle || "24/7 Auto-DJ";
+      const matchedPreset = this.autoDjRadioPresets.find(
+        (p) => p.url === this.autoDjDefaultUrl
+      );
+      this.selectedAutoDjPreset = matchedPreset ? matchedPreset.url : "";
       this.ytdlpPoTokenProviderUrl = cfg.ytdlpPoTokenProviderUrl || "";
       this.ytdlpProxyUrl = cfg.ytdlpProxyUrl || "";
       this.hasYtdlpCookies = Boolean(cfg.hasYtdlpCookies);
@@ -1917,6 +2231,52 @@ export default {
       this.notice = cfg.notice || "";
       this.playlistsJson = JSON.stringify(cfg.playlists || [], null, 2);
       this.loading.getConfiguration = false;
+    },
+    applyAutoDjPreset(selectedUrl) {
+      const targetUrl = String(
+        selectedUrl !== undefined ? selectedUrl : this.selectedAutoDjPreset || ""
+      ).trim();
+      if (!targetUrl) return;
+      const preset = this.autoDjRadioPresets.find((p) => p.url === targetUrl);
+      if (!preset) return;
+      this.autoDjDefaultUrl = preset.url;
+      this.autoDjDefaultTitle = preset.title;
+    },
+    addCustomRadioStation() {
+      this.error.radioCustom = "";
+      if (this.radioCustomStations.length >= 32) {
+        this.error.radioCustom = this.$t("settings.radio_custom_err_limit");
+        return;
+      }
+      const name = String(this.radioCustomDraft.name || "").trim().slice(0, 120);
+      const url = String(this.radioCustomDraft.url || "").trim().slice(0, 2048);
+      const genre = String(this.radioCustomDraft.genre || "").trim().slice(0, 48);
+      const country = String(this.radioCustomDraft.country || "")
+        .trim()
+        .slice(0, 48);
+      if (!name) {
+        this.error.radioCustom = this.$t("settings.radio_custom_err_name");
+        return;
+      }
+      if (!/^https?:\/\/\S+$/i.test(url)) {
+        this.error.radioCustom = this.$t("settings.radio_custom_err_url");
+        return;
+      }
+      const exists = this.radioCustomStations.some(
+        (st) => String(st.url || "").toLowerCase() === url.toLowerCase()
+      );
+      if (exists) {
+        this.error.radioCustom = this.$t("settings.radio_custom_err_duplicate");
+        return;
+      }
+      this.radioCustomStations.push({ name, url, genre, country });
+      this.radioCustomDraft = emptyRadioCustomDraft();
+      this.radioCustomDirty = true;
+    },
+    removeCustomRadioStation(index) {
+      if (index < 0 || index >= this.radioCustomStations.length) return;
+      this.radioCustomStations.splice(index, 1);
+      this.radioCustomDirty = true;
     },
     insertLiveChannelsTemplate() {
       this.error.playlists = "";
@@ -2050,6 +2410,23 @@ export default {
         enableKaraokeLyrics: Boolean(this.enableKaraokeLyrics),
         twitchPreferMasterHls: Boolean(this.twitchPreferMasterHls),
         enableRadioDirectory: Boolean(this.enableRadioDirectory),
+        publishRadioCatalog: Boolean(this.publishRadioCatalog),
+        radioCatalogTitle:
+          String(this.radioCatalogTitle || "").trim().slice(0, 120) ||
+          "Web Radio (24/7)",
+        radioCatalogMaxItems: Math.max(
+          8,
+          Math.min(48, Math.round(Number(this.radioCatalogMaxItems) || 24))
+        ),
+        radioCustomStations: (this.radioCustomStations || [])
+          .slice(0, 32)
+          .map((st) => ({
+            name: String(st.name || "").trim().slice(0, 120),
+            url: String(st.url || "").trim().slice(0, 2048),
+            genre: String(st.genre || "").trim().slice(0, 48),
+            country: String(st.country || "").trim().slice(0, 48),
+          }))
+          .filter((st) => st.name && /^https?:\/\/\S+$/i.test(st.url)),
         enableVocalReduction: Boolean(this.enableVocalReduction),
         enableLiveIngest: Boolean(this.enableLiveIngest),
         enableAudioDsp: Boolean(this.enableAudioDsp),

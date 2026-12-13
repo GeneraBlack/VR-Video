@@ -11,6 +11,7 @@ from vrvideo_config import (
     read_playlists,
     read_server_lists,
     read_settings,
+    sanitize_radio_custom_stations,
     write_playlists,
     write_server_lists,
     write_settings,
@@ -64,6 +65,7 @@ for bool_key in (
     "enableKaraokeLyrics",
     "twitchPreferMasterHls",
     "enableRadioDirectory",
+    "publishRadioCatalog",
     "enableVocalReduction",
     "enableLiveIngest",
     "enableAudioDsp",
@@ -77,6 +79,7 @@ for bool_key in (
         settings[bool_key] = bool(data[bool_key])
 
 for str_key, max_len in (
+    ("radioCatalogTitle", 120),
     ("autoDjDefaultUrl", 2048),
     ("autoDjDefaultTitle", 160),
     ("ytdlpPoTokenProviderUrl", 512),
@@ -84,6 +87,19 @@ for str_key, max_len in (
 ):
     if str_key in data:
         settings[str_key] = str(data[str_key] or "").strip()[:max_len]
+
+if not str(settings.get("radioCatalogTitle", "") or "").strip():
+    settings["radioCatalogTitle"] = "Web Radio (24/7)"
+
+if "radioCatalogMaxItems" in data:
+    try:
+        radio_max = int(data["radioCatalogMaxItems"])
+    except (TypeError, ValueError):
+        radio_max = 24
+    settings["radioCatalogMaxItems"] = max(8, min(48, radio_max))
+
+if "radioCustomStations" in data and isinstance(data["radioCustomStations"], list):
+    settings["radioCustomStations"] = sanitize_radio_custom_stations(data["radioCustomStations"])
 
 if not str(settings.get("autoDjDefaultTitle", "") or "").strip():
     settings["autoDjDefaultTitle"] = "24/7 Auto-DJ"

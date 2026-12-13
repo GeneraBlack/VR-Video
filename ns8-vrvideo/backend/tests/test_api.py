@@ -88,7 +88,9 @@ def test_config_and_catalog_match_protocol_v1_schemas(tmp_path: Path) -> None:
         health = client.get("/api/v1/health")
         assert health.status_code == 200
         assert health.json()["status"] == "ok"
-        assert health.json()["assignedSlots"] == 2
+        radio_count = health.json()["radioCatalogCount"]
+        assert radio_count >= 18
+        assert health.json()["assignedSlots"] == 2 + radio_count
 
         cfg_resp = client.get("/api/v1/config.json")
         assert cfg_resp.status_code == 200
@@ -100,9 +102,13 @@ def test_config_and_catalog_match_protocol_v1_schemas(tmp_path: Path) -> None:
         assert cat_resp.status_code == 200
         cat = cat_resp.json()
         schema_validator("catalog").validate(cat)
-        assert len(cat["playlists"]) == 1
+        assert len(cat["playlists"]) == 2
+        assert cat["playlists"][0]["id"] == "main-mix"
         assert len(cat["playlists"][0]["items"]) == 2
         assert cat["playlists"][0]["items"][1]["mediaType"] == "audio"
+        assert cat["playlists"][1]["id"] == "web-radio"
+        assert cat["playlists"][1]["kind"] == "radio"
+        assert len(cat["playlists"][1]["items"]) == radio_count
 
 
 def test_slot_endpoint_resolves_per_platform_and_handles_errors(tmp_path: Path) -> None:

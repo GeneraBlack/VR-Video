@@ -3,7 +3,13 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from . import (
+    DEFAULT_RADIO_CATALOG_MAX_ITEMS,
+    MAX_CUSTOM_RADIO_STATIONS,
+    MAX_RADIO_CATALOG_ITEMS,
+)
 
 Platform = Literal["pc", "android", "ios"]
 BackendChoice = Literal["avpro", "unity"]
@@ -13,6 +19,7 @@ MediaType = Literal["video", "audio", "live"]
 PlaylistKind = Literal["playlist", "live", "radio"]
 ServerListKind = Literal["jellyfin", "plex", "subsonic", "json_catalog", "manual"]
 RoomBrandingMode = Literal["global", "custom", "none"]
+AutoDjMode = Literal["global", "custom", "off"]
 ErrorCode = Literal[
     "INVALID_URL",
     "SLOT_NOT_FOUND",
@@ -76,6 +83,11 @@ class RemoteConfigPayload(BaseModel):
     roomBrandingEnabled: bool = True
     roomBrandingRequirePin: bool = False
     radioDirectoryEnabled: bool = True
+    publishRadioCatalog: bool = True
+    radioCatalogTitle: str = Field(default="Web Radio (24/7)", max_length=120)
+    radioCatalogCount: int = Field(default=0, ge=0, le=256)
+    autoDjEnabled: bool = False
+    autoDjDefaultTitle: str = Field(default="24/7 Auto-DJ", max_length=160)
     vocalReductionEnabled: bool = False
     liveIngestEnabled: bool = True
     audioDspEnabled: bool = False
@@ -162,6 +174,45 @@ class PlaylistSourceConfig(BaseModel):
     entries: list[PlaylistEntrySource] = Field(default_factory=list)
 
 
+class CustomRadioStation(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1, max_length=120)
+    url: str = Field(min_length=8, max_length=2048)
+    genre: str = Field(default="", max_length=48)
+    country: str = Field(default="", max_length=48)
+    favicon: str = Field(default="", max_length=2048)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _norm_name(cls, value: Any) -> str:
+        clean = str(value or "").strip()
+        if not clean:
+            raise ValueError("Radio station name must not be empty.")
+        return clean[:120]
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def _norm_url(cls, value: Any) -> str:
+        clean = str(value or "").strip()
+        if not clean.lower().startswith(("http://", "https://")):
+            raise ValueError("Radio station url must start with http:// or https://.")
+        return clean[:2048]
+
+    @field_validator("genre", "country", mode="before")
+    @classmethod
+    def _norm_short_str(cls, value: Any) -> str:
+        return str(value or "").strip()[:48]
+
+    @field_validator("favicon", mode="before")
+    @classmethod
+    def _norm_favicon(cls, value: Any) -> str:
+        clean = str(value or "").strip()
+        if clean and not clean.lower().startswith(("http://", "https://")):
+            return ""
+        return clean[:2048]
+
+
 class ServerSettings(BaseModel):
     notice: str = Field(default="", max_length=240)
     relayEnabled: bool = True
@@ -195,6 +246,17 @@ class ServerSettings(BaseModel):
     enableKaraokeLyrics: bool = True
     twitchPreferMasterHls: bool = False
     enableRadioDirectory: bool = True
+    publishRadioCatalog: bool = True
+    radioCatalogTitle: str = Field(default="Web Radio (24/7)", max_length=120)
+    radioCatalogMaxItems: int = Field(
+        default=DEFAULT_RADIO_CATALOG_MAX_ITEMS,
+        ge=8,
+        le=MAX_RADIO_CATALOG_ITEMS,
+    )
+    radioCustomStations: list[CustomRadioStation] = Field(
+        default_factory=list,
+        max_length=MAX_CUSTOM_RADIO_STATIONS,
+    )
     enableVocalReduction: bool = False
     enableLiveIngest: bool = True
     enableAudioDsp: bool = False

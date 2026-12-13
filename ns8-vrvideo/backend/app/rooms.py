@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import MAX_ROOM_BRANDING_CACHE_BYTES
 from .community import default_title_from_url, sanitize_text
-from .models import MediaType, PreferredBackend, RoomBrandingMode, utc_now_iso
+from .models import AutoDjMode, MediaType, PreferredBackend, RoomBrandingMode, utc_now_iso
 from .search import redact_api_key
 
 MAX_ROOMS = 512
@@ -128,8 +128,10 @@ class RoomMetaRequest(BaseModel):
     guestMaxItems: int | None = Field(default=None, ge=0, le=16)
     eventSyncEnabled: bool | None = None
     upvoteQueueEnabled: bool | None = None
+    autoDjMode: AutoDjMode | None = None
     autoDjUrl: str | None = Field(default=None, max_length=2048)
     autoDjTitle: str | None = Field(default=None, max_length=160)
+    autoDjStartNow: bool = True
     brandingMode: RoomBrandingMode | None = None
     pin: str = Field(default="", max_length=16)
 
@@ -217,6 +219,7 @@ class _RoomChannel:
     event_sync_enabled: bool = False
     event_started_at_epoch: float = 0.0
     upvote_queue_enabled: bool = False
+    auto_dj_mode: AutoDjMode = "global"
     auto_dj_url: str = ""
     auto_dj_title: str = ""
     branding_mode: RoomBrandingMode = "global"
@@ -273,10 +276,82 @@ class RoomManager:
         self._qr_cache: OrderedDict[tuple[int, str, int, int], bytes] = OrderedDict()
         self._branding_lru: OrderedDict[int, int] = OrderedDict()
         self._branding_cache_bytes: int = 0
+        self._global_auto_dj_enabled: bool = False
+        self._global_auto_dj_url: str = ""
+        self._global_auto_dj_title: str = "24/7 Auto-DJ"
 
     @property
     def branding_cache_bytes(self) -> int:
         return self._branding_cache_bytes
+
+    def configure_global_auto_dj(
+        self,
+        *,
+        enabled: bool,
+        default_url: str = "",
+        default_title: str = "24/7 Auto-DJ",
+    ) -> None:
+        """Update server-wide global Auto-DJ defaults used to compute effective room state."""
+        self._global_auto_dj_enabled = bool(enabled)
+        self._global_auto_dj_url = (default_url or "").strip()[:2048]
+        self._global_auto_dj_title = sanitize_text(default_title, 160) or "24/7 Auto-DJ"
+
+    @staticmethod
+    def resolve_effective_auto_dj(
+        room_mode: AutoDjMode,
+        room_url: str,
+        room_title: str,
+        *,
+        global_enabled: bool,
+        global_url: str,
+        global_title: str,
+    ) -> tuple[bool, str, str]:
+        """Return `(autoDjActive, effectiveUrl, effectiveTitle)` for a room given global defaults."""
+        if room_mode == "off":
+            return (False, "", "")
+        if room_mode == "custom":
+            clean_url = (room_url or "").strip()
+            if not clean_url:
+                return (False, "", "")
+            clean_title = sanitize_text(room_title, 160) or default_title_from_url(clean_url)
+            return (True, clean_url, clean_title)
+        clean_global_url = (global_url or "").strip()
+        if global_enabled and clean_global_url:
+            clean_global_title = sanitize_text(global_title, 160) or "24/7 Auto-DJ"
+            return (True, clean_global_url, clean_global_title)
+        return (False, "", "")
+
+    def _effective_auto_dj_for_room(
+        self,
+        room: _RoomChannel,
+        *,
+        global_auto_dj_enabled: bool | None = None,
+        global_auto_dj_url: str | None = None,
+        global_auto_dj_title: str | None = None,
+    ) -> tuple[bool, str, str]:
+        eff_enabled = (
+            self._global_auto_dj_enabled
+            if global_auto_dj_enabled is None
+            else bool(global_auto_dj_enabled)
+        )
+        eff_url = (
+            self._global_auto_dj_url
+            if global_auto_dj_url is None
+            else (global_auto_dj_url or "").strip()[:2048]
+        )
+        eff_title = (
+            self._global_auto_dj_title
+            if global_auto_dj_title is None
+            else (sanitize_text(global_auto_dj_title, 160) or "24/7 Auto-DJ")
+        )
+        return self.resolve_effective_auto_dj(
+            room.auto_dj_mode,
+            room.auto_dj_url,
+            room.auto_dj_title,
+            global_enabled=eff_enabled,
+            global_url=eff_url,
+            global_title=eff_title,
+        )
 
     def configure_abandoned_clear_minutes(self, minutes: int) -> None:
         """Update abandoned-room auto-clear timeout (5..720 minutes) live."""
@@ -367,6 +442,7 @@ class RoomManager:
             or room.event_sync_enabled
             or room.upvote_queue_enabled
             or room.auto_dj_url
+            or room.auto_dj_mode != "global"
             or room.branding_bytes
             or room.branding_mode != "global"
         )
@@ -395,13 +471,19 @@ class RoomManager:
         room.event_sync_enabled = False
         room.event_started_at_epoch = 0.0
         room.upvote_queue_enabled = False
+        room.auto_dj_mode = "global"
         room.auto_dj_url = ""
         room.auto_dj_title = ""
         self._reset_room_branding(room, reset_seq_and_pin=True)
 
     def _check_expiry(self, room: _RoomChannel) -> bool:
         now = self._clock()
-        has_state = bool(room.has_activity or room.branding_bytes or room.branding_mode != "global")
+        has_state = bool(
+            room.has_activity
+            or room.branding_bytes
+            or room.branding_mode != "global"
+            or room.auto_dj_mode != "global"
+        )
         if room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS:
             if has_state:
                 room.last_activity_mono = now
@@ -640,11 +722,12 @@ class RoomManager:
         guest_max_items: int | None = None,
         event_sync_enabled: bool | None = None,
         upvote_queue_enabled: bool | None = None,
+        auto_dj_mode: AutoDjMode | None = None,
         auto_dj_url: str | None = None,
         auto_dj_title: str | None = None,
         pin: str = "",
     ) -> dict[str, Any]:
-        """Configure Host/Guest policy, Watch-Party Event-Sync, Upvote Queue & Auto-DJ on a room."""
+        """Configure Host/Guest policy, Watch-Party Event-Sync, Upvote Queue & 3-mode Auto-DJ on a room."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
@@ -665,6 +748,25 @@ class RoomManager:
                     f"guestMaxItems must be between 0 and {self.slots_per_room}.",
                     status_code=400,
                 )
+
+        # Validate Auto-DJ arguments before mutating any room fields
+        clean_dj_url: str | None = None
+        if auto_dj_url is not None:
+            clean_dj_url = (auto_dj_url or "").strip()[:2048]
+            if clean_dj_url and not clean_dj_url.lower().startswith(("http://", "https://")):
+                raise RoomError("autoDjUrl must use http:// or https:// scheme.", status_code=400)
+
+        if auto_dj_mode is not None:
+            if auto_dj_mode not in ("global", "custom", "off"):
+                raise RoomError("autoDjMode must be 'global', 'custom', or 'off'.", status_code=400)
+            if auto_dj_mode == "custom":
+                effective_custom_url = clean_dj_url if clean_dj_url is not None else room.auto_dj_url
+                if not effective_custom_url:
+                    raise RoomError("Custom Auto-DJ mode requires a stream URL.", status_code=400)
+                if not effective_custom_url.lower().startswith(("http://", "https://")):
+                    raise RoomError("autoDjUrl must use http:// or https:// scheme.", status_code=400)
+
+        if guest_max_items is not None:
             room.guest_max_items = guest_max_items
 
         if host_only_control is not None:
@@ -683,28 +785,45 @@ class RoomManager:
             if room.upvote_queue_enabled:
                 self._apply_upvote_sort(room)
 
-        if auto_dj_url is not None:
-            clean_dj_url = (auto_dj_url or "").strip()[:2048]
-            if clean_dj_url and not clean_dj_url.lower().startswith(("http://", "https://")):
-                raise RoomError("autoDjUrl must use http:// or https:// scheme.", status_code=400)
-            room.auto_dj_url = clean_dj_url
-
-        if auto_dj_title is not None:
-            room.auto_dj_title = sanitize_text(auto_dj_title, 160)
+        if auto_dj_mode is not None:
+            room.auto_dj_mode = auto_dj_mode
+            if auto_dj_mode in ("global", "off"):
+                room.auto_dj_url = ""
+                room.auto_dj_title = ""
+            else:
+                if clean_dj_url is not None:
+                    room.auto_dj_url = clean_dj_url
+                if auto_dj_title is not None:
+                    room.auto_dj_title = sanitize_text(auto_dj_title, 160)
+        else:
+            if clean_dj_url is not None:
+                room.auto_dj_url = clean_dj_url
+                if clean_dj_url:
+                    room.auto_dj_mode = "custom"
+                elif room.auto_dj_mode == "custom":
+                    room.auto_dj_mode = "global"
+                    if auto_dj_title is None:
+                        room.auto_dj_title = ""
+            if auto_dj_title is not None:
+                room.auto_dj_title = sanitize_text(auto_dj_title, 160)
 
         now = self._clock()
         room.last_activity_mono = now
         room.has_activity = self._compute_has_activity(room)
         room.revision += 1
         room.updated_at = utc_now_iso()
+        auto_dj_active, _eff_url, auto_dj_eff_title = self._effective_auto_dj_for_room(room)
         return {
             "roomLabel": room.room_label,
             "hostOnlyControl": room.host_only_control,
             "guestMaxItems": room.guest_max_items,
             "eventSyncEnabled": room.event_sync_enabled,
             "upvoteQueueEnabled": room.upvote_queue_enabled,
+            "autoDjMode": room.auto_dj_mode,
             "autoDjUrl": room.auto_dj_url,
             "autoDjTitle": room.auto_dj_title,
+            "autoDjActive": auto_dj_active,
+            "autoDjEffectiveTitle": auto_dj_eff_title,
         }
 
     def toggle_item_vote(
@@ -863,6 +982,9 @@ class RoomManager:
         self,
         *,
         active_poll_window_seconds: float = DEFAULT_ACTIVE_POLL_WINDOW_SECONDS,
+        global_auto_dj_enabled: bool | None = None,
+        global_auto_dj_url: str | None = None,
+        global_auto_dj_title: str | None = None,
     ) -> list[dict[str, Any]]:
         """Return admin summary of all rooms that have activity or an active VRChat world poll."""
         self.cleanup_expired()
@@ -876,6 +998,12 @@ class RoomManager:
             last_poll_ago = int(max(0, round(now - room.last_poll_mono))) if room.ever_polled else None
             ordered = self._sync_ordered_seqs(room)
             latest_title = ordered[-1].title if ordered else ""
+            auto_dj_active, _eff_url, auto_dj_eff_title = self._effective_auto_dj_for_room(
+                room,
+                global_auto_dj_enabled=global_auto_dj_enabled,
+                global_auto_dj_url=global_auto_dj_url,
+                global_auto_dj_title=global_auto_dj_title,
+            )
             summaries.append(
                 {
                     "room": rid,
@@ -887,6 +1015,11 @@ class RoomManager:
                     "pinProtected": bool(room.pin),
                     "hostOnlyControl": room.host_only_control,
                     "eventSyncEnabled": room.event_sync_enabled,
+                    "autoDjMode": room.auto_dj_mode,
+                    "autoDjUrl": room.auto_dj_url,
+                    "autoDjTitle": room.auto_dj_title,
+                    "autoDjActive": auto_dj_active,
+                    "autoDjEffectiveTitle": auto_dj_eff_title,
                     "brandingMode": room.branding_mode,
                     "latestTitle": latest_title,
                     "updatedAt": room.updated_at,
@@ -1036,6 +1169,9 @@ class RoomManager:
         self,
         *,
         active_poll_window_seconds: float = DEFAULT_ACTIVE_POLL_WINDOW_SECONDS,
+        global_auto_dj_enabled: bool | None = None,
+        global_auto_dj_url: str | None = None,
+        global_auto_dj_title: str | None = None,
     ) -> list[dict[str, Any]]:
         """Return currently connected (VRChat-polled) rooms for scheduler & Auto-DJ ticks."""
         self.cleanup_expired()
@@ -1044,12 +1180,21 @@ class RoomManager:
         connected: list[dict[str, Any]] = []
         for rid, room in self._rooms.items():
             if room.ever_polled and (now - room.last_poll_mono) < window:
+                auto_dj_active, _eff_url, auto_dj_eff_title = self._effective_auto_dj_for_room(
+                    room,
+                    global_auto_dj_enabled=global_auto_dj_enabled,
+                    global_auto_dj_url=global_auto_dj_url,
+                    global_auto_dj_title=global_auto_dj_title,
+                )
                 connected.append(
                     {
                         "room": rid,
                         "queueCount": len(room.slots),
+                        "autoDjMode": room.auto_dj_mode,
                         "autoDjUrl": room.auto_dj_url,
                         "autoDjTitle": room.auto_dj_title,
+                        "autoDjActive": auto_dj_active,
+                        "autoDjEffectiveTitle": auto_dj_eff_title,
                         "eventSyncEnabled": room.event_sync_enabled,
                     }
                 )
@@ -1123,7 +1268,15 @@ class RoomManager:
         sid = global_slot % self.slots_per_room
         return self.get_slot(rid, sid)
 
-    def get_state(self, room_id: int, *, mark_polled: bool = True) -> dict[str, Any]:
+    def get_state(
+        self,
+        room_id: int,
+        *,
+        mark_polled: bool = True,
+        global_auto_dj_enabled: bool | None = None,
+        global_auto_dj_url: str | None = None,
+        global_auto_dj_title: str | None = None,
+    ) -> dict[str, Any]:
         """Return Protocol v1 `room_state.schema.json` payload for the given room."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
@@ -1160,6 +1313,13 @@ class RoomManager:
             event_started_unix = 0.0
             event_started_iso = None
 
+        auto_dj_active, _eff_url, auto_dj_eff_title = self._effective_auto_dj_for_room(
+            room,
+            global_auto_dj_enabled=global_auto_dj_enabled,
+            global_auto_dj_url=global_auto_dj_url,
+            global_auto_dj_title=global_auto_dj_title,
+        )
+
         return {
             "protocolVersion": 1,
             "room": rid,
@@ -1176,8 +1336,11 @@ class RoomManager:
             "guestMaxItems": room.guest_max_items,
             "eventSyncEnabled": room.event_sync_enabled,
             "upvoteQueueEnabled": room.upvote_queue_enabled,
+            "autoDjMode": room.auto_dj_mode,
             "autoDjUrl": room.auto_dj_url,
             "autoDjTitle": room.auto_dj_title,
+            "autoDjActive": auto_dj_active,
+            "autoDjEffectiveTitle": auto_dj_eff_title,
             "brandingMode": room.branding_mode,
             "brandingVersion": room.branding_version if room.branding_mode == "custom" else "",
             "brandingSeq": room.branding_seq,

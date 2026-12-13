@@ -153,6 +153,25 @@
     "radioDirectoryEnabled": {
       "type": "boolean"
     },
+    "publishRadioCatalog": {
+      "type": "boolean"
+    },
+    "radioCatalogTitle": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "radioCatalogCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 256
+    },
+    "autoDjEnabled": {
+      "type": "boolean"
+    },
+    "autoDjDefaultTitle": {
+      "type": "string",
+      "maxLength": 160
+    },
     "vocalReductionEnabled": {
       "type": "boolean"
     },

@@ -92,6 +92,12 @@ from .models import (
 )
 from .portal_html import PORTAL_HTML
 from .profiles import ProfileError, WorldProfile, WorldProfileManager
+from .radio import (
+    CURATED_RADIO_STATIONS,
+    browse_radio_stations,
+    build_radio_playlist_source,
+    is_radio_audio_stream_url,
+)
 from .resolver import (
     ExtractionError,
     MediaResolver,
@@ -195,8 +201,8 @@ class WebhookTestRequest(BaseModel):
     webhookUrl: str = Field(default="", max_length=2048)
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.1.0 Offline Shell Service Worker */
-const CACHE_NAME = 'vrvideo-shell-v210';
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.2.0 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v220';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -621,6 +627,10 @@ class AppRuntime:
         self.enable_background_tasks = enable_background_tasks
         self.rate_limiter = SimpleRateLimiter(max_requests=relay_rate_limit_per_min, window_seconds=60.0)
         self.search_rate_limiter = SimpleRateLimiter(max_requests=search_rate_limit_per_min, window_seconds=60.0)
+        self.radio_browse_limiter = SimpleRateLimiter(
+            max_requests=max(30, search_rate_limit_per_min),
+            window_seconds=60.0,
+        )
         self.room_enqueue_limiter = SimpleRateLimiter(max_requests=room_rate_limit_per_min, window_seconds=60.0)
         self.room_branding_upload_limiter = SimpleRateLimiter(
             max_requests=room_branding_rate_limit_per_10min,
@@ -638,6 +648,20 @@ class AppRuntime:
         self._external_http_client = http_client is not None
         self._http_client: httpx.AsyncClient | None = http_client
         self._last_ytdlp_version: str = self.updater.detect_version_sync()
+        self.sync_room_auto_dj_defaults()
+
+    def sync_room_auto_dj_defaults(self) -> None:
+        self.room_manager.configure_global_auto_dj(
+            enabled=self.settings.enableAutoDj,
+            default_url=self.settings.autoDjDefaultUrl,
+            default_title=self.settings.autoDjDefaultTitle,
+        )
+
+    def get_radio_catalog_count(self) -> int:
+        for pl in self.catalog_manager.catalog.playlists:
+            if pl.id == "web-radio":
+                return len(pl.items)
+        return 0
 
     def _init_internal_token(self) -> str:
         """Generate and persist a 32-byte hex loopback admin token with 0600 permissions on POSIX."""
@@ -822,12 +846,17 @@ class AppRuntime:
             )
             if comm_pl is not None:
                 sources = [s for s in sources if s.id != "community"] + [comm_pl]
+        if self.settings.publishRadioCatalog:
+            radio_pl = build_radio_playlist_source(self.settings)
+            if radio_pl is not None:
+                sources = [s for s in sources if s.id != "web-radio"] + [radio_pl]
         await self.catalog_manager.rebuild(self.settings, sources)
 
     async def reload_from_disk(self) -> None:
         self.settings = self.store.load_settings()
         self.transcode_manager.configure_concurrency(self.settings.maxConcurrentTranscodes)
         self.room_manager.configure_abandoned_clear_minutes(self.settings.abandonedRoomClearMinutes)
+        self.sync_room_auto_dj_defaults()
         loaded_community = self.store.load_community_entries()
         if self.settings.communityMaxEntries > 0:
             cap = min(self.settings.communityMaxEntries, self.community_hard_storage_cap)
@@ -1877,6 +1906,9 @@ def create_app(
             "enableKaraokeLyrics": runtime.settings.enableKaraokeLyrics,
             "twitchPreferMasterHls": runtime.settings.twitchPreferMasterHls,
             "radioDirectoryEnabled": runtime.settings.enableRadioDirectory,
+            "publishRadioCatalog": runtime.settings.publishRadioCatalog,
+            "radioCatalogTitle": sanitize_text(runtime.settings.radioCatalogTitle, 120) or "Web Radio (24/7)",
+            "radioCatalogCount": runtime.get_radio_catalog_count(),
             "vocalReductionEnabled": runtime.settings.enableVocalReduction,
             "hasIdleBranding": has_branding,
             "roomBrandingEnabled": runtime.settings.enableRoomBranding,
@@ -1885,6 +1917,7 @@ def create_app(
             "audioDspEnabled": runtime.settings.enableAudioDsp,
             "autoLoudnessNormEnabled": runtime.settings.enableAutoLoudnessNorm,
             "autoDjEnabled": runtime.settings.enableAutoDj,
+            "autoDjDefaultTitle": sanitize_text(runtime.settings.autoDjDefaultTitle, 160) or "24/7 Auto-DJ",
             "hasYtdlpCookies": runtime.resolver.has_valid_cookies(),
             "hasDiscordWebhook": bool(runtime.settings.discordWebhookUrl.strip()),
         }
@@ -1922,6 +1955,11 @@ def create_app(
             roomBrandingEnabled=runtime.settings.enableRoomBranding,
             roomBrandingRequirePin=runtime.settings.roomBrandingRequirePin,
             radioDirectoryEnabled=runtime.settings.enableRadioDirectory,
+            publishRadioCatalog=runtime.settings.publishRadioCatalog,
+            radioCatalogTitle=sanitize_text(runtime.settings.radioCatalogTitle, 120) or "Web Radio (24/7)",
+            radioCatalogCount=runtime.get_radio_catalog_count(),
+            autoDjEnabled=runtime.settings.enableAutoDj,
+            autoDjDefaultTitle=sanitize_text(runtime.settings.autoDjDefaultTitle, 160) or "24/7 Auto-DJ",
             vocalReductionEnabled=runtime.settings.enableVocalReduction,
             liveIngestEnabled=runtime.settings.enableLiveIngest,
             audioDspEnabled=runtime.settings.enableAudioDsp,
@@ -2388,6 +2426,27 @@ def create_app(
         )
         return JSONResponse(content=payload.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/v1/radio/stations")
+    async def list_radio_stations(
+        request: Request,
+        genre: str = Query(default="", max_length=32),
+        q: str = Query(default="", max_length=120),
+        limit: int = Query(default=24, ge=1, le=50),
+    ) -> JSONResponse:
+        client_ip = _get_client_ip(request)
+        if not runtime.radio_browse_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Radio directory rate limit exceeded. Please retry shortly.")
+        payload = await browse_radio_stations(
+            genre=genre,
+            query=q,
+            settings=runtime.settings,
+            limit=limit,
+            client=runtime._http_client,
+            dns_resolver=runtime.resolver._dns_resolver,
+            resolve_dns=runtime.resolver._resolve_dns,
+        )
+        return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/v1/series")
     async def list_grouped_series(
         request: Request,
@@ -2422,6 +2481,7 @@ def create_app(
     ) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        runtime.sync_room_auto_dj_defaults()
         try:
             state = runtime.room_manager.get_state(room, mark_polled=not peek)
         except RoomNotFoundError as exc:
@@ -2581,11 +2641,19 @@ def create_app(
             detected_type = infer_media_type_hint(
                 validated_internal, runtime.settings.defaults.audioExtensions
             )
+            if detected_type == "video":
+                known_radio_urls = {st.url.strip().lower() for st in CURATED_RADIO_STATIONS}
+                known_radio_urls.update(
+                    st.url.strip().lower() for st in runtime.settings.radioCustomStations
+                )
+                if is_radio_audio_stream_url(validated_internal, known_radio_urls=known_radio_urls):
+                    detected_type = "audio"
 
         preferred_backend: PreferredBackend = (
             "avpro" if (detected_type == "live" and body.preferredBackend == "auto") else body.preferredBackend
         )
 
+        runtime.sync_room_auto_dj_defaults()
         client_key = runtime.make_client_key(client_ip)
         try:
             target = runtime.room_manager.enqueue(
@@ -2717,6 +2785,7 @@ def create_app(
         if not runtime.room_enqueue_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Room vote rate limit exceeded. Please retry shortly.")
         client_key = runtime.make_client_key(client_ip)
+        runtime.sync_room_auto_dj_defaults()
         try:
             result = runtime.room_manager.toggle_item_vote(room, seq, client_key, int(body.vote))
         except RoomNotFoundError as exc:
@@ -2768,6 +2837,7 @@ def create_app(
         if body.brandingMode is not None and not runtime.settings.enableRoomBranding:
             return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
 
+        runtime.sync_room_auto_dj_defaults()
         prev_event_sync = False
         try:
             prev_state = runtime.room_manager.get_state(room, mark_polled=False)
@@ -2781,6 +2851,7 @@ def create_app(
                 or body.guestMaxItems is not None
                 or body.eventSyncEnabled is not None
                 or body.upvoteQueueEnabled is not None
+                or body.autoDjMode is not None
                 or validated_auto_dj_url is not None
                 or body.autoDjTitle is not None
             )
@@ -2799,6 +2870,7 @@ def create_app(
                     guest_max_items=body.guestMaxItems,
                     event_sync_enabled=body.eventSyncEnabled,
                     upvote_queue_enabled=body.upvoteQueueEnabled,
+                    auto_dj_mode=body.autoDjMode,
                     auto_dj_url=validated_auto_dj_url,
                     auto_dj_title=body.autoDjTitle,
                     pin=body.pin,
@@ -2824,6 +2896,22 @@ def create_app(
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         except RoomError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        auto_dj_started_now = False
+        touched_auto_dj = (
+            body.autoDjMode is not None
+            or validated_auto_dj_url is not None
+            or body.autoDjTitle is not None
+            or "autoDjStartNow" in body.model_fields_set
+        )
+        if body.autoDjStartNow and touched_auto_dj:
+            triggered = runtime.scheduler.trigger_room_auto_dj_if_idle(
+                room,
+                settings=runtime.settings,
+                room_manager=runtime.room_manager,
+            )
+            auto_dj_started_now = triggered is not None
+
         state = runtime.room_manager.get_state(room, mark_polled=False)
         if not prev_event_sync and state.get("eventSyncEnabled"):
             room_name = state.get("roomLabel") or f"Room {room + 1}"
@@ -2844,8 +2932,12 @@ def create_app(
                 "guestMaxItems": state["guestMaxItems"],
                 "eventSyncEnabled": state["eventSyncEnabled"],
                 "upvoteQueueEnabled": state["upvoteQueueEnabled"],
+                "autoDjMode": state["autoDjMode"],
                 "autoDjUrl": state["autoDjUrl"],
                 "autoDjTitle": state["autoDjTitle"],
+                "autoDjActive": state["autoDjActive"],
+                "autoDjEffectiveTitle": state["autoDjEffectiveTitle"],
+                "autoDjStartedNow": auto_dj_started_now,
                 "brandingMode": state["brandingMode"],
                 "brandingVersion": state["brandingVersion"],
                 "brandingSeq": state["brandingSeq"],
@@ -2956,6 +3048,7 @@ def create_app(
         except RoomError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
+        runtime.sync_room_auto_dj_defaults()
         return JSONResponse(
             content={
                 "ok": True,
@@ -3031,6 +3124,7 @@ def create_app(
         except RoomError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
+        runtime.sync_room_auto_dj_defaults()
         return JSONResponse(
             content={
                 "ok": True,
@@ -3047,6 +3141,7 @@ def create_app(
     async def internal_list_active_rooms(request: Request) -> JSONResponse:
         if not _verify_internal_token(request, runtime):
             return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        runtime.sync_room_auto_dj_defaults()
         rooms = runtime.room_manager.list_active_rooms_summary()
         return JSONResponse(content={"rooms": rooms}, headers={"Cache-Control": "no-store"})
 

@@ -217,7 +217,7 @@ PORTAL_HTML = r"""<!doctype html>
     /* ---- Segmented Navigation Bar ---- */
     .tabs {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 6px;
       padding: 5px;
       margin-bottom: 18px;
@@ -231,12 +231,13 @@ PORTAL_HTML = r"""<!doctype html>
       align-items: center;
       justify-content: center;
       gap: 8px;
+      min-width: 0;
       background: transparent;
       color: var(--muted);
       border: 1px solid transparent;
       border-radius: 10px;
-      padding: 10px 14px;
-      font-size: 0.9rem;
+      padding: 10px 12px;
+      font-size: 0.88rem;
       font-weight: 600;
       cursor: pointer;
       min-height: 44px;
@@ -260,6 +261,10 @@ PORTAL_HTML = r"""<!doctype html>
       -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'/%3E%3C/svg%3E");
       mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'/%3E%3C/svg%3E");
     }
+    #tabBtnRadio::before {
+      -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3Cpath d='M16.24 7.76a6 6 0 0 1 0 8.49'/%3E%3Cpath d='M7.76 16.24a6 6 0 0 1 0-8.49'/%3E%3Cpath d='M19.07 4.93a10 10 0 0 1 0 14.14'/%3E%3Cpath d='M4.93 19.07a10 10 0 0 1 0-14.14'/%3E%3C/svg%3E");
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3Cpath d='M16.24 7.76a6 6 0 0 1 0 8.49'/%3E%3Cpath d='M7.76 16.24a6 6 0 0 1 0-8.49'/%3E%3Cpath d='M19.07 4.93a10 10 0 0 1 0 14.14'/%3E%3Cpath d='M4.93 19.07a10 10 0 0 1 0-14.14'/%3E%3C/svg%3E");
+    }
     #tabBtnCatalog::before {
       -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h16'/%3E%3Cpath d='M4 12h16'/%3E%3Cpath d='M4 18h10'/%3E%3C/svg%3E");
       mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h16'/%3E%3Cpath d='M4 12h16'/%3E%3Cpath d='M4 18h10'/%3E%3C/svg%3E");
@@ -282,23 +287,22 @@ PORTAL_HTML = r"""<!doctype html>
       background-color: var(--accent-text);
       opacity: 1;
     }
-    @media (max-width: 640px) {
+    @media (max-width: 760px) {
       .tabs {
-        gap: 4px;
-        padding: 4px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+        padding: 5px;
       }
       .tab-btn {
-        flex-direction: column;
-        gap: 4px;
-        padding: 8px 6px;
-        font-size: 0.77rem;
-        line-height: 1.2;
+        padding: 9px 8px;
+        font-size: 0.81rem;
+        line-height: 1.22;
         text-align: center;
       }
     }
-    @media (max-width: 360px) {
+    @media (max-width: 340px) {
       .tabs { grid-template-columns: 1fr; }
-      .tab-btn { flex-direction: row; font-size: 0.86rem; }
+      .tab-btn { font-size: 0.86rem; }
     }
 
     /* ---- Banners ---- */
@@ -499,7 +503,15 @@ PORTAL_HTML = r"""<!doctype html>
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      flex-wrap: wrap;
       margin-bottom: 8px;
+    }
+    .radio-head-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      max-width: 100%;
     }
     .card-title-row {
       display: flex;
@@ -523,6 +535,11 @@ PORTAL_HTML = r"""<!doctype html>
       background: var(--green-soft);
       border-color: rgba(52, 211, 153, 0.26);
       color: var(--green-text);
+    }
+    .card-icon.teal {
+      background: rgba(20, 184, 166, 0.18);
+      border-color: rgba(45, 212, 191, 0.36);
+      color: #5eead4;
     }
     .card h2 {
       margin: 0;
@@ -710,6 +727,50 @@ PORTAL_HTML = r"""<!doctype html>
       background: rgba(16, 185, 129, 0.18);
       border-color: rgba(52, 211, 153, 0.40);
       color: #6ee7b7;
+    }
+    .room-label-tag.room-autodj-badge {
+      background: rgba(20, 184, 166, 0.22);
+      border-color: rgba(45, 212, 191, 0.44);
+      color: #99f6e4;
+    }
+    .room-label-tag.room-autodj-badge.is-off {
+      background: rgba(148, 163, 184, 0.14);
+      border-color: rgba(148, 163, 184, 0.30);
+      color: var(--muted);
+    }
+    .room-autodj-wrap {
+      margin-top: 4px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .room-autodj-wrap label {
+      margin: 2px 0 4px;
+      font-size: 0.78rem;
+    }
+    .room-autodj-wrap select,
+    .room-autodj-wrap input[type="url"],
+    .room-autodj-wrap input[type="text"] {
+      min-height: 38px;
+      padding: 7px 10px;
+      font-size: 0.84rem;
+    }
+    .room-autodj-custom-fields {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    button.radio-autodj-btn {
+      border-color: rgba(45, 212, 191, 0.42);
+      color: #99f6e4;
+      background: rgba(20, 184, 166, 0.12);
+    }
+    button.radio-autodj-btn:hover:not(:disabled) {
+      background: rgba(20, 184, 166, 0.24);
+      border-color: rgba(45, 212, 191, 0.65);
+      color: #f0fdfa;
     }
     .host-controls {
       margin-top: 12px;
@@ -1211,8 +1272,11 @@ PORTAL_HTML = r"""<!doctype html>
     @media (max-width: 640px) {
       .result-actions {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 7px;
+        min-width: 0;
+      }
+      .result-actions button {
         min-width: 0;
       }
       .result-actions button.play-now {
@@ -1824,6 +1888,7 @@ PORTAL_HTML = r"""<!doctype html>
 
     <nav class="tabs" role="tablist">
       <button type="button" class="tab-btn active" id="tabBtnRemote" role="tab" aria-selected="true" data-i18n="tabRemote">Live Search &amp; Remote</button>
+      <button type="button" class="tab-btn" id="tabBtnRadio" role="tab" aria-selected="false" data-i18n="tabRadio">Web Radio</button>
       <button type="button" class="tab-btn" id="tabBtnCatalog" role="tab" aria-selected="false" data-i18n="tabCatalog">Global Catalog</button>
       <button type="button" class="tab-btn" id="tabBtnRelay" role="tab" aria-selected="false" data-i18n="tabRelay">Direct Fallback Link</button>
     </nav>
@@ -1870,6 +1935,7 @@ PORTAL_HTML = r"""<!doctype html>
               <span id="roomHostBadge" class="room-label-tag room-host-badge hidden" data-i18n="roomHostModeBadge">Host Mode</span>
               <span id="roomEventSyncBadge" class="room-label-tag room-sync-badge hidden" data-i18n="roomEventSyncBadge">Event-Sync</span>
               <span id="roomUpvoteBadge" class="room-label-tag room-upvote-badge hidden" data-i18n="roomUpvoteBadge">Upvote Queue</span>
+              <span id="roomAutoDjBadge" class="room-label-tag room-autodj-badge hidden"></span>
             </div>
 
             <div class="row-3">
@@ -1927,6 +1993,41 @@ PORTAL_HTML = r"""<!doctype html>
                   <span data-i18n="upvoteQueueLabel">Democratic Upvote Queue (guests vote upcoming tracks up)</span>
                 </label>
                 <button id="saveHostPolicyBtn" type="button" class="sec sm" data-i18n="saveHostPolicyBtn">Save Host &amp; Event Settings</button>
+                <div id="roomAutoDjWrap" class="room-autodj-wrap">
+                  <div class="room-branding-head">
+                    <span class="room-branding-title" data-i18n="roomAutoDjHeading">24/7 Auto-DJ</span>
+                    <span id="roomAutoDjStatePill" class="pill">STANDBY</span>
+                  </div>
+                  <div>
+                    <label for="roomAutoDjModeSelect" data-i18n="roomAutoDjModeLabel">Auto-DJ mode</label>
+                    <select id="roomAutoDjModeSelect" aria-label="Auto-DJ mode" data-i18n-aria="roomAutoDjModeLabel">
+                      <option value="global" data-i18n="roomAutoDjOptGlobal">Global Default (Server)</option>
+                      <option value="custom" data-i18n="roomAutoDjOptCustom">Custom Station / Stream</option>
+                      <option value="off" data-i18n="roomAutoDjOptOff">Off (Disabled for this room)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="roomAutoDjPresetSelect" data-i18n="roomAutoDjPresetLabel">Quick Radio Preset</label>
+                    <select id="roomAutoDjPresetSelect" aria-label="Quick Radio Preset" data-i18n-aria="roomAutoDjPresetLabel">
+                      <option value="" data-i18n="roomAutoDjPresetPlaceholder">Choose a 24/7 radio preset&hellip;</option>
+                    </select>
+                  </div>
+                  <div id="roomAutoDjCustomFields" class="room-autodj-custom-fields hidden">
+                    <div>
+                      <label for="roomAutoDjUrlInput" data-i18n="roomAutoDjUrlLabel">Custom stream URL</label>
+                      <input id="roomAutoDjUrlInput" type="url" maxlength="2048" placeholder="https://stream.example.com/radio.mp3" data-i18n-placeholder="roomAutoDjUrlPlaceholder" autocomplete="off" />
+                    </div>
+                    <div>
+                      <label for="roomAutoDjTitleInput" data-i18n="roomAutoDjTitleLabel">Station / track title</label>
+                      <input id="roomAutoDjTitleInput" type="text" maxlength="160" placeholder="e.g. Nightride FM" data-i18n-placeholder="roomAutoDjTitlePlaceholder" autocomplete="off" />
+                    </div>
+                  </div>
+                  <div class="room-branding-actions">
+                    <button id="roomAutoDjSaveBtn" type="button" class="primary sm" data-i18n="roomAutoDjSaveBtn">Save &amp; Start Auto-DJ</button>
+                    <button id="roomAutoDjOffBtn" type="button" class="sec danger sm" data-i18n="roomAutoDjOffBtn">Turn Off</button>
+                  </div>
+                  <div id="roomAutoDjMsg" class="msg hidden" aria-live="polite"></div>
+                </div>
                 <div id="roomBrandingWrap" class="room-branding-wrap">
                   <div class="room-branding-head">
                     <span class="room-branding-title" data-i18n="roomBrandingHeading">Room Idle Branding</span>
@@ -2092,7 +2193,49 @@ PORTAL_HTML = r"""<!doctype html>
       </div>
     </section>
 
-    <!-- TAB 2: Community Catalog Submission & Live Browser -->
+    <!-- TAB 2: Dedicated 24/7 Web Radio Browser -->
+    <section id="tabRadio" class="hidden" role="tabpanel">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title-row">
+            <span class="card-icon teal" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2" /><path d="M16.24 7.76a6 6 0 0 1 0 8.49" /><path d="M7.76 16.24a6 6 0 0 1 0-8.49" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" /><path d="M4.93 19.07a10 10 0 0 1 0-14.14" /></svg>
+            </span>
+            <h2 data-i18n="radioTabHeading">24/7 Web Radio</h2>
+          </div>
+          <div class="radio-head-badges">
+            <span id="radioInWorldBadge" class="pill radio">In-World Playlists: 24 stations</span>
+            <span id="radioTargetRoomBadge" class="room-label-tag">Target: Room 01</span>
+          </div>
+        </div>
+        <p class="sub" data-i18n="radioTabDesc">Browse curated 24/7 HTTPS stations and 40,000+ live streams. Play immediately in your VRChat room with automatic AudioLink &amp; GPU Visualizer, or set any station as your room's 24/7 Auto-DJ.</p>
+
+        <form id="radioSearchForm">
+          <div class="search-bar">
+            <svg class="search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+            <input id="radioSearchInput" type="search" maxlength="120" placeholder="Search 40,000+ radio stations (station name, genre, city)&hellip;" data-i18n-placeholder="radioSearchPlaceholder" autocomplete="off" />
+            <button id="radioSearchBtn" type="submit" class="primary" data-i18n="radioSearchBtn">Search</button>
+          </div>
+          <div class="chips" role="group" aria-label="Radio genre filters" data-i18n-aria="radioGenreChipsAria" id="radioGenreChips">
+            <button type="button" class="chip active" data-radio-genre="top" aria-pressed="true" data-i18n="radioGenreTop">Top</button>
+            <button type="button" class="chip" data-radio-genre="lofi" aria-pressed="false" data-i18n="radioGenreLofi">Lo-Fi</button>
+            <button type="button" class="chip" data-radio-genre="synthwave" aria-pressed="false" data-i18n="radioGenreSynthwave">Synthwave</button>
+            <button type="button" class="chip" data-radio-genre="edm" aria-pressed="false" data-i18n="radioGenreEdm">EDM / Club</button>
+            <button type="button" class="chip" data-radio-genre="chillout" aria-pressed="false" data-i18n="radioGenreChillout">Chillout</button>
+            <button type="button" class="chip" data-radio-genre="pop" aria-pressed="false" data-i18n="radioGenrePop">Pop</button>
+            <button type="button" class="chip" data-radio-genre="rock" aria-pressed="false" data-i18n="radioGenreRock">Rock</button>
+            <button type="button" class="chip" data-radio-genre="jazz" aria-pressed="false" data-i18n="radioGenreJazz">Jazz</button>
+            <button type="button" class="chip" data-radio-genre="anime" aria-pressed="false" data-i18n="radioGenreAnime">Anime / J-Pop</button>
+            <button type="button" class="chip" data-radio-genre="german" aria-pressed="false" data-i18n="radioGenreGerman">German</button>
+          </div>
+        </form>
+
+        <div id="radioMsg" class="msg" aria-live="polite"></div>
+        <div id="radioResults" class="results-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Community Catalog Submission & Live Browser -->
     <section id="tabCatalog" class="hidden" role="tabpanel">
       <div class="card">
         <div class="card-head">
@@ -2534,7 +2677,60 @@ PORTAL_HTML = r"""<!doctype html>
           errRoomBrandingUploadFallback: "Could not upload room poster for {room} (HTTP {status}).",
           errRoomBrandingUploadNetwork: "Network error while uploading room poster.",
           errRoomBrandingResetFallback: "Could not reset room branding for {room} (HTTP {status}).",
-          errRoomBrandingResetNetwork: "Network error while resetting room branding."
+          errRoomBrandingResetNetwork: "Network error while resetting room branding.",
+          tabRadio: "Web Radio",
+          radioTabHeading: "24/7 Web Radio",
+          radioTabDesc: "Browse curated 24/7 HTTPS stations and 40,000+ live streams. Play immediately in your VRChat room with automatic AudioLink & GPU Visualizer, or set any station as your room's 24/7 Auto-DJ.",
+          radioInWorldPublished: "In-World Playlists: {count} stations",
+          radioInWorldOff: "In-World Playlists: Off",
+          radioTargetRoom: "Target: {room}",
+          radioSearchPlaceholder: "Search 40,000+ radio stations (station name, genre, city)\u2026",
+          radioSearchBtn: "Search",
+          radioGenreChipsAria: "Radio genre filters",
+          radioGenreTop: "Top",
+          radioGenreLofi: "Lo-Fi",
+          radioGenreSynthwave: "Synthwave",
+          radioGenreEdm: "EDM / Club",
+          radioGenreChillout: "Chillout",
+          radioGenrePop: "Pop",
+          radioGenreRock: "Rock",
+          radioGenreJazz: "Jazz",
+          radioGenreAnime: "Anime / J-Pop",
+          radioGenreGerman: "German",
+          btnSetAutoDj: "\uD83D\uDCFB 24/7 Auto-DJ",
+          titleSetAutoDjInRoom: "Set as 24/7 Auto-DJ in {room}",
+          btnAutoDjOk: "Auto-DJ \u2713",
+          msgRadioFoundOne: "1 radio station ready.",
+          msgRadioFoundMany: "{count} radio stations ready.",
+          msgRadioCuratedFallback: "Showing built-in curated 24/7 stations (live directory temporarily unavailable).",
+          radioEmpty: "No matching radio stations found. Try another genre chip or search term.",
+          errRadioLoadFallback: "Could not load radio stations (HTTP {status}).",
+          errRadioNetwork: "Network error while loading radio stations.",
+          roomAutoDjBadgeActive: "Auto-DJ: {title}",
+          roomAutoDjBadgeOff: "Auto-DJ: Off",
+          roomAutoDjHeading: "24/7 Auto-DJ",
+          roomAutoDjModeLabel: "Auto-DJ mode",
+          roomAutoDjOptGlobal: "Global Default (Server)",
+          roomAutoDjOptCustom: "Custom Station / Stream",
+          roomAutoDjOptOff: "Off (Disabled for this room)",
+          roomAutoDjPresetLabel: "Quick Radio Preset",
+          roomAutoDjPresetPlaceholder: "Choose a 24/7 radio preset\u2026",
+          roomAutoDjUrlLabel: "Custom stream URL",
+          roomAutoDjUrlPlaceholder: "https://stream.example.com/radio.mp3",
+          roomAutoDjTitleLabel: "Station / track title",
+          roomAutoDjTitlePlaceholder: "e.g. Nightride FM",
+          roomAutoDjSaveBtn: "Save & Start Auto-DJ",
+          roomAutoDjOffBtn: "Turn Off",
+          roomAutoDjStateActive: "ACTIVE",
+          roomAutoDjStateStandby: "STANDBY",
+          roomAutoDjStateOff: "OFF",
+          msgAutoDjSaving: "Updating 24/7 Auto-DJ for {room}\u2026",
+          msgAutoDjSaved: "24/7 Auto-DJ active in {room}: {title} \u2713",
+          msgAutoDjGlobalSaved: "{room} now uses the server's Global Auto-DJ setting \u2713",
+          msgAutoDjTurnedOff: "24/7 Auto-DJ turned off for {room} \u2713",
+          errAutoDjUrlRequired: "Please choose a radio preset or enter a valid http:// or https:// stream URL.",
+          errAutoDjSaveFallback: "Could not update Auto-DJ for {room} (HTTP {status}).",
+          errAutoDjNetwork: "Network error while updating room Auto-DJ."
         },
         de: {
           pageTitle: "VR-Video — Globaler Katalog & Web-Remote",
@@ -2844,7 +3040,60 @@ PORTAL_HTML = r"""<!doctype html>
           errRoomBrandingUploadFallback: "Raum-Poster für {room} konnte nicht hochgeladen werden (HTTP {status}).",
           errRoomBrandingUploadNetwork: "Netzwerkfehler beim Hochladen des Raum-Posters.",
           errRoomBrandingResetFallback: "Raum-Branding für {room} konnte nicht zurückgesetzt werden (HTTP {status}).",
-          errRoomBrandingResetNetwork: "Netzwerkfehler beim Zurücksetzen des Raum-Brandings."
+          errRoomBrandingResetNetwork: "Netzwerkfehler beim Zurücksetzen des Raum-Brandings.",
+          tabRadio: "Web Radio",
+          radioTabHeading: "24/7 Web Radio",
+          radioTabDesc: "Entdecke kuratierte 24/7-HTTPS-Sender und über 40.000 Live-Streams. Spiele sofort im VRChat-Raum mit automatischem AudioLink & GPU-Visualizer ab oder setze jeden Sender als 24/7 Auto-DJ.",
+          radioInWorldPublished: "In-World-Playlists: {count} Sender",
+          radioInWorldOff: "In-World-Playlists: Aus",
+          radioTargetRoom: "Ziel: {room}",
+          radioSearchPlaceholder: "40.000+ Radiosender durchsuchen (Sendername, Genre, Stadt)\u2026",
+          radioSearchBtn: "Suchen",
+          radioGenreChipsAria: "Radio-Genre-Filter",
+          radioGenreTop: "Top",
+          radioGenreLofi: "Lo-Fi",
+          radioGenreSynthwave: "Synthwave",
+          radioGenreEdm: "EDM / Club",
+          radioGenreChillout: "Chillout",
+          radioGenrePop: "Pop",
+          radioGenreRock: "Rock",
+          radioGenreJazz: "Jazz",
+          radioGenreAnime: "Anime / J-Pop",
+          radioGenreGerman: "Deutsch",
+          btnSetAutoDj: "\uD83D\uDCFB 24/7 Auto-DJ",
+          titleSetAutoDjInRoom: "Als 24/7 Auto-DJ in {room} setzen",
+          btnAutoDjOk: "Auto-DJ \u2713",
+          msgRadioFoundOne: "1 Radiosender bereit.",
+          msgRadioFoundMany: "{count} Radiosender bereit.",
+          msgRadioCuratedFallback: "Zeige kuratierte 24/7-Sender (Live-Verzeichnis vorübergehend nicht erreichbar).",
+          radioEmpty: "Keine passenden Radiosender gefunden. Probiere einen anderen Genre-Chip oder Suchbegriff.",
+          errRadioLoadFallback: "Radiosender konnten nicht geladen werden (HTTP {status}).",
+          errRadioNetwork: "Netzwerkfehler beim Laden der Radiosender.",
+          roomAutoDjBadgeActive: "Auto-DJ: {title}",
+          roomAutoDjBadgeOff: "Auto-DJ: Aus",
+          roomAutoDjHeading: "24/7 Auto-DJ",
+          roomAutoDjModeLabel: "Auto-DJ-Modus",
+          roomAutoDjOptGlobal: "Globaler Standard (Server)",
+          roomAutoDjOptCustom: "Eigener Sender / Stream",
+          roomAutoDjOptOff: "Aus (Für diesen Raum deaktiviert)",
+          roomAutoDjPresetLabel: "Schnellauswahl Radio-Preset",
+          roomAutoDjPresetPlaceholder: "24/7-Radio-Preset auswählen\u2026",
+          roomAutoDjUrlLabel: "Eigene Stream-URL",
+          roomAutoDjUrlPlaceholder: "https://stream.example.com/radio.mp3",
+          roomAutoDjTitleLabel: "Sender- / Titelname",
+          roomAutoDjTitlePlaceholder: "z. B. Nightride FM",
+          roomAutoDjSaveBtn: "Speichern & Starten",
+          roomAutoDjOffBtn: "Ausschalten",
+          roomAutoDjStateActive: "AKTIV",
+          roomAutoDjStateStandby: "BEREIT",
+          roomAutoDjStateOff: "AUS",
+          msgAutoDjSaving: "Aktualisiere 24/7 Auto-DJ für {room}\u2026",
+          msgAutoDjSaved: "24/7 Auto-DJ in {room} aktiv: {title} \u2713",
+          msgAutoDjGlobalSaved: "{room} nutzt jetzt die globale Server-Auto-DJ-Einstellung \u2713",
+          msgAutoDjTurnedOff: "24/7 Auto-DJ für {room} ausgeschaltet \u2713",
+          errAutoDjUrlRequired: "Bitte ein Radio-Preset wählen oder eine gültige http://- oder https://-Stream-URL eingeben.",
+          errAutoDjSaveFallback: "Auto-DJ konnte für {room} nicht aktualisiert werden (HTTP {status}).",
+          errAutoDjNetwork: "Netzwerkfehler beim Aktualisieren des Raum-Auto-DJ."
         },
         ja: {
           pageTitle: "VR-Video — グローバルカタログ＆Webリモート",
@@ -3154,7 +3403,60 @@ PORTAL_HTML = r"""<!doctype html>
           errRoomBrandingUploadFallback: "{room} のポスターをアップロードできませんでした（HTTP {status}）。",
           errRoomBrandingUploadNetwork: "ポスターのアップロード中にネットワークエラーが発生しました。",
           errRoomBrandingResetFallback: "{room} のブランディングをリセットできませんでした（HTTP {status}）。",
-          errRoomBrandingResetNetwork: "ブランディングのリセット中にネットワークエラーが発生しました。"
+          errRoomBrandingResetNetwork: "ブランディングのリセット中にネットワークエラーが発生しました。",
+          tabRadio: "Webラジオ",
+          radioTabHeading: "24/7 Webラジオ",
+          radioTabDesc: "厳選された24時間HTTPSラジオ局と40,000以上のライブ配信をブラウズ。AudioLink＆GPUビジュアライザー付きでVRChatルームに即再生、またはルームの24/7 Auto-DJに設定できます。",
+          radioInWorldPublished: "ワールド内プレイリスト: {count}局",
+          radioInWorldOff: "ワールド内プレイリスト: オフ",
+          radioTargetRoom: "送信先: {room}",
+          radioSearchPlaceholder: "40,000以上のラジオ局を検索（局名・ジャンル・都市）\u2026",
+          radioSearchBtn: "検索",
+          radioGenreChipsAria: "ラジオジャンルフィルター",
+          radioGenreTop: "人気",
+          radioGenreLofi: "Lo-Fi",
+          radioGenreSynthwave: "シンセウェーブ",
+          radioGenreEdm: "EDM / クラブ",
+          radioGenreChillout: "チルアウト",
+          radioGenrePop: "ポップ",
+          radioGenreRock: "ロック",
+          radioGenreJazz: "ジャズ",
+          radioGenreAnime: "アニメ / J-POP",
+          radioGenreGerman: "ドイツ語",
+          btnSetAutoDj: "\uD83D\uDCFB 24/7 Auto-DJ",
+          titleSetAutoDjInRoom: "{room} の24/7 Auto-DJに設定",
+          btnAutoDjOk: "Auto-DJ \u2713",
+          msgRadioFoundOne: "1局のラジオが見つかりました。",
+          msgRadioFoundMany: "{count}局のラジオが見つかりました。",
+          msgRadioCuratedFallback: "厳選された24/7ラジオ局を表示中（ライブディレクトリ一時利用不可）。",
+          radioEmpty: "一致するラジオ局が見つかりませんでした。別のジャンルや検索語を試してください。",
+          errRadioLoadFallback: "ラジオ局を読み込めませんでした（HTTP {status}）。",
+          errRadioNetwork: "ラジオ局の読み込み中にネットワークエラーが発生しました。",
+          roomAutoDjBadgeActive: "Auto-DJ: {title}",
+          roomAutoDjBadgeOff: "Auto-DJ: オフ",
+          roomAutoDjHeading: "24/7 Auto-DJ",
+          roomAutoDjModeLabel: "Auto-DJ モード",
+          roomAutoDjOptGlobal: "グローバル設定（サーバー）",
+          roomAutoDjOptCustom: "カスタムラジオ / ストリーム",
+          roomAutoDjOptOff: "オフ（このルームで無効）",
+          roomAutoDjPresetLabel: "ラジオプリセット",
+          roomAutoDjPresetPlaceholder: "24/7ラジオプリセットを選択\u2026",
+          roomAutoDjUrlLabel: "カスタムストリームURL",
+          roomAutoDjUrlPlaceholder: "https://stream.example.com/radio.mp3",
+          roomAutoDjTitleLabel: "局名 / タイトル",
+          roomAutoDjTitlePlaceholder: "例: Nightride FM",
+          roomAutoDjSaveBtn: "保存してAuto-DJ開始",
+          roomAutoDjOffBtn: "オフにする",
+          roomAutoDjStateActive: "稼働中",
+          roomAutoDjStateStandby: "待機",
+          roomAutoDjStateOff: "オフ",
+          msgAutoDjSaving: "{room} の24/7 Auto-DJを更新中\u2026",
+          msgAutoDjSaved: "{room} の24/7 Auto-DJを有効化しました: {title} \u2713",
+          msgAutoDjGlobalSaved: "{room} はサーバーのグローバルAuto-DJ設定を使用します \u2713",
+          msgAutoDjTurnedOff: "{room} の24/7 Auto-DJをオフにしました \u2713",
+          errAutoDjUrlRequired: "ラジオプリセットを選ぶか、有効な http:// または https:// ストリームURLを入力してください。",
+          errAutoDjSaveFallback: "{room} のAuto-DJを更新できませんでした（HTTP {status}）。",
+          errAutoDjNetwork: "ルームAuto-DJの更新中にネットワークエラーが発生しました。"
         },
         fr: {
           pageTitle: "VR-Video — Catalogue mondial & Télécommande Web",
@@ -3464,7 +3766,60 @@ PORTAL_HTML = r"""<!doctype html>
           errRoomBrandingUploadFallback: "Impossible d'envoyer l'affiche pour {room} (HTTP {status}).",
           errRoomBrandingUploadNetwork: "Erreur réseau lors de l'envoi de l'affiche.",
           errRoomBrandingResetFallback: "Impossible de réinitialiser l'habillage pour {room} (HTTP {status}).",
-          errRoomBrandingResetNetwork: "Erreur réseau lors de la réinitialisation de l'habillage."
+          errRoomBrandingResetNetwork: "Erreur réseau lors de la réinitialisation de l'habillage.",
+          tabRadio: "Web Radio",
+          radioTabHeading: "Web Radio 24/7",
+          radioTabDesc: "Parcourez les stations HTTPS 24/7 sélectionnées et plus de 40 000 flux en direct. Lancez-les dans votre salle VRChat avec AudioLink & Visualiseur GPU, ou définissez une station en Auto-DJ 24/7.",
+          radioInWorldPublished: "Playlists en jeu : {count} stations",
+          radioInWorldOff: "Playlists en jeu : Désactivé",
+          radioTargetRoom: "Cible : {room}",
+          radioSearchPlaceholder: "Rechercher parmi 40 000+ radios (nom, genre, ville)\u2026",
+          radioSearchBtn: "Rechercher",
+          radioGenreChipsAria: "Filtres de genre radio",
+          radioGenreTop: "Top",
+          radioGenreLofi: "Lo-Fi",
+          radioGenreSynthwave: "Synthwave",
+          radioGenreEdm: "EDM / Club",
+          radioGenreChillout: "Chillout",
+          radioGenrePop: "Pop",
+          radioGenreRock: "Rock",
+          radioGenreJazz: "Jazz",
+          radioGenreAnime: "Anime / J-Pop",
+          radioGenreGerman: "Allemand",
+          btnSetAutoDj: "\uD83D\uDCFB Auto-DJ 24/7",
+          titleSetAutoDjInRoom: "Définir en Auto-DJ 24/7 dans {room}",
+          btnAutoDjOk: "Auto-DJ \u2713",
+          msgRadioFoundOne: "1 station radio prête.",
+          msgRadioFoundMany: "{count} stations radio prêtes.",
+          msgRadioCuratedFallback: "Stations 24/7 intégrées affichées (annuaire en direct temporairement indisponible).",
+          radioEmpty: "Aucune station radio trouvée. Essayez un autre genre ou mot-clé.",
+          errRadioLoadFallback: "Impossible de charger les stations radio (HTTP {status}).",
+          errRadioNetwork: "Erreur réseau lors du chargement des stations radio.",
+          roomAutoDjBadgeActive: "Auto-DJ : {title}",
+          roomAutoDjBadgeOff: "Auto-DJ : Désactivé",
+          roomAutoDjHeading: "Auto-DJ 24/7",
+          roomAutoDjModeLabel: "Mode Auto-DJ",
+          roomAutoDjOptGlobal: "Défaut global (Serveur)",
+          roomAutoDjOptCustom: "Station / Flux personnalisé",
+          roomAutoDjOptOff: "Désactivé (Pour cette salle)",
+          roomAutoDjPresetLabel: "Préréglage radio rapide",
+          roomAutoDjPresetPlaceholder: "Choisir une station 24/7\u2026",
+          roomAutoDjUrlLabel: "URL du flux personnalisé",
+          roomAutoDjUrlPlaceholder: "https://stream.example.com/radio.mp3",
+          roomAutoDjTitleLabel: "Nom de la station / titre",
+          roomAutoDjTitlePlaceholder: "ex. Nightride FM",
+          roomAutoDjSaveBtn: "Enregistrer & Lancer",
+          roomAutoDjOffBtn: "Désactiver",
+          roomAutoDjStateActive: "ACTIF",
+          roomAutoDjStateStandby: "VEILLE",
+          roomAutoDjStateOff: "DÉSACTIVÉ",
+          msgAutoDjSaving: "Mise à jour de l'Auto-DJ 24/7 pour {room}\u2026",
+          msgAutoDjSaved: "Auto-DJ 24/7 actif dans {room} : {title} \u2713",
+          msgAutoDjGlobalSaved: "{room} utilise désormais le réglage Auto-DJ global du serveur \u2713",
+          msgAutoDjTurnedOff: "Auto-DJ 24/7 désactivé pour {room} \u2713",
+          errAutoDjUrlRequired: "Veuillez choisir un préréglage radio ou saisir une URL http:// ou https:// valide.",
+          errAutoDjSaveFallback: "Impossible de mettre à jour l'Auto-DJ pour {room} (HTTP {status}).",
+          errAutoDjNetwork: "Erreur réseau lors de la mise à jour de l'Auto-DJ."
         },
         es: {
           pageTitle: "VR-Video — Catálogo global y control remoto web",
@@ -3774,7 +4129,60 @@ PORTAL_HTML = r"""<!doctype html>
           errRoomBrandingUploadFallback: "No se pudo subir el póster para {room} (HTTP {status}).",
           errRoomBrandingUploadNetwork: "Error de red al subir el póster de la sala.",
           errRoomBrandingResetFallback: "No se pudo restablecer la imagen para {room} (HTTP {status}).",
-          errRoomBrandingResetNetwork: "Error de red al restablecer la imagen de la sala."
+          errRoomBrandingResetNetwork: "Error de red al restablecer la imagen de la sala.",
+          tabRadio: "Radio Web",
+          radioTabHeading: "Radio Web 24/7",
+          radioTabDesc: "Explora emisoras HTTPS 24/7 seleccionadas y más de 40.000 radios en directo. Reproduce al instante en tu sala de VRChat con AudioLink y visualizador GPU, o configura cualquiera como Auto-DJ 24/7.",
+          radioInWorldPublished: "Playlists en VRChat: {count} emisoras",
+          radioInWorldOff: "Playlists en VRChat: Desactivado",
+          radioTargetRoom: "Destino: {room}",
+          radioSearchPlaceholder: "Buscar entre 40.000+ emisoras (nombre, género, ciudad)\u2026",
+          radioSearchBtn: "Buscar",
+          radioGenreChipsAria: "Filtros de género de radio",
+          radioGenreTop: "Top",
+          radioGenreLofi: "Lo-Fi",
+          radioGenreSynthwave: "Synthwave",
+          radioGenreEdm: "EDM / Club",
+          radioGenreChillout: "Chillout",
+          radioGenrePop: "Pop",
+          radioGenreRock: "Rock",
+          radioGenreJazz: "Jazz",
+          radioGenreAnime: "Anime / J-Pop",
+          radioGenreGerman: "Alemán",
+          btnSetAutoDj: "\uD83D\uDCFB Auto-DJ 24/7",
+          titleSetAutoDjInRoom: "Configurar como Auto-DJ 24/7 en {room}",
+          btnAutoDjOk: "Auto-DJ \u2713",
+          msgRadioFoundOne: "1 emisora de radio lista.",
+          msgRadioFoundMany: "{count} emisoras de radio listas.",
+          msgRadioCuratedFallback: "Mostrando emisoras 24/7 seleccionadas (directorio en vivo temporalmente no disponible).",
+          radioEmpty: "No se encontraron emisoras. Prueba otro género o término de búsqueda.",
+          errRadioLoadFallback: "No se pudieron cargar las emisoras de radio (HTTP {status}).",
+          errRadioNetwork: "Error de red al cargar las emisoras de radio.",
+          roomAutoDjBadgeActive: "Auto-DJ: {title}",
+          roomAutoDjBadgeOff: "Auto-DJ: Desactivado",
+          roomAutoDjHeading: "Auto-DJ 24/7",
+          roomAutoDjModeLabel: "Modo Auto-DJ",
+          roomAutoDjOptGlobal: "Predeterminado global (Servidor)",
+          roomAutoDjOptCustom: "Emisora / Stream personalizado",
+          roomAutoDjOptOff: "Desactivado (Para esta sala)",
+          roomAutoDjPresetLabel: "Preajuste de radio rápido",
+          roomAutoDjPresetPlaceholder: "Elegir una emisora 24/7\u2026",
+          roomAutoDjUrlLabel: "URL del stream personalizado",
+          roomAutoDjUrlPlaceholder: "https://stream.example.com/radio.mp3",
+          roomAutoDjTitleLabel: "Nombre de emisora / título",
+          roomAutoDjTitlePlaceholder: "p. ej. Nightride FM",
+          roomAutoDjSaveBtn: "Guardar e iniciar Auto-DJ",
+          roomAutoDjOffBtn: "Desactivar",
+          roomAutoDjStateActive: "ACTIVO",
+          roomAutoDjStateStandby: "EN ESPERA",
+          roomAutoDjStateOff: "APAGADO",
+          msgAutoDjSaving: "Actualizando Auto-DJ 24/7 para {room}\u2026",
+          msgAutoDjSaved: "Auto-DJ 24/7 activo en {room}: {title} \u2713",
+          msgAutoDjGlobalSaved: "{room} ahora usa la configuración global de Auto-DJ del servidor \u2713",
+          msgAutoDjTurnedOff: "Auto-DJ 24/7 desactivado para {room} \u2713",
+          errAutoDjUrlRequired: "Elige un preajuste de radio o introduce una URL http:// o https:// válida.",
+          errAutoDjSaveFallback: "No se pudo actualizar Auto-DJ para {room} (HTTP {status}).",
+          errAutoDjNetwork: "Error de red al actualizar el Auto-DJ de la sala."
         }
       };
 
@@ -3920,27 +4328,37 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       var tabBtnRemote = document.getElementById("tabBtnRemote");
+      var tabBtnRadio = document.getElementById("tabBtnRadio");
       var tabBtnCatalog = document.getElementById("tabBtnCatalog");
       var tabBtnRelay = document.getElementById("tabBtnRelay");
       var tabRemote = document.getElementById("tabRemote");
+      var tabRadio = document.getElementById("tabRadio");
       var tabCatalog = document.getElementById("tabCatalog");
       var tabRelay = document.getElementById("tabRelay");
 
       function setTab(which) {
         var isRem = which === "remote";
+        var isRad = which === "radio";
         var isCat = which === "catalog";
         var isRel = which === "relay";
         tabBtnRemote.classList.toggle("active", isRem);
+        if (tabBtnRadio) tabBtnRadio.classList.toggle("active", isRad);
         tabBtnCatalog.classList.toggle("active", isCat);
         tabBtnRelay.classList.toggle("active", isRel);
         tabBtnRemote.setAttribute("aria-selected", isRem ? "true" : "false");
+        if (tabBtnRadio) tabBtnRadio.setAttribute("aria-selected", isRad ? "true" : "false");
         tabBtnCatalog.setAttribute("aria-selected", isCat ? "true" : "false");
         tabBtnRelay.setAttribute("aria-selected", isRel ? "true" : "false");
         tabRemote.classList.toggle("hidden", !isRem);
+        if (tabRadio) tabRadio.classList.toggle("hidden", !isRad);
         tabCatalog.classList.toggle("hidden", !isCat);
         tabRelay.classList.toggle("hidden", !isRel);
+        if (isRad && !radioTabLoaded) {
+          loadRadioStations(activeRadioGenre, (radioSearchInput && radioSearchInput.value) || "", false);
+        }
       }
       tabBtnRemote.addEventListener("click", function () { setTab("remote"); });
+      if (tabBtnRadio) tabBtnRadio.addEventListener("click", function () { setTab("radio"); });
       tabBtnCatalog.addEventListener("click", function () { setTab("catalog"); });
       tabBtnRelay.addEventListener("click", function () { setTab("relay"); });
 
@@ -4103,11 +4521,30 @@ PORTAL_HTML = r"""<!doctype html>
       var roomHostBadge = document.getElementById("roomHostBadge");
       var roomEventSyncBadge = document.getElementById("roomEventSyncBadge");
       var roomUpvoteBadge = document.getElementById("roomUpvoteBadge");
+      var roomAutoDjBadge = document.getElementById("roomAutoDjBadge");
       var hostOnlyToggle = document.getElementById("hostOnlyToggle");
       var guestMaxInput = document.getElementById("guestMaxInput");
       var eventSyncToggle = document.getElementById("eventSyncToggle");
       var upvoteQueueToggle = document.getElementById("upvoteQueueToggle");
       var saveHostPolicyBtn = document.getElementById("saveHostPolicyBtn");
+      var roomAutoDjWrap = document.getElementById("roomAutoDjWrap");
+      var roomAutoDjStatePill = document.getElementById("roomAutoDjStatePill");
+      var roomAutoDjModeSelect = document.getElementById("roomAutoDjModeSelect");
+      var roomAutoDjPresetSelect = document.getElementById("roomAutoDjPresetSelect");
+      var roomAutoDjCustomFields = document.getElementById("roomAutoDjCustomFields");
+      var roomAutoDjUrlInput = document.getElementById("roomAutoDjUrlInput");
+      var roomAutoDjTitleInput = document.getElementById("roomAutoDjTitleInput");
+      var roomAutoDjSaveBtn = document.getElementById("roomAutoDjSaveBtn");
+      var roomAutoDjOffBtn = document.getElementById("roomAutoDjOffBtn");
+      var roomAutoDjMsg = document.getElementById("roomAutoDjMsg");
+      var radioInWorldBadge = document.getElementById("radioInWorldBadge");
+      var radioTargetRoomBadge = document.getElementById("radioTargetRoomBadge");
+      var radioSearchForm = document.getElementById("radioSearchForm");
+      var radioSearchInput = document.getElementById("radioSearchInput");
+      var radioSearchBtn = document.getElementById("radioSearchBtn");
+      var radioGenreChips = document.getElementById("radioGenreChips");
+      var radioMsg = document.getElementById("radioMsg");
+      var radioResults = document.getElementById("radioResults");
       var roomBrandingWrap = document.getElementById("roomBrandingWrap");
       var roomBrandingBadge = document.getElementById("roomBrandingBadge");
       var roomBrandingModeSelect = document.getElementById("roomBrandingModeSelect");
@@ -4176,6 +4613,24 @@ PORTAL_HTML = r"""<!doctype html>
       var roomsEnabled = true;
       var searchEnabled = true;
       var radioDirectoryEnabled = true;
+      var globalPublishRadioCatalog = true;
+      var globalRadioCatalogCount = 0;
+      var globalAutoDjEnabled = false;
+      var globalAutoDjDefaultTitle = "24/7 Auto-DJ";
+      var roomAutoDjMode = "global";
+      var roomAutoDjUrl = "";
+      var roomAutoDjTitle = "";
+      var roomAutoDjActive = false;
+      var roomAutoDjEffectiveTitle = "";
+      var roomAutoDjBusy = false;
+      var activeRadioGenre = "top";
+      var radioStationsData = [];
+      var radioCuratedPresets = [];
+      var radioTabLoaded = false;
+      var radioLastLiveAvailable = true;
+      var radioLastSummaryKind = "none";
+      var radioSearchSeq = 0;
+      var radioSearchDebounceTimer = null;
       var vocalReductionAvailable = false;
       var liveIngestEnabled = true;
       var audioDspAvailable = false;
@@ -4647,6 +5102,9 @@ PORTAL_HTML = r"""<!doctype html>
           directSendRoomBtn.textContent = t("btnQueue");
         }
         directSendRoomBtn.title = t("titleQueueInRoom", { room: rLabel });
+        if (radioTargetRoomBadge) {
+          radioTargetRoomBadge.textContent = t("radioTargetRoom", { room: rLabel });
+        }
         updateSharedLinkBanner();
         renderLiveChannels();
       }
@@ -4687,7 +5145,9 @@ PORTAL_HTML = r"""<!doctype html>
             roomNumberInput.value = "1";
           }
           var tabParam = String(params.get("tab") || "").toLowerCase();
-          if (tabParam === "catalog") {
+          if (tabParam === "radio") {
+            setTab("radio");
+          } else if (tabParam === "catalog") {
             setTab("catalog");
           } else if (tabParam === "relay") {
             setTab("relay");
@@ -5065,6 +5525,641 @@ PORTAL_HTML = r"""<!doctype html>
             pinActionMsg.className = "msg err";
             pinActionMsg.textContent = t("errHostPolicyNetwork");
           });
+      }
+
+      function normalizeAutoDjMode(raw) {
+        var m = String(raw || "").toLowerCase().trim();
+        if (m === "custom" || m === "off") return m;
+        return "global";
+      }
+
+      function setRoomAutoDjMessage(kind, text) {
+        if (!roomAutoDjMsg) return;
+        if (!text) {
+          roomAutoDjMsg.className = "msg hidden";
+          roomAutoDjMsg.classList.add("hidden");
+          roomAutoDjMsg.textContent = "";
+          return;
+        }
+        roomAutoDjMsg.className = "msg " + (kind || "info");
+        roomAutoDjMsg.classList.remove("hidden");
+        roomAutoDjMsg.textContent = text;
+      }
+
+      function syncRoomAutoDjCustomVisibility() {
+        if (!roomAutoDjCustomFields) return;
+        var selectedMode = roomAutoDjModeSelect ? normalizeAutoDjMode(roomAutoDjModeSelect.value) : roomAutoDjMode;
+        roomAutoDjCustomFields.classList.toggle("hidden", selectedMode !== "custom");
+      }
+
+      function populateAutoDjPresets() {
+        if (!roomAutoDjPresetSelect) return;
+        var prevVal = String(roomAutoDjPresetSelect.value || "");
+        clearNode(roomAutoDjPresetSelect);
+        var opt0 = document.createElement("option");
+        opt0.value = "";
+        opt0.textContent = t("roomAutoDjPresetPlaceholder");
+        roomAutoDjPresetSelect.appendChild(opt0);
+        for (var i = 0; i < radioCuratedPresets.length; i++) {
+          var st = radioCuratedPresets[i];
+          var stUrl = String((st && st.url) || "").trim();
+          var stName = String((st && (st.name || st.title)) || "").trim();
+          if (!stUrl || !stName) continue;
+          var opt = document.createElement("option");
+          opt.value = stUrl;
+          var extra = String((st.genre || st.tags || "")).trim();
+          opt.textContent = extra ? (stName + " (" + extra + ")") : stName;
+          roomAutoDjPresetSelect.appendChild(opt);
+        }
+        if (prevVal) {
+          roomAutoDjPresetSelect.value = prevVal;
+        }
+      }
+
+      function computeEffectiveAutoDjActive() {
+        if (roomAutoDjMode === "off") return false;
+        if (roomAutoDjMode === "custom") return Boolean(roomAutoDjUrl);
+        return Boolean(roomAutoDjActive || globalAutoDjEnabled);
+      }
+
+      function renderRoomAutoDjState() {
+        var mode = normalizeAutoDjMode(roomAutoDjMode);
+        var isActive = computeEffectiveAutoDjActive();
+        var effectiveTitle = String(
+          roomAutoDjEffectiveTitle
+          || (mode === "custom" ? (roomAutoDjTitle || roomAutoDjUrl) : globalAutoDjDefaultTitle)
+          || "24/7 Auto-DJ"
+        ).trim();
+
+        if (roomAutoDjBadge) {
+          if (isActive) {
+            roomAutoDjBadge.className = "room-label-tag room-autodj-badge";
+            roomAutoDjBadge.classList.remove("hidden");
+            roomAutoDjBadge.classList.remove("is-off");
+            roomAutoDjBadge.textContent = t("roomAutoDjBadgeActive", { title: effectiveTitle });
+          } else if (mode === "off") {
+            roomAutoDjBadge.className = "room-label-tag room-autodj-badge is-off";
+            roomAutoDjBadge.classList.remove("hidden");
+            roomAutoDjBadge.classList.add("is-off");
+            roomAutoDjBadge.textContent = t("roomAutoDjBadgeOff");
+          } else {
+            roomAutoDjBadge.className = "room-label-tag room-autodj-badge hidden";
+            roomAutoDjBadge.classList.add("hidden");
+            roomAutoDjBadge.classList.remove("is-off");
+            roomAutoDjBadge.textContent = "";
+          }
+        }
+
+        if (roomAutoDjStatePill) {
+          if (isActive) {
+            roomAutoDjStatePill.className = "pill radio";
+            roomAutoDjStatePill.textContent = t("roomAutoDjStateActive");
+          } else if (mode === "off") {
+            roomAutoDjStatePill.className = "pill branding-none";
+            roomAutoDjStatePill.textContent = t("roomAutoDjStateOff");
+          } else {
+            roomAutoDjStatePill.className = "pill";
+            roomAutoDjStatePill.textContent = t("roomAutoDjStateStandby");
+          }
+        }
+
+        if (roomAutoDjWrap) {
+          roomAutoDjWrap.classList.toggle("hidden", !roomsEnabled);
+        }
+        if (roomAutoDjModeSelect && (!document.activeElement || document.activeElement !== roomAutoDjModeSelect)) {
+          roomAutoDjModeSelect.value = mode;
+        }
+        if (roomAutoDjModeSelect) {
+          roomAutoDjModeSelect.disabled = !roomsEnabled || roomAutoDjBusy;
+        }
+        if (roomAutoDjPresetSelect) {
+          roomAutoDjPresetSelect.disabled = !roomsEnabled || roomAutoDjBusy;
+        }
+        if (roomAutoDjUrlInput && (!document.activeElement || document.activeElement !== roomAutoDjUrlInput)) {
+          roomAutoDjUrlInput.value = roomAutoDjUrl;
+        }
+        if (roomAutoDjUrlInput) {
+          roomAutoDjUrlInput.disabled = !roomsEnabled || roomAutoDjBusy;
+        }
+        if (roomAutoDjTitleInput && (!document.activeElement || document.activeElement !== roomAutoDjTitleInput)) {
+          roomAutoDjTitleInput.value = roomAutoDjTitle;
+        }
+        if (roomAutoDjTitleInput) {
+          roomAutoDjTitleInput.disabled = !roomsEnabled || roomAutoDjBusy;
+        }
+        if (roomAutoDjSaveBtn) {
+          roomAutoDjSaveBtn.disabled = !roomsEnabled || roomAutoDjBusy;
+          if (!roomAutoDjBusy) {
+            roomAutoDjSaveBtn.textContent = t("roomAutoDjSaveBtn");
+          }
+        }
+        if (roomAutoDjOffBtn) {
+          roomAutoDjOffBtn.disabled = !roomsEnabled || roomAutoDjBusy || mode === "off";
+          if (!roomAutoDjBusy) {
+            roomAutoDjOffBtn.textContent = t("roomAutoDjOffBtn");
+          }
+        }
+        syncRoomAutoDjCustomVisibility();
+      }
+
+      function applyAutoDjMetaUpdate(opts) {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        var feedbackEl = (opts && opts.feedbackEl) || roomAutoDjMsg;
+        var triggerBtn = (opts && opts.triggerBtn) || null;
+        var nextMode = normalizeAutoDjMode(opts && opts.mode);
+        var nextUrl = String((opts && opts.url) || "").trim();
+        var nextTitle = String((opts && opts.title) || "").trim();
+        var startNow = Boolean(opts && opts.startNow !== false);
+
+        function showFeedback(kind, txt) {
+          if (feedbackEl === roomAutoDjMsg) {
+            setRoomAutoDjMessage(kind, txt);
+          } else if (feedbackEl) {
+            feedbackEl.className = "msg " + (kind || "info");
+            feedbackEl.textContent = txt;
+          }
+        }
+
+        if (!roomsEnabled) {
+          showFeedback("err", t("errRoomsDisabled"));
+          return;
+        }
+        if (nextMode === "custom") {
+          var normUrl = normalizeMediaUrl(nextUrl);
+          if (!normUrl) {
+            showFeedback("err", t("errAutoDjUrlRequired"));
+            return;
+          }
+          nextUrl = normUrl;
+        }
+
+        var payload = {
+          autoDjMode: nextMode,
+          pin: getCleanPin()
+        };
+        if (nextMode === "custom") {
+          payload.autoDjUrl = nextUrl;
+          payload.autoDjTitle = nextTitle.slice(0, 160);
+          payload.autoDjStartNow = startNow;
+        } else if (nextMode === "global") {
+          payload.autoDjUrl = "";
+          payload.autoDjTitle = "";
+          payload.autoDjStartNow = startNow;
+        }
+
+        roomAutoDjBusy = true;
+        renderRoomAutoDjState();
+        if (triggerBtn) {
+          triggerBtn.disabled = true;
+          triggerBtn.textContent = t("btnSaving");
+        }
+        showFeedback("info", t("msgAutoDjSaving", { room: rLabel }));
+
+        function restoreRadioAutoDjBtn() {
+          if (!triggerBtn) return;
+          triggerBtn.disabled = false;
+          var role = triggerBtn.getAttribute ? triggerBtn.getAttribute("data-role") : "";
+          if (role === "radio-set-autodj") {
+            triggerBtn.textContent = t("btnSetAutoDj");
+          } else if (triggerBtn === roomAutoDjSaveBtn) {
+            triggerBtn.textContent = t("roomAutoDjSaveBtn");
+          } else if (triggerBtn === roomAutoDjOffBtn) {
+            triggerBtn.textContent = t("roomAutoDjOffBtn");
+          }
+        }
+
+        fetch("/api/v1/rooms/" + roomId + "/meta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            roomAutoDjBusy = false;
+            if (res.status >= 200 && res.status < 300) {
+              var body = res.body || {};
+              roomAutoDjMode = normalizeAutoDjMode(body.autoDjMode || nextMode);
+              roomAutoDjUrl = String(body.autoDjUrl !== undefined ? body.autoDjUrl : (nextMode === "custom" ? nextUrl : "")).trim();
+              roomAutoDjTitle = String(body.autoDjTitle !== undefined ? body.autoDjTitle : (nextMode === "custom" ? nextTitle : "")).trim();
+              roomAutoDjActive = typeof body.autoDjActive === "boolean"
+                ? body.autoDjActive
+                : (roomAutoDjMode === "custom" ? Boolean(roomAutoDjUrl) : (roomAutoDjMode === "global" && globalAutoDjEnabled));
+              roomAutoDjEffectiveTitle = String(
+                body.autoDjEffectiveTitle
+                || (roomAutoDjMode === "custom" ? (roomAutoDjTitle || roomAutoDjUrl) : globalAutoDjDefaultTitle)
+                || "24/7 Auto-DJ"
+              ).trim();
+
+              if (roomAutoDjMode === "off") {
+                showFeedback("ok", t("msgAutoDjTurnedOff", { room: rLabel }));
+              } else if (roomAutoDjMode === "custom") {
+                showFeedback("ok", t("msgAutoDjSaved", { room: rLabel, title: roomAutoDjEffectiveTitle }));
+              } else {
+                showFeedback("ok", t("msgAutoDjGlobalSaved", { room: rLabel }));
+              }
+
+              if (triggerBtn && triggerBtn.getAttribute && triggerBtn.getAttribute("data-role") === "radio-set-autodj") {
+                triggerBtn.textContent = t("btnAutoDjOk");
+                setTimeout(restoreRadioAutoDjBtn, 1800);
+              } else {
+                restoreRadioAutoDjBtn();
+              }
+
+              if (body.state) {
+                renderRoomQueue(body.state);
+              } else {
+                renderRoomAutoDjState();
+                loadRoomState();
+              }
+            } else {
+              restoreRadioAutoDjBtn();
+              renderRoomAutoDjState();
+              showFeedback(
+                "err",
+                extractErrorMsg(res.body, t("errAutoDjSaveFallback", { room: rLabel, status: res.status }))
+              );
+            }
+          })
+          .catch(function () {
+            roomAutoDjBusy = false;
+            restoreRadioAutoDjBtn();
+            renderRoomAutoDjState();
+            showFeedback("err", t("errAutoDjNetwork"));
+          });
+      }
+
+      if (roomAutoDjModeSelect) {
+        roomAutoDjModeSelect.addEventListener("change", function () {
+          setRoomAutoDjMessage("", "");
+          syncRoomAutoDjCustomVisibility();
+        });
+      }
+      if (roomAutoDjPresetSelect) {
+        roomAutoDjPresetSelect.addEventListener("change", function () {
+          var chosenUrl = String(roomAutoDjPresetSelect.value || "").trim();
+          if (!chosenUrl) return;
+          var matched = null;
+          for (var i = 0; i < radioCuratedPresets.length; i++) {
+            if (String((radioCuratedPresets[i] && radioCuratedPresets[i].url) || "").trim() === chosenUrl) {
+              matched = radioCuratedPresets[i];
+              break;
+            }
+          }
+          if (roomAutoDjModeSelect) {
+            roomAutoDjModeSelect.value = "custom";
+          }
+          if (roomAutoDjUrlInput) {
+            roomAutoDjUrlInput.value = chosenUrl;
+          }
+          if (roomAutoDjTitleInput && matched) {
+            roomAutoDjTitleInput.value = String(matched.name || matched.title || "").trim();
+          }
+          setRoomAutoDjMessage("", "");
+          syncRoomAutoDjCustomVisibility();
+        });
+      }
+      if (roomAutoDjSaveBtn) {
+        roomAutoDjSaveBtn.addEventListener("click", function () {
+          var chosenMode = roomAutoDjModeSelect ? normalizeAutoDjMode(roomAutoDjModeSelect.value) : "global";
+          applyAutoDjMetaUpdate({
+            mode: chosenMode,
+            url: roomAutoDjUrlInput ? roomAutoDjUrlInput.value : "",
+            title: roomAutoDjTitleInput ? roomAutoDjTitleInput.value : "",
+            startNow: true,
+            feedbackEl: roomAutoDjMsg,
+            triggerBtn: roomAutoDjSaveBtn
+          });
+        });
+      }
+      if (roomAutoDjOffBtn) {
+        roomAutoDjOffBtn.addEventListener("click", function () {
+          applyAutoDjMetaUpdate({
+            mode: "off",
+            url: "",
+            title: "",
+            startNow: false,
+            feedbackEl: roomAutoDjMsg,
+            triggerBtn: roomAutoDjOffBtn
+          });
+        });
+      }
+
+      // ---- Tab 2: Dedicated 24/7 Web Radio Browser ----
+      function renderRadioInWorldBadge() {
+        if (!radioInWorldBadge) return;
+        if (globalPublishRadioCatalog) {
+          radioInWorldBadge.className = "pill radio";
+          radioInWorldBadge.textContent = t("radioInWorldPublished", { count: globalRadioCatalogCount });
+        } else {
+          radioInWorldBadge.className = "pill branding-none";
+          radioInWorldBadge.textContent = t("radioInWorldOff");
+        }
+      }
+
+      function renderRadioSummaryMsg() {
+        if (!radioMsg) return;
+        if (radioLastSummaryKind === "loaded") {
+          var cnt = radioStationsData.length;
+          var base = cnt === 1 ? t("msgRadioFoundOne") : t("msgRadioFoundMany", { count: cnt });
+          if (!radioLastLiveAvailable) {
+            radioMsg.className = "msg info";
+            radioMsg.textContent = base + " " + t("msgRadioCuratedFallback");
+          } else {
+            radioMsg.className = "msg";
+            radioMsg.textContent = cnt > 0 ? base : "";
+          }
+        }
+      }
+
+      function buildRadioStationCard(st, rLabel) {
+        var stUrl = String((st && st.url) || "").trim();
+        var stName = String((st && (st.name || st.title)) || stUrl || t("defaultUnknownTitle")).trim();
+        var stCountry = String((st && st.country) || "").trim();
+        var stGenre = String((st && (st.genre || st.tags)) || "").trim();
+        var stBitrate = Number((st && st.bitrate) || 0) || 0;
+        var stCodec = String((st && st.codec) || "").trim();
+        var stFavicon = String((st && (st.favicon || st.thumbnailUrl)) || "").trim();
+        var stSubtitle = String((st && st.subtitle) || "").trim();
+        if (!stSubtitle) {
+          var subParts = [];
+          if (stGenre) subParts.push(stGenre);
+          if (stCountry) subParts.push(stCountry);
+          if (stBitrate > 0) subParts.push(String(stBitrate) + " kbps");
+          if (stCodec) subParts.push(stCodec.toUpperCase());
+          stSubtitle = subParts.join(" \u00b7 ");
+        }
+
+        var card = document.createElement("article");
+        card.className = "result-card";
+
+        var thumbBox = document.createElement("div");
+        thumbBox.className = "result-thumb thumb-radio";
+        if (isSafeImageUrl(stFavicon)) {
+          var img = document.createElement("img");
+          img.src = stFavicon;
+          img.alt = "";
+          img.loading = "lazy";
+          img.referrerPolicy = "no-referrer";
+          img.addEventListener("error", function () {
+            clearNode(thumbBox);
+            thumbBox.textContent = "RADIO";
+          });
+          thumbBox.appendChild(img);
+        } else {
+          thumbBox.textContent = "RADIO";
+        }
+        card.appendChild(thumbBox);
+
+        var body = document.createElement("div");
+        body.className = "result-body";
+
+        var titleEl = document.createElement("div");
+        titleEl.className = "result-title";
+        titleEl.textContent = stName;
+        body.appendChild(titleEl);
+
+        if (stSubtitle) {
+          var subEl = document.createElement("div");
+          subEl.className = "result-sub";
+          subEl.textContent = stSubtitle;
+          body.appendChild(subEl);
+        }
+
+        var badges = document.createElement("div");
+        badges.className = "result-badges";
+
+        var radPill = document.createElement("span");
+        radPill.className = "pill radio";
+        radPill.textContent = "RADIO";
+        badges.appendChild(radPill);
+
+        var audPill = document.createElement("span");
+        audPill.className = "pill audio";
+        audPill.textContent = "AUDIO";
+        badges.appendChild(audPill);
+
+        if (stBitrate > 0 || stCodec) {
+          var brPill = document.createElement("span");
+          brPill.className = "pill duration";
+          brPill.textContent = stBitrate > 0 ? (String(stBitrate) + " kbps") : stCodec.toUpperCase();
+          badges.appendChild(brPill);
+        }
+        if (stCountry) {
+          var cPill = document.createElement("span");
+          cPill.className = "pill";
+          cPill.textContent = stCountry;
+          badges.appendChild(cPill);
+        }
+
+        body.appendChild(badges);
+        card.appendChild(body);
+
+        var actions = document.createElement("div");
+        actions.className = "result-actions";
+
+        var radioEntry = {
+          url: stUrl,
+          title: stName,
+          artist: stSubtitle,
+          mediaType: "audio",
+          duration: 0,
+          thumbnailUrl: stFavicon,
+          sourceId: "",
+          jellyfinItemId: ""
+        };
+
+        var playBtn = document.createElement("button");
+        playBtn.type = "button";
+        playBtn.className = "play-now sm";
+        playBtn.setAttribute("data-role", "radio-play-now");
+        playBtn.textContent = "\u25b6 " + t("btnPlayNow");
+        playBtn.title = t("titlePlayNowInRoom", { room: rLabel });
+        playBtn.disabled = !stUrl;
+        playBtn.addEventListener("click", function () {
+          sendToRoom(radioEntry, playBtn, radioMsg, true);
+        });
+        actions.appendChild(playBtn);
+
+        var queueBtn = document.createElement("button");
+        queueBtn.type = "button";
+        queueBtn.className = "primary sm";
+        queueBtn.setAttribute("data-role", "radio-queue");
+        queueBtn.textContent = t("btnQueue");
+        queueBtn.title = t("titleQueueInRoom", { room: rLabel });
+        queueBtn.disabled = !stUrl;
+        queueBtn.addEventListener("click", function () {
+          sendToRoom(radioEntry, queueBtn, radioMsg, false);
+        });
+        actions.appendChild(queueBtn);
+
+        var autoDjBtn = document.createElement("button");
+        autoDjBtn.type = "button";
+        autoDjBtn.className = "sec sm radio-autodj-btn";
+        autoDjBtn.setAttribute("data-role", "radio-set-autodj");
+        autoDjBtn.textContent = t("btnSetAutoDj");
+        autoDjBtn.title = t("titleSetAutoDjInRoom", { room: rLabel });
+        autoDjBtn.disabled = !stUrl;
+        autoDjBtn.addEventListener("click", function () {
+          applyAutoDjMetaUpdate({
+            mode: "custom",
+            url: stUrl,
+            title: stName,
+            startNow: true,
+            feedbackEl: radioMsg,
+            triggerBtn: autoDjBtn
+          });
+        });
+        actions.appendChild(autoDjBtn);
+
+        card.appendChild(actions);
+        return card;
+      }
+
+      function renderRadioStations() {
+        if (!radioResults) return;
+        clearNode(radioResults);
+        if (!radioStationsData.length) {
+          var empty = document.createElement("p");
+          empty.className = "empty-state";
+          empty.textContent = t("radioEmpty");
+          radioResults.appendChild(empty);
+          return;
+        }
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        for (var i = 0; i < radioStationsData.length; i++) {
+          radioResults.appendChild(buildRadioStationCard(radioStationsData[i], rLabel));
+        }
+      }
+
+      function renderRadioLoadingSkeleton() {
+        if (!radioResults) return;
+        clearNode(radioResults);
+        for (var k = 0; k < 3; k++) {
+          var sk = document.createElement("div");
+          sk.className = "skeleton-card";
+          sk.setAttribute("aria-hidden", "true");
+          var skThumb = document.createElement("div");
+          skThumb.className = "skel-box skel-thumb";
+          var skLines = document.createElement("div");
+          skLines.className = "skel-lines";
+          var skL1 = document.createElement("div");
+          skL1.className = "skel-box skel-line";
+          var skL2 = document.createElement("div");
+          skL2.className = "skel-box skel-line short";
+          skLines.appendChild(skL1);
+          skLines.appendChild(skL2);
+          sk.appendChild(skThumb);
+          sk.appendChild(skLines);
+          radioResults.appendChild(sk);
+        }
+      }
+
+      function loadRadioStations(genre, query, presetsOnly) {
+        var g = String(genre || "top").trim().toLowerCase() || "top";
+        var q = String(query || "").trim();
+        var endpoint = "/api/v1/radio/stations?genre=" + encodeURIComponent(g)
+          + "&q=" + encodeURIComponent(q)
+          + "&limit=24";
+
+        var seq = presetsOnly ? 0 : ++radioSearchSeq;
+        if (!presetsOnly) {
+          radioLastSummaryKind = "none";
+          if (radioSearchBtn) radioSearchBtn.disabled = true;
+          if (radioMsg) {
+            radioMsg.className = "msg info";
+            radioMsg.textContent = t("msgLoadingRadioStations");
+          }
+          renderRadioLoadingSkeleton();
+        }
+
+        fetch(endpoint)
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (!presetsOnly && seq !== radioSearchSeq) return;
+            if (!presetsOnly && radioSearchBtn) radioSearchBtn.disabled = false;
+            if (res.status >= 200 && res.status < 300 && res.body && typeof res.body === "object") {
+              if (Array.isArray(res.body.curated) && res.body.curated.length && ((g === "top" && !q) || !radioCuratedPresets.length)) {
+                radioCuratedPresets = res.body.curated;
+                populateAutoDjPresets();
+              }
+              if (typeof res.body.publishInWorldCatalog === "boolean") {
+                globalPublishRadioCatalog = res.body.publishInWorldCatalog;
+                if (!globalRadioCatalogCount && Array.isArray(res.body.curated)) {
+                  globalRadioCatalogCount = res.body.curated.length;
+                }
+                renderRadioInWorldBadge();
+              }
+              if (!presetsOnly) {
+                radioTabLoaded = true;
+                radioStationsData = Array.isArray(res.body.stations)
+                  ? res.body.stations
+                  : (Array.isArray(res.body.curated) ? res.body.curated : []);
+                radioLastLiveAvailable = res.body.liveAvailable !== false;
+                radioLastSummaryKind = "loaded";
+                renderRadioSummaryMsg();
+                renderRadioStations();
+              }
+            } else if (!presetsOnly) {
+              radioLastSummaryKind = "none";
+              if (radioMsg) {
+                radioMsg.className = "msg err";
+                radioMsg.textContent = extractErrorMsg(res.body, t("errRadioLoadFallback", { status: res.status }));
+              }
+              if (radioResults) clearNode(radioResults);
+            }
+          })
+          .catch(function () {
+            if (!presetsOnly && seq !== radioSearchSeq) return;
+            if (!presetsOnly && radioSearchBtn) radioSearchBtn.disabled = false;
+            if (!presetsOnly) {
+              radioLastSummaryKind = "none";
+              if (radioMsg) {
+                radioMsg.className = "msg err";
+                radioMsg.textContent = t("errRadioNetwork");
+              }
+            }
+          });
+      }
+
+      if (radioGenreChips) {
+        radioGenreChips.addEventListener("click", function (ev) {
+          var btn = ev.target;
+          if (!btn || !btn.getAttribute) return;
+          var g = btn.getAttribute("data-radio-genre");
+          if (!g) return;
+          activeRadioGenre = g;
+          var chips = radioGenreChips.querySelectorAll("button[data-radio-genre]");
+          for (var i = 0; i < chips.length; i++) {
+            var isAct = chips[i].getAttribute("data-radio-genre") === activeRadioGenre;
+            chips[i].classList.toggle("active", isAct);
+            chips[i].setAttribute("aria-pressed", isAct ? "true" : "false");
+          }
+          if (radioSearchDebounceTimer) {
+            clearTimeout(radioSearchDebounceTimer);
+            radioSearchDebounceTimer = null;
+          }
+          loadRadioStations(activeRadioGenre, (radioSearchInput && radioSearchInput.value) || "", false);
+        });
+      }
+      if (radioSearchForm) {
+        radioSearchForm.addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          if (radioSearchDebounceTimer) {
+            clearTimeout(radioSearchDebounceTimer);
+            radioSearchDebounceTimer = null;
+          }
+          loadRadioStations(activeRadioGenre, (radioSearchInput && radioSearchInput.value) || "", false);
+        });
+      }
+      if (radioSearchInput) {
+        radioSearchInput.addEventListener("input", function () {
+          if (radioSearchDebounceTimer) clearTimeout(radioSearchDebounceTimer);
+          var qVal = (radioSearchInput.value || "").trim();
+          radioSearchDebounceTimer = setTimeout(function () {
+            loadRadioStations(activeRadioGenre, qVal, false);
+          }, 400);
+        });
       }
 
       function normalizeBrandingMode(raw) {
@@ -5479,8 +6574,14 @@ PORTAL_HTML = r"""<!doctype html>
         roomHasCustomBranding = Boolean(
           data && (data.hasRoomBranding || (roomBrandingMode === "custom" && roomBrandingVersion))
         );
+        roomAutoDjMode = normalizeAutoDjMode(data && data.autoDjMode);
+        roomAutoDjUrl = String((data && data.autoDjUrl) || "").trim();
+        roomAutoDjTitle = String((data && data.autoDjTitle) || "").trim();
+        roomAutoDjActive = Boolean(data && data.autoDjActive);
+        roomAutoDjEffectiveTitle = String((data && data.autoDjEffectiveTitle) || "").trim();
         updateRoomLabels();
         renderRoomLivePill(data);
+        renderRoomAutoDjState();
         renderRoomBrandingState();
         if (clearRoomBtn) {
           clearRoomBtn.disabled = !roomsEnabled || !items.length;
@@ -5622,6 +6723,7 @@ PORTAL_HTML = r"""<!doctype html>
           renderRoomQueue(lastRoomStateData);
         } else {
           renderRoomLivePill(null);
+          renderRoomAutoDjState();
           renderRoomBrandingState();
           if (lastRoomStateStatus === "loading") {
             roomStatusText.textContent = t("roomStatusLoading", { room: rLabel });
@@ -5652,6 +6754,7 @@ PORTAL_HTML = r"""<!doctype html>
               roomsDisabledNotice.classList.remove("hidden");
               roomStatusText.textContent = t("roomStatusDisabled", { room: rLabel });
               renderRoomLivePill(null);
+              renderRoomAutoDjState();
               renderRoomBrandingState();
               if (clearRoomBtn) clearRoomBtn.disabled = true;
               clearNode(roomQueueItems);
@@ -5717,16 +6820,24 @@ PORTAL_HTML = r"""<!doctype html>
         roomBrandingMode = "global";
         roomBrandingVersion = "";
         roomHasCustomBranding = false;
+        roomAutoDjMode = "global";
+        roomAutoDjUrl = "";
+        roomAutoDjTitle = "";
+        roomAutoDjActive = false;
+        roomAutoDjEffectiveTitle = "";
         if (roomLabelInput) roomLabelInput.value = "";
         clearRoomBrandingFileInput();
         setRoomBrandingMessage("", "");
+        setRoomAutoDjMessage("", "");
         pinActionMsg.className = "msg hidden";
         pinActionMsg.textContent = "";
         updateRoomLabels();
+        renderRoomAutoDjState();
         renderRoomBrandingState();
         roomBadge.classList.remove("hidden");
         loadRoomState();
         syncCardRoomTitles();
+        if (radioTabLoaded) renderRadioStations();
         renderPersonalLibrary();
         renderItems();
       }
@@ -6028,6 +7139,8 @@ PORTAL_HTML = r"""<!doctype html>
             triggerBtn.textContent = t("btnSendLiveToRoom", { room: curRoomLabel });
           } else if (role === "catalog-play-now") {
             triggerBtn.textContent = t("btnPlayNowRoomShort", { room: curRoomLabel });
+          } else if (role === "radio-play-now") {
+            triggerBtn.textContent = "\u25b6 " + t("btnPlayNow");
           } else {
             triggerBtn.textContent = immediate ? t("btnPlayNow") : t("btnQueue");
           }
@@ -8105,6 +9218,16 @@ PORTAL_HTML = r"""<!doctype html>
             if (filterChipRadio) {
               filterChipRadio.classList.toggle("hidden", !radioDirectoryEnabled);
             }
+            globalPublishRadioCatalog = h.publishRadioCatalog !== false;
+            if (typeof h.radioCatalogCount === "number" && isFinite(h.radioCatalogCount)) {
+              globalRadioCatalogCount = Math.max(0, Math.floor(h.radioCatalogCount));
+            }
+            globalAutoDjEnabled = Boolean(h.autoDjEnabled);
+            if (h.autoDjDefaultTitle) {
+              globalAutoDjDefaultTitle = String(h.autoDjDefaultTitle).trim() || "24/7 Auto-DJ";
+            }
+            renderRadioInWorldBadge();
+            renderRoomAutoDjState();
             vocalReductionAvailable = Boolean(h.vocalReductionEnabled);
             if (vocalReduceWrap) {
               vocalReduceWrap.classList.toggle("hidden", !vocalReductionAvailable);
@@ -8140,6 +9263,10 @@ PORTAL_HTML = r"""<!doctype html>
         }
         applyTranslations();
         updateRoomLabels();
+        populateAutoDjPresets();
+        renderRadioInWorldBadge();
+        renderRadioSummaryMsg();
+        if (radioTabLoaded) renderRadioStations();
         reRenderRoomState();
         reRenderSearchState();
         renderPersonalLibrary();
@@ -8163,6 +9290,8 @@ PORTAL_HTML = r"""<!doctype html>
 
       applyTranslations();
       initRouteBinding();
+      renderRadioInWorldBadge();
+      renderRoomAutoDjState();
       renderRoomBrandingState();
       renderSearchResults([], "");
       renderPersonalLibrary();
@@ -8170,6 +9299,7 @@ PORTAL_HTML = r"""<!doctype html>
       loadHealth();
       loadRoomState();
       loadCommunity();
+      loadRadioStations("top", "", true);
 
       try {
         if (typeof navigator !== "undefined" && navigator && "serviceWorker" in navigator && navigator.serviceWorker && typeof navigator.serviceWorker.register === "function") {

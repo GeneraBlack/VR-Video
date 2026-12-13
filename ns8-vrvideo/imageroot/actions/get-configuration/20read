@@ -12,6 +12,7 @@ from vrvideo_config import (
     read_playlists,
     read_server_lists,
     read_settings,
+    sanitize_radio_custom_stations,
 )
 
 settings = read_settings()
@@ -48,6 +49,14 @@ try:
     abandoned_room_clear_minutes = max(5, min(720, int(settings.get("abandonedRoomClearMinutes", 15))))
 except (TypeError, ValueError):
     abandoned_room_clear_minutes = 15
+
+try:
+    radio_catalog_max_items = max(8, min(48, int(settings.get("radioCatalogMaxItems", 24))))
+except (TypeError, ValueError):
+    radio_catalog_max_items = 24
+
+radio_catalog_title = str(settings.get("radioCatalogTitle", "Web Radio (24/7)") or "").strip()[:120] or "Web Radio (24/7)"
+radio_custom_stations = sanitize_radio_custom_stations(settings.get("radioCustomStations", []))
 
 _cookies_path = Path(STATE_DATA_DIR / "ytdlp-cookies.txt")
 try:
@@ -92,6 +101,10 @@ config = {
     "enableKaraokeLyrics": bool(settings.get("enableKaraokeLyrics", True)),
     "twitchPreferMasterHls": bool(settings.get("twitchPreferMasterHls", False)),
     "enableRadioDirectory": bool(settings.get("enableRadioDirectory", True)),
+    "publishRadioCatalog": bool(settings.get("publishRadioCatalog", True)),
+    "radioCatalogTitle": radio_catalog_title,
+    "radioCatalogMaxItems": radio_catalog_max_items,
+    "radioCustomStations": radio_custom_stations,
     "enableVocalReduction": bool(settings.get("enableVocalReduction", False)),
     "enableLiveIngest": bool(settings.get("enableLiveIngest", True)),
     "enableAudioDsp": bool(settings.get("enableAudioDsp", False)),

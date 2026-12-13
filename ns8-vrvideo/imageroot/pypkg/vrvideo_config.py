@@ -48,6 +48,10 @@ DEFAULT_SETTINGS = {
     "enableKaraokeLyrics": True,
     "twitchPreferMasterHls": False,
     "enableRadioDirectory": True,
+    "publishRadioCatalog": True,
+    "radioCatalogTitle": "Web Radio (24/7)",
+    "radioCatalogMaxItems": 24,
+    "radioCustomStations": [],
     "enableVocalReduction": False,
     "enableLiveIngest": True,
     "enableAudioDsp": False,
@@ -62,6 +66,39 @@ DEFAULT_SETTINGS = {
     "discordNotifyCommunity": False,
     "discordNotifyAlerts": True,
 }
+
+
+def sanitize_radio_custom_stations(raw_list: object, max_items: int = 32) -> list:
+    if not isinstance(raw_list, list):
+        return []
+    out = []
+    seen_urls = set()
+    for item in raw_list:
+        if len(out) >= max_items:
+            break
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url", "") or "").strip()[:2048]
+        if not (url.lower().startswith("https://") or url.lower().startswith("http://")):
+            continue
+        url_key = url.lower()
+        if url_key in seen_urls:
+            continue
+        name = str(item.get("name", "") or "").strip()[:120]
+        if not name:
+            continue
+        seen_urls.add(url_key)
+        entry = {
+            "name": name,
+            "url": url,
+            "genre": str(item.get("genre", "") or "").strip()[:48],
+            "country": str(item.get("country", "") or "").strip()[:48],
+        }
+        favicon = str(item.get("favicon", "") or "").strip()[:2048]
+        if favicon.lower().startswith("https://"):
+            entry["favicon"] = favicon
+        out.append(entry)
+    return out
 
 
 def hash_community_passcode(passcode: str) -> str:

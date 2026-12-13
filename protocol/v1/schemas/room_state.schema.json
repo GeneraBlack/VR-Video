@@ -44,11 +44,22 @@
     "upvoteQueueEnabled": {
       "type": "boolean"
     },
+    "autoDjMode": {
+      "type": "string",
+      "enum": ["global", "custom", "off"]
+    },
     "autoDjUrl": {
       "type": "string",
       "maxLength": 2048
     },
     "autoDjTitle": {
+      "type": "string",
+      "maxLength": 160
+    },
+    "autoDjActive": {
+      "type": "boolean"
+    },
+    "autoDjEffectiveTitle": {
       "type": "string",
       "maxLength": 160
     },

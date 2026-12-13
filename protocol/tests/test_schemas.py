@@ -378,3 +378,60 @@ def test_v210_additive_room_branding_config_and_room_state() -> None:
 
     with pytest.raises(ValidationError):
         room_validator.validate(dict(base_state, hasRoomBranding="true"))
+
+
+def test_v220_additive_radio_catalog_and_auto_dj_mode() -> None:
+    cfg_validator = _validator("config")
+    cfg = _load_json(FIXTURES_DIR / "config.valid.json")
+    cfg.update(
+        {
+            "serverVersion": "2.2.0",
+            "publishRadioCatalog": True,
+            "radioCatalogTitle": "Web Radio (24/7)",
+            "radioCatalogCount": 20,
+            "autoDjEnabled": True,
+            "autoDjDefaultTitle": "Nightride FM",
+        }
+    )
+    cfg_validator.validate(cfg)
+
+    with pytest.raises(ValidationError):
+        cfg_validator.validate(dict(cfg, publishRadioCatalog="yes"))
+
+    with pytest.raises(ValidationError):
+        cfg_validator.validate(dict(cfg, radioCatalogCount=-1))
+
+    with pytest.raises(ValidationError):
+        cfg_validator.validate(dict(cfg, autoDjEnabled=1))
+
+    room_validator = _validator("room_state")
+    for mode in ("global", "custom", "off"):
+        room_state = {
+            "protocolVersion": 1,
+            "room": 7,
+            "revision": 2,
+            "updatedAt": "2026-12-13T10:00:00Z",
+            "autoDjMode": mode,
+            "autoDjUrl": "https://stream.nightride.fm/nightride.mp3" if mode == "custom" else "",
+            "autoDjTitle": "Nightride FM" if mode == "custom" else "",
+            "autoDjActive": mode != "off",
+            "autoDjEffectiveTitle": "Nightride FM" if mode != "off" else "",
+            "items": [],
+        }
+        room_validator.validate(room_state)
+
+    # Backwards-compatible legacy payload without v2.2.0 fields MUST remain valid
+    base_state = {
+        "protocolVersion": 1,
+        "room": 7,
+        "revision": 2,
+        "updatedAt": "2026-12-13T10:00:00Z",
+        "items": [],
+    }
+    room_validator.validate(base_state)
+
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, autoDjMode="invalid"))
+
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, autoDjActive="yes"))

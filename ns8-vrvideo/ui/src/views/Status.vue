@@ -395,6 +395,21 @@
                       v-else-if="rm.brandingMode === 'none'"
                       class="room-pill branding-none"
                     >{{ $t("status.room_branding_none") }}</span>
+                    <span
+                      v-if="rm.autoDjActive"
+                      class="room-pill autodj-active"
+                    >{{
+                      $t("status.room_autodj_active", {
+                        title:
+                          rm.autoDjEffectiveTitle ||
+                          rm.autoDjTitle ||
+                          "24/7 Auto-DJ",
+                      })
+                    }}</span>
+                    <span
+                      v-else-if="rm.autoDjMode === 'off'"
+                      class="room-pill autodj-off"
+                    >{{ $t("status.room_autodj_off") }}</span>
                   </div>
                 </cv-structured-list-data>
                 <cv-structured-list-data>
@@ -1236,6 +1251,17 @@ export default {
 }
 
 .room-pill.branding-none {
+  background: #393939;
+  color: #c6c6c6;
+  border: 1px solid #6f6f6f;
+}
+
+.room-pill.autodj-active {
+  background: #007d79;
+  color: #ffffff;
+}
+
+.room-pill.autodj-off {
   background: #393939;
   color: #c6c6c6;
   border: 1px solid #6f6f6f;
