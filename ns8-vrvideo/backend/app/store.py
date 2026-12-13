@@ -13,15 +13,24 @@ class StateStore:
 
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = data_dir
-        self.data_dir.mkdir(parents=True, exist_ok=True)
         self.settings_path = self.data_dir / "settings.json"
         self.playlists_path = self.data_dir / "playlists.json"
         self.slot_map_path = self.data_dir / "slot-map.json"
         self.revision_path = self.data_dir / "catalog-revision.json"
         self._last_mtimes: dict[Path, float] = {}
 
+    def ensure_dir(self) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+
+    @staticmethod
+    def _safe_exists(path: Path) -> bool:
+        try:
+            return path.exists()
+        except OSError:
+            return False
+
     def load_settings(self) -> ServerSettings:
-        if not self.settings_path.exists():
+        if not self._safe_exists(self.settings_path):
             return ServerSettings()
         try:
             raw = json.loads(self.settings_path.read_text(encoding="utf-8-sig"))
@@ -33,7 +42,7 @@ class StateStore:
         self._atomic_write_json(self.settings_path, settings.model_dump(mode="json"))
 
     def load_playlist_sources(self) -> list[PlaylistSourceConfig]:
-        if not self.playlists_path.exists():
+        if not self._safe_exists(self.playlists_path):
             return []
         try:
             raw = json.loads(self.playlists_path.read_text(encoding="utf-8-sig"))
@@ -52,7 +61,7 @@ class StateStore:
         return valid
 
     def load_catalog_revision(self) -> int:
-        if not self.revision_path.exists():
+        if not self._safe_exists(self.revision_path):
             return 0
         try:
             raw = json.loads(self.revision_path.read_text(encoding="utf-8"))
@@ -70,7 +79,7 @@ class StateStore:
 
     def load_slot_assignments(self) -> dict[str, int]:
         """Persisted mapping of canonical sourceUrl -> slot index for slot stability."""
-        if not self.slot_map_path.exists():
+        if not self._safe_exists(self.slot_map_path):
             return {}
         try:
             raw = json.loads(self.slot_map_path.read_text(encoding="utf-8"))
@@ -88,7 +97,10 @@ class StateStore:
     def has_config_changed(self) -> bool:
         changed = False
         for path in (self.settings_path, self.playlists_path):
-            mtime = path.stat().st_mtime if path.exists() else 0.0
+            try:
+                mtime = path.stat().st_mtime if path.exists() else 0.0
+            except OSError:
+                mtime = 0.0
             if self._last_mtimes.get(path) != mtime:
                 self._last_mtimes[path] = mtime
                 changed = True

@@ -41,7 +41,6 @@ class YtdlpUpdater:
         self.site_dir = ytdlp_dir / "site"
         self.state_file = ytdlp_dir / "updater-state.json"
         self.lock_file = ytdlp_dir / ".update.lock"
-        self.ytdlp_dir.mkdir(parents=True, exist_ok=True)
         self._lock = asyncio.Lock()
         self._cached_version_mtime: float = -1.0
         self._cached_version_value: str = ""
@@ -49,6 +48,9 @@ class YtdlpUpdater:
         self.last_status: str = "uninitialized"
         self._load_persisted_state()
         self.current_version: str = self.detect_version_sync()
+
+    def ensure_dir(self) -> None:
+        self.ytdlp_dir.mkdir(parents=True, exist_ok=True)
 
     def build_ytdlp_command(self, args: list[str]) -> tuple[list[str], dict[str, str]]:
         env = os.environ.copy()
@@ -98,9 +100,9 @@ class YtdlpUpdater:
         self._load_persisted_state()
 
     def _load_persisted_state(self) -> None:
-        if not self.state_file.exists():
-            return
         try:
+            if not self.state_file.exists():
+                return
             data = json.loads(self.state_file.read_text(encoding="utf-8"))
             self.last_checked_at = str(data.get("lastCheckedAt") or "")
             self.last_status = str(data.get("lastStatus") or "uninitialized")
@@ -115,6 +117,7 @@ class YtdlpUpdater:
             "currentVersion": self.current_version,
         }
         try:
+            self.ensure_dir()
             tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             os.replace(tmp, self.state_file)
         except OSError:
@@ -138,6 +141,7 @@ class YtdlpUpdater:
         async with self._lock:
             lock_fd = None
             try:
+                self.ensure_dir()
                 if fcntl is not None:
                     lock_fd = open(self.lock_file, "a+", encoding="utf-8")
                     await asyncio.to_thread(fcntl.flock, lock_fd.fileno(), fcntl.LOCK_EX)

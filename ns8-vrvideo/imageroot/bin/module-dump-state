@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Persistent state is stored as atomic JSON files under state/data/*.json
+# included via etc/state-include.conf; ensure directory exists before Restic backup.
+mkdir -p "${HOME}/.config/state/data"

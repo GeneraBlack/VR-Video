@@ -81,6 +81,7 @@ def test_catalog_revision_persists_across_restarts_and_survives_transient_errors
 
 def test_store_reads_utf8_bom_encoded_json_files(tmp_path: Path) -> None:
     store = StateStore(tmp_path / "state")
+    store.ensure_dir()
     store.settings_path.write_text('{"notice": "BOM Safe"}', encoding="utf-8-sig")
     store.playlists_path.write_text(
         '{"playlists": [{"id": "bom-mix", "title": "BOM Mix", "kind": "playlist", "entries": []}]}',

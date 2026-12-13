@@ -23,8 +23,8 @@ jobs:
           python-version: "3.12"
       - name: Install test deps & verify VPM packaging
         run: |
-          pip install pytest jsonschema
-          PYTHONPATH=. pytest tests/test_vpm_packaging.py -v
+          python -m pip install pytest jsonschema
+          PYTHONPATH=. python -m pytest tests/test_vpm_packaging.py -v
       - name: Read package version
         id: pkg
         run: |
@@ -65,6 +65,8 @@ jobs:
           name: vpm-repo
           path: dist/vpm
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist/vpm

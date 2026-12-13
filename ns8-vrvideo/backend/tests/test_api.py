@@ -263,3 +263,17 @@ def test_head_method_and_rate_limit_contract(tmp_path: Path) -> None:
         assert limited.status_code == 429
         schema_validator("error").validate(limited.json())
         assert limited.json()["error"]["code"] == "RATE_LIMITED"
+
+
+def test_create_app_is_lazy_and_does_not_touch_filesystem_until_startup(tmp_path: Path) -> None:
+    data_dir = tmp_path / "uncreated-root" / "state"
+    ytdlp_dir = tmp_path / "uncreated-root" / "ytdlp"
+    app = create_app(data_dir=data_dir, ytdlp_dir=ytdlp_dir, enable_background_tasks=False)
+    assert app is not None
+    assert not data_dir.exists()
+    assert not ytdlp_dir.exists()
+
+    with TestClient(app) as client:
+        assert client.get("/api/v1/health").status_code == 200
+        assert data_dir.exists()
+        assert ytdlp_dir.exists()

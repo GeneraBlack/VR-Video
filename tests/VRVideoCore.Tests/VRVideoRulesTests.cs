@@ -141,10 +141,24 @@ namespace VRVideoCore.Tests
             Assert.Equal("LIVE", VRVideoRules.FormatTime(float.PositiveInfinity));
         }
 
+        internal static string FindRepoRoot()
+        {
+            DirectoryInfo dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null)
+            {
+                if (Directory.Exists(Path.Combine(dir.FullName, "packages", "com.vrvideo.player")))
+                {
+                    return dir.FullName;
+                }
+                dir = dir.Parent;
+            }
+            throw new DirectoryNotFoundException("Could not locate VR-Video repository root from " + AppContext.BaseDirectory);
+        }
+
         [Fact]
         public void RuntimeUdonSharpScriptsContainNoForbiddenConstructs()
         {
-            string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+            string repoRoot = FindRepoRoot();
             string runtimeDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime");
             Assert.True(Directory.Exists(runtimeDir), "Runtime directory not found: " + runtimeDir);
 

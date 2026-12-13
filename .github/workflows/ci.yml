@@ -17,11 +17,11 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r ns8-vrvideo/backend/requirements.txt pytest jsonschema
+          python -m pip install -r ns8-vrvideo/backend/requirements.txt pytest jsonschema
       - name: Run pytest
         env:
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/ns8-vrvideo/backend
-        run: pytest protocol/tests ns8-vrvideo/backend/tests tests/test_vpm_packaging.py -v
+        run: python -m pytest protocol/tests ns8-vrvideo/backend/tests tests/test_vpm_packaging.py -v
 
   test-dotnet:
     name: .NET C# Core, UdonSharp Lint & VR Stereo Shader Tests

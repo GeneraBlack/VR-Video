@@ -12,13 +12,15 @@ node_modules/
 ns8-vrvideo/ui/dist/
 
 # .NET / Unity
-bin/
-obj/
+tests/**/bin/
+tests/**/obj/
+test-world/bin/
+test-world/obj/
 Library/
 Temp/
 Logs/
 UserSettings/
-*.csproj
+test-world/*.csproj
 *.sln
 *.user
 *.suo

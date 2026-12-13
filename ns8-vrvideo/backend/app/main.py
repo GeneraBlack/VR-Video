@@ -110,6 +110,8 @@ class AppRuntime:
         self._last_ytdlp_version: str = self.updater.detect_version_sync()
 
     async def startup(self) -> None:
+        self.store.ensure_dir()
+        self.updater.ensure_dir()
         if self._http_client is None:
             # Never auto-follow redirects — every redirect hop is SSRF-validated manually.
             self._http_client = httpx.AsyncClient(

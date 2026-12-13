@@ -26,10 +26,10 @@ jobs:
           python-version: "3.12"
       - run: |
           python -m pip install --upgrade pip
-          pip install -r ns8-vrvideo/backend/requirements.txt pytest jsonschema
+          python -m pip install -r ns8-vrvideo/backend/requirements.txt pytest jsonschema
       - env:
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/ns8-vrvideo/backend
-        run: pytest protocol/tests ns8-vrvideo/backend/tests tests/test_vpm_packaging.py -v
+        run: python -m pytest protocol/tests ns8-vrvideo/backend/tests tests/test_vpm_packaging.py -v
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
@@ -109,12 +109,15 @@ jobs:
           GHCR_ACTOR: ${{ github.actor }}
         run: |
           sudo apt-get update -y && sudo apt-get install -y skopeo
-          skopeo login ghcr.io -u "${GHCR_ACTOR}" -p "${GHCR_TOKEN}"
-          python3 - <<'EOF'
+          AUTHFILE=$(mktemp)
+          trap 'rm -f "${AUTHFILE}" /tmp/repomd.index' EXIT
+          skopeo login --authfile "${AUTHFILE}" ghcr.io -u "${GHCR_ACTOR}" -p "${GHCR_TOKEN}"
+          SKOPEO_AUTHFILE="${AUTHFILE}" python3 - <<'EOF'
           import json, os, re, shutil, subprocess
 
           source = os.environ["SOURCE_IMAGE"]
           current_tag = os.environ["CURRENT_TAG"]
+          authfile = os.environ["SKOPEO_AUTHFILE"]
 
           def parse_semver(tag):
               m = re.match(r'^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$', tag)
@@ -122,7 +125,7 @@ jobs:
                   return None
               return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0 if m.group(4) else 1, m.group(4) or "")
 
-          res = subprocess.run(["skopeo", "list-tags", f"docker://{source}"], capture_output=True, text=True, check=True)
+          res = subprocess.run(["skopeo", "list-tags", "--authfile", authfile, f"docker://{source}"], capture_output=True, text=True, check=True)
           repo_tags = json.loads(res.stdout).get("Tags", [])
           if current_tag not in repo_tags:
               repo_tags.append(current_tag)
@@ -140,7 +143,7 @@ jobs:
               is_prerelease = sv[3] == 0
               if testing_found and is_prerelease:
                   continue
-              insp = subprocess.run(["skopeo", "inspect", f"docker://{source}:{tag}"], capture_output=True, text=True, check=True)
+              insp = subprocess.run(["skopeo", "inspect", "--authfile", authfile, f"docker://{source}:{tag}"], capture_output=True, text=True, check=True)
               labels = json.loads(insp.stdout).get("Labels", {})
               versions.append({"tag": tag, "testing": is_prerelease, "labels": labels})
               if not is_prerelease:
@@ -172,8 +175,9 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f .repomd/
-          TREE=$(git write-tree --prefix=.repomd)
+          rm -f /tmp/repomd.index
+          GIT_INDEX_FILE=/tmp/repomd.index git --work-tree=.repomd add -A
+          TREE=$(GIT_INDEX_FILE=/tmp/repomd.index git write-tree)
           COMMIT=$(git commit-tree -m "repomd: update metadata for ${{ steps.meta.outputs.semver_tag }}" "${TREE}")
           git push -f origin "${COMMIT}:refs/heads/repomd"
 

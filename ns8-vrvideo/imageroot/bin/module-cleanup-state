@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# No temporary dump artifacts to remove after backup.
+exit 0

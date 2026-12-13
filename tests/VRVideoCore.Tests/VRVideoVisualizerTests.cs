@@ -45,7 +45,7 @@ namespace VRVideoCore.Tests
         [Fact]
         public void ScreenVisualizerAndProxyShadersPassStereoAndCrossPlatformChecks()
         {
-            string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
             string shadersDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Shaders");
             string visPath = Path.Combine(shadersDir, "VRVideoScreenVisualizer.shader");
             string proxyPath = Path.Combine(shadersDir, "VRVideoAVProProxy.shader");
