@@ -108,6 +108,7 @@ PORTAL_HTML = r"""<!doctype html>
     label { display: block; font-size: 0.83rem; color: var(--muted); margin: 10px 0 6px; }
     input[type="url"],
     input[type="text"],
+    input[type="number"],
     input[type="search"],
     input[type="password"],
     select {
@@ -126,10 +127,16 @@ PORTAL_HTML = r"""<!doctype html>
     }
 
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .row-3 { display: grid; grid-template-columns: 1.1fr 1fr auto; gap: 10px; align-items: end; }
+    .row-3 { display: grid; grid-template-columns: 0.95fr 1.35fr auto; gap: 10px; align-items: end; }
     @media (max-width: 640px) {
       .row, .row-3 { grid-template-columns: 1fr; }
     }
+    .room-picker { display: flex; gap: 6px; align-items: stretch; }
+    .room-picker input[type="number"] { flex: 1; min-width: 72px; text-align: center; font-weight: 600; }
+    .room-picker button { min-width: 40px; min-height: 44px; padding: 0 12px; font-weight: 700; }
+    .pin-group { display: flex; gap: 6px; align-items: stretch; }
+    .pin-group input { flex: 1; min-width: 90px; }
+    .pin-group button { white-space: nowrap; min-height: 44px; }
 
     .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
     button.play-now {
@@ -553,18 +560,26 @@ PORTAL_HTML = r"""<!doctype html>
 
         <div class="row-3">
           <div>
-            <label for="roomSelect">Ziel-Raum in VRChat (Room 01&ndash;16)</label>
-            <select id="roomSelect"></select>
+            <label for="roomNumberInput">Ziel-Raum in VRChat (Room 01&ndash;512)</label>
+            <div class="room-picker">
+              <button id="roomPrevBtn" type="button" class="sec sm" aria-label="Vorheriger Raum">&lt;</button>
+              <input id="roomNumberInput" type="number" inputmode="numeric" min="1" max="512" value="1" aria-label="Raumnummer 1 bis 512" />
+              <button id="roomNextBtn" type="button" class="sec sm" aria-label="N&auml;chster Raum">&gt;</button>
+            </div>
           </div>
           <div>
             <label for="roomPin">Raum-PIN (optional, 4 Ziffern)</label>
-            <input id="roomPin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{0,4}" placeholder="z. B. 1234" autocomplete="off" />
+            <div class="pin-group">
+              <input id="roomPin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{0,4}" placeholder="z. B. 1234" autocomplete="off" />
+              <button id="setPinBtn" type="button" class="sec sm" title="4 Ziffern zum Sperren eingeben, leer lassen zum Entfernen">PIN setzen / entfernen</button>
+            </div>
           </div>
           <div>
             <button id="refreshRoomBtn" type="button" class="sec" style="width:100%">Raum aktualisieren</button>
           </div>
         </div>
         <div id="pinRequiredNote" class="pin-note hidden">Dieser Raum erfordert eine 4-stellige PIN aus dem In-World-Panel.</div>
+        <div id="pinActionMsg" class="msg hidden"></div>
 
         <div class="room-queue">
           <div class="room-queue-head">
@@ -742,12 +757,14 @@ PORTAL_HTML = r"""<!doctype html>
       tabBtnRelay.addEventListener("click", function () { setTab("relay"); });
 
       // ---- Shared Helpers (strictly DOM-safe, textContent only) ----
+      var MAX_ROOMS = 512;
+
       function pad2(n) {
         return n < 10 ? "0" + String(n) : String(n);
       }
 
       function formatRoomLabel(roomId) {
-        var n = Math.max(0, Math.min(15, Number(roomId) || 0));
+        var n = Math.max(0, Math.min(MAX_ROOMS - 1, Number(roomId) || 0));
         return "Room " + pad2(n + 1);
       }
 
@@ -852,8 +869,12 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       // ---- Tab 1: Live Search & Web Remote ----
-      var roomSelect = document.getElementById("roomSelect");
+      var roomPrevBtn = document.getElementById("roomPrevBtn");
+      var roomNumberInput = document.getElementById("roomNumberInput");
+      var roomNextBtn = document.getElementById("roomNextBtn");
       var roomPin = document.getElementById("roomPin");
+      var setPinBtn = document.getElementById("setPinBtn");
+      var pinActionMsg = document.getElementById("pinActionMsg");
       var roomBadge = document.getElementById("roomBadge");
       var roomBoundBanner = document.getElementById("roomBoundBanner");
       var roomBoundLabel = document.getElementById("roomBoundLabel");
@@ -883,19 +904,18 @@ PORTAL_HTML = r"""<!doctype html>
       var roomsEnabled = true;
       var searchEnabled = true;
       var communityPasscodeRequired = false;
+      var activeRoomPin = "";
+      var roomPinProtected = false;
 
-      // Populate Room 01..16 (room_id 0..15)
-      for (var ri = 0; ri < 16; ri++) {
-        var opt = document.createElement("option");
-        opt.value = String(ri);
-        opt.textContent = formatRoomLabel(ri);
-        roomSelect.appendChild(opt);
+      if (!roomNumberInput.value) {
+        roomNumberInput.value = "1";
       }
 
       function getSelectedRoom() {
-        var parsed = parseInt(roomSelect.value, 10);
-        if (isNaN(parsed) || parsed < 0 || parsed > 15) return 0;
-        return parsed;
+        var parsed = parseInt(roomNumberInput.value, 10);
+        if (isNaN(parsed) || parsed < 1) return 0;
+        if (parsed > MAX_ROOMS) return MAX_ROOMS - 1;
+        return parsed - 1;
       }
 
       function getCleanPin() {
@@ -910,20 +930,20 @@ PORTAL_HTML = r"""<!doctype html>
       function parseRoomNumberParam(rawVal) {
         if (rawVal === null || rawVal === undefined) return null;
         var s = String(rawVal).trim();
-        if (!/^\d{1,2}$/.test(s)) return null;
+        if (!/^\d{1,3}$/.test(s)) return null;
         var n = parseInt(s, 10);
-        if (n === 16) return 15;
-        if (n >= 0 && n <= 15) return n;
+        if (n === MAX_ROOMS) return MAX_ROOMS - 1;
+        if (n >= 0 && n <= MAX_ROOMS - 1) return n;
         return null;
       }
 
       function parseOneBasedRoomParam(rawVal) {
         if (rawVal === null || rawVal === undefined) return null;
         var s = String(rawVal).trim();
-        if (!/^\d{1,2}$/.test(s)) return null;
+        if (!/^\d{1,3}$/.test(s)) return null;
         var n = parseInt(s, 10);
         if (n === 0) return 0;
-        if (n >= 1 && n <= 16) return n - 1;
+        if (n >= 1 && n <= MAX_ROOMS) return n - 1;
         return null;
       }
 
@@ -958,8 +978,8 @@ PORTAL_HTML = r"""<!doctype html>
       function initRouteBinding() {
         var boundRoom = null;
         var pathname = window.location.pathname || "";
-        var shortMatch = /^\/r\/(\d{1,2})\/?$/i.exec(pathname);
-        var remoteMatch = /^\/remote\/(\d{1,2})\/?$/i.exec(pathname);
+        var shortMatch = /^\/r\/(\d{1,3})\/?$/i.exec(pathname);
+        var remoteMatch = /^\/remote\/(\d{1,3})\/?$/i.exec(pathname);
         if (shortMatch) {
           boundRoom = parseOneBasedRoomParam(shortMatch[1]);
         } else if (remoteMatch) {
@@ -970,15 +990,22 @@ PORTAL_HTML = r"""<!doctype html>
           boundRoom = parseRoomNumberParam(params.get("room"));
         }
         if (params.has("pin")) {
-          roomPin.value = String(params.get("pin") || "").replace(/\D+/g, "").slice(0, 4);
+          var initPin = String(params.get("pin") || "").replace(/\D+/g, "").slice(0, 4);
+          roomPin.value = initPin;
+          if (initPin.length === 4) {
+            activeRoomPin = initPin;
+          }
         }
 
         if (boundRoom !== null) {
-          roomSelect.value = String(boundRoom);
+          roomNumberInput.value = String(boundRoom + 1);
           roomBoundBanner.classList.remove("hidden");
           roomBadge.classList.remove("hidden");
           setTab("remote");
         } else {
+          if (!roomNumberInput.value) {
+            roomNumberInput.value = "1";
+          }
           var tabParam = String(params.get("tab") || "").toLowerCase();
           if (tabParam === "catalog") {
             setTab("catalog");
@@ -1008,6 +1035,10 @@ PORTAL_HTML = r"""<!doctype html>
         var items = Array.isArray(data && data.items) ? data.items : [];
         var rev = typeof (data && data.revision) === "number" ? data.revision : 0;
         var pinReq = Boolean(data && (data.pinProtected || data.pinRequired));
+        roomPinProtected = pinReq;
+        if (!pinReq) {
+          activeRoomPin = "";
+        }
         pinRequiredNote.classList.toggle("hidden", !pinReq);
 
         roomStatusText.textContent = rLabel + " \u00b7 " + items.length + " Eintr\u00e4ge in Warteschlange";
@@ -1055,7 +1086,7 @@ PORTAL_HTML = r"""<!doctype html>
         var roomId = getSelectedRoom();
         var rLabel = formatRoomLabel(roomId);
         roomStatusText.textContent = "Lade " + rLabel + "\u2026";
-        fetch("/api/v1/rooms/" + roomId + "/state.json")
+        fetch("/api/v1/rooms/" + roomId + "/state.json?peek=1")
           .then(readJsonSafe)
           .then(function (res) {
             if (res.status === 403) {
@@ -1079,11 +1110,7 @@ PORTAL_HTML = r"""<!doctype html>
           });
       }
 
-      roomSelect.addEventListener("change", function () {
-        updateRoomLabels();
-        roomBadge.classList.remove("hidden");
-        loadRoomState();
-        // Keep button labels and tooltips on currently visible cards in sync
+      function syncCardRoomTitles() {
         var rLabel = formatRoomLabel(getSelectedRoom());
         var playBtns = searchResults.querySelectorAll("button[data-role='play-now-room']");
         for (var p = 0; p < playBtns.length; p++) {
@@ -1099,8 +1126,101 @@ PORTAL_HTML = r"""<!doctype html>
           }
           sendBtns[i].title = "Zur Warteschlange in " + rLabel + " hinzuf\u00fcgen";
         }
+      }
+
+      function applyRoomSelection(nextRoomId) {
+        var clamped = Math.max(0, Math.min(MAX_ROOMS - 1, Number(nextRoomId) || 0));
+        roomNumberInput.value = String(clamped + 1);
+        activeRoomPin = "";
+        pinActionMsg.className = "msg hidden";
+        pinActionMsg.textContent = "";
+        updateRoomLabels();
+        roomBadge.classList.remove("hidden");
+        loadRoomState();
+        syncCardRoomTitles();
         renderItems();
+      }
+
+      roomPrevBtn.addEventListener("click", function () {
+        applyRoomSelection((getSelectedRoom() - 1 + MAX_ROOMS) % MAX_ROOMS);
       });
+
+      roomNextBtn.addEventListener("click", function () {
+        applyRoomSelection((getSelectedRoom() + 1) % MAX_ROOMS);
+      });
+
+      roomNumberInput.addEventListener("input", function () {
+        var parsed = parseInt(roomNumberInput.value, 10);
+        if (!isNaN(parsed) && parsed >= 1 && parsed <= MAX_ROOMS) {
+          updateRoomLabels();
+        }
+      });
+
+      roomNumberInput.addEventListener("change", function () {
+        applyRoomSelection(getSelectedRoom());
+      });
+
+      function submitRoomPin() {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = "Web-Remote-R\u00e4ume sind auf diesem Server deaktiviert.";
+          return;
+        }
+        var desiredPin = getCleanPin();
+        if (desiredPin && desiredPin.length !== 4) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = "Raum-PIN muss genau 4 Ziffern haben (oder leer lassen zum Entfernen).";
+          return;
+        }
+        var prevBtnText = setPinBtn.textContent;
+        setPinBtn.disabled = true;
+        setPinBtn.textContent = "Speichere\u2026";
+        pinActionMsg.className = "msg info";
+        pinActionMsg.textContent = desiredPin
+          ? ("Setze PIN f\u00fcr " + rLabel + "\u2026")
+          : ("Entferne PIN f\u00fcr " + rLabel + "\u2026");
+
+        fetch("/api/v1/rooms/" + roomId + "/pin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            pin: desiredPin,
+            currentPin: activeRoomPin
+          })
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            setPinBtn.disabled = false;
+            setPinBtn.textContent = prevBtnText;
+            if (res.status >= 200 && res.status < 300) {
+              var isActive = Boolean(res.body && res.body.pinProtected);
+              roomPinProtected = isActive;
+              activeRoomPin = isActive ? desiredPin : "";
+              pinActionMsg.className = "msg ok";
+              pinActionMsg.textContent = isActive
+                ? "Raum-PIN aktiv \u2713"
+                : "Raum-PIN entfernt";
+              pinRequiredNote.classList.toggle("hidden", !isActive);
+              loadRoomState();
+            } else {
+              pinActionMsg.className = "msg err";
+              pinActionMsg.textContent = extractErrorMsg(
+                res.body,
+                "PIN konnte f\u00fcr " + rLabel + " nicht gespeichert werden (HTTP " + res.status + ")."
+              );
+            }
+          })
+          .catch(function () {
+            setPinBtn.disabled = false;
+            setPinBtn.textContent = prevBtnText;
+            pinActionMsg.className = "msg err";
+            pinActionMsg.textContent = "Netzwerkfehler beim Speichern der Raum-PIN.";
+          });
+      }
+
+      setPinBtn.addEventListener("click", submitRoomPin);
       refreshRoomBtn.addEventListener("click", loadRoomState);
 
       function filterParams(filterName) {
@@ -1174,6 +1294,9 @@ PORTAL_HTML = r"""<!doctype html>
           .then(readJsonSafe)
           .then(function (res) {
             if (res.status >= 200 && res.status < 300) {
+              if (roomPinProtected && payload.pin && payload.pin.length === 4) {
+                activeRoomPin = payload.pin;
+              }
               outEl.className = "msg ok";
               var slotInfo = (res.body && typeof res.body.slot === "number")
                 ? (" (Slot #" + res.body.slot + ")")

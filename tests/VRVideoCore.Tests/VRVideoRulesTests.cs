@@ -266,7 +266,8 @@ namespace VRVideoCore.Tests
         public void FeatureConstantsHaveExpectedValues()
         {
             Assert.Equal(3, VRVideoRules.LOCK_APPROVAL);
-            Assert.Equal(16, VRVideoRules.MAX_ROOMS);
+            Assert.Equal(512, VRVideoRules.MAX_ROOMS);
+            Assert.Equal(512, VRVideoRules.MAX_DYNAMIC_SLOTS);
             Assert.Equal(16, VRVideoRules.MAX_ROOM_SLOTS);
             Assert.Equal(8, VRVideoRules.MAX_PENDING_QUEUE);
             Assert.Equal(0, VRVideoRules.STEREO_2D);
@@ -587,8 +588,8 @@ namespace VRVideoCore.Tests
             Assert.Contains("public bool autoActivateRemoteRoomOnStart = true;", playerCore);
             Assert.Contains("private bool _hasPlaybackFailed = false;", playerCore);
             Assert.Contains("if (_trackEnded || _hasPlaybackFailed) return true;", playerCore);
-            Assert.Contains("UnityEngine.Random.Range(0, maxRooms)", playerCore);
-            Assert.Contains("PlayRoomSlotInternal(_syncedRemoteRoom, rSlot, rTitle, rType, rBackend, 0);", playerCore);
+            Assert.Contains("VRVideoRules.PickSuggestedFreeRoom(", playerCore);
+            Assert.Contains("PlayRoomSlotInternal(_syncedRemoteRoom, rSlot, rDynSlot, rTitle, rType, rBackend, 0);", playerCore);
             Assert.Contains("remoteClient.GetRoomPortalUrlDisplay(_syncedRemoteRoom)", playerCore);
 
             string uiCtrl = File.ReadAllText(uiCtrlPath);
@@ -607,7 +608,7 @@ namespace VRVideoCore.Tests
             Assert.Contains("ui.sideQrImage = sideQrRaw;", setupWin);
             Assert.Contains("ui.sideQrRoomLabel", setupWin);
             Assert.Contains("ui.sideQrUrlInputField", setupWin);
-            Assert.Contains("VR-Video v1.6.5", setupWin);
+            Assert.Contains("VR-Video v1.7.0", setupWin);
         }
 
         [Theory]
@@ -671,7 +672,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.6.5\"", pkgJson);
+            Assert.Contains("\"version\": \"1.7.0\"", pkgJson);
 
             string remoteClient = File.ReadAllText(remoteClientPath);
             Assert.Contains("return \"https://\" + host + \"/r/\" + (roomId + 1).ToString();", remoteClient);
@@ -696,7 +697,7 @@ namespace VRVideoCore.Tests
             Assert.Contains("if (sideQrUrlLabel != null)", uiCtrl);
 
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.6.5", setupWin);
+            Assert.Contains("VR-Video v1.7.0", setupWin);
             Assert.Contains("CreateReadOnlyCopyField(", setupWin);
             Assert.Contains("CreateSearchInputField(", setupWin);
             Assert.Contains("\"SideQrUrlInputField\"", setupWin);
@@ -717,11 +718,12 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
 
             string worldBuilder = File.ReadAllText(worldBuilderPath);
-            Assert.Contains("VR-VIDEO v1.6.5", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.7.0", worldBuilder);
             Assert.Contains("/r/1", worldBuilder);
-            Assert.Contains("com.vrvideo.player v1.6.5", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.7.0", worldBuilder);
             Assert.DoesNotContain("v1.6.3", worldBuilder);
             Assert.DoesNotContain("v1.6.4", worldBuilder);
+            Assert.DoesNotContain("v1.6.5", worldBuilder);
             Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
         }
 
@@ -736,7 +738,7 @@ namespace VRVideoCore.Tests
             string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
 
             string pkgJson = File.ReadAllText(pkgJsonPath);
-            Assert.Contains("\"version\": \"1.6.5\"", pkgJson);
+            Assert.Contains("\"version\": \"1.7.0\"", pkgJson);
 
             string remoteClient = File.ReadAllText(remoteClientPath);
             Assert.Contains("private const int STR_KIND_SL_SEARCH_INDEX = 7;", remoteClient);
@@ -777,7 +779,7 @@ namespace VRVideoCore.Tests
             Assert.Matches(@"public void OnNextServerListPressed\(\)[\s\S]*?_selectedServerGroupIndex = -1;", uiCtrl);
 
             string setupWin = File.ReadAllText(setupWinPath);
-            Assert.Contains("VR-Video v1.6.5", setupWin);
+            Assert.Contains("VR-Video v1.7.0", setupWin);
             Assert.Contains("remote.serverListSearchIndexUrl = new VRCUrl(cleanBase + \"/api/v1/server-lists/search-index.json\");", setupWin);
             Assert.Contains("\"ServerBackToSeriesBtn\"", setupWin);
             Assert.Contains("\"< Series\"", setupWin);
@@ -789,11 +791,156 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
 
             string worldBuilder = File.ReadAllText(worldBuilderPath);
-            Assert.Contains("VR-VIDEO v1.6.5", worldBuilder);
-            Assert.Contains("com.vrvideo.player v1.6.5", worldBuilder);
+            Assert.Contains("VR-VIDEO v1.7.0", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.7.0", worldBuilder);
             Assert.Contains("Full 2,048-Item In-World Search", worldBuilder);
             Assert.Contains("Series -> Season -> Episode Grouping", worldBuilder);
             Assert.DoesNotContain("v1.6.4", worldBuilder);
+            Assert.DoesNotContain("v1.6.5", worldBuilder);
+            Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
+        }
+
+        [Fact]
+        public void PickSuggestedFreeRoomSpreadsAcrossSuggestionsAndFallsBackSafely()
+        {
+            // Non-positive maxRooms returns -1
+            Assert.Equal(-1, VRVideoRules.PickSuggestedFreeRoom(new int[] { 0, 1 }, 0, 0));
+            Assert.Equal(-1, VRVideoRules.PickSuggestedFreeRoom(new int[] { 0, 1 }, -5, 3));
+
+            // Null or empty suggestions fall back to abs(fallbackRandomIndex) % maxRooms
+            Assert.Equal(17, VRVideoRules.PickSuggestedFreeRoom(null, 512, 17));
+            Assert.Equal(17, VRVideoRules.PickSuggestedFreeRoom(new int[0], 512, 17));
+            Assert.Equal(17, VRVideoRules.PickSuggestedFreeRoom(null, 512, -17));
+            Assert.Equal(0, VRVideoRules.PickSuggestedFreeRoom(null, 512, int.MinValue));
+            Assert.Equal(3, VRVideoRules.PickSuggestedFreeRoom(null, 512, 515));
+
+            // Valid suggestions spread out starting at abs(fallbackRandomIndex) % Length
+            int[] suggested = new int[] { 12, 141, 305, 511 };
+            Assert.Equal(12, VRVideoRules.PickSuggestedFreeRoom(suggested, 512, 0));
+            Assert.Equal(141, VRVideoRules.PickSuggestedFreeRoom(suggested, 512, 1));
+            Assert.Equal(305, VRVideoRules.PickSuggestedFreeRoom(suggested, 512, 2));
+            Assert.Equal(511, VRVideoRules.PickSuggestedFreeRoom(suggested, 512, 3));
+            Assert.Equal(141, VRVideoRules.PickSuggestedFreeRoom(suggested, 512, 5));
+            Assert.Equal(305, VRVideoRules.PickSuggestedFreeRoom(suggested, 512, -2));
+
+            // Wraps around out-of-range entries to find valid room
+            int[] mixed = new int[] { 42, -1, 512, 999 };
+            Assert.Equal(42, VRVideoRules.PickSuggestedFreeRoom(mixed, 512, 1));
+            Assert.Equal(42, VRVideoRules.PickSuggestedFreeRoom(mixed, 512, 2));
+            Assert.Equal(42, VRVideoRules.PickSuggestedFreeRoom(mixed, 512, 3));
+
+            // Respects smaller maxRooms (e.g. legacy 16-room scene) and falls back if none fit
+            int[] onlyHigh = new int[] { 100, 200, 511 };
+            Assert.Equal(5, VRVideoRules.PickSuggestedFreeRoom(onlyHigh, 16, 21));
+            int[] mixedLegacy = new int[] { 100, 7, 511 };
+            Assert.Equal(7, VRVideoRules.PickSuggestedFreeRoom(mixedLegacy, 16, 0));
+            Assert.Equal(7, VRVideoRules.PickSuggestedFreeRoom(mixedLegacy, 16, 2));
+        }
+
+        [Theory]
+        [InlineData(-1, "00")]
+        [InlineData(0, "01")]
+        [InlineData(1, "02")]
+        [InlineData(8, "09")]
+        [InlineData(9, "10")]
+        [InlineData(15, "16")]
+        [InlineData(98, "99")]
+        [InlineData(99, "100")]
+        [InlineData(141, "142")]
+        [InlineData(511, "512")]
+        public void FormatRoomNumberFormatsOneBasedDisplayCorrectly(int roomId, string expected)
+        {
+            Assert.Equal(expected, VRVideoRules.FormatRoomNumber(roomId));
+        }
+
+        [Fact]
+        public void V170ScalableRoomsDynamicPoolAndSuggestedFreeRoomsContractsAreWired()
+        {
+            string repoRoot = FindRepoRoot();
+            string pkgJsonPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "package.json");
+            string rulesPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoRules.cs");
+            string remoteClientPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoRemoteClient.cs");
+            string playerCorePath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoPlayerCore.cs");
+            string uiCtrlPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "UI", "VRVideoUIController.cs");
+            string setupWinPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Editor", "VRVideoSetupWindow.cs");
+            string worldBuilderPath = Path.Combine(repoRoot, "test-world", "Assets", "Editor", "VRVideoTestWorldBuilder.cs");
+
+            string pkgJson = File.ReadAllText(pkgJsonPath);
+            Assert.Contains("\"version\": \"1.7.0\"", pkgJson);
+
+            string rules = File.ReadAllText(rulesPath);
+            Assert.Contains("public const int MAX_ROOMS = 512;", rules);
+            Assert.Contains("public const int MAX_DYNAMIC_SLOTS = 512;", rules);
+            Assert.Contains("public const int MAX_ROOM_SLOTS = 16;", rules);
+            Assert.Contains("public static int PickSuggestedFreeRoom(", rules);
+            Assert.Contains("public static string FormatRoomNumber(", rules);
+
+            string remoteClient = File.ReadAllText(remoteClientPath);
+            Assert.Contains("[Header(\"Optional Pre-Baked Shared Dynamic Media Pool (512 Slots, v1.7+)\")]", remoteClient);
+            Assert.Contains("public VRCUrl[] dynamicPcSlots;", remoteClient);
+            Assert.Contains("public VRCUrl[] dynamicAndroidSlots;", remoteClient);
+            Assert.Contains("public VRCUrl[] dynamicIosSlots;", remoteClient);
+            Assert.Contains("public int remoteDynamicSlotCount = 0;", remoteClient);
+            Assert.Contains("public int[] remoteSuggestedFreeRooms = new int[0];", remoteClient);
+            Assert.Contains("public int[] roomStateItemDynSlots = new int[0];", remoteClient);
+            Assert.Contains("ReadInt(root, \"remoteRoomsCount\", VRVideoRules.MAX_ROOMS, 0, VRVideoRules.MAX_ROOMS)", remoteClient);
+            Assert.Contains("ReadInt(root, \"dynamicSlotCount\", 0, 0, VRVideoRules.MAX_DYNAMIC_SLOTS)", remoteClient);
+            Assert.Contains("\"suggestedFreeRooms\"", remoteClient);
+            Assert.Contains("ReadInt(d, \"dynSlot\", -1, -1, VRVideoRules.MAX_DYNAMIC_SLOTS - 1)", remoteClient);
+            Assert.Contains("roomStateItemDynSlots = dynSlots;", remoteClient);
+            Assert.Contains("public bool HasBakedDynamicSlots()", remoteClient);
+            Assert.Contains("public VRCUrl GetDynamicSlotUrl(int dynSlot)", remoteClient);
+            Assert.Matches(@"public bool HasBakedRoomSlots\(\)[\s\S]*?HasBakedDynamicSlots\(\)", remoteClient);
+
+            string playerCore = File.ReadAllText(playerCorePath);
+            Assert.Contains("[UdonSynced] private int _syncedDynamicSlot = -1;", playerCore);
+            Assert.Contains("[UdonSynced] private int[] _queueDynamicSlots = new int[VRVideoRules.MAX_QUEUE_SIZE];", playerCore);
+            Assert.Contains("private bool _waitingForFreeRoomFromConfig = false;", playerCore);
+            Assert.Contains("private int GetAvailableRemoteRoomCount()", playerCore);
+            Assert.Contains("private void AssignFreeRemoteRoomAsOwner()", playerCore);
+            Assert.Contains("public void _FallbackPickRandomRoom()", playerCore);
+            Assert.Contains("public void AssignNewFreeRemoteRoom()", playerCore);
+            Assert.Contains("SendCustomEventDelayedSeconds(nameof(_FallbackPickRandomRoom), 8.0f);", playerCore);
+            Assert.Matches(@"private bool IsIdleForAutoStart\(\)[\s\S]*?if \(_trackEnded \|\| _hasPlaybackFailed\) return true;[\s\S]*?if \(_syncedDynamicSlot >= 0\) return false;", playerCore);
+            Assert.Matches(@"private VRCUrl ResolveEffectiveUrl\(\)[\s\S]*?if \(_syncedDynamicSlot >= 0 && remoteClient != null && remoteClient\.HasBakedDynamicSlots\(\)\)[\s\S]*?remoteClient\.GetDynamicSlotUrl\(_syncedDynamicSlot\)", playerCore);
+            Assert.Contains("PlayRoomSlotInternal(roomId, roomSlot, -1, title, mediaType, preferredBackend, GetLocalPlayerId());", playerCore);
+            Assert.Contains("EnqueueRoomSlotInternal(roomId, roomSlot, -1, title, mediaType, preferredBackend, GetLocalPlayerId());", playerCore);
+            Assert.Contains("PlayRoomSlotInternal(_syncedRemoteRoom, rSlot, rDynSlot, rTitle, rType, rBackend, 0);", playerCore);
+            Assert.Contains("EnqueueRoomSlotInternal(_syncedRemoteRoom, rSlot, rDynSlot, rTitle, rType, rBackend, 0);", playerCore);
+
+            string uiCtrl = File.ReadAllText(uiCtrlPath);
+            Assert.Contains("VRVideoRules.FormatRoomNumber(room)", uiCtrl);
+            Assert.Contains("Select Room 1-512", uiCtrl);
+            Assert.Contains("public void OnNewFreeRemoteRoomPressed()", uiCtrl);
+            Assert.Contains("core.AssignNewFreeRemoteRoom();", uiCtrl);
+            Assert.Contains("remoteClient.roomStateUrls.Length", uiCtrl);
+            Assert.DoesNotContain("Select Room 01-16", uiCtrl);
+
+            string setupWin = File.ReadAllText(setupWinPath);
+            Assert.Contains("VR-Video v1.7.0", setupWin);
+            Assert.Contains("512 Rooms + 512 Shared Slots", setupWin);
+            Assert.Contains("remote.dynamicPcSlots = CreateVrcUrlPool(cleanBase + \"/api/v1/dyn/pc/\", VRVideoRules.MAX_DYNAMIC_SLOTS);", setupWin);
+            Assert.Contains("remote.dynamicAndroidSlots = CreateVrcUrlPool(cleanBase + \"/api/v1/dyn/android/\", VRVideoRules.MAX_DYNAMIC_SLOTS);", setupWin);
+            Assert.Contains("remote.dynamicIosSlots = CreateVrcUrlPool(cleanBase + \"/api/v1/dyn/ios/\", VRVideoRules.MAX_DYNAMIC_SLOTS);", setupWin);
+            Assert.Contains("remote.roomPcSlots = new VRCUrl[0];", setupWin);
+            Assert.Contains("remote.roomAndroidSlots = new VRCUrl[0];", setupWin);
+            Assert.Contains("remote.roomIosSlots = new VRCUrl[0];", setupWin);
+            Assert.Contains("\"New Room\"", setupWin);
+            Assert.Contains("\"OnNewFreeRemoteRoomPressed\"", setupWin);
+            Assert.Contains("Select Room 1-512", setupWin);
+            Assert.DoesNotContain("Select Room 01-16", setupWin);
+            Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
+
+            string worldBuilder = File.ReadAllText(worldBuilderPath);
+            Assert.Contains("VR-VIDEO v1.7.0", worldBuilder);
+            Assert.Contains("com.vrvideo.player v1.7.0", worldBuilder);
+            Assert.Contains("512 Collision-Free", worldBuilder);
+            Assert.Contains("512 Shared Media Pool", worldBuilder);
+            Assert.Contains("FLAC-to-MP3", worldBuilder);
+            Assert.Contains("/r/512", worldBuilder);
+            Assert.DoesNotContain("v1.6.5", worldBuilder);
+            Assert.DoesNotContain("/r/16", worldBuilder);
+            Assert.DoesNotContain("01-16", worldBuilder);
             Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
         }
     }

@@ -44,28 +44,28 @@ def _build_app(tmp_path: Path):
     )
 
 
-def test_server_version_is_1_6_6(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "1.6.6"
+def test_server_version_is_1_7_0(tmp_path: Path) -> None:
+    assert SERVER_VERSION == "1.7.0"
     assert PROTOCOL_VERSION == 1
 
     app = _build_app(tmp_path)
     with TestClient(app) as client:
         health = client.get("/api/v1/health")
         assert health.status_code == 200
-        assert health.json()["serverVersion"] == "1.6.6"
+        assert health.json()["serverVersion"] == "1.7.0"
 
         cfg = client.get("/api/v1/config.json")
         assert cfg.status_code == 200
         cfg_json = cfg.json()
         _validator("config").validate(cfg_json)
-        assert cfg_json["serverVersion"] == "1.6.6"
+        assert cfg_json["serverVersion"] == "1.7.0"
 
 
-def test_short_remote_routes_r_0_to_16_and_out_of_range_404(tmp_path: Path) -> None:
+def test_short_remote_routes_r_0_to_512_and_out_of_range_404(tmp_path: Path) -> None:
     app = _build_app(tmp_path)
     with TestClient(app) as client:
-        # /r/0 through /r/16 all serve the portal HTML with security headers
-        for room_num in range(0, MAX_ROOMS + 1):
+        # /r/0 through /r/512 all serve the portal HTML with security headers
+        for room_num in (0, 1, 2, 15, 16, 17, 128, 256, 511, MAX_ROOMS):
             resp = client.get(f"/r/{room_num}")
             assert resp.status_code == 200, f"/r/{room_num} returned {resp.status_code}"
             assert "text/html" in resp.headers["content-type"]
@@ -76,19 +76,19 @@ def test_short_remote_routes_r_0_to_16_and_out_of_range_404(tmp_path: Path) -> N
             assert "frame-ancestors 'none'" in resp.headers["content-security-policy"]
 
         # Out-of-range values return 404 SLOT_NOT_FOUND
-        for bad_room in (-1, 17, 99):
+        for bad_room in (-1, MAX_ROOMS + 1, 999):
             resp = client.get(f"/r/{bad_room}")
             assert resp.status_code == 404, f"/r/{bad_room} returned {resp.status_code}"
             body = resp.json()
             assert body["error"]["code"] == "SLOT_NOT_FOUND"
 
-        # Backwards compatibility: /remote/0..16 still works identically
-        for legacy_room in (0, 1, 15, 16):
+        # Backwards compatibility: /remote/0..512 still works identically
+        for legacy_room in (0, 1, 15, 16, 256, 511, MAX_ROOMS):
             resp = client.get(f"/remote/{legacy_room}")
             assert resp.status_code == 200
             assert "text/html" in resp.headers["content-type"]
         assert client.get("/remote/-1").status_code == 404
-        assert client.get("/remote/17").status_code == 404
+        assert client.get(f"/remote/{MAX_ROOMS + 1}").status_code == 404
 
 
 def test_room_qr_png_encodes_short_one_based_r_url(tmp_path: Path) -> None:
@@ -126,8 +126,8 @@ def test_portal_html_v164_short_route_url_prefill_and_node_runtime(tmp_path: Pat
     for forbidden in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
         assert forbidden not in PORTAL_HTML
 
-    assert "/^\\/r\\/(\\d{1,2})\\/?$/i" in PORTAL_HTML
-    assert "/^\\/remote\\/(\\d{1,2})\\/?$/i" in PORTAL_HTML
+    assert "/^\\/r\\/(\\d{1,3})\\/?$/i" in PORTAL_HTML
+    assert "/^\\/remote\\/(\\d{1,3})\\/?$/i" in PORTAL_HTML
     assert "parseOneBasedRoomParam" in PORTAL_HTML
     assert "parsePrefillHttpUrl" in PORTAL_HTML
     assert 'params.has("url")' in PORTAL_HTML
@@ -186,9 +186,6 @@ function makeEl(id, hidden) {
     appendChild(child) {
       this.children.push(child);
       this.firstChild = this.children[0] || null;
-      if (this.id === "roomSelect" && this.value === "" && child && child.value !== undefined) {
-        this.value = String(child.value);
-      }
       return child;
     },
     removeChild(child) {
@@ -239,7 +236,7 @@ function runScenario(pathname, search) {
   };
   vm.runInNewContext(scriptSrc, sandbox);
   return {
-    roomValue: getEl("roomSelect").value,
+    roomInputValue: getEl("roomNumberInput").value,
     roomBoundVisible: !getEl("roomBoundBanner").classList.contains("hidden"),
     roomBadgeText: getEl("roomBadge").textContent,
     directPlayText: getEl("directPlayNowBtn").textContent,
@@ -252,15 +249,19 @@ function runScenario(pathname, search) {
 }
 
 const cases = [
-  ["/r/1", "", { roomValue: "0", roomBoundVisible: true, roomBadgeText: "Room 01", directBarVisible: false }],
-  ["/r/0", "", { roomValue: "0", roomBoundVisible: true, roomBadgeText: "Room 01", directBarVisible: false }],
-  ["/r/4", "", { roomValue: "3", roomBoundVisible: true, roomBadgeText: "Room 04", directPlayText: "Sofort in Room 04 abspielen" }],
-  ["/r/16", "", { roomValue: "15", roomBoundVisible: true, roomBadgeText: "Room 16", directPlayText: "Sofort in Room 16 abspielen" }],
-  ["/remote/0", "", { roomValue: "0", roomBoundVisible: true, roomBadgeText: "Room 01" }],
-  ["/remote/4", "", { roomValue: "4", roomBoundVisible: true, roomBadgeText: "Room 05" }],
-  ["/remote/16", "", { roomValue: "15", roomBoundVisible: true, roomBadgeText: "Room 16" }],
+  ["/r/1", "", { roomInputValue: "1", roomBoundVisible: true, roomBadgeText: "Room 01", directBarVisible: false }],
+  ["/r/0", "", { roomInputValue: "1", roomBoundVisible: true, roomBadgeText: "Room 01", directBarVisible: false }],
+  ["/r/4", "", { roomInputValue: "4", roomBoundVisible: true, roomBadgeText: "Room 04", directPlayText: "Sofort in Room 04 abspielen" }],
+  ["/r/16", "", { roomInputValue: "16", roomBoundVisible: true, roomBadgeText: "Room 16", directPlayText: "Sofort in Room 16 abspielen" }],
+  ["/r/256", "", { roomInputValue: "256", roomBoundVisible: true, roomBadgeText: "Room 256", directPlayText: "Sofort in Room 256 abspielen" }],
+  ["/r/512", "", { roomInputValue: "512", roomBoundVisible: true, roomBadgeText: "Room 512", directPlayText: "Sofort in Room 512 abspielen" }],
+  ["/remote/0", "", { roomInputValue: "1", roomBoundVisible: true, roomBadgeText: "Room 01" }],
+  ["/remote/4", "", { roomInputValue: "5", roomBoundVisible: true, roomBadgeText: "Room 05" }],
+  ["/remote/16", "", { roomInputValue: "17", roomBoundVisible: true, roomBadgeText: "Room 17" }],
+  ["/remote/511", "", { roomInputValue: "512", roomBoundVisible: true, roomBadgeText: "Room 512" }],
+  ["/remote/512", "", { roomInputValue: "512", roomBoundVisible: true, roomBadgeText: "Room 512" }],
   ["/", "?url=" + encodeURIComponent("https://www.twitch.tv/bobross"), {
-    roomValue: "0",
+    roomInputValue: "1",
     roomBoundVisible: false,
     liveQuery: "https://www.twitch.tv/bobross",
     directBarVisible: true,
@@ -269,7 +270,7 @@ const cases = [
     remoteTabVisible: true,
   }],
   ["/r/3", "?url=" + encodeURIComponent("https://www.youtube.com/watch?v=dQw4w9WgXcQ"), {
-    roomValue: "2",
+    roomInputValue: "3",
     roomBoundVisible: true,
     roomBadgeText: "Room 03",
     directPlayText: "Sofort in Room 03 abspielen",
@@ -279,7 +280,7 @@ const cases = [
     directTwitchVisible: false,
   }],
   ["/r/2", "?url=" + encodeURIComponent("javascript:alert(1)"), {
-    roomValue: "1",
+    roomInputValue: "2",
     roomBoundVisible: true,
     liveQuery: "",
     directBarVisible: false,

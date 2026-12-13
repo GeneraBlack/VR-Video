@@ -63,7 +63,9 @@ class RemoteConfigPayload(BaseModel):
     notice: str = Field(default="", max_length=240)
     defaults: ClientDefaults = Field(default_factory=ClientDefaults)
     domainBackendOverrides: dict[str, BackendChoice] = Field(default_factory=dict)
-    remoteRoomsCount: int = Field(default=16, ge=0, le=16)
+    remoteRoomsCount: int = Field(default=512, ge=0, le=512)
+    dynamicSlotCount: int = Field(default=512, ge=0, le=512)
+    suggestedFreeRooms: list[int] = Field(default_factory=list)
     subtitlesEnabled: bool = True
     sponsorBlockEnabled: bool = False
     mobileTranscodeEnabled: bool = False

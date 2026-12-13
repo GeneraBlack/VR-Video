@@ -472,13 +472,36 @@ namespace VRVideo
             screenManager.SetGamma(gammaSlider.value);
         }
 
-        public void OnPrevRemoteRoomPressed()
+        private int GetAvailableRemoteRoomCount()
         {
-            if (core == null) return;
-            int maxRooms = (remoteClient != null && remoteClient.remoteRoomsCount > 0)
+            if (remoteClient == null || remoteClient.roomStateUrls == null || remoteClient.roomStateUrls.Length <= 0)
+            {
+                return 0;
+            }
+            if (remoteClient.remoteConfigLoaded && remoteClient.remoteRoomsCount <= 0)
+            {
+                return 0;
+            }
+            int maxRooms = remoteClient.remoteRoomsCount > 0
                 ? remoteClient.remoteRoomsCount
                 : VRVideoRules.MAX_ROOMS;
             if (maxRooms > VRVideoRules.MAX_ROOMS) maxRooms = VRVideoRules.MAX_ROOMS;
+            if (remoteClient.roomStateUrls.Length < maxRooms)
+            {
+                maxRooms = remoteClient.roomStateUrls.Length;
+            }
+            return maxRooms;
+        }
+
+        public void OnPrevRemoteRoomPressed()
+        {
+            if (core == null) return;
+            int maxRooms = GetAvailableRemoteRoomCount();
+            if (maxRooms <= 0)
+            {
+                core.SetRemoteRoom(-1);
+                return;
+            }
 
             int current = core.GetRemoteRoom();
             if (current < 0)
@@ -498,13 +521,29 @@ namespace VRVideo
         public void OnNextRemoteRoomPressed()
         {
             if (core == null) return;
-            core.CycleRemoteRoom();
+            int maxRooms = GetAvailableRemoteRoomCount();
+            if (maxRooms <= 0)
+            {
+                core.SetRemoteRoom(-1);
+                return;
+            }
+
+            int current = core.GetRemoteRoom();
+            int next = current + 1;
+            if (next >= maxRooms) next = -1;
+            core.SetRemoteRoom(next);
         }
 
         public void OnDisableRemoteRoomPressed()
         {
             if (core == null) return;
             core.SetRemoteRoom(-1);
+        }
+
+        public void OnNewFreeRemoteRoomPressed()
+        {
+            if (core == null) return;
+            core.AssignNewFreeRemoteRoom();
         }
 
         // ---- Playlist Tab Navigation & In-World VR Search/Filter ----
@@ -1052,8 +1091,7 @@ namespace VRVideo
             }
             else
             {
-                int displayNum = room + 1;
-                string numStr = displayNum < 10 ? ("0" + displayNum.ToString()) : displayNum.ToString();
+                string numStr = VRVideoRules.FormatRoomNumber(room);
                 string pinBadge = (remoteClient != null && remoteClient.roomStateId == room && remoteClient.roomStatePinProtected)
                     ? " [PIN]"
                     : "";
@@ -1074,7 +1112,7 @@ namespace VRVideo
             if (room < 0)
             {
                 urlText = hasRemoteRooms
-                    ? "Select Room 01-16 to connect phone remote"
+                    ? "Select Room 1-512 to connect phone remote"
                     : "NS8 Web Remote unavailable";
             }
             else
@@ -1082,7 +1120,7 @@ namespace VRVideo
                 string urlDisp = remoteClient != null ? remoteClient.GetRoomPortalUrlDisplay(room) : "";
                 urlText = !string.IsNullOrEmpty(urlDisp)
                     ? urlDisp
-                    : ("Room " + (room + 1).ToString() + " Active");
+                    : ("Room " + VRVideoRules.FormatRoomNumber(room) + " Active");
             }
 
             if (remoteUrlLabel != null)

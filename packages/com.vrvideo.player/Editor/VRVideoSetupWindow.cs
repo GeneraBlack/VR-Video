@@ -20,12 +20,12 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v1.6.5):
+    /// 1-click VRChat World Creator Setup Window (v1.7.0):
     /// - Spawns complete wired VR-Video rigs in 3 Creator Prefab Skins (ModernGlass, CinemaConsole, ClubDJDeck)
     /// - Builds the 4-Tab Control Deck (Control, Playlists, Server Lists, Display & Remote with QR + Comfort + Fair-Play)
     /// - Generates self-contained drop-in VPM Creator Prefabs under Packages/com.vrvideo.player/Runtime/Prefabs/
     /// - Bakes NethServer 8 v1 endpoints: config, catalog, 256 playlist slots, 2,048 server-list slots,
-    ///   thumbnails, subtitles, and 16 Web-Remote rooms (x 16 slots x 3 platforms)
+    ///   thumbnails, subtitles, and 512 Web-Remote Rooms + 512 Shared Dynamic Media Slots (x 3 platforms)
     /// - Safely imports YouTube playlists offline into localPlaylistUrls using ArgumentList (no shell injection)
     /// - Auto-links AudioLink and wires Ambilight & Subtitles onto existing rigs
     /// </summary>
@@ -68,10 +68,10 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v1.6.5 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v1.7.0 -- Update-Stable VRChat World Player", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "Runs 100% standalone in VRChat for direct URLs and baked playlists. " +
-                "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, cover art, subtitles, live search, and QR smartphone remote.",
+                "Connect your NethServer 8 VR-Video module once for zero-reupload yt-dlp updates, cover art, subtitles, live search, and 512 Rooms + 512 Shared Slots QR web remote.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);
@@ -110,7 +110,7 @@ namespace VRVideo.Editor
             _slotCount = EditorGUILayout.IntSlider("Baked Playlist Slots", _slotCount, 16, VRVideoRules.MAX_SLOTS);
             _serverListSlotCount = EditorGUILayout.IntSlider("Baked Server-List Slots", _serverListSlotCount, 64, VRVideoRules.MAX_SERVER_LIST_SLOTS);
 
-            if (GUILayout.Button("Bake NS8 v1 Endpoints, Thumbs, Subs & 16 Remote Rooms", GUILayout.Height(28)))
+            if (GUILayout.Button("Bake NS8 v1 Endpoints (512 Rooms + 512 Shared Slots)", GUILayout.Height(28)))
             {
                 if (_targetRemote == null) AutoDetectAndLinkAudioLink();
                 if (_targetRemote != null)
@@ -118,7 +118,7 @@ namespace VRVideo.Editor
                     if (BakeNs8Slots(_targetRemote, _ns8BaseUrl, _slotCount, _serverListSlotCount))
                     {
                         _lastStatus = "Baked " + _slotCount + " playlist slots + " + _serverListSlotCount +
-                            " server-list slots + thumbnails/subtitles + 16 Web-Remote rooms x 3 platforms for " + _ns8BaseUrl.Trim();
+                            " server-list slots + thumbnails/subtitles + 512 Rooms + 512 Shared Slots (x3 platforms) for " + _ns8BaseUrl.Trim();
                     }
                     else
                     {
@@ -211,17 +211,20 @@ namespace VRVideo.Editor
             remote.subtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/subs/", ".json", clamped);
             remote.serverListSubtitleSlotUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/server-lists/subs/", ".json", clampedServerSlots);
 
-            // 16 isolated Web-Remote room channels x 16 rotating media slots = 256 per platform (v1.4+)
+            // 512 collision-free Web-Remote rooms + 512 shared dynamic media pool slots per platform (v1.7.0)
             remote.roomStateUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/state.json", VRVideoRules.MAX_ROOMS);
             remote.roomQrUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/qr.png", VRVideoRules.MAX_ROOMS);
-            remote.roomPcSlots = CreateRoomSlotPool(cleanBase, "pc");
-            remote.roomAndroidSlots = CreateRoomSlotPool(cleanBase, "android");
-            remote.roomIosSlots = CreateRoomSlotPool(cleanBase, "ios");
+            remote.dynamicPcSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/pc/", VRVideoRules.MAX_DYNAMIC_SLOTS);
+            remote.dynamicAndroidSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/android/", VRVideoRules.MAX_DYNAMIC_SLOTS);
+            remote.dynamicIosSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/ios/", VRVideoRules.MAX_DYNAMIC_SLOTS);
+            remote.roomPcSlots = new VRCUrl[0];
+            remote.roomAndroidSlots = new VRCUrl[0];
+            remote.roomIosSlots = new VRCUrl[0];
 
             UdonSharpEditorUtility.CopyProxyToUdon(remote);
             EditorUtility.SetDirty(remote);
             Debug.Log("[VRVideo] Baked NS8 v1 endpoints (" + clamped + " playlist slots, " + clampedServerSlots +
-                " server-list slots, thumbs, subs, 16 remote rooms) for " + cleanBase);
+                " server-list slots, thumbs, subs, 512 Rooms + 512 Shared Slots) for " + cleanBase);
             return true;
         }
 
@@ -241,22 +244,6 @@ namespace VRVideo.Editor
             for (int i = 0; i < count; i++)
             {
                 pool[i] = new VRCUrl(prefix + i);
-            }
-            return pool;
-        }
-
-        private static VRCUrl[] CreateRoomSlotPool(string cleanBase, string platform)
-        {
-            int rooms = VRVideoRules.MAX_ROOMS;
-            int slotsPerRoom = VRVideoRules.MAX_ROOM_SLOTS;
-            VRCUrl[] pool = new VRCUrl[rooms * slotsPerRoom];
-            for (int r = 0; r < rooms; r++)
-            {
-                string roomPrefix = cleanBase + "/api/v1/rooms/" + r + "/" + platform + "/";
-                for (int s = 0; s < slotsPerRoom; s++)
-                {
-                    pool[r * slotsPerRoom + s] = new VRCUrl(roomPrefix + s);
-                }
             }
             return pool;
         }
@@ -1208,13 +1195,17 @@ namespace VRVideo.Editor
             rightHeader.color = new Color(0.43f, 0.91f, 0.72f, 1f);
             rightHeader.fontStyle = FontStyles.Bold;
 
-            CreateButton(tabDisp.transform, "PrevRemoteRoomBtn", "< Room", new Vector2(135, 102), new Vector2(106, 40), ui, "OnPrevRemoteRoomPressed");
-            ui.remoteRoomLabel = CreateLabel(tabDisp.transform, "RemoteRoomLabel", "Web Remote: Off", new Vector2(305, 102), new Vector2(220, 36), 15);
+            CreateButton(tabDisp.transform, "PrevRemoteRoomBtn", "<", new Vector2(108, 102), new Vector2(58, 40), ui, "OnPrevRemoteRoomPressed");
+            ui.remoteRoomLabel = CreateLabel(tabDisp.transform, "RemoteRoomLabel", "Web Remote: Off", new Vector2(252, 102), new Vector2(216, 36), 15);
             ui.remoteRoomLabel.alignment = TextAlignmentOptions.Center;
             ui.remoteRoomLabel.enableWordWrapping = false;
             ui.remoteRoomLabel.overflowMode = TextOverflowModes.Ellipsis;
-            CreateButton(tabDisp.transform, "NextRemoteRoomBtn", "Room >", new Vector2(472, 102), new Vector2(102, 40), ui, "OnNextRemoteRoomPressed");
-            CreateButton(tabDisp.transform, "DisableRemoteRoomBtn", "Off", new Vector2(557, 102), new Vector2(56, 40), ui, "OnDisableRemoteRoomPressed");
+            CreateButton(tabDisp.transform, "NextRemoteRoomBtn", ">", new Vector2(396, 102), new Vector2(58, 40), ui, "OnNextRemoteRoomPressed");
+            Button newFreeRoomBtn;
+            TextMeshProUGUI newFreeRoomLabel = CreateButtonWithRef(tabDisp.transform, "NewFreeRemoteRoomBtn", "New Room", new Vector2(482, 102), new Vector2(100, 40), ui, "OnNewFreeRemoteRoomPressed", out newFreeRoomBtn);
+            newFreeRoomBtn.GetComponent<Image>().color = new Color(0.10f, 0.45f, 0.34f, 1f);
+            newFreeRoomLabel.fontSize = 14;
+            CreateButton(tabDisp.transform, "DisableRemoteRoomBtn", "Off", new Vector2(564, 102), new Vector2(50, 40), ui, "OnDisableRemoteRoomPressed");
 
             // QR Backdrop + 220x220 RawImage
             GameObject qrBox = new GameObject("QrCodeFrame");
@@ -1225,7 +1216,7 @@ namespace VRVideo.Editor
             Image qrBoxImg = qrBox.AddComponent<Image>();
             qrBoxImg.color = new Color(0.13f, 0.17f, 0.24f, 1f);
 
-            TextMeshProUGUI qrPlaceholder = CreateLabel(qrBox.transform, "QrPlaceholderLabel", "Select Room 01-16\nto load QR code", Vector2.zero, new Vector2(210, 64), 15);
+            TextMeshProUGUI qrPlaceholder = CreateLabel(qrBox.transform, "QrPlaceholderLabel", "Select Room 1-512\nto load QR code", Vector2.zero, new Vector2(210, 64), 15);
             qrPlaceholder.alignment = TextAlignmentOptions.Center;
             qrPlaceholder.color = new Color(0.62f, 0.72f, 0.84f, 1f);
 
@@ -1243,7 +1234,7 @@ namespace VRVideo.Editor
             ui.remoteUrlInputField = CreateReadOnlyCopyField(
                 tabDisp.transform,
                 "RemoteUrlInputField",
-                "Select Room 01-16 to connect phone remote",
+                "Select Room 1-512 to connect phone remote",
                 new Vector2(335f, -196f),
                 new Vector2(490f, 42f),
                 14.5f);
@@ -1315,20 +1306,33 @@ namespace VRVideo.Editor
             ui.sideQrUrlInputField = CreateReadOnlyCopyField(
                 sideQrPanel.transform,
                 "SideQrUrlInputField",
-                "Select Room 01-16",
-                new Vector2(0f, -148f),
-                new Vector2(300f, 48f),
+                "Select Room 1-512",
+                new Vector2(0f, -142f),
+                new Vector2(300f, 44f),
                 13.5f);
+
+            Button sideNewRoomBtn;
+            TextMeshProUGUI sideNewRoomLabel = CreateButtonWithRef(
+                sideQrPanel.transform,
+                "SideNewFreeRemoteRoomBtn",
+                "New Room",
+                new Vector2(0f, -194f),
+                new Vector2(220f, 36f),
+                ui,
+                "OnNewFreeRemoteRoomPressed",
+                out sideNewRoomBtn);
+            sideNewRoomBtn.GetComponent<Image>().color = new Color(0.10f, 0.45f, 0.34f, 1f);
+            sideNewRoomLabel.fontSize = 14f;
 
             GameObject sideDividerObj = new GameObject("SideQrDivider");
             sideDividerObj.transform.SetParent(sideQrPanel.transform, false);
             RectTransform sideDividerRt = sideDividerObj.AddComponent<RectTransform>();
-            sideDividerRt.anchoredPosition = new Vector2(0f, -208f);
+            sideDividerRt.anchoredPosition = new Vector2(0f, -226f);
             sideDividerRt.sizeDelta = new Vector2(276f, 2f);
             Image sideDividerImg = sideDividerObj.AddComponent<Image>();
             sideDividerImg.color = new Color(0.20f, 0.83f, 0.60f, 0.30f);
 
-            TextMeshProUGUI sideFooter = CreateLabel(sideQrPanel.transform, "SideQrFooterLabel", "Click URL to copy or scan QR!", new Vector2(0f, -258f), new Vector2(298f, 56f), 14f);
+            TextMeshProUGUI sideFooter = CreateLabel(sideQrPanel.transform, "SideQrFooterLabel", "Click URL to copy or scan QR!", new Vector2(0f, -268f), new Vector2(298f, 54f), 14f);
             sideFooter.alignment = TextAlignmentOptions.Center;
             sideFooter.color = new Color(0.84f, 0.94f, 0.90f, 1f);
             sideFooter.fontStyle = FontStyles.Bold;

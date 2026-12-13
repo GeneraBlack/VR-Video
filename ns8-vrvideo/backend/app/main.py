@@ -20,6 +20,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (
+    MAX_DYNAMIC_SLOTS,
     MAX_ROOM_SLOTS,
     MAX_ROOMS,
     MAX_SERVER_LIST_PAGES,
@@ -253,6 +254,7 @@ class AppRuntime:
         self.room_manager = room_manager or RoomManager(
             max_rooms=MAX_ROOMS,
             slots_per_room=MAX_ROOM_SLOTS,
+            max_dynamic_slots=MAX_DYNAMIC_SLOTS,
         )
         self.subtitle_manager = subtitle_manager or SubtitleManager(
             self.updater,
@@ -1006,7 +1008,10 @@ def create_app(
             "communityCount": len(runtime.community_entries),
             "enablePublicSearch": runtime.settings.enablePublicSearch,
             "enableWebRemoteRooms": runtime.settings.enableWebRemoteRooms,
+            "maxRooms": MAX_ROOMS,
+            "dynamicSlots": MAX_DYNAMIC_SLOTS,
             "activeRooms": runtime.room_manager.active_room_count(),
+            "polledRooms": runtime.room_manager.active_polled_room_count(),
             "subtitlesEnabled": runtime.settings.enableSubtitles,
             "sponsorBlockEnabled": runtime.settings.enableSponsorBlock,
             "mobileTranscodeEnabled": runtime.settings.enableMobileTranscode,
@@ -1014,6 +1019,7 @@ def create_app(
 
     @app.get("/api/v1/config.json")
     async def get_config() -> JSONResponse:
+        rooms_on = runtime.settings.enableWebRemoteRooms
         payload = RemoteConfigPayload(
             serverVersion=SERVER_VERSION,
             ytdlpVersion=runtime.updater.detect_version_sync(),
@@ -1022,7 +1028,9 @@ def create_app(
             notice=runtime.settings.notice[:240],
             defaults=runtime.settings.defaults,
             domainBackendOverrides=runtime.settings.domainBackendOverrides,
-            remoteRoomsCount=MAX_ROOMS if runtime.settings.enableWebRemoteRooms else 0,
+            remoteRoomsCount=MAX_ROOMS if rooms_on else 0,
+            dynamicSlotCount=MAX_DYNAMIC_SLOTS if rooms_on else 0,
+            suggestedFreeRooms=runtime.room_manager.suggest_free_rooms(8) if rooms_on else [],
             subtitlesEnabled=runtime.settings.enableSubtitles,
             sponsorBlockEnabled=runtime.settings.enableSponsorBlock,
             mobileTranscodeEnabled=runtime.settings.enableMobileTranscode,
@@ -1030,7 +1038,7 @@ def create_app(
         )
         return JSONResponse(
             content=payload.model_dump(mode="json"),
-            headers={"Cache-Control": "public, max-age=30"},
+            headers={"Cache-Control": "no-store" if rooms_on else "public, max-age=30"},
         )
 
     @app.get("/api/v1/catalog.json")
@@ -1350,15 +1358,18 @@ def create_app(
         )
 
     # ------------------------------------------------------------------
-    # Web-Remote Rooms (v1.4): 16 isolated channels + QR codes
+    # Web-Remote Rooms (v1.4/v1.7): 512 isolated channels + 512 shared dynamic slots + QR codes
     # ------------------------------------------------------------------
 
     @app.get("/api/v1/rooms/{room}/state.json")
-    async def get_room_state(room: int) -> JSONResponse:
+    async def get_room_state(
+        room: int,
+        peek: bool = Query(default=False),
+    ) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
         try:
-            state = runtime.room_manager.get_state(room)
+            state = runtime.room_manager.get_state(room, mark_polled=not peek)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
         return JSONResponse(content=state, headers={"Cache-Control": "no-store"})
@@ -1479,7 +1490,7 @@ def create_app(
         except RoomError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
-        state = runtime.room_manager.get_state(room)
+        state = runtime.room_manager.get_state(room, mark_polled=False)
         return JSONResponse(
             status_code=201,
             content={
@@ -1487,6 +1498,7 @@ def create_app(
                 "room": target.room,
                 "slot": target.slot,
                 "globalSlot": target.global_slot,
+                "dynSlot": target.dyn_slot,
                 "seq": target.seq,
                 "revision": state["revision"],
                 "item": target.to_state_item(),
@@ -1532,6 +1544,61 @@ def create_app(
         return JSONResponse(
             content={"ok": True, "room": room, "cleared": cleared},
             headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/dyn/{platform}/{slot}", methods=["GET", "HEAD"])
+    async def resolve_dynamic_slot_media(
+        platform: str,
+        slot: int,
+        request: Request,
+        mode: Literal["auto", "redirect", "proxy"] = Query(default="auto"),
+        audioLang: str = Query(default="auto", max_length=16),
+    ):
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if platform not in VALID_PLATFORMS:
+            return _error_response(
+                400,
+                "UNSUPPORTED_PLATFORM",
+                f"Unsupported platform '{platform}'. Expected one of: pc, android, ios.",
+            )
+        if slot < 0 or slot >= MAX_DYNAMIC_SLOTS:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Dynamic slot {slot} is out of valid range 0..{MAX_DYNAMIC_SLOTS - 1}.",
+                details={"slot": slot},
+            )
+        if mode == "proxy" and not runtime.settings.proxyMode:
+            return _error_response(403, "INVALID_URL", "Stream proxy mode is disabled on this server.")
+
+        try:
+            target = runtime.room_manager.get_dynamic_slot(slot)
+        except (RoomNotFoundError, RoomSlotNotFoundError) as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        if target is None:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Dynamic slot {slot} is not assigned.",
+                details={"slot": slot},
+            )
+
+        typed_platform: Platform = platform  # type: ignore[assignment]
+        is_direct_server_stream = any(
+            marker in target.source_url for marker in ("/Videos/", "/Audio/", "/Items/")
+        )
+        return await _resolve_and_respond_media(
+            runtime,
+            request,
+            source_url=target.source_url,
+            title=target.title,
+            media_type=target.media_type,
+            platform=typed_platform,
+            mode=mode,
+            audio_lang=audioLang,
+            direct_passthrough=is_direct_server_stream,
         )
 
     @app.api_route("/api/v1/rooms/{room}/{platform}/{slot}", methods=["GET", "HEAD"])

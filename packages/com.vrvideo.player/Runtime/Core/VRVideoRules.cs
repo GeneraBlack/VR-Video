@@ -31,7 +31,8 @@ namespace VRVideo
         public const int SERVER_LIST_PAGE_SIZE = 64;
         public const int MAX_SERVER_LIST_PAGES = 32;
         public const int MAX_QUEUE_SIZE = 32;
-        public const int MAX_ROOMS = 16;
+        public const int MAX_ROOMS = 512;
+        public const int MAX_DYNAMIC_SLOTS = 512;
         public const int MAX_ROOM_SLOTS = 16;
         public const int MAX_PENDING_QUEUE = 8;
 
@@ -1088,6 +1089,66 @@ namespace VRVideo
             if (page < 0) page = 0;
             if (page >= totalPages) page = totalPages - 1;
             return page;
+        }
+
+        /// <summary>
+        /// Picks a collision-free remote room index in [0..maxRooms-1] from the server's
+        /// suggestedFreeRooms list, starting at a deterministic offset from fallbackRandomIndex
+        /// so concurrent joining instances spread out cleanly. Falls back to modulo random
+        /// when the list is empty or contains no in-range room IDs.
+        /// </summary>
+        public static int PickSuggestedFreeRoom(int[] suggestedRooms, int maxRooms, int fallbackRandomIndex)
+        {
+            if (maxRooms <= 0)
+            {
+                return -1;
+            }
+
+            int safeIndex = fallbackRandomIndex;
+            if (safeIndex == int.MinValue)
+            {
+                safeIndex = 0;
+            }
+            else if (safeIndex < 0)
+            {
+                safeIndex = -safeIndex;
+            }
+
+            if (suggestedRooms != null && suggestedRooms.Length > 0)
+            {
+                int len = suggestedRooms.Length;
+                int start = safeIndex % len;
+                for (int i = 0; i < len; i++)
+                {
+                    int candidate = suggestedRooms[(start + i) % len];
+                    if (candidate >= 0 && candidate < maxRooms)
+                    {
+                        return candidate;
+                    }
+                }
+            }
+
+            return safeIndex % maxRooms;
+        }
+
+        /// <summary>
+        /// Formats a 0-based room ID into a 1-based display string ("01".."09" for 0..8,
+        /// and "10".."512" for >= 9).
+        /// </summary>
+        public static string FormatRoomNumber(int roomId)
+        {
+            if (roomId < 0)
+            {
+                return "00";
+            }
+
+            int displayNum = roomId + 1;
+            if (displayNum < 10)
+            {
+                return "0" + displayNum.ToString();
+            }
+
+            return displayNum.ToString();
         }
     }
 }

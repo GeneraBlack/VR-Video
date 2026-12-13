@@ -73,12 +73,17 @@ namespace VRVideo
         public VRCUrl[] subtitleSlotUrls;
         public VRCUrl[] serverListSubtitleSlotUrls;
 
-        [Header("Optional Pre-Baked Web-Remote Rooms (16 Rooms x 16 Slots, v1.4+)")]
+        [Header("Optional Pre-Baked Web-Remote Rooms (Up to 512 Rooms, v1.4+/v1.7+)")]
         public VRCUrl[] roomStateUrls;
         public VRCUrl[] roomQrUrls;
         public VRCUrl[] roomPcSlots;
         public VRCUrl[] roomAndroidSlots;
         public VRCUrl[] roomIosSlots;
+
+        [Header("Optional Pre-Baked Shared Dynamic Media Pool (512 Slots, v1.7+)")]
+        public VRCUrl[] dynamicPcSlots;
+        public VRCUrl[] dynamicAndroidSlots;
+        public VRCUrl[] dynamicIosSlots;
 
         [Header("Connected Core Controller")]
         public VRVideoPlayerCore core;
@@ -102,8 +107,10 @@ namespace VRVideo
         [HideInInspector] public string[] domainOverrideKeys;
         [HideInInspector] public int[] domainOverrideBackends;
 
-        // Additive remote feature flags (v1.3-v1.5)
+        // Additive remote feature flags (v1.3-v1.7)
         [HideInInspector] public int remoteRoomsCount = VRVideoRules.MAX_ROOMS;
+        [HideInInspector] public int remoteDynamicSlotCount = 0;
+        [HideInInspector] public int[] remoteSuggestedFreeRooms = new int[0];
         [HideInInspector] public bool remoteSubtitlesEnabled = true;
         [HideInInspector] public bool remoteSponsorBlockEnabled = false;
         [HideInInspector] public bool remoteMobileTranscodeEnabled = false;
@@ -186,6 +193,7 @@ namespace VRVideo
         [HideInInspector] public bool roomStatePinProtected = false;
         [HideInInspector] public int roomStateItemCount = 0;
         [HideInInspector] public int[] roomStateItemSlots = new int[0];
+        [HideInInspector] public int[] roomStateItemDynSlots = new int[0];
         [HideInInspector] public int[] roomStateItemSeqs = new int[0];
         [HideInInspector] public string[] roomStateItemTitles = new string[0];
         [HideInInspector] public int[] roomStateItemMediaTypes = new int[0];
@@ -474,12 +482,47 @@ namespace VRVideo
 #endif
         }
 
+        private VRCUrl[] GetActiveDynamicSlotPool()
+        {
+#if UNITY_ANDROID
+            if (dynamicAndroidSlots != null && dynamicAndroidSlots.Length > 0) return dynamicAndroidSlots;
+            return dynamicPcSlots;
+#elif UNITY_IOS
+            if (dynamicIosSlots != null && dynamicIosSlots.Length > 0) return dynamicIosSlots;
+            return dynamicPcSlots;
+#else
+            return dynamicPcSlots;
+#endif
+        }
+
+        public bool HasBakedDynamicSlots()
+        {
+            if (!enableRemoteService) return false;
+            VRCUrl[] activePool = GetActiveDynamicSlotPool();
+            return activePool != null &&
+                   activePool.Length > 0 &&
+                   activePool[0] != null &&
+                   !string.IsNullOrEmpty(activePool[0].Get());
+        }
+
+        public VRCUrl GetDynamicSlotUrl(int dynSlot)
+        {
+            if (dynSlot < 0 || dynSlot >= VRVideoRules.MAX_DYNAMIC_SLOTS) return VRCUrl.Empty;
+            VRCUrl[] activePool = GetActiveDynamicSlotPool();
+            if (activePool == null || dynSlot >= activePool.Length)
+            {
+                return VRCUrl.Empty;
+            }
+            return activePool[dynSlot] != null ? activePool[dynSlot] : VRCUrl.Empty;
+        }
+
         public bool HasBakedRoomSlots()
         {
+            if (!enableRemoteService) return false;
+            if (roomStateUrls == null || roomStateUrls.Length == 0) return false;
+            if (HasBakedDynamicSlots()) return true;
             VRCUrl[] pool = GetActiveRoomSlotPool();
-            return enableRemoteService &&
-                   pool != null && pool.Length > 0 &&
-                   roomStateUrls != null && roomStateUrls.Length > 0;
+            return pool != null && pool.Length > 0;
         }
 
         public string GetRoomPortalUrlDisplay(int roomId)
@@ -1458,7 +1501,8 @@ namespace VRVideo
             remoteNotice = ReadString(root, "notice", "");
 
             // Optional top-level and/or nested features flags (Protocol v1 additive)
-            remoteRoomsCount = ReadInt(root, "remoteRoomsCount", remoteRoomsCount, 0, VRVideoRules.MAX_ROOMS);
+            remoteRoomsCount = ReadInt(root, "remoteRoomsCount", VRVideoRules.MAX_ROOMS, 0, VRVideoRules.MAX_ROOMS);
+            remoteDynamicSlotCount = ReadInt(root, "dynamicSlotCount", 0, 0, VRVideoRules.MAX_DYNAMIC_SLOTS);
             remoteSubtitlesEnabled = ReadBool(root, "subtitlesEnabled", remoteSubtitlesEnabled);
             remoteSponsorBlockEnabled = ReadBool(root, "sponsorBlockEnabled", remoteSponsorBlockEnabled);
             remoteMobileTranscodeEnabled = ReadBool(root, "mobileTranscodeEnabled", remoteMobileTranscodeEnabled);
@@ -1469,10 +1513,43 @@ namespace VRVideo
             {
                 DataDictionary feats = featToken.DataDictionary;
                 remoteRoomsCount = ReadInt(feats, "remoteRoomsCount", remoteRoomsCount, 0, VRVideoRules.MAX_ROOMS);
+                remoteDynamicSlotCount = ReadInt(feats, "dynamicSlotCount", remoteDynamicSlotCount, 0, VRVideoRules.MAX_DYNAMIC_SLOTS);
                 remoteSubtitlesEnabled = ReadBool(feats, "subtitlesEnabled", remoteSubtitlesEnabled);
                 remoteSponsorBlockEnabled = ReadBool(feats, "sponsorBlockEnabled", remoteSponsorBlockEnabled);
                 remoteMobileTranscodeEnabled = ReadBool(feats, "mobileTranscodeEnabled", remoteMobileTranscodeEnabled);
                 remotePreferredAudioLang = ReadString(feats, "preferredAudioLang", remotePreferredAudioLang);
+            }
+
+            DataToken freeRoomsToken;
+            if (root.TryGetValue("suggestedFreeRooms", out freeRoomsToken) && freeRoomsToken.TokenType == TokenType.DataList)
+            {
+                DataList freeList = freeRoomsToken.DataList;
+                int rawCount = freeList.Count;
+                if (rawCount > VRVideoRules.MAX_ROOMS) rawCount = VRVideoRules.MAX_ROOMS;
+                int[] tempFree = new int[rawCount];
+                int validFree = 0;
+                for (int i = 0; i < rawCount; i++)
+                {
+                    DataToken item = freeList[i];
+                    if (item.TokenType == TokenType.Double)
+                    {
+                        int rVal = (int)item.Double;
+                        if (rVal < 0) rVal = 0;
+                        if (rVal >= VRVideoRules.MAX_ROOMS) rVal = VRVideoRules.MAX_ROOMS - 1;
+                        tempFree[validFree] = rVal;
+                        validFree++;
+                    }
+                }
+                int[] trimmedFree = new int[validFree];
+                for (int i = 0; i < validFree; i++)
+                {
+                    trimmedFree[i] = tempFree[i];
+                }
+                remoteSuggestedFreeRooms = trimmedFree;
+            }
+            else
+            {
+                remoteSuggestedFreeRooms = new int[0];
             }
 
             DataToken defaultsToken;
@@ -2082,6 +2159,7 @@ namespace VRVideo
             if (count > VRVideoRules.MAX_ROOM_SLOTS) count = VRVideoRules.MAX_ROOM_SLOTS;
 
             int[] slots = new int[count];
+            int[] dynSlots = new int[count];
             int[] seqs = new int[count];
             string[] titles = new string[count];
             int[] mTypes = new int[count];
@@ -2101,6 +2179,7 @@ namespace VRVideo
                 if (slot < 0) continue;
 
                 slots[cursor] = slot;
+                dynSlots[cursor] = ReadInt(d, "dynSlot", -1, -1, VRVideoRules.MAX_DYNAMIC_SLOTS - 1);
                 seqs[cursor] = ReadInt(d, "seq", 0, 0, 2000000000);
                 titles[cursor] = ReadString(d, "title", "Room #" + (room + 1).ToString() + " Slot " + slot.ToString());
                 mTypes[cursor] = VRVideoRules.ParseMediaTypeString(ReadString(d, "mediaType", "video"));
@@ -2117,6 +2196,7 @@ namespace VRVideo
             roomStatePinProtected = pinProtected;
             roomStateItemCount = cursor;
             roomStateItemSlots = slots;
+            roomStateItemDynSlots = dynSlots;
             roomStateItemSeqs = seqs;
             roomStateItemTitles = titles;
             roomStateItemMediaTypes = mTypes;

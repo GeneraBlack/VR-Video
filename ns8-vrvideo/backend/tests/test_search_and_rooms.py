@@ -289,7 +289,11 @@ def test_rooms_isolation_slot_rotation_and_schema_validation() -> None:
     with pytest.raises(RoomNotFoundError):
         mgr.get_state(-1)
     with pytest.raises(RoomNotFoundError):
-        mgr.get_state(16)
+        mgr.get_state(512)
+
+    # Room 16 and Room 511 are now valid in 512-room v1.7.0 architecture
+    validator.validate(mgr.get_state(16))
+    validator.validate(mgr.get_state(511))
 
     # Empty initial state validates cleanly
     empty_state = mgr.get_state(0)

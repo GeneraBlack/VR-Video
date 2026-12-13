@@ -272,10 +272,11 @@ def test_portal_routes_csp_config_health_and_enriched_catalog(tmp_path: Path) ->
             assert r.headers["x-content-type-options"] == "nosniff"
             assert r.headers["x-frame-options"] == "DENY"
 
-        assert client.get("/remote/99").status_code == 404
+        assert client.get("/remote/99").status_code == 200
+        assert client.get("/remote/513").status_code == 404
 
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "1.6.6"
+        assert health["serverVersion"] == "1.7.0"
         assert health["enablePublicSearch"] is True
         assert health["enableWebRemoteRooms"] is True
         assert health["subtitlesEnabled"] is True
@@ -283,8 +284,8 @@ def test_portal_routes_csp_config_health_and_enriched_catalog(tmp_path: Path) ->
 
         cfg = client.get("/api/v1/config.json").json()
         _validator("config").validate(cfg)
-        assert cfg["serverVersion"] == "1.6.6"
-        assert cfg["remoteRoomsCount"] == 16
+        assert cfg["serverVersion"] == "1.7.0"
+        assert cfg["remoteRoomsCount"] == 512
         assert cfg["subtitlesEnabled"] is True
         assert cfg["sponsorBlockEnabled"] is True
         assert cfg["mobileTranscodeEnabled"] is False

@@ -109,7 +109,21 @@
     "remoteRoomsCount": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 16
+      "maximum": 512
+    },
+    "dynamicSlotCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 512
+    },
+    "suggestedFreeRooms": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 511
+      }
     },
     "subtitlesEnabled": {
       "type": "boolean"
@@ -131,7 +145,12 @@
         "remoteRoomsCount": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 16
+          "maximum": 512
+        },
+        "dynamicSlotCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 512
         },
         "subtitlesEnabled": {
           "type": "boolean"

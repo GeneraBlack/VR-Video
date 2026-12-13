@@ -42,22 +42,22 @@ def _build_app(tmp_path: Path):
     )
 
 
-def test_server_version_bumped_to_1_6_6(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "1.6.6"
+def test_server_version_bumped_to_1_7_0(tmp_path: Path) -> None:
+    assert SERVER_VERSION == "1.7.0"
     assert PROTOCOL_VERSION == 1
 
     app = _build_app(tmp_path)
     with TestClient(app) as client:
         health = client.get("/api/v1/health")
         assert health.status_code == 200
-        assert health.json()["serverVersion"] == "1.6.6"
+        assert health.json()["serverVersion"] == "1.7.0"
         assert health.json()["protocolVersion"] == 1
 
         cfg = client.get("/api/v1/config.json")
         assert cfg.status_code == 200
         cfg_json = cfg.json()
         _validator("config").validate(cfg_json)
-        assert cfg_json["serverVersion"] == "1.6.6"
+        assert cfg_json["serverVersion"] == "1.7.0"
 
 
 def test_room_manager_play_now_default_and_explicit_flags() -> None:

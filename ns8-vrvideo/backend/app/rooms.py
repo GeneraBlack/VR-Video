@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import io
+import random
 import re
 import time
 from collections import OrderedDict
@@ -17,11 +18,13 @@ from .community import default_title_from_url, sanitize_text
 from .models import MediaType, PreferredBackend, utc_now_iso
 from .search import redact_api_key
 
-MAX_ROOMS = 16
+MAX_ROOMS = 512
 SLOTS_PER_ROOM = 16
-TOTAL_ROOM_SLOTS = MAX_ROOMS * SLOTS_PER_ROOM  # 256 baked slots per platform
+TOTAL_ROOM_SLOTS = MAX_ROOMS * SLOTS_PER_ROOM  # 8192 legacy room-slot addresses
+MAX_DYNAMIC_SLOTS = 512
 DEFAULT_INACTIVITY_TTL_SECONDS = 12 * 3600  # 12 hours
-MAX_QR_CACHE_ENTRIES = 64
+DEFAULT_ACTIVE_POLL_WINDOW_SECONDS = 90.0
+MAX_QR_CACHE_ENTRIES = 128
 
 _PIN_PATTERN = re.compile(r"^\d{4}$")
 
@@ -41,10 +44,11 @@ class RoomNotFoundError(RoomError):
 
 class RoomSlotNotFoundError(RoomError):
     def __init__(self, room_id: int, slot: int) -> None:
-        super().__init__(
-            f"Room {room_id} slot {slot} is not assigned or out of range 0..{SLOTS_PER_ROOM - 1}.",
-            status_code=404,
-        )
+        if room_id < 0:
+            msg = f"Dynamic slot {slot} is not assigned or out of range 0..{MAX_DYNAMIC_SLOTS - 1}."
+        else:
+            msg = f"Room {room_id} slot {slot} is not assigned or out of range 0..{SLOTS_PER_ROOM - 1}."
+        super().__init__(msg, status_code=404)
 
 
 class RoomPinError(RoomError):
@@ -92,11 +96,14 @@ class RoomMediaTarget:
     has_thumbnail: bool = False
     has_subtitles: bool = False
     play_now: bool = False
+    dyn_slot: int = -1
+    enqueued_mono: float = 0.0
 
     def to_state_item(self) -> dict[str, Any]:
         return {
             "slot": self.slot,
             "globalSlot": self.global_slot,
+            "dynSlot": self.dyn_slot,
             "seq": self.seq,
             "title": self.title,
             "artist": self.artist,
@@ -120,6 +127,7 @@ class _RoomChannel:
     pin: str = ""
     updated_at: str = field(default_factory=utc_now_iso)
     last_activity_mono: float = 0.0
+    last_poll_mono: float = -1e9
     has_activity: bool = False
     slots: dict[int, RoomMediaTarget] = field(default_factory=dict)
 
@@ -138,24 +146,30 @@ def generate_room_qr_png(url: str, *, scale: int = 8, border: int = 2) -> bytes:
 
 
 class RoomManager:
-    """Manages 16 isolated Web-Remote room channels (16 rotating slots each = 256/platform)."""
+    """Manages 512 isolated Web-Remote rooms backed by a shared 512-slot rotating media pool."""
 
     def __init__(
         self,
         *,
         max_rooms: int = MAX_ROOMS,
         slots_per_room: int = SLOTS_PER_ROOM,
+        max_dynamic_slots: int = MAX_DYNAMIC_SLOTS,
         inactivity_ttl_seconds: float = DEFAULT_INACTIVITY_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.max_rooms = max(1, min(int(max_rooms), MAX_ROOMS))
         self.slots_per_room = max(1, min(int(slots_per_room), SLOTS_PER_ROOM))
+        self.max_dynamic_slots = max(1, min(int(max_dynamic_slots), MAX_DYNAMIC_SLOTS))
         self._inactivity_ttl_seconds = max(1.0, float(inactivity_ttl_seconds))
         self._clock = clock
         self._rooms: dict[int, _RoomChannel] = {
             rid: _RoomChannel(room_id=rid, last_activity_mono=self._clock())
             for rid in range(self.max_rooms)
         }
+        self._dyn_slots: dict[int, RoomMediaTarget] = {}
+        self._dyn_cursor: int = 0
+        self._dyn_alloc_order: dict[int, int] = {}
+        self._dyn_alloc_counter: int = 0
         self._qr_cache: OrderedDict[tuple[int, str, int, int], bytes] = OrderedDict()
 
     def validate_room_id(self, room_id: int) -> int:
@@ -168,12 +182,39 @@ class RoomManager:
             raise RoomSlotNotFoundError(room_id, int(slot) if isinstance(slot, int) else -1)
         return slot
 
+    def _release_room_dyn_slots(self, room_id: int) -> None:
+        stale_keys = [ds for ds, tgt in self._dyn_slots.items() if tgt.room == room_id]
+        for ds in stale_keys:
+            del self._dyn_slots[ds]
+            self._dyn_alloc_order.pop(ds, None)
+
+    def _allocate_dyn_slot(self) -> int:
+        if len(self._dyn_slots) >= self.max_dynamic_slots:
+            self.cleanup_expired()
+
+        if len(self._dyn_slots) < self.max_dynamic_slots:
+            for offset in range(self.max_dynamic_slots):
+                candidate = (self._dyn_cursor + offset) % self.max_dynamic_slots
+                if candidate not in self._dyn_slots:
+                    self._dyn_cursor = (candidate + 1) % self.max_dynamic_slots
+                    return candidate
+
+        # All dynamic slots occupied: evict the least-recently-enqueued track so actively
+        # playing tracks across other rooms stay valid as long as possible.
+        oldest = min(
+            range(self.max_dynamic_slots),
+            key=lambda s: (self._dyn_slots[s].enqueued_mono, self._dyn_alloc_order.get(s, 0)),
+        )
+        self._dyn_cursor = (oldest + 1) % self.max_dynamic_slots
+        return oldest
+
     def _check_expiry(self, room: _RoomChannel) -> bool:
         if not room.has_activity:
             return False
         now = self._clock()
         if (now - room.last_activity_mono) >= self._inactivity_ttl_seconds:
             room.slots.clear()
+            self._release_room_dyn_slots(room.room_id)
             room.pin = ""
             room.has_activity = False
             room.revision += 1
@@ -228,6 +269,7 @@ class RoomManager:
             raise RoomPinError("Invalid room PIN.", status_code=403)
         cleared = len(room.slots)
         room.slots.clear()
+        self._release_room_dyn_slots(rid)
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
@@ -277,6 +319,8 @@ class RoomManager:
         slot = (seq - 1) % self.slots_per_room
         global_slot = rid * self.slots_per_room + slot
         now_iso = utc_now_iso()
+        now_mono = self._clock()
+        dyn_slot = self._allocate_dyn_slot()
 
         target = RoomMediaTarget(
             room=rid,
@@ -296,12 +340,17 @@ class RoomManager:
             has_thumbnail=bool(clean_thumb),
             has_subtitles=bool(has_subtitles),
             play_now=bool(play_now),
+            dyn_slot=dyn_slot,
+            enqueued_mono=now_mono,
         )
 
         room.slots[slot] = target
+        self._dyn_slots[dyn_slot] = target
+        self._dyn_alloc_counter += 1
+        self._dyn_alloc_order[dyn_slot] = self._dyn_alloc_counter
         room.revision += 1
         room.updated_at = now_iso
-        room.last_activity_mono = self._clock()
+        room.last_activity_mono = now_mono
         room.has_activity = True
         return target
 
@@ -311,6 +360,25 @@ class RoomManager:
         room = self._rooms[rid]
         self._check_expiry(room)
         return room.slots.get(sid)
+
+    def get_dynamic_slot(self, dyn_slot: int) -> RoomMediaTarget | None:
+        if (
+            not isinstance(dyn_slot, int)
+            or isinstance(dyn_slot, bool)
+            or dyn_slot < 0
+            or dyn_slot >= self.max_dynamic_slots
+        ):
+            raise RoomSlotNotFoundError(
+                -1,
+                int(dyn_slot) if isinstance(dyn_slot, int) and not isinstance(dyn_slot, bool) else -1,
+            )
+        target = self._dyn_slots.get(dyn_slot)
+        if target is None:
+            return None
+        owner_room = self._rooms.get(target.room)
+        if owner_room is not None and self._check_expiry(owner_room):
+            return self._dyn_slots.get(dyn_slot)
+        return target
 
     def get_global_slot(self, global_slot: int) -> RoomMediaTarget | None:
         if (
@@ -324,14 +392,18 @@ class RoomManager:
         sid = global_slot % self.slots_per_room
         return self.get_slot(rid, sid)
 
-    def get_state(self, room_id: int) -> dict[str, Any]:
+    def get_state(self, room_id: int, *, mark_polled: bool = True) -> dict[str, Any]:
         """Return Protocol v1 `room_state.schema.json` payload for the given room."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
 
+        now = self._clock()
+        if mark_polled:
+            room.last_poll_mono = now
+
         ordered = sorted(room.slots.values(), key=lambda t: t.seq)
-        remaining = max(0.0, self._inactivity_ttl_seconds - (self._clock() - room.last_activity_mono))
+        remaining = max(0.0, self._inactivity_ttl_seconds - (now - room.last_activity_mono))
         expires_dt = datetime.now(timezone.utc) + timedelta(seconds=remaining)
         expires_iso = expires_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
@@ -345,6 +417,85 @@ class RoomManager:
             "pinProtected": bool(room.pin),
             "items": [t.to_state_item() for t in ordered],
         }
+
+    def is_room_busy(
+        self,
+        room_id: int,
+        *,
+        active_poll_window_seconds: float = DEFAULT_ACTIVE_POLL_WINDOW_SECONDS,
+    ) -> bool:
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if room.has_activity:
+            return True
+        window = max(0.0, float(active_poll_window_seconds))
+        return (self._clock() - room.last_poll_mono) < window
+
+    def active_polled_room_count(
+        self,
+        *,
+        active_poll_window_seconds: float = DEFAULT_ACTIVE_POLL_WINDOW_SECONDS,
+    ) -> int:
+        self.cleanup_expired()
+        now = self._clock()
+        window = max(0.0, float(active_poll_window_seconds))
+        return sum(1 for r in self._rooms.values() if (now - r.last_poll_mono) < window)
+
+    def suggest_free_rooms(
+        self,
+        count: int = 8,
+        *,
+        active_poll_window_seconds: float = DEFAULT_ACTIVE_POLL_WINDOW_SECONDS,
+    ) -> list[int]:
+        """Return up to `count` shuffled free rooms, gracefully falling back under extreme load."""
+        self.cleanup_expired()
+        target_count = max(0, min(int(count), self.max_rooms))
+        if target_count == 0:
+            return []
+
+        now = self._clock()
+        window = max(0.0, float(active_poll_window_seconds))
+        rng = random.SystemRandom()
+
+        free_rooms = [
+            rid
+            for rid in range(self.max_rooms)
+            if not self.is_room_busy(rid, active_poll_window_seconds=window)
+        ]
+        if len(free_rooms) >= target_count:
+            return rng.sample(free_rooms, target_count)
+
+        chosen: list[int] = rng.sample(free_rooms, len(free_rooms)) if free_rooms else []
+        chosen_set = set(chosen)
+
+        # First fallback tier: rooms not actively polled within the window (least-recently-polled first)
+        unpolled_busy = [
+            rid
+            for rid in range(self.max_rooms)
+            if rid not in chosen_set and (now - self._rooms[rid].last_poll_mono) >= window
+        ]
+        unpolled_busy.sort(
+            key=lambda rid: (self._rooms[rid].last_poll_mono, self._rooms[rid].last_activity_mono)
+        )
+        for rid in unpolled_busy:
+            if len(chosen) >= target_count:
+                break
+            chosen.append(rid)
+            chosen_set.add(rid)
+
+        # Final fallback tier: extreme load (all rooms actively polled) -> oldest polled overall
+        if len(chosen) < target_count:
+            remaining = [rid for rid in range(self.max_rooms) if rid not in chosen_set]
+            remaining.sort(
+                key=lambda rid: (self._rooms[rid].last_poll_mono, self._rooms[rid].last_activity_mono)
+            )
+            for rid in remaining:
+                if len(chosen) >= target_count:
+                    break
+                chosen.append(rid)
+
+        return chosen
 
     def active_room_count(self) -> int:
         self.cleanup_expired()

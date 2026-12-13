@@ -123,11 +123,13 @@ def test_config_additive_feature_flags_and_nested_features() -> None:
     # Existing v1.0 fixture MUST still pass
     validator.validate(_load_json(FIXTURES_DIR / "config.valid.json"))
 
-    # Top-level optional flags
+    # Top-level optional flags (v1.7.0: 512 rooms + 512 dynamic slots + suggestedFreeRooms)
     top_level = _load_json(FIXTURES_DIR / "config.valid.json")
     top_level.update(
         {
-            "remoteRoomsCount": 16,
+            "remoteRoomsCount": 512,
+            "dynamicSlotCount": 512,
+            "suggestedFreeRooms": [0, 42, 511],
             "subtitlesEnabled": True,
             "sponsorBlockEnabled": False,
             "mobileTranscodeEnabled": False,
@@ -139,7 +141,8 @@ def test_config_additive_feature_flags_and_nested_features() -> None:
     # Nested features object
     nested = _load_json(FIXTURES_DIR / "config.valid.json")
     nested["features"] = {
-        "remoteRoomsCount": 16,
+        "remoteRoomsCount": 512,
+        "dynamicSlotCount": 512,
         "subtitlesEnabled": True,
         "sponsorBlockEnabled": True,
         "mobileTranscodeEnabled": True,
@@ -147,11 +150,23 @@ def test_config_additive_feature_flags_and_nested_features() -> None:
     }
     validator.validate(nested)
 
-    # Reject out-of-range remoteRoomsCount
+    # Reject out-of-range remoteRoomsCount (> 512)
     bad_rooms = _load_json(FIXTURES_DIR / "config.valid.json")
-    bad_rooms["remoteRoomsCount"] = 32
+    bad_rooms["remoteRoomsCount"] = 513
     with pytest.raises(ValidationError):
         validator.validate(bad_rooms)
+
+    # Reject out-of-range dynamicSlotCount (> 512)
+    bad_dyn = _load_json(FIXTURES_DIR / "config.valid.json")
+    bad_dyn["dynamicSlotCount"] = 513
+    with pytest.raises(ValidationError):
+        validator.validate(bad_dyn)
+
+    # Reject out-of-range suggestedFreeRooms entry (> 511)
+    bad_suggested = _load_json(FIXTURES_DIR / "config.valid.json")
+    bad_suggested["suggestedFreeRooms"] = [0, 512]
+    with pytest.raises(ValidationError):
+        validator.validate(bad_suggested)
 
     # Reject invalid preferredAudioLang
     bad_lang = _load_json(FIXTURES_DIR / "config.valid.json")
@@ -164,7 +179,7 @@ def test_room_state_schema_validates_valid_and_rejects_invalid() -> None:
     validator = _validator("room_state")
     valid = {
         "protocolVersion": 1,
-        "room": 4,
+        "room": 511,
         "revision": 7,
         "updatedAt": "2026-12-13T10:00:00Z",
         "expiresAt": "2026-12-13T22:00:00Z",
@@ -173,7 +188,8 @@ def test_room_state_schema_validates_valid_and_rejects_invalid() -> None:
         "items": [
             {
                 "slot": 0,
-                "globalSlot": 64,
+                "globalSlot": 8176,
+                "dynSlot": 511,
                 "seq": 1,
                 "title": "Sample Stream",
                 "artist": "Creator",
@@ -184,6 +200,7 @@ def test_room_state_schema_validates_valid_and_rejects_invalid() -> None:
                 "addedAt": "2026-12-13T10:00:00Z",
                 "hasThumbnail": True,
                 "hasSubtitles": False,
+                "playNow": True,
                 "sourceUrl": "https://media.example.com/video.mp4",
             }
         ],
@@ -191,10 +208,15 @@ def test_room_state_schema_validates_valid_and_rejects_invalid() -> None:
     }
     validator.validate(valid)
 
-    # Out-of-range room id (must be 0..15)
-    bad_room = dict(valid, room=16)
+    # Out-of-range room id (must be 0..511)
+    bad_room = dict(valid, room=512)
     with pytest.raises(ValidationError):
         validator.validate(bad_room)
+
+    # Out-of-range dynSlot id (must be -1..511)
+    bad_dyn_slot = dict(valid, items=[dict(valid["items"][0], dynSlot=512)])
+    with pytest.raises(ValidationError):
+        validator.validate(bad_dyn_slot)
 
     # Out-of-range slot id (must be 0..15)
     bad_slot = dict(valid, items=[dict(valid["items"][0], slot=16)])

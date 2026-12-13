@@ -17,11 +17,12 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat Showcase & Documentation World (v1.6.5)
+    /// Builds a complete, ready-to-upload English VRChat Showcase & Documentation World (v1.7.0)
     /// (PC, Quest/Android, iOS) demonstrating all VR-Video differentiation features:
-    /// YouTube VOD/Live & Twitch Livestreams, Full 2,048-Item In-World Search & Series -> Season -> Episode Grouping,
-    /// Copyable Short /r/1..16 Remote URLs + Side QR, Cover-Art + 5 GPU Visualizer themes, Real-Time GPU Ambilight,
-    /// 3D SBS/OU Cinema & Comfort, Synced SRT/VTT Subtitles, YouTube Chapters & SponsorBlock,
+    /// 512 Collision-Free Auto-Assigned Rooms + 512 Shared Media Pool, Full 2,048-Item In-World Search
+    /// & Series -> Season -> Episode Grouping, YouTube VOD/Live, Twitch Livestreams, Jellyfin FLAC-to-MP3 Audio,
+    /// Copyable Short /r/1..512 Remote URLs + Side QR & 1-Click New Room, Cover-Art + 5 GPU Visualizer themes,
+    /// Real-Time GPU Ambilight, 3D SBS/OU Cinema & Comfort, Synced SRT/VTT Subtitles, YouTube Chapters & SponsorBlock,
     /// Quest/iOS Smart-Transcode, Fair-Queue / Vote-to-Skip / Approval, and 3 Drop-In Creator Prefab Skins.
     /// </summary>
     public static class VRVideoTestWorldBuilder
@@ -167,7 +168,7 @@ namespace VRVideo.TestWorld
             VRVideoSubtitleController subtitleCtrl = rig.GetComponent<VRVideoSubtitleController>();
             VRVideoUIController uiCtrl = rig.GetComponentInChildren<VRVideoUIController>(true);
 
-            // Bake https://vrvideo.bls-isp.net as automatic NS8 fallback + 2,048 Server-List slots + thumbs/subs/16 remote rooms
+            // Bake https://vrvideo.bls-isp.net as automatic NS8 fallback + 2,048 Server-List slots + thumbs/subs + 512 Rooms + 512 Shared Slots
             if (remote != null)
             {
                 VRVideoSetupWindow.BakeNs8Slots(remote, "https://vrvideo.bls-isp.net", VRVideoRules.MAX_SLOTS, VRVideoRules.MAX_SERVER_LIST_SLOTS);
@@ -641,8 +642,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(6.6f, 0.62f),
                 cyan,
-                "VR-VIDEO v1.6.5  |  NEXT-GEN VRCHAT CINEMA, LIVESTREAMS & VISUALIZER",
-                "Full 2,048-Item In-World Search  |  Series -> Season -> Episode Grouping  |  /r/1..16 QR  |  Ambilight  |  CC",
+                "VR-VIDEO v1.7.0  |  NEXT-GEN VRCHAT CINEMA, LIVESTREAMS & VISUALIZER",
+                "512 Collision-Free Rooms + 512 Shared Media Pool  |  2,048-Item Search & Series  |  YouTube / Twitch / FLAC-to-MP3",
                 frameMat);
 
             // 2. Side Screen Sync Plaque above SideWallScreen
@@ -665,8 +666,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(0.86f, 0.34f),
                 emerald,
-                "VR-VIDEO v1.6.5 CONTROL DECK",
-                "4 Tabs  |  Full 2,048-Item Search & Series Folders  |  /r/ URL & QR",
+                "VR-VIDEO v1.7.0 CONTROL DECK",
+                "4 Tabs  |  512 Auto-Assigned Rooms  |  2,048-Item Search & Series",
                 frameMat);
 
             // 4. Front-Left Freestanding Welcome Monolith (faces SpawnPoint directly)
@@ -677,13 +678,13 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -35f, 0f),
                 new Vector2(3.4f, 2.05f),
                 cyan,
-                "WELCOME  |  VR-VIDEO v1.6.5 SHOWCASE",
-                "VR-First Cinema, Full 2,048-Item Search & Series Grouping",
-                "<b>VR-Video v1.6.5</b> is an open, update-stable VRChat cinema, livestream, and club player built for PC, Quest/Android, and iOS -- 100% usable inside VR without a phone, with optional NethServer 8 (NS8) superpowers:\n\n" +
+                "WELCOME  |  VR-VIDEO v1.7.0 SHOWCASE",
+                "512 Collision-Free Rooms, 512 Shared Pool & 2,048-Item Search",
+                "<b>VR-Video v1.7.0</b> is an open, update-stable VRChat cinema, livestream, and club player built for PC, Quest/Android, and iOS -- 100% usable inside VR without a phone, with optional NethServer 8 (NS8) superpowers:\n\n" +
+                "  <color=#7DD3FC><b>- 512 Collision-Free Auto-Assigned Rooms + 512 Shared Media Pool:</b></color> Every world instance claims an unused room (<b>/r/1</b>..<b>/r/512</b>) via <b>suggestedFreeRooms</b> with 1-click <b>New Room</b>, inline PIN lock, copyable URL & Side QR.\n" +
                 "  <color=#7DD3FC><b>- Full 2,048-Item In-World Search & Series -> Season -> Episode Grouping:</b></color> Search ALL 2,048 server-list slots instantly across every page, browse 2-level <b>[SERIES]</b> folders in exact <b>S01E01</b> order, or filter Playlists by <b>Live / Audio / Video</b>.\n" +
-                "  <color=#7DD3FC><b>- Copyable Short URLs (/r/1../r/16) + Side QR:</b></color> Every instance auto-activates a Room 01-16 with a clickable read-only short URL (<b>/r/1</b>..<b>/r/16</b>) to copy in VR/Desktop or scan via QR for YouTube, <b>Twitch Live</b> & grouped Jellyfin Series.\n" +
-                "  <color=#7DD3FC><b>- Visuals, Subtitles & Fair-Play:</b></color> Cover-Art cards, <b>5 GPU Visualizer modes</b>, real-time <b>GPU Ambilight</b>, 3D SBS/OU, CC subtitles, chapters, SponsorBlock, Fair Queue, Vote-to-Skip & Approval mode.",
-                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   VPM Package: com.vrvideo.player v1.6.5",
+                "  <color=#7DD3FC><b>- YouTube / Twitch Live, FLAC-to-MP3 & Visuals:</b></color> YouTube VOD/Live, <b>Twitch Live</b>, auto Jellyfin <b>FLAC-to-MP3</b> 320kbps audio, Cover-Art, <b>5 GPU Visualizers</b>, <b>GPU Ambilight</b>, 3D SBS/OU, CC subtitles, chapters, SponsorBlock & Fair-Play.",
+                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   VPM Package: com.vrvideo.player v1.7.0",
                 frameMat,
                 true);
 
@@ -695,11 +696,11 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 35f, 0f),
                 new Vector2(3.4f, 2.05f),
                 emerald,
-                "LIVE DEMO  |  TEST FULL 2,048-ITEM SEARCH & SERIES",
-                "Try VR-Video v1.6.5 at the Control Deck",
+                "LIVE DEMO  |  TEST 512 ROOMS, SEARCH & SERIES",
+                "Try VR-Video v1.7.0 at the Control Deck",
                 "Walk up to the center 4-Tab Control Deck (100% usable inside VR without a phone!) and test live:\n\n" +
-                "  <color=#6EE7B7><b>[1] Full 2,048-Item In-World Search & Series Folders (Tab 2):</b></color> Open <b>Server Lists</b> to search ALL 2,048 items across all 32 pages with the VR keyboard, open <b>[SERIES]</b> folders for ordered <b>S01E01..</b> episodes, and return with <b>< Series</b>.\n" +
-                "  <color=#6EE7B7><b>[2] Copyable Short URLs (/r/1../r/16) + Side QR:</b></color> Click the short URL field (<b>https://vrvideo.bls-isp.net/r/1</b>..<b>/r/16</b>) on the Side QR wing or Tab 3 to copy right in VR/Desktop, or scan QR for grouped Series -> Season -> Episode cards.\n" +
+                "  <color=#6EE7B7><b>[1] 512 Collision-Free Auto-Assigned Rooms + 512 Shared Media Pool:</b></color> Click the short URL (<b>https://vrvideo.bls-isp.net/r/1</b>..<b>/r/512</b>) on the Side QR wing or Tab 3 to copy in VR/Desktop, tap <b>New Room</b> for a fresh free room, or scan QR for YouTube, Twitch Live & FLAC-to-MP3.\n" +
+                "  <color=#6EE7B7><b>[2] Full 2,048-Item In-World Search & Series Grouping (Tab 2):</b></color> Open <b>Server Lists</b> to search ALL 2,048 items across all 32 pages with the VR keyboard, open <b>[SERIES]</b> folders for ordered <b>S01E01..</b> episodes, and return with <b>< Series</b>.\n" +
                 "  <color=#6EE7B7><b>[3] Cover-Art, 5 Visualizers, Ambilight & 3D (Tab 3):</b></color> Play any <b>[AUDIO] Demo MP3</b> and cycle all 5 GPU themes, or toggle 3D SBS/OU, 21:9/4:3 Aspect, Ambilight, Spatial Audio & <b>CC Subtitles</b>.\n" +
                 "  <color=#6EE7B7><b>[4] Fair-Play & Chapters (Tab 0):</b></color> Toggle <b>Fair Queue</b>, cast a <b>Vote Skip</b>, test <b>Lock: Approval</b>, or jump chapters & auto-skip sponsors.",
                 "Tip: Enable \"Allow Untrusted URLs\" in VRChat Settings -> Comfort & Safety",
@@ -715,12 +716,12 @@ namespace VRVideo.TestWorld
                 new Vector2(3.8f, 2.35f),
                 cyan,
                 "ARCHITECTURE  |  01 OF 03",
-                "Direct-First + NS8 Fallback + Quest Transcode",
-                "VR-Video stays 100% standalone when direct playback works, while eliminating broken links and Quest codec errors when NS8 is connected:\n\n" +
-                "<color=#7DD3FC><b>1. Direct-First + YouTube/Twitch NS8 Relay</b></color>\n" +
-                "Tries AVPro / UnityVideo directly first, switches backends on error, and resolves <b>YouTube VOD/Live</b> (SSRF-safe HLS token proxy) and <b>Twitch Livestreams</b> (native .m3u8 redirect) via central NS8 platform slots (<b>/pc</b>, <b>/android</b>, <b>/ios</b>).\n\n" +
-                "<color=#7DD3FC><b>2. Quest & iOS Smart-Transcode (0% CPU Passthrough)</b></color>\n" +
-                "Standard H.264/AAC MP4s pass through at 0% server CPU. Incompatible HEVC/MKV/VP9/AC3/DTS streams automatically use Jellyfin native HLS or opt-in bounded NS8 ffmpeg 720p H.264/AAC HLS with preferred audio language selection.\n\n" +
+                "Direct-First + 512 Shared Pool + Quest/FLAC-to-MP3",
+                "VR-Video stays 100% standalone when direct playback works, while eliminating broken links, room collisions, and codec errors when NS8 is connected:\n\n" +
+                "<color=#7DD3FC><b>1. Direct-First + YouTube/Twitch Relay + 512 Shared Media Pool</b></color>\n" +
+                "Tries AVPro / UnityVideo directly first, switches backends on error, and resolves <b>YouTube VOD/Live</b> (SSRF-safe HLS token proxy), <b>Twitch Livestreams</b> (native .m3u8 redirect), and all <b>512 Web-Remote Rooms</b> via <b>512 shared dynamic slots</b> (<b>/api/v1/dyn/pc|android|ios/0..511</b>).\n\n" +
+                "<color=#7DD3FC><b>2. Quest/iOS Smart-Transcode & Jellyfin FLAC-to-MP3 Audio</b></color>\n" +
+                "Native H.264/AAC MP4 & MP3/M4A pass through at 0% CPU. Lossless <b>FLAC/ALAC/WAV</b> Jellyfin tracks automatically transcode to <b>320kbps stereo MP3</b> for AVPro across PC/Quest/iOS, while HEVC/MKV/AC3 videos use HLS transcode.\n\n" +
                 "<color=#7DD3FC><b>3. Centralized 5.2s VRChat Download Scheduler</b></color>\n" +
                 "Prioritizes Room polls, Server-List pages, Subtitles, Cover-Art & QR downloads without hitting VRChat's 5-second rate limit or leaking Quest VRAM.",
                 "Protocol v1 stays 100% backwards compatible -- older worlds keep working without re-upload.",
@@ -746,7 +747,7 @@ namespace VRVideo.TestWorld
                 frameMat,
                 false);
 
-            // 8. Left Wall #3 -- QR Web-Remote, Unlimited Live Search, Subtitles, Chapters & Fair-Play
+            // 8. Left Wall #3 -- 512 Collision-Free Rooms, Search, Subtitles, Chapters & Fair-Play
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_03_UpdatesAndLibraries",
@@ -755,17 +756,17 @@ namespace VRVideo.TestWorld
                 new Vector2(3.8f, 2.35f),
                 amber,
                 "REMOTE, SUBTITLES & FAIR-PLAY  |  03 OF 03",
-                "QR Smartphone Remote, Subtitles & Moderation",
-                "Designed for lively public hangouts, cinema nights, and DJ clubs without chaos:\n\n" +
-                "  <color=#FCD34D><b>- Full 2,048-Item In-World Search & Series -> Season -> Episode Grouping:</b></color> Search ALL 2,048 server-list items across every page in VR, browse <b>[SERIES]</b> folders in episode order, or use <b>/r/1</b>..<b>/r/16</b> QR remote.\n" +
-                "  <color=#FCD34D><b>- Synced SRT/VTT Subtitles (CC):</b></color> Optional local subtitle overlay below the main screen with S / M / L font sizes and O(log N) binary-search sync.\n" +
-                "  <color=#FCD34D><b>- YouTube Chapters & SponsorBlock:</b></color> Skip cleanly between chapters or enable synced owner auto-skip for sponsor segments.\n" +
-                "  <color=#FCD34D><b>- Social Fair-Play:</b></color> Toggle <b>Round-Robin Fair Queue</b> so nobody hogs the playlist, <b>Vote-to-Skip</b> (50% quorum), and <b>Lock: Approval</b> (guests propose, hosts Approve/Reject).",
-                "Portal: https://vrvideo.bls-isp.net   |   2,048-Slot Server Lists + Unlimited Live Search",
+                "512 Collision-Free Rooms, Subtitles & Moderation",
+                "Designed for hundreds of concurrent public hangouts, cinema nights, and DJ clubs without collisions or chaos:\n\n" +
+                "  <color=#FCD34D><b>- 512 Auto-Assigned Rooms + 512 Shared Pool + Inline PIN Lock:</b></color> Instances claim free rooms (<b>/r/1</b>..<b>/r/512</b>) automatically via <b>suggestedFreeRooms</b>, switch rooms in 1 click (<b>New Room</b>), and lock with a 4-digit PIN.\n" +
+                "  <color=#FCD34D><b>- Full 2,048-Item In-World Search & Series -> Season -> Episode Grouping:</b></color> Search ALL 2,048 server-list items across every page in VR and browse <b>[SERIES]</b> folders in episode order.\n" +
+                "  <color=#FCD34D><b>- Synced SRT/VTT Subtitles (CC) + Chapters & SponsorBlock:</b></color> Local subtitle overlay (S / M / L) with O(log N) binary-search sync, chapter skipping, and optional owner SponsorBlock auto-skip.\n" +
+                "  <color=#FCD34D><b>- Social Fair-Play:</b></color> Toggle <b>Round-Robin Fair Queue</b>, <b>Vote-to-Skip</b> (50% quorum), and <b>Lock: Approval</b> (guests propose, hosts Approve/Reject).",
+                "Portal: https://vrvideo.bls-isp.net   |   512 Rooms + 512 Shared Slots + 2,048-Item Search",
                 frameMat,
                 false);
 
-            // 9. Right Wall #1 -- Comparison: VR-Video v1.6.5 vs. Traditional VRChat Players
+            // 9. Right Wall #1 -- Comparison: VR-Video v1.7.0 vs. Traditional VRChat Players
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_04_Comparison",
@@ -773,20 +774,20 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.2f, 2.45f),
                 rose,
-                "COMPARISON  |  WHY VR-VIDEO v1.6.5 STANDS OUT",
-                "VR-Video v1.6.5 vs. Traditional VRChat Players",
-                "<color=#FDA4AF><b>Zero-Reupload Resilience, Livestreams & Quest Support</b></color>\n" +
-                "  <color=#94A3B8>[Traditional]</color> Worlds break on YouTube/Twitch changes; Quest fails on HEVC/MKV/AC3.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> Central NS8 yt-dlp + YouTube/Twitch Live HLS + Quest Smart-Transcode.\n\n" +
-                "<color=#FDA4AF><b>Visuals, Cover-Art, Ambilight & 3D Comfort</b></color>\n" +
-                "  <color=#94A3B8>[Traditional]</color> Black audio screens; no GPU room glow, 3D SBS/OU, or gamma.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> Cover-Art card + 5 AudioLink GPU themes + 9-tap GPU Ambilight + 3D/Aspect.\n\n" +
-                "<color=#FDA4AF><b>Full 2,048-Item In-World Search, Series Grouping & /r/ Remote</b></color>\n" +
-                "  <color=#94A3B8>[Traditional]</color> Endless paging, flat ungrouped episodes, or phone-only search; no CC.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> Full 2,048-Item Search + Series -> Season -> Episode Grouping + /r/1..16 + CC.\n\n" +
+                "COMPARISON  |  WHY VR-VIDEO v1.7.0 STANDS OUT",
+                "VR-Video v1.7.0 vs. Traditional VRChat Players",
+                "<color=#FDA4AF><b>Zero-Reupload Resilience, YouTube/Twitch & FLAC-to-MP3</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Worlds break on YouTube/Twitch changes; Quest fails on HEVC/MKV/FLAC.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Central NS8 yt-dlp + YouTube/Twitch Live + Quest HLS + FLAC-to-MP3.\n\n" +
+                "<color=#FDA4AF><b>512 Collision-Free Auto-Assigned Rooms + 512 Shared Media Pool</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> No phone remote or tiny hardcoded room pools that collide across worlds.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> 512 Rooms (/r/1..512) + 512 Shared Slots + suggestedFreeRooms + New Room.\n\n" +
+                "<color=#FDA4AF><b>Full 2,048-Item Search, Series Grouping & Visuals</b></color>\n" +
+                "  <color=#94A3B8>[Traditional]</color> Endless paging, flat episodes, black audio screens, no Ambilight or CC.\n" +
+                "  <color=#6EE7B7>[VR-Video]   </color> Full 2,048-Item Search + Series -> Season -> Episode + 5 Vis + Ambilight + CC.\n\n" +
                 "<color=#FDA4AF><b>Public Instance Fair-Play & Moderation</b></color>\n" +
                 "  <color=#94A3B8>[Traditional]</color> All-or-nothing lock; one user floods the queue.\n" +
-                "  <color=#6EE7B7>[VR-Video]   </color> Round-Robin Fair Queue, Vote-to-Skip quorum & Approval submission queue.",
+                "  <color=#6EE7B7>[VR-Video]   </color> Round-Robin Fair Queue, Vote-to-Skip quorum, Approval Queue & Room PIN.",
                 "Direct-First offline safety combined with studio-grade cinema & club features.",
                 frameMat,
                 false);
@@ -801,11 +802,11 @@ namespace VRVideo.TestWorld
                 indigo,
                 "FOR WORLD CREATORS  |  3 DROP-IN PREFAB SKINS",
                 "Install in 60 Seconds via VCC / VPM",
-                "Add <b>com.vrvideo.player v1.6.5</b> via VRChat Creator Companion (VCC) and drag in one of <b>3 self-contained Creator Prefab Skins</b>:\n\n" +
+                "Add <b>com.vrvideo.player v1.7.0</b> via VRChat Creator Companion (VCC) and drag in one of <b>3 self-contained Creator Prefab Skins</b>:\n\n" +
                 "  <color=#A5B4FC><b>1. VRVideo_ModernGlass.prefab:</b></color> Sleek floating dark-glass 4-tab panel + 16:9 screen + subtle Ambilight rim + subtitle bar.\n" +
                 "  <color=#A5B4FC><b>2. VRVideo_CinemaConsole.prefab:</b></color> Tilted cinema podium + widescreen bezel + room Ambilight panels + subtitle bar.\n" +
                 "  <color=#A5B4FC><b>3. VRVideo_ClubDJDeck.prefab:</b></color> Compact DJ desk + 2 AudioLink visualizer pillars + Club Plasma & Vivid Ambilight preset.\n\n" +
-                "<color=#A5B4FC><b>1-Click Setup & Optional Self-Hosted NS8 Backend:</b></color>\n" +
+                "<color=#A5B4FC><b>1-Click Setup & Optional Self-Hosted NS8 Backend (512 Rooms + 512 Shared Slots):</b></color>\n" +
                 "  Open <b>Tools -> VR-Video -> Player Setup & NS8 Baker</b> to pick a skin, auto-link AudioLink, wire Ambilight/Subtitles, or bake your own NethServer 8 relay.\n" +
                 "  GitHub: <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge: <b>github.com/BLS-ISP/ns8-nethforge</b>",
                 "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  AudioLink Ready",
