@@ -73,6 +73,7 @@ class CatalogItem(BaseModel):
     mediaType: MediaType = "video"
     preferredBackend: PreferredBackend = "auto"
     sourceId: str = Field(default="", max_length=128)
+    sourceUrl: str = Field(default="", max_length=2048)
 
 
 class CatalogPlaylist(BaseModel):

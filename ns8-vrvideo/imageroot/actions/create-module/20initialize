@@ -10,7 +10,7 @@ agent.set_env("TRAEFIK_HOST", "")
 agent.set_env("TRAEFIK_HTTP2HTTPS", "True")
 agent.set_env("TRAEFIK_LETS_ENCRYPT", "False")
 if not os.environ.get("VRVIDEO_APP_IMAGE"):
-    agent.set_env("VRVIDEO_APP_IMAGE", "ghcr.io/generablack/vrvideo-app:1.0.1")
+    agent.set_env("VRVIDEO_APP_IMAGE", "ghcr.io/generablack/vrvideo-app:1.0.2")
 agent.dump_env()
 
 write_settings(DEFAULT_SETTINGS)

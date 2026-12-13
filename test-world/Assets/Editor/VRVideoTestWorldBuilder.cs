@@ -144,9 +144,16 @@ namespace VRVideo.TestWorld
             rig.transform.position = Vector3.zero;
 
             VRVideoPlayerCore core = rig.GetComponent<VRVideoPlayerCore>();
+            VRVideoRemoteClient remote = rig.GetComponent<VRVideoRemoteClient>();
             VRVideoScreenManager screenMgr = rig.GetComponent<VRVideoScreenManager>();
             VRVideoAudioLinkBridge audioBridge = rig.GetComponent<VRVideoAudioLinkBridge>();
             VRVideoUIController uiCtrl = rig.GetComponentInChildren<VRVideoUIController>(true);
+
+            // Bake https://vrvideo.bls-isp.net as automatic NS8 fallback (player stays Direct-First)
+            if (remote != null)
+            {
+                VRVideoSetupWindow.BakeNs8Slots(remote, "https://vrvideo.bls-isp.net", VRVideoRules.MAX_SLOTS);
+            }
 
             // Reposition Main Cinema Screen onto the stage bezel
             Transform mainScreenTf = rig.transform.Find("MainScreen");

@@ -277,3 +277,20 @@ def test_create_app_is_lazy_and_does_not_touch_filesystem_until_startup(tmp_path
         assert client.get("/api/v1/health").status_code == 200
         assert data_dir.exists()
         assert ytdlp_dir.exists()
+
+
+def test_root_relay_helper_and_catalog_source_url(tmp_path: Path) -> None:
+    app = build_test_app(tmp_path)
+    with TestClient(app) as client:
+        page = client.get("/")
+        assert page.status_code == 200
+        assert "text/html" in page.headers["content-type"]
+        assert page.headers["x-content-type-options"] == "nosniff"
+        assert page.headers["x-frame-options"] == "DENY"
+        assert "VR-Video NS8 Fallback Relay" in page.text
+
+        cat = client.get("/api/v1/catalog.json").json()
+        schema_validator("catalog").validate(cat)
+        items = cat["playlists"][0]["items"]
+        assert items[0]["sourceUrl"] == "https://www.youtube.com/watch?v=yt1"
+        assert items[1]["sourceUrl"] == "https://cdn.example.com/chill.mp3"

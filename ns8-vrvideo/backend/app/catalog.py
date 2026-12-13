@@ -141,6 +141,7 @@ class CatalogManager:
                             mediaType=media_type,
                             preferredBackend=preferred,
                             sourceId=source_id,
+                            sourceUrl=url[:2048],
                         )
                     )
                     if slot not in new_slots:

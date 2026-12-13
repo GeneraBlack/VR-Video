@@ -81,6 +81,10 @@
                 "sourceId": {
                   "type": "string",
                   "maxLength": 128
+                },
+                "sourceUrl": {
+                  "type": "string",
+                  "maxLength": 2048
                 }
               }
             }

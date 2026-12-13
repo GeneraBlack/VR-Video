@@ -30,7 +30,7 @@ namespace VRVideo.Editor
     {
         private const string GeneratedAssetsDir = "Assets/VRVideoGenerated";
 
-        private string _ns8BaseUrl = "https://media.example.com";
+        private string _ns8BaseUrl = "https://vrvideo.bls-isp.net";
         private int _slotCount = VRVideoRules.MAX_SLOTS;
         private string _youtubePlaylistUrl = "";
         private string _manualUrlsText = "";
@@ -145,6 +145,11 @@ namespace VRVideo.Editor
 
             SerializedObject so = new SerializedObject(remote);
             so.FindProperty("enableRemoteService").boolValue = true;
+            SerializedProperty helperHostProp = so.FindProperty("fallbackHelperHost");
+            if (helperHostProp != null)
+            {
+                helperHostProp.stringValue = parsed.Host;
+            }
             SetVrcUrlProperty(so.FindProperty("configUrl"), cleanBase + "/api/v1/config.json");
             SetVrcUrlProperty(so.FindProperty("catalogUrl"), cleanBase + "/api/v1/catalog.json");
 

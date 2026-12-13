@@ -16,11 +16,13 @@ def test_vpm_package_json_contains_required_vcc_fields() -> None:
 
 
 def test_build_vpm_repo_produces_valid_zip_and_matching_sha256(tmp_path: Path) -> None:
+    meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
+    ver = meta["version"]
     index = build_vpm_repo(tmp_path, "https://media.example.com/vpm")
-    pkg_entry = index["packages"]["com.vrvideo.player"]["versions"]["1.0.0"]
-    assert pkg_entry["url"] == "https://media.example.com/vpm/com.vrvideo.player-1.0.0.zip"
+    pkg_entry = index["packages"]["com.vrvideo.player"]["versions"][ver]
+    assert pkg_entry["url"] == f"https://media.example.com/vpm/com.vrvideo.player-{ver}.zip"
 
-    zip_path = tmp_path / "com.vrvideo.player-1.0.0.zip"
+    zip_path = tmp_path / f"com.vrvideo.player-{ver}.zip"
     assert zip_path.exists()
     actual_sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     assert pkg_entry["zipSHA256"] == actual_sha

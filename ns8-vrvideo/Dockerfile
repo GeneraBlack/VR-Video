@@ -6,7 +6,7 @@ RUN find /imageroot -name "__pycache__" -type d -exec rm -rf {} + && \
     chmod +x /imageroot/actions/*/[0-9]* /imageroot/update-module.d/* /imageroot/bin/*
 
 FROM scratch
-ARG APP_IMAGE=ghcr.io/generablack/vrvideo-app:1.0.1
+ARG APP_IMAGE=ghcr.io/generablack/vrvideo-app:1.0.2
 COPY --from=prep /imageroot /imageroot
 COPY ui/dist /ui
 

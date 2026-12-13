@@ -20,6 +20,7 @@ namespace VRVideo
     {
         [Header("NS8 Service Endpoints (Baked by Editor Tool)")]
         public bool enableRemoteService = false;
+        public string fallbackHelperHost = "";
         public VRCUrl configUrl = VRCUrl.Empty;
         public VRCUrl catalogUrl = VRCUrl.Empty;
 
@@ -66,6 +67,7 @@ namespace VRVideo
         [HideInInspector] public int[] trackMediaTypes = new int[0];
         [HideInInspector] public int[] trackPreferredBackends = new int[0];
         [HideInInspector] public int[] trackPlaylistIndices = new int[0];
+        [HideInInspector] public string[] trackSourceUrls = new string[0];
 
         private void Start()
         {
@@ -142,6 +144,30 @@ namespace VRVideo
                 }
             }
             return -1;
+        }
+
+        public int FindSlotBySourceUrl(string rawUrl)
+        {
+            return VRVideoRules.FindMatchingSlot(rawUrl, trackSourceUrls, trackSlots, trackCount);
+        }
+
+        public bool HasBakedSlots()
+        {
+            VRCUrl[] activePool = GetActiveSlotPool();
+            return enableRemoteService && activePool != null && activePool.Length > 0;
+        }
+
+        public string GetFallbackHostDisplay()
+        {
+            if (!string.IsNullOrEmpty(fallbackHelperHost))
+            {
+                return fallbackHelperHost;
+            }
+            if (configUrl != null && !string.IsNullOrEmpty(configUrl.Get()))
+            {
+                return VRVideoRules.ExtractHost(configUrl.Get());
+            }
+            return "";
         }
 
         public void FetchConfig()
@@ -351,6 +377,7 @@ namespace VRVideo
             int[] tMediaTypes = new int[totalTracks];
             int[] tBackends = new int[totalTracks];
             int[] tPlIndices = new int[totalTracks];
+            string[] tSourceUrls = new string[totalTracks];
 
             int cursor = 0;
             for (int p = 0; p < pCount; p++)
@@ -382,6 +409,7 @@ namespace VRVideo
                     tMediaTypes[cursor] = VRVideoRules.ParseMediaTypeString(ReadString(item, "mediaType", "video"));
                     tBackends[cursor] = VRVideoRules.ParseBackendString(ReadString(item, "preferredBackend", "auto"), VRVideoRules.BACKEND_AUTO);
                     tPlIndices[cursor] = p;
+                    tSourceUrls[cursor] = ReadString(item, "sourceUrl", "");
                     cursor++;
                 }
             }
@@ -399,6 +427,7 @@ namespace VRVideo
             trackMediaTypes = tMediaTypes;
             trackPreferredBackends = tBackends;
             trackPlaylistIndices = tPlIndices;
+            trackSourceUrls = tSourceUrls;
 
             catalogRevision = rev;
             catalogUpdatedAt = updatedAt;

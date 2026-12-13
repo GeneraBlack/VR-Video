@@ -141,6 +141,33 @@ namespace VRVideoCore.Tests
             Assert.Equal("LIVE", VRVideoRules.FormatTime(float.PositiveInfinity));
         }
 
+        [Theory]
+        [InlineData("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "dQw4w9WgXcQ")]
+        [InlineData("https://youtu.be/dQw4w9WgXcQ?t=42", "dQw4w9WgXcQ")]
+        [InlineData("https://m.youtube.com/watch?feature=share&v=aqz-KE-bpKQ&t=10", "aqz-KE-bpKQ")]
+        [InlineData("https://www.youtube.com/shorts/AbCdEf12345", "AbCdEf12345")]
+        [InlineData("https://www.youtube.com/live/XyZ98765432?si=abc", "XyZ98765432")]
+        [InlineData("https://cdn.example.com/song.mp3", "")]
+        public void ExtractsYouTubeVideoIdsForFallbackMatching(string url, string expectedId)
+        {
+            Assert.Equal(expectedId, VRVideoRules.ExtractYouTubeVideoId(url));
+        }
+
+        [Fact]
+        public void MatchesDirectUrlsToNs8CatalogFallbackSlotsAcrossYouTubeVariants()
+        {
+            string[] catalogSources = new string[]
+            {
+                "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+                "https://CDN.Example.com/audio/demo.mp3/"
+            };
+            int[] catalogSlots = new int[] { 7, 12 };
+
+            Assert.Equal(7, VRVideoRules.FindMatchingSlot("https://youtu.be/aqz-KE-bpKQ?t=15", catalogSources, catalogSlots, 2));
+            Assert.Equal(12, VRVideoRules.FindMatchingSlot("https://cdn.example.com/audio/demo.mp3", catalogSources, catalogSlots, 2));
+            Assert.Equal(-1, VRVideoRules.FindMatchingSlot("https://example.org/unknown.mp4", catalogSources, catalogSlots, 2));
+        }
+
         internal static string FindRepoRoot()
         {
             DirectoryInfo dir = new DirectoryInfo(AppContext.BaseDirectory);

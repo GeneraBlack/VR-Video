@@ -14,7 +14,7 @@ from urllib.parse import urljoin
 import httpx
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import MAX_SLOTS, PROTOCOL_VERSION, SERVER_VERSION
@@ -44,6 +44,140 @@ SAFE_PROXY_CONTENT_TYPES: tuple[str, ...] = (
     "application/dash+xml",
     "application/octet-stream",
 )
+
+RELAY_HELPER_HTML = r"""<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>VR-Video — NS8 Fallback Relay</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #161616; color: #f4f4f4; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .card { width: 100%; max-width: 680px; background: #262626; border: 1px solid #393939; border-radius: 10px; padding: 28px; box-shadow: 0 12px 32px rgba(0,0,0,0.45); }
+    h1 { margin: 0 0 8px; font-size: 1.5rem; }
+    p.sub { margin: 0 0 20px; color: #c6c6c6; line-height: 1.45; }
+    label { display: block; font-size: 0.85rem; color: #c6c6c6; margin: 14px 0 6px; }
+    input[type="url"], select, input[type="text"] { width: 100%; padding: 11px 12px; border-radius: 6px; border: 1px solid #525252; background: #161616; color: #f4f4f4; font-size: 0.95rem; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+    button { background: #0f62fe; color: #fff; border: 0; border-radius: 6px; padding: 11px 18px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+    button:hover { background: #0353e9; }
+    button.sec { background: #393939; }
+    button.sec:hover { background: #4c4c4c; }
+    .out-wrap { margin-top: 18px; padding: 14px; border-radius: 8px; background: #161616; border: 1px solid #393939; }
+    .status { margin-top: 18px; font-size: 0.85rem; color: #a8a8a8; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    .badge { padding: 2px 8px; border-radius: 999px; background: #198038; color: #fff; font-weight: 600; font-size: 0.78rem; }
+    .warn { color: #ff8389; margin-top: 8px; font-size: 0.88rem; min-height: 1.2em; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>VR-Video NS8 Fallback Relay</h1>
+    <p class="sub">F&uuml;r direkte Wiedergabe einfach jede normale URL direkt im VRChat-Player einf&uuml;gen. Falls eine Quelle (z.&nbsp;B. YouTube auf Quest/iOS oder bei kaputtem VRChat-yt-dlp) nicht startet, hier den Link umwandeln und im Player einf&uuml;gen:</p>
+
+    <label for="srcUrl">Medien-URL (YouTube, Stream, MP4, MP3, OGG, HLS &hellip;)</label>
+    <input id="srcUrl" type="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" />
+
+    <div class="row">
+      <div>
+        <label for="platform">Zielplattform</label>
+        <select id="platform">
+          <option value="pc">PC (Standard / 1080p)</option>
+          <option value="android">Quest / Android (HTTPS H.264)</option>
+          <option value="ios">iOS (HTTPS H.264 / HLS)</option>
+        </select>
+      </div>
+      <div>
+        <label for="media">Modus</label>
+        <select id="media">
+          <option value="auto">Automatisch (Video / Audio-Visualizer)</option>
+          <option value="audio">Nur Audio (Visualizer erzwingen)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="out-wrap">
+      <label for="outUrl" style="margin-top:0">Fertiger VRChat-Fallback-Link</label>
+      <input id="outUrl" type="text" readonly placeholder="URL oben einf&uuml;gen..." />
+      <div class="actions">
+        <button id="copyBtn" type="button">Link kopieren</button>
+        <button id="clearBtn" type="button" class="sec">Leeren</button>
+      </div>
+      <div id="msg" class="warn"></div>
+    </div>
+
+    <div class="status">
+      <span id="srvInfo">Pr&uuml;fe Serverstatus&hellip;</span>
+      <span class="badge" id="verBadge">NS8 Relay</span>
+    </div>
+  </main>
+  <script>
+    (function () {
+      var srcEl = document.getElementById("srcUrl");
+      var platEl = document.getElementById("platform");
+      var mediaEl = document.getElementById("media");
+      var outEl = document.getElementById("outUrl");
+      var msgEl = document.getElementById("msg");
+      var srvEl = document.getElementById("srvInfo");
+      var verEl = document.getElementById("verBadge");
+
+      function rebuild() {
+        msgEl.textContent = "";
+        var raw = (srcEl.value || "").trim();
+        if (!raw) { outEl.value = ""; return; }
+        if (!/^https?:\/\//i.test(raw)) {
+          outEl.value = "";
+          msgEl.textContent = "Bitte eine vollst\u00e4ndige http:// oder https:// URL eingeben.";
+          return;
+        }
+        var base = window.location.origin + "/api/v1/r/" + encodeURIComponent(platEl.value) + "?u=" + encodeURIComponent(raw);
+        if (mediaEl.value === "audio") { base += "&media=audio"; }
+        outEl.value = base;
+      }
+
+      srcEl.addEventListener("input", rebuild);
+      platEl.addEventListener("change", rebuild);
+      mediaEl.addEventListener("change", rebuild);
+
+      document.getElementById("copyBtn").addEventListener("click", function () {
+        rebuild();
+        if (!outEl.value) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(outEl.value).then(function () {
+            msgEl.style.color = "#42be65";
+            msgEl.textContent = "In die Zwischenablage kopiert — jetzt im VRChat-Player einf\u00fcgen!";
+          }).catch(function () {
+            outEl.select();
+            document.execCommand("copy");
+          });
+        } else {
+          outEl.select();
+          document.execCommand("copy");
+        }
+      });
+
+      document.getElementById("clearBtn").addEventListener("click", function () {
+        srcEl.value = "";
+        outEl.value = "";
+        msgEl.textContent = "";
+      });
+
+      fetch("/api/v1/health")
+        .then(function (r) { return r.json(); })
+        .then(function (h) {
+          srvEl.textContent = "yt-dlp " + (h.ytdlpVersion || "?") + " \u00b7 " + (h.assignedSlots || 0) + " Katalog-Slots aktiv";
+          verEl.textContent = "v" + (h.serverVersion || "1");
+        })
+        .catch(function () {
+          srvEl.textContent = "Serverstatus nicht erreichbar";
+        });
+    })();
+  </script>
+</body>
+</html>
+"""
 
 
 def _error_response(status_code: int, code: ErrorCode, message: str, details: object = None) -> JSONResponse:
@@ -331,6 +465,18 @@ def create_app(
     async def _handle_unhandled(_request: Request, exc: Exception) -> JSONResponse:
         logger.exception("Unhandled error in VR-Video backend: %s", exc)
         return _error_response(500, "INTERNAL_ERROR", "Internal server error.")
+
+    @app.get("/", response_class=HTMLResponse)
+    async def get_relay_helper() -> HTMLResponse:
+        return HTMLResponse(
+            content=RELAY_HELPER_HTML,
+            headers={
+                "Cache-Control": "public, max-age=60",
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "DENY",
+                "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+            },
+        )
 
     @app.get("/api/v1/health")
     async def get_health() -> dict[str, object]:

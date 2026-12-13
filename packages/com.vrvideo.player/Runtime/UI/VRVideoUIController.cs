@@ -47,7 +47,7 @@ namespace VRVideo
         public TextMeshProUGUI[] trackRowLabels;
 
         private int _currentPage = 0;
-        private int _selectedPlaylistIndex = 0;
+        private int _selectedPlaylistIndex = -1; // -1 = Local Playlist (Direct), 0..N-1 = NS8 Remote Playlists
         private int _visualizerMode = 0;
         private bool _updatingSliders = false;
         private float _nextTimeRefresh = 0f;
@@ -202,12 +202,32 @@ namespace VRVideo
 
         public void OnNextPlaylistPressed()
         {
-            if (remoteClient != null && remoteClient.playlistCount > 0)
+            bool hasLocal = HasLocalPlaylist();
+            bool hasRemote = HasRemoteCatalog();
+            if (!hasLocal && !hasRemote) return;
+
+            if (hasRemote)
             {
-                _selectedPlaylistIndex = (_selectedPlaylistIndex + 1) % remoteClient.playlistCount;
-                _currentPage = 0;
-                RefreshTrackBrowser();
+                if (_selectedPlaylistIndex < 0)
+                {
+                    _selectedPlaylistIndex = 0;
+                }
+                else
+                {
+                    _selectedPlaylistIndex++;
+                    if (_selectedPlaylistIndex >= remoteClient.playlistCount)
+                    {
+                        _selectedPlaylistIndex = hasLocal ? -1 : 0;
+                    }
+                }
             }
+            else
+            {
+                _selectedPlaylistIndex = -1;
+            }
+
+            _currentPage = 0;
+            RefreshTrackBrowser();
         }
 
         public void OnPrevPagePressed()
@@ -247,7 +267,7 @@ namespace VRVideo
             int pageSize = trackRowButtons.Length;
             int targetOrdinal = _currentPage * pageSize + rowOffset;
 
-            if (HasRemoteCatalog())
+            if (_selectedPlaylistIndex >= 0 && HasRemoteCatalog())
             {
                 int trackIndex = FindNthTrackInSelectedPlaylist(targetOrdinal);
                 if (trackIndex < 0) return;
@@ -332,17 +352,22 @@ namespace VRVideo
         private void RefreshNotice()
         {
             if (noticeText == null) return;
+            string host = remoteClient != null ? remoteClient.GetFallbackHostDisplay() : "";
             if (remoteClient != null && remoteClient.remoteConfigLoaded && !string.IsNullOrEmpty(remoteClient.remoteNotice))
             {
                 noticeText.text = remoteClient.remoteNotice;
             }
             else if (remoteClient != null && remoteClient.remoteConfigLoaded)
             {
-                noticeText.text = "NS8 Relay Connected (yt-dlp " + remoteClient.remoteYtdlpVersion + ")";
+                noticeText.text = "Direct Player + NS8 Fallback (" + host + " | yt-dlp " + remoteClient.remoteYtdlpVersion + ")";
+            }
+            else if (!string.IsNullOrEmpty(host))
+            {
+                noticeText.text = "Direct Player (NS8 Fallback: " + host + ")";
             }
             else
             {
-                noticeText.text = "Standalone Mode (Direct URLs & Local Playlists)";
+                noticeText.text = "Direct Player (Standalone)";
             }
         }
 
@@ -393,16 +418,25 @@ namespace VRVideo
             }
         }
 
+        private bool HasLocalPlaylist()
+        {
+            return core != null && core.localPlaylistUrls != null && core.localPlaylistUrls.Length > 0;
+        }
+
         private void ClampSelectedPlaylist()
         {
-            if (remoteClient == null || remoteClient.playlistCount <= 0)
+            if (!HasRemoteCatalog())
             {
-                _selectedPlaylistIndex = 0;
+                _selectedPlaylistIndex = -1;
+                return;
+            }
+            if (_selectedPlaylistIndex == -1 && HasLocalPlaylist())
+            {
                 return;
             }
             if (_selectedPlaylistIndex < 0 || _selectedPlaylistIndex >= remoteClient.playlistCount)
             {
-                _selectedPlaylistIndex = 0;
+                _selectedPlaylistIndex = HasLocalPlaylist() ? -1 : 0;
             }
         }
 
@@ -413,7 +447,7 @@ namespace VRVideo
 
         private int CountVisibleSourceTracks()
         {
-            if (HasRemoteCatalog())
+            if (_selectedPlaylistIndex >= 0 && HasRemoteCatalog())
             {
                 int count = 0;
                 for (int i = 0; i < remoteClient.trackCount; i++)
@@ -430,7 +464,7 @@ namespace VRVideo
 
         private int FindNthTrackInSelectedPlaylist(int ordinal)
         {
-            if (!HasRemoteCatalog() || ordinal < 0) return -1;
+            if (_selectedPlaylistIndex < 0 || !HasRemoteCatalog() || ordinal < 0) return -1;
             int seen = 0;
             for (int i = 0; i < remoteClient.trackCount; i++)
             {
@@ -455,8 +489,8 @@ namespace VRVideo
 
             if (pageLabel != null)
             {
-                string plHeader = HasRemoteCatalog() && _selectedPlaylistIndex < remoteClient.playlistTitles.Length
-                    ? remoteClient.playlistTitles[_selectedPlaylistIndex]
+                string plHeader = (_selectedPlaylistIndex >= 0 && HasRemoteCatalog() && _selectedPlaylistIndex < remoteClient.playlistTitles.Length)
+                    ? ("NS8: " + remoteClient.playlistTitles[_selectedPlaylistIndex])
                     : "Local Playlist";
                 pageLabel.text = plHeader + " (" + (_currentPage + 1).ToString() + "/" + totalPages.ToString() + ")";
             }
@@ -477,7 +511,7 @@ namespace VRVideo
                     continue;
                 }
 
-                if (HasRemoteCatalog())
+                if (_selectedPlaylistIndex >= 0 && HasRemoteCatalog())
                 {
                     int idx = FindNthTrackInSelectedPlaylist(ord);
                     if (idx >= 0)

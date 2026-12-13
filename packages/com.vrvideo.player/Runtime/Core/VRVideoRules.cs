@@ -443,5 +443,168 @@ namespace VRVideo
 
             return count - 1;
         }
+
+        public static string ExtractYouTubeVideoId(string url)
+        {
+            if (string.IsNullOrEmpty(url))
+            {
+                return "";
+            }
+
+            string trimmed = url.Trim();
+            string host = ExtractHost(trimmed);
+            if (!HostMatches(host, "youtube.com") && !HostMatches(host, "youtu.be"))
+            {
+                return "";
+            }
+
+            int schemeIdx = trimmed.IndexOf("://");
+            int searchStart = schemeIdx >= 0 ? schemeIdx + 3 : 0;
+            int pathStart = trimmed.IndexOf('/', searchStart);
+            if (pathStart < 0)
+            {
+                return "";
+            }
+
+            string candidate = "";
+            if (HostMatches(host, "youtu.be"))
+            {
+                candidate = trimmed.Substring(pathStart + 1);
+            }
+            else
+            {
+                string pathLower = ExtractPathLower(trimmed);
+                if (pathLower.StartsWith("/shorts/"))
+                {
+                    candidate = trimmed.Substring(pathStart + 8);
+                }
+                else if (pathLower.StartsWith("/live/"))
+                {
+                    candidate = trimmed.Substring(pathStart + 6);
+                }
+                else if (pathLower.StartsWith("/embed/"))
+                {
+                    candidate = trimmed.Substring(pathStart + 7);
+                }
+                else
+                {
+                    int qIdx = trimmed.IndexOf('?', pathStart);
+                    if (qIdx >= 0)
+                    {
+                        string query = trimmed.Substring(qIdx + 1);
+                        int vIdx = -1;
+                        if (query.StartsWith("v="))
+                        {
+                            vIdx = 2;
+                        }
+                        else
+                        {
+                            int ampV = query.IndexOf("&v=");
+                            if (ampV >= 0)
+                            {
+                                vIdx = ampV + 3;
+                            }
+                        }
+                        if (vIdx >= 0 && vIdx < query.Length)
+                        {
+                            candidate = query.Substring(vIdx);
+                        }
+                    }
+                }
+            }
+
+            if (string.IsNullOrEmpty(candidate))
+            {
+                return "";
+            }
+
+            int endIdx = candidate.Length;
+            for (int i = 0; i < candidate.Length; i++)
+            {
+                char c = candidate[i];
+                if (c == '&' || c == '?' || c == '#' || c == '/')
+                {
+                    endIdx = i;
+                    break;
+                }
+            }
+
+            string id = candidate.Substring(0, endIdx);
+            if (id.Length < 6 || id.Length > 20)
+            {
+                return "";
+            }
+            return id;
+        }
+
+        public static string NormalizeUrlForMatch(string url)
+        {
+            if (string.IsNullOrEmpty(url))
+            {
+                return "";
+            }
+
+            string trimmed = url.Trim();
+            string ytId = ExtractYouTubeVideoId(trimmed);
+            if (!string.IsNullOrEmpty(ytId))
+            {
+                return "yt:" + ytId;
+            }
+
+            int schemeIdx = trimmed.IndexOf("://");
+            if (schemeIdx > 0)
+            {
+                int hostStart = schemeIdx + 3;
+                int pathStart = trimmed.IndexOf('/', hostStart);
+                if (pathStart < 0)
+                {
+                    return trimmed.ToLower();
+                }
+
+                string head = trimmed.Substring(0, pathStart).ToLower();
+                string tail = trimmed.Substring(pathStart);
+                while (tail.Length > 1 && tail.EndsWith("/"))
+                {
+                    tail = tail.Substring(0, tail.Length - 1);
+                }
+                return head + tail;
+            }
+
+            return trimmed.ToLower();
+        }
+
+        public static int FindMatchingSlot(string rawUrl, string[] catalogSourceUrls, int[] catalogSlots, int trackCount)
+        {
+            if (string.IsNullOrEmpty(rawUrl) || catalogSourceUrls == null || catalogSlots == null || trackCount <= 0)
+            {
+                return -1;
+            }
+
+            string targetKey = NormalizeUrlForMatch(rawUrl);
+            if (string.IsNullOrEmpty(targetKey))
+            {
+                return -1;
+            }
+
+            int limit = trackCount;
+            if (catalogSourceUrls.Length < limit) limit = catalogSourceUrls.Length;
+            if (catalogSlots.Length < limit) limit = catalogSlots.Length;
+
+            for (int i = 0; i < limit; i++)
+            {
+                string candidate = catalogSourceUrls[i];
+                if (string.IsNullOrEmpty(candidate)) continue;
+                if (NormalizeUrlForMatch(candidate) == targetKey)
+                {
+                    int slot = catalogSlots[i];
+                    if (slot >= 0 && slot < MAX_SLOTS)
+                    {
+                        return slot;
+                    }
+                }
+            }
+
+            return -1;
+        }
     }
 }
