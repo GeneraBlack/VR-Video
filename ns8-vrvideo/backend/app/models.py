@@ -165,8 +165,10 @@ class ServerSettings(BaseModel):
     blockedDomains: list[str] = Field(default_factory=list)
     communityEnabled: bool = True
     communityPlaylistTitle: str = Field(default="Community (Global)", max_length=120)
-    communityMaxEntries: int = Field(default=100, ge=1, le=200)
+    communityMaxEntries: int = Field(default=0, ge=0, le=50_000)
     communityRateLimitPerHour: int = Field(default=10, ge=1, le=120)
+    communityBurstLimitPerMinute: int = Field(default=5, ge=1, le=60)
+    communityGlobalRateLimitPerHour: int = Field(default=120, ge=10, le=2000)
     communityPasscodeHash: str = Field(default="", max_length=256)
     enableSubtitles: bool = True
     enableSponsorBlock: bool = False

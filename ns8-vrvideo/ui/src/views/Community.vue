@@ -86,14 +86,36 @@
             />
             <NsTextInput
               type="number"
+              min="0"
+              max="50000"
               :label="$t('community.max_entries')"
+              :helper-text="$t('community.max_entries_hint')"
               v-model.number="communityMaxEntries"
               :disabled="!host || loading.getConfiguration || loading.save"
             />
             <NsTextInput
               type="number"
+              min="1"
+              max="60"
+              :label="$t('community.burst_limit')"
+              v-model.number="communityBurstLimitPerMinute"
+              :disabled="!host || loading.getConfiguration || loading.save"
+            />
+            <NsTextInput
+              type="number"
+              min="1"
+              max="120"
               :label="$t('community.rate_limit')"
               v-model.number="communityRateLimitPerHour"
+              :disabled="!host || loading.getConfiguration || loading.save"
+            />
+            <NsTextInput
+              type="number"
+              min="10"
+              max="2000"
+              :label="$t('community.global_rate_limit')"
+              :helper-text="$t('community.global_rate_limit_hint')"
+              v-model.number="communityGlobalRateLimitPerHour"
               :disabled="!host || loading.getConfiguration || loading.save"
             />
 
@@ -145,10 +167,18 @@
           <div class="section-header">
             <div>
               <h4>
-                {{ $t("community.moderation_title") }} ({{ entries.length }} /
-                {{ communityMaxEntries }})
+                {{ $t("community.moderation_title") }} ({{ totalEntriesCount }} /
+                {{ communityMaxEntries === 0 ? "∞" : communityMaxEntries }})
               </h4>
               <p class="hint-text">{{ $t("community.moderation_desc") }}</p>
+              <p v-if="totalEntriesCount > entries.length" class="hint-text">
+                {{
+                  $t("community.showing_latest", {
+                    shown: entries.length,
+                    total: totalEntriesCount,
+                  })
+                }}
+              </p>
             </div>
             <div class="header-actions">
               <NsButton
@@ -176,27 +206,54 @@
             :title="$t('community.empty_title')"
           />
 
-          <div v-else class="entry-list">
-            <div v-for="entry in entries" :key="entry.id" class="entry-row">
-              <div class="entry-main">
-                <div class="entry-title">
-                  <span class="type-badge">{{ (entry.mediaType || "video").toUpperCase() }}</span>
-                  <strong>{{ entry.title }}</strong>
-                </div>
-                <div class="entry-meta">
-                  <span>{{ entry.url }}</span>
-                  <span v-if="entry.submittedBy"> · {{ entry.submittedBy }}</span>
-                  <span v-if="entry.submittedAt"> · {{ entry.submittedAt }}</span>
-                </div>
-              </div>
-              <NsButton
-                kind="danger--ghost"
-                size="small"
-                :icon="TrashCan20"
-                :disabled="loading.moderate"
-                @click="deleteEntry(entry.id)"
+          <div v-else>
+            <NsTextInput
+              :label="$t('community.search_entries')"
+              :placeholder="$t('community.search_entries_placeholder')"
+              v-model.trim="entryFilter"
+              class="mg-bottom"
+            />
+            <div class="entry-list">
+              <div
+                v-for="entry in visibleEntries"
+                :key="entry.id"
+                class="entry-row"
               >
-                {{ $t("server_lists.delete") }}
+                <div class="entry-main">
+                  <div class="entry-title">
+                    <span class="type-badge">{{
+                      (entry.mediaType || "video").toUpperCase()
+                    }}</span>
+                    <strong>{{ entry.title }}</strong>
+                  </div>
+                  <div class="entry-meta">
+                    <span>{{ entry.url }}</span>
+                    <span v-if="entry.submittedBy"> · {{ entry.submittedBy }}</span>
+                    <span v-if="entry.submittedAt"> · {{ entry.submittedAt }}</span>
+                  </div>
+                </div>
+                <NsButton
+                  kind="danger--ghost"
+                  size="small"
+                  :icon="TrashCan20"
+                  :disabled="loading.moderate"
+                  @click="deleteEntry(entry.id)"
+                >
+                  {{ $t("server_lists.delete") }}
+                </NsButton>
+              </div>
+            </div>
+            <div v-if="filteredEntries.length > visibleEntries.length" class="load-more-row">
+              <NsButton
+                kind="ghost"
+                size="small"
+                @click="visibleEntriesLimit += 50"
+              >
+                {{
+                  $t("community.show_more", {
+                    remaining: filteredEntries.length - visibleEntries.length,
+                  })
+                }}
               </NsButton>
             </div>
           </div>
@@ -228,6 +285,22 @@ export default {
   },
   computed: {
     ...mapState(["instanceName", "core", "appName"]),
+    filteredEntries() {
+      const q = String(this.entryFilter || "").trim().toLowerCase();
+      if (!q) return this.entries;
+      return this.entries.filter((entry) => {
+        const hay = `${entry.title || ""} ${entry.artist || ""} ${entry.url || ""} ${entry.submittedBy || ""}`.toLowerCase();
+        return hay.includes(q);
+      });
+    },
+    visibleEntries() {
+      return this.filteredEntries.slice(0, this.visibleEntriesLimit);
+    },
+  },
+  watch: {
+    entryFilter() {
+      this.visibleEntriesLimit = 50;
+    },
   },
   data() {
     return {
@@ -242,12 +315,17 @@ export default {
       currentConfig: {},
       communityEnabled: true,
       communityPlaylistTitle: "Community (Global)",
-      communityMaxEntries: 100,
+      communityMaxEntries: 0,
+      communityBurstLimitPerMinute: 5,
       communityRateLimitPerHour: 10,
+      communityGlobalRateLimitPerHour: 120,
       hasCommunityPasscode: false,
       newPasscode: "",
       clearPasscode: false,
       entries: [],
+      totalEntriesCount: 0,
+      entryFilter: "",
+      visibleEntriesLimit: 50,
       successMsg: "",
       loading: {
         getConfiguration: false,
@@ -299,10 +377,32 @@ export default {
           cfg.communityEnabled !== undefined ? Boolean(cfg.communityEnabled) : true;
         this.communityPlaylistTitle =
           cfg.communityPlaylistTitle || "Community (Global)";
-        this.communityMaxEntries = Number(cfg.communityMaxEntries || 100);
-        this.communityRateLimitPerHour = Number(cfg.communityRateLimitPerHour || 10);
+        const rawMax = Number(cfg.communityMaxEntries);
+        this.communityMaxEntries =
+          cfg.communityMaxEntries !== undefined &&
+          cfg.communityMaxEntries !== null &&
+          Number.isFinite(rawMax)
+            ? Math.max(0, Math.min(50000, Math.floor(rawMax)))
+            : 0;
+        this.communityBurstLimitPerMinute = Math.max(
+          1,
+          Math.min(60, Number(cfg.communityBurstLimitPerMinute) || 5)
+        );
+        this.communityRateLimitPerHour = Math.max(
+          1,
+          Math.min(120, Number(cfg.communityRateLimitPerHour) || 10)
+        );
+        this.communityGlobalRateLimitPerHour = Math.max(
+          10,
+          Math.min(2000, Number(cfg.communityGlobalRateLimitPerHour) || 120)
+        );
         this.hasCommunityPasscode = Boolean(cfg.hasCommunityPasscode);
         this.entries = Array.isArray(cfg.communityEntries) ? cfg.communityEntries : [];
+        this.totalEntriesCount =
+          typeof cfg.communityTotalEntries === "number"
+            ? cfg.communityTotalEntries
+            : this.entries.length;
+        this.visibleEntriesLimit = 50;
         this.newPasscode = "";
         this.clearPasscode = false;
         this.loading.getConfiguration = false;
@@ -348,6 +448,11 @@ export default {
         this.getConfiguration();
       });
 
+      const parsedMax = Number(this.communityMaxEntries);
+      const safeMaxEntries = Number.isFinite(parsedMax)
+        ? Math.max(0, Math.min(50000, Math.floor(parsedMax)))
+        : 0;
+
       const payload = {
         host: this.host,
         lets_encrypt: Boolean(this.currentConfig.lets_encrypt),
@@ -357,10 +462,18 @@ export default {
             : true,
         communityEnabled: this.communityEnabled,
         communityPlaylistTitle: this.communityPlaylistTitle || "Community (Global)",
-        communityMaxEntries: Math.max(1, Math.min(200, Number(this.communityMaxEntries) || 100)),
+        communityMaxEntries: safeMaxEntries,
+        communityBurstLimitPerMinute: Math.max(
+          1,
+          Math.min(60, Math.floor(Number(this.communityBurstLimitPerMinute) || 5))
+        ),
         communityRateLimitPerHour: Math.max(
           1,
-          Math.min(120, Number(this.communityRateLimitPerHour) || 10)
+          Math.min(120, Math.floor(Number(this.communityRateLimitPerHour) || 10))
+        ),
+        communityGlobalRateLimitPerHour: Math.max(
+          10,
+          Math.min(2000, Math.floor(Number(this.communityGlobalRateLimitPerHour) || 120))
         ),
       };
       if (this.clearPasscode) {
@@ -510,5 +623,11 @@ export default {
   font-size: 0.82rem;
   margin-top: $spacing-02;
   word-break: break-all;
+}
+
+.load-more-row {
+  margin-top: $spacing-04;
+  display: flex;
+  justify-content: center;
 }
 </style>

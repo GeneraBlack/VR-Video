@@ -5,6 +5,7 @@ import hmac
 import secrets
 from urllib.parse import parse_qs, urlparse
 
+from . import COMMUNITY_DEFAULT_IN_WORLD_SLOTS, COMMUNITY_MAX_IN_WORLD_SLOTS
 from .models import CommunitySubmission, PlaylistEntrySource, PlaylistSourceConfig
 from .portal_html import PORTAL_HTML
 
@@ -16,6 +17,7 @@ __all__ = [
     "build_community_playlist_source",
     "canonical_dedupe_key",
     "default_title_from_url",
+    "effective_in_world_community_slots",
     "hash_passcode",
     "sanitize_text",
     "verify_passcode",
@@ -95,6 +97,19 @@ def default_title_from_url(url: str) -> str:
     return sanitize_text(f"{host}{parsed.path}", 120) or "Community Media"
 
 
+def effective_in_world_community_slots(max_items: int) -> int:
+    """Resolve how many newest community entries are mapped to VRChat Tab 1 VRCUrl slots.
+
+    When ``max_items == 0`` (unlimited community catalog), only the newest
+    ``COMMUNITY_DEFAULT_IN_WORLD_SLOTS`` entries are exposed in the in-world Tab 1 playlist
+    so admin playlists never get starved out of the 256 static VRCUrl slots. All older entries
+    remain searchable in Live Search and playable via the 512-slot dynamic room pool.
+    """
+    if max_items <= 0:
+        return COMMUNITY_DEFAULT_IN_WORLD_SLOTS
+    return max(1, min(int(max_items), COMMUNITY_MAX_IN_WORLD_SLOTS))
+
+
 def build_community_playlist_source(
     entries: list[CommunitySubmission],
     title: str,
@@ -102,7 +117,8 @@ def build_community_playlist_source(
 ) -> PlaylistSourceConfig | None:
     if not entries:
         return None
-    capped = entries[: max(1, min(max_items, 200))]
+    slot_cap = effective_in_world_community_slots(max_items)
+    capped = entries[:slot_cap]
     playlist_entries = [
         PlaylistEntrySource(
             url=item.url,
@@ -117,6 +133,6 @@ def build_community_playlist_source(
         id="community",
         title=sanitize_text(title, 120) or "Community (Global)",
         kind="playlist",
-        maxItems=max(1, min(max_items, 200)),
+        maxItems=slot_cap,
         entries=playlist_entries,
     )

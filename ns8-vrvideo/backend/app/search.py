@@ -15,7 +15,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from .community import sanitize_text
-from .models import MediaType, ResolvedServerListTarget, ServerListSourceConfig, ServerSettings
+from .models import CommunitySubmission, MediaType, ResolvedServerListTarget, ServerListSourceConfig, ServerSettings
 from .resolver import ytdlp_js_runtime_args
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
 from .server_lists import extract_series_episode_info
@@ -229,6 +229,8 @@ class LiveSearchService:
         sources: list[ServerListSourceConfig],
         cached_count: int,
         settings: ServerSettings | None = None,
+        community_count: int = 0,
+        community_head: str = "",
     ) -> str:
         parts = [f"{s.id}:{s.kind}:{(s.baseUrl or '')}:{s.parentId}" for s in sources]
         policy = ""
@@ -236,7 +238,7 @@ class LiveSearchService:
             allow = ",".join(sorted(d.strip().lower() for d in settings.allowedDomains if d.strip()))
             block = ",".join(sorted(d.strip().lower() for d in settings.blockedDomains if d.strip()))
             policy = f"|A:{allow}|B:{block}"
-        raw = "|".join(parts) + f"#{cached_count}{policy}"
+        raw = "|".join(parts) + f"#{cached_count}|C:{community_count}:{community_head}{policy}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
 
     async def search(
@@ -249,6 +251,8 @@ class LiveSearchService:
         settings: ServerSettings | None = None,
         server_list_sources: list[ServerListSourceConfig] | None = None,
         cached_entries: list[ResolvedServerListTarget] | None = None,
+        community_entries: list[CommunitySubmission] | None = None,
+        community_title: str = "Community (Global)",
     ) -> SearchResponsePayload:
         clean_query = sanitize_search_query(query)
         norm_source = self._normalize_source_filter(source)
@@ -257,6 +261,8 @@ class LiveSearchService:
         active_settings = settings or ServerSettings()
         sources_list = list(server_list_sources or [])
         cached_list = list(cached_entries or [])
+        community_list = list(community_entries or [])
+        community_head = f"{community_list[0].id}:{community_list[0].submittedAt}" if community_list else ""
 
         if not clean_query:
             return SearchResponsePayload(
@@ -268,7 +274,13 @@ class LiveSearchService:
                 results=[],
             )
 
-        fp = self._sources_fingerprint(sources_list, len(cached_list), active_settings)
+        fp = self._sources_fingerprint(
+            sources_list,
+            len(cached_list),
+            active_settings,
+            community_count=len(community_list),
+            community_head=community_head,
+        )
         cache_key = f"{clean_query.lower()}|{norm_source}|{norm_media}|{capped_limit}|{fp}"
         now = self._clock()
         self._prune_cache(now)
@@ -316,7 +328,7 @@ class LiveSearchService:
                 )
             )
 
-        # Cached json_catalog / manual entries are searched synchronously in-memory
+        # Cached json_catalog / manual entries & community entries are searched synchronously in-memory
         if norm_source in ("all", "catalog") and cached_list:
             catalog_hits = self._search_cached_entries(
                 clean_query,
@@ -326,6 +338,15 @@ class LiveSearchService:
                 limit=capped_limit,
             )
             results.extend(catalog_hits)
+        if norm_source in ("all", "catalog") and community_list:
+            community_hits = self._search_community_entries(
+                clean_query,
+                community_list,
+                community_title=community_title,
+                media_type=norm_media,
+                limit=capped_limit,
+            )
+            results.extend(community_hits)
 
         if tasks:
             gathered = await asyncio.gather(*(t[1] for t in tasks), return_exceptions=True)
@@ -671,6 +692,82 @@ class LiveSearchService:
 
         scored.sort(key=lambda pair: (pair[0], pair[1].title.lower()))
         return [item for _, item in scored[:limit]]
+
+    def _search_community_entries(
+        self,
+        query: str,
+        community_entries: list[CommunitySubmission],
+        *,
+        community_title: str,
+        media_type: SearchMediaTypeFilter,
+        limit: int,
+    ) -> list[SearchResultItem]:
+        tokens = [t for t in query.lower().split() if t]
+        if not tokens:
+            return []
+
+        source_label = sanitize_text(community_title, 120) or "Community (Global)"
+        scored: list[tuple[int, int, SearchResultItem]] = []
+        for idx, entry in enumerate(community_entries):
+            title_low = entry.title.lower()
+            haystack = f"{title_low} {entry.artist.lower()} {entry.submittedBy.lower()} {entry.url.lower()}"
+            if not all(tok in haystack for tok in tokens):
+                continue
+
+            is_episode = bool(_EPISODE_PATTERN.search(entry.title))
+            if media_type == "audio" and entry.mediaType != "audio":
+                continue
+            if media_type == "episode" and (entry.mediaType != "video" or not is_episode):
+                continue
+            if media_type == "movie" and (entry.mediaType != "video" or is_episode):
+                continue
+            if media_type == "video" and entry.mediaType != "video":
+                continue
+
+            public_url = redact_api_key(entry.url)
+            if not public_url.lower().startswith(("http://", "https://")):
+                continue
+
+            if entry.mediaType == "audio":
+                itype: Literal["movie", "episode", "audio", "video", "live"] = "audio"
+            elif entry.mediaType == "live":
+                itype = "live"
+            elif is_episode:
+                itype = "episode"
+            else:
+                itype = "video"
+
+            sub_parts: list[str] = []
+            if entry.artist:
+                sub_parts.append(entry.artist)
+            if entry.submittedBy:
+                sub_parts.append(f"by {entry.submittedBy}")
+
+            score = 0 if title_low.startswith(tokens[0]) else (1 if tokens[0] in title_low else 2)
+            scored.append(
+                (
+                    score,
+                    idx,
+                    SearchResultItem(
+                        id=f"comm:{entry.id}"[:128],
+                        source="catalog",
+                        sourceId="community",
+                        sourceName=source_label,
+                        title=sanitize_text(entry.title, 160) or public_url,
+                        subtitle=sanitize_text(" · ".join(sub_parts), 160),
+                        artist=sanitize_text(entry.artist, 120),
+                        duration=0.0,
+                        mediaType=entry.mediaType,
+                        itemType=itype,
+                        url=public_url[:2048],
+                        thumbnailUrl="",
+                        hasThumbnail=False,
+                    ),
+                )
+            )
+
+        scored.sort(key=lambda triple: (triple[0], triple[1]))
+        return [item for _, _, item in scored[:limit]]
 
     async def _search_youtube(
         self,

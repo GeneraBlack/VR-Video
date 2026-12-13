@@ -46,6 +46,8 @@ for key in (
     "communityPlaylistTitle",
     "communityMaxEntries",
     "communityRateLimitPerHour",
+    "communityBurstLimitPerMinute",
+    "communityGlobalRateLimitPerHour",
 ):
     if key in data:
         settings[key] = data[key]

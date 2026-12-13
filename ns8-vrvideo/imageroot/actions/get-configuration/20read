@@ -20,6 +20,22 @@ except (TypeError, ValueError):
 raw_audio_lang = str(settings.get("preferredAudioLang", "auto") or "auto").strip().lower()
 preferred_audio_lang = raw_audio_lang if raw_audio_lang in ("auto", "deu", "eng") else "auto"
 
+raw_max_entries = settings.get("communityMaxEntries", 0)
+try:
+    community_max_entries = max(0, min(50000, int(raw_max_entries)))
+except (TypeError, ValueError):
+    community_max_entries = 0
+
+try:
+    community_burst_limit = max(1, min(60, int(settings.get("communityBurstLimitPerMinute", 5))))
+except (TypeError, ValueError):
+    community_burst_limit = 5
+
+try:
+    community_global_limit = max(10, min(2000, int(settings.get("communityGlobalRateLimitPerHour", 120))))
+except (TypeError, ValueError):
+    community_global_limit = 120
+
 config = {
     "host": host,
     "lets_encrypt": os.environ.get("TRAEFIK_LETS_ENCRYPT", "False").lower() == "true",
@@ -38,8 +54,10 @@ config = {
     "blockedDomains": settings.get("blockedDomains", []),
     "communityEnabled": bool(settings.get("communityEnabled", True)),
     "communityPlaylistTitle": str(settings.get("communityPlaylistTitle", "Community (Global)")),
-    "communityMaxEntries": int(settings.get("communityMaxEntries", 100)),
+    "communityMaxEntries": community_max_entries,
     "communityRateLimitPerHour": int(settings.get("communityRateLimitPerHour", 10)),
+    "communityBurstLimitPerMinute": community_burst_limit,
+    "communityGlobalRateLimitPerHour": community_global_limit,
     "hasCommunityPasscode": bool(settings.get("communityPasscodeHash", "")),
     "enableSubtitles": bool(settings.get("enableSubtitles", True)),
     "enableSponsorBlock": bool(settings.get("enableSponsorBlock", False)),
@@ -50,7 +68,8 @@ config = {
     "enableWebRemoteRooms": bool(settings.get("enableWebRemoteRooms", True)),
     "playlists": playlists,
     "serverLists": server_lists,
-    "communityEntries": community_entries,
+    "communityTotalEntries": len(community_entries),
+    "communityEntries": community_entries[:250],
 }
 
 json.dump(config, sys.stdout)

@@ -20,6 +20,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (
+    COMMUNITY_HARD_STORAGE_CAP,
     MAX_DYNAMIC_SLOTS,
     MAX_ROOM_SLOTS,
     MAX_ROOMS,
@@ -34,6 +35,7 @@ from .community import (
     build_community_playlist_source,
     canonical_dedupe_key,
     default_title_from_url,
+    effective_in_world_community_slots,
     sanitize_text,
     verify_passcode,
 )
@@ -273,8 +275,11 @@ class AppRuntime:
         self.search_rate_limiter = SimpleRateLimiter(max_requests=search_rate_limit_per_min, window_seconds=60.0)
         self.room_enqueue_limiter = SimpleRateLimiter(max_requests=room_rate_limit_per_min, window_seconds=60.0)
         self.room_pin_fail_limiter = SimpleRateLimiter(max_requests=5, window_seconds=900.0)
+        self.community_burst_limiter = SimpleRateLimiter(max_requests=5, window_seconds=60.0)
         self.community_submit_limiter = SimpleRateLimiter(max_requests=10, window_seconds=3600.0)
+        self.community_global_limiter = SimpleRateLimiter(max_requests=120, window_seconds=3600.0)
         self.community_auth_fail_limiter = SimpleRateLimiter(max_requests=5, window_seconds=900.0)
+        self.community_hard_storage_cap: int = COMMUNITY_HARD_STORAGE_CAP
         self.community_lock = asyncio.Lock()
         self.community_entries: list[CommunitySubmission] = []
         self._tasks: list[asyncio.Task[None]] = []
@@ -328,7 +333,12 @@ class AppRuntime:
     async def reload_from_disk(self) -> None:
         self.settings = self.store.load_settings()
         self.transcode_manager.configure_concurrency(self.settings.maxConcurrentTranscodes)
-        self.community_entries = self.store.load_community_entries()[: self.settings.communityMaxEntries]
+        loaded_community = self.store.load_community_entries()
+        if self.settings.communityMaxEntries > 0:
+            cap = min(self.settings.communityMaxEntries, self.community_hard_storage_cap)
+        else:
+            cap = self.community_hard_storage_cap
+        self.community_entries = loaded_community[:cap]
         self.server_list_sources = self.store.load_server_list_sources()
         self.search_service.clear_cache()
         self.store.has_config_changed()
@@ -859,7 +869,11 @@ def create_app(
         return _portal_html_response()
 
     @app.get("/api/v1/community")
-    async def list_community_catalog() -> JSONResponse:
+    async def list_community_catalog(
+        q: str = Query(default="", max_length=120),
+        offset: int = Query(default=0, ge=0),
+        limit: int = Query(default=0, ge=0, le=500),
+    ) -> JSONResponse:
         # Map live slot assignments from catalog.json community playlist
         url_to_slot: dict[str, int] = {}
         for pl in runtime.catalog_manager.catalog.playlists:
@@ -867,6 +881,27 @@ def create_app(
                 for it in pl.items:
                     if it.sourceUrl:
                         url_to_slot[it.sourceUrl] = it.slot
+
+        clean_q = sanitize_search_query(q).lower()
+        entries_pool = runtime.community_entries
+        if clean_q:
+            tokens = [tok for tok in clean_q.split() if tok]
+            entries_pool = [
+                entry
+                for entry in entries_pool
+                if all(
+                    tok in f"{entry.title.lower()} {entry.artist.lower()} {entry.submittedBy.lower()} {entry.url.lower()}"
+                    for tok in tokens
+                )
+            ]
+
+        total_count = len(runtime.community_entries)
+        filtered_count = len(entries_pool)
+        if offset > 0 or limit > 0:
+            end_idx = (offset + limit) if limit > 0 else None
+            page_entries = entries_pool[offset:end_idx]
+        else:
+            page_entries = entries_pool
 
         items = [
             {
@@ -879,14 +914,23 @@ def create_app(
                 "submittedBy": entry.submittedBy,
                 "submittedAt": entry.submittedAt,
             }
-            for entry in runtime.community_entries
+            for entry in page_entries
         ]
+        in_world_limit = effective_in_world_community_slots(runtime.settings.communityMaxEntries)
         return JSONResponse(
             content={
                 "enabled": runtime.settings.communityEnabled,
                 "passcodeRequired": bool(runtime.settings.communityPasscodeHash),
                 "playlistTitle": runtime.settings.communityPlaylistTitle,
                 "maxEntries": runtime.settings.communityMaxEntries,
+                "unlimited": runtime.settings.communityMaxEntries == 0,
+                "hardStorageCap": runtime.community_hard_storage_cap,
+                "inWorldSlotLimit": in_world_limit,
+                "rateLimitPerHour": runtime.settings.communityRateLimitPerHour,
+                "burstLimitPerMinute": runtime.settings.communityBurstLimitPerMinute,
+                "globalRateLimitPerHour": runtime.settings.communityGlobalRateLimitPerHour,
+                "totalCount": total_count,
+                "filteredCount": filtered_count,
                 "count": len(items),
                 "items": items,
             },
@@ -907,10 +951,33 @@ def create_app(
                 runtime.community_auth_fail_limiter.record(client_ip)
                 return _error_response(403, "INVALID_URL", "Invalid community passcode.")
 
-        if not runtime.community_submit_limiter.allow(
-            client_ip, max_requests=runtime.settings.communityRateLimitPerHour
-        ):
-            return _error_response(429, "RATE_LIMITED", "Submission rate limit exceeded. Please try again later.")
+        # Multi-layer safety rate limits: check all layers before recording so a rejected layer never burns other buckets.
+        burst_limit = runtime.settings.communityBurstLimitPerMinute
+        ip_hourly_limit = runtime.settings.communityRateLimitPerHour
+        global_hourly_limit = runtime.settings.communityGlobalRateLimitPerHour
+
+        if runtime.community_burst_limiter.is_limited(client_ip, max_requests=burst_limit):
+            return _error_response(
+                429,
+                "RATE_LIMITED",
+                f"Too many rapid submissions (max {burst_limit} per minute). Please wait a moment.",
+            )
+        if runtime.community_submit_limiter.is_limited(client_ip, max_requests=ip_hourly_limit):
+            return _error_response(
+                429,
+                "RATE_LIMITED",
+                f"Submission rate limit exceeded (max {ip_hourly_limit} per hour). Please try again later.",
+            )
+        if runtime.community_global_limiter.is_limited("__global__", max_requests=global_hourly_limit):
+            return _error_response(
+                429,
+                "RATE_LIMITED",
+                "Global server submission limit reached for this hour. Please try again later.",
+            )
+
+        runtime.community_burst_limiter.record(client_ip)
+        runtime.community_submit_limiter.record(client_ip)
+        runtime.community_global_limiter.record("__global__")
 
         try:
             validated_url = await validate_external_url_async(
@@ -944,6 +1011,20 @@ def create_app(
                     break
 
             already_existed = existing_idx >= 0
+            if (
+                not already_existed
+                and runtime.settings.communityMaxEntries == 0
+                and len(current) >= runtime.community_hard_storage_cap
+            ):
+                return _error_response(
+                    507,
+                    "RATE_LIMITED",
+                    (
+                        f"Community catalog reached the server safety storage ceiling "
+                        f"({runtime.community_hard_storage_cap} entries). Ask an administrator to moderate old entries."
+                    ),
+                )
+
             if already_existed:
                 existing = current.pop(existing_idx)
                 entry = CommunitySubmission(
@@ -966,10 +1047,15 @@ def create_app(
                     submittedAt=utc_now_iso(),
                 )
 
-            updated = [entry, *current][: runtime.settings.communityMaxEntries]
+            if runtime.settings.communityMaxEntries > 0:
+                max_cap = min(runtime.settings.communityMaxEntries, runtime.community_hard_storage_cap)
+                updated = [entry, *current][:max_cap]
+            else:
+                updated = [entry, *current][: runtime.community_hard_storage_cap]
             runtime.community_entries = updated
             runtime.store.save_community_entries(updated)
             runtime.store.has_config_changed()
+            runtime.search_service.clear_cache()
             await runtime.rebuild_catalog_with_community()
 
         assigned_slot = -1
@@ -1006,6 +1092,8 @@ def create_app(
             "serverListSlots": runtime.server_list_manager.slot_count,
             "communityEnabled": runtime.settings.communityEnabled,
             "communityCount": len(runtime.community_entries),
+            "communityMaxEntries": runtime.settings.communityMaxEntries,
+            "communityUnlimited": runtime.settings.communityMaxEntries == 0,
             "enablePublicSearch": runtime.settings.enablePublicSearch,
             "enableWebRemoteRooms": runtime.settings.enableWebRemoteRooms,
             "maxRooms": MAX_ROOMS,
@@ -1331,6 +1419,8 @@ def create_app(
             settings=runtime.settings,
             server_list_sources=runtime.server_list_sources,
             cached_entries=list(runtime.server_list_manager._slots.values()),
+            community_entries=runtime.community_entries if runtime.settings.communityEnabled else [],
+            community_title=runtime.settings.communityPlaylistTitle,
         )
         return JSONResponse(content=payload.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
 

@@ -1049,6 +1049,17 @@ PORTAL_HTML = r"""<!doctype html>
       vertical-align: middle;
     }
     .search-box { max-width: 280px; }
+    .catalog-safety-meta {
+      margin: -6px 0 12px;
+      font-size: 0.78rem;
+      color: var(--subtle);
+      line-height: 1.45;
+    }
+    .load-more-wrap {
+      display: flex;
+      justify-content: center;
+      margin-top: 8px;
+    }
     .items { display: flex; flex-direction: column; gap: 9px; }
     .item {
       display: flex;
@@ -1375,9 +1386,10 @@ PORTAL_HTML = r"""<!doctype html>
 
       <div class="card">
         <div class="list-head">
-          <h2><span data-i18n="catalogHeading">Current Community Catalog</span> <span class="count-chip"><span id="countSpan">0</span>/<span id="maxSpan">100</span></span></h2>
+          <h2><span data-i18n="catalogHeading">Current Community Catalog</span> <span class="count-chip"><span id="countSpan">0</span>/<span id="maxSpan">&infin;</span></span></h2>
           <input id="searchBox" class="search-box" type="text" placeholder="Search..." data-i18n-placeholder="catalogSearchPlaceholder" />
         </div>
+        <div id="catalogSafetyInfo" class="catalog-safety-meta hidden"></div>
         <div id="itemsContainer" class="items"></div>
       </div>
     </section>
@@ -1579,6 +1591,8 @@ PORTAL_HTML = r"""<!doctype html>
           refreshCatalogBtn: "Refresh Catalog",
           catalogHeading: "Current Community Catalog",
           catalogSearchPlaceholder: "Search...",
+          catalogSafetyMeta: "Safety limits: {burst}/min & {perHour}/h per user \u00b7 {globalPerHour}/h global \u00b7 newest {inWorldSlots} synced to in-world playlist (all searchable & playable via rooms)",
+          btnLoadMoreCatalog: "Show more ({remaining} remaining)",
           catalogEmptyFiltered: "No matching items found.",
           catalogEmptyAll: "No community entries yet — submit the first link above!",
           slotPill: "Slot #{slot}",
@@ -1752,6 +1766,8 @@ PORTAL_HTML = r"""<!doctype html>
           refreshCatalogBtn: "Katalog aktualisieren",
           catalogHeading: "Aktueller Community-Katalog",
           catalogSearchPlaceholder: "Suchen...",
+          catalogSafetyMeta: "Schutzlimits: {burst}/Min. & {perHour}/Std. pro Nutzer \u00b7 {globalPerHour}/Std. global \u00b7 neueste {inWorldSlots} in In-World-Playlist (alle durchsuchbar & \u00fcber R\u00e4ume abspielbar)",
+          btnLoadMoreCatalog: "Mehr anzeigen ({remaining} weitere)",
           catalogEmptyFiltered: "Keine passenden Einträge gefunden.",
           catalogEmptyAll: "Noch keine Community-Einträge vorhanden — reiche oben den ersten Link ein!",
           slotPill: "Slot #{slot}",
@@ -1925,6 +1941,8 @@ PORTAL_HTML = r"""<!doctype html>
           refreshCatalogBtn: "カタログを更新",
           catalogHeading: "現在のコミュニティカタログ",
           catalogSearchPlaceholder: "検索...",
+          catalogSafetyMeta: "安全制限：1人あたり {burst}件/分・{perHour}件/時 \u00b7 全体 {globalPerHour}件/時 \u00b7 最新{inWorldSlots}件をワールド内プレイリストに同期（全件検索＆ルーム再生対応）",
+          btnLoadMoreCatalog: "さらに表示（残り{remaining}件）",
           catalogEmptyFiltered: "一致する項目が見つかりませんでした。",
           catalogEmptyAll: "まだコミュニティ項目がありません — 上から最初のリンクを登録しましょう！",
           slotPill: "スロット #{slot}",
@@ -2098,6 +2116,8 @@ PORTAL_HTML = r"""<!doctype html>
           refreshCatalogBtn: "Actualiser le catalogue",
           catalogHeading: "Catalogue communautaire actuel",
           catalogSearchPlaceholder: "Rechercher...",
+          catalogSafetyMeta: "Limites de sécurité : {burst}/min et {perHour}/h par utilisateur \u00b7 {globalPerHour}/h global \u00b7 les {inWorldSlots} plus récents dans la playlist en jeu (tous recherchables et lisibles via les salles)",
+          btnLoadMoreCatalog: "Afficher plus ({remaining} restants)",
           catalogEmptyFiltered: "Aucun élément correspondant trouvé.",
           catalogEmptyAll: "Aucune entrée communautaire pour le moment — soumettez le premier lien ci-dessus !",
           slotPill: "Slot #{slot}",
@@ -2271,6 +2291,8 @@ PORTAL_HTML = r"""<!doctype html>
           refreshCatalogBtn: "Actualizar catálogo",
           catalogHeading: "Catálogo comunitario actual",
           catalogSearchPlaceholder: "Buscar...",
+          catalogSafetyMeta: "Límites de seguridad: {burst}/min y {perHour}/h por usuario \u00b7 {globalPerHour}/h global \u00b7 los {inWorldSlots} más recientes en la lista del mundo (todos buscables y reproducibles por salas)",
+          btnLoadMoreCatalog: "Mostrar más ({remaining} restantes)",
           catalogEmptyFiltered: "No se encontraron elementos coincidentes.",
           catalogEmptyAll: "Aún no hay entradas comunitarias — ¡envía el primer enlace arriba!",
           slotPill: "Slot #{slot}",
@@ -4003,8 +4025,12 @@ PORTAL_HTML = r"""<!doctype html>
       });
 
       // ---- Tab 2: Community Catalog Logic (XSS-safe DOM creation via textContent only) ----
+      var CATALOG_PAGE_SIZE = 50;
+      var visibleCatalogLimit = CATALOG_PAGE_SIZE;
+      var lastCommunityMeta = null;
       var allItems = [];
       var itemsContainer = document.getElementById("itemsContainer");
+      var catalogSafetyInfo = document.getElementById("catalogSafetyInfo");
       var searchBox = document.getElementById("searchBox");
       var subForm = document.getElementById("submitForm");
       var subUrl = document.getElementById("subUrl");
@@ -4021,6 +4047,22 @@ PORTAL_HTML = r"""<!doctype html>
       var countSpan = document.getElementById("countSpan");
       var maxSpan = document.getElementById("maxSpan");
 
+      function renderCatalogSafetyInfo() {
+        if (!catalogSafetyInfo) return;
+        if (!lastCommunityMeta || !lastCommunityMeta.burst || !lastCommunityMeta.perHour) {
+          catalogSafetyInfo.classList.add("hidden");
+          catalogSafetyInfo.textContent = "";
+          return;
+        }
+        catalogSafetyInfo.textContent = t("catalogSafetyMeta", {
+          burst: lastCommunityMeta.burst,
+          perHour: lastCommunityMeta.perHour,
+          globalPerHour: lastCommunityMeta.globalPerHour,
+          inWorldSlots: lastCommunityMeta.inWorldSlots
+        });
+        catalogSafetyInfo.classList.remove("hidden");
+      }
+
       function renderItems() {
         var q = (searchBox.value || "").trim().toLowerCase();
         clearNode(itemsContainer);
@@ -4036,7 +4078,8 @@ PORTAL_HTML = r"""<!doctype html>
           return;
         }
         var rLabel = formatRoomLabel(getSelectedRoom());
-        filtered.forEach(function (it) {
+        var visible = filtered.slice(0, visibleCatalogLimit);
+        visible.forEach(function (it) {
           var row = document.createElement("div");
           row.className = "item";
 
@@ -4120,6 +4163,22 @@ PORTAL_HTML = r"""<!doctype html>
           row.appendChild(btnGroup);
           itemsContainer.appendChild(row);
         });
+        if (filtered.length > visible.length) {
+          var remaining = filtered.length - visible.length;
+          var moreWrap = document.createElement("div");
+          moreWrap.className = "load-more-wrap";
+          var moreBtn = document.createElement("button");
+          moreBtn.type = "button";
+          moreBtn.className = "sec";
+          moreBtn.setAttribute("data-role", "catalog-load-more");
+          moreBtn.textContent = t("btnLoadMoreCatalog", { remaining: remaining });
+          moreBtn.addEventListener("click", function () {
+            visibleCatalogLimit += CATALOG_PAGE_SIZE;
+            renderItems();
+          });
+          moreWrap.appendChild(moreBtn);
+          itemsContainer.appendChild(moreWrap);
+        }
       }
 
       function loadCommunity() {
@@ -4127,9 +4186,24 @@ PORTAL_HTML = r"""<!doctype html>
           .then(function (r) { return r.json(); })
           .then(function (data) {
             plTitleSpan.textContent = data.playlistTitle || "Community (Global)";
-            countSpan.textContent = String(data.count || 0);
-            maxSpan.textContent = String(data.maxEntries || 100);
+            var totalVal = typeof data.totalCount === "number" ? data.totalCount : (data.count || 0);
+            var maxVal = typeof data.maxEntries === "number" ? data.maxEntries : 0;
+            var isUnlimited = Boolean(data.unlimited) || maxVal <= 0;
+            countSpan.textContent = String(totalVal);
+            maxSpan.textContent = isUnlimited ? "\u221e" : String(maxVal);
+            if (typeof data.burstLimitPerMinute === "number" && typeof data.rateLimitPerHour === "number") {
+              lastCommunityMeta = {
+                burst: data.burstLimitPerMinute,
+                perHour: data.rateLimitPerHour,
+                globalPerHour: typeof data.globalRateLimitPerHour === "number" ? data.globalRateLimitPerHour : 120,
+                inWorldSlots: typeof data.inWorldSlotLimit === "number" ? data.inWorldSlotLimit : 100
+              };
+            } else {
+              lastCommunityMeta = null;
+            }
+            renderCatalogSafetyInfo();
             allItems = Array.isArray(data.items) ? data.items : [];
+            visibleCatalogLimit = CATALOG_PAGE_SIZE;
             communityPasscodeRequired = Boolean(data.passcodeRequired);
             passcodeWrap.classList.toggle("hidden", !communityPasscodeRequired);
             subPasscode.required = communityPasscodeRequired;
@@ -4144,7 +4218,10 @@ PORTAL_HTML = r"""<!doctype html>
           });
       }
 
-      searchBox.addEventListener("input", renderItems);
+      searchBox.addEventListener("input", function () {
+        visibleCatalogLimit = CATALOG_PAGE_SIZE;
+        renderItems();
+      });
       document.getElementById("refreshBtn").addEventListener("click", loadCommunity);
 
       subForm.addEventListener("submit", function (ev) {
@@ -4294,6 +4371,7 @@ PORTAL_HTML = r"""<!doctype html>
         updateRoomLabels();
         reRenderRoomState();
         reRenderSearchState();
+        renderCatalogSafetyInfo();
         renderItems();
         renderHealthFooter();
       }
