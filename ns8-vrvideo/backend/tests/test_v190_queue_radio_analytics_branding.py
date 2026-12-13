@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import importlib.util
 import json
+import shutil
 import struct
+import sys
 import time
 import zlib
 from pathlib import Path
@@ -64,11 +67,20 @@ def _make_minimal_png(width: int = 2, height: int = 2) -> bytes:
 
 
 def _make_minimal_jpeg() -> bytes:
-    """Minimal valid 1x1 baseline JPEG bytes for passthrough & decoder tests."""
+    """Valid minimal 2x2 baseline JPEG (FF D8 FF ... FF D9) accepted by Pillow, ffmpeg, and passthrough."""
     return base64.b64decode(
-        "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP/////////////////////////////////////////"
-        "/////////////////////////////////////////////wgALCAABAAEBAREA/8QAFAABAAAAAAA"
-        "AAAAAAAAAAAAACf/aAAgBAQABPxA="
+        "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAUDBAQEAwUEBAQFBQUGBwwIBwcHBw8LCwkMEQ8SEhEP"
+        "ERETFhwXExQaFRERGCEYGh0dHx8fExciJCIeJBweHx7/2wBDAQUFBQcGBw4ICA4eFBEUHh4eHh4e"
+        "Hh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/wAARCAACAAIDASIA"
+        "AhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQA"
+        "AAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3"
+        "ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWm"
+        "p6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEA"
+        "AwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSEx"
+        "BhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElK"
+        "U1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3"
+        "uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDxWiii"
+        "vuz50//Z"
     )
 
 
@@ -1005,10 +1017,17 @@ def test_vocal_reduction_command_semaphore_and_fail_open_endpoint(tmp_path: Path
 # ---------------------------------------------------------------------------
 
 
-def test_idle_branding_upload_validation_serving_and_delete(tmp_path: Path) -> None:
+def test_idle_branding_upload_validation_serving_and_delete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Verify minimal JPEG passthrough works when neither Pillow nor ffmpeg is available
     raw_jpg = _make_minimal_jpeg()
-    pass_jpg = asyncio.run(_normalize_branding_image_to_jpeg(raw_jpg, ffmpeg_path=None))
+    assert raw_jpg.startswith(b"\xff\xd8\xff")
+    assert raw_jpg.endswith(b"\xff\xd9")
+    assert len(raw_jpg) > 64
+    with monkeypatch.context() as mp:
+        mp.setitem(sys.modules, "PIL", None)
+        pass_jpg = asyncio.run(_normalize_branding_image_to_jpeg(raw_jpg, ffmpeg_path=None))
     assert pass_jpg == raw_jpg
 
     data_dir = tmp_path / "state"
@@ -1058,13 +1077,12 @@ def test_idle_branding_upload_validation_serving_and_delete(tmp_path: Path) -> N
             == 413
         )
 
-        # Valid PNG (with data-URI prefix!) -> converted to JPEG via ffmpeg (or Pillow) & saved
-        png_bytes = _make_minimal_png(4, 4)
-        png_data_uri = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
+        # Valid JPEG (with data-URI prefix!) -> succeeds unconditionally even on minimal runners without ffmpeg/Pillow
+        jpeg_data_uri = "data:image/jpeg;base64," + base64.b64encode(raw_jpg).decode("ascii")
         up_resp = client.post(
             "/api/v1/internal/branding/idle",
             headers=auth,
-            json={"imageBase64": png_data_uri},
+            json={"imageBase64": jpeg_data_uri},
         )
         assert up_resp.status_code == 200
         up_json = up_resp.json()
@@ -1073,7 +1091,9 @@ def test_idle_branding_upload_validation_serving_and_delete(tmp_path: Path) -> N
         version = up_json["idleBrandingVersion"]
         assert len(version) == 16
         assert (data_dir / "idle-branding.jpg").is_file()
-        assert (data_dir / "idle-branding.jpg").read_bytes().startswith(b"\xff\xd8\xff")
+        saved_bytes = (data_dir / "idle-branding.jpg").read_bytes()
+        assert saved_bytes.startswith(b"\xff\xd8\xff")
+        assert saved_bytes.endswith(b"\xff\xd9")
 
         # Public GET serves JPEG with ETag, Cache-Control, nosniff, and supports 304
         img_resp = client.get("/api/v1/branding/idle.jpg")
@@ -1084,6 +1104,7 @@ def test_idle_branding_upload_validation_serving_and_delete(tmp_path: Path) -> N
         etag = img_resp.headers["etag"]
         assert version in etag
         assert img_resp.content.startswith(b"\xff\xd8\xff")
+        assert img_resp.content.endswith(b"\xff\xd9")
 
         not_mod = client.get("/api/v1/branding/idle.jpg", headers={"If-None-Match": etag})
         assert not_mod.status_code == 304
@@ -1103,3 +1124,143 @@ def test_idle_branding_upload_validation_serving_and_delete(tmp_path: Path) -> N
         assert not (data_dir / "idle-branding.jpg").exists()
         assert client.get("/api/v1/branding/idle.jpg").status_code == 404
         assert client.get("/api/v1/health").json()["hasIdleBranding"] is False
+
+
+def test_idle_branding_png_normalization_ffmpeg_and_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    png_bytes = _make_minimal_png(4, 4)
+    png_data_uri = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
+    expected_jpeg = _make_minimal_jpeg()
+
+    # (a) Deterministic ffmpeg fallback path (always exercised, even without ffmpeg/Pillow on CI)
+    captured: dict[str, object] = {}
+    ffmpeg_mode = {"fail": False}
+
+    class _FakeFfmpegProc:
+        def __init__(self, fail: bool) -> None:
+            self.returncode = 1 if fail else 0
+            self._fail = fail
+
+        async def communicate(self, input: bytes | None = None) -> tuple[bytes, bytes]:
+            captured["stdin"] = input
+            if self._fail:
+                return b"", b"simulated ffmpeg decode failure"
+            return expected_jpeg, b""
+
+        def kill(self) -> None:
+            self.returncode = -9
+
+        async def wait(self) -> int:
+            return self.returncode
+
+    async def _fake_create_subprocess_exec(*cmd: str, **kwargs: object) -> _FakeFfmpegProc:
+        captured["cmd"] = list(cmd)
+        return _FakeFfmpegProc(fail=ffmpeg_mode["fail"])
+
+    with monkeypatch.context() as mp:
+        mp.setitem(sys.modules, "PIL", None)
+        mp.setattr(
+            "app.transcoder.shutil.which",
+            lambda name: "/fake/bin/ffmpeg" if name == "ffmpeg" else None,
+        )
+        mp.setattr(
+            "app.main.shutil.which",
+            lambda name: "/fake/bin/ffmpeg" if name == "ffmpeg" else None,
+        )
+        mp.setattr(asyncio, "create_subprocess_exec", _fake_create_subprocess_exec)
+
+        data_dir = tmp_path / "state_mock"
+        ytdlp_dir = tmp_path / "ytdlp_mock"
+        updater = YtdlpUpdater(ytdlp_dir)
+        app = create_app(
+            data_dir=data_dir,
+            ytdlp_dir=ytdlp_dir,
+            resolver=_MockResolver(updater),
+            updater=updater,
+            enable_background_tasks=False,
+        )
+        with TestClient(app) as client:
+            token = (data_dir / ".internal-token").read_text(encoding="utf-8").strip()
+            auth = {"X-VRVideo-Internal-Token": token}
+
+            resp = client.post(
+                "/api/v1/internal/branding/idle",
+                headers=auth,
+                json={"imageBase64": png_data_uri},
+            )
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["ok"] is True
+            assert body["hasIdleBranding"] is True
+            assert body["sizeBytes"] == len(expected_jpeg)
+            assert captured["stdin"] == png_bytes
+            cmd = captured["cmd"]
+            assert isinstance(cmd, list)
+            assert cmd[0] == "/fake/bin/ffmpeg"
+            assert "mjpeg" in cmd
+            assert "image2pipe" in cmd
+            assert "pipe:0" in cmd
+            assert "pipe:1" in cmd
+            assert (data_dir / "idle-branding.jpg").read_bytes() == expected_jpeg
+
+            served = client.get("/api/v1/branding/idle.jpg")
+            assert served.status_code == 200
+            assert served.headers["content-type"] == "image/jpeg"
+            assert served.content == expected_jpeg
+
+            # Non-zero ffmpeg exit -> 400
+            ffmpeg_mode["fail"] = True
+            fail_resp = client.post(
+                "/api/v1/internal/branding/idle",
+                headers=auth,
+                json={"imageBase64": png_data_uri},
+            )
+            assert fail_resp.status_code == 400
+
+            # Neither Pillow nor ffmpeg available -> 400 with clear error message
+            app.state.runtime.transcode_manager._ffmpeg_path = None
+            no_conv_resp = client.post(
+                "/api/v1/internal/branding/idle",
+                headers=auth,
+                json={"imageBase64": png_data_uri},
+            )
+            assert no_conv_resp.status_code == 400
+            assert "Pillow or ffmpeg" in no_conv_resp.json()["error"]["message"]
+
+    # (b) Real unmocked PNG upload when ffmpeg or Pillow is available on the host
+    has_host_converter = (
+        shutil.which("ffmpeg") is not None or importlib.util.find_spec("PIL") is not None
+    )
+    real_data_dir = tmp_path / "state_real"
+    real_ytdlp_dir = tmp_path / "ytdlp_real"
+    real_updater = YtdlpUpdater(real_ytdlp_dir)
+    real_app = create_app(
+        data_dir=real_data_dir,
+        ytdlp_dir=real_ytdlp_dir,
+        resolver=_MockResolver(real_updater),
+        updater=real_updater,
+        enable_background_tasks=False,
+    )
+    with TestClient(real_app) as real_client:
+        real_token = (real_data_dir / ".internal-token").read_text(encoding="utf-8").strip()
+        real_resp = real_client.post(
+            "/api/v1/internal/branding/idle",
+            headers={"X-VRVideo-Internal-Token": real_token},
+            json={"imageBase64": png_data_uri},
+        )
+        if has_host_converter:
+            assert real_resp.status_code == 200
+            real_json = real_resp.json()
+            assert real_json["ok"] is True
+            assert real_json["hasIdleBranding"] is True
+            saved = (real_data_dir / "idle-branding.jpg").read_bytes()
+            assert saved.startswith(b"\xff\xd8\xff")
+            assert saved.endswith(b"\xff\xd9")
+            real_get = real_client.get("/api/v1/branding/idle.jpg")
+            assert real_get.status_code == 200
+            assert real_get.headers["content-type"] == "image/jpeg"
+            assert real_get.content == saved
+        else:
+            assert real_resp.status_code == 400
+            assert "Pillow or ffmpeg" in real_resp.json()["error"]["message"]
