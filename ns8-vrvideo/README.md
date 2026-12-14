@@ -1,59 +1,103 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Modul
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.4.0`)
 
-Rootless-Podman-Modul für **NethServer 8 (NS8)**, das den update-stabilen `v1`-Protokollvertrag für das VRChat-Plugin (`com.vrvideo.player`) bereitstellt.
+Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
-## Enthaltene Komponenten
-- **Backend (`backend/`)**: FastAPI + `yt-dlp` (mit automatischem Runtime-Update in `/data/ytdlp`) + `ffmpeg`, Anti-SSRF-Guard, Singleflight-Deduplizierung, LRU-Cache, persistente Slot-Stabilität (`0..255`).
-- **NS8 `imageroot/`**:
-  - `actions/create-module`, `configure-module` (inkl. `01hostname-validation` & `validate-input.json`), `get-configuration`, `update-ytdlp`, `restore-module`, `clone-module`, `destroy-module`
-  - `systemd/user/vrvideo.service` (gebunden an `127.0.0.1:${TCP_PORT}:8080`, `--pull=missing`)
-  - `update-module.d/20pull_images` + `30restart` (zieht neue Images & startet `vrvideo.service` automatisch neu)
-  - Restic Backup-Include (`etc/state-include.conf`, `bin/module-dump-state`, `bin/module-cleanup-state`)
-- **Cockpit-UI (`ui/`)**: Vue 2 + `@nethserver/ns8-ui-lib@2.2.2` + `@carbon/vue` (`en` + `de`), gebaut und geprüft via `npm run build` (`ui/dist/`).
+Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cache Pre-Warming, 24/7 Web Radio, Auto-DJ, DJ Live-HLS streams, playlists, and event branding centrally — **without ever re-uploading your VRChat worlds**.
 
 ---
 
-## Option A: Direkt über die BLS-ISP NethForge installieren (empfohlen)
+## Key Features (`v2.4.0`)
 
-1. Das Repository [GeneraBlack/VR-Video](https://github.com/GeneraBlack/VR-Video) baut & pusht über [publish-ns8.yml](../.github/workflows/publish-ns8.yml) automatisch die Images `ghcr.io/generablack/vrvideo-app:<semver>` und `ghcr.io/generablack/vrvideo:<semver>`.
-2. Über die **BLS-ISP NethForge** (`https://raw.githubusercontent.com/BLS-ISP/ns8-nethforge/repomd/ns8/updates/`) erscheint **VR-Video** direkt im NS8 Software Center — oder per CLI:
-   ```bash
-   add-module ghcr.io/generablack/vrvideo:1.0.0 1
+- **Cross-Platform PC+Quest Cache Pre-Warming (`enableCrossPlatformPrewarm`):**
+  - Enqueuing a link from the Smartphone Web Remote, Event Scheduler, or 24/7 Auto-DJ automatically pre-warms both **`pc`** and **`android`/Quest** stream caches in parallel before VRChat polls `state.json`.
+  - When a PC user triggers a YouTube/Twitch/SoundCloud slot, the backend pre-warms the counterpart platform (`android` or `pc`) using up to 2 deduplicated fail-open background jobs so cross-platform friends hit `< 10 ms` cache responses instead of waiting for a second extraction.
+- **Faster Live-Sync Defaults (Zero World Re-Upload):** `/api/v1/config.json` delivers `syncIntervalSeconds: 2.0` and `syncDriftThresholdSeconds: 1.0` by default — automatically speeding up sync for all existing `v1.6–v2.4` VRChat worlds.
+- **Auto-Published `Web Radio (24/7)` Catalog & 3-Mode Auto-DJ (`Global` / `Custom` / `Off`):**
+  - Publishes `Web Radio (24/7)` (`publishRadioCatalog: true`) straight into `/api/v1/catalog.json` (up to 32 admin custom favorites + 18 curated HTTPS streams) alongside a dedicated 5-language `Web Radio` portal tab (`GET /api/v1/radio/stations`, 10 genre quick-chips, 40,000+ Radio-Browser live stations).
+  - Visible per-room **Auto-DJ** (`Global`, `Custom` with 1-click presets, or `Off`) with instant start on empty rooms and automatic Icecast/Shoutcast audio detection.
+- **Per-Room Idle Branding (`Global` / `Custom Poster` / `None`):** Each of the 512 rooms can upload a custom event poster (`≤ 2 MB`, normalized to `≤ 1920×1080` JPEG with EXIF stripped) stored strictly in a **volatile 64 MB LRU cache** (zero Restic backup bloat) with IP rate limiting and optional In-World Room PIN verification.
+- **Self-Hosted DJ Live-HLS Push & Pull Channels:** HTTPS-native Push-HLS through Traefik (`PUT /api/v1/live/ingest/{slug}/{filename}`, Bearer Stream Key, `128 MB` ring buffer, zero manual NS8 firewall rules) plus external Pull-Stream channels (`ON AIR` cards in the Web Portal).
+- **512 Rooms, Democratic Upvote Queue, Event Timetable & Multi-Tenant World Profiles:** 512 isolated rooms (`/r/1`..`/r/512`), Host/Guest mode, In-World Room PIN Lock, Watch-Party Event-Sync, up to 64 scheduled timetable rules, and up to 16 isolated Multi-Tenant World Profiles (`/api/v1/profiles/{slug}/config.json` & `/branding/idle.jpg`).
+- **Opt-In Server Audio DSP (`enableAudioDsp`):** CPU-bounded `ffmpeg` pipeline (`maxConcurrentTranscodes` + `500 MB` `/tmp` LRU cap, fail-open) supporting EBU R128 Loudness Normalization (`loudnorm`), Playback Speed (`0.75x–1.5x`), Karaoke Pitch-Shift (`±4 st`), and Center-Channel Vocal Reduction.
+- **5-Language Installable Mobile PWA:** Dark-Studio Web Portal (`/` & `/remote/{room}`) in **English, German, Japanese, French, and Spanish** (`EN, DE, JA, FR, ES`) with `/manifest.webmanifest`, `/sw.js`, and Mobile Share-Target (`"Share -> VR-Video"`), strictly XSS-safe (`0` `innerHTML`, `0` external CDNs).
+- **Media-Server Adapters & Community Catalog:** Native **Plex**, **Subsonic / Navidrome / OpenSubsonic**, and **Jellyfin** server lists, JSON/CSV catalogs, 40,000+ radios, SoundCloud, Spotify metadata bridge, and an unlimited Community Catalog with SSRF-safe Dead-Link Scanner.
+- **YouTube Anti-Bot Diagnostics & Discord Webhooks:** Upload Netscape `cookies.txt` (`0600`, max `512 KB`, never exported in plaintext), configure a PO-Token provider or outbound proxy, run live **Test Extraction** (`yt-dlp` + `deno` checks), and receive debounced SSRF-checked Discord webhook alerts.
+
+---
+
+## Included Module Components
+
+- **Backend (`backend/`):** Python 3.12 + FastAPI + `yt-dlp` (with persistent runtime auto-updater in `/data/ytdlp`) + `ffmpeg` + `segno` QR generator, strict Anti-SSRF guard, singleflight deduplication, LRU stream & branding caches, and persistent slot stability.
+- **NS8 `imageroot/`:**
+  - Actions: `create-module`, `configure-module` (with `01hostname-validation` & `validate-input.json`), `get-configuration`, `update-ytdlp`, `restore-module`, `clone-module`, `destroy-module` (plus live-ingest, profile, cookie & test-extraction helpers).
+  - Systemd user unit: `systemd/user/vrvideo.service` bound to `127.0.0.1:${TCP_PORT}:8080` with `--pull=missing`.
+  - Update hooks: `update-module.d/20pull_images` + `30restart` for seamless upgrades.
+  - Hardened Restic backup/restore (`etc/state-include.conf`, `bin/module-dump-state`, `bin/module-cleanup-state`) protecting `settings.json`, `slots.json`, `community.json`, `live-channels.json`, `schedules.json`, `world-profiles.json`, `profiles/`, `ytdlp-cookies.txt`, `idle-branding.jpg`, and `analytics.json` while excluding volatile room branding caches.
+- **Cockpit UI (`ui/`):** Vue 2 + `@nethserver/ns8-ui-lib@2.2.2` + `@carbon/vue` (`en` + `de`), built & verified via `npm run build` (`ui/dist/`).
+
+---
+
+## Option A: Install via BLS-ISP NethForge (Recommended)
+
+1. [GeneraBlack/VR-Video](https://github.com/GeneraBlack/VR-Video) automatically builds and publishes `ghcr.io/generablack/vrvideo-app:<semver>` and `ghcr.io/generablack/vrvideo:<semver>` via [publish-ns8.yml](../.github/workflows/publish-ns8.yml).
+2. Add the **BLS-ISP NethForge** repository in the NS8 Software Center:
+   ```text
+   https://raw.githubusercontent.com/BLS-ISP/ns8-nethforge/repomd/ns8/updates/
    ```
-3. Im **NS8-Cockpit** unter **Apps → VR-Video → Einstellungen**:
-   - **Hostname (FQDN)** (z. B. `media.euredomain.de`), **Let's Encrypt** und **HTTPS erzwingen** aktivieren.
-   - Eure YouTube-Playlists / Radio- / Live-Streams im JSON-Feld eintragen und speichern.
-4. In Unity (einmalig pro Welt): `Tools → VR-Video → Player Setup & NS8 Baker` → eure NS8-URL (`https://media.euredomain.de`) eintragen → **Bake NS8 v1 Endpoints & Platform Slots**.
+   Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
+   ```bash
+   add-module ghcr.io/generablack/vrvideo:2.4.0 1
+   ```
+3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
+   - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
+   - Configure playlists, custom radio stations, 24/7 Auto-DJ presets, Cross-Platform Cache Pre-Warming, Live-HLS channels, Plex/Subsonic/Jellyfin lists, Multi-Tenant World Profiles, or Idle Event Branding.
+4. In Unity (one time per world): open **`Tools -> VR-Video -> Player Setup & NS8 Baker`**, enter your NS8 URL (`https://media.example.com`) and optional World Profile Slug, and click **Bake NS8 v1 Endpoints**.
 
-## Option B: Direkt auf dem NethServer-8-Node bauen
+## Option B: Build Directly on a NethServer 8 Node
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=1.0.0 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:1.0.0
-podman push ghcr.io/generablack/vrvideo:1.0.0
-add-module ghcr.io/generablack/vrvideo:1.0.0 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.4.0 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.4.0
+podman push ghcr.io/generablack/vrvideo:2.4.0
+add-module ghcr.io/generablack/vrvideo:2.4.0 1
 ```
 
-## Updates ohne VRChat-Welt-Reupload
+## Updating Without VRChat World Re-Uploads
 
-- **`yt-dlp`-Extraktoren:** Aktualisieren sich automatisch im konfigurierten Intervall (Standard: 12 h) oder sofort per Klick auf **„yt-dlp jetzt aktualisieren“** im NS8-Cockpit (oder CLI: `api-cli run module/vrvideo1/update-ytdlp`).
-- **Playlists / Notice / Stream-Profile:** Im NS8-Cockpit ändern & speichern — laufende VRChat-Welten laden den neuen Katalog automatisch nach.
-- **Komplettes Modul-Update:**
+- **`yt-dlp` Extractors:** Update automatically on the configured schedule (default: every 12h) or immediately from the NS8 Cockpit (**Update yt-dlp Now**) or CLI:
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:1.0.0","instances":["vrvideo1"]}'
+  api-cli run module/vrvideo1/update-ytdlp
+  ```
+- **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
+- **Full NS8 Module Upgrade to `2.4.0`:**
+  ```bash
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.4.0","instances":["vrvideo1"]}'
   ```
 
-## Option C: Lokal testen (Windows / Linux ohne NS8)
+## Option C: Local Development & Testing (Windows / Linux Without NS8)
 
 ```powershell
-# Direkt mit Python (ohne Docker):
-$env:VRVIDEO_DATA_DIR = "f:\Projekte\vr-video\ns8-vrvideo\sample-data"
+# Run FastAPI directly with Python (from repository root):
+$env:VRVIDEO_DATA_DIR = "$PWD\ns8-vrvideo\sample-data"
 $env:VRVIDEO_YTDLP_DIR = "$env:TEMP\vrvideo-ytdlp"
-$env:PYTHONPATH = "f:\Projekte\vr-video\ns8-vrvideo\backend"
-.\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8080
+$env:PYTHONPATH = "$PWD\ns8-vrvideo\backend"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080
 
-# Oder mit Docker / Podman Compose:
+# Run full backend + protocol + NS8 rule test suite:
+$env:PYTHONPATH = ".;ns8-vrvideo/backend;ns8-vrvideo/backend/tests"
+.\.venv\Scripts\python.exe -m pytest protocol/tests ns8-vrvideo/backend/tests -v
+
+# Build the NS8 Cockpit Vue UI:
+Push-Location ns8-vrvideo\ui; npm run build; Pop-Location
+
+# Or launch with Docker / Podman Compose:
 docker compose -f ns8-vrvideo/docker-compose.local.yml up --build
 ```
-Danach erreichbar unter `http://127.0.0.1:8080/api/v1/health`, `/api/v1/config.json` und `/api/v1/catalog.json`.
+Once running, verify `http://127.0.0.1:8080/api/v1/health`, `/api/v1/config.json`, `/api/v1/catalog.json`, and the Mobile PWA Web Portal at `http://127.0.0.1:8080/`.
+
+---
+
+## License
+
+Licensed under the **[MIT License](../LICENSE)** — Copyright (c) 2026 GeneraBlack / BLS-ISP.

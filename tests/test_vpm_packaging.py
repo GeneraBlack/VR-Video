@@ -12,12 +12,23 @@ from pathlib import Path
 import pytest
 
 from scripts.build_vpm_repo import (
+    DEFAULT_SHOWCASE_WORLD_URL,
     PACKAGE_DIR,
     REPO_ROOT,
     _merge_packages,
     build_vpm_repo,
     load_existing_index,
 )
+
+PUBLIC_SHOWCASE_WORLD_URL = "https://vrchat.com/home/world/wrld_a833682f-e554-4ef4-9664-9f2cad2c32a7"
+
+
+def _assert_no_private_vrchat_ids(doc_name: str, text: str, *, allow_public_showcase: bool) -> None:
+    lower_doc = text.lower()
+    assert "avtr_" not in lower_doc, f"Avatar blueprint ID found in {doc_name}"
+    assert "clawsucht" not in lower_doc, f"Private handle found in {doc_name}"
+    scrubbed = text.replace(PUBLIC_SHOWCASE_WORLD_URL, "") if allow_public_showcase else text
+    assert "wrld_" not in scrubbed.lower(), f"Disallowed world blueprint ID found in {doc_name}"
 
 
 def _extract_inline_scripts(html_text: str) -> list[str]:
@@ -31,6 +42,23 @@ def test_vpm_package_json_contains_required_vcc_fields() -> None:
     assert "com.vrchat.worlds" in meta["vpmDependencies"]
     assert "com.unity.textmeshpro" in meta["dependencies"]
     assert "com.llealloo.audiolink" not in meta["vpmDependencies"]
+
+    # VPM Catalog (kurotu/vpm-catalog) & UPM recommended metadata
+    assert meta["license"] == "MIT"
+    assert meta["licensesUrl"] == "https://github.com/GeneraBlack/VR-Video/blob/main/LICENSE"
+    assert meta["documentationUrl"] == "https://github.com/GeneraBlack/VR-Video#readme"
+    assert meta["changelogUrl"] == "https://github.com/GeneraBlack/VR-Video/blob/main/packages/com.vrvideo.player/CHANGELOG.md"
+    assert isinstance(meta["keywords"], list) and len(meta["keywords"]) >= 8
+    for kw in ("vrchat", "video-player", "udonsharp", "audiolink", "karaoke", "prefabs", "web-remote", "nethserver", "radio", "hls"):
+        assert kw in meta["keywords"], f"Missing VPM Catalog keyword: {kw}"
+    assert "NethServer 8 v2.4.0+ relay" in meta["description"]
+
+    # Root MIT LICENSE file
+    root_license = REPO_ROOT / "LICENSE"
+    assert root_license.is_file(), "Root LICENSE file is required for GitHub & VPM Catalog license detection"
+    root_license_text = root_license.read_text(encoding="utf-8")
+    assert "MIT License" in root_license_text
+    assert "Copyright (c) 2026 GeneraBlack / BLS-ISP" in root_license_text
 
 
 def test_build_vpm_repo_produces_valid_zip_index_json_and_index_html(tmp_path: Path) -> None:
@@ -50,6 +78,10 @@ def test_build_vpm_repo_produces_valid_zip_index_json_and_index_html(tmp_path: P
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = set(zf.namelist())
         assert "package.json" in names
+        assert "LICENSE.md" in names
+        assert "LICENSE.md.meta" in names
+        assert "README.md" in names
+        assert "README.md.meta" in names
         assert "Runtime/Core/VRVideoPlayerCore.cs" in names
         assert "Runtime/Core/VRVideoRemoteClient.cs" in names
         assert "Runtime/Core/VRVideoScreenManager.cs" in names
@@ -64,6 +96,21 @@ def test_build_vpm_repo_produces_valid_zip_index_json_and_index_html(tmp_path: P
         assert "Runtime/Prefabs/VRVideo_CinemaConsole.prefab" in names
         assert "Runtime/Prefabs/VRVideo_ClubDJDeck.prefab" in names
         assert "Editor/VRVideoSetupWindow.cs" in names
+
+        zip_license = zf.read("LICENSE.md").decode("utf-8")
+        assert "MIT License" in zip_license
+        assert "Copyright (c) 2026 GeneraBlack / BLS-ISP" in zip_license
+        zip_license_meta = zf.read("LICENSE.md.meta").decode("utf-8")
+        assert "TextScriptImporter:" in zip_license_meta
+        assert re.search(r"^guid:\s*[0-9a-f]{32}\s*$", zip_license_meta, flags=re.MULTILINE)
+
+        zip_readme = zf.read("README.md").decode("utf-8")
+        assert "VR-Video Player" in zip_readme
+        assert "Fast Multiplayer Sync" in zip_readme
+        assert PUBLIC_SHOWCASE_WORLD_URL in zip_readme
+        assert "60-Second Unity Setup" in zip_readme
+        assert "Schnellstart" not in zip_readme
+        assert "Update-stabiler" not in zip_readme
 
         prefabs_root = PACKAGE_DIR / "Runtime" / "Prefabs"
         prefab_files = sorted(prefabs_root.rglob("*.prefab"))
@@ -88,6 +135,12 @@ def test_build_vpm_repo_produces_valid_zip_index_json_and_index_html(tmp_path: P
     written_index = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
     assert written_index["id"] == "com.vrvideo.vpm"
     assert written_index["url"] == "https://media.example.com/vpm/index.json"
+    written_pkg_ver = written_index["packages"]["com.vrvideo.player"]["versions"][ver]
+    assert written_pkg_ver["license"] == "MIT"
+    assert written_pkg_ver["licensesUrl"] == "https://github.com/GeneraBlack/VR-Video/blob/main/LICENSE"
+    assert written_pkg_ver["documentationUrl"] == "https://github.com/GeneraBlack/VR-Video#readme"
+    assert written_pkg_ver["changelogUrl"] == "https://github.com/GeneraBlack/VR-Video/blob/main/packages/com.vrvideo.player/CHANGELOG.md"
+    assert isinstance(written_pkg_ver["keywords"], list) and len(written_pkg_ver["keywords"]) >= 8
 
     html_path = tmp_path / "index.html"
     assert html_path.is_file()
@@ -388,11 +441,10 @@ def test_index_html_showcases_v200_highlights_and_zero_private_leaks(tmp_path: P
         proc = subprocess.run([node_bin, "--check", str(js_file)], capture_output=True, text=True)
         assert proc.returncode == 0, f"node --check failed: {proc.stderr}"
 
-    # Root README & generated index.html must never leak VRChat world blueprint IDs
+    # Root README & generated index.html must never leak private VRChat IDs (only the approved public showcase URL is permitted)
     readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     for doc_name, doc_text in (("index.html", html_text), ("README.md", readme_text)):
-        lower_doc = doc_text.lower()
-        assert "wrld_" not in lower_doc, f"World blueprint ID found in {doc_name}"
+        _assert_no_private_vrchat_ids(doc_name, doc_text, allow_public_showcase=True)
 
 
 def test_build_vpm_repo_packages_all_prefab_fbx_mat_and_meta_files(
@@ -486,8 +538,15 @@ def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: P
     assert f"Latest v{ver}" in html_text
     assert f"com.vrvideo.player-{ver}.zip" in html_text
 
-    # v2.3.0 8 3D Creator Prefabs + 15 Blender PBR .fbx models + 1-Click Auto-Attach
+    # v2.4.0 Fast Multiplayer Sync + MIT License + Public Showcase World CTA + 8 3D Creator Prefabs
+    assert DEFAULT_SHOWCASE_WORLD_URL == PUBLIC_SHOWCASE_WORLD_URL
     for expected_snippet in (
+        "Try Live in VRChat",
+        "Live VRChat Showcase World",
+        PUBLIC_SHOWCASE_WORLD_URL,
+        "MIT License",
+        "Fast Multiplayer Sync",
+        "Cross-Platform Cache Pre-Warming",
         "8 Production-Grade 3D Creator Prefabs",
         "8 3D Creator Prefabs",
         "4 Complete All-In-One Rigs",
@@ -506,7 +565,7 @@ def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: P
         "1-Click Auto-Attach",
         "VRVideoSetupWindow",
     ):
-        assert expected_snippet in html_text, f"Missing v2.3.0 prefab highlight in index.html: {expected_snippet}"
+        assert expected_snippet in html_text, f"Missing v2.4.0 highlight in index.html: {expected_snippet}"
 
     # Zero unsafe DOM sinks and zero external CDNs
     lower_html = html_text.lower()
@@ -532,15 +591,15 @@ def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: P
         proc = subprocess.run([node_bin, "--check", str(js_file)], capture_output=True, text=True)
         assert proc.returncode == 0, f"node --check failed: {proc.stderr}"
 
-    # Zero private leaks (VRChat world/avatar blueprint IDs) in index.html & README.md
+    # Zero private leaks (only the exact approved public showcase world URL is allowed in index.html & README.md)
     readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     for doc_name, doc_text in (("index.html", html_text), ("README.md", readme_text)):
-        lower_doc = doc_text.lower()
-        assert "wrld_" not in lower_doc, f"World blueprint ID found in {doc_name}"
-        assert "avtr_" not in lower_doc, f"Avatar blueprint ID found in {doc_name}"
+        _assert_no_private_vrchat_ids(doc_name, doc_text, allow_public_showcase=True)
 
     for readme_snippet in (
         f"v{ver}",
+        PUBLIC_SHOWCASE_WORLD_URL,
+        "Fast Multiplayer Sync",
         "VRVideo_ModernGlass",
         "VRVideo_CinemaConsole",
         "VRVideo_ClubDJDeck",
@@ -552,6 +611,49 @@ def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: P
         "1-Click Auto-Attach",
     ):
         assert readme_snippet in readme_text, f"Missing documentation snippet in README.md: {readme_snippet}"
+
+
+def test_privacy_guard_forbids_wrld_in_unity_assets_and_enforces_unique_package_guids() -> None:
+    # 1. Markdown docs may ONLY contain the exact approved public showcase world URL (and never avtr_ or private handles)
+    for rel_doc in (
+        "README.md",
+        "packages/com.vrvideo.player/README.md",
+        "test-world/README.md",
+        "ns8-vrvideo/README.md",
+        "CAPABILITY-MAP.md",
+        "docs/intent/vr-video.md",
+    ):
+        doc_path = REPO_ROOT / rel_doc
+        assert doc_path.is_file(), f"Missing doc: {rel_doc}"
+        _assert_no_private_vrchat_ids(rel_doc, doc_path.read_text(encoding="utf-8"), allow_public_showcase=True)
+
+    # 2. ZERO wrld_, avtr_, or private handles inside ANY Unity scene/prefab/C#/shader file
+    unity_roots = (
+        REPO_ROOT / "test-world" / "Assets",
+        PACKAGE_DIR / "Runtime",
+        PACKAGE_DIR / "Editor",
+    )
+    checked_exts = {".unity", ".prefab", ".cs", ".shader", ".mat", ".asmdef"}
+    scanned_count = 0
+    for root in unity_roots:
+        for file_path in root.rglob("*"):
+            if not file_path.is_file() or file_path.suffix.lower() not in checked_exts:
+                continue
+            scanned_count += 1
+            rel_name = file_path.relative_to(REPO_ROOT).as_posix()
+            text = file_path.read_text(encoding="utf-8", errors="ignore")
+            _assert_no_private_vrchat_ids(rel_name, text, allow_public_showcase=False)
+    assert scanned_count >= 20, f"Expected to scan Unity assets/code, only scanned {scanned_count}"
+
+    # 3. Every .meta file inside packages/com.vrvideo.player must have a unique 32-hex GUID
+    seen_guids: dict[str, str] = {}
+    for meta_path in sorted(PACKAGE_DIR.rglob("*.meta")):
+        match = re.search(r"^guid:\s*([0-9a-f]{32})\s*$", meta_path.read_text(encoding="utf-8"), flags=re.MULTILINE)
+        assert match is not None, f"Invalid or missing GUID in {meta_path}"
+        guid = match.group(1)
+        rel_meta = meta_path.relative_to(PACKAGE_DIR).as_posix()
+        assert guid not in seen_guids, f"Duplicate Unity GUID {guid}: {seen_guids[guid]} and {rel_meta}"
+        seen_guids[guid] = rel_meta
 
 
 def test_merge_packages_preserves_190_and_orders_200_first() -> None:

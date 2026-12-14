@@ -21,6 +21,7 @@ DEFAULT_REPO_URL = "https://generablack.github.io/VR-Video"
 DEFAULT_REPO_NAME = "VR-Video Official VPM Repository"
 DEFAULT_REPO_ID = "com.vrvideo.vpm"
 DEFAULT_GITHUB_URL = "https://github.com/GeneraBlack/VR-Video"
+DEFAULT_SHOWCASE_WORLD_URL = "https://vrchat.com/home/world/wrld_a833682f-e554-4ef4-9664-9f2cad2c32a7"
 
 _SEMVER_RE = re.compile(
     r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$"
@@ -80,7 +81,7 @@ def load_existing_index(existing_index_path: str | Path | None) -> dict[str, Any
                 raw_source,
                 headers={
                     "Accept": "application/json",
-                    "User-Agent": "VR-Video-VPM-Builder/2.0",
+                    "User-Agent": "VR-Video-VPM-Builder/2.4",
                 },
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
@@ -246,6 +247,7 @@ def render_vpm_index_html(
     esc_releases_url = html.escape(_safe_href(releases_url), quote=True)
     esc_ns8_docs_url = html.escape(_safe_href(ns8_docs_url), quote=True)
     esc_showcase_url = html.escape(_safe_href(showcase_docs_url), quote=True)
+    esc_showcase_world_url = html.escape(_safe_href(DEFAULT_SHOWCASE_WORLD_URL), quote=True)
     version_count = len(ordered_versions)
 
     return f"""<!doctype html>
@@ -461,6 +463,18 @@ def render_vpm_index_html(
 
     .btn-primary:hover {{
       background: linear-gradient(135deg, #38bdf8, var(--accent));
+      transform: translateY(-1px);
+    }}
+
+    .btn-live {{
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(14, 165, 233, 0.16));
+      color: var(--green-text);
+      border-color: rgba(16, 185, 129, 0.48);
+    }}
+
+    .btn-live:hover {{
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.32), rgba(14, 165, 233, 0.24));
+      border-color: rgba(52, 211, 153, 0.72);
       transform: translateY(-1px);
     }}
 
@@ -742,6 +756,7 @@ def render_vpm_index_html(
           <span class="badge badge-green">Latest v{esc_latest}</span>
           <span class="badge badge-accent">Unity {esc_unity}</span>
           <span class="badge badge-accent">8 3D Creator Prefabs</span>
+          <span class="badge badge-muted">MIT License</span>
           <span class="badge badge-muted">VRChat Worlds SDK &ge; 3.7</span>
         </div>
       </div>
@@ -754,6 +769,12 @@ def render_vpm_index_html(
             <path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"></path>
           </svg>
           Add to VRChat Creator Companion (VCC)
+        </a>
+        <a id="tryLiveVrcBtn" class="btn btn-live" href="{esc_showcase_world_url}" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <polygon points="8,5 19,12 8,19" fill="currentColor"></polygon>
+          </svg>
+          Try Live in VRChat
         </a>
         <a class="btn btn-secondary" href="{esc_index_url}">View index.json</a>
         <a class="btn btn-secondary" href="{esc_github_url}" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
@@ -778,11 +799,11 @@ def render_vpm_index_html(
 
     <section class="card">
       <div class="section-head">
-        <h2>v2.3.0 &mdash; 8 Production-Grade 3D Creator Prefabs</h2>
+        <h2>v{esc_latest} &mdash; 8 Production-Grade 3D Creator Prefabs</h2>
         <span class="badge badge-accent">15 Blender PBR .fbx Models</span>
       </div>
       <p class="section-intro">
-        Sculpted in Blender with clean beveled edges, lightmap UVs, and 9 shared Unity built-in <code>Standard</code> PBR materials &mdash; 100% MIT-licensed, Quest-safe, and ready for <strong>1-Click Auto-Attach</strong> in <code>VRVideoSetupWindow</code> (NethServer 8 <code>v2.2.0</code> backend unchanged &amp; 100% compatible).
+        Sculpted in Blender with clean beveled edges, lightmap UVs, and 9 shared Unity built-in <code>Standard</code> PBR materials &mdash; 100% MIT-licensed, Quest-safe, works standalone with zero server, and ready for <strong>1-Click Auto-Attach</strong> in <code>VRVideoSetupWindow</code> (100% Protocol <code>v1</code> compatible with optional NethServer 8 <code>v2.4.0+</code> relay).
       </p>
       <div class="prefab-grid">
         <div class="feature-box">
@@ -810,8 +831,12 @@ def render_vpm_index_html(
       <h2>Highlights &amp; Quick Setup</h2>
       <div class="grid-2" style="margin-bottom: 18px;">
         <div class="feature-box">
+          <div class="feature-title">Fast Multiplayer Sync (&lt; 1&ndash;2s) &amp; Cache Pre-Warming</div>
+          <p class="feature-desc">~90% smaller compact dynamic <code>[UdonSynced]</code> payloads, Owner Ready-Anchor, 1.2s post-start fast-converge, +0.25s AVPro seek compensation, instant zero-cooldown <code>ResyncNow()</code>, 5.5s room polling, and NethServer 8 <code>v2.4.0</code> Cross-Platform Cache Pre-Warming (&lt; 10 ms PC+Quest cache hits).</p>
+        </div>
+        <div class="feature-box">
           <div class="feature-title">Zero-Reupload Protocol v1 &amp; Multi-Tenant Profiles</div>
-          <p class="feature-desc">Bake your NethServer 8 endpoints once in Unity (NS8 <code>v2.2.0</code> compatible). Live extractor, auto-published <code>Web Radio (24/7)</code> catalog, playlists, Per-Room Idle Branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
+          <p class="feature-desc">Works standalone in Direct-First mode or bake your NethServer 8 <code>v2.4.0</code> relay once in Unity. Live <code>yt-dlp</code> updates, faster <code>2.0s</code>/<code>1.0s</code> sync defaults, auto-published <code>Web Radio (24/7)</code> catalog, playlists, Per-Room Idle Branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
         </div>
         <div class="feature-box">
           <div class="feature-title">Self-Hosted DJ Live-HLS Push &amp; 512 Rooms</div>
@@ -826,12 +851,8 @@ def render_vpm_index_html(
           <p class="feature-desc">Automate your world with the Public Creator Event-API and drop-in <code>VRVideoCinemaLightingHook</code>, plus 8 Quest-safe Blender PBR <code>.fbx</code> prefabs (including <code>VRVideo_PortableRemote</code> + Charging Dock, <code>VRVideo_WallMountTV</code>, <code>VRVideo_QRStand_Tabletop</code>) and Multi-Zone Secondary Screens with 1-Click Auto-Attach.</p>
         </div>
         <div class="feature-box">
-          <div class="feature-title">Audio DSP, Smooth Fades &amp; Synced A-B Repeat</div>
-          <p class="feature-desc">Opt-in server Audio DSP (<code>loudnorm</code>, 0.75x&ndash;1.5x speed, &plusmn;4 st Karaoke pitch-shift), client-side 0.6s smooth audio fades &amp; Audio Zones, synced 3-state Loop (Off/Single/Queue), and A-B Repeat.</p>
-        </div>
-        <div class="feature-box">
-          <div class="feature-title">Plex, Navidrome/Subsonic, Radio &amp; GPU Visuals</div>
-          <p class="feature-desc">Connect Jellyfin, Plex, and Subsonic/Navidrome libraries alongside 40k+ live radios, SoundCloud, Spotify bridge, LRCLIB Karaoke Stage, 5 GPU visualizers, AudioLink, and 100% GPU Ambilight.</p>
+          <div class="feature-title">Audio DSP, Smooth Fades, Plex/Subsonic &amp; GPU Visuals</div>
+          <p class="feature-desc">Opt-in server Audio DSP (<code>loudnorm</code>, 0.75x&ndash;1.5x speed, &plusmn;4 st Karaoke pitch-shift), client-side 0.6s smooth audio fades &amp; Audio Zones, synced 3-state Loop &amp; A-B Repeat, Jellyfin, Plex, and Subsonic/Navidrome libraries, 40k+ live radios, LRCLIB Karaoke Stage, 5 GPU visualizers, AudioLink, and 100% GPU Ambilight.</p>
         </div>
       </div>
 
@@ -845,6 +866,7 @@ def render_vpm_index_html(
     <section class="card">
       <h2>Documentation &amp; Ecosystem</h2>
       <div class="links-row">
+        <a class="btn btn-live btn-sm" href="{esc_showcase_world_url}" target="_blank" rel="noopener noreferrer">Live VRChat Showcase World</a>
         <a class="btn btn-secondary btn-sm" href="{esc_github_url}" target="_blank" rel="noopener noreferrer">Project README &amp; Source</a>
         <a class="btn btn-secondary btn-sm" href="{esc_ns8_docs_url}" target="_blank" rel="noopener noreferrer">NethServer 8 Module Docs</a>
         <a class="btn btn-secondary btn-sm" href="{esc_showcase_url}" target="_blank" rel="noopener noreferrer">Showcase World Guide</a>

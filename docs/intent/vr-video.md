@@ -1,41 +1,41 @@
 # Statement of Intent: VR-Video (VRChat World Plugin + NethServer 8 Media Service)
 
-**Status:** Bestätigt (2026-12-12)
+**Status:** Approved (2026-12-12)
 
-## Ziel (Outcome)
-Ein langfristig update-stabiles, wiederverwendbares VRChat-World-Plugin (VCC/VPM) für synchronisierte Video- und Audio-Wiedergabe (YouTube, Playlists, generelle Streams) auf PC, Quest/Android und iOS mit AudioLink-Anbindung und automatischer Visualisierung auf den Videoplayer-Flächen bei reinen Audio-Formaten (MP3 usw.) — gekoppelt an ein schlankes NethServer-8-Modul, über das laufende Updates zentral eingespielt werden, ohne dass World-Creator ihre Welten neu hochladen müssen.
+## Outcome
+A long-term, update-stable, reusable VRChat World plugin (VCC/VPM) for synchronized video and audio playback (YouTube, playlists, live streams, and general media URLs) across PC, Meta Quest/Android, and iOS — with AudioLink integration and automatic GPU visualization on video player surfaces for audio-only formats (MP3, web radio, etc.) — paired with a lightweight optional NethServer 8 module that delivers ongoing updates centrally without requiring world creators to re-upload their worlds.
 
-## Nutzer (User)
-VRChat-World-Creator (inkl. eigener Welten), die den Player einmal einbauen und dauerhaft ohne ständige Unity-Reuploads betreiben wollen.
+## User
+VRChat world creators (including creators maintaining their own venues and social worlds) who want to drop a player in once and operate it reliably long-term without repeated Unity world re-uploads.
 
-## Warum jetzt (Why now)
-Bestehende VRChat-Videoplayer bleiben oft monatelang ohne Updates, brechen bei YouTube-/Stream-Änderungen oder plattformübergreifend (Quest/Android, iOS) ab und lassen die Videoplayer-Flächen bei reinen Audio-Formaten (MP3, Audio-Streams) schwarz/leer.
+## Why Now
+Existing VRChat video players often go months without updates, break whenever YouTube or streaming platforms change or fail cross-platform on Quest/Android and iOS, and leave player screens blank or black during audio-only playback (MP3, radio, audio streams).
 
-## Erfolgskriterien (Success)
-1. **Stabiler In-World-Kern (eigenständig lauffähig ohne Server):**
-   - Drop-in VCC/VPM-Paket für VRChat Worlds (UdonSharp).
-   - Synchronisierte Wiedergabe für alle Spieler inkl. Late-Joiner.
-   - Bedienung über In-World-UI (URL-Eingabe, Play/Pause/Seek, Lautstärke, Queue/Playlist, Master/Owner/Alle-Lock).
-   - Multi-Screen-Unterstützung (mehrere Flächen teilen sich denselben Player).
-   - Editor-YouTube-Playlist-Importer (Editor-seitig als `VRCUrl[]` einbackbar) + In-World-Queue.
-   - Plattformübergreifender Backend-Wechsel (AVPro / UnityVideo) für PC, Quest/Android und iOS.
-   - AudioLink-Anbindung (optional, standardkonform).
-   - Automatischer Audio-Visualizer direkt auf den Videoplayer-Flächen bei Audio-only-Medien (MP3, OGG, Audio-Streams usw.).
-   - Direkt-URL-Fallback ohne Serverpflicht.
-   - Fest versioniertes, langfristig stabiles Protokoll zum NS8-Dienst.
-2. **Zentrale Updates ausschließlich über NethServer 8 (ohne Welt-Reupload):**
-   - YouTube-/Stream-Extraktion (inkl. `yt-dlp`-Auto-Update), dynamische Playlist-Auflösung, PC/Quest/iOS-Stream-Kompatibilität und Remote-Konfiguration werden zentral auf dem NethServer-8-Modul aktualisiert.
-   - Bereits hochgeladene VRChat-Welten profitieren sofort von NS8-Updates ohne erneuten Unity-Upload.
+## Success Criteria
+1. **Resilient In-World Core (Fully Functional Standalone Without a Server):**
+   - Drop-in VCC/VPM package for VRChat Worlds (UdonSharp).
+   - Synchronized playback for all players including late-joiners.
+   - In-world UI controls (URL input, play/pause/seek, volume, queue/playlist, Everyone/Master/Owner lock).
+   - Multi-screen support (multiple surfaces sharing the same player).
+   - Editor YouTube playlist importer (baked at Editor time as `VRCUrl[]`) + in-world queue.
+   - Cross-platform backend switching (AVPro / UnityVideo) for PC, Quest/Android, and iOS.
+   - Optional standards-compliant AudioLink integration.
+   - Automatic audio visualizer rendered directly on video player screens for audio-only media (MP3, OGG, audio streams, etc.).
+   - Direct-URL fallback with zero server dependency.
+   - Frozen, versioned, long-term compatible protocol contract to the optional NS8 service.
+2. **Centralized Updates Exclusively via NethServer 8 (Zero World Re-Upload):**
+   - YouTube/stream extraction (including `yt-dlp` auto-updates), dynamic playlist resolution, PC/Quest/iOS stream compatibility, and remote configuration update centrally on the NethServer 8 module.
+   - Already-uploaded VRChat worlds benefit immediately from NS8 updates without re-uploading from Unity.
 
-## Rahmenbedingungen (Constraints)
-- **In-World first:** Alles Stabile läuft direkt in VRChat/Udon; Standardbetrieb mit Direkt-URLs benötigt keinen laufenden Server.
-- **Update-Stabilität:** Strikt rückwärtskompatibler, versionierter Vertrag zwischen VRChat-Plugin und NS8-Modul.
-- **NethServer 8:** Der optionale Serverdienst wird als schlankes, selbst hostbares NS8-Rootless-Container-Modul umgesetzt.
-- **VRChat-Plattformgrenzen:** Harte SDK-/Engine-Grenzen (`VRCUrl`-Sandbox, AVPro vs. UnityVideo, Quest/Android/iOS-Performance und Audio-Pipelines) werden strikt beachtet.
+## Constraints
+- **In-World First:** Everything stable runs directly in VRChat/Udon; standard Direct-URL playback requires no running server.
+- **Update Stability:** Strictly backward-compatible, versioned protocol contract between the VRChat plugin and the NS8 module.
+- **NethServer 8:** The optional server service is implemented as a lightweight, self-hostable NS8 rootless container module.
+- **VRChat Platform Limits:** Hard SDK/engine limits (`VRCUrl` sandbox, AVPro vs. UnityVideo, Quest/Android/iOS performance and audio pipelines) are strictly respected.
 
-## Bewusst nicht im Scope (v1)
-- Serverpflicht für einfachen Direktbetrieb.
-- Externes Web-Dashboard mit Benutzerkonten/Logins.
-- Untertitel / Karaoke-Texte.
-- Komplexe 3D-Visualizer-/DMX-Bühnenlicht-Rigs neben den Player-Flächen.
-- Patreon-/Rollen-/externe Whitelist-Integrationen.
+## Deliberately Out of Scope (Initial `v1` Baseline)
+- Mandatory server requirement for basic direct playback.
+- External web dashboard requiring user accounts/logins.
+- Subtitles / karaoke lyrics *(subsequently delivered as additive `v1` enhancements in `v1.6+`)*.
+- Complex external 3D DMX stage lighting rigs beyond player screens *(cinema house-light hook delivered as opt-in `VRVideoCinemaLightingHook` in `v2.0+`)*.
+- Patreon / role-based / external whitelist integrations.
