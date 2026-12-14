@@ -582,3 +582,57 @@ def test_publish_vpm_workflow_fetches_existing_index_and_publishes_html() -> Non
     assert "dist/vpm/index.html" in workflow_text
     assert "dist/vpm/index.json" in workflow_text
     assert "|| true" in workflow_text
+
+
+def test_publish_vpm_workflow_deploys_pages_from_main_and_releases_on_tags() -> None:
+    workflow_path = REPO_ROOT / ".github" / "workflows" / "publish-vpm.yml"
+    raw_bytes = workflow_path.read_bytes()
+    assert b"\r\n" not in raw_bytes, "publish-vpm.yml must use strict LF line endings (no CRLF)"
+    workflow_text = raw_bytes.decode("utf-8")
+
+    # No workflow-level concurrency so simultaneous main + tag pushes never cancel each other
+    assert not re.search(r"^concurrency:", workflow_text, flags=re.MULTILINE)
+
+    on_match = re.search(r"^on:\n(.*?)(?=^[A-Za-z0-9_-]+:)", workflow_text, flags=re.MULTILINE | re.DOTALL)
+    assert on_match is not None, "Missing top-level on: section in publish-vpm.yml"
+    on_block = on_match.group(1)
+    assert re.search(r'^\s+branches:\s*\["main"\]\s*$', on_block, flags=re.MULTILINE)
+    assert re.search(r'^\s+tags:\s*\["v\*"\]\s*$', on_block, flags=re.MULTILINE)
+    assert re.search(r"^\s+workflow_dispatch:\s*$", on_block, flags=re.MULTILINE)
+    assert not re.search(r"^\s+paths(?:-ignore)?:", on_block, flags=re.MULTILINE), (
+        "Do not combine paths:/paths-ignore: with tags: in publish-vpm.yml"
+    )
+
+    build_match = re.search(
+        r"^  build-vpm:\n(.*?)(?=^  deploy-pages:)",
+        workflow_text,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert build_match is not None, "Missing build-vpm job in publish-vpm.yml"
+    build_job = build_match.group(1)
+    assert re.search(
+        r"Create GitHub Release with VPM Zip \(on tags\)\n\s+if:\s*startsWith\(github\.ref,\s*'refs/tags/v'\)\n\s+uses:\s*softprops/action-gh-release@",
+        build_job,
+    ), "GitHub Release step must stay gated on startsWith(github.ref, 'refs/tags/v')"
+
+    deploy_match = re.search(
+        r"^  deploy-pages:\n(.*)",
+        workflow_text,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert deploy_match is not None, "Missing deploy-pages job in publish-vpm.yml"
+    deploy_job = deploy_match.group(1)
+    assert re.search(
+        r"^    if:\s*github\.ref == 'refs/heads/main'\s*$",
+        deploy_job,
+        flags=re.MULTILINE,
+    ), "deploy-pages must be gated on github.ref == 'refs/heads/main'"
+    assert re.search(
+        r'^    concurrency:\n      group:\s*"pages"\n      cancel-in-progress:\s*false\s*$',
+        deploy_job,
+        flags=re.MULTILINE,
+    ), "deploy-pages must declare job-level pages concurrency with cancel-in-progress: false"
+    assert "dist/vpm/.nojekyll" in deploy_job
+    assert "actions/configure-pages@v5" in deploy_job
+    assert "actions/upload-pages-artifact@v3" in deploy_job
+    assert "actions/deploy-pages@v4" in deploy_job

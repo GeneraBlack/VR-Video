@@ -2,6 +2,7 @@ name: Publish VRChat VPM Package & GitHub Release
 
 on:
   push:
+    branches: ["main"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -79,7 +80,10 @@ jobs:
   deploy-pages:
     name: Deploy VCC VPM Repo to GitHub Pages
     needs: build-vpm
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
