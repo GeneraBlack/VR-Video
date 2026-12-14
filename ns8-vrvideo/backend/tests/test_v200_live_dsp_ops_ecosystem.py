@@ -107,7 +107,7 @@ class _MockResolver(MediaResolver):
 
 
 def test_v200_version_constants_settings_health_and_config(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.4.2"
+    assert SERVER_VERSION == "2.4.3"
     assert PROTOCOL_VERSION == 1
     assert MAX_LIVE_CHANNELS == 8
     assert MAX_WORLD_PROFILES == 16
@@ -157,7 +157,7 @@ def test_v200_version_constants_settings_health_and_config(tmp_path: Path) -> No
         assert "topsecret" not in health_text
 
         health = health_resp.json()
-        assert health["serverVersion"] == "2.4.2"
+        assert health["serverVersion"] == "2.4.3"
         assert health["liveIngestEnabled"] is True
         assert health["audioDspEnabled"] is True
         assert health["autoLoudnessNormEnabled"] is True
@@ -167,7 +167,7 @@ def test_v200_version_constants_settings_health_and_config(tmp_path: Path) -> No
 
         cfg = client.get("/api/v1/config.json").json()
         _validator("config").validate(cfg)
-        assert cfg["serverVersion"] == "2.4.2"
+        assert cfg["serverVersion"] == "2.4.3"
         assert cfg["liveIngestEnabled"] is True
         assert cfg["audioDspEnabled"] is True
         assert cfg["worldProfileSlug"] == ""
@@ -324,10 +324,13 @@ def test_live_ingest_auth_ring_buffer_traversal_stale_offline_and_pull(tmp_path:
         assert pub["channels"][0]["playbackUrl"] == "https://relay.example.com/api/v1/live/club-dj/index.m3u8"
         assert stream_key not in json.dumps(pub)
 
-        # Public playback returns exact bytes & no-store Cache-Control
+        # Public playback rewrites relative segment URIs to absolute HTTPS URLs & sets no-store Cache-Control
         r_m3u8 = client.get("/api/v1/live/club-dj/index.m3u8")
         assert r_m3u8.status_code == 200
-        assert r_m3u8.content == m3u8_body
+        assert r_m3u8.text == (
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:2.0,\n"
+            "https://relay.example.com/api/v1/live/club-dj/seg_00001.ts\n"
+        )
         assert "no-store" in r_m3u8.headers["cache-control"]
         assert "max-age=0" in r_m3u8.headers["cache-control"]
 

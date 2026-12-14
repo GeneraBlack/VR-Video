@@ -722,6 +722,8 @@ class TranscodeManager:
                 f"scale=-2:{clamped_h}",
                 "-c:a",
                 "aac",
+                "-ar",
+                "48000",
                 "-ac",
                 "2",
                 "-b:a",
@@ -746,7 +748,7 @@ class TranscodeManager:
 
     @staticmethod
     def compute_vocal_reduce_job_key(url: str) -> str:
-        raw = f"vocal-reduce|{url}"
+        raw = f"vocal-reduce-v2|{url}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
     @staticmethod
@@ -761,7 +763,7 @@ class TranscodeManager:
     ) -> str:
         speed = _normalize_dsp_speed(playback_speed)
         raw = (
-            f"audio-dsp|{url}|vr={int(bool(vocal_reduce))}|pitch={int(pitch_semitones)}"
+            f"audio-dsp-v2|{url}|vr={int(bool(vocal_reduce))}|pitch={int(pitch_semitones)}"
             f"|speed={speed:g}|norm={int(bool(normalize_audio))}|vid={int(bool(is_video))}"
         )
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
@@ -829,6 +831,8 @@ class TranscodeManager:
                 af_chain,
                 "-c:a",
                 "aac",
+                "-ar",
+                "48000",
                 "-b:a",
                 "192k",
                 "-ac",
@@ -872,6 +876,8 @@ class TranscodeManager:
             VOCAL_REDUCTION_AUDIO_FILTER,
             "-c:a",
             "aac",
+            "-ar",
+            "48000",
             "-b:a",
             "192k",
             "-ac",

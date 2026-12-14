@@ -205,8 +205,8 @@ class WebhookTestRequest(BaseModel):
     webhookUrl: str = Field(default="", max_length=2048)
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.4.2 Offline Shell Service Worker */
-const CACHE_NAME = 'vrvideo-shell-v242';
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.4.3 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v243';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -495,6 +495,39 @@ def _get_public_base_url(request: Request) -> str:
         ):
             return f"{xf_proto}://{xf_host}"
     return str(request.base_url).rstrip("/")
+
+
+_LOCAL_M3U8_URI_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])URI="([^"]*)"')
+
+
+def _rewrite_local_m3u8_to_absolute(m3u8_text: str, base_dir_url: str) -> str:
+    """Rewrite relative URIs in a local HLS playlist to full absolute URLs.
+
+    Windows MediaFoundation (AVPro / WMFSDK) resolves relative HLS segment paths against the
+    pre-redirect request URL (e.g. /api/v1/dyn/pc/3) after a 302 redirect, causing HTTP 404.
+    """
+    clean_base = base_dir_url if base_dir_url.endswith("/") else f"{base_dir_url}/"
+    trailing_newline = "\n" if m3u8_text.endswith(("\n", "\r")) else ""
+    out_lines: list[str] = []
+
+    def _replace_uri_attr(match: re.Match[str]) -> str:
+        raw_uri = match.group(1).strip()
+        if not raw_uri or raw_uri.lower().startswith(("http://", "https://")):
+            return match.group(0)
+        return f'URI="{urljoin(clean_base, raw_uri)}"'
+
+    for line in m3u8_text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            out_lines.append("")
+        elif stripped.startswith("#"):
+            out_lines.append(_LOCAL_M3U8_URI_ATTR_RE.sub(_replace_uri_attr, stripped))
+        elif stripped.lower().startswith(("http://", "https://")):
+            out_lines.append(stripped)
+        else:
+            out_lines.append(urljoin(clean_base, stripped))
+
+    return "\n".join(out_lines) + trailing_newline
 
 
 def _portal_html_response() -> HTMLResponse:
@@ -3662,12 +3695,29 @@ def create_app(
             "Cache-Control": "no-store" if is_playlist else "public, max-age=300",
             "X-Content-Type-Options": "nosniff",
         }
+        if is_playlist:
+            try:
+                raw_text = file_path.read_bytes().decode("utf-8-sig", errors="replace")
+            except OSError:
+                return _error_response(404, "SLOT_NOT_FOUND", "Transcoded HLS asset is no longer available.")
+            base_dir_url = f"{_get_public_base_url(request)}/api/v1/transcode/{job_key}/"
+            rewritten_bytes = _rewrite_local_m3u8_to_absolute(raw_text, base_dir_url).encode("utf-8")
+            headers["Content-Length"] = str(len(rewritten_bytes))
+            if request.method == "HEAD":
+                return Response(status_code=200, media_type=media_type, headers=headers)
+            return Response(content=rewritten_bytes, media_type=media_type, headers=headers)
+
         if request.method == "HEAD":
+            try:
+                headers["Content-Length"] = str(file_path.stat().st_size)
+            except OSError:
+                return _error_response(404, "SLOT_NOT_FOUND", "Transcoded HLS asset is no longer available.")
             return Response(status_code=200, media_type=media_type, headers=headers)
         try:
             data = file_path.read_bytes()
         except OSError:
             return _error_response(404, "SLOT_NOT_FOUND", "Transcoded HLS asset is no longer available.")
+        headers["Content-Length"] = str(len(data))
         return Response(content=data, media_type=media_type, headers=headers)
 
     # ------------------------------------------------------------------
@@ -4057,17 +4107,20 @@ def create_app(
         # Prefer active push ring-buffer if a DJ is pushing, otherwise fall back to pullUrl
         push_file = runtime.live_manager.get_playback_file(rec.slug, "index.m3u8")
         if push_file is not None:
+            try:
+                raw_text = push_file.read_bytes().decode("utf-8-sig", errors="replace")
+            except OSError:
+                return _error_response(404, "SLOT_NOT_FOUND", "Live playlist is temporarily unavailable.")
+            base_dir_url = f"{_get_public_base_url(request)}/api/v1/live/{rec.slug}/"
+            rewritten_bytes = _rewrite_local_m3u8_to_absolute(raw_text, base_dir_url).encode("utf-8")
             headers = {
                 "Cache-Control": "no-store, max-age=0",
                 "X-Content-Type-Options": "nosniff",
+                "Content-Length": str(len(rewritten_bytes)),
             }
             if request.method == "HEAD":
                 return Response(status_code=200, media_type="application/vnd.apple.mpegurl", headers=headers)
-            try:
-                data = push_file.read_bytes()
-            except OSError:
-                return _error_response(404, "SLOT_NOT_FOUND", "Live playlist is temporarily unavailable.")
-            return Response(content=data, media_type="application/vnd.apple.mpegurl", headers=headers)
+            return Response(content=rewritten_bytes, media_type="application/vnd.apple.mpegurl", headers=headers)
 
         if rec.pull_url:
             try:
@@ -4115,11 +4168,16 @@ def create_app(
             "X-Content-Type-Options": "nosniff",
         }
         if request.method == "HEAD":
+            try:
+                headers["Content-Length"] = str(file_path.stat().st_size)
+            except OSError:
+                return _error_response(404, "SLOT_NOT_FOUND", "Live HLS segment is no longer available.")
             return Response(status_code=200, media_type=media_type, headers=headers)
         try:
             data = file_path.read_bytes()
         except OSError:
             return _error_response(404, "SLOT_NOT_FOUND", "Live HLS segment is no longer available.")
+        headers["Content-Length"] = str(len(data))
         return Response(content=data, media_type=media_type, headers=headers)
 
     @app.get("/api/v1/internal/live/channels")
