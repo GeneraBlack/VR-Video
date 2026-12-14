@@ -10,27 +10,26 @@ Ready-to-upload Unity `2022.3.22f1` VRChat Worlds SDK (`3.10+`) showcase project
 
 ---
 
-## What Visitors Experience Inside the World
+## What Visitors Experience Inside the 3-Zone World
 
-- **Live Club & Disco Lightshow Stage (`v2.5.0`):**
-  - **Overhead 6m Club Lightshow Truss Rig (`VRVideo_ClubLightshow_TrussRig`):** Mounted above the main stage with 4 phased articulated Pan/Tilt Moving Heads + volumetric Fresnel beams (`VRVideo/ClubLightBeam`), 1 center 1.80m 6-Aperture Laser Array Bar + dual-plane volumetric laser fan (`VRVideo/ClubLaserFan`), and 2 flanking 2.20m 16-Segment RGB LED Strobe Bars (`VRVideo/ClubLedPixelBar`) — 100% Quest-safe Single-Pass Stereo GPU shaders with AudioLink `_AudioTexture` first, automatic `_UdonVRVBands` / `_UdonVRVSpectrum` standalone fallback, and zero realtime spotlight shadows.
-  - **Flush 4m × 4m Reactive Club LED Dancefloor (`VRVideo_Dancefloor_Visualizer`):** Installed flush in front of the main stage, reacting live with radial kick-drum bass shockwaves and synthwave chases via `VRVideo/ClubDancefloor`.
-  - **Interactive Club Lightshow DMX Console Side Stand:** Control synced DMX presets (**`Auto` / `Rave` / `Laser` / `Chill` / `Strobe` / `Off`**) via `VRVideoClubLightshowDriver`, and test local per-player **`Strobe-Safe` Comfort Mode** and **Brightness Control (`100%` / `60%` / `25%` / `Off`)** right beside the stage.
-- **Fast Multiplayer Sync (`< 1–2s`, `v2.4.0`):**
-  - Demonstrates ~90% smaller dynamic `[UdonSynced]` payloads, Owner Ready-Anchor (no double-buffering seeks), `2.0s`/`1.0s` drift lock with `1.2s` post-start fast-converge, `+0.25s` AVPro seek compensation, `4.0s` anti-thrash cooldown, `5.5s` room polling, and instant zero-cooldown `ResyncNow()` / smart `ReloadLocal()`.
-- **Architectural Multi-Screen Stage + 3D Hardware + Live Lighting Automation:**
-  - Main Cinema Screen, Side Wall Sync Screen, sculpted 3D stage speaker towers (`VRV_StudioSpeakerTower`), sloped Cinema Control Podium (`VRV_Cinema_Podium`), and AudioLink-reactive pillars driven simultaneously by `VRVideo/ScreenVisualizer` (Cover-Art card + 5 GPU Visualizer themes: `Spectrum`, `Radial`, `Wave`, `Synthwave`, `Plasma`).
-  - **Secondary Bar/DJ Preview Monitor (`VRV_SecondaryMonitor` / `VRVideo_SecondaryScreen_TV`):** Driven via `VRVideoScreenManager.secondaryScreens[]` with zero-copy GPU texture sharing.
-  - **Live `VRVideoCinemaLightingHook`:** Automatically dims house lights across idle, audio-club, and cinema playback states and toggles stage accents with zero custom code.
-  - **100% GPU Ambilight** (`VRVideo/Ambilight` + `VRVideoAmbilightDriver`), **Now-Playing / Up-Next Auto-Fading Screen Toast**, and **3-Line Karaoke Stage & Subtitle Overlay** (`VRVideoSubtitleController`).
-- **Dedicated Rear-Left 3D Prefab Showroom Alcove & Lounge Demo Table:**
-  - Inspect all **4 Complete All-In-One 3D Rigs** up close in VR (`VRVideo_ModernGlass`, `VRVideo_CinemaConsole`, `VRVideo_ClubDJDeck`, `VRVideo_WallMountTV`) plus the **5 Club & Disco Lightshow Prefabs** (`VRVideo_MovingHead_Beam`, `VRVideo_LaserArray_Bar`, `VRVideo_LED_StrobeBar`, `VRVideo_Dancefloor_Visualizer`, `VRVideo_ClubLightshow_TrussRig`) crafted from **23 Quest-safe Blender 5.3 PBR `.fbx` models** and **9 shared `Standard` PBR materials**.
-  - Grab the upgraded unibody aluminum **`VRVideo_PortableRemote`** from its weighted **Magnetic Charging Dock** (with 1-click `ResetPosition()` snap-back), scan the live **`VRVideo_QRStand_Tabletop`** (`VRVideoQrStand`), and experiment with the interactive **Creator Inputs & Outputs Lab Pods**.
-- **Interactive 4-Tab Control Deck:**
-  - **Control:** Paste any YouTube, Twitch, SoundCloud, MP4, HLS, or MP3 URL (Direct-First playback with optional NS8 fallback), seek/volume/mute, **3-State Loop (`Off` / `Single` / `Queue`)**, **Synced A-B Repeat**, permissions (`Everyone` / `Master` / `Owner` / `Approval`), backend toggle, 5-mode Visualizer switcher, **Fair Queue**, **Vote-to-Skip**, **Chapter navigation (`< Ch` / `Ch >`)**, **Auto-Skip Sponsors**, and **Approval Queue** (`Approve` / `Reject`).
-  - **Playlists:** Built-in demo audio/video tracks + live NS8 synced catalogs (including auto-published `Web Radio (24/7)`) and community playlists.
-  - **Server Lists:** Quest-safe paginated browser supporting up to 2,048 items across Jellyfin, Plex, Subsonic/Navidrome, and JSON/CSV catalogs.
-  - **Display & Remote:** Per-player comfort controls (**3D Stereo** `2D`/`SBS`/`OU`, **Aspect** `Auto`/`16:9`/`21:9`/`4:3`/`9:16`/`Fill`, **Ambilight** `Off`/`Subtle`/`Vivid`, **Spatial Audio** `2D`/`3D`, **Subtitles** `CC` + size + lyrics offset, **Brightness** & **Gamma** sliders) plus the **512-Room QR Web Remote** selector (`Room 001`–`Room 512`, live QR code, short URL, **In-World Room PIN Lock**, and **Per-Room Idle Branding**).
+Powered by **1 synchronized Master `VR-Video` (`v2.5.0`) Player** spanning **3 distinct architectural zones** connected via illuminated portal archways:
+
+- **CENTER HALL — Cozy Cabin & Product Showroom:**
+  - Warm honey-oak timber plank floor (`Tex_CabinWoodFloor.png`), heavy cedar/walnut ceiling beams, warm amber cove lighting, and a **sculpted alpine stone fireplace (`TW_Cabin_Fireplace.fbx`)** with 4 **`TW_Cabin_Armchair.fbx`** lounge armchairs and main lounge sofas.
+  - **Interactive 4-Tab Control Deck** seated on `VRV_Cinema_Podium`, paired with `VRVideo_SecondaryScreen_TV`, the grabbable unibody aluminum **`VRVideo_PortableRemote`** on its Magnetic Charging Dock, live **`VRVideo_QRStand_Tabletop`**, **Creator Inputs & Outputs Lab Pods**, **10 curated Feature Overview Boards**, and the **Rear 3D Prefab Hardware Showroom** (`VRVideo_WallMountTV`, `VRV_Club_DJBooth`, `VRV_Club_SubStack`, `VRV_ModernGlass_Pedestal`).
+- **LEFT WING (`<- PRIVATE CINEMA THEATER`) — Dedicated Luxury Cinema:**
+  - Walk through the warm-gold acoustic entry tunnel into a dedicated dark theater featuring a giant **9.6m x 5.4m Screen** with **Real-Time GPU Ambilight**, dual **`VRV_StudioSpeakerTower`** surround speakers, **8 sculpted art-deco wall sconces (`TW_Cinema_WallSconce.fbx`)**, and **3 elevated stadium seating tiers** with **18 sculpted crimson VIP recliners (`TW_Cinema_Recliner.fbx`)**.
+  - **Live `VRVideoCinemaLightingHook`:** Smoothly dims `CinemaHouseLight` (`1.55 -> 0.14`) during movie playback while keeping the Cozy Cabin bright.
+  - **In-Cinema Control Pod:** Quick-control `VRV_Cinema_Podium` at the rear of the theater for `Play / Pause`, `Next Track`, `Subtitles CC`, `Ambilight`, `3D SBS / OU`, and `Aspect Ratio`.
+- **RIGHT WING (`NIGHTCLUB & DISCO ARENA ->`) — Full-Scale Nightclub & Lightshow:**
+  - Enter through the neon cyan/magenta bass tunnel to a full-scale club arena featuring a **raised DJ Stage** with **`VRV_Club_DJBooth`** (+ live DJ quick-control deck), **7.6m x 4.28m Club LED Backdrop Screen** (`secondaryScreens[]`), **2 flanking AudioLink Visualizer Towers** (`visualizerOnlyRenderers[]`), **4 Club Sound-System Stacks** (`2x VRV_Club_SubStack` + `2x VRV_StudioSpeakerTower` on `extraSpeakers[]`), and **AudioLink**.
+  - **Dual Overhead 6m DMX Trusses:** Primary `VRVideo_ClubLightshow_TrussRig` + secondary rear truss span driven together by **`VRVideoClubLightshowDriver`** — **6 articulated Moving Heads + volumetric Fresnel beams**, **1 Center 6-Aperture Laser Fan**, **4 16-Cell LED Strobe Bars**, and a **giant 8m x 8m (2x2 tiled) Reactive Dancefloor** (`4x VRVideo_Dancefloor_Visualizer`).
+  - **Interactive Club Lightshow DMX Console:** Control synced DMX presets (**`Auto` / `Rave` / `Laser` / `Chill` / `Strobe` / `Off`**) plus strictly local **`Strobe-Safe` Comfort Mode** and **Brightness (`100%` / `60%` / `25%` / `Off`)**.
+  - **Sculpted Neon Club Bar & VIP Booths:** **4.8m `TW_Club_BarCounter.fbx`** + **5 `TW_Club_Barstool.fbx`** barstools + live back-bar **`VRV_SecondaryMonitor` Club Bar TV** (`secondaryScreens[]`) + VIP lounge booths.
+- **6 Sculpted Room Props + 13 VPM Creator Prefabs:**
+  - Combines the **6 dedicated 3-Zone Showcase Blender 5.3 `.fbx` props** (`TW_Cabin_Fireplace`, `TW_Cabin_Armchair`, `TW_Cinema_Recliner`, `TW_Cinema_WallSconce`, `TW_Club_BarCounter`, `TW_Club_Barstool`) with all **13 VPM Creator Prefabs** (**23 package `.fbx` models**, **13 UdonSharp programs**).
+- **Fast Multiplayer Sync (`< 1–2s`, `v2.4.0`) & Zero-Starvation Loading:**
+  - Demonstrates ~90% smaller dynamic `[UdonSynced]` payloads, Owner Ready-Anchor, `2.0s`/`1.0s` drift lock, `1.2s` post-start fast-converge, `+0.25s` AVPro seek compensation, `4.0s` anti-thrash cooldown, `5.5s` room polling, `ResyncNow()` / `ReloadLocal()`, **3-State Loop**, **Synced A-B Repeat**, **512-Room QR Web Remote (`Room 001`–`Room 512`)**, **In-World PIN Lock**, **Per-Room Idle Branding**, **2,048-Item Server-List Search**, and **3-Line Karaoke Stage Mode**.
 
 ---
 
