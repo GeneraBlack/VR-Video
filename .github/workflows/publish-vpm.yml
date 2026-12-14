@@ -144,16 +144,20 @@ jobs:
           touch dist/vpm/.nojekyll
           ls -la dist/vpm
       - id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
         continue-on-error: true
       - name: Upload Pages artifact
         if: steps.pages.outcome == 'success'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: dist/vpm
+          include-hidden-files: true
+      - name: Wait for Pages artifact indexing
+        if: steps.pages.outcome == 'success'
+        run: python3 -c "import time; time.sleep(5)"
       - id: deployment
         if: steps.pages.outcome == 'success'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       - name: GitHub Pages setup notice
         if: steps.pages.outcome != 'success'
         run: |
