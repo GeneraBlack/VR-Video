@@ -41,7 +41,7 @@ namespace VRVideo.Editor
             int iosCount = client.iosSlotUrls != null ? client.iosSlotUrls.Length : 0;
 
             EditorGUILayout.HelpBox(
-                "Baked NS8 v1 Platform Slots — PC: " + pcCount +
+                "Baked NS8 v1 Platform Slots - PC: " + pcCount +
                 " | Android/Quest: " + androidCount +
                 " | iOS: " + iosCount +
                 "\nOnce baked, YouTube/stream/playlist updates happen purely on NethServer 8 without re-uploading this world.",

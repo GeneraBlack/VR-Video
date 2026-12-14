@@ -48,7 +48,7 @@ class _StubResolver(MediaResolver):
 
 
 # ---------------------------------------------------------------------------
-# 1. NS8 v2.4.3 Version Verification (Unity VPM Stays at 2.4.2)
+# 1. NS8 v2.4.3 Version Verification (Unity VPM >= 2.4.2)
 # ---------------------------------------------------------------------------
 
 
@@ -60,7 +60,7 @@ def test_v243_ns8_versions_and_vpm_stays_242(tmp_path: Path) -> None:
     assert ui_pkg["version"] == "2.4.3"
 
     vpm_pkg = json.loads((REPO_ROOT / "packages" / "com.vrvideo.player" / "package.json").read_text(encoding="utf-8"))
-    assert vpm_pkg["version"] == "2.4.2"
+    assert tuple(int(p) for p in vpm_pkg["version"].split(".")[:3]) >= (2, 4, 2)
 
     data_dir = tmp_path / "state"
     ytdlp_dir = tmp_path / "ytdlp"

@@ -21,16 +21,21 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat Architectural Showcase & Documentation World (v2.4.2)
+    /// Builds a complete, ready-to-upload English VRChat Architectural Showcase & Documentation World (v2.5.0)
     /// (PC, Quest/Android, iOS) with procedural PBR textures, a luxury modern cinema & exhibition hall,
-    /// sculpted 3D Blender .fbx stage/lounge hardware + dedicated 3D Prefab Hardware Showroom,
-    /// and a curated 10-board feature overview demonstrating all VR-Video v2.4.2 capabilities:
+    /// sculpted 3D Blender .fbx stage/lounge hardware + Live Club & Disco Lightshow Zone + 3D Prefab Hardware Showroom,
+    /// and a curated 10-board feature overview demonstrating all VR-Video v2.5.0 capabilities:
+    /// Club & Disco Lightshow Prefab Suite (5 new Quest-safe prefabs: VRVideo_MovingHead_Beam, VRVideo_LaserArray_Bar,
+    /// VRVideo_LED_StrobeBar, VRVideo_Dancefloor_Visualizer, VRVideo_ClubLightshow_TrussRig; 8 new VRV_Light_*.fbx
+    /// models -> 23 Blender PBR models total; 4 Single-Pass Stereo GPU shaders with AudioLink-first + standalone
+    /// _UdonVRVBands/_UdonVRVSpectrum fallback; synced DMX presets Auto/Rave/Laser/Chill/Strobe/Off + local per-player
+    /// Strobe-Safe comfort & Brightness control via VRVideoClubLightshowDriver),
     /// Fast Multiplayer Sync & Latency Turbo (~90% smaller compact [UdonSynced] payloads, Owner Ready-Anchor,
     /// 2.0s/1.0s sync cadence, 1.2s post-start fast-converge, +0.25s AVPro compensation, 4.0s anti-thrash cooldown,
     /// 5.5s room polling, and instant zero-cooldown ResyncNow / smart ReloadLocal),
-    /// 8 Self-Contained 3D Creator Prefabs (4 Complete Rigs: ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV
+    /// 13 Self-Contained 3D Creator Prefabs (4 Complete Rigs: ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV
     /// + 4 Modular Plug-In Add-Ons with 1-Click Auto-Attach: PortableRemote + Magnetic Dock, SecondaryScreen_TV,
-    /// SpeakerTower_AudioLink, QRStand_Tabletop), 15 Quest-safe .fbx models + 9 Shared Standard PBR Materials,
+    /// SpeakerTower_AudioLink, QRStand_Tabletop + 5 Club & Disco Lightshow Prefabs), 23 Quest-safe .fbx models,
     /// Per-Room Idle Branding (Global / Custom / None) via Web Remote with [UdonSynced] sync & PIN lock,
     /// Public Creator Event-API + live VRVideoCinemaLightingHook (auto-dim theater lights + club accent rings),
     /// Multi-Zone Secondary Bar/DJ Monitor with independent 16:9 aspect override (secondaryScreens[]),
@@ -94,6 +99,12 @@ namespace VRVideo.TestWorld
             CapturePreviewScreenshotsInternal();
         }
 
+        [MenuItem("Tools/VR-Video/Capture v2.5.0 Lightshow Screenshots (1920x1080)")]
+        public static void CaptureV250LightshowScreenshotsMenu()
+        {
+            CaptureV250LightshowScreenshotsInternal();
+        }
+
         public static void BuildTestWorldBatch()
         {
             try
@@ -105,6 +116,49 @@ namespace VRVideo.TestWorld
             {
                 Debug.LogError("[VRVideoTestWorld] Batch build FAILED: " + ex);
                 EditorApplication.Exit(1);
+            }
+        }
+
+        public static void BuildAndCaptureV250Batch()
+        {
+            try
+            {
+                BuildTestWorldInternal();
+                CaptureV250LightshowScreenshotsInternal();
+                Debug.Log("[VRVideoTestWorld] v2.5.0 batch build + 1920x1080 lightshow screenshots completed cleanly.");
+                if (Application.isBatchMode)
+                {
+                    EditorApplication.Exit(0);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[VRVideoTestWorld] v2.5.0 batch build/capture FAILED: " + ex);
+                if (Application.isBatchMode)
+                {
+                    EditorApplication.Exit(1);
+                }
+            }
+        }
+
+        public static void CaptureV250LightshowScreenshotsBatch()
+        {
+            try
+            {
+                CaptureV250LightshowScreenshotsInternal();
+                Debug.Log("[VRVideoTestWorld] v2.5.0 lightshow screenshot capture completed cleanly.");
+                if (Application.isBatchMode)
+                {
+                    EditorApplication.Exit(0);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("[VRVideoTestWorld] v2.5.0 lightshow screenshot capture FAILED: " + ex);
+                if (Application.isBatchMode)
+                {
+                    EditorApplication.Exit(1);
+                }
             }
         }
 
@@ -228,6 +282,234 @@ namespace VRVideo.TestWorld
             }
         }
 
+        private static void CaptureV250LightshowScreenshotsInternal()
+        {
+            string rawDirs = Environment.GetEnvironmentVariable("VRVIDEO_V250_OUT_DIRS");
+            List<string> outDirs = new List<string>();
+            if (!string.IsNullOrWhiteSpace(rawDirs))
+            {
+                string[] parts = rawDirs.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    string trimmed = parts[i].Trim();
+                    if (!string.IsNullOrEmpty(trimmed))
+                    {
+                        string full = Path.GetFullPath(trimmed);
+                        Directory.CreateDirectory(full);
+                        outDirs.Add(full);
+                    }
+                }
+            }
+            if (outDirs.Count == 0)
+            {
+                string fallbackDir = Path.GetFullPath("Logs/V250Screens");
+                Directory.CreateDirectory(fallbackDir);
+                outDirs.Add(fallbackDir);
+            }
+
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+
+            // Force TextMeshPro & WorldSpace Canvases to build meshes cleanly before batchmode GPU render
+            Canvas.ForceUpdateCanvases();
+            TextMeshProUGUI[] allTmp = UnityEngine.Object.FindObjectsOfType<TextMeshProUGUI>(true);
+            for (int i = 0; i < allTmp.Length; i++)
+            {
+                if (allTmp[i] != null)
+                {
+                    allTmp[i].ForceMeshUpdate(true, true);
+                }
+            }
+            Canvas.ForceUpdateCanvases();
+
+            // Drive live standalone FFT shader globals & staggered fixture MaterialPropertyBlocks so
+            // volumetric beams, dual-plane laser fan, 16-cell LED bars & 8x8 dancefloor render at full live club vibrancy
+            float[] demoSpectrum = new float[32];
+            for (int b = 0; b < 32; b++)
+            {
+                float norm = b / 31.0f;
+                demoSpectrum[b] = Mathf.Clamp01(0.92f - norm * 0.45f + 0.24f * Mathf.Sin(b * 0.65f + 0.5f));
+            }
+            Shader.SetGlobalFloat("_UdonVRVHasLocalAudio", 1.0f);
+            Shader.SetGlobalVector("_UdonVRVBands", new Vector4(0.80f, 0.56f, 0.52f, 0.62f));
+            Shader.SetGlobalFloatArray("_UdonVRVSpectrum", demoSpectrum);
+
+            VRVideoClubLightshowDriver clubDriver = UnityEngine.Object.FindObjectOfType<VRVideoClubLightshowDriver>();
+            MaterialPropertyBlock previewMpb = new MaterialPropertyBlock();
+            Color colA = new Color(0.0f, 0.90f, 1.0f, 1.0f);
+            Color colB = new Color(1.0f, 0.12f, 0.68f, 1.0f);
+
+            if (clubDriver != null)
+            {
+                // Stagger outer Cyan / inner Magenta beam phases (matched to Fresnel lens tint!)
+                float[] previewBeamPhases = new float[] { 2.25f, 0.0f, 0.0f, 2.25f };
+                if (clubDriver.beamRenderers != null)
+                {
+                    for (int i = 0; i < clubDriver.beamRenderers.Length; i++)
+                    {
+                        Renderer r = clubDriver.beamRenderers[i];
+                        if (r == null) continue;
+                        r.GetPropertyBlock(previewMpb);
+                        previewMpb.SetFloat("_VRV_ClubIntensity", 0.95f);
+                        previewMpb.SetFloat("_VRV_ClubMode", 1.0f);
+                        previewMpb.SetFloat("_VRV_StrobeSafe", 0.0f);
+                        previewMpb.SetFloat("_VRV_PhaseOffset", i < previewBeamPhases.Length ? previewBeamPhases[i] : i * 1.1f);
+                        previewMpb.SetColor("_VRV_ColorA", colA);
+                        previewMpb.SetColor("_VRV_ColorB", colB);
+                        previewMpb.SetFloat("_VRV_Speed", 1.0f);
+                        r.SetPropertyBlock(previewMpb);
+                    }
+                }
+                if (clubDriver.laserRenderers != null)
+                {
+                    for (int i = 0; i < clubDriver.laserRenderers.Length; i++)
+                    {
+                        Renderer r = clubDriver.laserRenderers[i];
+                        if (r == null) continue;
+                        r.GetPropertyBlock(previewMpb);
+                        previewMpb.SetFloat("_VRV_ClubIntensity", 0.85f);
+                        previewMpb.SetFloat("_VRV_ClubMode", 0.0f);
+                        previewMpb.SetFloat("_VRV_StrobeSafe", 0.0f);
+                        // phase = 1.21 rad zeroes crossSweep = cos(-phase * 1.3) for 100% left-right symmetry
+                        previewMpb.SetFloat("_VRV_PhaseOffset", 1.21f);
+                        previewMpb.SetColor("_VRV_ColorA", colA);
+                        previewMpb.SetColor("_VRV_ColorB", colB);
+                        previewMpb.SetFloat("_VRV_Speed", 1.0f);
+                        r.SetPropertyBlock(previewMpb);
+                    }
+                }
+                if (clubDriver.ledBarRenderers != null)
+                {
+                    for (int i = 0; i < clubDriver.ledBarRenderers.Length; i++)
+                    {
+                        Renderer r = clubDriver.ledBarRenderers[i];
+                        if (r == null) continue;
+                        r.GetPropertyBlock(previewMpb);
+                        previewMpb.SetFloat("_VRV_ClubIntensity", 1.10f);
+                        previewMpb.SetFloat("_VRV_ClubMode", 1.0f);
+                        previewMpb.SetFloat("_VRV_StrobeSafe", 0.0f);
+                        previewMpb.SetFloat("_VRV_PhaseOffset", i * 1.2f);
+                        previewMpb.SetColor("_VRV_ColorA", colA);
+                        previewMpb.SetColor("_VRV_ColorB", colB);
+                        previewMpb.SetFloat("_VRV_Speed", 1.0f);
+                        r.SetPropertyBlock(previewMpb);
+                    }
+                }
+                if (clubDriver.dancefloorRenderers != null)
+                {
+                    for (int i = 0; i < clubDriver.dancefloorRenderers.Length; i++)
+                    {
+                        Renderer r = clubDriver.dancefloorRenderers[i];
+                        if (r == null) continue;
+                        r.GetPropertyBlock(previewMpb);
+                        previewMpb.SetFloat("_VRV_ClubIntensity", 1.15f);
+                        previewMpb.SetFloat("_VRV_ClubMode", 1.0f);
+                        previewMpb.SetFloat("_VRV_StrobeSafe", 0.0f);
+                        previewMpb.SetFloat("_VRV_PhaseOffset", 0.35f);
+                        previewMpb.SetColor("_VRV_ColorA", colA);
+                        previewMpb.SetColor("_VRV_ColorB", colB);
+                        previewMpb.SetFloat("_VRV_Speed", 1.0f);
+                        r.SetPropertyBlock(previewMpb);
+                    }
+                }
+                if (clubDriver.fixtureLensRenderers != null)
+                {
+                    for (int i = 0; i < clubDriver.fixtureLensRenderers.Length; i++)
+                    {
+                        Renderer r = clubDriver.fixtureLensRenderers[i];
+                        if (r == null) continue;
+                        Color tint = (i == 1 || i == 2) ? colB : colA;
+                        r.GetPropertyBlock(previewMpb);
+                        previewMpb.SetColor("_EmissionColor", new Color(tint.r * 1.6f, tint.g * 1.6f, tint.b * 1.6f, 1.0f));
+                        r.SetPropertyBlock(previewMpb);
+                    }
+                }
+            }
+
+            const int width = 1920;
+            const int height = 1080;
+
+            GameObject tempCamObj = null;
+            RenderTexture rt = null;
+            Texture2D tex = null;
+            RenderTexture prevActive = RenderTexture.active;
+
+            try
+            {
+                tempCamObj = new GameObject("TempV250CaptureCamera");
+                tempCamObj.hideFlags = HideFlags.DontSave;
+                Camera cam = tempCamObj.AddComponent<Camera>();
+                cam.clearFlags = CameraClearFlags.SolidColor;
+                cam.backgroundColor = new Color(0.035f, 0.048f, 0.075f, 1f);
+                cam.nearClipPlane = 0.1f;
+                cam.farClipPlane = 120f;
+                cam.allowHDR = false;
+                cam.allowMSAA = true;
+
+                rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+                rt.antiAliasing = 4;
+                rt.Create();
+
+                tex = new Texture2D(width, height, TextureFormat.RGB24, false);
+
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "01_club_truss_overview.png",
+                    new Vector3(-1.05f, 3.55f, -2.75f), new Vector3(0.05f, 2.35f, 5.85f), 64f);
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "02_moving_heads_lasers.png",
+                    new Vector3(-2.15f, 5.25f, 2.55f), new Vector3(0.0f, 5.15f, 7.20f), 50f);
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "03_dancefloor_dmx_console.png",
+                    new Vector3(3.85f, 2.18f, -1.95f), new Vector3(0.70f, 0.82f, 2.25f), 58f);
+            }
+            finally
+            {
+                Shader.SetGlobalFloat("_UdonVRVHasLocalAudio", 0.0f);
+                Shader.SetGlobalVector("_UdonVRVBands", Vector4.zero);
+                RenderTexture.active = prevActive;
+                if (tempCamObj != null)
+                {
+                    Camera cam = tempCamObj.GetComponent<Camera>();
+                    if (cam != null) cam.targetTexture = null;
+                    UnityEngine.Object.DestroyImmediate(tempCamObj);
+                }
+                if (rt != null)
+                {
+                    rt.Release();
+                    UnityEngine.Object.DestroyImmediate(rt);
+                }
+                if (tex != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(tex);
+                }
+            }
+        }
+
+        private static void CaptureShotMultiDir(
+            Camera cam,
+            RenderTexture rt,
+            Texture2D tex,
+            List<string> outDirs,
+            string fileName,
+            Vector3 position,
+            Vector3 lookAtTarget,
+            float fieldOfView)
+        {
+            cam.transform.position = position;
+            cam.transform.LookAt(lookAtTarget, Vector3.up);
+            cam.fieldOfView = fieldOfView;
+            cam.targetTexture = rt;
+            cam.Render();
+
+            RenderTexture.active = rt;
+            tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0, false);
+            tex.Apply(false, false);
+
+            byte[] png = tex.EncodeToPNG();
+            for (int i = 0; i < outDirs.Count; i++)
+            {
+                string fullPath = Path.Combine(outDirs[i], fileName);
+                File.WriteAllBytes(fullPath, png);
+                Debug.Log("[VRVideoTestWorld] Captured v2.5.0 1920x1080 screenshot: " + fullPath + " (" + png.Length + " bytes)");
+            }
+        }
+
         private static void CaptureShot(
             Camera cam,
             RenderTexture rt,
@@ -258,7 +540,7 @@ namespace VRVideo.TestWorld
             EnsureTmpEssentialResources();
             EnsureVRVideoProgramAssetsAndCompile();
 
-            // Build all 8 self-contained 3D VPM Creator Prefabs & 9 PBR Materials with freshly compiled UdonSharp bytecode
+            // Build all 13 self-contained 3D VPM Creator Prefabs & shared PBR/Lightshow assets with freshly compiled UdonSharp bytecode
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             VRVideoSetupWindow.GenerateCreatorPrefabs();
 
@@ -553,9 +835,15 @@ namespace VRVideo.TestWorld
             lightingHook.enableOnAudioClub = new GameObject[] { clubAccentRings };
             EditorUtility.SetDirty(lightingHook);
 
+            // ---- Live Club & Disco Lightshow Zone (v2.5.0: Overhead 6m Truss Rig + 4m Dancefloor + DMX Console Stand) ----
+            VRVideoVisualizerDriver visDriver = rig.GetComponent<VRVideoVisualizerDriver>();
+            VRVideoClubLightshowDriver clubLightshowDriver = BuildClubLightshowDiscoZone(env.transform, rig.transform, core, visDriver, mat);
+
             if (core != null)
             {
-                core.creatorEventListeners = new UdonSharpBehaviour[] { lightingHook };
+                List<UdonSharpBehaviour> creatorListeners = new List<UdonSharpBehaviour> { lightingHook };
+                if (clubLightshowDriver != null) creatorListeners.Add(clubLightshowDriver);
+                core.creatorEventListeners = creatorListeners.ToArray();
                 List<UdonSharpBehaviour> uiList = new List<UdonSharpBehaviour>();
                 if (uiCtrl != null) uiList.Add(uiCtrl);
                 if (portableRemote != null) uiList.Add(portableRemote);
@@ -729,7 +1017,7 @@ namespace VRVideo.TestWorld
             };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[VRVideoTestWorld] Saved v2.4.2 Architectural Showcase scene to " + ScenePath +
+            Debug.Log("[VRVideoTestWorld] Saved v2.5.0 Architectural Showcase & Live Disco Zone scene to " + ScenePath +
                 " (AudioLink linked: " + (audioLinkBehaviour != null) + ", TMP labels: " + allTmp.Length + ", font repairs: " + fixedFonts + ").");
         }
 
@@ -1811,8 +2099,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(7.4f, 0.68f),
                 cyan,
-                "VR-VIDEO v2.4.2  |  FAST MULTIPLAYER SYNC, 8 3D PREFABS & LIVE SUITE",
-                "Compact [UdonSynced] & Instant Resync  |  15 Quest-Safe .fbx Models  |  Per-Room Branding & Event-API",
+                "VR-VIDEO v2.5.0  |  CLUB LIGHTSHOW SUITE, 13 3D PREFABS & FAST SYNC",
+                "6m DMX Truss + Beams + Lasers + Dancefloor  |  23 Quest-Safe .fbx Models  |  AudioLink + Fallback & Strobe-Safe",
                 mat);
 
             // 2. Side Screen Sync Plaque above SideWallScreen
@@ -1835,8 +2123,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(1.24f, 0.30f),
                 emerald,
-                "VR-VIDEO v2.4.2  |  CONTROL DECK",
-                "Fast Sync 2s/1s  |  3-State Loop + A-B  |  512 Rooms",
+                "VR-VIDEO v2.5.0  |  CONTROL DECK",
+                "Fast Sync 2s/1s  |  Club DMX Suite  |  512 Rooms",
                 mat);
 
             // 4. Entry Left Angled Glass Monolith: 00 / WELCOME & GALLERY MAP
@@ -1848,14 +2136,13 @@ namespace VRVideo.TestWorld
                 new Vector2(2.70f, 1.98f),
                 cyan,
                 "00 / WELCOME & GALLERY MAP",
-                "VR-Video v2.4.2 Architectural Showcase",
-                "<b>VR-Video v2.4.2</b> is an open-source, update-stable VRChat cinema, club, live-DJ, radio, and karaoke suite for <b>PC, Quest/Android, and iOS</b> with <b>Fast Multiplayer Sync</b> (~90% smaller sync payloads, Owner Ready-Anchor, 1.2s fast-converge, instant Resync, zero-starvation bootstrap) & <b>8 sculpted 3D Creator Prefabs</b> (15 Quest-safe Blender .fbx models + 9 PBR materials):\n\n" +
-                "  <color=#7DD3FC><b>- Center Plaza:</b></color> 3D Cinema Podium + 4-Tab Control Deck, Sculpted Bar/DJ Secondary Monitor, Unibody Portable Remote (+ Magnetic Dock) & Tabletop QR Stand.\n" +
-                "  <color=#7DD3FC><b>- Rear-Left 3D Prefab Showroom:</b></color> Walk up and inspect WallMountTV + WallControlDock, Club DJ Booth, Sub Stack & ModernGlass Pedestal in 3D!\n" +
-                "  <color=#7DD3FC><b>- Front Cinema Stage:</b></color> 7.2m Auto-Aspect Screen flanked by 3D Studio Speaker Towers, Live Cinema Lighting Hook, Per-Room Branding & Visualizer Towers.\n" +
-                "  <color=#7DD3FC><b>- Left & Right Galleries (01 - 06):</b></color> Live DJ Push-HLS/40k Radio/Plex/Subsonic, Event-API, 0.6s Fade, 512 Rooms/Per-Room Posters/PWA & 2,048 Search/Auto-DJ.\n" +
-                "  <color=#7DD3FC><b>- Rear Gallery (07 - 08):</b></color> 10-Row Comparison Matrix & 1-Click VCC Setup with 8 Drop-In 3D Prefabs + 1-Click Auto-Attach.",
-                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v2.4.2",
+                "VR-Video v2.5.0 Architectural Showcase & Disco Zone",
+                "<b>VR-Video v2.5.0</b> is an open-source, update-stable VRChat cinema, club, live-DJ, radio, and karaoke suite for <b>PC, Quest/Android, and iOS</b> featuring the new <b>Club & Disco Lightshow Prefab Suite</b>, <b>Fast Multiplayer Sync</b>, and <b>13 sculpted 3D Creator Prefabs</b> (23 Blender PBR .fbx models + 4 Quest-safe lightshow shaders):\n\n" +
+                "  <color=#7DD3FC><b>- Live Disco Zone & DMX Console:</b></color> Overhead 6m Truss Rig (4 Moving Heads + Laser Fan + 2 16-Cell LED Bars), 4m x 4m Reactive Dancefloor & interactive DMX Console (Auto/Rave/Laser/Chill/Strobe/Off + local Strobe-Safe & Brightness).\n" +
+                "  <color=#7DD3FC><b>- Center Plaza:</b></color> 3D Cinema Podium + 4-Tab Control Deck, Bar/DJ Secondary Monitor, Unibody Portable Remote (+ Magnetic Dock) & Tabletop QR Stand.\n" +
+                "  <color=#7DD3FC><b>- Rear-Left 3D Prefab Showroom:</b></color> Inspect WallMountTV + WallControlDock, Club DJ Booth, Sub Stack & ModernGlass Pedestal up close!\n" +
+                "  <color=#7DD3FC><b>- Front Cinema Stage & Galleries (01 - 08):</b></color> 7.2m Auto-Aspect Screen, AudioLink + Standalone Fallback, Live DJ Push-HLS, 40k Radio, Plex/Subsonic, 512 Rooms, 2,048 Search & 1-Click VCC Setup.",
+                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v2.5.0",
                 mat,
                 true,
                 mat.LedCyan);
@@ -1869,12 +2156,12 @@ namespace VRVideo.TestWorld
                 new Vector2(2.70f, 1.98f),
                 emerald,
                 "LIVE DEMO / TRY ALL FEATURES IN 60 SECONDS",
-                "Hands-On Tour at the Center Control Deck",
-                "Walk straight up the promenade to try every v2.4.2 feature live inside VR:\n\n" +
-                "  <color=#6EE7B7><b>[1] Grab the Unibody Portable Remote + Inspect QR Stand (Right Table):</b></color> Lift <b>VRVideo_PortableRemote.prefab</b> from its Magnetic Charging Dock, control Play/Pause/Loop/A-B anywhere, or tap <b>Dock</b> to snap it right back beside <b>VRVideo_QRStand_Tabletop</b>!\n" +
-                "  <color=#6EE7B7><b>[2] Watch Live Cinema Lights Dim & Audio Fade (Tab 0 / Tab 1):</b></color> Start a <b>[VIDEO]</b> or <b>[AUDIO]</b> demo -- <b>VRVideoCinemaLightingHook</b> smoothly dims overhead lights, activates club rings & fades audio over 0.6s!\n" +
-                "  <color=#6EE7B7><b>[3] 3-State Loop, A-B Repeat & 2,048 Search (Tab 0 & Tab 2):</b></color> Cycle <b>Loop: Off/Single/Queue</b>, set synced <b>A-B</b> repeat points, search all 2,048 Jellyfin/Plex/Subsonic items & browse <b>[SERIES]</b>.\n" +
-                "  <color=#6EE7B7><b>[4] Per-Room Idle Branding, 512 Rooms & 3D Showroom:</b></color> Scan QR or copy <b>/r/1</b>..<b>/r/512</b> for the 5-language PWA (<b>Global / Custom / None</b> posters), then turn left behind Spawn to tour the <b>3D Prefab Hardware Showroom</b>!",
+                "Hands-On Tour: Control Deck & Live DMX Lightshow",
+                "Walk straight up the promenade to try every v2.5.0 feature live inside VR:\n\n" +
+                "  <color=#6EE7B7><b>[1] Control the Live Club Lightshow DMX Console (Right of Podium):</b></color> Tap <b>Auto / Rave / Laser / Chill / Strobe / Off</b> to drive the overhead 6m Truss Rig, beams, laser fan & 4m Dancefloor -- plus local <b>Strobe-Safe</b> & <b>Brightness</b>!\n" +
+                "  <color=#6EE7B7><b>[2] Grab the Unibody Portable Remote + Inspect QR Stand (Right Table):</b></color> Lift <b>VRVideo_PortableRemote.prefab</b> from its Magnetic Charging Dock or scan <b>VRVideo_QRStand_Tabletop</b> for the 5-language Mobile PWA.\n" +
+                "  <color=#6EE7B7><b>[3] Watch Cinema Lights Dim & AudioLink Club Energy (Tab 0 / Tab 1):</b></color> Start a <b>[VIDEO]</b> or <b>[AUDIO]</b> demo -- <b>VRVideoCinemaLightingHook</b> & <b>VRVideoClubLightshowDriver</b> react automatically with AudioLink or standalone FFT fallback!\n" +
+                "  <color=#6EE7B7><b>[4] 3-State Loop, A-B Repeat, 2,048 Search & 3D Showroom:</b></color> Browse Jellyfin/Plex/Subsonic <b>[SERIES]</b>, test <b>Global / Custom / None</b> posters & tour the <b>3D Prefab Hardware Showroom</b> behind Spawn.",
                 "Tip: Enable \"Allow Untrusted URLs\" in VRChat Settings (Public worlds: allowlist 1 domain on vrchat.com)",
                 mat,
                 true,
@@ -2008,20 +2295,20 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 rose,
-                "07 / COMPARISON MATRIX -- VR-VIDEO v2.4.2 VS. TRADITIONAL PLAYERS",
-                "10 Reasons World Creators Upgrade to VR-Video v2.4.2",
-                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v2.4.2</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
-                "<color=#FDA4AF><b>01. 3D Hardware Suite</b></color><pos=24%><color=#6EE7B7>8 Sculpted PBR Prefabs + Auto-Attach</color><pos=64%><color=#94A3B8>Bare grey quads & manual wiring</color>\n" +
-                "<color=#FDA4AF><b>02. Portable & QR</b></color><pos=24%><color=#6EE7B7>Unibody Tablet + Dock + QR Stand</color><pos=64%><color=#94A3B8>Walk back to fixed wall panel</color>\n" +
+                "07 / COMPARISON MATRIX -- VR-VIDEO v2.5.0 VS. TRADITIONAL PLAYERS",
+                "10 Reasons World Creators Upgrade to VR-Video v2.5.0",
+                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v2.5.0</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
+                "<color=#FDA4AF><b>01. 3D Prefabs & Lights</b></color><pos=24%><color=#6EE7B7>13 PBR Prefabs + Club Lightshow Suite</color><pos=64%><color=#94A3B8>Bare grey quads & no light fixtures</color>\n" +
+                "<color=#FDA4AF><b>02. DMX & Strobe-Safe</b></color><pos=24%><color=#6EE7B7>6 Synced DMX Presets + Local Comfort</color><pos=64%><color=#94A3B8>Uncontrolled flashing or paid packs</color>\n" +
                 "<color=#FDA4AF><b>03. Live DJ & Auto-DJ</b></color><pos=24%><color=#6EE7B7>HTTPS Push-HLS + 24/7 Timetable</color><pos=64%><color=#94A3B8>External RTMP server + manual play</color>\n" +
                 "<color=#FDA4AF><b>04. Audio Polish</b></color><pos=24%><color=#6EE7B7>0.6s Fade + Zones + DSP Pitch/Norm</color><pos=64%><color=#94A3B8>Abrupt audio cuts & uneven volume</color>\n" +
                 "<color=#FDA4AF><b>05. Loop & A-B Repeat</b></color><pos=24%><color=#6EE7B7>3-State Loop + Synced A-B Repeat</color><pos=64%><color=#94A3B8>Single binary loop toggle only</color>\n" +
                 "<color=#FDA4AF><b>06. Branding & Zones</b></color><pos=24%><color=#6EE7B7>Per-Room Posters + 16 World Profiles</color><pos=64%><color=#94A3B8>Static idle texture; re-upload needed</color>\n" +
                 "<color=#FDA4AF><b>07. PWA & Upvotes</b></color><pos=24%><color=#6EE7B7>Share-Target PWA + Upvote Queue</color><pos=64%><color=#94A3B8>No mobile app or crowd voting</color>\n" +
                 "<color=#FDA4AF><b>08. Library & Radio</b></color><pos=24%><color=#6EE7B7>Jellyfin/Plex/Subsonic + 40k Radio</color><pos=64%><color=#94A3B8>Manual single-URL pasting</color>\n" +
-                "<color=#FDA4AF><b>09. Karaoke & Visuals</b></color><pos=24%><color=#6EE7B7>3-Line Lyrics + Pitch + 5 Visualizers</color><pos=64%><color=#94A3B8>Black screen; no karaoke stage</color>\n" +
-                "<color=#FDA4AF><b>10. Creator Event-API</b></color><pos=24%><color=#6EE7B7>Standard Events + Cinema Lighting Hook</color><pos=64%><color=#94A3B8>Custom hacks or no lighting hooks</color>",
-                "Direct-First Offline Safety Combined With Studio-Grade 3D Prefabs, Cinema, Live-DJ, Radio, Karaoke & Watch-Party Suite",
+                "<color=#FDA4AF><b>09. Karaoke & Visuals</b></color><pos=24%><color=#6EE7B7>3-Line Lyrics + AudioLink + Fallback</color><pos=64%><color=#94A3B8>Black screen; no karaoke or fallback</color>\n" +
+                "<color=#FDA4AF><b>10. Creator Event-API</b></color><pos=24%><color=#6EE7B7>Standard Events + Lighting & DMX Hooks</color><pos=64%><color=#94A3B8>Custom hacks or no lighting hooks</color>",
+                "Direct-First Offline Safety Combined With 13 Studio 3D Prefabs, Club Lightshow Suite, Cinema, Live-DJ, Radio & Karaoke",
                 mat,
                 false,
                 null,
@@ -2035,12 +2322,12 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 cyan,
-                "08 / FOR WORLD CREATORS -- 8 DROP-IN 3D PREFABS & 1-CLICK AUTO-ATTACH",
-                "Install com.vrvideo.player v2.4.2 via VRChat Creator Companion",
-                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.4.2</b> (15 Quest-safe Blender .fbx models + 9 PBR materials) and drop in <b>8 self-contained 3D Prefabs</b> (all 4 All-In-One Rigs ship pre-baked with https://vrvideo.bls-isp.net!):\n\n" +
-                "  <color=#7DD3FC><b>4 Complete 3D Rigs:</b></color> <b>VRVideo_ModernGlass</b> (OLED + Soundbar + Pedestal), <b>VRVideo_CinemaConsole</b> (21:9 Walnut Proscenium + Podium + Dual Towers), <b>VRVideo_ClubDJDeck</b> (Truss + DJ Booth + Sub Stacks + Wings), <b>VRVideo_WallMountTV</b> (Z=0 Wall OLED + Wall Dock).\n" +
-                "  <color=#7DD3FC><b>4 Modular Add-Ons (1-Click Auto-Attach):</b></color> <b>VRVideo_PortableRemote</b> (Unibody Tablet + Magnetic Dock), <b>VRVideo_SecondaryScreen_TV</b> (Bar/DJ 16:9 Monitor), <b>VRVideo_SpeakerTower_AudioLink</b> (3D Tower + AudioSource), <b>VRVideo_QRStand_Tabletop</b> (Live Room QR + PIN).\n\n" +
-                "<color=#7DD3FC><b>Public World 1-Domain Setup:</b></color> Add just ONE domain (<b>vrvideo.bls-isp.net</b> or your NS8 host) to <b>Video Player Allowed Domains</b> on <b>vrchat.com</b> -- all 40,000+ radios, media servers, YouTube & Twitch proxy through it!\n" +
+                "08 / FOR WORLD CREATORS -- 13 DROP-IN 3D PREFABS & 1-CLICK AUTO-ATTACH",
+                "Install com.vrvideo.player v2.5.0 via VRChat Creator Companion",
+                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.5.0</b> (23 Blender PBR .fbx models + 4 Quest-safe lightshow shaders) and drop in <b>13 self-contained 3D Prefabs</b> (all 4 All-In-One Rigs ship pre-baked with https://vrvideo.bls-isp.net!):\n\n" +
+                "  <color=#7DD3FC><b>4 Complete Rigs + 4 Add-Ons:</b></color> <b>ModernGlass</b>, <b>CinemaConsole</b>, <b>ClubDJDeck</b>, <b>WallMountTV</b> + <b>PortableRemote</b>, <b>SecondaryScreen_TV</b>, <b>SpeakerTower_AudioLink</b>, <b>QRStand_Tabletop</b>.\n" +
+                "  <color=#7DD3FC><b>5 Club & Disco Lightshow Prefabs (1-Click Auto-Attach):</b></color> <b>VRVideo_ClubLightshow_TrussRig</b> (6m Truss + 4 Moving Heads + Laser + 2 LED Bars + DMX Driver), <b>VRVideo_MovingHead_Beam</b>, <b>VRVideo_LaserArray_Bar</b>, <b>VRVideo_LED_StrobeBar</b>, <b>VRVideo_Dancefloor_Visualizer</b> (AudioLink + standalone fallback & Strobe-Safe comfort!).\n\n" +
+                "<color=#7DD3FC><b>Public World 1-Domain Setup:</b></color> Add ONE domain (<b>vrvideo.bls-isp.net</b> or your NS8 host) to <b>Video Player Allowed Domains</b> on <b>vrchat.com</b>.\n" +
                 "  1-Click VCC: <b>generablack.github.io/VR-Video</b>   |   GitHub: <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge: <b>github.com/BLS-ISP/ns8-nethforge</b>",
                 "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  PC, Quest & iOS Ready",
                 mat,
@@ -2651,8 +2938,8 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(4.40f, 0.56f),
                 new Color(0.20f, 0.84f, 0.62f, 1f),
-                "3D PREFAB HARDWARE SHOWROOM  |  v2.4.2",
-                "Club Sub Stack  |  Club DJ Booth  |  ModernGlass Pedestal  |  Wall-Mount OLED TV + Dock",
+                "3D PREFAB HARDWARE SHOWROOM  |  v2.5.0",
+                "13 Creator Prefabs  |  23 Blender PBR Models  |  Club DJ Booth, Wall-Mount TV & Live Disco Suite",
                 mat);
 
             return wallTvRenderer;
@@ -2749,6 +3036,368 @@ namespace VRVideo.TestWorld
             return ringsRoot;
         }
 
+        private static VRVideoClubLightshowDriver BuildClubLightshowDiscoZone(
+            Transform envParent,
+            Transform rigParent,
+            VRVideoPlayerCore core,
+            VRVideoVisualizerDriver visDriver,
+            MaterialPalette mat)
+        {
+            // 1. Mount overhead 6m VRVideo_ClubLightshow_TrussRig cleanly at Y = 6.20m, Z = 7.34m
+            // (0.45m below walnut ceiling baffles at Y=6.65m, 4.1m in front of MainScreen, facing -Z over Dancefloor & Lounge!)
+            GameObject trussPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+                VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_ClubLightshow_TrussRig.prefab");
+            GameObject trussObj = trussPrefab != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(trussPrefab)
+                : VRVideoSetupWindow.CreateClubLightshowTrussRigPrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            trussObj.name = "VRVideo_ClubLightshow_TrussRig";
+            trussObj.transform.SetParent(rigParent, false);
+            trussObj.transform.localPosition = new Vector3(0f, 6.20f, 7.34f);
+            trussObj.transform.localRotation = Quaternion.identity;
+
+            // Twin forged ceiling hoist steel drop cables connecting truss hoist eye-shackles (X = +-2.25) to ceiling deck (Y = 7.20m)
+            GameObject riggingRoot = new GameObject("ClubTrussCeilingRigging");
+            riggingRoot.transform.SetParent(envParent, false);
+            CreateBox(riggingRoot.transform, "HoistCableLeft", new Vector3(-2.25f, 6.70f, 7.34f), new Vector3(0.024f, 1.00f, 0.024f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(riggingRoot.transform, "HoistCableRight", new Vector3(2.25f, 6.70f, 7.34f), new Vector3(0.024f, 1.00f, 0.024f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(riggingRoot.transform, "CeilingAnchorLeft", new Vector3(-2.25f, 7.17f, 7.34f), new Vector3(0.18f, 0.06f, 0.18f), mat.BezelDark, Vector3.zero, false, false);
+            CreateBox(riggingRoot.transform, "CeilingAnchorRight", new Vector3(2.25f, 7.17f, 7.34f), new Vector3(0.18f, 0.06f, 0.18f), mat.BezelDark, Vector3.zero, false, false);
+
+            // 2. Place flush 4m x 4m VRVideo_Dancefloor_Visualizer centered cleanly in front of stage (Z = 2.10..6.10, Y = 0..0.075m)
+            GameObject floorPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
+                VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_Dancefloor_Visualizer.prefab");
+            GameObject dancefloorObj = floorPrefab != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(floorPrefab)
+                : VRVideoSetupWindow.CreateDancefloorVisualizerPrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            dancefloorObj.name = "VRVideo_Dancefloor_Visualizer";
+            dancefloorObj.transform.SetParent(rigParent, false);
+            dancefloorObj.transform.localPosition = new Vector3(0f, 0f, 4.10f);
+            dancefloorObj.transform.localRotation = Quaternion.identity;
+
+            // 3. Wire VRVideoClubLightshowDriver to Dancefloor, PlayerCore & VisualizerDriver
+            VRVideoClubLightshowDriver driver = trussObj.GetComponent<VRVideoClubLightshowDriver>();
+            if (driver != null)
+            {
+                driver.core = core;
+                driver.visualizerDriver = visDriver;
+                VRVideoSetupWindow.AttachLightshowFixtureToDriver(dancefloorObj, driver);
+
+                // 4. Build sleek interactive Club Lightshow DMX Console side stand right next to Control Deck (zero overlap!)
+                BuildClubLightshowDmxConsoleStand(envParent, driver, mat);
+
+                UdonSharpEditorUtility.CopyProxyToUdon(driver);
+                EditorUtility.SetDirty(driver);
+
+                Debug.Log("[VRVideoTestWorld] Wired Live Club Lightshow Zone: " +
+                    "yokes=" + (driver.movingHeadYokes != null ? driver.movingHeadYokes.Length : 0) +
+                    ", heads=" + (driver.movingHeadHeads != null ? driver.movingHeadHeads.Length : 0) +
+                    ", beams=" + (driver.beamRenderers != null ? driver.beamRenderers.Length : 0) +
+                    ", lasers=" + (driver.laserRenderers != null ? driver.laserRenderers.Length : 0) +
+                    ", ledBars=" + (driver.ledBarRenderers != null ? driver.ledBarRenderers.Length : 0) +
+                    ", dancefloors=" + (driver.dancefloorRenderers != null ? driver.dancefloorRenderers.Length : 0) +
+                    ", lenses=" + (driver.fixtureLensRenderers != null ? driver.fixtureLensRenderers.Length : 0));
+            }
+
+            return driver;
+        }
+
+        private static void BuildClubLightshowDmxConsoleStand(
+            Transform envParent,
+            VRVideoClubLightshowDriver driver,
+            MaterialPalette mat)
+        {
+            // Seated on right-front side of Control Plaza (X=+2.12, Z=-0.70, Y=-20 deg) with generous clearance
+            // from ExecutiveConsoleDesk (X=0, Z=-1.52), PortableRemoteSideTable (X=+2.25, Z=-2.50), and Dancefloor (Z=+2.10)
+            GameObject stand = new GameObject("ClubLightshowDmxConsoleStand");
+            stand.transform.SetParent(envParent, false);
+            stand.transform.localPosition = new Vector3(2.12f, 0f, -0.70f);
+            stand.transform.localRotation = Quaternion.Euler(0f, -20f, 0f);
+
+            // Architectural plinth + gunmetal pedestal + walnut side cheeks + glowing cyan/violet accent trims
+            CreateBox(stand.transform, "ConsolePlinth", new Vector3(0f, 0.04f, 0f), new Vector3(0.96f, 0.08f, 0.50f), mat.BezelDark, Vector3.zero, true, true);
+            CreateBox(stand.transform, "PlinthLedCyan", new Vector3(-0.23f, 0.025f, -0.255f), new Vector3(0.42f, 0.02f, 0.015f), mat.LedCyan, Vector3.zero, false, false);
+            CreateBox(stand.transform, "PlinthLedViolet", new Vector3(0.23f, 0.025f, -0.255f), new Vector3(0.42f, 0.02f, 0.015f), mat.LedViolet, Vector3.zero, false, false);
+
+            CreateBox(stand.transform, "PedestalBody", new Vector3(0f, 0.52f, 0.02f), new Vector3(0.76f, 0.88f, 0.34f), mat.Gunmetal, Vector3.zero, true, true);
+            CreateBox(stand.transform, "WalnutCheekLeft", new Vector3(-0.42f, 0.52f, 0.02f), new Vector3(0.08f, 0.92f, 0.42f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(stand.transform, "WalnutCheekRight", new Vector3(0.42f, 0.52f, 0.02f), new Vector3(0.08f, 0.92f, 0.42f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(stand.transform, "BrassTrimLeft", new Vector3(-0.465f, 0.52f, -0.15f), new Vector3(0.014f, 0.82f, 0.018f), mat.BrassAccent, Vector3.zero, false, false);
+            CreateBox(stand.transform, "BrassTrimRight", new Vector3(0.465f, 0.52f, -0.15f), new Vector3(0.014f, 0.82f, 0.018f), mat.BrassAccent, Vector3.zero, false, false);
+            CreateBox(stand.transform, "DeskShelf", new Vector3(0f, 0.98f, 0f), new Vector3(0.96f, 0.05f, 0.48f), mat.ObsidianStage, Vector3.zero, true, true);
+
+            // Front pedestal identification plaque
+            CreateCompactBanner(
+                stand.transform,
+                "DmxConsolePlaque",
+                new Vector3(0f, 0.54f, -0.165f),
+                Vector3.zero,
+                new Vector2(0.70f, 0.24f),
+                new Color(0.22f, 0.78f, 0.98f, 1f),
+                "CLUB DMX CONSOLE",
+                "Synced DMX Presets  |  Local Comfort",
+                mat);
+
+            // Angled console riser housing + World-Space interactive VR UI Canvas (tilted 20 deg ergonomically)
+            GameObject panelHolder = new GameObject("DmxPanelHolder");
+            panelHolder.transform.SetParent(stand.transform, false);
+            panelHolder.transform.localPosition = new Vector3(0f, 1.34f, 0.04f);
+            panelHolder.transform.localRotation = Quaternion.Euler(20f, 0f, 0f);
+
+            const float ppm = 800f;
+            const float panelW = 0.92f;
+            const float panelH = 0.66f;
+            float pxW = panelW * ppm;
+            float pxH = panelH * ppm;
+
+            CreateBox(panelHolder.transform, "PanelBezel", new Vector3(0f, 0f, 0.026f), new Vector3(panelW + 0.06f, panelH + 0.06f, 0.04f), mat.BezelDark, Vector3.zero, false, true);
+            CreateBox(panelHolder.transform, "PanelOuterTrim", new Vector3(0f, 0f, 0.048f), new Vector3(panelW + 0.09f, panelH + 0.09f, 0.018f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(panelHolder.transform, "PanelTopLed", new Vector3(0f, panelH * 0.5f + 0.036f, 0.004f), new Vector3(panelW * 0.86f, 0.016f, 0.016f), mat.LedCyan, Vector3.zero, false, false);
+
+            GameObject canvasObj = new GameObject("ClubLightshowDmxCanvas");
+            canvasObj.transform.SetParent(panelHolder.transform, false);
+            canvasObj.transform.localPosition = Vector3.zero;
+            canvasObj.transform.localRotation = Quaternion.identity;
+            float scale = 1f / ppm;
+            canvasObj.transform.localScale = new Vector3(scale, scale, scale);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform rt = canvasObj.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(pxW, pxH);
+            canvasObj.AddComponent<GraphicRaycaster>();
+            canvasObj.AddComponent<VRCUiShape>();
+
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.045f, 0.065f, 0.115f, 0.98f);
+
+            Color cyan = new Color(0.18f, 0.84f, 1.0f, 1f);
+            Color magenta = new Color(0.95f, 0.24f, 0.72f, 1f);
+            CreateUiRectImage(canvasObj.transform, "TopStripLeft", new Vector2(0f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -12f), Vector2.zero, cyan);
+            CreateUiRectImage(canvasObj.transform, "TopStripRight", new Vector2(0.5f, 1f), new Vector2(1f, 1f), new Vector2(0f, -12f), Vector2.zero, magenta);
+
+            CreateBoardText(
+                canvasObj.transform,
+                "Header",
+                "CLUB LIGHTSHOW DMX CONSOLE  |  v2.5.0",
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(24f, -68f),
+                new Vector2(-24f, -16f),
+                28f,
+                cyan,
+                FontStyles.Bold,
+                TextAlignmentOptions.Center,
+                true,
+                20f,
+                32f);
+
+            // Live Status Readout Bar using UnityEngine.UI.Text (exact type bound on VRVideoClubLightshowDriver!)
+            GameObject statusStrip = new GameObject("LiveStatusStrip");
+            statusStrip.transform.SetParent(canvasObj.transform, false);
+            RectTransform statusRt = statusStrip.AddComponent<RectTransform>();
+            statusRt.anchorMin = new Vector2(0f, 1f);
+            statusRt.anchorMax = new Vector2(1f, 1f);
+            statusRt.offsetMin = new Vector2(24f, -128f);
+            statusRt.offsetMax = new Vector2(-24f, -72f);
+            Image statusBg = statusStrip.AddComponent<Image>();
+            statusBg.color = new Color(0.08f, 0.12f, 0.20f, 1f);
+
+            driver.presetStatusLabel = CreateLegacyUiText(
+                statusStrip.transform,
+                "PresetStatusLabel",
+                "Lightshow: Auto",
+                new Vector2(0f, 0f),
+                new Vector2(0.36f, 1f),
+                new Color(0.42f, 0.92f, 1.0f, 1f),
+                22);
+            driver.strobeSafeLabel = CreateLegacyUiText(
+                statusStrip.transform,
+                "StrobeSafeLabel",
+                "Strobe-Safe: OFF",
+                new Vector2(0.36f, 0f),
+                new Vector2(0.69f, 1f),
+                new Color(0.99f, 0.84f, 0.36f, 1f),
+                22);
+            driver.brightnessLabel = CreateLegacyUiText(
+                statusStrip.transform,
+                "BrightnessLabel",
+                "Brightness: 100%",
+                new Vector2(0.69f, 0f),
+                new Vector2(1.0f, 1f),
+                new Color(0.46f, 0.94f, 0.72f, 1f),
+                22);
+
+            VRC.Udon.UdonBehaviour driverUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(driver);
+
+            // 6 Synced DMX Preset Buttons (3 x 2 grid)
+            string[] presetLabels = new string[] { "Auto", "Rave", "Laser", "Chill", "Strobe", "Off" };
+            string[] presetEvents = new string[]
+            {
+                "SetPresetAuto",
+                "SetPresetRave",
+                "SetPresetLaser",
+                "SetPresetChill",
+                "SetPresetStrobe",
+                "SetPresetOff"
+            };
+            Color[] presetColors = new Color[]
+            {
+                new Color(0.08f, 0.44f, 0.62f, 1f),
+                new Color(0.56f, 0.14f, 0.48f, 1f),
+                new Color(0.28f, 0.18f, 0.62f, 1f),
+                new Color(0.10f, 0.42f, 0.44f, 1f),
+                new Color(0.56f, 0.32f, 0.10f, 1f),
+                new Color(0.24f, 0.26f, 0.34f, 1f)
+            };
+
+            float padX = 28f;
+            float gapX = 20f;
+            float gapY = 16f;
+            float btnW = (pxW - padX * 2f - gapX * 2f) / 3f;
+            float btnH = 88f;
+            float row0Y = pxH * 0.5f - 148f - btnH * 0.5f;
+
+            for (int i = 0; i < presetLabels.Length; i++)
+            {
+                int row = i / 3;
+                int col = i % 3;
+                float x = -pxW * 0.5f + padX + col * (btnW + gapX) + btnW * 0.5f;
+                float y = row0Y - row * (btnH + gapY);
+                CreateDmxConsoleButton(
+                    canvasObj.transform,
+                    "PresetBtn_" + presetLabels[i],
+                    presetLabels[i],
+                    new Vector2(x, y),
+                    new Vector2(btnW, btnH),
+                    presetColors[i],
+                    driverUdon,
+                    presetEvents[i]);
+            }
+
+            // Bottom Local Comfort Row: Strobe-Safe + Cycle Brightness (local per-player, never synced!)
+            float comfortW = (pxW - padX * 2f - gapX) * 0.5f;
+            float comfortH = 88f;
+            float comfortY = row0Y - 2f * (btnH + gapY) - 8f;
+            CreateDmxConsoleButton(
+                canvasObj.transform,
+                "ToggleStrobeSafeBtn",
+                "Strobe-Safe Comfort",
+                new Vector2(-pxW * 0.5f + padX + comfortW * 0.5f, comfortY),
+                new Vector2(comfortW, comfortH),
+                new Color(0.10f, 0.46f, 0.32f, 1f),
+                driverUdon,
+                "ToggleStrobeSafe");
+            CreateDmxConsoleButton(
+                canvasObj.transform,
+                "CycleBrightnessBtn",
+                "Cycle Brightness",
+                new Vector2(-pxW * 0.5f + padX + comfortW + gapX + comfortW * 0.5f, comfortY),
+                new Vector2(comfortW, comfortH),
+                new Color(0.16f, 0.30f, 0.52f, 1f),
+                driverUdon,
+                "CycleLocalBrightness");
+
+            CreateBoardText(
+                canvasObj.transform,
+                "FooterNote",
+                "DMX Presets sync to room  |  Strobe-Safe & Brightness are local per-player",
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(20f, 12f),
+                new Vector2(-20f, 52f),
+                20f,
+                new Color(0.72f, 0.82f, 0.94f, 1f),
+                FontStyles.Normal,
+                TextAlignmentOptions.Center,
+                true,
+                15f,
+                22f);
+        }
+
+        private static Text CreateLegacyUiText(
+            Transform parent,
+            string name,
+            string initialText,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Color color,
+            int fontSize)
+        {
+            GameObject obj = new GameObject(name);
+            obj.transform.SetParent(parent, false);
+            RectTransform rt = obj.AddComponent<RectTransform>();
+            rt.anchorMin = anchorMin;
+            rt.anchorMax = anchorMax;
+            rt.offsetMin = new Vector2(8f, 4f);
+            rt.offsetMax = new Vector2(-8f, -4f);
+
+            Text txt = obj.AddComponent<Text>();
+            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            txt.text = initialText;
+            txt.fontSize = fontSize;
+            txt.fontStyle = FontStyle.Bold;
+            txt.color = color;
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+            txt.verticalOverflow = VerticalWrapMode.Overflow;
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = 14;
+            txt.resizeTextMaxSize = fontSize;
+            return txt;
+        }
+
+        private static void CreateDmxConsoleButton(
+            Transform parent,
+            string name,
+            string label,
+            Vector2 anchoredPos,
+            Vector2 size,
+            Color bgColor,
+            VRC.Udon.UdonBehaviour udonBacking,
+            string eventName)
+        {
+            GameObject btnObj = new GameObject(name);
+            btnObj.transform.SetParent(parent, false);
+            RectTransform brt = btnObj.AddComponent<RectTransform>();
+            brt.anchoredPosition = anchoredPos;
+            brt.sizeDelta = size;
+
+            Image bImg = btnObj.AddComponent<Image>();
+            bImg.color = bgColor;
+
+            Button btn = btnObj.AddComponent<Button>();
+            btn.targetGraphic = bImg;
+            ColorBlock cb = btn.colors;
+            cb.normalColor = Color.white;
+            cb.highlightedColor = new Color(1.18f, 1.18f, 1.18f, 1f);
+            cb.pressedColor = new Color(0.80f, 0.80f, 0.80f, 1f);
+            btn.colors = cb;
+
+            if (udonBacking != null && !string.IsNullOrEmpty(eventName))
+            {
+                UnityEventTools.AddStringPersistentListener(
+                    btn.onClick,
+                    new UnityAction<string>(udonBacking.SendCustomEvent),
+                    eventName);
+            }
+
+            CreateBoardText(
+                btnObj.transform,
+                "Label",
+                label,
+                Vector2.zero,
+                Vector2.one,
+                new Vector2(12f, 8f),
+                new Vector2(-12f, -8f),
+                28f,
+                Color.white,
+                FontStyles.Bold,
+                TextAlignmentOptions.Center,
+                true,
+                18f,
+                32f);
+        }
+
         private static TMP_FontAsset ResolveDefaultTmpFont()
         {
             TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
@@ -2807,6 +3456,7 @@ namespace VRVideo.TestWorld
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoCinemaLightingHook.cs",
                 "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoVisualizerDriver.cs",
                 "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoAmbilightDriver.cs",
+                "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoClubLightshowDriver.cs",
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoUIController.cs",
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoSubtitleController.cs",
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoPortableRemote.cs",

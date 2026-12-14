@@ -1,0 +1,556 @@
+using UdonSharp;
+using UnityEngine;
+using UnityEngine.UI;
+using VRC.SDKBase;
+
+namespace VRVideo
+{
+    /// <summary>
+    /// Synchronized Quest-safe Club & Disco Lightshow DMX controller (v2.5.0).
+    /// Drives articulated Pan/Tilt moving heads, volumetric Fresnel beams, laser fans,
+    /// 16-segment RGB LED pixel bars, modular LED dancefloors, and fixture lenses via
+    /// a single reusable MaterialPropertyBlock (zero realtime lights or shadow casters).
+    /// Supports synced DMX presets (Auto/Rave/Laser/Chill/Strobe/Off) plus strictly local
+    /// per-player Strobe-Safe comfort mode and Brightness control (100%/60%/25%/Off).
+    /// </summary>
+    [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
+    public class VRVideoClubLightshowDriver : UdonSharpBehaviour
+    {
+        private const int BRIGHTNESS_STEP_100 = 0;
+        private const int BRIGHTNESS_STEP_60 = 1;
+        private const int BRIGHTNESS_STEP_25 = 2;
+        private const int BRIGHTNESS_STEP_OFF = 3;
+        private const int BRIGHTNESS_STEP_COUNT = 4;
+
+        private const float INTENSITY_FADE_SPEED = 3.5f;
+
+        [Header("Connected Subsystems")]
+        [Tooltip("Optional VRVideoPlayerCore for automatic cinema dimming vs audio club energy.")]
+        public VRVideoPlayerCore core;
+
+        [Tooltip("Optional VRVideoVisualizerDriver for standalone FFT fallback when AudioLink is absent.")]
+        public VRVideoVisualizerDriver visualizerDriver;
+
+        [Header("Articulated Moving Head Rig")]
+        public Transform[] movingHeadYokes;
+        public Transform[] movingHeadHeads;
+        public float[] movingHeadPhases;
+
+        [Header("GPU Shader Fixture Renderers")]
+        public Renderer[] beamRenderers;
+        public Renderer[] laserRenderers;
+        public Renderer[] ledBarRenderers;
+        public Renderer[] dancefloorRenderers;
+        public Renderer[] fixtureLensRenderers;
+
+        [Header("Optional DMX Console UI Labels")]
+        public Text presetStatusLabel;
+        public Text strobeSafeLabel;
+        public Text brightnessLabel;
+
+        [Header("Lightshow Intensity & Palette Tuning")]
+        [Range(0f, 2f)]
+        public float audioClubIntensity = 1.0f;
+
+        [Range(0f, 2f)]
+        public float cinemaVideoIntensity = 0.28f;
+
+        [Range(0f, 2f)]
+        public float idleIntensity = 0.35f;
+
+        public Color colorA = new Color(0.0f, 0.90f, 1.0f, 1.0f);
+        public Color colorB = new Color(1.0f, 0.12f, 0.68f, 1.0f);
+
+        [Range(0.1f, 4.0f)]
+        public float baseSpeed = 1.0f;
+
+        // ---- Synced Network State ----
+        [UdonSynced] private int _syncedPreset = VRVideoRules.LIGHTSHOW_AUTO;
+
+        // ---- Local Per-Player Comfort State (NEVER Synced) ----
+        private bool _localStrobeSafe = false;
+        private int _localBrightnessStep = BRIGHTNESS_STEP_100;
+
+        // ---- Internal Runtime State ----
+        private MaterialPropertyBlock _mpb;
+        private bool _initialized = false;
+        private float _currentIntensity = 0f;
+        private float _targetIntensity = 0f;
+        private float _nextKinematicsTime = 0f;
+        private bool _shaderDirty = true;
+        private bool _headsParked = false;
+        private bool _isActive = false;
+
+        private int _propClubIntensity;
+        private int _propClubMode;
+        private int _propStrobeSafe;
+        private int _propPhaseOffset;
+        private int _propColorA;
+        private int _propColorB;
+        private int _propSpeed;
+        private int _propEmissionColor;
+
+        private void Start()
+        {
+            EnsureInitialized();
+            _syncedPreset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            RecomputeTargetState(true);
+            ApplyAllShaders();
+            UpdateMovingHeads(Time.time, true);
+            UpdateStatusLabels();
+            _shaderDirty = false;
+        }
+
+        private void Update()
+        {
+            if (!_initialized)
+            {
+                return;
+            }
+
+            // Fast zero-CPU exit when lightshow is turned Off or local brightness is Off and settled
+            if (!_isActive && !_shaderDirty && _headsParked)
+            {
+                return;
+            }
+
+            float now = Time.time;
+            bool fading = !Mathf.Approximately(_currentIntensity, _targetIntensity);
+            if (fading)
+            {
+                _currentIntensity = Mathf.MoveTowards(
+                    _currentIntensity,
+                    _targetIntensity,
+                    Time.deltaTime * INTENSITY_FADE_SPEED);
+                if (Mathf.Abs(_currentIntensity - _targetIntensity) <= 0.001f)
+                {
+                    _currentIntensity = _targetIntensity;
+                }
+                _shaderDirty = true;
+            }
+
+            if (_shaderDirty)
+            {
+                ApplyAllShaders();
+                _shaderDirty = false;
+            }
+
+            int preset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            bool turnedOff = preset == VRVideoRules.LIGHTSHOW_OFF ||
+                             _localBrightnessStep == BRIGHTNESS_STEP_OFF ||
+                             (_targetIntensity <= 0.001f && _currentIntensity <= 0.001f);
+
+            if (turnedOff)
+            {
+                if (!_headsParked)
+                {
+                    UpdateMovingHeads(now, true);
+                }
+                _isActive = false;
+                SyncStandaloneSpectrumFlag(false);
+                return;
+            }
+
+            if (now >= _nextKinematicsTime)
+            {
+                _nextKinematicsTime = now + GetKinematicsInterval();
+                UpdateMovingHeads(now, false);
+                if (fixtureLensRenderers != null && fixtureLensRenderers.Length > 0)
+                {
+                    ApplyFixtureLensEmission(now);
+                }
+            }
+        }
+
+        public override void OnDeserialization()
+        {
+            EnsureInitialized();
+            _syncedPreset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            RefreshLighting();
+        }
+
+        // ---- Creator Event-API Callbacks ----
+
+        public void OnVRVideoTrackStarted()
+        {
+            RefreshLighting();
+        }
+
+        public void OnVRVideoPlaybackStateChanged()
+        {
+            RefreshLighting();
+        }
+
+        public void OnVRVideoAudioModeChanged()
+        {
+            RefreshLighting();
+        }
+
+        public void OnVRVideoEventSyncChanged()
+        {
+            RefreshLighting();
+        }
+
+        // ---- Public UI & Trigger API ----
+
+        public void CyclePreset()
+        {
+            EnsureInitialized();
+            int next = (VRVideoRules.ClampLightshowPreset(_syncedPreset) + 1) % VRVideoRules.LIGHTSHOW_PRESET_COUNT;
+            SetPresetInternal(next);
+        }
+
+        public void SetPresetAuto()
+        {
+            SetPresetInternal(VRVideoRules.LIGHTSHOW_AUTO);
+        }
+
+        public void SetPresetRave()
+        {
+            SetPresetInternal(VRVideoRules.LIGHTSHOW_RAVE);
+        }
+
+        public void SetPresetLaser()
+        {
+            SetPresetInternal(VRVideoRules.LIGHTSHOW_LASER);
+        }
+
+        public void SetPresetChill()
+        {
+            SetPresetInternal(VRVideoRules.LIGHTSHOW_CHILL);
+        }
+
+        public void SetPresetStrobe()
+        {
+            SetPresetInternal(VRVideoRules.LIGHTSHOW_STROBE);
+        }
+
+        public void SetPresetOff()
+        {
+            SetPresetInternal(VRVideoRules.LIGHTSHOW_OFF);
+        }
+
+        public void ToggleStrobeSafe()
+        {
+            EnsureInitialized();
+            _localStrobeSafe = !_localStrobeSafe;
+            _shaderDirty = true;
+            UpdateStatusLabels();
+            if (!_isActive)
+            {
+                ApplyAllShaders();
+                _shaderDirty = false;
+            }
+        }
+
+        public void CycleLocalBrightness()
+        {
+            EnsureInitialized();
+            _localBrightnessStep = (_localBrightnessStep + 1) % BRIGHTNESS_STEP_COUNT;
+            RefreshLighting();
+        }
+
+        public void RefreshLighting()
+        {
+            EnsureInitialized();
+            RecomputeTargetState(false);
+            _shaderDirty = true;
+            UpdateStatusLabels();
+            if (!_isActive && _currentIntensity <= 0.001f)
+            {
+                ApplyAllShaders();
+                UpdateMovingHeads(Time.time, true);
+                _shaderDirty = false;
+            }
+        }
+
+        // ---- Public Read-Only Getters ----
+
+        public int GetPreset()
+        {
+            return VRVideoRules.ClampLightshowPreset(_syncedPreset);
+        }
+
+        public bool IsStrobeSafe()
+        {
+            return _localStrobeSafe;
+        }
+
+        public float GetLocalBrightnessMultiplier()
+        {
+            return GetBrightnessMultiplierForStep(_localBrightnessStep);
+        }
+
+        public float GetEffectiveIntensity()
+        {
+            return _currentIntensity;
+        }
+
+        // ---- Internal Implementation ----
+
+        private void SetPresetInternal(int preset)
+        {
+            EnsureInitialized();
+            if (core != null && !core.CanLocalPlayerControl())
+            {
+                return;
+            }
+
+            if (Networking.LocalPlayer != null && !Networking.IsOwner(gameObject))
+            {
+                Networking.SetOwner(Networking.LocalPlayer, gameObject);
+            }
+
+            _syncedPreset = VRVideoRules.ClampLightshowPreset(preset);
+            RequestSerialization();
+            RefreshLighting();
+        }
+
+        private void EnsureInitialized()
+        {
+            if (_initialized)
+            {
+                return;
+            }
+
+            _mpb = new MaterialPropertyBlock();
+            _propClubIntensity = VRCShader.PropertyToID("_VRV_ClubIntensity");
+            _propClubMode = VRCShader.PropertyToID("_VRV_ClubMode");
+            _propStrobeSafe = VRCShader.PropertyToID("_VRV_StrobeSafe");
+            _propPhaseOffset = VRCShader.PropertyToID("_VRV_PhaseOffset");
+            _propColorA = VRCShader.PropertyToID("_VRV_ColorA");
+            _propColorB = VRCShader.PropertyToID("_VRV_ColorB");
+            _propSpeed = VRCShader.PropertyToID("_VRV_Speed");
+            _propEmissionColor = VRCShader.PropertyToID("_EmissionColor");
+            _initialized = true;
+        }
+
+        private void RecomputeTargetState(bool instant)
+        {
+            int preset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            bool isPlaying = core != null && core.IsPlaying();
+            int mediaType = core != null ? core.GetActiveMediaType() : VRVideoRules.MEDIA_AUDIO;
+
+            float baseTarget = VRVideoRules.ComputeLightshowTargetIntensity(
+                preset,
+                isPlaying,
+                mediaType,
+                audioClubIntensity,
+                cinemaVideoIntensity,
+                idleIntensity);
+
+            float brightnessMult = GetBrightnessMultiplierForStep(_localBrightnessStep);
+            _targetIntensity = Mathf.Clamp(baseTarget * brightnessMult, 0f, 2.0f);
+
+            bool explicitOff = preset == VRVideoRules.LIGHTSHOW_OFF ||
+                               _localBrightnessStep == BRIGHTNESS_STEP_OFF;
+            if (instant || explicitOff)
+            {
+                _currentIntensity = explicitOff ? 0f : _targetIntensity;
+            }
+
+            bool shouldBeActive = !explicitOff &&
+                                  (_targetIntensity > 0.001f || _currentIntensity > 0.001f);
+            _isActive = shouldBeActive;
+
+            if (shouldBeActive)
+            {
+                _headsParked = false;
+            }
+
+            SyncStandaloneSpectrumFlag(shouldBeActive);
+        }
+
+        private void SyncStandaloneSpectrumFlag(bool clubActive)
+        {
+            if (visualizerDriver != null)
+            {
+                visualizerDriver.forceStandaloneSpectrum = clubActive;
+            }
+        }
+
+        private float GetKinematicsInterval()
+        {
+#if UNITY_ANDROID || UNITY_IOS
+            return 0.0333f;
+#else
+            return 0.0166f;
+#endif
+        }
+
+        private float GetBrightnessMultiplierForStep(int step)
+        {
+            if (step == BRIGHTNESS_STEP_60) return 0.60f;
+            if (step == BRIGHTNESS_STEP_25) return 0.25f;
+            if (step == BRIGHTNESS_STEP_OFF) return 0.0f;
+            return 1.0f;
+        }
+
+        private string GetBrightnessLabelForStep(int step)
+        {
+            if (step == BRIGHTNESS_STEP_60) return "60%";
+            if (step == BRIGHTNESS_STEP_25) return "25%";
+            if (step == BRIGHTNESS_STEP_OFF) return "Off";
+            return "100%";
+        }
+
+        private float GetFixturePhase(int index)
+        {
+            if (movingHeadPhases != null && index >= 0 && index < movingHeadPhases.Length)
+            {
+                return movingHeadPhases[index];
+            }
+            return index * 0.785398f;
+        }
+
+        private void UpdateMovingHeads(float now, bool forcePark)
+        {
+            int yokeCount = movingHeadYokes != null ? movingHeadYokes.Length : 0;
+            int headCount = movingHeadHeads != null ? movingHeadHeads.Length : 0;
+            int fixtureCount = yokeCount > headCount ? yokeCount : headCount;
+
+            if (fixtureCount <= 0)
+            {
+                if (forcePark) _headsParked = true;
+                return;
+            }
+
+            int preset = forcePark ? VRVideoRules.LIGHTSHOW_OFF : VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            float speed = Mathf.Clamp(baseSpeed, 0.1f, 4.0f);
+            if (_localStrobeSafe && preset == VRVideoRules.LIGHTSHOW_STROBE)
+            {
+                speed *= 0.45f;
+            }
+
+            float scaledTime = now * speed;
+            for (int i = 0; i < fixtureCount; i++)
+            {
+                float panDeg;
+                float tiltDeg;
+                VRVideoRules.ComputeMovingHeadPanTilt(
+                    preset,
+                    scaledTime,
+                    GetFixturePhase(i),
+                    out panDeg,
+                    out tiltDeg);
+
+                if (movingHeadYokes != null && i < movingHeadYokes.Length && movingHeadYokes[i] != null)
+                {
+                    movingHeadYokes[i].localRotation = Quaternion.Euler(0f, panDeg, 0f);
+                }
+
+                if (movingHeadHeads != null && i < movingHeadHeads.Length && movingHeadHeads[i] != null)
+                {
+                    movingHeadHeads[i].localRotation = Quaternion.Euler(tiltDeg, 0f, 0f);
+                }
+            }
+
+            _headsParked = forcePark || preset == VRVideoRules.LIGHTSHOW_OFF;
+        }
+
+        private void ApplyAllShaders()
+        {
+            if (_mpb == null)
+            {
+                return;
+            }
+
+            int preset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            float effectiveIntensity = (preset == VRVideoRules.LIGHTSHOW_OFF || _localBrightnessStep == BRIGHTNESS_STEP_OFF)
+                ? 0f
+                : Mathf.Clamp(_currentIntensity, 0f, 2.0f);
+            float modeFloat = (float)preset;
+            float strobeSafeFloat = _localStrobeSafe ? 1.0f : 0.0f;
+            float clampedSpeed = Mathf.Clamp(baseSpeed, 0.1f, 4.0f);
+
+            PushClubGroup(beamRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, true);
+            PushClubGroup(laserRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, false);
+            PushClubGroup(ledBarRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, false);
+            PushClubGroup(dancefloorRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, false);
+            ApplyFixtureLensEmission(Time.time);
+        }
+
+        private void PushClubGroup(
+            Renderer[] renderers,
+            float intensity,
+            float modeFloat,
+            float strobeSafeFloat,
+            float speed,
+            bool useMovingHeadPhases)
+        {
+            if (renderers == null || renderers.Length == 0)
+            {
+                return;
+            }
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+
+                float phase = useMovingHeadPhases ? GetFixturePhase(i) : (i * 0.785398f);
+                r.GetPropertyBlock(_mpb);
+                _mpb.SetFloat(_propClubIntensity, intensity);
+                _mpb.SetFloat(_propClubMode, modeFloat);
+                _mpb.SetFloat(_propStrobeSafe, strobeSafeFloat);
+                _mpb.SetFloat(_propPhaseOffset, phase);
+                _mpb.SetColor(_propColorA, colorA);
+                _mpb.SetColor(_propColorB, colorB);
+                _mpb.SetFloat(_propSpeed, speed);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private void ApplyFixtureLensEmission(float now)
+        {
+            if (fixtureLensRenderers == null || fixtureLensRenderers.Length == 0 || _mpb == null)
+            {
+                return;
+            }
+
+            int preset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            float effective = (preset == VRVideoRules.LIGHTSHOW_OFF || _localBrightnessStep == BRIGHTNESS_STEP_OFF)
+                ? 0f
+                : Mathf.Clamp(_currentIntensity, 0f, 2.0f);
+            float speed = Mathf.Clamp(baseSpeed, 0.1f, 4.0f);
+
+            for (int i = 0; i < fixtureLensRenderers.Length; i++)
+            {
+                Renderer r = fixtureLensRenderers[i];
+                if (r == null) continue;
+
+                Color emission = Color.black;
+                if (effective > 0.001f)
+                {
+                    float phase = GetFixturePhase(i);
+                    float mix = 0.5f + 0.5f * Mathf.Sin(now * speed * 0.85f + phase);
+                    Color tint = Color.Lerp(colorA, colorB, mix);
+                    float gain = effective * (_localStrobeSafe ? 1.15f : 1.55f);
+                    emission = new Color(tint.r * gain, tint.g * gain, tint.b * gain, 1.0f);
+                }
+
+                r.GetPropertyBlock(_mpb);
+                _mpb.SetColor(_propEmissionColor, emission);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private void UpdateStatusLabels()
+        {
+            if (presetStatusLabel != null)
+            {
+                presetStatusLabel.text = "Lightshow: " + VRVideoRules.GetLightshowPresetLabel(_syncedPreset);
+            }
+
+            if (strobeSafeLabel != null)
+            {
+                strobeSafeLabel.text = _localStrobeSafe ? "Strobe-Safe: ON" : "Strobe-Safe: OFF";
+            }
+
+            if (brightnessLabel != null)
+            {
+                brightnessLabel.text = "Brightness: " + GetBrightnessLabelForStep(_localBrightnessStep);
+            }
+        }
+    }
+}

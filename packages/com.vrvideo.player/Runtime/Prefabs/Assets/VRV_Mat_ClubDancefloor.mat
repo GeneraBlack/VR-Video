@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: VRV_Mat_ClubDancefloor
+  m_Shader: {fileID: 4800000, guid: 7891756abc87439c9effc91ffe38f693, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _USEAUDIOLINKTHEME_ON
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _GlassGloss: 0.5
+    - _GroutWidth: 0.065
+    - _UseAudioLinkTheme: 1
+    - _VRV_ClubIntensity: 0.95
+    - _VRV_ClubMode: 0
+    - _VRV_PhaseOffset: 0
+    - _VRV_Speed: 1
+    - _VRV_StrobeSafe: 0
+    m_Colors:
+    - _BaseColor: {r: 0.016, g: 0.02, b: 0.03, a: 1}
+    - _GroutColor: {r: 0.054999977, g: 0.061999977, b: 0.07799999, a: 1}
+    - _VRV_ColorA: {r: 0, g: 0.9, b: 1, a: 1}
+    - _VRV_ColorB: {r: 1, g: 0.12, b: 0.68, a: 1}
+  m_BuildTextureStacks: []

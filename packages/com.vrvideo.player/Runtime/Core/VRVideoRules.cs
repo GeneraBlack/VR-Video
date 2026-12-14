@@ -66,6 +66,15 @@ namespace VRVideo
         public const float AVPRO_SEEK_COMPENSATION_SECONDS = 0.25f;
         public const float MIN_DRIFT_SEEK_COOLDOWN_SECONDS = 4.0f;
 
+        // ---- v2.5.0 Club & Disco Lightshow Constants ----
+        public const int LIGHTSHOW_AUTO = 0;
+        public const int LIGHTSHOW_RAVE = 1;
+        public const int LIGHTSHOW_LASER = 2;
+        public const int LIGHTSHOW_CHILL = 3;
+        public const int LIGHTSHOW_STROBE = 4;
+        public const int LIGHTSHOW_OFF = 5;
+        public const int LIGHTSHOW_PRESET_COUNT = 6;
+
         public static string[] GetDefaultAudioExtensions()
         {
             return new string[]
@@ -1920,6 +1929,167 @@ namespace VRVideo
                 }
             }
             return bestIdx;
+        }
+
+        // ---- v2.5.0 Club & Disco Lightshow Pure Rules & Kinematics ----
+
+        /// <summary>
+        /// Clamps a lightshow preset ID strictly into [LIGHTSHOW_AUTO..LIGHTSHOW_OFF] (0..5).
+        /// </summary>
+        public static int ClampLightshowPreset(int preset)
+        {
+            if (preset < LIGHTSHOW_AUTO) return LIGHTSHOW_AUTO;
+            if (preset > LIGHTSHOW_OFF) return LIGHTSHOW_OFF;
+            return preset;
+        }
+
+        /// <summary>
+        /// Returns the pure-ASCII display label for a club lightshow preset.
+        /// </summary>
+        public static string GetLightshowPresetLabel(int preset)
+        {
+            int p = ClampLightshowPreset(preset);
+            if (p == LIGHTSHOW_RAVE) return "Rave";
+            if (p == LIGHTSHOW_LASER) return "Laser";
+            if (p == LIGHTSHOW_CHILL) return "Chill";
+            if (p == LIGHTSHOW_STROBE) return "Strobe";
+            if (p == LIGHTSHOW_OFF) return "Off";
+            return "Auto";
+        }
+
+        private static float SanitizeLightshowIntensity(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value) || value < 0f)
+            {
+                return 0f;
+            }
+            if (value > 2.0f)
+            {
+                return 2.0f;
+            }
+            return value;
+        }
+
+        /// <summary>
+        /// Computes the target club lightshow intensity based on synced preset, active playback
+        /// state, media type (audio-only vs video/live), and creator tuning parameters.
+        /// </summary>
+        public static float ComputeLightshowTargetIntensity(
+            int preset,
+            bool isPlaying,
+            int mediaType,
+            float audioClubIntensity,
+            float cinemaVideoIntensity,
+            float idleIntensity)
+        {
+            int p = ClampLightshowPreset(preset);
+            if (p == LIGHTSHOW_OFF)
+            {
+                return 0f;
+            }
+
+            float club = SanitizeLightshowIntensity(audioClubIntensity);
+            float cinema = SanitizeLightshowIntensity(cinemaVideoIntensity);
+            float idle = SanitizeLightshowIntensity(idleIntensity);
+
+            if (p == LIGHTSHOW_AUTO)
+            {
+                if (!isPlaying)
+                {
+                    return idle;
+                }
+                if (mediaType == MEDIA_AUDIO)
+                {
+                    return club;
+                }
+                return cinema;
+            }
+
+            if (p == LIGHTSHOW_CHILL)
+            {
+                float chill = club * 0.55f;
+                if (chill < 0.25f) chill = 0.25f;
+                if (chill > 0.65f) chill = 0.65f;
+                return chill;
+            }
+
+            // RAVE, LASER, STROBE
+            if (isPlaying)
+            {
+                return club;
+            }
+
+            float standbyFloor = club * 0.65f;
+            return idle > standbyFloor ? idle : standbyFloor;
+        }
+
+        /// <summary>
+        /// Computes deterministic, smooth DMX pan and tilt angles (in degrees) for articulated
+        /// moving-head lighting fixtures, strictly clamped inside safe mechanical limits:
+        /// panDeg in [-135, +135], tiltDeg in [-75, +75].
+        /// </summary>
+        public static void ComputeMovingHeadPanTilt(
+            int pattern,
+            float timeSeconds,
+            float phaseOffset,
+            out float panDeg,
+            out float tiltDeg)
+        {
+            int p = ClampLightshowPreset(pattern);
+            if (p == LIGHTSHOW_OFF)
+            {
+                panDeg = 0f;
+                tiltDeg = 0f;
+                return;
+            }
+
+            double t = (float.IsNaN(timeSeconds) || float.IsInfinity(timeSeconds)) ? 0.0 : (double)timeSeconds;
+            double ph = (float.IsNaN(phaseOffset) || float.IsInfinity(phaseOffset)) ? 0.0 : (double)phaseOffset;
+
+            double pan = 0.0;
+            double tilt = 0.0;
+
+            if (p == LIGHTSHOW_AUTO)
+            {
+                // Smooth figure-8 sweep across audience and dancefloor
+                pan = 68.0 * Math.Sin(t * 0.80 + ph) + 16.0 * Math.Cos(t * 0.40 - ph * 0.5);
+                tilt = -24.0 + 30.0 * Math.Sin(t * 1.60 + ph * 2.0);
+            }
+            else if (p == LIGHTSHOW_RAVE)
+            {
+                // Energetic wide figure-8 club sweep
+                pan = 95.0 * Math.Sin(t * 1.45 + ph) + 25.0 * Math.Sin(t * 2.90 + ph * 1.5);
+                tilt = -20.0 + 44.0 * Math.Sin(t * 2.15 + ph * 1.7) + 10.0 * Math.Cos(t * 0.95 - ph);
+            }
+            else if (p == LIGHTSHOW_LASER)
+            {
+                // Wide synchronized cross-fan sweep
+                pan = 112.0 * Math.Sin(t * 1.10 + ph * 1.57079632679);
+                tilt = -28.0 + 22.0 * Math.Cos(t * 0.75 + ph);
+            }
+            else if (p == LIGHTSHOW_CHILL)
+            {
+                // Slow cinematic lounge drift
+                pan = 48.0 * Math.Sin(t * 0.32 + ph);
+                tilt = -26.0 + 18.0 * Math.Sin(t * 0.24 + ph * 1.3 + 0.7);
+            }
+            else
+            {
+                // LIGHTSHOW_STROBE: snappy rhythmic DMX beat-sweep
+                double sPan = Math.Sin(t * 2.35 + ph);
+                double sTilt = Math.Cos(t * 1.85 + ph * 1.5);
+                pan = 105.0 * (0.65 * sPan + 0.35 * sPan * sPan * sPan);
+                tilt = -18.0 + 48.0 * (0.65 * sTilt + 0.35 * sTilt * sTilt * sTilt);
+            }
+
+            if (pan < -135.0) pan = -135.0;
+            else if (pan > 135.0) pan = 135.0;
+
+            if (tilt < -75.0) tilt = -75.0;
+            else if (tilt > 75.0) tilt = 75.0;
+
+            panDeg = (float)pan;
+            tiltDeg = (float)tilt;
         }
     }
 }

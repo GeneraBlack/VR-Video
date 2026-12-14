@@ -81,7 +81,7 @@ def load_existing_index(existing_index_path: str | Path | None) -> dict[str, Any
                 raw_source,
                 headers={
                     "Accept": "application/json",
-                    "User-Agent": "VR-Video-VPM-Builder/2.4",
+                    "User-Agent": "VR-Video-VPM-Builder/2.5",
                 },
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
@@ -548,6 +548,10 @@ def render_vpm_index_html(
       padding: 14px 16px;
     }}
 
+    .feature-box-wide {{
+      grid-column: 1 / -1;
+    }}
+
     .feature-title {{
       font-weight: 650;
       font-size: 0.93rem;
@@ -755,7 +759,8 @@ def render_vpm_index_html(
         <div class="badges">
           <span class="badge badge-green">Latest v{esc_latest}</span>
           <span class="badge badge-accent">Unity {esc_unity}</span>
-          <span class="badge badge-accent">8 3D Creator Prefabs</span>
+          <span class="badge badge-accent">13 3D Creator Prefabs</span>
+          <span class="badge badge-green">Club &amp; Disco Lightshow Suite</span>
           <span class="badge badge-muted">MIT License</span>
           <span class="badge badge-muted">VRChat Worlds SDK &ge; 3.7</span>
         </div>
@@ -799,11 +804,14 @@ def render_vpm_index_html(
 
     <section class="card">
       <div class="section-head">
-        <h2>v{esc_latest} &mdash; 8 Production-Grade 3D Creator Prefabs</h2>
-        <span class="badge badge-accent">15 Blender PBR .fbx Models</span>
+        <h2>v{esc_latest} &mdash; 13 Production-Grade 3D Creator Prefabs</h2>
+        <div class="badges">
+          <span class="badge badge-accent">23 Blender 5.3 PBR .fbx Models</span>
+          <span class="badge badge-green">Club &amp; Disco Lightshow Suite</span>
+        </div>
       </div>
       <p class="section-intro">
-        Sculpted in Blender with clean beveled edges, lightmap UVs, and 9 shared Unity built-in <code>Standard</code> PBR materials &mdash; 100% MIT-licensed and Quest-safe. All <strong>4 Complete All-In-One Rigs</strong> ship <strong>pre-baked with the free public community relay (<code>https://vrvideo.bls-isp.net</code>)</strong> so QR Web Remote, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code> work immediately on drag-and-drop &mdash; or override with your own self-hosted NethServer 8 <code>v2.4.0+</code> URL or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode in <code>VRVideoSetupWindow</code> (with <strong>1-Click Auto-Attach</strong>).
+        Sculpted in Blender 5.3 with clean beveled edges, lightmap UVs, 9 shared Unity built-in <code>Standard</code> PBR materials, and 4 Quest-safe Single-Pass Stereo GPU lightshow shaders &mdash; 100% MIT-licensed and Quest-safe. All <strong>4 Complete All-In-One Rigs</strong> ship <strong>pre-baked with the free public community relay (<code>https://vrvideo.bls-isp.net</code>)</strong> so QR Web Remote, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code> work immediately on drag-and-drop &mdash; or override with your own self-hosted NethServer 8 <code>v2.4.3</code> URL (100% Protocol <code>v1</code> compatible) or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode in <code>VRVideoSetupWindow</code> (with <strong>1-Click Auto-Attach</strong>).
       </p>
       <div class="prefab-grid">
         <div class="feature-box">
@@ -824,19 +832,33 @@ def render_vpm_index_html(
             <li><code>VRVideo_QRStand_Tabletop</code> &mdash; Weighted anodized-aluminum &amp; glass tabletop QR tent driven by lightweight <code>VRVideoQrStand</code> UdonSharp listener.</li>
           </ul>
         </div>
+        <div class="feature-box feature-box-wide">
+          <div class="feature-title">5 Club &amp; Disco Lightshow Prefabs (New in v2.5.0 &mdash; 1-Click Auto-Attach)</div>
+          <ul class="prefab-list">
+            <li><code>VRVideo_MovingHead_Beam</code> &mdash; Articulated Pan/Tilt Moving Head + Volumetric Fresnel Beam (<code>VRVideo/ClubLightBeam</code>, zero realtime spotlight shadows).</li>
+            <li><code>VRVideo_LaserArray_Bar</code> &mdash; 1.80m 6-Aperture overhead Laser Bar + Dual-Plane Volumetric Laser Fan (<code>VRVideo/ClubLaserFan</code>).</li>
+            <li><code>VRVideo_LED_StrobeBar</code> &mdash; 2.20m 16-Segment RGB Pixel Bar (<code>VRVideo/ClubLedPixelBar</code>) with spectrum VU, DMX chases &amp; Strobe-Safe comfort clamp.</li>
+            <li><code>VRVideo_Dancefloor_Visualizer</code> &mdash; 4m &times; 4m tileable reactive Club LED glass deck (<code>VRVideo/ClubDancefloor</code>) with radial kick-drum shockwaves.</li>
+            <li><code>VRVideo_ClubLightshow_TrussRig</code> &mdash; Complete 6m Overhead Box-Truss Rig (4 phased Moving Heads + 1 Center Laser Bar + 2 Flanking LED Strobe Bars + pre-wired <code>VRVideoClubLightshowDriver</code>).</li>
+          </ul>
+        </div>
       </div>
     </section>
 
     <section class="card">
       <h2>Highlights &amp; Quick Setup</h2>
       <div class="grid-2" style="margin-bottom: 18px;">
+        <div class="feature-box feature-box-wide">
+          <div class="feature-title">Club &amp; Disco Lightshow Prefab Suite (Quest-Safe GPU, AudioLink + Standalone Fallback &amp; Strobe-Safe)</div>
+          <p class="feature-desc">5 drop-in lightshow prefabs built from 8 sculpted Blender 5.3 PBR <code>.fbx</code> fixtures (23 models total) and 4 Single-Pass Stereo GPU shaders (<code>VRVideo/ClubLightBeam</code>, <code>VRVideo/ClubLaserFan</code>, <code>VRVideo/ClubLedPixelBar</code>, <code>VRVideo/ClubDancefloor</code>) with zero realtime spotlight shadows. Samples AudioLink <code>_AudioTexture</code> first with seamless <code>_UdonVRVBands</code> / <code>_UdonVRVSpectrum</code> standalone fallback, synced DMX presets (<code>Auto / Rave / Laser / Chill / Strobe / Off</code>) via <code>VRVideoClubLightshowDriver</code>, and local per-player <strong>Strobe-Safe</strong> comfort mode + Brightness (<code>100% / 60% / 25% / Off</code>).</p>
+        </div>
         <div class="feature-box">
           <div class="feature-title">Fast Multiplayer Sync (&lt; 1&ndash;2s) &amp; Zero-Starvation Startup</div>
-          <p class="feature-desc">Zero-starvation <code>VRCStringDownloader</code> bootstrap &amp; fair-yield scheduler loads Server Lists &amp; Web Radio in ~15s on join alongside ~90% smaller compact dynamic <code>[UdonSynced]</code> payloads, Owner Ready-Anchor, 1.2s post-start fast-converge, +0.25s AVPro seek compensation, instant zero-cooldown <code>ResyncNow()</code>, 5.5s room polling, and NethServer 8 <code>v2.4.0+</code> Cross-Platform Cache Pre-Warming (&lt; 10 ms PC+Quest cache hits).</p>
+          <p class="feature-desc">Zero-starvation <code>VRCStringDownloader</code> bootstrap &amp; fair-yield scheduler loads Server Lists &amp; Web Radio in ~15s on join alongside ~90% smaller compact dynamic <code>[UdonSynced]</code> payloads, Owner Ready-Anchor, 1.2s post-start fast-converge, +0.25s AVPro seek compensation, instant zero-cooldown <code>ResyncNow()</code>, 5.5s room polling, and NethServer 8 <code>v2.4.3</code> Cross-Platform Cache Pre-Warming (&lt; 10 ms PC+Quest cache hits).</p>
         </div>
         <div class="feature-box">
           <div class="feature-title">Zero-Config Community Relay, Protocol v1 &amp; World Profiles</div>
-          <p class="feature-desc">All 4 All-In-One Prefabs ship pre-baked with the free public community relay (<code>https://vrvideo.bls-isp.net</code>) for instant zero-server drag-and-drop, or override with your self-hosted NethServer 8 <code>v2.4.0</code> relay or click <strong>Clear NS8 Endpoints</strong> for standalone Direct-First mode. Live <code>yt-dlp</code> updates, faster <code>2.0s</code>/<code>1.0s</code> sync defaults, auto-published <code>Web Radio (24/7)</code> catalog, playlists, Per-Room Idle Branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
+          <p class="feature-desc">All 4 All-In-One Prefabs ship pre-baked with the free public community relay (<code>https://vrvideo.bls-isp.net</code>) for instant zero-server drag-and-drop, or override with your self-hosted NethServer 8 <code>v2.4.3</code> relay (100% Protocol <code>v1</code> compatible) or click <strong>Clear NS8 Endpoints</strong> for standalone Direct-First mode. Live <code>yt-dlp</code> updates, faster <code>2.0s</code>/<code>1.0s</code> sync defaults, auto-published <code>Web Radio (24/7)</code> catalog, playlists, Per-Room Idle Branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
         </div>
         <div class="feature-box">
           <div class="feature-title">Self-Hosted DJ Live-HLS Push &amp; 512 Rooms</div>
@@ -847,8 +869,8 @@ def render_vpm_index_html(
           <p class="feature-desc">Install the Web Remote as a mobile PWA with Share-Target (&ldquo;Share &rarr; VR-Video&rdquo;), dedicated Web Radio tab, Democratic Upvote Queue, 3-mode 24/7 Auto-DJ, and scheduled event timetables.</p>
         </div>
         <div class="feature-box">
-          <div class="feature-title">8 3D Creator Prefabs, Event-API &amp; Lighting Hook</div>
-          <p class="feature-desc">Automate your world with the Public Creator Event-API and drop-in <code>VRVideoCinemaLightingHook</code>, plus 8 Quest-safe Blender PBR <code>.fbx</code> prefabs (including <code>VRVideo_PortableRemote</code> + Charging Dock, <code>VRVideo_WallMountTV</code>, <code>VRVideo_QRStand_Tabletop</code>) and Multi-Zone Secondary Screens with 1-Click Auto-Attach.</p>
+          <div class="feature-title">13 3D Creator Prefabs, Event-API &amp; Lighting Hook</div>
+          <p class="feature-desc">Automate your world with the Public Creator Event-API, drop-in <code>VRVideoCinemaLightingHook</code>, and <code>VRVideoClubLightshowDriver</code>, plus 13 Quest-safe Blender 5.3 PBR <code>.fbx</code> prefabs (including <code>VRVideo_PortableRemote</code> + Charging Dock, <code>VRVideo_WallMountTV</code>, <code>VRVideo_QRStand_Tabletop</code>, and the 5 Club Lightshow prefabs) and Multi-Zone Secondary Screens with 1-Click Auto-Attach.</p>
         </div>
         <div class="feature-box">
           <div class="feature-title">Audio DSP, Smooth Fades, Plex/Subsonic &amp; GPU Visuals</div>
@@ -859,7 +881,7 @@ def render_vpm_index_html(
       <ol class="steps">
         <li>Click <strong>Add to VRChat Creator Companion (VCC)</strong> above, or copy the <code>index.json</code> URL into VCC under <strong>Settings &rarr; Packages &rarr; Add Repository</strong>.</li>
         <li>Open your VRChat Worlds project in VCC and add <strong>{esc_display_name}</strong> (<code>{esc_pkg_name}</code>).</li>
-        <li>Drag any of the 4 All-In-One Prefabs directly into your scene (pre-baked with <code>https://vrvideo.bls-isp.net</code> for instant QR Web Remote, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code>!), or open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> (<code>VRVideoSetupWindow</code>) to spawn rigs, 1-Click Auto-Attach the 4 Modular Add-Ons, override with your own NethServer 8 <code>v2.4.0+</code> URL / World Profile slug, or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode.</li>
+        <li>Drag any of the 4 All-In-One Prefabs directly into your scene (pre-baked with <code>https://vrvideo.bls-isp.net</code> for instant QR Web Remote, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code>!), or open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> (<code>VRVideoSetupWindow</code>) to spawn rigs, 1-Click Auto-Attach the 4 Modular Add-Ons and 5 Club &amp; Disco Lightshow Prefabs, override with your own NethServer 8 <code>v2.4.3</code> URL / World Profile slug, or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode.</li>
       </ol>
 
       <div class="feature-box" style="margin-top: 16px;">

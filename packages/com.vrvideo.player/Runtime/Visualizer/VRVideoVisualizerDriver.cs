@@ -30,11 +30,15 @@ namespace VRVideo
         [Tooltip("Sample update interval on Quest/Android/iOS (seconds) for thermal safety.")]
         public float mobileUpdateInterval = 0.033f;
 
+        [HideInInspector]
+        public bool forceStandaloneSpectrum = false;
+
         private float[] _rawFft;
         private float[] _bars;
         private float[] _bands4;
         private float _lastSampleTime;
         private float _nextSampleTime;
+        private bool _wasPublishing = false;
 
         private int _propSpectrum;
         private int _propBands;
@@ -57,14 +61,24 @@ namespace VRVideo
         private void Update()
         {
             bool visActive = screenManager != null && screenManager.IsVisualizerVisible();
-            if (!visActive)
+            if (!visActive && !forceStandaloneSpectrum)
             {
+                if (_wasPublishing)
+                {
+                    PushToShader(0f);
+                    _wasPublishing = false;
+                }
                 return;
             }
 
             // Skip CPU FFT when AudioLink is active in the scene (shader reads _AudioTexture on GPU)
             if (audioLinkBridge != null && audioLinkBridge.HasActiveAudioLink())
             {
+                if (_wasPublishing)
+                {
+                    PushToShader(0f);
+                    _wasPublishing = false;
+                }
                 return;
             }
 
@@ -85,12 +99,14 @@ namespace VRVideo
                 for (int i = 0; i < _rawFft.Length; i++) _rawFft[i] = 0f;
                 VRVideoSpectrumMath.ProcessSpectrum(_rawFft, _bars, _bands4, dt, spectrumGain, attackSpeed, decaySpeed);
                 PushToShader(0f);
+                _wasPublishing = false;
                 return;
             }
 
             src.GetSpectrumData(_rawFft, 0, FFTWindow.BlackmanHarris);
             VRVideoSpectrumMath.ProcessSpectrum(_rawFft, _bars, _bands4, dt, spectrumGain, attackSpeed, decaySpeed);
             PushToShader(1f);
+            _wasPublishing = true;
         }
 
         private float GetPlatformSampleInterval()

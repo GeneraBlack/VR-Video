@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.5.0] — 2026-12-14
+- **Club & Disco Lightshow Prefab Suite (5 New Drop-In Prefabs — 13 VPM Creator Prefabs Total):**
+  - `VRVideo_MovingHead_Beam.prefab` — Articulated Pan/Tilt Moving Head fixture (`VRV_Light_MovingHead_Base`, `VRV_Light_MovingHead_Yoke`, `VRV_Light_MovingHead_Head`) + Volumetric Fresnel Beam (`VRV_Light_VolumetricCone`, `VRVideo/ClubLightBeam`).
+  - `VRVideo_LaserArray_Bar.prefab` — 1.80m 6-Aperture overhead Laser Bar (`VRV_Light_LaserArray_Bar`) + Dual-Plane Volumetric Laser Fan (`VRVideo/ClubLaserFan`).
+  - `VRVideo_LED_StrobeBar.prefab` — 2.20m 16-Segment RGB Pixel Bar (`VRV_Light_LedStrobeBar`, `VRVideo/ClubLedPixelBar`).
+  - `VRVideo_Dancefloor_Visualizer.prefab` — 4m × 4m tileable reactive Club LED glass deck (`VRV_Light_Dancefloor_Tile`, `VRVideo/ClubDancefloor`).
+  - `VRVideo_ClubLightshow_TrussRig.prefab` — Complete 6m overhead Box-Truss Rig (`VRV_Light_TrussBridge_6m`) pre-assembled with 4 phased Moving Heads, 1 Center Laser Bar, 2 Flanking LED Strobe Bars, and a pre-wired `VRVideoClubLightshowDriver`.
+- **8 New Sculpted Blender 5.3 PBR `.fbx` Lighting Models (23 Quest-Safe `.fbx` Models Total):**
+  - Added `VRV_Light_MovingHead_Base.fbx`, `VRV_Light_MovingHead_Yoke.fbx`, `VRV_Light_MovingHead_Head.fbx`, `VRV_Light_VolumetricCone.fbx`, `VRV_Light_LaserArray_Bar.fbx`, `VRV_Light_LedStrobeBar.fbx`, `VRV_Light_Dancefloor_Tile.fbx`, and `VRV_Light_TrussBridge_6m.fbx` under `Runtime/Prefabs/Models/` (`0` non-manifold edges, `0` ngons, clean UVs + lightmap UV2, sharing the package's 9 Built-In `Standard` PBR materials).
+- **4 New Quest-Safe Single-Pass Stereo GPU Shaders (Zero Realtime Spotlight Shadows):**
+  - Added `VRVideoClubLightBeam.shader` (`VRVideo/ClubLightBeam`), `VRVideoClubLaserFan.shader` (`VRVideo/ClubLaserFan`), `VRVideoClubLedPixelBar.shader` (`VRVideo/ClubLedPixelBar`), and `VRVideoClubDancefloor.shader` (`VRVideo/ClubDancefloor`).
+  - AudioLink `_AudioTexture` first with seamless automatic `_UdonVRVBands` / `_UdonVRVSpectrum` standalone fallback (driven by `VRVideoVisualizerDriver` when AudioLink is absent) and subtle idle shimmer — zero realtime spotlight shadows and zero hard AudioLink compile dependency across PC, Meta Quest/Android, and iOS.
+- **Synced DMX Controller (`VRVideoClubLightshowDriver`) & Per-Player Comfort Controls:**
+  - Added `VRVideoClubLightshowDriver.cs` (`Runtime/Visualizer/`) supporting synced DMX presets (`Auto / Rave / Laser / Chill / Strobe / Off`), deterministic mechanically safe pan/tilt sweeps (`VRVideoRules.ComputeMovingHeadPanTilt`, 60 Hz PC / 30 Hz Quest, zero CPU cost when off), and Creator Event-API playback integration.
+  - Added local per-player (never synced) **`Strobe-Safe` Comfort Mode** (smoothly clamps high-frequency strobe flashes for photosensitive visitors) and **Local Brightness Control (`100% / 60% / 25% / Off`)**.
+- **1-Click Auto-Attach in Setup Wizard (`Tools -> VR-Video -> Player Setup & NS8 Baker`):**
+  - Spawn and 1-Click Auto-Attach any of the 5 Club & Disco Lightshow Prefabs straight onto your scene's `VRVideoPlayerCore` and `VRVideoVisualizerDriver` with zero manual Inspector wiring. All 4 Complete All-In-One Rigs (`VRVideo_ModernGlass`, `VRVideo_CinemaConsole`, `VRVideo_ClubDJDeck`, `VRVideo_WallMountTV`) remain pre-baked with the free public community relay (`https://vrvideo.bls-isp.net`).
+- **Showcase World Upgrade (`test-world/`):**
+  - Added a live overhead 6m Club Lightshow Truss Rig, flush 4m × 4m reactive Dancefloor in front of the main stage, and an interactive Club Lightshow DMX Console side stand.
+- **Unity VPM-Only Release (NethServer 8 Remains at `v2.4.3`):**
+  - Pure Unity VPM feature release; `ns8-vrvideo` stays untouched at `v2.4.3` and remains 100% Protocol `v1` compatible with `com.vrvideo.player` `v2.5.0`.
+
 ## [2.4.2] — 2026-12-14
 - **Zero-Starvation `VRCStringDownloader` Bootstrap & Fair-Yield Scheduler:**
   - Added pure UdonSharp-safe `VRVideoRules.SelectNextStringQueueIndex(...)` and `STR_PRIO_BOOTSTRAP = 0` in `VRVideoRemoteClient` so initial `config.json`, `catalog.json`, `server-lists/index.json`, and initial `page 0` loads always complete in ~15 seconds on world join instead of being starved behind `5.5s` Web-Remote room polling (`STR_KIND_ROOM_STATE`).

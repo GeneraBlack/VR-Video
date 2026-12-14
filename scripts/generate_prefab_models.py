@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Deterministic Blender 5.3 Headless 3D Hardware Model Generator for VR-Video v2.3.0.
+Deterministic Blender 5.3 Headless 3D Hardware Model Generator for VR-Video v2.5.0.
 
-Generates 15 Quest-safe, beveled, watertight, UV-mapped .fbx hardware models
-under packages/com.vrvideo.player/Runtime/Prefabs/Models/ using exact Unity
+Generates 23 Quest-safe, beveled, watertight, UV-mapped .fbx hardware models
+(15 core display/rig models + 8 pro club lightshow fixtures) under
+packages/com.vrvideo.player/Runtime/Prefabs/Models/ using exact Unity
 coordinate conventions (+X Right, +Y Up, -Z Front toward viewer, +Z Rear).
 
 Usage:
@@ -203,6 +204,7 @@ class UnityMeshBuilder:
         self.bm = bmesh.new()
         self.material_names = []
         self._mat_map = {}
+        self.use_weighted_normals = True
 
     def mat_idx(self, mat_name: str) -> int:
         if mat_name not in MATERIAL_SPECS:
@@ -212,7 +214,15 @@ class UnityMeshBuilder:
             self.material_names.append(mat_name)
         return self._mat_map[mat_name]
 
-    def _merge_sub(self, sub: bmesh.types.BMesh, mat_name: str, smooth: bool = True, sharp_deg: float = 40.0):
+    def _merge_sub(
+        self,
+        sub: bmesh.types.BMesh,
+        mat_name: str,
+        smooth: bool = True,
+        sharp_deg: float = 40.0,
+        preserve_uvs: bool = False,
+        explicit_edge_smooth: dict = None,
+    ):
         """Fix winding on closed sub-mesh, mark sharp edges, assign material, merge into self.bm."""
         bmesh.ops.recalc_face_normals(sub, faces=list(sub.faces))
         # Triangulate any >4-gon so final mesh has strictly 0 ngons
@@ -226,8 +236,12 @@ class UnityMeshBuilder:
         for f in sub.faces:
             f.material_index = mi
             f.smooth = smooth
+        sub.verts.index_update()
         for e in sub.edges:
-            if len(e.link_faces) == 2:
+            ek = (min(e.verts[0].index, e.verts[1].index), max(e.verts[0].index, e.verts[1].index))
+            if explicit_edge_smooth is not None and ek in explicit_edge_smooth:
+                e.smooth = explicit_edge_smooth[ek]
+            elif len(e.link_faces) == 2:
                 ang = e.link_faces[0].normal.angle(e.link_faces[1].normal)
                 e.smooth = smooth and (ang < sharp_rad)
             else:
@@ -244,16 +258,27 @@ class UnityMeshBuilder:
             k = (min(e.verts[0].index, e.verts[1].index), max(e.verts[0].index, e.verts[1].index))
             edge_smooth_map[k] = e.smooth
 
+        sub_uv = sub.loops.layers.uv.active if preserve_uvs else None
+        dst_uv = self.bm.loops.layers.uv.verify() if preserve_uvs and sub_uv is not None else None
+        custom_uv_layer = None
+        if preserve_uvs and sub_uv is not None:
+            custom_uv_layer = self.bm.faces.layers.int.get("vrv_custom_uv")
+            if custom_uv_layer is None:
+                custom_uv_layer = self.bm.faces.layers.int.new("vrv_custom_uv")
+
         for f in sub.faces:
-            nf = self.bm.faces.new([vmap[v.index] for v in f.verts])
+            src_loops = list(f.loops)
+            nf = self.bm.faces.new([vmap[l.vert.index] for l in src_loops])
             nf.material_index = f.material_index
             nf.smooth = f.smooth
+            if dst_uv is not None:
+                for sl, dl in zip(src_loops, nf.loops):
+                    dl[dst_uv].uv = sl[sub_uv].uv
+                nf[custom_uv_layer] = 1
 
         self.bm.edges.ensure_lookup_table()
         # Apply sharp edge flags on newly added faces
         sub.verts.ensure_lookup_table()
-        # Build reverse lookup from sub vert index -> new BMVert
-        # Edge smoothing will be finalized cleanly in build() too, preserve exact sharp_deg per shell
         inv_map = {nv: idx for idx, nv in vmap.items()}
         for e in self.bm.edges:
             a = inv_map.get(e.verts[0])
@@ -580,11 +605,258 @@ class UnityMeshBuilder:
 
         self._merge_sub(sub, mat, smooth=True, sharp_deg=sharp_deg)
 
+    def add_horizontal_frame(
+        self,
+        inner_w: float,
+        inner_d: float,
+        outer_w_bot: float,
+        outer_d_bot: float,
+        outer_w_top: float,
+        outer_d_top: float,
+        y_bot: float,
+        y_top: float,
+        center_xz: tuple,
+        mat: str,
+        bevel: float = 0.004,
+        segments: int = 2,
+        sharp_deg: float = 42.0,
+    ):
+        """
+        Build a single watertight mitered horizontal rectangular frame (genus-1 solid in XZ,
+        extending vertically from y_bot to y_top) with optional chamfered outer ramp slope.
+        """
+        cx, cz = center_xz
+        iw, id_ = inner_w * 0.5, inner_d * 0.5
+        owb, odb = outer_w_bot * 0.5, outer_d_bot * 0.5
+        owt, odt = outer_w_top * 0.5, outer_d_top * 0.5
+
+        sub = bmesh.new()
+        signs = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+        o_b = [sub.verts.new(u2b(cx + sx * owb, y_bot, cz + sz * odb)) for sx, sz in signs]
+        i_b = [sub.verts.new(u2b(cx + sx * iw, y_bot, cz + sz * id_)) for sx, sz in signs]
+        o_t = [sub.verts.new(u2b(cx + sx * owt, y_top, cz + sz * odt)) for sx, sz in signs]
+        i_t = [sub.verts.new(u2b(cx + sx * iw, y_top, cz + sz * id_)) for sx, sz in signs]
+
+        for k in range(4):
+            kn = (k + 1) % 4
+            sub.faces.new((o_t[k], o_t[kn], i_t[kn], i_t[k]))  # top lip
+            sub.faces.new((i_b[k], i_b[kn], o_b[kn], o_b[k]))  # bottom face
+            sub.faces.new((o_b[k], o_b[kn], o_t[kn], o_t[k]))  # outer ramp perimeter
+            sub.faces.new((i_t[k], i_t[kn], i_b[kn], i_b[k]))  # inner wall
+
+        bmesh.ops.recalc_face_normals(sub, faces=list(sub.faces))
+
+        if bevel > 1e-5 and segments >= 1:
+            # Only bevel upper & inner edges (keep bottom outer skirt crisp at exact outer_w_bot x outer_d_bot!)
+            target_edges = []
+            for e in sub.edges:
+                if len(e.link_faces) == 2:
+                    if e.link_faces[0].normal.angle(e.link_faces[1].normal) > math.radians(15.0):
+                        v0_y = b2u(e.verts[0].co).y
+                        v1_y = b2u(e.verts[1].co).y
+                        if not (abs(v0_y - y_bot) < 1e-4 and abs(v1_y - y_bot) < 1e-4):
+                            target_edges.append(e)
+            if target_edges:
+                min_rim = min(
+                    (outer_w_top - inner_w) * 0.5,
+                    (outer_d_top - inner_d) * 0.5,
+                    (y_top - y_bot),
+                )
+                bmesh.ops.bevel(
+                    sub,
+                    geom=target_edges,
+                    offset=min(bevel, max(0.001, min_rim * 0.32)),
+                    segments=segments,
+                    affect="EDGES",
+                    profile=0.5,
+                    clamp_overlap=True,
+                )
+
+        self._merge_sub(sub, mat, smooth=True, sharp_deg=sharp_deg)
+
+    def add_planar_uv_slab(
+        self,
+        center: tuple,
+        size: tuple,
+        mat: str,
+        uv_face: str = "-Z",
+        sub_u: int = 1,
+        sub_v: int = 1,
+        sharp_deg: float = 45.0,
+    ):
+        """
+        Build a watertight subdivided slab with exact 0..1 planar UVs on its primary emitter face:
+          uv_face == '-Z': front face in XY, u = (x - min_x) / sx (0..1), v = (y - min_y) / sy (0..1)
+          uv_face == '+Y': top face in XZ, u = (x - min_x) / sx (0..1), v = (z - min_z) / sz (0..1)
+        """
+        cx, cy, cz = center
+        sx, sy, sz = size
+        hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
+        sub = bmesh.new()
+        uv_layer = sub.loops.layers.uv.verify()
+
+        def pt_from_grid(iu: int, iv: int, front_side: bool):
+            tu = iu / sub_u
+            tv = iv / sub_v
+            if uv_face == "-Z":
+                ux = cx - hx + tu * sx
+                uy = cy - hy + tv * sy
+                uz = cz - hz if front_side else cz + hz
+                return u2b(ux, uy, uz), (tu, tv)
+            elif uv_face == "+Y":
+                ux = cx - hx + tu * sx
+                uz = cz - hz + tv * sz
+                uy = cy + hy if front_side else cy - hy
+                return u2b(ux, uy, uz), (tu, tv)
+            raise ValueError(f"Unsupported uv_face: {uv_face}")
+
+        front_grid = [[None] * (sub_v + 1) for _ in range(sub_u + 1)]
+        back_grid = [[None] * (sub_v + 1) for _ in range(sub_u + 1)]
+        uv_lookup = {}
+
+        for iu in range(sub_u + 1):
+            for iv in range(sub_v + 1):
+                co_f, uv_val = pt_from_grid(iu, iv, True)
+                co_b, _ = pt_from_grid(iu, iv, False)
+                vf = sub.verts.new(co_f)
+                vb = sub.verts.new(co_b)
+                front_grid[iu][iv] = vf
+                back_grid[iu][iv] = vb
+                uv_lookup[vf] = uv_val
+                uv_lookup[vb] = uv_val
+
+        # Front & back subdivided faces
+        for iu in range(sub_u):
+            for iv in range(sub_v):
+                sub.faces.new((
+                    front_grid[iu][iv],
+                    front_grid[iu + 1][iv],
+                    front_grid[iu + 1][iv + 1],
+                    front_grid[iu][iv + 1],
+                ))
+                sub.faces.new((
+                    back_grid[iu][iv + 1],
+                    back_grid[iu + 1][iv + 1],
+                    back_grid[iu + 1][iv],
+                    back_grid[iu][iv],
+                ))
+
+        # 4 perimeter side walls stitched cleanly to every border vertex (0 non-manifold edges!)
+        for iu in range(sub_u):
+            sub.faces.new((front_grid[iu][0], back_grid[iu][0], back_grid[iu + 1][0], front_grid[iu + 1][0]))
+            sub.faces.new((front_grid[iu + 1][sub_v], back_grid[iu + 1][sub_v], back_grid[iu][sub_v], front_grid[iu][sub_v]))
+        for iv in range(sub_v):
+            sub.faces.new((front_grid[0][iv + 1], back_grid[0][iv + 1], back_grid[0][iv], front_grid[0][iv]))
+            sub.faces.new((front_grid[sub_u][iv], back_grid[sub_u][iv], back_grid[sub_u][iv + 1], front_grid[sub_u][iv + 1]))
+
+        bmesh.ops.recalc_face_normals(sub, faces=list(sub.faces))
+        for f in sub.faces:
+            for l in f.loops:
+                l[uv_layer].uv = uv_lookup[l.vert]
+
+        self._merge_sub(sub, mat, smooth=False, sharp_deg=sharp_deg, preserve_uvs=True)
+
+    def add_volumetric_dual_cone(
+        self,
+        length: float = 14.0,
+        r_outer_near: float = 0.055,
+        r_outer_far: float = 1.35,
+        r_inner_near: float = 0.032,
+        r_inner_far: float = 0.64,
+        segs: int = 32,
+        mat: str = "VRV_Mat_EmissiveCyan",
+    ):
+        """
+        Build a watertight 32-segment dual-shell volumetric cone extending along Unity -Z
+        from apex (0,0,0) to (0,0,-length), with exact normalized per-loop UVs
+        (u = radial 0..1, v = axial 0 at apex to 1 at far tip) and smooth conical normals.
+        Total: (7 outer + 1 far rim + 6 inner + 1 apex rim) * 32 quads = 960 tris!
+        """
+        # Ordered closed profile loop: (radius, axial_v_0_to_1)
+        outer_ts = [0.0, 0.04, 0.12, 0.25, 0.42, 0.62, 0.82, 1.0]
+        inner_ts = [1.0, 0.80, 0.58, 0.36, 0.18, 0.06, 0.0]
+
+        profile = []
+        for t in outer_ts:
+            r = r_outer_near + (r_outer_far - r_outer_near) * t
+            profile.append((r, t))
+        for t in inner_ts:
+            r = r_inner_near + (r_inner_far - r_inner_near) * t
+            profile.append((r, t))
+
+        # Indices of the 4 transition rims where side walls meet the end annuli (keep sharp!)
+        sharp_ring_indices = {0, len(outer_ts) - 1, len(outer_ts), len(profile) - 1}
+
+        sub = bmesh.new()
+        uv_layer = sub.loops.layers.uv.verify()
+
+        rings = []
+        for r, t in profile:
+            uz = -t * length
+            ring = []
+            for k in range(segs):
+                theta = (2.0 * math.pi * k) / segs
+                ux = r * math.cos(theta)
+                uy = r * math.sin(theta)
+                ring.append(sub.verts.new(u2b(ux, uy, uz)))
+            rings.append(ring)
+
+        sub.verts.index_update()
+        explicit_edge_smooth = {}
+        for r_idx, ring in enumerate(rings):
+            is_sharp_ring = r_idx in sharp_ring_indices
+            for k in range(segs):
+                kn = (k + 1) % segs
+                ek = (min(ring[k].index, ring[kn].index), max(ring[k].index, ring[kn].index))
+                explicit_edge_smooth[ek] = not is_sharp_ring
+
+        m = len(rings)
+        for i0 in range(m):
+            i1 = (i0 + 1) % m
+            v0 = profile[i0][1]
+            v1 = profile[i1][1]
+            r0, r1 = rings[i0], rings[i1]
+            for k in range(segs):
+                kn = (k + 1) % segs
+                u0 = k / segs
+                u1 = (k + 1) / segs
+                f = sub.faces.new((r0[k], r0[kn], r1[kn], r1[k]))
+                # Assign exact per-loop (u, v) right on each corner (zero radial seam!)
+                uvs_by_v = {
+                    r0[k]: (u0, v0),
+                    r0[kn]: (u1, v0),
+                    r1[kn]: (u1, v1),
+                    r1[k]: (u0, v1),
+                }
+                for l in f.loops:
+                    l[uv_layer].uv = uvs_by_v[l.vert]
+
+        # Longitudinal edges along outer/inner walls are smooth; edges across rim transitions follow ring sharpness
+        for i0 in range(m):
+            i1 = (i0 + 1) % m
+            r0, r1 = rings[i0], rings[i1]
+            is_cap_bridge = (i0 == len(outer_ts) - 1) or (i0 == m - 1)
+            for k in range(segs):
+                ek = (min(r0[k].index, r1[k].index), max(r0[k].index, r1[k].index))
+                explicit_edge_smooth[ek] = not is_cap_bridge
+
+        self._merge_sub(
+            sub,
+            mat,
+            smooth=True,
+            sharp_deg=60.0,
+            preserve_uvs=True,
+            explicit_edge_smooth=explicit_edge_smooth,
+        )
+
     def apply_box_uvs(self, scale: float = 1.0):
-        """Apply deterministic real-world-scale cubic/box UV projection to all faces."""
+        """Apply deterministic real-world-scale cubic/box UV projection to faces without custom UVs."""
         uv_layer = self.bm.loops.layers.uv.verify()
+        custom_uv_layer = self.bm.faces.layers.int.get("vrv_custom_uv")
         self.bm.normal_update()
         for f in self.bm.faces:
+            if custom_uv_layer is not None and f[custom_uv_layer] == 1:
+                continue
             n = f.normal
             ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
             if az >= ax and az >= ay:
@@ -632,10 +904,11 @@ class UnityMeshBuilder:
 
         # Face-area Weighted Normals preserve crisp flat faces & silky beveled speculars
         # while staying 100% manifold (zero split vertices!)
-        wn = obj.modifiers.new("WeightedNormal", "WEIGHTED_NORMAL")
-        wn.keep_sharp = True
-        wn.weight = 100
-        wn.mode = "FACE_AREA"
+        if self.use_weighted_normals:
+            wn = obj.modifiers.new("WeightedNormal", "WEIGHTED_NORMAL")
+            wn.keep_sharp = True
+            wn.weight = 100
+            wn.mode = "FACE_AREA"
 
         return obj, {
             "pre_export_tris": tri_count,
@@ -2322,6 +2595,1042 @@ def build_tabletop_qr_stand():
     return b, mount
 
 
+# ==============================================================================
+# 8 SCULPTED CLUB LIGHTSHOW HARDWARE MODELS (v2.5.0, ALL IN EXACT UNITY METERS)
+# ==============================================================================
+
+def _add_truss_c_clamp(b: UnityMeshBuilder, cx: float, y_saddle: float = 0.0, cz: float = 0.0):
+    """
+    Add a tour-grade machined aluminum C-clamp coupler with curved truss-chord jaw,
+    threaded steel stud, satin-brass friction washer, and ergonomic T-wing locking bolt.
+    Inner saddle contacts the bottom of a 48mm OD truss chord at Y = y_saddle.
+    """
+    # Extruded single-piece forged C-hook profile in (Z, Y) along X (saves tris & looks genuinely machined!)
+    c_hook_zy = [
+        (cz + 0.036, y_saddle - 0.015),
+        (cz + 0.036, y_saddle + 0.028),
+        (cz + 0.022, y_saddle + 0.028),
+        (cz + 0.022, y_saddle + 0.000),
+        (cz - 0.022, y_saddle + 0.000),
+        (cz - 0.024, y_saddle + 0.046),
+        (cz + 0.016, y_saddle + 0.046),
+        (cz + 0.018, y_saddle + 0.036),
+        (cz + 0.029, y_saddle + 0.038),
+        (cz + 0.026, y_saddle + 0.056),
+        (cz - 0.034, y_saddle + 0.056),
+        (cz - 0.036, y_saddle - 0.015),
+    ]
+    b.add_prism_extrude(
+        c_hook_zy, depth=0.032, center=(cx, 0.0, 0.0),
+        mat="VRV_Mat_BrushedTitanium", axis="X", bevel=0.002, segments=1, bevel_cap_only=True,
+    )
+    # Threaded steel clamping bolt shaft pressing inward against truss tube
+    b.add_tube((cx, y_saddle + 0.020, cz + 0.020), (cx, y_saddle + 0.020, cz + 0.064), 0.0055, "VRV_Mat_AnodizedDark", segs=6)
+    # Satin-brass thrust washer collar behind rear boss
+    b.add_tube((cx, y_saddle + 0.020, cz + 0.036), (cx, y_saddle + 0.020, cz + 0.043), 0.0095, "VRV_Mat_SatinBrass", segs=6)
+    # Ergonomic T-bar locking wing-bolt paddles
+    b.add_beveled_box(
+        center=(cx, y_saddle + 0.020, cz + 0.064), size=(0.046, 0.014, 0.011),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.002, segments=1,
+    )
+
+
+def build_light_moving_head_base():
+    """
+    16. VRV_Light_MovingHead_Base.fbx (~1,400-1,800 tris)
+    Pro-grade tour Moving Head Base Chassis:
+    - Top truss clamp mount at Y = 0.000 (dual machined C-clamps + locking wing-bolts + safety eyebolt)
+    - Chamfered cast-aluminum chassis (VRV_Mat_AnodizedDark)
+    - Recessed side cooling louvres (VRV_Mat_AcousticGrille + angled blades)
+    - Recessed front DMX OLED screen (VRV_Mat_DarkGlass + VRV_Mat_EmissiveCyan bezel + 4 menu buttons)
+    - Rear XLR-5 DMX & PowerCON True1 connector plate
+    - Precision rotary pan bearing collar mating cleanly at (0, -0.170, 0)
+    """
+    b = UnityMeshBuilder("VRV_Light_MovingHead_Base")
+
+    # --- DUAL MACHINED C-CLAMP COUPLERS + OMEGA QUICK-LOCK BRACKET (Y = 0.000 pivot) ---
+    for sx in (-0.112, 0.112):
+        _add_truss_c_clamp(b, cx=sx, y_saddle=0.0, cz=0.0)
+
+    # Omega quick-lock spreader bar bolting both clamps cleanly to base top (Y = -0.017)
+    b.add_beveled_box(
+        center=(0.0, -0.018, 0.002), size=(0.285, 0.012, 0.058),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.0025, segments=1,
+    )
+    # Twin Satin-Brass quarter-turn Camloc fastener locks on Omega bar
+    for sx in (-0.072, 0.072):
+        b.add_tube((sx, -0.024, 0.002), (sx, -0.007, 0.002), 0.009, "VRV_Mat_SatinBrass", segs=8)
+
+    # Forged safety-cable eyebolt ring centered on rear top flange (0, -0.002, +0.078)
+    b.add_tube((0.0, -0.028, 0.078), (0.0, -0.012, 0.078), 0.010, "VRV_Mat_BrushedTitanium", segs=8)
+    eyebolt_ring = [
+        (0.013, -0.0035),
+        (0.019, -0.0035),
+        (0.019, +0.0035),
+        (0.013, +0.0035),
+    ]
+    b.add_lathe(eyebolt_ring, center=(0.0, +0.004, 0.078), mat="VRV_Mat_BrushedTitanium", segs=10, axis="Z", close_loop=True)
+
+    # --- CHAMFERED CAST-ALUMINUM CHASSIS (Y = -0.024 down to -0.148) ---
+    chassis_prof = chamfer_rect_2d(0.328, 0.238, 0.036)
+    b.add_prism_extrude(
+        chassis_prof, depth=0.118, center=(0.0, -0.085, 0.0),
+        mat="VRV_Mat_AnodizedDark", axis="Y", bevel=0.007, segments=2, bevel_cap_only=True,
+    )
+    # Upper cast-aluminum mounting plinth step (Y = -0.022..-0.034)
+    upper_prof = chamfer_rect_2d(0.286, 0.204, 0.028)
+    b.add_prism_extrude(
+        upper_prof, depth=0.014, center=(0.0, -0.026, 0.0),
+        mat="VRV_Mat_MatteChassis", axis="Y", bevel=0.002, segments=1, bevel_cap_only=True,
+    )
+    # Lower stepped transition collar tapering toward pan bearing (Y = -0.144..-0.154)
+    lower_prof = chamfer_rect_2d(0.242, 0.194, 0.034)
+    b.add_prism_extrude(
+        lower_prof, depth=0.014, center=(0.0, -0.148, 0.0),
+        mat="VRV_Mat_AnodizedDark", axis="Y", bevel=0.0025, segments=1, bevel_cap_only=True,
+    )
+
+    # 4 vertical brushed-titanium corner armor chamfers on the octagonal corners
+    for sx in (-1.0, 1.0):
+        for sz in (-1.0, 1.0):
+            b.add_beveled_box(
+                center=(sx * 0.148, -0.085, sz * 0.103), size=(0.014, 0.098, 0.034),
+                mat="VRV_Mat_BrushedTitanium", bevel=0.0, segments=0, rot=(0.0, sx * sz * 45.0, 0.0),
+            )
+
+    # --- RECESSED SIDE COOLING LOUVRES (X = +-0.164) ---
+    for sx in (-1.0, 1.0):
+        # Dark recessed acoustic vent backing bay
+        b.add_beveled_box(
+            center=(sx * 0.161, -0.085, 0.0), size=(0.010, 0.068, 0.128),
+            mat="VRV_Mat_AcousticGrille", bevel=0.0, segments=0,
+        )
+        # Top & bottom machined titanium vent trim rails
+        for vy in (-0.049, -0.121):
+            b.add_beveled_box(
+                center=(sx * 0.165, vy, 0.0), size=(0.007, 0.007, 0.132),
+                mat="VRV_Mat_BrushedTitanium", bevel=0.0, segments=0,
+            )
+        # 4 angled cast-aluminum cooling louvre fins per side
+        for i in range(4):
+            ly = -0.061 - i * 0.016
+            b.add_beveled_box(
+                center=(sx * 0.166, ly, 0.0), size=(0.009, 0.005, 0.124),
+                mat="VRV_Mat_AnodizedDark", bevel=0.0, segments=0, rot=(0.0, 0.0, sx * 26.0),
+            )
+
+    # --- RECESSED FRONT DMX OLED SCREEN (Z = -0.119, facing -Z) ---
+    # Machined titanium outer display bezel frame
+    b.add_hollow_frame(
+        inner_w=0.100, inner_h=0.052, border_w=0.010, border_h=0.009, depth=0.012,
+        center=(0.0, -0.076, -0.118), mat="VRV_Mat_BrushedTitanium",
+        bevel=0.0018, segments=1,
+    )
+    # Recessed glowing cyan OLED bezel frame border
+    b.add_hollow_frame(
+        inner_w=0.090, inner_h=0.042, border_w=0.005, border_h=0.005, depth=0.006,
+        center=(0.0, -0.076, -0.121), mat="VRV_Mat_EmissiveCyan",
+        bevel=0.0, segments=0,
+    )
+    # Glossy dark-glass DMX OLED screen face recessed inside bezel
+    b.add_beveled_box(
+        center=(0.0, -0.076, -0.117), size=(0.092, 0.044, 0.006),
+        mat="VRV_Mat_DarkGlass", bevel=0.0, segments=0,
+    )
+    # 4 machined tactile DMX menu control buttons (Mode / Up / Down / Enter) below OLED
+    for bx in (-0.042, -0.014, 0.014, 0.042):
+        b.add_beveled_box(
+            center=(bx, -0.120, -0.121), size=(0.018, 0.011, 0.007),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.0, segments=0,
+        )
+
+    # --- REAR XLR-5 DMX & POWERCON CONNECTOR PLATE (Z = +0.119, facing +Z) ---
+    b.add_beveled_box(
+        center=(0.0, -0.085, 0.118), size=(0.188, 0.064, 0.009),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.0018, segments=1,
+    )
+    # Left pair: XLR-5 DMX In & Out recessed barrels + satin-brass lock latch tabs
+    for dx in (-0.068, -0.026):
+        b.add_tube((dx, -0.085, 0.118), (dx, -0.085, 0.129), 0.0145, "VRV_Mat_AnodizedDark", segs=10)
+        b.add_tube((dx, -0.085, 0.125), (dx, -0.085, 0.130), 0.0095, "VRV_Mat_AcousticGrille", segs=8)
+        b.add_beveled_box(
+            center=(dx, -0.069, 0.126), size=(0.008, 0.006, 0.006),
+            mat="VRV_Mat_SatinBrass", bevel=0.0, segments=0,
+        )
+    # Right pair: PowerCON True1 In (cyan power ring) & Out (titanium ring)
+    for idx, px in enumerate((0.026, 0.068)):
+        b.add_tube((px, -0.085, 0.118), (px, -0.085, 0.129), 0.0155, "VRV_Mat_AnodizedDark", segs=10)
+        ring_m = "VRV_Mat_EmissiveCyan" if idx == 0 else "VRV_Mat_BrushedTitanium"
+        b.add_tube((px, -0.085, 0.126), (px, -0.085, 0.1305), 0.0115, ring_m, segs=8)
+
+    # --- PRECISION ROTARY PAN BEARING COLLAR AT (0, -0.170, 0) ---
+    pan_collar_prof = [
+        (0.0, -0.148),
+        (0.086, -0.148),
+        (0.086, -0.157),
+        (0.076, -0.161),
+        (0.076, -0.169),
+        (0.068, -0.170),
+        (0.0, -0.170),
+    ]
+    b.add_lathe(pan_collar_prof, center=(0.0, 0.0, 0.0), mat="VRV_Mat_AnodizedDark", segs=16, axis="Y")
+    # Precision machined titanium slip-ring bearing race band
+    race_prof = [
+        (0.0755, -0.1605),
+        (0.0815, -0.1605),
+        (0.0815, -0.1685),
+        (0.0755, -0.1685),
+    ]
+    b.add_lathe(race_prof, center=(0.0, 0.0, 0.0), mat="VRV_Mat_BrushedTitanium", segs=16, axis="Y", close_loop=True)
+
+    mount = {
+        "pivot": "Top truss C-clamp inner saddle at (0, 0, 0); hangs downward from truss chord",
+        "yoke_pan_mount": {"localPosition": [0.0, -0.170, 0.0], "localRotation": [0.0, 0.0, 0.0]},
+        "clamp_spacing_x": [-0.112, 0.112],
+    }
+    return b, mount
+
+
+def build_light_moving_head_yoke():
+    """
+    17. VRV_Light_MovingHead_Yoke.fbx (~1,200-1,600 tris)
+    Sculpted Tour Moving Head Pan Yoke:
+    - Exact Pan pivot at (0, 0, 0) mating flush against MovingHead_Base bearing collar
+    - Tapered sculpted U-arm yoke (VRV_Mat_AnodizedDark) with VRV_Mat_BrushedTitanium grip inlays
+    - Ergonomic outer grab handles on both arms
+    - Circular tilt-motor gear housings with radial cooling ribs
+    - Tilt axle sockets centered cleanly at (0, -0.260, 0) with 264mm inner span & 212mm throat clearance
+      (zero clipping across -75..+75 deg tilt!)
+    """
+    b = UnityMeshBuilder("VRV_Light_MovingHead_Yoke")
+
+    # --- TOP ROTARY PAN HUB & SCULPTED U-BRIDGE (Y = 0.000 down to -0.048) ---
+    pan_hub_prof = [
+        (0.0, 0.000),
+        (0.074, 0.000),
+        (0.078, -0.008),
+        (0.078, -0.016),
+        (0.0, -0.016),
+    ]
+    b.add_lathe(pan_hub_prof, center=(0.0, 0.0, 0.0), mat="VRV_Mat_BrushedTitanium", segs=16, axis="Y")
+
+    # Tapered sculpted top crossbar bridge (underside cleanly at Y = -0.048 -> 212mm clearance to tilt axle!)
+    b.add_beveled_box(
+        center=(0.0, -0.030, 0.0), size=(0.356, 0.036, 0.128),
+        mat="VRV_Mat_AnodizedDark", bevel=0.007, segments=1, taper_bot=(0.94, 0.88),
+    )
+    # Brushed-titanium upper saddle accent plate on bridge
+    b.add_beveled_box(
+        center=(0.0, -0.012, 0.0), size=(0.240, 0.008, 0.088),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.0, segments=0,
+    )
+
+    # --- TAPERED SCULPTED U-ARMS (inner face X = +-0.132 -> 264mm clear span!) ---
+    # Swept aerodynamic side profile in (Z, Y) extruded along X (thickness 0.052m centered at X = +-0.158)
+    arm_profile_zy = [
+        (-0.060, -0.022),
+        (0.060, -0.022),
+        (0.068, -0.068),
+        (0.062, -0.165),
+        (0.054, -0.245),
+        (0.036, -0.296),
+        (0.000, -0.312),
+        (-0.036, -0.296),
+        (-0.054, -0.245),
+        (-0.062, -0.165),
+        (-0.068, -0.068),
+    ]
+    inlay_profile_zy = [
+        (-0.034, -0.068),
+        (0.034, -0.068),
+        (0.030, -0.188),
+        (-0.030, -0.188),
+    ]
+
+    for sx in (-1.0, 1.0):
+        # Main sculpted cast-aluminum arm
+        b.add_prism_extrude(
+            arm_profile_zy, depth=0.052, center=(sx * 0.158, 0.0, 0.0),
+            mat="VRV_Mat_AnodizedDark", axis="X", bevel=0.007, segments=1, bevel_cap_only=True,
+        )
+        # Machined brushed-titanium contoured outer grip inlay
+        b.add_prism_extrude(
+            inlay_profile_zy, depth=0.008, center=(sx * 0.185, 0.0, 0.0),
+            mat="VRV_Mat_BrushedTitanium", axis="X", bevel=0.002, segments=1, bevel_cap_only=True,
+        )
+        # Sleek front edge cyan DMX position accent blade on upper shoulder
+        b.add_beveled_box(
+            center=(sx * 0.158, -0.115, -0.064), size=(0.010, 0.072, 0.006),
+            mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+        )
+
+        # --- ERGONOMIC OUTER GRAB HANDLES (X = +-0.184 to +-0.214, Y = -0.088 to -0.184) ---
+        for hy in (-0.092, -0.182):
+            b.add_tube((sx * 0.182, hy, 0.0), (sx * 0.210, hy, 0.0), 0.009, "VRV_Mat_BrushedTitanium", segs=6)
+        # Ergonomic vertical cylindrical grab bar
+        b.add_tube((sx * 0.210, -0.086, 0.0), (sx * 0.210, -0.188, 0.0), 0.011, "VRV_Mat_AnodizedDark", segs=8)
+        # Titanium end collars on grab handle
+        for hy in (-0.092, -0.182):
+            b.add_tube((sx * 0.210, hy - 0.008, 0.0), (sx * 0.210, hy + 0.008, 0.0), 0.0125, "VRV_Mat_BrushedTitanium", segs=6)
+
+        # --- CIRCULAR TILT-MOTOR GEAR HOUSING WITH RADIAL COOLING RIBS (centered at Y = -0.260) ---
+        # Outer stepped cylindrical gear pod
+        pod_prof = [
+            (0.0, 0.000),
+            (0.062, 0.000),
+            (0.062, 0.018),
+            (0.056, 0.025),
+            (0.044, 0.026),
+            (0.0, 0.026),
+        ]
+        # Mirror profile along +X (right arm) vs -X (left arm)
+        pod_signed = [(r, sx * a) for r, a in pod_prof]
+        b.add_lathe(pod_signed, center=(sx * 0.180, -0.260, 0.0), mat="VRV_Mat_AnodizedDark", segs=16, axis="X")
+
+        # Stepped brushed-titanium gear bezel ring
+        bezel_ring = [
+            (0.046, sx * 0.016),
+            (0.060, sx * 0.016),
+            (0.058, sx * 0.023),
+            (0.046, sx * 0.023),
+        ]
+        b.add_lathe(bezel_ring, center=(sx * 0.180, -0.260, 0.0), mat="VRV_Mat_BrushedTitanium", segs=16, axis="X", close_loop=True)
+
+        # 6 Radial cooling ribs on the circular tilt-motor end cap
+        for k in range(6):
+            ang_deg = k * 30.0
+            b.add_beveled_box(
+                center=(sx * 0.207, -0.260, 0.0), size=(0.006, 0.006, 0.084),
+                mat="VRV_Mat_AnodizedDark", bevel=0.0, segments=0, rot=(ang_deg, 0.0, 0.0),
+            )
+        # Central satin-brass stepper encoder center cap
+        b.add_tube((sx * 0.204, -0.260, 0.0), (sx * 0.213, -0.260, 0.0), 0.015, "VRV_Mat_SatinBrass", segs=8)
+
+        # Inner circular tilt-axle bearing socket centered cleanly at (sx * 0.132, -0.260, 0.0)
+        sock_prof = [
+            (0.027, sx * 0.000),
+            (0.044, sx * 0.000),
+            (0.044, -sx * 0.009),
+            (0.027, -sx * 0.009),
+        ]
+        b.add_lathe(sock_prof, center=(sx * 0.133, -0.260, 0.0), mat="VRV_Mat_BrushedTitanium", segs=12, axis="X", close_loop=True)
+
+    mount = {
+        "pivot": "Exact Pan pivot at (0, 0, 0); mount on MovingHead_Base at localPosition (0, -0.170, 0)",
+        "head_tilt_mount": {"localPosition": [0.0, -0.260, 0.0], "localRotation": [0.0, 0.0, 0.0]},
+        "inner_arm_clear_span_x": 0.264,
+        "throat_clearance_y": 0.212,
+        "safe_tilt_range_deg": [-75.0, 75.0],
+    }
+    return b, mount
+
+
+def build_light_moving_head_head():
+    """
+    18. VRV_Light_MovingHead_Head.fbx (~1,800-2,400 tris)
+    Sharpy / MegaPointe-inspired Aerodynamic Optical Head:
+    - Exact Tilt pivot at (0, 0, 0), facing -Z (matches VolumetricCone along -Z!)
+    - Fits cleanly inside Yoke inner span (264mm) with zero clipping across -75..+75 deg tilt
+    - Ribbed aluminum heatsink barrel (VRV_Mat_AnodizedDark)
+    - Rear circular fan intake grille (VRV_Mat_AcousticGrille + titanium wire guard rings)
+    - Dual recessed side cyan status bars (VRV_Mat_EmissiveCyan)
+    - Stepped VRV_Mat_BrushedTitanium front lens collar (lip at Z = -0.184)
+    - Deeply recessed convex Fresnel front lens (VRV_Mat_DarkGlass EXCLUSIVE slot, apex at Z = -0.175)
+    """
+    b = UnityMeshBuilder("VRV_Light_MovingHead_Head")
+
+    # --- AERODYNAMIC MULTI-SECTION OPTICAL BARREL CORE (Z = +0.144 to -0.146) ---
+    barrel_prof = [
+        (0.0, 0.144),
+        (0.068, 0.144),
+        (0.076, 0.132),
+        (0.084, 0.095),
+        (0.090, 0.020),
+        (0.090, -0.050),
+        (0.083, -0.118),
+        (0.076, -0.146),
+        (0.0, -0.146),
+    ]
+    b.add_lathe(barrel_prof, center=(0.0, 0.0, 0.0), mat="VRV_Mat_AnodizedDark", segs=16, axis="Z")
+
+    # --- SCULPTED AERODYNAMIC TOP & BOTTOM COWLING FAIRINGS ---
+    for sy in (-1.0, 1.0):
+        b.add_beveled_box(
+            center=(0.0, sy * 0.072, -0.012), size=(0.148, 0.048, 0.242),
+            mat="VRV_Mat_MatteChassis", bevel=0.010, segments=1,
+            taper_top=(0.82, 0.88) if sy > 0 else (1.0, 1.0),
+            taper_bot=(1.0, 1.0) if sy > 0 else (0.82, 0.88),
+        )
+        # Forward aerodynamic intake scoop louver on upper/lower cowling
+        b.add_beveled_box(
+            center=(0.0, sy * 0.096, -0.036), size=(0.088, 0.012, 0.118),
+            mat="VRV_Mat_AnodizedDark", bevel=0.0, segments=0,
+        )
+        # Brushed-titanium dorsal racing stripe spine
+        b.add_beveled_box(
+            center=(0.0, sy * 0.101, -0.028), size=(0.022, 0.006, 0.156),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.0, segments=0,
+        )
+
+    # --- RIBBED ALUMINUM HEATSINK BARREL (Z = +0.032 to +0.128) ---
+    # 3 stepped circumferential thermal fin collars
+    for fz in (0.046, 0.074, 0.102):
+        fin_ring = [
+            (0.076, fz - 0.006),
+            (0.094, fz - 0.004),
+            (0.094, fz + 0.004),
+            (0.076, fz + 0.006),
+        ]
+        b.add_lathe(fin_ring, center=(0.0, 0.0, 0.0), mat="VRV_Mat_AnodizedDark", segs=16, axis="Z", close_loop=True)
+
+    # 12 longitudinal radial heatsink blades wrapping the rear thermal bay
+    for k in range(12):
+        ang = (2.0 * math.pi * k) / 12.0
+        fx = math.cos(ang) * 0.086
+        fy = math.sin(ang) * 0.086
+        b.add_beveled_box(
+            center=(fx, fy, 0.076), size=(0.014, 0.0055, 0.088),
+            mat="VRV_Mat_AnodizedDark", bevel=0.0, segments=0, rot=(0.0, 0.0, math.degrees(ang)),
+        )
+
+    # --- REAR CIRCULAR FAN INTAKE GRILLE (Z = +0.145, facing +Z) ---
+    # Stepped rear fan shroud ring
+    shroud_prof = [
+        (0.060, 0.138),
+        (0.074, 0.138),
+        (0.071, 0.152),
+        (0.060, 0.152),
+    ]
+    b.add_lathe(shroud_prof, center=(0.0, 0.0, 0.0), mat="VRV_Mat_AnodizedDark", segs=14, axis="Z", close_loop=True)
+    # Recessed dark acoustic mesh backing disc
+    b.add_tube((0.0, 0.0, 0.140), (0.0, 0.0, 0.147), 0.061, "VRV_Mat_AcousticGrille", segs=14)
+    # Concentric titanium fan-guard wire rings + crossbars + central fan hub
+    for rg in (0.028, 0.048):
+        wire_prof = [
+            (rg - 0.0022, 0.147),
+            (rg + 0.0022, 0.147),
+            (rg + 0.0022, 0.1515),
+            (rg - 0.0022, 0.1515),
+        ]
+        b.add_lathe(wire_prof, center=(0.0, 0.0, 0.0), mat="VRV_Mat_BrushedTitanium", segs=12, axis="Z", close_loop=True)
+    for ang_deg in (0.0, 90.0):
+        b.add_beveled_box(
+            center=(0.0, 0.0, 0.1495), size=(0.118, 0.0045, 0.0045),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.0, segments=0, rot=(0.0, 0.0, ang_deg),
+        )
+    b.add_tube((0.0, 0.0, 0.145), (0.0, 0.0, 0.152), 0.015, "VRV_Mat_BrushedTitanium", segs=8)
+
+    # --- LEFT & RIGHT MACHINED TILT AXLE TRUNNIONS & RECESSED SIDE CYAN STATUS BARS ---
+    for sx in (-1.0, 1.0):
+        # Sculpted titanium side cheek plate flanking the barrel
+        b.add_beveled_box(
+            center=(sx * 0.094, 0.0, -0.022), size=(0.014, 0.072, 0.172),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.0025, segments=1,
+        )
+        # Dual recessed side cyan DMX status bars (top & bottom blades framing the tilt axle cheek!)
+        for sy in (-0.028, 0.028):
+            b.add_beveled_box(
+                center=(sx * 0.102, sy, -0.044), size=(0.005, 0.009, 0.110),
+                mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+            )
+        # Cylindrical tilt axle trunnion engaging cleanly into Yoke socket at X = +-0.132
+        trun_prof = [
+            (0.0, sx * 0.092),
+            (0.036, sx * 0.092),
+            (0.036, sx * 0.106),
+            (0.026, sx * 0.108),
+            (0.026, sx * 0.131),
+            (0.0, sx * 0.131),
+        ]
+        b.add_lathe(trun_prof, center=(0.0, 0.0, 0.0), mat="VRV_Mat_BrushedTitanium", segs=10, axis="X")
+        # Satin-brass tilt-bearing seal collar
+        b.add_tube((sx * 0.106, 0.0, 0.0), (sx * 0.112, 0.0, 0.0), 0.0295, "VRV_Mat_SatinBrass", segs=10)
+
+    # --- STEPPED BRUSHED-TITANIUM FRONT LENS COLLAR (Z = -0.140 to -0.184) ---
+    # Deep stepped anti-glare optical snoot collar framing the recessed convex Fresnel lens
+    collar_prof = [
+        (0.061, -0.142),
+        (0.082, -0.142),
+        (0.082, -0.154),
+        (0.078, -0.158),
+        (0.078, -0.174),
+        (0.074, -0.184),
+        (0.067, -0.184),
+        (0.065, -0.172),
+        (0.061, -0.156),
+    ]
+    b.add_lathe(collar_prof, center=(0.0, 0.0, 0.0), mat="VRV_Mat_BrushedTitanium", segs=18, axis="Z", close_loop=True)
+
+    # Precision recessed satin-brass optical focus index ring inside the snoot
+    brass_ring = [
+        (0.0655, -0.171),
+        (0.0695, -0.171),
+        (0.0695, -0.178),
+        (0.0655, -0.178),
+    ]
+    b.add_lathe(brass_ring, center=(0.0, 0.0, 0.0), mat="VRV_Mat_SatinBrass", segs=16, axis="Z", close_loop=True)
+
+    # --- DEEPLY RECESSED CONVEX FRESNEL FRONT LENS (VRV_Mat_DarkGlass — EXCLUSIVE SLOT!) ---
+    # Convex optical Fresnel dome recessed inside collar: rim at Z = -0.156, smooth apex at Z = -0.175
+    lens_prof = [
+        (0.0, -0.146),
+        (0.062, -0.146),
+        (0.062, -0.156),
+        (0.048, -0.163),
+        (0.032, -0.170),
+        (0.016, -0.174),
+        (0.0, -0.1755),
+    ]
+    b.add_lathe(lens_prof, center=(0.0, 0.0, 0.0), mat="VRV_Mat_DarkGlass", segs=18, axis="Z")
+
+    mount = {
+        "pivot": "Exact Tilt pivot at (0, 0, 0); mount on MovingHead_Yoke at localPosition (0, -0.260, 0); faces -Z",
+        "volumetric_cone_mount": {"localPosition": [0.0, 0.0, -0.172], "localRotation": [0.0, 0.0, 0.0]},
+        "front_lens_apex_z": -0.1755,
+        "front_collar_lip_z": -0.184,
+        "lens_material_slot": "VRV_Mat_DarkGlass (exclusive to recessed Fresnel lens)",
+    }
+    return b, mount
+
+
+def build_light_volumetric_cone():
+    """
+    19. VRV_Light_VolumetricCone.fbx (960 tris exact)
+    Smooth 32-segment dual-shell volumetric light beam cone:
+    - Apex at (0, 0, 0) extending 14.0m along -Z
+    - Outer soft atmospheric halo: r = 0.055m at Z = 0 -> r = 1.35m at Z = -14.0m
+    - Inner intense beam core: r = 0.032m at Z = 0 -> r = 0.64m at Z = -14.0m
+    - Normalized UVs: u = radial 0..1, v = axial 0 (apex) to 1 (far tip)
+    - Smooth radial conical normals, 0 non-manifold edges, 0 ngons
+    - Single material slot: VRV_Mat_EmissiveCyan (Unity replaces with VRVideo/ClubLightBeam)
+    """
+    b = UnityMeshBuilder("VRV_Light_VolumetricCone")
+    b.use_weighted_normals = False
+    b.add_volumetric_dual_cone(
+        length=14.0,
+        r_outer_near=0.055,
+        r_outer_far=1.35,
+        r_inner_near=0.032,
+        r_inner_far=0.64,
+        segs=32,
+        mat="VRV_Mat_EmissiveCyan",
+    )
+    mount = {
+        "pivot": "Apex at (0, 0, 0) extending 14.0m along -Z; parent directly to MovingHead_Head at (0, 0, -0.172)",
+        "uv_mapping": "u = radial 0..1 around circumference, v = axial 0.0 (apex Z=0) to 1.0 (far tip Z=-14.0)",
+        "beam_material_slot": "VRV_Mat_EmissiveCyan (replace with VRVideo/ClubLightBeam in Unity)",
+    }
+    return b, mount
+
+
+def build_light_laser_array_bar():
+    """
+    20. VRV_Light_LaserArray_Bar.fbx (~2,000-2,600 tris)
+    1.80m Wide 6-Aperture Pro Club Laser Array Bar:
+    - Y = 0.000 overhead truss C-clamp pivot (dual machined C-clamps + safety loop)
+    - Beveled extruded aluminum housing (VRV_Mat_AnodizedDark) + brushed-titanium end caps to exact 1.80m
+    - Angled front anti-glare visor hood framing 6 deeply recessed optical emitter barrels facing -Z
+    - Each barrel has VRV_Mat_SatinBrass focus collar & recessed VRV_Mat_DarkGlass optic lens
+    - Rear vertical heatsink fins + ILDA/DMX safety key-switch interlock bay
+    - Dual VRV_Mat_EmissiveCyan / VRV_Mat_EmissiveMagenta status LEDs
+    """
+    b = UnityMeshBuilder("VRV_Light_LaserArray_Bar")
+
+    # --- DUAL MACHINED C-CLAMPS + TOP RIGGING RAIL + SAFETY LOOP (Y = 0.000 pivot) ---
+    for sx in (-0.56, 0.56):
+        _add_truss_c_clamp(b, cx=sx, y_saddle=0.0, cz=0.0)
+
+    # Full-length top machined aluminum rigging rail (Y = -0.018)
+    b.add_beveled_box(
+        center=(0.0, -0.018, 0.002), size=(1.38, 0.012, 0.052),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.002, segments=1,
+    )
+    # Central forged safety-cable eye ring at (0, +0.002, +0.068)
+    b.add_tube((0.0, -0.032, 0.068), (0.0, -0.012, 0.068), 0.010, "VRV_Mat_BrushedTitanium", segs=8)
+    safety_ring = [
+        (0.013, -0.0035),
+        (0.019, -0.0035),
+        (0.019, +0.0035),
+        (0.013, +0.0035),
+    ]
+    b.add_lathe(safety_ring, center=(0.0, +0.004, 0.068), mat="VRV_Mat_BrushedTitanium", segs=10, axis="Z", close_loop=True)
+
+    # --- BEVELED EXTRUDED ALUMINUM CHASSIS (exact 1.800m wide, Y = -0.024..-0.172) ---
+    # Octagonal chamfered extrusion along X (Z in [-0.092, +0.092], Y in [-0.172, -0.024])
+    housing_prof_zy = [
+        (-0.074, -0.172),
+        (0.074, -0.172),
+        (0.092, -0.154),
+        (0.092, -0.042),
+        (0.074, -0.024),
+        (-0.074, -0.024),
+        (-0.092, -0.042),
+        (-0.092, -0.154),
+    ]
+    b.add_prism_extrude(
+        housing_prof_zy, depth=1.744, center=(0.0, 0.0, 0.0),
+        mat="VRV_Mat_AnodizedDark", axis="X", bevel=0.005, segments=1, bevel_cap_only=True,
+    )
+    # Machined brushed-titanium sculpted end caps extending total width to exact 1.800m (X = +-0.900)
+    endcap_prof_zy = [
+        (-0.076, -0.175),
+        (0.076, -0.175),
+        (0.095, -0.155),
+        (0.095, -0.041),
+        (0.076, -0.021),
+        (-0.076, -0.021),
+        (-0.095, -0.041),
+        (-0.095, -0.155),
+    ]
+    for sx in (-1.0, 1.0):
+        b.add_prism_extrude(
+            endcap_prof_zy, depth=0.028, center=(sx * 0.886, 0.0, 0.0),
+            mat="VRV_Mat_BrushedTitanium", axis="X", bevel=0.004, segments=1, bevel_cap_only=True,
+        )
+
+    # --- ANGLED FRONT ANTI-GLARE HOOD (extending forward to Z = -0.150, facing -Z) ---
+    # Upper angled brow visor (tilted -14 deg downward over the 6 laser apertures)
+    b.add_beveled_box(
+        center=(0.0, -0.044, -0.118), size=(1.768, 0.012, 0.068),
+        mat="VRV_Mat_AnodizedDark", bevel=0.0025, segments=1, rot=(-14.0, 0.0, 0.0),
+    )
+    # Brushed-titanium front leading edge trim along upper visor
+    b.add_beveled_box(
+        center=(0.0, -0.052, -0.150), size=(1.748, 0.006, 0.006),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.0, segments=0,
+    )
+    # Lower angled anti-glare chin lip
+    b.add_beveled_box(
+        center=(0.0, -0.158, -0.110), size=(1.768, 0.011, 0.052),
+        mat="VRV_Mat_AnodizedDark", bevel=0.002, segments=1, rot=(10.0, 0.0, 0.0),
+    )
+    # Left & right angled hood cheek shields
+    for sx in (-1.0, 1.0):
+        b.add_beveled_box(
+            center=(sx * 0.878, -0.102, -0.112), size=(0.014, 0.116, 0.058),
+            mat="VRV_Mat_AnodizedDark", bevel=0.0025, segments=1,
+        )
+
+    # Recessed matte front optical faceplate behind the 6 emitter turrets
+    b.add_beveled_box(
+        center=(0.0, -0.102, -0.092), size=(1.71, 0.102, 0.008),
+        mat="VRV_Mat_MatteChassis", bevel=0.0, segments=0,
+    )
+
+    # --- 6 DEEPLY RECESSED CYLINDRICAL OPTICAL EMITTER BARRELS FACING -Z ---
+    aperture_xs = (-0.675, -0.405, -0.135, 0.135, 0.405, 0.675)
+    barrel_shroud = [
+        (0.029, -0.092),
+        (0.046, -0.092),
+        (0.042, -0.120),
+        (0.030, -0.120),
+    ]
+    brass_collar = [
+        (0.0345, -0.112),
+        (0.0445, -0.114),
+        (0.0365, -0.1235),
+    ]
+    optic_lens = [
+        (0.0, -0.096),
+        (0.0295, -0.096),
+        (0.0295, -0.102),
+        (0.0, -0.107),
+    ]
+    for ex in aperture_xs:
+        ec = (ex, -0.104, 0.0)
+        b.add_lathe(barrel_shroud, center=ec, mat="VRV_Mat_AnodizedDark", segs=14, axis="Z", close_loop=True)
+        b.add_lathe(brass_collar, center=ec, mat="VRV_Mat_SatinBrass", segs=14, axis="Z", close_loop=True)
+        b.add_lathe(optic_lens, center=ec, mat="VRV_Mat_DarkGlass", segs=8, axis="Z")
+
+    # --- REAR HEATSINK FINS + CENTRAL ILDA/DMX INTERLOCK BAY (Z = +0.092..+0.118) ---
+    for fx in (-0.78, -0.66, -0.54, -0.42, -0.30, 0.30, 0.42, 0.54, 0.66, 0.78):
+        b.add_beveled_box(
+            center=(fx, -0.098, 0.105), size=(0.010, 0.108, 0.026),
+            mat="VRV_Mat_AnodizedDark", bevel=0.0, segments=0,
+        )
+    # Central rear brushed-titanium ILDA / DMX / Key-Switch connector plate
+    b.add_beveled_box(
+        center=(0.0, -0.098, 0.095), size=(0.38, 0.088, 0.010),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.002, segments=1,
+    )
+    # Laser interlock key-switch cylinder (Satin Brass) + twin XLR-5 / PowerCON sockets
+    b.add_tube((0.0, -0.098, 0.096), (0.0, -0.098, 0.112), 0.013, "VRV_Mat_SatinBrass", segs=10)
+    for sx in (-0.11, 0.11):
+        b.add_tube((sx, -0.098, 0.096), (sx, -0.098, 0.108), 0.015, "VRV_Mat_AnodizedDark", segs=8)
+
+    # --- DUAL CYAN / MAGENTA LASER STATUS LEDS ---
+    # Outer left/right cyan DMX-armed vertical indicators on front bezel
+    for sx in (-0.822, 0.822):
+        b.add_beveled_box(
+            center=(sx, -0.104, -0.097), size=(0.010, 0.056, 0.007),
+            mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+        )
+    # Twin central magenta laser-emission active status bars above & below center
+    for sx in (-0.270, 0.0, 0.270):
+        b.add_beveled_box(
+            center=(sx, -0.062, -0.097), size=(0.036, 0.007, 0.006),
+            mat="VRV_Mat_EmissiveMagenta", bevel=0.0, segments=0,
+        )
+
+    mount = {
+        "pivot": "Overhead truss C-clamp inner saddle at (0, 0, 0); hangs downward from truss chord; emitters face -Z",
+        "width_m": 1.800,
+        "aperture_centers_local": [[ex, -0.104, -0.120] for ex in aperture_xs],
+        "laser_fan_origin": {"localPosition": [0.0, -0.104, -0.120], "localRotation": [0.0, 0.0, 0.0]},
+        "lens_material_slot": "VRV_Mat_DarkGlass (exclusive to 6 recessed optical collimator lenses)",
+    }
+    return b, mount
+
+
+def build_light_led_strobe_bar():
+    """
+    21. VRV_Light_LedStrobeBar.fbx (~1,600-2,000 tris)
+    2.20m Wide Tour-Grade 16-Segment RGB Pixel Strobe Bar:
+    - Rear mount plane cleanly at Z = 0.000, emitter face pointing -Z
+    - Ribbed rear heatsink extrusion (VRV_Mat_AnodizedDark)
+    - Articulated VRV_Mat_BrushedTitanium end-cap mounting yokes with lathe-turned locking knobs
+    - 16 physically framed individual beveled LED cell dividers aligned 1:1 with exact planar
+      UV (u = 0..1 across 16 cells, v = 0..1 vertically) on VRV_Mat_EmissiveCyan EXCLUSIVE slot!
+    """
+    b = UnityMeshBuilder("VRV_Light_LedStrobeBar")
+
+    # --- MAIN EXTRUDED ANODIZED ALUMINUM CHASSIS (2.012m wide, Z = -0.110 to -0.014) ---
+    b.add_beveled_box(
+        center=(0.0, 0.0, -0.062), size=(2.012, 0.140, 0.096),
+        mat="VRV_Mat_AnodizedDark", bevel=0.008, segments=2,
+    )
+
+    # --- CONTINUOUS 16-CELL EMITTER WINDOW (VRV_Mat_EmissiveCyan — EXCLUSIVE SLOT!) ---
+    # Exact 1.920m W x 0.096m H -> 16 exact 0.120m x 0.096m cells, u = 0..1 left-to-right, v = 0..1 bottom-to-top
+    b.add_planar_uv_slab(
+        center=(0.0, 0.0, -0.106), size=(1.920, 0.096, 0.012),
+        mat="VRV_Mat_EmissiveCyan", uv_face="-Z", sub_u=16, sub_v=1,
+    )
+
+    # --- 16 PHYSICALLY FRAMED INDIVIDUAL BEVELED LED CELL DIVIDERS ---
+    # Outer stepped proscenium bezel framing exact 1.920m x 0.096m window
+    b.add_hollow_frame(
+        inner_w=1.920, inner_h=0.096, border_w=0.046, border_h=0.022, depth=0.024,
+        center=(0.0, 0.0, -0.118), mat="VRV_Mat_AnodizedDark",
+        bevel=0.003, segments=1, front_inset_w=0.008, front_inset_h=0.005,
+    )
+    # 15 interior beveled cell divider ribs at exact k/16 UV cell boundaries (X = -0.960 + k * 0.120)
+    for k in range(1, 16):
+        dx = -0.960 + k * 0.120
+        b.add_beveled_box(
+            center=(dx, 0.0, -0.118), size=(0.0085, 0.098, 0.018),
+            mat="VRV_Mat_AnodizedDark", bevel=0.0018, segments=1,
+        )
+    # Crisp upper & lower brushed-titanium front trim rails framing the 16-cell array
+    for sy in (-0.068, 0.068):
+        b.add_beveled_box(
+            center=(0.0, sy, -0.124), size=(1.996, 0.008, 0.010),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.0015, segments=1,
+        )
+
+    # --- RIBBED REAR HEATSINK EXTRUSION (flush to max_z = 0.000!) ---
+    # 6 full-span horizontal extruded aluminum heatsink fins along rear face
+    for i in range(6):
+        fy = -0.050 + i * 0.020
+        b.add_beveled_box(
+            center=(0.0, fy, -0.008), size=(1.944, 0.008, 0.016),
+            mat="VRV_Mat_AnodizedDark", bevel=0.0, segments=0,
+        )
+    # Rear centered DMX / PowerCON link boss + subtle magenta DMX-ready status indicator
+    b.add_beveled_box(
+        center=(0.0, 0.0, -0.010), size=(0.240, 0.056, 0.016),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.002, segments=1,
+    )
+    for px in (-0.065, 0.065):
+        b.add_tube((px, 0.0, -0.014), (px, 0.0, -0.001), 0.013, "VRV_Mat_AnodizedDark", segs=8)
+    b.add_beveled_box(
+        center=(0.0, 0.012, -0.0015), size=(0.022, 0.006, 0.003),
+        mat="VRV_Mat_EmissiveMagenta", bevel=0.0, segments=0,
+    )
+
+    # --- ARTICULATED BRUSHED-TITANIUM END-CAP MOUNTING YOKES + LOCKING KNOBS (X = +-1.100) ---
+    for sx in (-1.0, 1.0):
+        # Heavy anodized end-plate cap
+        b.add_beveled_box(
+            center=(sx * 1.016, 0.0, -0.066), size=(0.022, 0.144, 0.118),
+            mat="VRV_Mat_AnodizedDark", bevel=0.004, segments=1,
+        )
+        # Articulated brushed-titanium swivel yoke side arm curving back to Z = 0.000 mount plane
+        b.add_beveled_box(
+            center=(sx * 1.044, 0.016, -0.036), size=(0.018, 0.056, 0.072),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.003, segments=1,
+        )
+        # Rear/top truss-mounting foot plate flush at Z = 0.000 (ready for truss face or clamp!)
+        b.add_beveled_box(
+            center=(sx * 1.018, 0.056, -0.008), size=(0.072, 0.076, 0.016),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.0025, segments=1,
+        )
+        # Lathe-turned knurled tension locking knob protruding cleanly to exact X = +-1.100!
+        knob_prof = [
+            (0.0, sx * 1.052),
+            (0.016, sx * 1.052),
+            (0.016, sx * 1.064),
+            (0.028, sx * 1.067),
+            (0.028, sx * 1.092),
+            (0.023, sx * 1.098),
+            (0.0, sx * 1.098),
+        ]
+        b.add_lathe(knob_prof, center=(0.0, 0.0, -0.054), mat="VRV_Mat_BrushedTitanium", segs=12, axis="X")
+        # Satin-brass center hex tension nut reaching exact X = +-1.100
+        b.add_tube((sx * 1.094, 0.0, -0.054), (sx * 1.100, 0.0, -0.054), 0.010, "VRV_Mat_SatinBrass", segs=6)
+
+    mount = {
+        "pivot": "Rear truss/wall contact plane cleanly at Z = 0.000, centered X=0, Y=0; 16-cell emitter faces -Z",
+        "width_m": 2.200,
+        "emitter_window_size_m": [1.920, 0.096],
+        "cell_count": 16,
+        "uv_mapping": "Exact planar u = 0..1 across 16 physically framed cells, v = 0..1 vertically",
+        "pixel_bar_material_slot": "VRV_Mat_EmissiveCyan (EXCLUSIVE to 16-cell emitter window; replace with VRVideo/ClubLedPixelBar in Unity)",
+    }
+    return b, mount
+
+
+def build_light_dancefloor_tile():
+    """
+    22. VRV_Light_Dancefloor_Tile.fbx (~1,200-1,600 tris)
+    Exact 4.0m x 4.0m Tileable Modular Club LED Dancefloor Deck:
+    - Floor-grounded min_y == 0.000, top surface exact Y = 0.075m
+    - Chamfered VRV_Mat_BrushedTitanium perimeter ramp trim (exact 4.000m x 4.000m outer footprint)
+    - Recessed corner interlock bolts + mid-edge modular cam-lock latches
+    - VRV_Mat_AnodizedDark inner frame cradle & structural sub-floor chassis
+    - Subtle VRV_Mat_EmissiveCyan corner accent strips
+    - Flush recessed 3.82m x 3.82m tempered glass matrix bed (VRV_Mat_DarkGlass EXCLUSIVE slot!)
+      with exact planar UV 0..1 across the 3.82m x 3.82m deck for VRVideo/ClubDancefloor
+    """
+    b = UnityMeshBuilder("VRV_Light_Dancefloor_Tile")
+
+    # --- CHAMFERED BRUSHED-TITANIUM PERIMETER RAMP TRIM (exact 4.000m x 4.000m, Y = 0.000..0.075) ---
+    b.add_horizontal_frame(
+        inner_w=3.872, inner_d=3.872,
+        outer_w_bot=4.000, outer_d_bot=4.000,
+        outer_w_top=3.944, outer_d_top=3.944,
+        y_bot=0.000, y_top=0.075,
+        center_xz=(0.0, 0.0),
+        mat="VRV_Mat_BrushedTitanium",
+        bevel=0.004, segments=2,
+    )
+
+    # --- DARK ANODIZED INNER FRAME CRADLE & STRUCTURAL SUB-CHASSIS ---
+    b.add_horizontal_frame(
+        inner_w=3.820, inner_d=3.820,
+        outer_w_bot=3.876, outer_d_bot=3.876,
+        outer_w_top=3.876, outer_d_top=3.876,
+        y_bot=0.000, y_top=0.0746,
+        center_xz=(0.0, 0.0),
+        mat="VRV_Mat_AnodizedDark",
+        bevel=0.002, segments=1,
+    )
+    # Solid under-floor structural deck chassis (Y = 0.000..0.056)
+    b.add_beveled_box(
+        center=(0.0, 0.028, 0.0), size=(3.840, 0.056, 3.840),
+        mat="VRV_Mat_AnodizedDark", bevel=0.0, segments=0,
+    )
+
+    # --- FLUSH RECESSED 3.82m x 3.82m TEMPERED GLASS MATRIX BED (VRV_Mat_DarkGlass EXCLUSIVE!) ---
+    # Exact top surface at Y = 0.0742 (0.8mm crisp machined recess inside 0.075m rim)
+    # Exact planar UV: u = 0..1 across X in [-1.91, +1.91], v = 0..1 across Z in [-1.91, +1.91]
+    b.add_planar_uv_slab(
+        center=(0.0, 0.0651, 0.0), size=(3.820, 0.0182, 3.820),
+        mat="VRV_Mat_DarkGlass", uv_face="+Y", sub_u=8, sub_v=8,
+    )
+
+    # --- RECESSED CORNER INTERLOCK BOLTS (4 CORNERS) ---
+    for sx in (-1.0, 1.0):
+        for sz in (-1.0, 1.0):
+            # Dark anodized recessed corner lock housing pocket
+            b.add_beveled_box(
+                center=(sx * 1.946, 0.0708, sz * 1.946), size=(0.052, 0.008, 0.052),
+                mat="VRV_Mat_AnodizedDark", bevel=0.002, segments=1,
+            )
+            # Machined brushed-titanium hex interlock socket bolt
+            b.add_tube((sx * 1.946, 0.070, sz * 1.946), (sx * 1.946, 0.0746, sz * 1.946), 0.014, "VRV_Mat_BrushedTitanium", segs=6)
+            # Satin-brass inner alignment pin boss
+            b.add_tube((sx * 1.946, 0.0735, sz * 1.946), (sx * 1.946, 0.0749, sz * 1.946), 0.006, "VRV_Mat_SatinBrass", segs=6)
+
+            # Subtle glowing cyan L-corner accent strips hugging the recessed perimeter lip
+            b.add_beveled_box(
+                center=(sx * 1.760, 0.0738, sz * 1.926), size=(0.280, 0.003, 0.009),
+                mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+            )
+            b.add_beveled_box(
+                center=(sx * 1.926, 0.0738, sz * 1.760), size=(0.009, 0.003, 0.280),
+                mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+            )
+
+    # --- 8 MODULAR SIDE-EDGE CAM-LOCK INTERLOCK PLATES (2 per side) ---
+    for pos in (-0.92, 0.92):
+        for sz in (-1.0, 1.0):
+            b.add_beveled_box(
+                center=(pos, 0.0725, sz * 1.954), size=(0.092, 0.005, 0.024),
+                mat="VRV_Mat_AnodizedDark", bevel=0.0015, segments=1,
+            )
+            b.add_tube((pos, 0.072, sz * 1.954), (pos, 0.0750, sz * 1.954), 0.007, "VRV_Mat_SatinBrass", segs=6)
+        for sx in (-1.0, 1.0):
+            b.add_beveled_box(
+                center=(sx * 1.954, 0.0725, pos), size=(0.024, 0.005, 0.092),
+                mat="VRV_Mat_AnodizedDark", bevel=0.0015, segments=1,
+            )
+            b.add_tube((sx * 1.954, 0.072, pos), (sx * 1.954, 0.0750, pos), 0.007, "VRV_Mat_SatinBrass", segs=6)
+
+    mount = {
+        "pivot": "Floor-grounded tile center (X=0, Y=0, Z=0); exact 4.000m x 4.000m footprint, top surface Y = 0.075m",
+        "glass_deck_size_m": [3.820, 3.820],
+        "glass_top_y": 0.0742,
+        "uv_mapping": "Exact planar u = 0..1 across X [-1.91..+1.91], v = 0..1 across Z [-1.91..+1.91]",
+        "dancefloor_material_slot": "VRV_Mat_DarkGlass (EXCLUSIVE to 3.82m x 3.82m tempered glass matrix bed; replace with VRVideo/ClubDancefloor in Unity)",
+    }
+    return b, mount
+
+
+def build_light_truss_bridge_6m():
+    """
+    23. VRV_Light_TrussBridge_6m.fbx (~2,400-2,800 tris)
+    Overhead 6.0m x 0.36m x 0.36m Pro Aluminum 4-Chord Box-Truss Span:
+    - Exact Y = 0.000 top hoist shackle pivot, truss body extending downward to Y = -0.360m
+    - Centered X in [-3.000, +3.000], Z in [-0.180, +0.180]
+    - 4 main longitudinal chords (VRV_Mat_BrushedTitanium, 48mm OD)
+    - Tubular diagonal zig-zag bracing on ALL 4 SIDES (12 bays) + internal section cross-frames
+    - Conical section-joint coupler sleeves at 2m intervals + reinforced end-coupler junction plates
+    - Top twin forged hoist eye-shackles (at X = +-2.25m, flush to Y = 0.000)
+    - Integrated dark DMX/power cable raceway with retainer clips & power splitter boxes along top inner chord
+    """
+    b = UnityMeshBuilder("VRV_Light_TrussBridge_6m")
+
+    # Exact F34 box-truss chord centers so outer chord & coupler sleeve tangents span exact Y [-0.360, 0.000] & Z [-0.180, +0.180]!
+    r_chord = 0.022
+    r_coupler = 0.026
+    r_lace = 0.011
+    y_top = -r_coupler          # -0.026 -> coupler top outer surface at exact 0.000
+    y_bot = -0.360 + r_coupler  # -0.334 -> coupler bottom outer surface at exact -0.360
+    z_front = -0.180 + r_coupler  # -0.154 -> coupler front outer surface at exact -0.180
+    z_rear = 0.180 - r_coupler    # +0.154 -> coupler rear outer surface at exact +0.180
+    x_span = 2.952              # Clear tube span between end coupler junction plates
+
+    # --- 4 MAIN LONGITUDINAL ALUMINUM CHORDS (VRV_Mat_BrushedTitanium) ---
+    chord_yz = [(y_top, z_front), (y_top, z_rear), (y_bot, z_front), (y_bot, z_rear)]
+    for cy, cz in chord_yz:
+        b.add_tube((-x_span, cy, cz), (x_span, cy, cz), r_chord, "VRV_Mat_BrushedTitanium", segs=10)
+
+    # --- 12 BAYS OF TUBULAR DIAGONAL ZIG-ZAG BRACING ON ALL 4 SIDES ---
+    n_bays = 12
+    x0_lace = -2.928
+    x1_lace = 2.928
+    bay_dx = (x1_lace - x0_lace) / n_bays
+    for k in range(n_bays):
+        xa = x0_lace + k * bay_dx
+        xb = xa + bay_dx
+        if k % 2 == 0:
+            # Front (-Z) zig-zag
+            b.add_tube((xa, y_bot, z_front), (xb, y_top, z_front), r_lace, "VRV_Mat_BrushedTitanium", segs=6)
+            # Rear (+Z) zig-zag
+            b.add_tube((xa, y_top, z_rear), (xb, y_bot, z_rear), r_lace, "VRV_Mat_BrushedTitanium", segs=6)
+            # Top (+Y) zig-zag
+            b.add_tube((xa, y_top, z_front), (xb, y_top, z_rear), r_lace, "VRV_Mat_BrushedTitanium", segs=6)
+            # Bottom (-Y) zig-zag
+            b.add_tube((xa, y_bot, z_rear), (xb, y_bot, z_front), r_lace, "VRV_Mat_BrushedTitanium", segs=6)
+        else:
+            b.add_tube((xa, y_top, z_front), (xb, y_bot, z_front), r_lace, "VRV_Mat_BrushedTitanium", segs=6)
+            b.add_tube((xa, y_bot, z_rear), (xb, y_top, z_rear), r_lace, "VRV_Mat_BrushedTitanium", segs=6)
+            b.add_tube((xa, y_top, z_rear), (xb, y_top, z_front), r_lace, "VRV_Mat_BrushedTitanium", segs=6)
+            b.add_tube((xa, y_bot, z_front), (xb, y_bot, z_rear), r_lace, "VRV_Mat_BrushedTitanium", segs=6)
+
+    # --- INTERNAL SQUARE CROSS-BRACE FRAMES AT 2M SECTION JOINTS & ENDS ---
+    for jx in (-2.928, -0.976, 0.976, 2.928):
+        b.add_tube((jx, y_bot, z_front), (jx, y_top, z_front), r_lace, "VRV_Mat_BrushedTitanium", segs=5)
+        b.add_tube((jx, y_bot, z_rear), (jx, y_top, z_rear), r_lace, "VRV_Mat_BrushedTitanium", segs=5)
+        b.add_tube((jx, y_top, z_front), (jx, y_top, z_rear), r_lace, "VRV_Mat_BrushedTitanium", segs=5)
+        b.add_tube((jx, y_bot, z_front), (jx, y_bot, z_rear), r_lace, "VRV_Mat_BrushedTitanium", segs=5)
+
+    # --- CONICAL SECTION-JOINT SPIGOT COUPLER SLEEVES AT 2M JOINTS (X = +-0.976) ---
+    for jx in (-0.976, 0.976):
+        for cy, cz in chord_yz:
+            b.add_tube((jx - 0.048, cy, cz), (jx + 0.048, cy, cz), r_coupler, "VRV_Mat_AnodizedDark", segs=6)
+        # Satin-brass R-clip locking pins on front visible chords (flush inside Z = -0.180)
+        for cy in (y_top, y_bot):
+            b.add_tube((jx, cy, z_front - 0.025), (jx, cy, z_front + 0.025), 0.005, "VRV_Mat_SatinBrass", segs=6)
+
+    # --- REINFORCED END-COUPLER JUNCTION PLATES (exact X = +-3.000m!) ---
+    for sx in (-1.0, 1.0):
+        # Heavy anodized outer end junction frame (0.360m x 0.360m square)
+        b.add_hollow_frame(
+            inner_w=0.256, inner_h=0.256, border_w=0.052, border_h=0.052, depth=0.036,
+            center=(sx * 2.974, -0.180, 0.0), mat="VRV_Mat_AnodizedDark",
+            bevel=0.004, segments=1, rot=(0.0, 90.0, 0.0),
+        )
+        # 4 machined conical end-spigot coupler bosses reaching exact X = +-3.000
+        for cy, cz in chord_yz:
+            b.add_tube((sx * 2.956, cy, cz), (sx * 3.000, cy, cz), 0.021, "VRV_Mat_BrushedTitanium", segs=6)
+
+    # --- TOP TWIN HOIST EYE-SHACKLES (X = +-2.25m, top crown flush at Y = 0.000!) ---
+    for hx in (-2.25, 2.25):
+        # Heavy anodized spreader clamp bar locked across both top chords
+        b.add_beveled_box(
+            center=(hx, -0.048, 0.0), size=(0.068, 0.026, 0.348),
+            mat="VRV_Mat_AnodizedDark", bevel=0.003, segments=1,
+        )
+        # Twin clamp U-straps hugging the top chords (flush to Y = 0.000 & Z = +-0.180)
+        for cz in (z_front, z_rear):
+            b.add_beveled_box(
+                center=(hx, -0.026, cz), size=(0.054, 0.052, 0.052),
+                mat="VRV_Mat_AnodizedDark", bevel=0.002, segments=1,
+            )
+        # Forged brushed-titanium hoist shackle eye ring (center at Y = -0.024, top crown flush at exact Y = 0.000!)
+        shackle_ring = [
+            (0.017, -0.0055),
+            (0.024, -0.0055),
+            (0.024, +0.0055),
+            (0.017, +0.0055),
+        ]
+        b.add_lathe(shackle_ring, center=(hx, -0.024, 0.0), mat="VRV_Mat_BrushedTitanium", segs=12, axis="Z", close_loop=True)
+        # Satin-brass forged shackle load pin
+        b.add_tube((hx, -0.046, -0.022), (hx, -0.046, 0.022), 0.007, "VRV_Mat_SatinBrass", segs=6)
+
+    # --- INTEGRATED DARK DMX/POWER CABLE RACEWAY ALONG TOP INNER CHORD ---
+    # Dark anodized aluminum cable tray tucked cleanly along Y = -0.072, Z = +0.106
+    b.add_beveled_box(
+        center=(0.0, -0.074, 0.106), size=(5.72, 0.022, 0.054),
+        mat="VRV_Mat_AnodizedDark", bevel=0.002, segments=1,
+    )
+    # Twin trunk PowerCON & DMX signal conduit cables laid cleanly inside tray
+    b.add_tube((-2.84, -0.058, 0.095), (2.84, -0.058, 0.095), 0.008, "VRV_Mat_MatteChassis", segs=6)
+    b.add_tube((-2.84, -0.058, 0.116), (2.84, -0.058, 0.116), 0.007, "VRV_Mat_MatteChassis", segs=6)
+    # 7 brushed-titanium cable retainer tie-straps spaced evenly along the span
+    for tx in (-2.40, -1.60, -0.80, 0.0, 0.80, 1.60, 2.40):
+        b.add_beveled_box(
+            center=(tx, -0.062, 0.106), size=(0.018, 0.032, 0.060),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.0, segments=0,
+        )
+    # 2 truss-mounted DMX/PowerCON distribution splitter boxes with subtle cyan power-good LEDs
+    for dx in (-1.45, 1.45):
+        b.add_beveled_box(
+            center=(dx, -0.074, 0.076), size=(0.220, 0.056, 0.064),
+            mat="VRV_Mat_AnodizedDark", bevel=0.003, segments=1,
+        )
+        b.add_beveled_box(
+            center=(dx, -0.074, 0.043), size=(0.048, 0.007, 0.005),
+            mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+        )
+
+    mount = {
+        "pivot": "Top hoist shackle pivot at (0, 0, 0); exact 6.000m x 0.360m x 0.360m truss spans Y [-0.360, 0.000], X [-3.0, +3.0], Z [-0.18, +0.18]",
+        "hoist_shackle_xs": [-2.25, 2.25],
+        "bottom_chord_clamp_y": -0.360,
+        "bottom_chord_zs": [-0.156, 0.156],
+        "front_face_z": -0.180,
+        "recommended_truss_rig_mounts": {
+            "moving_heads": [[-2.55, -0.360, -0.156], [-1.32, -0.360, -0.156], [1.32, -0.360, -0.156], [2.55, -0.360, -0.156]],
+            "laser_array_bar": [0.0, -0.360, -0.156],
+            "led_strobe_bars": [[-1.72, -0.180, -0.180], [1.72, -0.180, -0.180]],
+        },
+    }
+    return b, mount
+
+
 MODEL_REGISTRY = [
     ("VRV_ModernGlass_Frame", build_modern_glass_frame, 1.0),
     ("VRV_ModernGlass_Soundbar", build_modern_glass_soundbar, 1.0),
@@ -2338,6 +3647,15 @@ MODEL_REGISTRY = [
     ("VRV_PortableTablet_Dock", build_portable_tablet_dock, 2.0),
     ("VRV_SecondaryMonitor", build_secondary_monitor, 1.0),
     ("VRV_TabletopQrStand", build_tabletop_qr_stand, 2.0),
+    # v2.5.0 Club & Disco Lightshow Hardware Models (8 new sculpted PBR fixtures)
+    ("VRV_Light_MovingHead_Base", build_light_moving_head_base, 2.0),
+    ("VRV_Light_MovingHead_Yoke", build_light_moving_head_yoke, 2.0),
+    ("VRV_Light_MovingHead_Head", build_light_moving_head_head, 2.0),
+    ("VRV_Light_VolumetricCone", build_light_volumetric_cone, 1.0),
+    ("VRV_Light_LaserArray_Bar", build_light_laser_array_bar, 1.0),
+    ("VRV_Light_LedStrobeBar", build_light_led_strobe_bar, 1.0),
+    ("VRV_Light_Dancefloor_Tile", build_light_dancefloor_tile, 0.5),
+    ("VRV_Light_TrussBridge_6m", build_light_truss_bridge_6m, 0.5),
 ]
 
 
@@ -2555,6 +3873,8 @@ def render_studio_contact_sheet(out_dir: Path, sheet_path: Path):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene = bpy.context.scene
         scene.render.engine = "BLENDER_EEVEE"
+        if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
+            scene.eevee.taa_render_samples = 64
         scene.render.resolution_x = pw
         scene.render.resolution_y = ph
         scene.render.resolution_percentage = 100
@@ -2700,16 +4020,472 @@ def render_studio_contact_sheet(out_dir: Path, sheet_path: Path):
         pass
 
 
+def _make_volumetric_beam_preview_mat(name: str, rgb: tuple):
+    """Create a procedural UV + Fresnel translucent volumetric beam shader for studio contact sheet."""
+    mat = bpy.data.materials.new(name=name)
+    if bpy.app.version < (5, 0, 0):
+        mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    transp = nt.nodes.new("ShaderNodeBsdfTransparent")
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = (rgb[0], rgb[1], rgb[2], 1.0)
+    emit.inputs["Strength"].default_value = 4.5
+
+    # UV v = 0 (apex) to 1 (far tip) axial falloff
+    uv_node = nt.nodes.new("ShaderNodeUVMap")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(uv_node.outputs["UV"], sep.inputs["Vector"])
+
+    # Soft apex ramp: smoothstep 0.0 -> 0.04
+    ramp_near = nt.nodes.new("ShaderNodeMapRange")
+    ramp_near.inputs["From Min"].default_value = 0.0
+    ramp_near.inputs["From Max"].default_value = 0.04
+    ramp_near.inputs["To Min"].default_value = 0.0
+    ramp_near.inputs["To Max"].default_value = 1.0
+    ramp_near.clamp = True
+    nt.links.new(sep.outputs["Y"], ramp_near.inputs["Value"])
+
+    # Soft far fade: 0.10 -> 0.85 fades cleanly to 0
+    ramp_far = nt.nodes.new("ShaderNodeMapRange")
+    ramp_far.inputs["From Min"].default_value = 0.08
+    ramp_far.inputs["From Max"].default_value = 0.82
+    ramp_far.inputs["To Min"].default_value = 1.0
+    ramp_far.inputs["To Max"].default_value = 0.0
+    ramp_far.clamp = True
+    nt.links.new(sep.outputs["Y"], ramp_far.inputs["Value"])
+
+    # Facing Fresnel edge softness
+    lw = nt.nodes.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = 0.35
+    inv_f = nt.nodes.new("ShaderNodeMath")
+    inv_f.operation = "SUBTRACT"
+    inv_f.inputs[0].default_value = 1.0
+    nt.links.new(lw.outputs["Facing"], inv_f.inputs[1])
+
+    pow_f = nt.nodes.new("ShaderNodeMath")
+    pow_f.operation = "POWER"
+    pow_f.inputs[1].default_value = 1.8
+    nt.links.new(inv_f.outputs["Value"], pow_f.inputs[0])
+
+    mul1 = nt.nodes.new("ShaderNodeMath")
+    mul1.operation = "MULTIPLY"
+    nt.links.new(ramp_near.outputs["Result"], mul1.inputs[0])
+    nt.links.new(ramp_far.outputs["Result"], mul1.inputs[1])
+
+    mul2 = nt.nodes.new("ShaderNodeMath")
+    mul2.operation = "MULTIPLY"
+    nt.links.new(mul1.outputs["Value"], mul2.inputs[0])
+    nt.links.new(pow_f.outputs["Value"], mul2.inputs[1])
+
+    mul_alpha = nt.nodes.new("ShaderNodeMath")
+    mul_alpha.operation = "MULTIPLY"
+    mul_alpha.inputs[1].default_value = 0.42
+    nt.links.new(mul2.outputs["Value"], mul_alpha.inputs[0])
+
+    nt.links.new(mul_alpha.outputs["Value"], mix.inputs["Fac"])
+    nt.links.new(transp.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(emit.outputs["Emission"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    # Use smooth blended transparency in Blender 4.2+/5.3 EEVEE (zero dither grain!)
+    if hasattr(mat, "surface_render_method"):
+        mat.surface_render_method = "BLENDED"
+    if hasattr(mat, "use_backface_culling"):
+        mat.use_backface_culling = False
+    return mat
+
+
+def _make_led_pixel_bar_preview_mat():
+    """Procedural 16-cell Cyan-to-Magenta UV verification material for LedStrobeBar contact sheet."""
+    mat = bpy.data.materials.new(name="Preview_LedPixelBar")
+    if bpy.app.version < (5, 0, 0):
+        mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    uv_node = nt.nodes.new("ShaderNodeUVMap")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(uv_node.outputs["UV"], sep.inputs["Vector"])
+
+    # Quantize u * 16 to verify exact 1:1 alignment with the 16 physical beveled dividers!
+    mul16 = nt.nodes.new("ShaderNodeMath")
+    mul16.operation = "MULTIPLY"
+    mul16.inputs[1].default_value = 16.0
+    nt.links.new(sep.outputs["X"], mul16.inputs[0])
+
+    flr = nt.nodes.new("ShaderNodeMath")
+    flr.operation = "FLOOR"
+    nt.links.new(mul16.outputs["Value"], flr.inputs[0])
+
+    div16 = nt.nodes.new("ShaderNodeMath")
+    div16.operation = "DIVIDE"
+    div16.inputs[1].default_value = 15.0
+    nt.links.new(flr.outputs["Value"], div16.inputs[0])
+
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0.04, 0.88, 1.0, 1.0)
+    e_mid = ramp.color_ramp.elements.new(0.5)
+    e_mid.color = (0.45, 0.25, 1.0, 1.0)
+    ramp.color_ramp.elements[2].position = 1.0
+    ramp.color_ramp.elements[2].color = (1.0, 0.12, 0.68, 1.0)
+    nt.links.new(div16.outputs["Value"], ramp.inputs["Fac"])
+
+    bsdf.inputs["Roughness"].default_value = 0.12
+    bsdf.inputs["Metallic"].default_value = 0.05
+    nt.links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    if "Emission Color" in bsdf.inputs:
+        nt.links.new(ramp.outputs["Color"], bsdf.inputs["Emission Color"])
+    if "Emission Strength" in bsdf.inputs:
+        bsdf.inputs["Emission Strength"].default_value = 3.8
+    return mat
+
+
+def _make_dancefloor_preview_mat():
+    """Procedural 8x8 reflective LED glass grid preview material verifying planar UV 0..1 on Dancefloor."""
+    mat = bpy.data.materials.new(name="Preview_DancefloorDeck")
+    if bpy.app.version < (5, 0, 0):
+        mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    uv_node = nt.nodes.new("ShaderNodeUVMap")
+
+    # 8x8 tile checker/brick grid directly in UV space [0, 1] x [0, 1]
+    brick = nt.nodes.new("ShaderNodeTexBrick")
+    brick.offset = 0.0
+    brick.inputs["Scale"].default_value = 8.0
+    brick.inputs["Brick Width"].default_value = 1.0
+    brick.inputs["Row Height"].default_value = 1.0
+    brick.inputs["Mortar Size"].default_value = 0.06
+    brick.inputs["Mortar Smooth"].default_value = 0.04
+    brick.inputs["Color1"].default_value = (0.04, 0.72, 0.92, 1.0)
+    brick.inputs["Color2"].default_value = (0.88, 0.12, 0.62, 1.0)
+    brick.inputs["Mortar"].default_value = (0.015, 0.018, 0.025, 1.0)
+    nt.links.new(uv_node.outputs["UV"], brick.inputs["Vector"])
+
+    # Radial distance from deck center (0.5, 0.5) for kickwave glow ring
+    sub_c = nt.nodes.new("ShaderNodeVectorMath")
+    sub_c.operation = "SUBTRACT"
+    sub_c.inputs[1].default_value = (0.5, 0.5, 0.0)
+    nt.links.new(uv_node.outputs["UV"], sub_c.inputs[0])
+
+    vlen = nt.nodes.new("ShaderNodeVectorMath")
+    vlen.operation = "LENGTH"
+    nt.links.new(sub_c.outputs["Vector"], vlen.inputs[0])
+
+    ring_ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ring_ramp.color_ramp.elements[0].position = 0.0
+    ring_ramp.color_ramp.elements[0].color = (0.85, 0.85, 0.85, 1.0)
+    e1 = ring_ramp.color_ramp.elements.new(0.28)
+    e1.color = (0.28, 0.28, 0.28, 1.0)
+    e2 = ring_ramp.color_ramp.elements.new(0.38)
+    e2.color = (1.0, 1.0, 1.0, 1.0)
+    ring_ramp.color_ramp.elements[3].position = 0.52
+    ring_ramp.color_ramp.elements[3].color = (0.22, 0.22, 0.22, 1.0)
+    nt.links.new(vlen.outputs["Value"], ring_ramp.inputs["Fac"])
+
+    # Multiply tile color by radial pulse & zero out mortar emission
+    inv_mortar = nt.nodes.new("ShaderNodeMath")
+    inv_mortar.operation = "SUBTRACT"
+    inv_mortar.inputs[0].default_value = 1.0
+    nt.links.new(brick.outputs["Fac"], inv_mortar.inputs[1])
+
+    mul_em = nt.nodes.new("ShaderNodeMath")
+    mul_em.operation = "MULTIPLY"
+    nt.links.new(ring_ramp.outputs["Color"], mul_em.inputs[0])
+    nt.links.new(inv_mortar.outputs["Value"], mul_em.inputs[1])
+
+    mul_str = nt.nodes.new("ShaderNodeMath")
+    mul_str.operation = "MULTIPLY"
+    mul_str.inputs[1].default_value = 2.6
+    nt.links.new(mul_em.outputs["Value"], mul_str.inputs[0])
+
+    bsdf.inputs["Base Color"].default_value = (0.025, 0.032, 0.048, 1.0)
+    bsdf.inputs["Metallic"].default_value = 0.15
+    bsdf.inputs["Roughness"].default_value = 0.08
+    if "Emission Color" in bsdf.inputs:
+        nt.links.new(brick.outputs["Color"], bsdf.inputs["Emission Color"])
+    if "Emission Strength" in bsdf.inputs:
+        nt.links.new(mul_str.outputs["Value"], bsdf.inputs["Emission Strength"])
+    return mat
+
+
+def render_lightshow_contact_sheet(out_dir: Path, sheet_path: Path):
+    """
+    Render a crisp 2048x1152 (3x2) Blender 5.3 Studio Contact Sheet PNG showcasing all 8
+    v2.5.0 club lightshow hardware models with studio 3-point lighting, exact Unity kinematic
+    assemblies, and procedural UV-verification preview shaders on beam/pixel-bar/dancefloor.
+    """
+    import tempfile
+
+    pw, ph = 664, 552
+    tmp_dir = Path(tempfile.mkdtemp(prefix="vrv_lightsheet_"))
+    panel_files = []
+
+    def spawn_fbx(model_name, local_pos_u, local_rot_u=(0.0, 0.0, 0.0), parent_obj=None, mats=None, slot_overrides=None):
+        fbx_p = out_dir / f"{model_name}.fbx"
+        before = set(bpy.context.scene.objects)
+        bpy.ops.import_scene.fbx(filepath=str(fbx_p))
+        added = [o for o in bpy.context.scene.objects if o not in before]
+        holder = bpy.data.objects.new(f"Holder_{model_name}", None)
+        bpy.context.collection.objects.link(holder)
+        if parent_obj is not None:
+            holder.parent = parent_obj
+        holder.location = u2b(*local_pos_u)
+        holder.rotation_mode = "XYZ"
+        holder.rotation_euler = (math.radians(local_rot_u[0]), 0.0, -math.radians(local_rot_u[1]))
+        for o in added:
+            if o.type == "MESH" and mats:
+                for sl_idx, m in enumerate(o.data.materials):
+                    if m is not None:
+                        base_n = m.name.split(".")[0]
+                        if slot_overrides and base_n in slot_overrides:
+                            o.data.materials[sl_idx] = slot_overrides[base_n]
+                        elif base_n in mats:
+                            o.data.materials[sl_idx] = mats[base_n]
+            o.parent = holder
+        return holder
+
+    def spawn_moving_head_rig(base_pos_u, base_yaw_deg=0.0, pan_deg=0.0, tilt_deg=-22.0, parent_obj=None, mats=None, beam_mat=None, beam_scale_z=0.22):
+        base_h = spawn_fbx("VRV_Light_MovingHead_Base", base_pos_u, (0.0, base_yaw_deg, 0.0), parent_obj, mats)
+        yoke_h = spawn_fbx("VRV_Light_MovingHead_Yoke", (0.0, -0.170, 0.0), (0.0, pan_deg, 0.0), base_h, mats)
+        head_h = spawn_fbx("VRV_Light_MovingHead_Head", (0.0, -0.260, 0.0), (tilt_deg, 0.0, 0.0), yoke_h, mats)
+        if beam_mat is not None:
+            cone_h = spawn_fbx(
+                "VRV_Light_VolumetricCone", (0.0, 0.0, -0.172), (0.0, 0.0, 0.0),
+                head_h, mats, slot_overrides={"VRV_Mat_EmissiveCyan": beam_mat},
+            )
+            # In Blender space, Unity -Z is Blender +Y, so scale Y to adjust preview cone reach in closeups
+            cone_h.scale = (1.0, beam_scale_z, 1.0)
+        return base_h
+
+    def setup_panel_scene(cam_u, target_u, lens, show_floor=True, floor_y=0.0):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        scene = bpy.context.scene
+        scene.render.engine = "BLENDER_EEVEE"
+        if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
+            scene.eevee.taa_render_samples = 64
+        scene.render.resolution_x = pw
+        scene.render.resolution_y = ph
+        scene.render.resolution_percentage = 100
+        scene.render.image_settings.file_format = "PNG"
+
+        world = bpy.data.worlds.new("LightStudioWorld")
+        scene.world = world
+        if bpy.app.version < (5, 0, 0):
+            world.use_nodes = True
+        bg = world.node_tree.nodes.get("Background") if world.node_tree else None
+        if bg:
+            bg.inputs["Color"].default_value = (0.042, 0.052, 0.072, 1.0)
+            bg.inputs["Strength"].default_value = 1.05
+
+        mats = create_materials()
+        if show_floor:
+            bpy.ops.mesh.primitive_plane_add(size=30.0, location=(0.0, 0.0, floor_y - 0.002))
+            fl = bpy.context.active_object
+            fm = bpy.data.materials.new("StudioFloor")
+            if bpy.app.version < (5, 0, 0):
+                fm.use_nodes = True
+            fb = fm.node_tree.nodes.get("Principled BSDF") if fm.node_tree else None
+            if fb:
+                fb.inputs["Base Color"].default_value = (0.068, 0.078, 0.098, 1.0)
+                fb.inputs["Roughness"].default_value = 0.48
+                fb.inputs["Metallic"].default_value = 0.14
+            fl.data.materials.append(fm)
+
+        # High-contrast 3-point + low rim studio lighting so anodized aluminum & titanium bevels pop
+        def add_area(name, pos_u, energy, size, color):
+            ld = bpy.data.lights.new(name=name, type="AREA")
+            ld.energy = energy
+            ld.size = size
+            ld.color = color
+            lo = bpy.data.objects.new(name=name, object_data=ld)
+            bpy.context.collection.objects.link(lo)
+            lo.location = u2b(*pos_u)
+            lo.rotation_euler = (u2b(*target_u) - lo.location).to_track_quat("-Z", "Y").to_euler()
+
+        cam_dist = (Vector(cam_u) - Vector(target_u)).length
+        e_scale = max(0.18, (cam_dist / 3.0) ** 2)
+        tx, ty, tz = target_u
+        add_area("KeyLight", (tx - cam_dist * 0.85, ty + cam_dist * 0.95, tz - cam_dist * 0.85), 1050 * e_scale, cam_dist * 0.65, (1.0, 0.97, 0.93))
+        add_area("FillLight", (tx + cam_dist * 1.05, ty + cam_dist * 0.55, tz - cam_dist * 0.80), 560 * e_scale, cam_dist * 0.90, (0.76, 0.88, 1.0))
+        add_area("RimLight", (tx + cam_dist * 0.15, ty + cam_dist * 1.15, tz + cam_dist * 0.95), 780 * e_scale, cam_dist * 0.70, (0.84, 0.94, 1.0))
+        add_area("UnderBounce", (tx, ty - cam_dist * 0.75, tz - cam_dist * 0.65), 240 * e_scale, cam_dist * 0.85, (0.70, 0.82, 0.98))
+
+        cd = bpy.data.cameras.new("StudioCam")
+        cd.lens = lens
+        cd.clip_start = 0.01
+        cd.clip_end = 100.0
+        co = bpy.data.objects.new("StudioCam", cd)
+        bpy.context.collection.objects.link(co)
+        co.location = u2b(*cam_u)
+        co.rotation_euler = (u2b(*target_u) - co.location).to_track_quat("-Z", "Y").to_euler()
+        scene.camera = co
+        return scene, mats
+
+    # --- PANEL 1: Assembled MovingHead Hero (Front 3/4 + Smooth Volumetric Beam, and Rear 3/4 +45deg Tilt Clearance Check!) ---
+    scene, mats = setup_panel_scene(cam_u=(-0.64, 0.42, -1.36), target_u=(0.01, 0.36, 0.0), lens=42.0, floor_y=-0.12)
+    beam_cyan = _make_volumetric_beam_preview_mat("BeamCyan", (0.06, 0.90, 1.0))
+    # Short truss pipe bar above both fixtures showing real C-clamp engagement!
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.022, depth=1.18, location=u2b(0.0, 0.722, 0.0), rotation=(0.0, math.pi * 0.5, 0.0))
+    bar_obj = bpy.context.active_object
+    bar_obj.data.materials.append(mats["VRV_Mat_BrushedTitanium"])
+    spawn_moving_head_rig((-0.26, 0.70, 0.0), base_yaw_deg=12.0, pan_deg=18.0, tilt_deg=-22.0, mats=mats, beam_mat=beam_cyan, beam_scale_z=0.14)
+    # Rear-3/4 inspection fixture tilted +45 deg upward (no cone) to showcase rear fan grille, XLR/PowerCON plate & zero yoke clipping!
+    spawn_moving_head_rig((0.28, 0.70, 0.0), base_yaw_deg=152.0, pan_deg=-16.0, tilt_deg=45.0, mats=mats, beam_mat=None)
+    p1 = tmp_dir / "p1_movinghead_assembled.png"
+    scene.render.filepath = str(p1)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p1)
+
+    # --- PANEL 2: MovingHead 3-Part Macro Study (Base, Yoke, Head spaced cleanly with zero crop/overlap) ---
+    scene, mats = setup_panel_scene(cam_u=(-0.30, 0.36, -1.54), target_u=(-0.02, 0.16, 0.0), lens=42.0, floor_y=-0.04)
+    spawn_fbx("VRV_Light_MovingHead_Base", (-0.42, 0.20, 0.02), (0.0, -24.0, 0.0), mats=mats)
+    spawn_fbx("VRV_Light_MovingHead_Yoke", (0.00, 0.33, 0.00), (0.0, -24.0, 0.0), mats=mats)
+    spawn_fbx("VRV_Light_MovingHead_Head", (0.40, 0.14, -0.02), (-10.0, -38.0, 0.0), mats=mats)
+    p2 = tmp_dir / "p2_movinghead_parts.png"
+    scene.render.filepath = str(p2)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p2)
+
+    # --- PANEL 3: VRV_Light_LaserArray_Bar (1.80m 6-Aperture Laser Bar — Full Width Front + Rear Heatsink View) ---
+    scene, mats = setup_panel_scene(cam_u=(-0.78, 0.44, -2.28), target_u=(0.0, 0.28, 0.04), lens=40.0, floor_y=-0.06)
+    spawn_fbx("VRV_Light_LaserArray_Bar", (0.0, 0.21, -0.10), (0.0, -12.0, 0.0), mats=mats)
+    # Second bar tilted behind showing rear cooling fins, ILDA/DMX bay & safety key-switch
+    spawn_fbx("VRV_Light_LaserArray_Bar", (0.02, 0.56, 0.18), (0.0, 168.0, 0.0), mats=mats)
+    p3 = tmp_dir / "p3_laser_array.png"
+    scene.render.filepath = str(p3)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p3)
+
+    # --- PANEL 4: VRV_Light_LedStrobeBar (2.20m 16-Segment RGB Pixel Bar — Full Width UV Alignment + Rear Fins) ---
+    scene, mats = setup_panel_scene(cam_u=(-0.92, 0.44, -2.76), target_u=(0.0, 0.24, 0.04), lens=40.0, floor_y=-0.06)
+    led_prev = _make_led_pixel_bar_preview_mat()
+    spawn_fbx(
+        "VRV_Light_LedStrobeBar", (0.0, 0.14, -0.06), (0.0, -12.0, 0.0),
+        mats=mats, slot_overrides={"VRV_Mat_EmissiveCyan": led_prev},
+    )
+    # Rear view bar above showing horizontal extruded heatsink fins & articulated end yokes
+    spawn_fbx(
+        "VRV_Light_LedStrobeBar", (0.02, 0.50, 0.18), (0.0, 168.0, 0.0),
+        mats=mats, slot_overrides={"VRV_Mat_EmissiveCyan": led_prev},
+    )
+    p4 = tmp_dir / "p4_led_strobe_bar.png"
+    scene.render.filepath = str(p4)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p4)
+
+    # --- PANEL 5: VRV_Light_Dancefloor_Tile (4m x 4m Modular Tile — All 4 Mitered Corners & Interlocks Visible) ---
+    scene, mats = setup_panel_scene(cam_u=(-3.75, 3.15, -4.35), target_u=(0.0, 0.02, 0.0), lens=38.0, floor_y=0.0)
+    df_prev = _make_dancefloor_preview_mat()
+    spawn_fbx(
+        "VRV_Light_Dancefloor_Tile", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0),
+        mats=mats, slot_overrides={"VRV_Mat_DarkGlass": df_prev},
+    )
+    p5 = tmp_dir / "p5_dancefloor_tile.png"
+    scene.render.filepath = str(p5)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p5)
+
+    # --- PANEL 6: Complete 6m Overhead Truss Rig Assembly (TrussBridge_6m + 4 MovingHeads + Laser + 2 LED Bars + Dancefloor!) ---
+    scene, mats = setup_panel_scene(cam_u=(-4.15, 2.55, -6.35), target_u=(0.0, 2.08, -0.08), lens=35.0, floor_y=0.0)
+    beam_cyan = _make_volumetric_beam_preview_mat("RigBeamCyan", (0.06, 0.90, 1.0))
+    beam_mag = _make_volumetric_beam_preview_mat("RigBeamMag", (1.0, 0.14, 0.72))
+    led_prev = _make_led_pixel_bar_preview_mat()
+    df_prev = _make_dancefloor_preview_mat()
+
+    # Dancefloor centered on ground Y = 0.0
+    spawn_fbx(
+        "VRV_Light_Dancefloor_Tile", (0.0, 0.0, -0.40), (0.0, 0.0, 0.0),
+        mats=mats, slot_overrides={"VRV_Mat_DarkGlass": df_prev},
+    )
+    # 6m Overhead Truss Bridge at Y = 4.15m
+    truss_h = spawn_fbx("VRV_Light_TrussBridge_6m", (0.0, 4.15, 0.0), (0.0, 0.0, 0.0), mats=mats)
+    # 4 Phased Moving Heads clamped directly onto bottom front chord (Y = -0.360, Z = -0.156)
+    mh_specs = [
+        (-2.55, 22.0, -48.0, beam_cyan),
+        (-1.32, 10.0, -56.0, beam_mag),
+        (1.32, -10.0, -56.0, beam_mag),
+        (2.55, -22.0, -48.0, beam_cyan),
+    ]
+    for mx, pan_d, tilt_d, bmat in mh_specs:
+        spawn_moving_head_rig(
+            (mx, -0.360, -0.156), base_yaw_deg=0.0, pan_deg=pan_d, tilt_deg=tilt_d,
+            parent_obj=truss_h, mats=mats, beam_mat=bmat, beam_scale_z=0.32,
+        )
+    # 1 Center Laser Array Bar clamped onto bottom front chord at X = 0.0
+    spawn_fbx("VRV_Light_LaserArray_Bar", (0.0, -0.360, -0.156), (0.0, 0.0, 0.0), parent_obj=truss_h, mats=mats)
+    # 2 Flanking LED Strobe Bars flush-mounted on truss front face (Z = -0.180, Y = -0.180)
+    for lx in (-1.72, 1.72):
+        spawn_fbx(
+            "VRV_Light_LedStrobeBar", (lx, -0.180, -0.180), (0.0, 0.0, 0.0),
+            parent_obj=truss_h, mats=mats, slot_overrides={"VRV_Mat_EmissiveCyan": led_prev},
+        )
+    p6 = tmp_dir / "p6_full_truss_rig.png"
+    scene.render.filepath = str(p6)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p6)
+
+    # Composite exact 2048x1152 (3x2) studio contact sheet PNG
+    cols, rows = 3, 2
+    gap_x, gap_y = 14, 16
+    total_w = cols * pw + (cols + 1) * gap_x  # 3*664 + 4*14 = 2048 exact
+    total_h = rows * ph + (rows + 1) * gap_y  # 2*552 + 3*16 = 1152 exact
+
+    sheet_img = bpy.data.images.new("LightshowContactSheet", width=total_w, height=total_h, alpha=False)
+    bg_pixel = [0.045, 0.055, 0.078, 1.0]
+    buf = bg_pixel * (total_w * total_h)
+
+    for idx, pfile in enumerate(panel_files):
+        img = bpy.data.images.load(str(pfile))
+        src = list(img.pixels)
+        col = idx % cols
+        row = idx // cols
+        dest_x0 = gap_x + col * (pw + gap_x)
+        dest_y0 = gap_y + (rows - 1 - row) * (ph + gap_y)
+        for y in range(ph):
+            src_row_start = y * pw * 4
+            dst_row_start = ((dest_y0 + y) * total_w + dest_x0) * 4
+            buf[dst_row_start:dst_row_start + pw * 4] = src[src_row_start:src_row_start + pw * 4]
+        bpy.data.images.remove(img)
+
+    sheet_img.pixels.foreach_set(buf)
+    sheet_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet_img.filepath_raw = str(sheet_path)
+    sheet_img.file_format = "PNG"
+    sheet_img.save()
+
+    for pfile in panel_files:
+        try:
+            pfile.unlink()
+        except OSError:
+            pass
+    try:
+        tmp_dir.rmdir()
+    except OSError:
+        pass
+
+
 def parse_args():
     argv = sys.argv
     if "--" in argv:
         argv = argv[argv.index("--") + 1:]
     else:
         argv = []
-    parser = argparse.ArgumentParser(description="Generate VR-Video v2.3.0 sculpted 3D FBX models.")
-    parser.add_argument("--out", required=True, help="Output directory for .fbx models.")
+    default_out = str(
+        Path(__file__).resolve().parent.parent
+        / "packages"
+        / "com.vrvideo.player"
+        / "Runtime"
+        / "Prefabs"
+        / "Models"
+    )
+    parser = argparse.ArgumentParser(description="Generate VR-Video v2.5.0 sculpted 3D FBX models (23 total).")
+    parser.add_argument("--out", default=default_out, help="Output directory for .fbx models.")
     parser.add_argument("--manifest", default="", help="Optional path to write JSON geometry/mount manifest.")
-    parser.add_argument("--render-sheet", default="", help="Optional path to render 3x2 Blender studio contact sheet PNG.")
+    parser.add_argument("--render-sheet", default="", help="Optional path to render 3x2 core 15-model contact sheet PNG.")
+    parser.add_argument("--render-lightshow-sheet", default="", help="Optional path to render 2048x1152 v2.5.0 8-model lightshow contact sheet PNG.")
     return parser.parse_args(argv)
 
 
@@ -2763,18 +4539,39 @@ def main():
         if unknown_mats:
             audit_errors.append(f"[{model_name}] Unknown material slots: {unknown_mats}")
 
-        # Verify exact floor-grounded (min_y == 0) and wall-mount (max_z == 0) pivots!
+        # Verify exact floor-grounded (min_y == 0), wall-mount (max_z == 0), and lightshow pivots!
         floor_models = {
             "VRV_ModernGlass_Soundbar", "VRV_ModernGlass_Pedestal", "VRV_Cinema_Podium",
             "VRV_StudioSpeakerTower", "VRV_Club_TrussStage", "VRV_Club_DJBooth",
             "VRV_Club_SubStack", "VRV_PortableTablet_Dock", "VRV_SecondaryMonitor",
-            "VRV_TabletopQrStand",
+            "VRV_TabletopQrStand", "VRV_Light_Dancefloor_Tile",
         }
-        wall_models = {"VRV_WallTV_Frame", "VRV_WallControlDock"}
+        wall_models = {"VRV_WallTV_Frame", "VRV_WallControlDock", "VRV_Light_LedStrobeBar"}
         if model_name in floor_models and abs(audit["unity_bbox_min"][1]) > 0.001:
             audit_errors.append(f"[{model_name}] Floor pivot min_y={audit['unity_bbox_min'][1]} != 0.000!")
         if model_name in wall_models and abs(audit["unity_bbox_max"][2]) > 0.001:
             audit_errors.append(f"[{model_name}] Wall pivot max_z={audit['unity_bbox_max'][2]} != 0.000!")
+        if model_name == "VRV_Light_Dancefloor_Tile":
+            if abs(audit["unity_bbox_max"][1] - 0.075) > 0.001:
+                audit_errors.append(f"[{model_name}] Top surface max_y={audit['unity_bbox_max'][1]} != 0.075!")
+            if abs(audit["unity_size"][0] - 4.0) > 0.002 or abs(audit["unity_size"][2] - 4.0) > 0.002:
+                audit_errors.append(f"[{model_name}] Footprint {audit['unity_size']} != 4.0 x 4.0m!")
+        if model_name == "VRV_Light_VolumetricCone":
+            if abs(audit["unity_bbox_max"][2]) > 0.001 or abs(audit["unity_bbox_min"][2] + 14.0) > 0.002:
+                audit_errors.append(f"[{model_name}] Cone Z span {audit['unity_bbox_min'][2]}..{audit['unity_bbox_max'][2]} != -14.0..0.0!")
+        if model_name == "VRV_Light_TrussBridge_6m":
+            if abs(audit["unity_bbox_max"][1]) > 0.001 or abs(audit["unity_bbox_min"][1] + 0.360) > 0.002:
+                audit_errors.append(f"[{model_name}] Truss Y span {audit['unity_bbox_min'][1]}..{audit['unity_bbox_max'][1]} != -0.360..0.000!")
+            if abs(audit["unity_size"][0] - 6.0) > 0.002 or abs(audit["unity_size"][2] - 0.360) > 0.002:
+                audit_errors.append(f"[{model_name}] Truss X/Z size {audit['unity_size']} != 6.0 x 0.36 x 0.36m!")
+        if model_name == "VRV_Light_MovingHead_Base" and abs(audit["unity_bbox_min"][1] + 0.170) > 0.001:
+            audit_errors.append(f"[{model_name}] Pan bearing collar min_y={audit['unity_bbox_min'][1]} != -0.170!")
+        if model_name == "VRV_Light_MovingHead_Yoke" and abs(audit["unity_bbox_max"][1]) > 0.001:
+            audit_errors.append(f"[{model_name}] Pan pivot top max_y={audit['unity_bbox_max'][1]} != 0.000!")
+        if model_name == "VRV_Light_LaserArray_Bar" and abs(audit["unity_size"][0] - 1.80) > 0.002:
+            audit_errors.append(f"[{model_name}] Laser bar width {audit['unity_size'][0]} != 1.800m!")
+        if model_name == "VRV_Light_LedStrobeBar" and abs(audit["unity_size"][0] - 2.20) > 0.002:
+            audit_errors.append(f"[{model_name}] Strobe bar width {audit['unity_size'][0]} != 2.200m!")
 
         total_tris += audit["tris"]
         total_bytes += audit["file_bytes"]
@@ -2794,8 +4591,8 @@ def main():
         }
         manifest["models"][model_name] = entry
 
-    if total_tris > 35000:
-        audit_errors.append(f"Combined triangle count {total_tris} exceeds 35,000 Quest budget!")
+    if total_tris > 60000:
+        audit_errors.append(f"Combined triangle count {total_tris} exceeds 60,000 Quest suite budget!")
 
     manifest["summary"] = {
         "model_count": len(MODEL_REGISTRY),
@@ -2823,6 +4620,8 @@ def main():
 
     if args.render_sheet:
         render_studio_contact_sheet(out_dir, Path(args.render_sheet).resolve())
+    if args.render_lightshow_sheet:
+        render_lightshow_contact_sheet(out_dir, Path(args.render_lightshow_sheet).resolve())
 
 
 if __name__ == "__main__":

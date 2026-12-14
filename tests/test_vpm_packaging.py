@@ -38,6 +38,7 @@ def _extract_inline_scripts(html_text: str) -> list[str]:
 def test_vpm_package_json_contains_required_vcc_fields() -> None:
     meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
     assert meta["name"] == "com.vrvideo.player"
+    assert meta["version"] == "2.5.0"
     assert meta["unity"] == "2022.3"
     assert "com.vrchat.worlds" in meta["vpmDependencies"]
     assert "com.unity.textmeshpro" in meta["dependencies"]
@@ -48,10 +49,26 @@ def test_vpm_package_json_contains_required_vcc_fields() -> None:
     assert meta["licensesUrl"] == "https://github.com/GeneraBlack/VR-Video/blob/main/LICENSE"
     assert meta["documentationUrl"] == "https://github.com/GeneraBlack/VR-Video#readme"
     assert meta["changelogUrl"] == "https://github.com/GeneraBlack/VR-Video/blob/main/packages/com.vrvideo.player/CHANGELOG.md"
-    assert isinstance(meta["keywords"], list) and len(meta["keywords"]) >= 8
-    for kw in ("vrchat", "video-player", "udonsharp", "audiolink", "karaoke", "prefabs", "web-remote", "nethserver", "radio", "hls"):
+    assert isinstance(meta["keywords"], list) and len(meta["keywords"]) >= 11
+    for kw in (
+        "vrchat",
+        "video-player",
+        "udonsharp",
+        "audiolink",
+        "karaoke",
+        "prefabs",
+        "web-remote",
+        "nethserver",
+        "radio",
+        "hls",
+        "lightshow",
+        "club",
+        "dmx",
+    ):
         assert kw in meta["keywords"], f"Missing VPM Catalog keyword: {kw}"
+    assert "Club & Disco Lightshow Prefab Suite" in meta["description"]
     assert "NethServer 8 v2.4.0+ relay" in meta["description"]
+    assert "NS8 v2.4.3" in meta["description"]
 
     # Root MIT LICENSE file
     root_license = REPO_ROOT / "LICENSE"
@@ -403,10 +420,12 @@ def test_index_html_showcases_v200_highlights_and_zero_private_leaks(tmp_path: P
 
     # v2.0.0+ capability highlights
     for expected_snippet in (
-        "8 3D Creator Prefabs",
+        "13 3D Creator Prefabs",
         "VRVideo_PortableRemote",
         "Creator Event-API",
         "VRVideoCinemaLightingHook",
+        "VRVideoClubLightshowDriver",
+        "Club &amp; Disco Lightshow Suite",
         "Live-HLS Push",
         "Push-HLS",
         "PWA",
@@ -475,18 +494,20 @@ def test_build_vpm_repo_packages_all_prefab_fbx_mat_and_meta_files(
                 rel_meta = meta_file.relative_to(PACKAGE_DIR).as_posix()
                 assert rel_meta in names, f"Matching .meta missing from VPM zip: {rel_meta}"
 
-    # 2. Verify full 8-prefab + 15-fbx + 9-mat layout packaging deterministically in isolation
+    # 2. Verify full 13-prefab + 23-fbx + 9-mat + 4-lightshow-shader layout packaging deterministically in isolation
     synth_pkg = tmp_path / "synth-pkg"
     (synth_pkg / "Runtime" / "Prefabs" / "Models").mkdir(parents=True)
     (synth_pkg / "Runtime" / "Prefabs" / "Assets").mkdir(parents=True)
+    (synth_pkg / "Runtime" / "Shaders").mkdir(parents=True)
+    (synth_pkg / "Runtime" / "Visualizer").mkdir(parents=True)
     (synth_pkg / "package.json").write_text(
         json.dumps(
             {
                 "name": "com.vrvideo.player",
                 "displayName": "VR-Video Player",
-                "version": "2.3.0",
+                "version": "2.5.0",
                 "unity": "2022.3",
-                "description": "VR-Video v2.3.0 synthetic packaging check",
+                "description": "VR-Video v2.5.0 synthetic packaging check",
             }
         ),
         encoding="utf-8",
@@ -504,10 +525,25 @@ def test_build_vpm_repo_packages_all_prefab_fbx_mat_and_meta_files(
                 "VRVideo_SecondaryScreen_TV",
                 "VRVideo_SpeakerTower_AudioLink",
                 "VRVideo_QRStand_Tabletop",
+                "VRVideo_MovingHead_Beam",
+                "VRVideo_LaserArray_Bar",
+                "VRVideo_LED_StrobeBar",
+                "VRVideo_Dancefloor_Visualizer",
+                "VRVideo_ClubLightshow_TrussRig",
             )
         ),
-        *(f"Runtime/Prefabs/Models/VRV_Model_{idx:02d}.fbx" for idx in range(1, 16)),
+        *(f"Runtime/Prefabs/Models/VRV_Model_{idx:02d}.fbx" for idx in range(1, 24)),
         *(f"Runtime/Prefabs/Assets/VRV_Mat_{idx:02d}.mat" for idx in range(1, 10)),
+        *(
+            f"Runtime/Shaders/{name}.shader"
+            for name in (
+                "VRVideoClubLightBeam",
+                "VRVideoClubLaserFan",
+                "VRVideoClubLedPixelBar",
+                "VRVideoClubDancefloor",
+            )
+        ),
+        "Runtime/Visualizer/VRVideoClubLightshowDriver.cs",
     ]
     for rel_path in synth_files:
         asset_file = synth_pkg / rel_path
@@ -519,7 +555,7 @@ def test_build_vpm_repo_packages_all_prefab_fbx_mat_and_meta_files(
     synth_out = tmp_path / "synth-out"
     build_vpm_repo(synth_out, "https://generablack.github.io/VR-Video")
 
-    with zipfile.ZipFile(synth_out / "com.vrvideo.player-2.3.0.zip", "r") as zf:
+    with zipfile.ZipFile(synth_out / "com.vrvideo.player-2.5.0.zip", "r") as zf:
         synth_names = set(zf.namelist())
         for rel_path in synth_files:
             assert rel_path in synth_names, f"Synthetic asset missing from zip: {rel_path}"
@@ -538,7 +574,7 @@ def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: P
     assert f"Latest v{ver}" in html_text
     assert f"com.vrvideo.player-{ver}.zip" in html_text
 
-    # v2.4.0 Fast Multiplayer Sync + MIT License + Public Showcase World CTA + 8 3D Creator Prefabs
+    # v2.5.0 Club & Disco Lightshow Suite + Fast Multiplayer Sync + MIT License + Public Showcase World CTA + 13 3D Creator Prefabs
     assert DEFAULT_SHOWCASE_WORLD_URL == PUBLIC_SHOWCASE_WORLD_URL
     for expected_snippet in (
         "Try Live in VRChat",
@@ -547,10 +583,13 @@ def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: P
         "MIT License",
         "Fast Multiplayer Sync",
         "Cross-Platform Cache Pre-Warming",
-        "8 Production-Grade 3D Creator Prefabs",
-        "8 3D Creator Prefabs",
+        "13 Production-Grade 3D Creator Prefabs",
+        "13 3D Creator Prefabs",
+        "23 Blender 5.3 PBR .fbx Models",
+        "Club &amp; Disco Lightshow Suite",
         "4 Complete All-In-One Rigs",
         "4 Modular Plug-In Add-Ons",
+        "5 Club &amp; Disco Lightshow Prefabs",
         "ModernGlass",
         "CinemaConsole",
         "ClubDJDeck",
@@ -560,12 +599,18 @@ def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: P
         "SecondaryScreen",
         "SpeakerTower_AudioLink",
         "QRStand",
+        "VRVideo_MovingHead_Beam",
+        "VRVideo_LaserArray_Bar",
+        "VRVideo_LED_StrobeBar",
+        "VRVideo_Dancefloor_Visualizer",
+        "VRVideo_ClubLightshow_TrussRig",
+        "Strobe-Safe",
         "Blender",
         ".fbx",
         "1-Click Auto-Attach",
         "VRVideoSetupWindow",
     ):
-        assert expected_snippet in html_text, f"Missing v2.4.0 highlight in index.html: {expected_snippet}"
+        assert expected_snippet in html_text, f"Missing v2.5.0 highlight in index.html: {expected_snippet}"
 
     # Zero unsafe DOM sinks and zero external CDNs
     lower_html = html_text.lower()
@@ -608,6 +653,11 @@ def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: P
         "VRVideo_SecondaryScreen_TV",
         "VRVideo_SpeakerTower_AudioLink",
         "VRVideo_QRStand_Tabletop",
+        "VRVideo_MovingHead_Beam",
+        "VRVideo_LaserArray_Bar",
+        "VRVideo_LED_StrobeBar",
+        "VRVideo_Dancefloor_Visualizer",
+        "VRVideo_ClubLightshow_TrussRig",
         "1-Click Auto-Attach",
     ):
         assert readme_snippet in readme_text, f"Missing documentation snippet in README.md: {readme_snippet}"
@@ -618,6 +668,7 @@ def test_privacy_guard_forbids_wrld_in_unity_assets_and_enforces_unique_package_
     for rel_doc in (
         "README.md",
         "packages/com.vrvideo.player/README.md",
+        "packages/com.vrvideo.player/CHANGELOG.md",
         "test-world/README.md",
         "ns8-vrvideo/README.md",
         "CAPABILITY-MAP.md",
@@ -743,7 +794,7 @@ def test_publish_vpm_workflow_deploys_pages_from_main_and_releases_on_tags() -> 
 def test_v241_all_four_all_in_one_prefabs_prebake_community_relay_and_setup_clear(tmp_path: Path) -> None:
     meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
     ver = meta["version"]
-    assert ver == "2.4.2"
+    assert ver == "2.5.0"
 
     build_vpm_repo(tmp_path, "https://generablack.github.io/VR-Video")
     zip_path = tmp_path / f"com.vrvideo.player-{ver}.zip"
@@ -781,4 +832,158 @@ def test_v241_all_four_all_in_one_prefabs_prebake_community_relay_and_setup_clea
         assert "ClearNs8Slots" in setup_win_text
         assert "Clear NS8 Endpoints (Standalone / Direct-First Only)" in setup_win_text
         assert "BakeNs8Slots(remote, DefaultCommunityRelayUrl, VRVideoRules.MAX_SLOTS, VRVideoRules.MAX_SERVER_LIST_SLOTS, \"\");" in setup_win_text
+
+
+def test_v250_club_lightshow_suite_assets_metadata_and_listing(tmp_path: Path) -> None:
+    meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
+    ver = meta["version"]
+    assert ver == "2.5.0"
+
+    expected_prefabs = (
+        # 4 Complete All-In-One Rigs
+        "Runtime/Prefabs/VRVideo_ModernGlass.prefab",
+        "Runtime/Prefabs/VRVideo_CinemaConsole.prefab",
+        "Runtime/Prefabs/VRVideo_ClubDJDeck.prefab",
+        "Runtime/Prefabs/VRVideo_WallMountTV.prefab",
+        # 4 Modular Plug-In Add-Ons
+        "Runtime/Prefabs/VRVideo_PortableRemote.prefab",
+        "Runtime/Prefabs/VRVideo_SecondaryScreen_TV.prefab",
+        "Runtime/Prefabs/VRVideo_SpeakerTower_AudioLink.prefab",
+        "Runtime/Prefabs/VRVideo_QRStand_Tabletop.prefab",
+        # 5 Club & Disco Lightshow Prefabs (v2.5.0)
+        "Runtime/Prefabs/VRVideo_MovingHead_Beam.prefab",
+        "Runtime/Prefabs/VRVideo_LaserArray_Bar.prefab",
+        "Runtime/Prefabs/VRVideo_LED_StrobeBar.prefab",
+        "Runtime/Prefabs/VRVideo_Dancefloor_Visualizer.prefab",
+        "Runtime/Prefabs/VRVideo_ClubLightshow_TrussRig.prefab",
+    )
+    expected_fbx_models = (
+        # 15 Existing sculpted Blender PBR models
+        "Runtime/Prefabs/Models/VRV_Cinema_Frame21x9.fbx",
+        "Runtime/Prefabs/Models/VRV_Cinema_Podium.fbx",
+        "Runtime/Prefabs/Models/VRV_Club_DJBooth.fbx",
+        "Runtime/Prefabs/Models/VRV_Club_SubStack.fbx",
+        "Runtime/Prefabs/Models/VRV_Club_TrussStage.fbx",
+        "Runtime/Prefabs/Models/VRV_ModernGlass_Frame.fbx",
+        "Runtime/Prefabs/Models/VRV_ModernGlass_Pedestal.fbx",
+        "Runtime/Prefabs/Models/VRV_ModernGlass_Soundbar.fbx",
+        "Runtime/Prefabs/Models/VRV_PortableTablet_Body.fbx",
+        "Runtime/Prefabs/Models/VRV_PortableTablet_Dock.fbx",
+        "Runtime/Prefabs/Models/VRV_SecondaryMonitor.fbx",
+        "Runtime/Prefabs/Models/VRV_StudioSpeakerTower.fbx",
+        "Runtime/Prefabs/Models/VRV_TabletopQrStand.fbx",
+        "Runtime/Prefabs/Models/VRV_WallControlDock.fbx",
+        "Runtime/Prefabs/Models/VRV_WallTV_Frame.fbx",
+        # 8 New Blender 5.3 Club & Disco Lightshow PBR models (v2.5.0)
+        "Runtime/Prefabs/Models/VRV_Light_MovingHead_Base.fbx",
+        "Runtime/Prefabs/Models/VRV_Light_MovingHead_Yoke.fbx",
+        "Runtime/Prefabs/Models/VRV_Light_MovingHead_Head.fbx",
+        "Runtime/Prefabs/Models/VRV_Light_VolumetricCone.fbx",
+        "Runtime/Prefabs/Models/VRV_Light_LaserArray_Bar.fbx",
+        "Runtime/Prefabs/Models/VRV_Light_LedStrobeBar.fbx",
+        "Runtime/Prefabs/Models/VRV_Light_Dancefloor_Tile.fbx",
+        "Runtime/Prefabs/Models/VRV_Light_TrussBridge_6m.fbx",
+    )
+    expected_v250_shaders_and_scripts = (
+        "Runtime/Shaders/VRVideoClubLightBeam.shader",
+        "Runtime/Shaders/VRVideoClubLaserFan.shader",
+        "Runtime/Shaders/VRVideoClubLedPixelBar.shader",
+        "Runtime/Shaders/VRVideoClubDancefloor.shader",
+        "Runtime/Visualizer/VRVideoClubLightshowDriver.cs",
+    )
+
+    assert len(expected_prefabs) == 13
+    assert len(expected_fbx_models) == 23
+
+    actual_prefabs = sorted(
+        p.relative_to(PACKAGE_DIR).as_posix()
+        for p in (PACKAGE_DIR / "Runtime" / "Prefabs").rglob("*.prefab")
+    )
+    assert actual_prefabs == sorted(expected_prefabs), (
+        f"Expected exactly 13 VPM prefabs, found {len(actual_prefabs)}: {actual_prefabs}"
+    )
+
+    actual_fbx = sorted(
+        p.relative_to(PACKAGE_DIR).as_posix()
+        for p in (PACKAGE_DIR / "Runtime" / "Prefabs" / "Models").rglob("*.fbx")
+    )
+    assert actual_fbx == sorted(expected_fbx_models), (
+        f"Expected exactly 23 Blender PBR .fbx models, found {len(actual_fbx)}: {actual_fbx}"
+    )
+
+    build_vpm_repo(tmp_path, "https://generablack.github.io/VR-Video")
+    zip_path = tmp_path / "com.vrvideo.player-2.5.0.zip"
+    assert zip_path.is_file()
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        names = set(zf.namelist())
+        for rel_asset in (*expected_prefabs, *expected_fbx_models, *expected_v250_shaders_and_scripts):
+            assert (PACKAGE_DIR / rel_asset).is_file(), f"Missing v2.5.0 asset on disk: {rel_asset}"
+            assert (PACKAGE_DIR / f"{rel_asset}.meta").is_file(), f"Missing .meta on disk: {rel_asset}.meta"
+            assert rel_asset in names, f"Missing v2.5.0 asset in zip: {rel_asset}"
+            assert f"{rel_asset}.meta" in names, f"Missing v2.5.0 .meta in zip: {rel_asset}.meta"
+            assert zf.getinfo(rel_asset).file_size > 0, f"Empty v2.5.0 asset in zip: {rel_asset}"
+            assert zf.getinfo(f"{rel_asset}.meta").file_size > 0, f"Empty v2.5.0 .meta in zip: {rel_asset}.meta"
+
+    # Verify index.html highlights Club & Disco Lightshow Suite & 13 Creator Prefabs
+    html_text = (tmp_path / "index.html").read_text(encoding="utf-8")
+    for snippet in (
+        "Latest v2.5.0",
+        "13 3D Creator Prefabs",
+        "13 Production-Grade 3D Creator Prefabs",
+        "23 Blender 5.3 PBR .fbx Models",
+        "Club &amp; Disco Lightshow Suite",
+        "5 Club &amp; Disco Lightshow Prefabs",
+        "VRVideo_MovingHead_Beam",
+        "VRVideo_LaserArray_Bar",
+        "VRVideo_LED_StrobeBar",
+        "VRVideo_Dancefloor_Visualizer",
+        "VRVideo_ClubLightshow_TrussRig",
+        "VRVideo/ClubLightBeam",
+        "VRVideo/ClubLaserFan",
+        "VRVideo/ClubLedPixelBar",
+        "VRVideo/ClubDancefloor",
+        "VRVideoClubLightshowDriver",
+        "_UdonVRVBands",
+        "Strobe-Safe",
+        "Try Live in VRChat",
+        PUBLIC_SHOWCASE_WORLD_URL,
+    ):
+        assert snippet in html_text, f"Missing v2.5.0 Club Lightshow snippet in index.html: {snippet}"
+
+    # Verify 100% English docs & NS8 stays at v2.4.3
+    for rel_doc in (
+        "README.md",
+        "packages/com.vrvideo.player/README.md",
+        "packages/com.vrvideo.player/CHANGELOG.md",
+        "test-world/README.md",
+    ):
+        doc_text = (REPO_ROOT / rel_doc).read_text(encoding="utf-8")
+        assert "2.5.0" in doc_text, f"Missing 2.5.0 mention in {rel_doc}"
+        assert "2.4.3" in doc_text, f"Expected accurate NS8 v2.4.3 reference in {rel_doc}"
+        assert "VRVideo_ClubLightshow_TrussRig" in doc_text, f"Missing truss rig doc in {rel_doc}"
+        assert "Strobe-Safe" in doc_text, f"Missing Strobe-Safe doc in {rel_doc}"
+        assert "Schnellstart" not in doc_text, f"Non-English wording found in {rel_doc}"
+        assert "Update-stabiler" not in doc_text, f"Non-English wording found in {rel_doc}"
+        _assert_no_private_vrchat_ids(rel_doc, doc_text, allow_public_showcase=True)
+
+    # Verify multi-version merge orders 2.5.0 ahead of 2.4.2 / 2.4.1 / 2.4.0
+    existing = {
+        "packages": {
+            "com.vrvideo.player": {
+                "versions": {
+                    "2.4.2": {"name": "com.vrvideo.player", "version": "2.4.2", "zipSHA256": "2" * 64},
+                    "2.4.1": {"name": "com.vrvideo.player", "version": "2.4.1", "zipSHA256": "1" * 64},
+                    "2.4.0": {"name": "com.vrvideo.player", "version": "2.4.0", "zipSHA256": "0" * 64},
+                }
+            }
+        }
+    }
+    merged = _merge_packages(
+        existing,
+        "com.vrvideo.player",
+        "2.5.0",
+        {"name": "com.vrvideo.player", "version": "2.5.0", "zipSHA256": "5" * 64},
+    )
+    assert list(merged["com.vrvideo.player"]["versions"].keys()) == ["2.5.0", "2.4.2", "2.4.1", "2.4.0"]
 

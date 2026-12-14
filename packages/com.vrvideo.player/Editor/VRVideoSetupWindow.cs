@@ -10,6 +10,7 @@ using UnityEditor;
 using UnityEditor.Events;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 using VRC.SDK3.Components;
 using VRC.SDK3.Video.Components;
@@ -20,17 +21,20 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v2.4.2):
+    /// 1-click VRChat World Creator Setup Window (v2.5.0):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
-    ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 15 Quest-safe Blender .fbx
-    ///   hardware models and 9 shared Built-In Standard PBR materials -- pre-baked out of the box with
+    ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 23 Quest-safe Blender .fbx
+    ///   hardware models and shared Built-In Standard PBR + GPU Club Lightshow materials -- pre-baked out of the box with
     ///   the free public community relay (https://vrvideo.bls-isp.net) for instant zero-config usage
-    /// - Spawns & 1-click Auto-Attaches 4 modular plug-in add-ons to any scene VRVideoPlayerCore:
+    /// - Spawns & 1-click Auto-Attaches 4 modular plug-in add-ons and 5 Club & Disco Lightshow prefabs
+    ///   to any scene VRVideoPlayerCore (13 self-contained VPM Prefabs total):
     ///   VRVideo_PortableRemote (+ Magnetic Charging Dock), VRVideo_SecondaryScreen_TV,
-    ///   VRVideo_SpeakerTower_AudioLink, and VRVideo_QRStand_Tabletop (8 self-contained VPM Prefabs total)
+    ///   VRVideo_SpeakerTower_AudioLink, VRVideo_QRStand_Tabletop,
+    ///   VRVideo_MovingHead_Beam, VRVideo_LaserArray_Bar, VRVideo_LED_StrobeBar,
+    ///   VRVideo_Dancefloor_Visualizer, and VRVideo_ClubLightshow_TrussRig (with VRVideoClubLightshowDriver)
     /// - Builds the 4-Tab Control Deck (Control with 3-State Loop & A-B Repeat, Playlists, Server Lists, Display & Remote)
     /// - Builds the top-of-screen Now-Playing / Karaoke Stage ScreenToastCanvas (inactive by default, 0 idle GPU cost)
-    /// - Supports Public Creator Event-API + drop-in VRVideoCinemaLightingHook & Multi-Zone Secondary Screens
+    /// - Supports Public Creator Event-API + drop-in VRVideoCinemaLightingHook, VRVideoClubLightshowDriver & Multi-Zone Secondary Screens
     /// - Bakes custom NethServer 8 v1 endpoints with optional Multi-Tenant World Profile Slug (/api/v1/profiles/{slug}/config.json
     ///   and /branding/idle.jpg), 256 playlist slots, 2,048 server-list slots, thumbnails, subtitles, and
     ///   512 Web-Remote Rooms + 512 Shared Dynamic Media & Lyric Slots (x 3 platforms), or clears all NS8 endpoints
@@ -83,15 +87,15 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v2.4.2 -- Production 3D VRChat World Player Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v2.5.0 -- Production 3D VRChat World Player & Club Lightshow Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke & Zero-Reupload yt-dlp work immediately out of the box alongside Fast Multiplayer Sync, zero-starvation startup loading, and 8 sculpted 3D Quest-safe Creator Prefabs (1-Click Auto-Attach). " +
+                "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke & Zero-Reupload yt-dlp work immediately out of the box alongside Fast Multiplayer Sync, zero-starvation startup loading, and 13 sculpted 3D Quest-safe Creator Prefabs (4 Rigs + 4 Modular Add-Ons + 5 Club & Disco Lightshow Prefabs with 1-Click Auto-Attach). " +
                 "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.\n" +
                 "Public World Tip (1-Domain Setup): Add ONE domain (vrvideo.bls-isp.net or your NS8 host) to 'Video Player Allowed Domains' on vrchat.com so all 40,000+ radios, media servers, YouTube & Twitch work cleanly for visitors.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);
-            EditorGUILayout.LabelField("1. Drop-In 3D Scene Rig & 8 VPM Creator Prefabs", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("1. Drop-In 3D Scene Rig & 13 VPM Creator Prefabs", EditorStyles.boldLabel);
             _selectedSkinIndex = EditorGUILayout.Popup("Creator Skin", _selectedSkinIndex, SkinDisplayNames);
 
             if (GUILayout.Button("Create Complete 3D VR-Video Player Rig in Scene", GUILayout.Height(32)))
@@ -104,10 +108,10 @@ namespace VRVideo.Editor
             {
                 WireAmbilightAndSubtitlesInScene();
             }
-            if (GUILayout.Button("Generate All 8 VPM Creator Prefabs", GUILayout.Height(24)))
+            if (GUILayout.Button("Generate All 13 VPM Creator Prefabs", GUILayout.Height(24)))
             {
                 GenerateCreatorPrefabs();
-                _lastStatus = "Generated all 8 self-contained 3D Creator Prefabs & 9 PBR Materials in " + PackagePrefabsDir + ".";
+                _lastStatus = "Generated all 13 self-contained 3D Creator Prefabs (4 Rigs + 4 Add-Ons + 5 Club Lightshow) & shared assets in " + PackagePrefabsDir + ".";
             }
             EditorGUILayout.EndHorizontal();
 
@@ -131,6 +135,33 @@ namespace VRVideo.Editor
             if (GUILayout.Button("+ Tabletop QR Stand", GUILayout.Height(26)))
             {
                 CreateQrStandInScene();
+            }
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Club & Disco Lightshow Prefabs (1-Click Auto-Attach)", EditorStyles.boldLabel);
+            if (GUILayout.Button("+ Club Lightshow 6m Truss Rig (4 Heads + Laser + 2 LED Bars + Driver)", GUILayout.Height(28)))
+            {
+                CreateClubLightshowTrussRigInScene();
+            }
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("+ Moving Head Beam", GUILayout.Height(26)))
+            {
+                CreateMovingHeadBeamInScene();
+            }
+            if (GUILayout.Button("+ Laser Array Bar", GUILayout.Height(26)))
+            {
+                CreateLaserArrayBarInScene();
+            }
+            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("+ LED Strobe Bar (16-Cell)", GUILayout.Height(26)))
+            {
+                CreateLedStrobeBarInScene();
+            }
+            if (GUILayout.Button("+ Dancefloor Visualizer (4m x 4m)", GUILayout.Height(26)))
+            {
+                CreateDancefloorVisualizerInScene();
             }
             EditorGUILayout.EndHorizontal();
 
@@ -651,6 +682,18 @@ namespace VRVideo.Editor
             string assetsDir,
             bool addBoxCollider)
         {
+            return InstantiateModelWithSharedPbr(modelName, parent, localPos, localEuler, assetsDir, addBoxCollider, null);
+        }
+
+        public static GameObject InstantiateModelWithSharedPbr(
+            string modelName,
+            Transform parent,
+            Vector3 localPos,
+            Vector3 localEuler,
+            string assetsDir,
+            bool addBoxCollider,
+            Dictionary<string, Material> slotOverrides)
+        {
             string dir = string.IsNullOrEmpty(assetsDir) ? PackagePrefabAssetsDir : assetsDir;
             Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
 
@@ -679,7 +722,7 @@ namespace VRVideo.Editor
                 mf.sharedMesh = srcFilters[0].sharedMesh;
                 MeshRenderer mr = go.AddComponent<MeshRenderer>();
                 MeshRenderer srcMr = srcFilters[0].GetComponent<MeshRenderer>();
-                mr.sharedMaterials = MapSharedPbrMaterials(srcMr != null ? srcMr.sharedMaterials : null, pbrMats, modelName);
+                mr.sharedMaterials = MapSharedPbrMaterials(srcMr != null ? srcMr.sharedMaterials : null, pbrMats, slotOverrides, modelName);
 
                 if (addBoxCollider)
                 {
@@ -706,7 +749,7 @@ namespace VRVideo.Editor
                     mf.sharedMesh = srcMf.sharedMesh;
                     MeshRenderer mr = child.AddComponent<MeshRenderer>();
                     MeshRenderer srcMr = srcMf.GetComponent<MeshRenderer>();
-                    mr.sharedMaterials = MapSharedPbrMaterials(srcMr != null ? srcMr.sharedMaterials : null, pbrMats, modelName);
+                    mr.sharedMaterials = MapSharedPbrMaterials(srcMr != null ? srcMr.sharedMaterials : null, pbrMats, slotOverrides, modelName);
 
                     Bounds b = srcMf.sharedMesh.bounds;
                     Vector3 bCenter = child.transform.localPosition + (child.transform.localRotation * Vector3.Scale(b.center, child.transform.localScale));
@@ -740,6 +783,7 @@ namespace VRVideo.Editor
         private static Material[] MapSharedPbrMaterials(
             Material[] srcMaterials,
             Dictionary<string, Material> pbrMats,
+            Dictionary<string, Material> slotOverrides,
             string modelName)
         {
             Material fallback = pbrMats["VRV_Mat_MatteChassis"];
@@ -760,7 +804,11 @@ namespace VRVideo.Editor
                 }
 
                 Material resolved;
-                if (!string.IsNullOrEmpty(cleanName) && pbrMats.TryGetValue(cleanName, out resolved))
+                if (!string.IsNullOrEmpty(cleanName) && slotOverrides != null && slotOverrides.TryGetValue(cleanName, out resolved) && resolved != null)
+                {
+                    mapped[i] = resolved;
+                }
+                else if (!string.IsNullOrEmpty(cleanName) && pbrMats.TryGetValue(cleanName, out resolved))
                 {
                     mapped[i] = resolved;
                 }
@@ -1311,11 +1359,663 @@ namespace VRVideo.Editor
             return root;
         }
 
+        // ---- v2.5.0 Club & Disco Lightshow Persistent Assets, 5 Prefab Builders & 1-Click Auto-Attach ----
+
+        public struct ClubLightshowAssetBundle
+        {
+            public Material BeamMat;
+            public Material LaserFanMat;
+            public Material LedPixelBarMat;
+            public Material DancefloorMat;
+            public Material FixtureLensMat;
+            public Mesh LaserFanMesh;
+        }
+
+        public static ClubLightshowAssetBundle EnsureClubLightshowAssets(string assetsDir)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? PackagePrefabAssetsDir : assetsDir;
+            EnsureAssetFolder(dir);
+            EnsureSharedPbrMaterials(dir);
+
+            ClubLightshowAssetBundle bundle = new ClubLightshowAssetBundle();
+
+            Color defaultColorA = new Color(0.0f, 0.90f, 1.0f, 1.0f);
+            Color defaultColorB = new Color(1.0f, 0.12f, 0.68f, 1.0f);
+
+            bundle.BeamMat = EnsureClubShaderMaterial(dir, "VRV_Mat_ClubLightBeam.mat", "VRVideo/ClubLightBeam", defaultColorA, defaultColorB, 0.85f);
+            if (bundle.BeamMat.HasProperty("_FresnelPower")) bundle.BeamMat.SetFloat("_FresnelPower", 2.15f);
+            if (bundle.BeamMat.HasProperty("_AxialFalloff")) bundle.BeamMat.SetFloat("_AxialFalloff", 1.85f);
+            if (bundle.BeamMat.HasProperty("_DustAmount")) bundle.BeamMat.SetFloat("_DustAmount", 0.35f);
+            if (bundle.BeamMat.HasProperty("_CoreBoost")) bundle.BeamMat.SetFloat("_CoreBoost", 0.50f);
+            EditorUtility.SetDirty(bundle.BeamMat);
+
+            bundle.LaserFanMat = EnsureClubShaderMaterial(dir, "VRV_Mat_ClubLaserFan.mat", "VRVideo/ClubLaserFan", defaultColorA, defaultColorB, 0.80f);
+            if (bundle.LaserFanMat.HasProperty("_BeamCount")) bundle.LaserFanMat.SetFloat("_BeamCount", 8f);
+            if (bundle.LaserFanMat.HasProperty("_BeamSharpness")) bundle.LaserFanMat.SetFloat("_BeamSharpness", 24.0f);
+            if (bundle.LaserFanMat.HasProperty("_RibbonOpacity")) bundle.LaserFanMat.SetFloat("_RibbonOpacity", 0.28f);
+            if (bundle.LaserFanMat.HasProperty("_SparkleAmount")) bundle.LaserFanMat.SetFloat("_SparkleAmount", 0.55f);
+            EditorUtility.SetDirty(bundle.LaserFanMat);
+
+            bundle.LedPixelBarMat = EnsureClubShaderMaterial(dir, "VRV_Mat_ClubLedPixelBar.mat", "VRVideo/ClubLedPixelBar", defaultColorA, defaultColorB, 0.95f);
+            if (bundle.LedPixelBarMat.HasProperty("_GlowBoost")) bundle.LedPixelBarMat.SetFloat("_GlowBoost", 1.65f);
+            EditorUtility.SetDirty(bundle.LedPixelBarMat);
+
+            bundle.DancefloorMat = EnsureClubShaderMaterial(dir, "VRV_Mat_ClubDancefloor.mat", "VRVideo/ClubDancefloor", defaultColorA, defaultColorB, 0.95f);
+            if (bundle.DancefloorMat.HasProperty("_GlassGloss")) bundle.DancefloorMat.SetFloat("_GlassGloss", 0.50f);
+            EditorUtility.SetDirty(bundle.DancefloorMat);
+
+            bundle.FixtureLensMat = EnsurePbrMaterial(
+                dir,
+                "VRV_Mat_ClubFixtureLens",
+                "#070a10",
+                0.15f,
+                0.92f,
+                true,
+                new Color(0.08f, 0.72f, 0.95f, 1.0f));
+
+            bundle.LaserFanMesh = LoadOrCreateAssetInDir(dir, "VRV_Mesh_LaserFanSheet.asset", () =>
+            {
+                Mesh m = new Mesh();
+                m.name = "VRV_Mesh_LaserFanSheet";
+                PopulateLaserFanSheetMesh(m);
+                return m;
+            });
+            PopulateLaserFanSheetMesh(bundle.LaserFanMesh);
+            EditorUtility.SetDirty(bundle.LaserFanMesh);
+
+            return bundle;
+        }
+
+        private static Material EnsureClubShaderMaterial(
+            string assetsDir,
+            string fileName,
+            string shaderName,
+            Color colorA,
+            Color colorB,
+            float defaultIntensity)
+        {
+            Shader shader = Shader.Find(shaderName) ?? Shader.Find("Unlit/Color");
+            Material mat = LoadOrCreateAssetInDir(assetsDir, fileName, () => new Material(shader));
+            if (shader != null && mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+            if (mat.HasProperty("_VRV_ClubIntensity")) mat.SetFloat("_VRV_ClubIntensity", defaultIntensity);
+            if (mat.HasProperty("_VRV_ClubMode")) mat.SetFloat("_VRV_ClubMode", 0f);
+            if (mat.HasProperty("_VRV_StrobeSafe")) mat.SetFloat("_VRV_StrobeSafe", 0f);
+            if (mat.HasProperty("_VRV_PhaseOffset")) mat.SetFloat("_VRV_PhaseOffset", 0f);
+            if (mat.HasProperty("_VRV_ColorA")) mat.SetColor("_VRV_ColorA", colorA);
+            if (mat.HasProperty("_VRV_ColorB")) mat.SetColor("_VRV_ColorB", colorB);
+            if (mat.HasProperty("_VRV_Speed")) mat.SetFloat("_VRV_Speed", 1.0f);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void PopulateLaserFanSheetMesh(Mesh mesh)
+        {
+            if (mesh == null) return;
+
+            const int segX = 8;
+            const int segY = 8;
+            const int cols = segX + 1;
+            const int rows = segY + 1;
+            const int vertsPerSheet = cols * rows;
+            const int trisPerSheet = segX * segY * 6;
+
+            Vector3[] vertices = new Vector3[vertsPerSheet * 2];
+            Vector3[] normals = new Vector3[vertsPerSheet * 2];
+            Vector2[] uvs = new Vector2[vertsPerSheet * 2];
+            int[] triangles = new int[trisPerSheet * 2];
+
+            // Dual overlapping downward-sweeping liquid-sky fan sheets aligned symmetrically at X = 0
+            // along the 1.40m 6-aperture emitter bar (X = -0.70..+0.70, v=0 -> -4.60..+4.60, v=1):
+            // Sheet 0: Upper downward liquid-sky sweep pitched -21 deg down with +5 deg roll (zero ceiling rays!)
+            // Sheet 1: Lower dancefloor sweep pitched -34 deg down with -5 deg roll across dancefloor & audience
+            BuildFanSheetSlice(vertices, normals, uvs, triangles, 0, 0, segX, segY, 0.70f, 4.60f, 10.5f, -21.0f, 5.0f);
+            BuildFanSheetSlice(vertices, normals, uvs, triangles, vertsPerSheet, trisPerSheet, segX, segY, 0.70f, 4.40f, 10.0f, -34.0f, -5.0f);
+
+            mesh.Clear();
+            mesh.name = "VRV_Mesh_LaserFanSheet";
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.uv = uvs;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+        }
+
+        private static void BuildFanSheetSlice(
+            Vector3[] vertices,
+            Vector3[] normals,
+            Vector2[] uvs,
+            int[] triangles,
+            int vertOffset,
+            int triOffset,
+            int segX,
+            int segY,
+            float nearHalfW,
+            float farHalfW,
+            float lengthMeters,
+            float pitchDownDeg,
+            float rollDeg)
+        {
+            int cols = segX + 1;
+            float pitchRad = pitchDownDeg * Mathf.Deg2Rad;
+            float rollRad = rollDeg * Mathf.Deg2Rad;
+            float farY = lengthMeters * Mathf.Sin(pitchRad);
+            float farZ = -lengthMeters * Mathf.Cos(pitchRad);
+            float cosRoll = Mathf.Cos(rollRad);
+            float sinRoll = Mathf.Sin(rollRad);
+
+            Vector3 axial = new Vector3(0f, farY, farZ).normalized;
+            Vector3 lateralAxis = new Vector3(cosRoll, sinRoll * 0.5f, 0f).normalized;
+            Vector3 sheetNormal = Vector3.Cross(lateralAxis, axial).normalized;
+            if (sheetNormal.y < 0f)
+            {
+                sheetNormal = -sheetNormal;
+            }
+
+            for (int iy = 0; iy <= segY; iy++)
+            {
+                float v = iy / (float)segY;
+                float halfW = Mathf.Lerp(nearHalfW, farHalfW, v);
+                float baseY = farY * v;
+                float z = farZ * v;
+
+                for (int ix = 0; ix <= segX; ix++)
+                {
+                    float u = ix / (float)segX;
+                    float localX = Mathf.Lerp(-halfW, halfW, u);
+                    float x = localX * Mathf.Lerp(1f, cosRoll, v);
+                    float y = baseY + localX * sinRoll * v;
+                    int idx = vertOffset + iy * cols + ix;
+                    vertices[idx] = new Vector3(x, y, z);
+                    normals[idx] = sheetNormal;
+                    uvs[idx] = new Vector2(u, v);
+                }
+            }
+
+            int t = triOffset;
+            for (int iy = 0; iy < segY; iy++)
+            {
+                for (int ix = 0; ix < segX; ix++)
+                {
+                    int i00 = vertOffset + iy * cols + ix;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + cols;
+                    int i11 = i01 + 1;
+
+                    triangles[t++] = i00;
+                    triangles[t++] = i01;
+                    triangles[t++] = i11;
+
+                    triangles[t++] = i00;
+                    triangles[t++] = i11;
+                    triangles[t++] = i10;
+                }
+            }
+        }
+
+        public static GameObject CreateMovingHeadBeamPrefabObject(
+            string assetsDir,
+            bool registerUndo = false,
+            float initialPanDeg = 0f,
+            float initialTiltDeg = -38f,
+            float beamScaleZ = 0.65f)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            ClubLightshowAssetBundle lightAssets = EnsureClubLightshowAssets(dir);
+
+            GameObject root = new GameObject("VRVideo_MovingHead_Beam");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Moving Head Beam");
+            }
+
+            // Pivot (0,0,0) at top truss C-clamp inner saddle; lens & beam face -Z, negative X tilt aims downward into club!
+            GameObject baseObj = InstantiateModelWithSharedPbr(
+                "VRV_Light_MovingHead_Base", root.transform, Vector3.zero, Vector3.zero, dir, false, null);
+            baseObj.name = "MovingHead_Base";
+
+            GameObject yokeObj = InstantiateModelWithSharedPbr(
+                "VRV_Light_MovingHead_Yoke", root.transform, new Vector3(0f, -0.170f, 0f), new Vector3(0f, initialPanDeg, 0f), dir, false, null);
+            yokeObj.name = "MovingHead_Yoke";
+
+            Dictionary<string, Material> headOverrides = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            headOverrides["VRV_Mat_DarkGlass"] = lightAssets.FixtureLensMat;
+            GameObject headObj = InstantiateModelWithSharedPbr(
+                "VRV_Light_MovingHead_Head", yokeObj.transform, new Vector3(0f, -0.260f, 0f), new Vector3(initialTiltDeg, 0f, 0f), dir, false, headOverrides);
+            headObj.name = "MovingHead_Head";
+
+            Dictionary<string, Material> coneOverrides = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            coneOverrides["VRV_Mat_EmissiveCyan"] = lightAssets.BeamMat;
+            GameObject coneObj = InstantiateModelWithSharedPbr(
+                "VRV_Light_VolumetricCone", headObj.transform, new Vector3(0f, 0f, -0.172f), Vector3.zero, dir, false, coneOverrides);
+            coneObj.name = "VolumetricCone";
+            coneObj.transform.localScale = new Vector3(1.0f, 1.0f, Mathf.Clamp(beamScaleZ, 0.35f, 1.5f));
+            Renderer[] coneRenderers = coneObj.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < coneRenderers.Length; i++)
+            {
+                coneRenderers[i].shadowCastingMode = ShadowCastingMode.Off;
+                coneRenderers[i].receiveShadows = false;
+            }
+
+            return root;
+        }
+
+        public static GameObject CreateLaserArrayBarPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            ClubLightshowAssetBundle lightAssets = EnsureClubLightshowAssets(dir);
+
+            GameObject root = new GameObject("VRVideo_LaserArray_Bar");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Laser Array Bar");
+            }
+
+            Dictionary<string, Material> housingOverrides = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            housingOverrides["VRV_Mat_DarkGlass"] = lightAssets.FixtureLensMat;
+            GameObject housing = InstantiateModelWithSharedPbr(
+                "VRV_Light_LaserArray_Bar", root.transform, Vector3.zero, Vector3.zero, dir, false, housingOverrides);
+            housing.name = "LaserArray_Housing";
+
+            GameObject fanObj = new GameObject("LaserFanSheet");
+            fanObj.transform.SetParent(root.transform, false);
+            fanObj.transform.localPosition = new Vector3(0f, -0.104f, -0.120f);
+            fanObj.transform.localRotation = Quaternion.identity;
+            fanObj.transform.localScale = Vector3.one;
+
+            MeshFilter mf = fanObj.AddComponent<MeshFilter>();
+            mf.sharedMesh = lightAssets.LaserFanMesh;
+            MeshRenderer mr = fanObj.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = lightAssets.LaserFanMat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+
+            return root;
+        }
+
+        public static GameObject CreateLedStrobeBarPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            ClubLightshowAssetBundle lightAssets = EnsureClubLightshowAssets(dir);
+
+            GameObject root = new GameObject("VRVideo_LED_StrobeBar");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video LED Strobe Bar");
+            }
+
+            Dictionary<string, Material> strobeOverrides = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            strobeOverrides["VRV_Mat_EmissiveCyan"] = lightAssets.LedPixelBarMat;
+            GameObject barObj = InstantiateModelWithSharedPbr(
+                "VRV_Light_LedStrobeBar", root.transform, Vector3.zero, Vector3.zero, dir, false, strobeOverrides);
+            barObj.name = "LedStrobeBar_Mesh";
+
+            return root;
+        }
+
+        public static GameObject CreateDancefloorVisualizerPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            ClubLightshowAssetBundle lightAssets = EnsureClubLightshowAssets(dir);
+
+            GameObject root = new GameObject("VRVideo_Dancefloor_Visualizer");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Dancefloor Visualizer");
+            }
+
+            Dictionary<string, Material> floorOverrides = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            floorOverrides["VRV_Mat_DarkGlass"] = lightAssets.DancefloorMat;
+            GameObject tileObj = InstantiateModelWithSharedPbr(
+                "VRV_Light_Dancefloor_Tile", root.transform, Vector3.zero, Vector3.zero, dir, false, floorOverrides);
+            tileObj.name = "Dancefloor_Tile";
+
+            // Clean walkable 4m x 4m deck collider flush to Y = 0.000..0.075m
+            BoxCollider col = root.AddComponent<BoxCollider>();
+            col.center = new Vector3(0f, 0.0375f, 0f);
+            col.size = new Vector3(4.0f, 0.075f, 4.0f);
+
+            return root;
+        }
+
+        public static GameObject CreateClubLightshowTrussRigPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            EnsureClubLightshowAssets(dir);
+
+            GameObject root = new GameObject("VRVideo_ClubLightshow_TrussRig");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Club Lightshow Truss Rig");
+            }
+
+            VRVideoClubLightshowDriver driver = root.AddUdonSharpComponent<VRVideoClubLightshowDriver>();
+
+            GameObject truss = InstantiateModelWithSharedPbr(
+                "VRV_Light_TrussBridge_6m", root.transform, Vector3.zero, Vector3.zero, dir, false, null);
+            truss.name = "TrussBridge_6m";
+
+            // 4 Phased Moving Heads clamped cleanly onto bottom front truss chord (Y = -0.360, Z = -0.156)
+            float[] headXs = new float[] { -2.55f, -1.32f, 1.32f, 2.55f };
+            float[] initPans = new float[] { 22f, 9f, -9f, -22f };
+            float[] initTilts = new float[] { -44f, -52f, -52f, -44f };
+            float[] beamScalesZ = new float[] { 0.62f, 0.54f, 0.54f, 0.62f };
+            float[] phases = new float[] { 0.0f, 0.25f, 0.50f, 0.75f };
+
+            List<Transform> yokes = new List<Transform>();
+            List<Transform> heads = new List<Transform>();
+            List<float> phaseList = new List<float>();
+            List<Renderer> beams = new List<Renderer>();
+            List<Renderer> lenses = new List<Renderer>();
+
+            for (int i = 0; i < headXs.Length; i++)
+            {
+                GameObject mh = CreateMovingHeadBeamPrefabObject(dir, false, initPans[i], initTilts[i], beamScalesZ[i]);
+                mh.name = "MovingHead_" + (i + 1);
+                mh.transform.SetParent(root.transform, false);
+                mh.transform.localPosition = new Vector3(headXs[i], -0.360f, -0.156f);
+                mh.transform.localRotation = Quaternion.identity;
+
+                Transform yokeTf = mh.transform.Find("MovingHead_Yoke");
+                Transform headTf = yokeTf != null ? yokeTf.Find("MovingHead_Head") : null;
+                Transform coneTf = headTf != null ? headTf.Find("VolumetricCone") : null;
+
+                if (yokeTf != null) yokes.Add(yokeTf);
+                if (headTf != null)
+                {
+                    heads.Add(headTf);
+                    Renderer lensR = headTf.GetComponent<Renderer>();
+                    if (lensR != null) lenses.Add(lensR);
+                }
+                if (coneTf != null)
+                {
+                    Renderer coneR = coneTf.GetComponent<Renderer>();
+                    if (coneR != null) beams.Add(coneR);
+                }
+                phaseList.Add(phases[i]);
+            }
+
+            // 1 Center 6-Aperture Laser Array Bar clamped onto bottom front chord at X = 0.0
+            GameObject laserObj = CreateLaserArrayBarPrefabObject(dir, false);
+            laserObj.name = "LaserArray_Center";
+            laserObj.transform.SetParent(root.transform, false);
+            laserObj.transform.localPosition = new Vector3(0.0f, -0.360f, -0.156f);
+            laserObj.transform.localRotation = Quaternion.identity;
+
+            List<Renderer> lasers = new List<Renderer>();
+            Transform fanTf = laserObj.transform.Find("LaserFanSheet");
+            if (fanTf != null)
+            {
+                Renderer fanR = fanTf.GetComponent<Renderer>();
+                if (fanR != null) lasers.Add(fanR);
+            }
+            Transform laserHousingTf = laserObj.transform.Find("LaserArray_Housing");
+            if (laserHousingTf != null)
+            {
+                Renderer laserLensR = laserHousingTf.GetComponent<Renderer>();
+                if (laserLensR != null) lenses.Add(laserLensR);
+            }
+
+            // 2 Flanking 16-Cell LED Strobe Bars mounted flush on truss front face (Z = -0.180, Y = -0.180)
+            List<Renderer> ledBars = new List<Renderer>();
+            float[] strobeXs = new float[] { -1.72f, 1.72f };
+            string[] strobeNames = new string[] { "LedStrobeBar_Left", "LedStrobeBar_Right" };
+            for (int i = 0; i < strobeXs.Length; i++)
+            {
+                GameObject strobeObj = CreateLedStrobeBarPrefabObject(dir, false);
+                strobeObj.name = strobeNames[i];
+                strobeObj.transform.SetParent(root.transform, false);
+                strobeObj.transform.localPosition = new Vector3(strobeXs[i], -0.180f, -0.180f);
+                strobeObj.transform.localRotation = Quaternion.identity;
+
+                Renderer barR = strobeObj.GetComponentInChildren<Renderer>(true);
+                if (barR != null) ledBars.Add(barR);
+            }
+
+            driver.movingHeadYokes = yokes.ToArray();
+            driver.movingHeadHeads = heads.ToArray();
+            driver.movingHeadPhases = phaseList.ToArray();
+            driver.beamRenderers = beams.ToArray();
+            driver.laserRenderers = lasers.ToArray();
+            driver.ledBarRenderers = ledBars.ToArray();
+            driver.dancefloorRenderers = new Renderer[0];
+            driver.fixtureLensRenderers = lenses.ToArray();
+
+            SyncAllUdonProxies(root);
+            return root;
+        }
+
+        private void CreateClubLightshowTrussRigInScene()
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            GameObject rigObj = InstantiatePackagePrefabOrFallback(
+                "VRVideo_ClubLightshow_TrussRig",
+                () => CreateClubLightshowTrussRigPrefabObject(GeneratedAssetsDir, false));
+            Undo.RegisterCreatedObjectUndo(rigObj, "Create Club Lightshow Truss Rig");
+            rigObj.transform.position = new Vector3(0f, 5.45f, 0f);
+
+            VRVideoClubLightshowDriver driver = rigObj.GetComponent<VRVideoClubLightshowDriver>();
+            if (driver != null && _targetCore != null)
+            {
+                AttachLightshowDriverToCore(driver, _targetCore);
+            }
+            SyncAllUdonProxies(rigObj);
+            Selection.activeGameObject = rigObj;
+            _lastStatus = "Created VRVideo_ClubLightshow_TrussRig in scene" +
+                (_targetCore != null ? (" and auto-attached VRVideoClubLightshowDriver to " + _targetCore.gameObject.name + ".") : ".");
+        }
+
+        private void CreateMovingHeadBeamInScene()
+        {
+            SpawnAndAttachClubFixtureInScene(
+                "VRVideo_MovingHead_Beam",
+                () => CreateMovingHeadBeamPrefabObject(GeneratedAssetsDir, false),
+                new Vector3(0f, 4.5f, 0f));
+        }
+
+        private void CreateLaserArrayBarInScene()
+        {
+            SpawnAndAttachClubFixtureInScene(
+                "VRVideo_LaserArray_Bar",
+                () => CreateLaserArrayBarPrefabObject(GeneratedAssetsDir, false),
+                new Vector3(0f, 4.8f, 0f));
+        }
+
+        private void CreateLedStrobeBarInScene()
+        {
+            SpawnAndAttachClubFixtureInScene(
+                "VRVideo_LED_StrobeBar",
+                () => CreateLedStrobeBarPrefabObject(GeneratedAssetsDir, false),
+                new Vector3(0f, 4.2f, 0f));
+        }
+
+        private void CreateDancefloorVisualizerInScene()
+        {
+            SpawnAndAttachClubFixtureInScene(
+                "VRVideo_Dancefloor_Visualizer",
+                () => CreateDancefloorVisualizerPrefabObject(GeneratedAssetsDir, false),
+                Vector3.zero);
+        }
+
+        private void SpawnAndAttachClubFixtureInScene(string prefabName, Func<GameObject> fallbackFactory, Vector3 spawnPos)
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            GameObject fixture = InstantiatePackagePrefabOrFallback(prefabName, fallbackFactory);
+            Undo.RegisterCreatedObjectUndo(fixture, "Create " + prefabName);
+            fixture.transform.position = spawnPos;
+
+            VRVideoClubLightshowDriver driver = EnsureSceneClubLightshowDriver(_targetCore);
+            AttachLightshowFixtureToDriver(fixture, driver);
+            if (_targetCore != null)
+            {
+                AttachLightshowDriverToCore(driver, _targetCore);
+            }
+
+            Selection.activeGameObject = fixture;
+            _lastStatus = "Created " + prefabName + " and auto-attached to " + driver.gameObject.name +
+                (_targetCore != null ? (" -> " + _targetCore.gameObject.name + ".") : ".");
+        }
+
+        private static GameObject InstantiatePackagePrefabOrFallback(string prefabName, Func<GameObject> fallbackFactory)
+        {
+            string path = PackagePrefabsDir + "/" + prefabName + ".prefab";
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (prefab != null)
+            {
+                GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+                if (inst != null)
+                {
+                    inst.name = prefabName;
+                    return inst;
+                }
+            }
+            return fallbackFactory();
+        }
+
+        public static VRVideoClubLightshowDriver EnsureSceneClubLightshowDriver(VRVideoPlayerCore core)
+        {
+            VRVideoClubLightshowDriver existing = FindObjectOfType<VRVideoClubLightshowDriver>();
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            GameObject driverObj = new GameObject("VRVideo_ClubLightshowDriver");
+            Undo.RegisterCreatedObjectUndo(driverObj, "Create VRVideoClubLightshowDriver");
+            if (core != null)
+            {
+                driverObj.transform.SetParent(core.transform, false);
+            }
+            VRVideoClubLightshowDriver driver = driverObj.AddUdonSharpComponent<VRVideoClubLightshowDriver>();
+            if (core != null)
+            {
+                AttachLightshowDriverToCore(driver, core);
+            }
+            return driver;
+        }
+
+        public static void AttachLightshowDriverToCore(VRVideoClubLightshowDriver driver, VRVideoPlayerCore core)
+        {
+            if (driver == null || core == null) return;
+            Undo.RecordObject(driver, "Attach Club Lightshow Driver");
+            Undo.RecordObject(core, "Register Club Lightshow Driver on Core");
+
+            driver.core = core;
+            VRVideoVisualizerDriver vis = core.GetComponentInChildren<VRVideoVisualizerDriver>(true);
+            if (vis == null)
+            {
+                vis = FindObjectOfType<VRVideoVisualizerDriver>();
+            }
+            driver.visualizerDriver = vis;
+
+            List<UdonSharpBehaviour> eventListeners = new List<UdonSharpBehaviour>();
+            if (core.creatorEventListeners != null)
+            {
+                for (int i = 0; i < core.creatorEventListeners.Length; i++)
+                {
+                    if (core.creatorEventListeners[i] != null && !eventListeners.Contains(core.creatorEventListeners[i]))
+                    {
+                        eventListeners.Add(core.creatorEventListeners[i]);
+                    }
+                }
+            }
+            if (!eventListeners.Contains(driver))
+            {
+                eventListeners.Add(driver);
+            }
+            core.creatorEventListeners = eventListeners.ToArray();
+
+            UdonSharpEditorUtility.CopyProxyToUdon(driver);
+            UdonSharpEditorUtility.CopyProxyToUdon(core);
+            EditorUtility.SetDirty(driver);
+            EditorUtility.SetDirty(core);
+        }
+
+        public static void AttachLightshowFixtureToDriver(GameObject fixtureRoot, VRVideoClubLightshowDriver driver)
+        {
+            if (fixtureRoot == null || driver == null) return;
+            Undo.RecordObject(driver, "Attach Lightshow Fixture to Driver");
+
+            List<Transform> yokes = driver.movingHeadYokes != null ? new List<Transform>(driver.movingHeadYokes) : new List<Transform>();
+            List<Transform> heads = driver.movingHeadHeads != null ? new List<Transform>(driver.movingHeadHeads) : new List<Transform>();
+            List<float> phases = driver.movingHeadPhases != null ? new List<float>(driver.movingHeadPhases) : new List<float>();
+            List<Renderer> beams = driver.beamRenderers != null ? new List<Renderer>(driver.beamRenderers) : new List<Renderer>();
+            List<Renderer> lasers = driver.laserRenderers != null ? new List<Renderer>(driver.laserRenderers) : new List<Renderer>();
+            List<Renderer> ledBars = driver.ledBarRenderers != null ? new List<Renderer>(driver.ledBarRenderers) : new List<Renderer>();
+            List<Renderer> dancefloors = driver.dancefloorRenderers != null ? new List<Renderer>(driver.dancefloorRenderers) : new List<Renderer>();
+            List<Renderer> lenses = driver.fixtureLensRenderers != null ? new List<Renderer>(driver.fixtureLensRenderers) : new List<Renderer>();
+
+            Transform[] allTransforms = fixtureRoot.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < allTransforms.Length; i++)
+            {
+                Transform tf = allTransforms[i];
+                if (tf == null) continue;
+                if (tf.name == "MovingHead_Yoke" && !yokes.Contains(tf))
+                {
+                    Transform headTf = tf.Find("MovingHead_Head");
+                    yokes.Add(tf);
+                    if (headTf != null && !heads.Contains(headTf))
+                    {
+                        heads.Add(headTf);
+                    }
+                    phases.Add((yokes.Count - 1) * 0.25f);
+                }
+            }
+
+            Renderer[] allRenderers = fixtureRoot.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < allRenderers.Length; i++)
+            {
+                Renderer r = allRenderers[i];
+                if (r == null) continue;
+                Material[] mats = r.sharedMaterials;
+                if (mats == null) continue;
+
+                bool isBeam = false;
+                bool isLaser = false;
+                bool isLedBar = false;
+                bool isDancefloor = false;
+                bool isLens = false;
+
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    Material mat = mats[m];
+                    if (mat == null) continue;
+                    string sh = mat.shader != null ? mat.shader.name : "";
+                    if (sh == "VRVideo/ClubLightBeam") isBeam = true;
+                    else if (sh == "VRVideo/ClubLaserFan") isLaser = true;
+                    else if (sh == "VRVideo/ClubLedPixelBar") isLedBar = true;
+                    else if (sh == "VRVideo/ClubDancefloor") isDancefloor = true;
+                    else if (mat.name == "VRV_Mat_ClubFixtureLens") isLens = true;
+                }
+
+                if (isBeam && !beams.Contains(r)) beams.Add(r);
+                if (isLaser && !lasers.Contains(r)) lasers.Add(r);
+                if (isLedBar && !ledBars.Contains(r)) ledBars.Add(r);
+                if (isDancefloor && !dancefloors.Contains(r)) dancefloors.Add(r);
+                if (isLens && !lenses.Contains(r)) lenses.Add(r);
+            }
+
+            driver.movingHeadYokes = yokes.ToArray();
+            driver.movingHeadHeads = heads.ToArray();
+            driver.movingHeadPhases = phases.ToArray();
+            driver.beamRenderers = beams.ToArray();
+            driver.laserRenderers = lasers.ToArray();
+            driver.ledBarRenderers = ledBars.ToArray();
+            driver.dancefloorRenderers = dancefloors.ToArray();
+            driver.fixtureLensRenderers = lenses.ToArray();
+
+            UdonSharpEditorUtility.CopyProxyToUdon(driver);
+            EditorUtility.SetDirty(driver);
+        }
+
         public static void GenerateCreatorPrefabs()
         {
             EnsureAssetFolder(PackagePrefabsDir);
             EnsureAssetFolder(PackagePrefabAssetsDir);
             EnsureSharedPbrMaterials(PackagePrefabAssetsDir);
+            EnsureClubLightshowAssets(PackagePrefabAssetsDir);
 
             // 4 Complete All-In-One 3D Player Rigs
             string[] rigPrefabNames = new string[]
@@ -1347,6 +2047,13 @@ namespace VRVideo.Editor
             SaveStandaloneAddonPrefab("VRVideo_SecondaryScreen_TV", () => CreateSecondaryScreenPrefabObject(PackagePrefabAssetsDir, false));
             SaveStandaloneAddonPrefab("VRVideo_SpeakerTower_AudioLink", () => CreateSpeakerTowerPrefabObject(PackagePrefabAssetsDir, false));
             SaveStandaloneAddonPrefab("VRVideo_QRStand_Tabletop", () => CreateQrStandPrefabObject(PackagePrefabAssetsDir, false));
+
+            // 5 Club & Disco Lightshow Prefabs (v2.5.0)
+            SaveStandaloneAddonPrefab("VRVideo_MovingHead_Beam", () => CreateMovingHeadBeamPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_LaserArray_Bar", () => CreateLaserArrayBarPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_LED_StrobeBar", () => CreateLedStrobeBarPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_Dancefloor_Visualizer", () => CreateDancefloorVisualizerPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_ClubLightshow_TrussRig", () => CreateClubLightshowTrussRigPrefabObject(PackagePrefabAssetsDir, false));
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
