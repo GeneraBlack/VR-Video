@@ -21,10 +21,10 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat Architectural Showcase & Documentation World (v2.4.0)
+    /// Builds a complete, ready-to-upload English VRChat Architectural Showcase & Documentation World (v2.4.1)
     /// (PC, Quest/Android, iOS) with procedural PBR textures, a luxury modern cinema & exhibition hall,
     /// sculpted 3D Blender .fbx stage/lounge hardware + dedicated 3D Prefab Hardware Showroom,
-    /// and a curated 10-board feature overview demonstrating all VR-Video v2.4.0 capabilities:
+    /// and a curated 10-board feature overview demonstrating all VR-Video v2.4.1 capabilities:
     /// Fast Multiplayer Sync & Latency Turbo (~90% smaller compact [UdonSynced] payloads, Owner Ready-Anchor,
     /// 2.0s/1.0s sync cadence, 1.2s post-start fast-converge, +0.25s AVPro compensation, 4.0s anti-thrash cooldown,
     /// 5.5s room polling, and instant zero-cooldown ResyncNow / smart ReloadLocal),
@@ -370,10 +370,10 @@ namespace VRVideo.TestWorld
             VRVideoSubtitleController subtitleCtrl = rig.GetComponent<VRVideoSubtitleController>();
             VRVideoUIController uiCtrl = rig.GetComponentInChildren<VRVideoUIController>(true);
 
-            // Bake https://vrvideo.bls-isp.net as automatic NS8 fallback + 2,048 Server-List slots + thumbs/subs + 512 Rooms + 512 Shared Slots
+            // Bake default community relay (https://vrvideo.bls-isp.net) + 2,048 Server-List slots + thumbs/subs + 512 Rooms + 512 Shared Slots
             if (remote != null)
             {
-                VRVideoSetupWindow.BakeNs8Slots(remote, "https://vrvideo.bls-isp.net", VRVideoRules.MAX_SLOTS, VRVideoRules.MAX_SERVER_LIST_SLOTS);
+                VRVideoSetupWindow.BakeNs8Slots(remote, VRVideoSetupWindow.DefaultCommunityRelayUrl, VRVideoRules.MAX_SLOTS, VRVideoRules.MAX_SERVER_LIST_SLOTS);
             }
 
             // Remove default compact AmbilightRim & skin-0 3D props and replace with full-stage cinema proscenium + sculpted Cinema Podium & Speaker Towers
@@ -729,7 +729,7 @@ namespace VRVideo.TestWorld
             };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[VRVideoTestWorld] Saved v2.4.0 Architectural Showcase scene to " + ScenePath +
+            Debug.Log("[VRVideoTestWorld] Saved v2.4.1 Architectural Showcase scene to " + ScenePath +
                 " (AudioLink linked: " + (audioLinkBehaviour != null) + ", TMP labels: " + allTmp.Length + ", font repairs: " + fixedFonts + ").");
         }
 
@@ -1811,7 +1811,7 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(7.4f, 0.68f),
                 cyan,
-                "VR-VIDEO v2.4.0  |  FAST MULTIPLAYER SYNC, 8 3D PREFABS & LIVE SUITE",
+                "VR-VIDEO v2.4.1  |  FAST MULTIPLAYER SYNC, 8 3D PREFABS & LIVE SUITE",
                 "Compact [UdonSynced] & Instant Resync  |  15 Quest-Safe .fbx Models  |  Per-Room Branding & Event-API",
                 mat);
 
@@ -1835,7 +1835,7 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(1.24f, 0.30f),
                 emerald,
-                "VR-VIDEO v2.4.0  |  CONTROL DECK",
+                "VR-VIDEO v2.4.1  |  CONTROL DECK",
                 "Fast Sync 2s/1s  |  3-State Loop + A-B  |  512 Rooms",
                 mat);
 
@@ -1848,14 +1848,14 @@ namespace VRVideo.TestWorld
                 new Vector2(2.70f, 1.98f),
                 cyan,
                 "00 / WELCOME & GALLERY MAP",
-                "VR-Video v2.4.0 Architectural Showcase",
-                "<b>VR-Video v2.4.0</b> is an open-source, update-stable VRChat cinema, club, live-DJ, radio, and karaoke suite for <b>PC, Quest/Android, and iOS</b> with <b>Fast Multiplayer Sync</b> (~90% smaller sync payloads, Owner Ready-Anchor, 1.2s fast-converge, instant Resync) & <b>8 sculpted 3D Creator Prefabs</b> (15 Quest-safe Blender .fbx models + 9 PBR materials):\n\n" +
+                "VR-Video v2.4.1 Architectural Showcase",
+                "<b>VR-Video v2.4.1</b> is an open-source, update-stable VRChat cinema, club, live-DJ, radio, and karaoke suite for <b>PC, Quest/Android, and iOS</b> with <b>Fast Multiplayer Sync</b> (~90% smaller sync payloads, Owner Ready-Anchor, 1.2s fast-converge, instant Resync) & <b>8 sculpted 3D Creator Prefabs</b> (15 Quest-safe Blender .fbx models + 9 PBR materials):\n\n" +
                 "  <color=#7DD3FC><b>- Center Plaza:</b></color> 3D Cinema Podium + 4-Tab Control Deck, Sculpted Bar/DJ Secondary Monitor, Unibody Portable Remote (+ Magnetic Dock) & Tabletop QR Stand.\n" +
                 "  <color=#7DD3FC><b>- Rear-Left 3D Prefab Showroom:</b></color> Walk up and inspect WallMountTV + WallControlDock, Club DJ Booth, Sub Stack & ModernGlass Pedestal in 3D!\n" +
                 "  <color=#7DD3FC><b>- Front Cinema Stage:</b></color> 7.2m Auto-Aspect Screen flanked by 3D Studio Speaker Towers, Live Cinema Lighting Hook, Per-Room Branding & Visualizer Towers.\n" +
                 "  <color=#7DD3FC><b>- Left & Right Galleries (01 - 06):</b></color> Live DJ Push-HLS/40k Radio/Plex/Subsonic, Event-API, 0.6s Fade, 512 Rooms/Per-Room Posters/PWA & 2,048 Search/Auto-DJ.\n" +
                 "  <color=#7DD3FC><b>- Rear Gallery (07 - 08):</b></color> 10-Row Comparison Matrix & 1-Click VCC Setup with 8 Drop-In 3D Prefabs + 1-Click Auto-Attach.",
-                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v2.4.0",
+                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v2.4.1",
                 mat,
                 true,
                 mat.LedCyan);
@@ -1870,7 +1870,7 @@ namespace VRVideo.TestWorld
                 emerald,
                 "LIVE DEMO / TRY ALL FEATURES IN 60 SECONDS",
                 "Hands-On Tour at the Center Control Deck",
-                "Walk straight up the promenade to try every v2.4.0 feature live inside VR:\n\n" +
+                "Walk straight up the promenade to try every v2.4.1 feature live inside VR:\n\n" +
                 "  <color=#6EE7B7><b>[1] Grab the Unibody Portable Remote + Inspect QR Stand (Right Table):</b></color> Lift <b>VRVideo_PortableRemote.prefab</b> from its Magnetic Charging Dock, control Play/Pause/Loop/A-B anywhere, or tap <b>Dock</b> to snap it right back beside <b>VRVideo_QRStand_Tabletop</b>!\n" +
                 "  <color=#6EE7B7><b>[2] Watch Live Cinema Lights Dim & Audio Fade (Tab 0 / Tab 1):</b></color> Start a <b>[VIDEO]</b> or <b>[AUDIO]</b> demo -- <b>VRVideoCinemaLightingHook</b> smoothly dims overhead lights, activates club rings & fades audio over 0.6s!\n" +
                 "  <color=#6EE7B7><b>[3] 3-State Loop, A-B Repeat & 2,048 Search (Tab 0 & Tab 2):</b></color> Cycle <b>Loop: Off/Single/Queue</b>, set synced <b>A-B</b> repeat points, search all 2,048 Jellyfin/Plex/Subsonic items & browse <b>[SERIES]</b>.\n" +
@@ -2008,9 +2008,9 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 rose,
-                "07 / COMPARISON MATRIX -- VR-VIDEO v2.4.0 VS. TRADITIONAL PLAYERS",
-                "10 Reasons World Creators Upgrade to VR-Video v2.4.0",
-                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v2.4.0</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
+                "07 / COMPARISON MATRIX -- VR-VIDEO v2.4.1 VS. TRADITIONAL PLAYERS",
+                "10 Reasons World Creators Upgrade to VR-Video v2.4.1",
+                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v2.4.1</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
                 "<color=#FDA4AF><b>01. 3D Hardware Suite</b></color><pos=24%><color=#6EE7B7>8 Sculpted PBR Prefabs + Auto-Attach</color><pos=64%><color=#94A3B8>Bare grey quads & manual wiring</color>\n" +
                 "<color=#FDA4AF><b>02. Portable & QR</b></color><pos=24%><color=#6EE7B7>Unibody Tablet + Dock + QR Stand</color><pos=64%><color=#94A3B8>Walk back to fixed wall panel</color>\n" +
                 "<color=#FDA4AF><b>03. Live DJ & Auto-DJ</b></color><pos=24%><color=#6EE7B7>HTTPS Push-HLS + 24/7 Timetable</color><pos=64%><color=#94A3B8>External RTMP server + manual play</color>\n" +
@@ -2036,11 +2036,11 @@ namespace VRVideo.TestWorld
                 new Vector2(5.2f, 2.65f),
                 cyan,
                 "08 / FOR WORLD CREATORS -- 8 DROP-IN 3D PREFABS & 1-CLICK AUTO-ATTACH",
-                "Install com.vrvideo.player v2.4.0 via VRChat Creator Companion",
-                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.4.0</b> (15 Quest-safe Blender .fbx models + 9 PBR materials) and drop in <b>8 self-contained 3D Prefabs</b>:\n\n" +
+                "Install com.vrvideo.player v2.4.1 via VRChat Creator Companion",
+                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.4.1</b> (15 Quest-safe Blender .fbx models + 9 PBR materials) and drop in <b>8 self-contained 3D Prefabs</b> (all 4 All-In-One Rigs ship pre-baked with https://vrvideo.bls-isp.net!):\n\n" +
                 "  <color=#7DD3FC><b>4 Complete 3D Rigs:</b></color> <b>VRVideo_ModernGlass</b> (OLED + Soundbar + Pedestal), <b>VRVideo_CinemaConsole</b> (21:9 Walnut Proscenium + Podium + Dual Towers), <b>VRVideo_ClubDJDeck</b> (Truss + DJ Booth + Sub Stacks + Wings), <b>VRVideo_WallMountTV</b> (Z=0 Wall OLED + Wall Dock).\n" +
                 "  <color=#7DD3FC><b>4 Modular Add-Ons (1-Click Auto-Attach):</b></color> <b>VRVideo_PortableRemote</b> (Unibody Tablet + Magnetic Dock), <b>VRVideo_SecondaryScreen_TV</b> (Bar/DJ 16:9 Monitor), <b>VRVideo_SpeakerTower_AudioLink</b> (3D Tower + AudioSource), <b>VRVideo_QRStand_Tabletop</b> (Live Room QR + PIN).\n\n" +
-                "<color=#7DD3FC><b>1-Click Setup Window (Tools -> VR-Video -> Player Setup & NS8 Baker):</b></color> Spawn rigs, 1-click Auto-Attach add-ons straight to your scene Core, bake NS8 endpoints + World Profile Slug & link AudioLink.\n" +
+                "<color=#7DD3FC><b>1-Click Setup Window (Tools -> VR-Video -> Player Setup & NS8 Baker):</b></color> Spawn rigs, 1-click Auto-Attach add-ons straight to your scene Core, override NS8 endpoints + World Profile Slug, Clear to Standalone-Only & link AudioLink.\n" +
                 "  1-Click VCC: <b>generablack.github.io/VR-Video</b>   |   GitHub: <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge: <b>github.com/BLS-ISP/ns8-nethforge</b>",
                 "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  PC, Quest & iOS Ready",
                 mat,
@@ -2651,7 +2651,7 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(4.40f, 0.56f),
                 new Color(0.20f, 0.84f, 0.62f, 1f),
-                "3D PREFAB HARDWARE SHOWROOM  |  v2.4.0",
+                "3D PREFAB HARDWARE SHOWROOM  |  v2.4.1",
                 "Club Sub Stack  |  Club DJ Booth  |  ModernGlass Pedestal  |  Wall-Mount OLED TV + Dock",
                 mat);
 

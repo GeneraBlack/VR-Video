@@ -738,3 +738,42 @@ def test_publish_vpm_workflow_deploys_pages_from_main_and_releases_on_tags() -> 
     assert "actions/configure-pages@v5" in deploy_job
     assert "actions/upload-pages-artifact@v3" in deploy_job
     assert "actions/deploy-pages@v4" in deploy_job
+
+
+def test_v241_all_four_all_in_one_prefabs_prebake_community_relay_and_setup_clear(tmp_path: Path) -> None:
+    meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
+    ver = meta["version"]
+    assert ver == "2.4.1"
+
+    build_vpm_repo(tmp_path, "https://generablack.github.io/VR-Video")
+    zip_path = tmp_path / f"com.vrvideo.player-{ver}.zip"
+    assert zip_path.is_file()
+
+    all_in_one_prefabs = (
+        "Runtime/Prefabs/VRVideo_ModernGlass.prefab",
+        "Runtime/Prefabs/VRVideo_CinemaConsole.prefab",
+        "Runtime/Prefabs/VRVideo_ClubDJDeck.prefab",
+        "Runtime/Prefabs/VRVideo_WallMountTV.prefab",
+    )
+    required_baked_markers = (
+        "enableRemoteService: 1",
+        "https://vrvideo.bls-isp.net/api/v1/config.json",
+        "https://vrvideo.bls-isp.net/api/v1/catalog.json",
+        "https://vrvideo.bls-isp.net/api/v1/rooms/0/state.json",
+        "https://vrvideo.bls-isp.net/api/v1/rooms/511/branding/idle.jpg",
+        "https://vrvideo.bls-isp.net/api/v1/dyn/pc/0",
+    )
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for prefab_rel in all_in_one_prefabs:
+            prefab_text = zf.read(prefab_rel).decode("utf-8", errors="ignore")
+            for marker in required_baked_markers:
+                assert marker in prefab_text, f"Missing pre-baked community relay marker '{marker}' in {prefab_rel}"
+            _assert_no_private_vrchat_ids(prefab_rel, prefab_text, allow_public_showcase=False)
+
+        setup_win_text = zf.read("Editor/VRVideoSetupWindow.cs").decode("utf-8")
+        assert 'DefaultCommunityRelayUrl = "https://vrvideo.bls-isp.net"' in setup_win_text
+        assert "ClearNs8Slots" in setup_win_text
+        assert "Clear NS8 Endpoints (Standalone / Direct-First Only)" in setup_win_text
+        assert "BakeNs8Slots(remote, DefaultCommunityRelayUrl, VRVideoRules.MAX_SLOTS, VRVideoRules.MAX_SERVER_LIST_SLOTS, \"\");" in setup_win_text
+

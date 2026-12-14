@@ -803,7 +803,7 @@ def render_vpm_index_html(
         <span class="badge badge-accent">15 Blender PBR .fbx Models</span>
       </div>
       <p class="section-intro">
-        Sculpted in Blender with clean beveled edges, lightmap UVs, and 9 shared Unity built-in <code>Standard</code> PBR materials &mdash; 100% MIT-licensed, Quest-safe, works standalone with zero server, and ready for <strong>1-Click Auto-Attach</strong> in <code>VRVideoSetupWindow</code> (100% Protocol <code>v1</code> compatible with optional NethServer 8 <code>v2.4.0+</code> relay).
+        Sculpted in Blender with clean beveled edges, lightmap UVs, and 9 shared Unity built-in <code>Standard</code> PBR materials &mdash; 100% MIT-licensed and Quest-safe. All <strong>4 Complete All-In-One Rigs</strong> ship <strong>pre-baked with the free public community relay (<code>https://vrvideo.bls-isp.net</code>)</strong> so QR Web Remote, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code> work immediately on drag-and-drop &mdash; or override with your own self-hosted NethServer 8 <code>v2.4.0+</code> URL or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode in <code>VRVideoSetupWindow</code> (with <strong>1-Click Auto-Attach</strong>).
       </p>
       <div class="prefab-grid">
         <div class="feature-box">
@@ -835,8 +835,8 @@ def render_vpm_index_html(
           <p class="feature-desc">~90% smaller compact dynamic <code>[UdonSynced]</code> payloads, Owner Ready-Anchor, 1.2s post-start fast-converge, +0.25s AVPro seek compensation, instant zero-cooldown <code>ResyncNow()</code>, 5.5s room polling, and NethServer 8 <code>v2.4.0</code> Cross-Platform Cache Pre-Warming (&lt; 10 ms PC+Quest cache hits).</p>
         </div>
         <div class="feature-box">
-          <div class="feature-title">Zero-Reupload Protocol v1 &amp; Multi-Tenant Profiles</div>
-          <p class="feature-desc">Works standalone in Direct-First mode or bake your NethServer 8 <code>v2.4.0</code> relay once in Unity. Live <code>yt-dlp</code> updates, faster <code>2.0s</code>/<code>1.0s</code> sync defaults, auto-published <code>Web Radio (24/7)</code> catalog, playlists, Per-Room Idle Branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
+          <div class="feature-title">Zero-Config Community Relay, Protocol v1 &amp; World Profiles</div>
+          <p class="feature-desc">All 4 All-In-One Prefabs ship pre-baked with the free public community relay (<code>https://vrvideo.bls-isp.net</code>) for instant zero-server drag-and-drop, or override with your self-hosted NethServer 8 <code>v2.4.0</code> relay or click <strong>Clear NS8 Endpoints</strong> for standalone Direct-First mode. Live <code>yt-dlp</code> updates, faster <code>2.0s</code>/<code>1.0s</code> sync defaults, auto-published <code>Web Radio (24/7)</code> catalog, playlists, Per-Room Idle Branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
         </div>
         <div class="feature-box">
           <div class="feature-title">Self-Hosted DJ Live-HLS Push &amp; 512 Rooms</div>
@@ -859,7 +859,7 @@ def render_vpm_index_html(
       <ol class="steps">
         <li>Click <strong>Add to VRChat Creator Companion (VCC)</strong> above, or copy the <code>index.json</code> URL into VCC under <strong>Settings &rarr; Packages &rarr; Add Repository</strong>.</li>
         <li>Open your VRChat Worlds project in VCC and add <strong>{esc_display_name}</strong> (<code>{esc_pkg_name}</code>).</li>
-        <li>In Unity, open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> (<code>VRVideoSetupWindow</code>) to spawn any of the 8 3D Creator Prefabs (4 Complete Rigs + 4 Modular Add-Ons with 1-Click Auto-Attach) and optionally bake your NethServer 8 relay URL or World Profile slug.</li>
+        <li>Drag any of the 4 All-In-One Prefabs directly into your scene (pre-baked with <code>https://vrvideo.bls-isp.net</code> for instant QR Web Remote, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code>!), or open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> (<code>VRVideoSetupWindow</code>) to spawn rigs, 1-Click Auto-Attach the 4 Modular Add-Ons, override with your own NethServer 8 <code>v2.4.0+</code> URL / World Profile slug, or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode.</li>
       </ol>
     </section>
 

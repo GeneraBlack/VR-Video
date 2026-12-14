@@ -1,6 +1,6 @@
-# VR-Video Interactive Showcase & Documentation World (`v2.4.0`)
+# VR-Video Interactive Showcase & Documentation World (`v2.4.1`)
 
-Ready-to-upload Unity `2022.3.22f1` VRChat Worlds SDK (`3.10+`) showcase project demonstrating the reusable **`com.vrvideo.player` (`v2.4.0`)** VPM package, all **8 sculpted 3D Creator Prefabs**, **12 UdonSharp programs**, and **Fast Multiplayer Sync (`< 1–2s`)**.
+Ready-to-upload Unity `2022.3.22f1` VRChat Worlds SDK (`3.10+`) showcase project demonstrating the reusable **`com.vrvideo.player` (`v2.4.1`)** VPM package, all **8 sculpted 3D Creator Prefabs** (with all 4 All-In-One Prefabs pre-baked with the free public community relay `https://vrvideo.bls-isp.net`), **12 UdonSharp programs**, and **Fast Multiplayer Sync (`< 1–2s`)**.
 
 - **Try the Live Public Showcase World in VRChat:** **[Launch VR-Video Showcase World](https://vrchat.com/home/world/wrld_a833682f-e554-4ef4-9664-9f2cad2c32a7)**
 - **Clean Upload Slot:** The cloned `test-world/` scene intentionally ships **without a bound VRChat Blueprint ID**, so creators can open, customize, and upload it directly to their own VRChat world slot without ID conflicts.

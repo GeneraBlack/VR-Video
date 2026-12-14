@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.1] — 2026-12-14
+- **Zero-Config Pre-Baked Community Relay in All 4 All-In-One Prefabs & Spawned Rigs:**
+  - Pre-baked the free public community NethServer 8 relay (`https://vrvideo.bls-isp.net`, `VRVideoSetupWindow.DefaultCommunityRelayUrl`) directly into all 4 All-In-One 3D Creator Prefabs (`VRVideo_ModernGlass.prefab`, `VRVideo_CinemaConsole.prefab`, `VRVideo_ClubDJDeck.prefab`, `VRVideo_WallMountTV.prefab`) and every rig spawned via `CreateRigInternal(...)`. Drag-and-drop world creators now get the 512-room QR Web Remote, 24/7 Web Radio catalog, Karaoke synced lyrics, and zero-reupload `yt-dlp` updates immediately out of the box without running their own server.
+  - Added `VRVideoSetupWindow.ClearNs8Slots(VRVideoRemoteClient remote)` and a 1-click **Clear NS8 Endpoints (Standalone / Direct-First Only)** button in `Tools -> VR-Video -> Player Setup & NS8 Baker`, resetting `enableRemoteService`, `fallbackHelperHost`, all 5 single `VRCUrl` endpoints, and all 21 `VRCUrl[]` pools cleanly for creators who want 100% standalone / Direct-First-only worlds.
+  - Updated `VRVideoSetupWindow.CreateCompleteRig(...)` so creators who enter a custom self-hosted NS8 Relay Base URL or **World Profile Slug** before spawning automatically get their custom endpoints baked onto the new rig immediately.
+  - **100% Protocol `v1` & NethServer 8 `v2.4.0` Compatible:** Pure Unity VPM patch release; zero NethServer 8 server changes required.
+
 ## [2.4.0] — 2026-12-14
 - **Fast Multiplayer Sync & Latency Turbo Upgrade:**
   - **~90% Smaller Compact Dynamic `[UdonSynced]` Payloads & Zero Join Resend Spam:** Replaced all 17 fixed-length `[UdonSynced]` queue, skip-voter, and pending-approval arrays (`32` / `8` elements) with dynamically compacted arrays initialized to length `0` using UdonSharp-safe `for`-loop resize helpers (`ResizeUrlArray`, `ResizeIntArray`, `ResizeStringArray`, `CompactSyncedArrays`), automatically blanking redundant `_queueUrls[i]` for slot/room tracks and trimming synced titles to `80` chars (`VRVideoRules.TrimSyncedTitle`). Removed redundant `RequestSerialization()` spam from `OnPlayerJoined` so VRChat `BehaviourSyncMode.Manual` delivers latest state to late joiners cleanly without saturating the 11 KB/s instance bandwidth budget.

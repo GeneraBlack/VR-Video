@@ -20,19 +20,21 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v2.4.0):
+    /// 1-click VRChat World Creator Setup Window (v2.4.1):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
     ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 15 Quest-safe Blender .fbx
-    ///   hardware models and 9 shared Built-In Standard PBR materials
+    ///   hardware models and 9 shared Built-In Standard PBR materials -- pre-baked out of the box with
+    ///   the free public community relay (https://vrvideo.bls-isp.net) for instant zero-config usage
     /// - Spawns & 1-click Auto-Attaches 4 modular plug-in add-ons to any scene VRVideoPlayerCore:
     ///   VRVideo_PortableRemote (+ Magnetic Charging Dock), VRVideo_SecondaryScreen_TV,
     ///   VRVideo_SpeakerTower_AudioLink, and VRVideo_QRStand_Tabletop (8 self-contained VPM Prefabs total)
     /// - Builds the 4-Tab Control Deck (Control with 3-State Loop & A-B Repeat, Playlists, Server Lists, Display & Remote)
     /// - Builds the top-of-screen Now-Playing / Karaoke Stage ScreenToastCanvas (inactive by default, 0 idle GPU cost)
     /// - Supports Public Creator Event-API + drop-in VRVideoCinemaLightingHook & Multi-Zone Secondary Screens
-    /// - Bakes NethServer 8 v1 endpoints with optional Multi-Tenant World Profile Slug (/api/v1/profiles/{slug}/config.json
+    /// - Bakes custom NethServer 8 v1 endpoints with optional Multi-Tenant World Profile Slug (/api/v1/profiles/{slug}/config.json
     ///   and /branding/idle.jpg), 256 playlist slots, 2,048 server-list slots, thumbnails, subtitles, and
-    ///   512 Web-Remote Rooms + 512 Shared Dynamic Media & Lyric Slots (x 3 platforms)
+    ///   512 Web-Remote Rooms + 512 Shared Dynamic Media & Lyric Slots (x 3 platforms), or clears all NS8 endpoints
+    ///   in 1 click (ClearNs8Slots) for 100% Standalone / Direct-First-Only mode
     /// - Safely imports YouTube playlists offline into localPlaylistUrls using ArgumentList (no shell injection)
     /// - Auto-links AudioLink and wires Ambilight, Subtitles & Screen Toast onto existing rigs
     /// </summary>
@@ -56,7 +58,9 @@ namespace VRVideo.Editor
             "Wall-Mount TV (3D Frameless Wall OLED + Recessed Wall Control Dock, Z=0 Wall Pivot)"
         };
 
-        private string _ns8BaseUrl = "https://vrvideo.bls-isp.net";
+        public const string DefaultCommunityRelayUrl = "https://vrvideo.bls-isp.net";
+
+        private string _ns8BaseUrl = DefaultCommunityRelayUrl;
         private string _worldProfileSlug = "";
         private int _selectedSkinIndex = SKIN_MODERN_GLASS;
         private int _slotCount = VRVideoRules.MAX_SLOTS;
@@ -79,10 +83,10 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v2.4.0 -- Production 3D VRChat World Player Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v2.4.1 -- Production 3D VRChat World Player Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "Runs 100% standalone in VRChat for direct URLs and baked playlists with v2.4.0 Fast Multiplayer Sync (compact dynamic [UdonSynced] payloads, Owner Ready-Anchor, 2.0s/1.0s sync, +0.25s AVPro seek compensation, instant zero-cooldown Resync) and 8 sculpted 3D Quest-safe Creator Prefabs (4 Complete Rigs + 4 Modular Plug-In Add-Ons with 1-Click Auto-Attach). " +
-                "Connect your optional NethServer 8 VR-Video v2.2.0+ relay once for zero-reupload yt-dlp updates, Per-Room Idle Branding (Global / Custom / None), Live DJ Push-HLS, Multi-Tenant World Profiles, Public Creator Event-API + Cinema Lighting Hook, 3-State Loop & A-B Repeat, Smooth 0.6s Audio Fade, Upvote Queue, Auto-DJ, Audio DSP, and 512 Rooms + 512 Shared Slots QR PWA remote.",
+                "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke & Zero-Reupload yt-dlp work immediately out of the box alongside Fast Multiplayer Sync and 8 sculpted 3D Quest-safe Creator Prefabs (1-Click Auto-Attach). " +
+                "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);
@@ -160,6 +164,20 @@ namespace VRVideo.Editor
                     {
                         _lastStatus = "Invalid NS8 Base URL. Must start with https:// or http://.";
                     }
+                }
+                else
+                {
+                    _lastStatus = "No VRVideoRemoteClient found in scene. Create a Player Rig first.";
+                }
+            }
+
+            if (GUILayout.Button("Clear NS8 Endpoints (Standalone / Direct-First Only)", GUILayout.Height(24)))
+            {
+                if (_targetRemote == null) AutoDetectAndLinkAudioLink();
+                if (_targetRemote != null)
+                {
+                    ClearNs8Slots(_targetRemote);
+                    _lastStatus = "Cleared all NS8 v1 endpoints on " + _targetRemote.gameObject.name + " (Standalone / Direct-First Only mode).";
                 }
                 else
                 {
@@ -307,6 +325,46 @@ namespace VRVideo.Editor
             return true;
         }
 
+        public static void ClearNs8Slots(VRVideoRemoteClient remote)
+        {
+            if (remote == null) return;
+            Undo.RecordObject(remote, "Clear VR-Video NS8 Slots");
+
+            remote.enableRemoteService = false;
+            remote.fallbackHelperHost = "";
+            remote.configUrl = VRCUrl.Empty;
+            remote.catalogUrl = VRCUrl.Empty;
+            remote.serverListIndexUrl = VRCUrl.Empty;
+            remote.serverListSearchIndexUrl = VRCUrl.Empty;
+            remote.idleBrandingUrl = VRCUrl.Empty;
+
+            remote.pcSlotUrls = new VRCUrl[0];
+            remote.androidSlotUrls = new VRCUrl[0];
+            remote.iosSlotUrls = new VRCUrl[0];
+            remote.serverListPageUrls = new VRCUrl[0];
+            remote.serverListPcSlots = new VRCUrl[0];
+            remote.serverListAndroidSlots = new VRCUrl[0];
+            remote.serverListIosSlots = new VRCUrl[0];
+            remote.thumbnailSlotUrls = new VRCUrl[0];
+            remote.serverListThumbnailSlotUrls = new VRCUrl[0];
+            remote.subtitleSlotUrls = new VRCUrl[0];
+            remote.serverListSubtitleSlotUrls = new VRCUrl[0];
+            remote.roomStateUrls = new VRCUrl[0];
+            remote.roomQrUrls = new VRCUrl[0];
+            remote.roomBrandingUrls = new VRCUrl[0];
+            remote.dynamicPcSlots = new VRCUrl[0];
+            remote.dynamicAndroidSlots = new VRCUrl[0];
+            remote.dynamicIosSlots = new VRCUrl[0];
+            remote.dynamicSubtitleSlotUrls = new VRCUrl[0];
+            remote.roomPcSlots = new VRCUrl[0];
+            remote.roomAndroidSlots = new VRCUrl[0];
+            remote.roomIosSlots = new VRCUrl[0];
+
+            UdonSharpEditorUtility.CopyProxyToUdon(remote);
+            EditorUtility.SetDirty(remote);
+            Debug.Log("[VRVideo] Cleared NS8 v1 endpoints (Standalone / Direct-First mode).");
+        }
+
         private static VRCUrl[] CreateVrcUrlPoolWithSuffix(string prefix, string suffix, int count)
         {
             VRCUrl[] pool = new VRCUrl[count];
@@ -405,9 +463,21 @@ namespace VRVideo.Editor
             GameObject root = CreateRigInActiveScene(skinIndex);
             _targetCore = root.GetComponent<VRVideoPlayerCore>();
             _targetRemote = root.GetComponent<VRVideoRemoteClient>();
+
+            string trimmedUrl = (_ns8BaseUrl ?? "").Trim().TrimEnd('/');
+            bool hasCustomOverride = !string.Equals(trimmedUrl, DefaultCommunityRelayUrl, StringComparison.OrdinalIgnoreCase)
+                || !string.IsNullOrWhiteSpace(_worldProfileSlug);
+            if (_targetRemote != null && hasCustomOverride && IsValidHttpUrl(_ns8BaseUrl, out _))
+            {
+                BakeNs8Slots(_targetRemote, _ns8BaseUrl, _slotCount, _serverListSlotCount, _worldProfileSlug);
+            }
+
             AutoDetectAndLinkAudioLink();
             Selection.activeGameObject = root;
-            _lastStatus = "Created " + root.name + " with 4-Tab Control Deck, Ambilight & Subtitles (assets in " + GeneratedAssetsDir + ").";
+            string relayNote = (_targetRemote != null && hasCustomOverride && IsValidHttpUrl(_ns8BaseUrl, out _))
+                ? trimmedUrl
+                : DefaultCommunityRelayUrl;
+            _lastStatus = "Created " + root.name + " with 4-Tab Control Deck, Ambilight, Subtitles & pre-baked relay " + relayNote + " (assets in " + GeneratedAssetsDir + ").";
         }
 
         private void WireAmbilightAndSubtitlesInScene()
@@ -1684,6 +1754,7 @@ namespace VRVideo.Editor
             }
 
             core.uiListeners = new UdonSharpBehaviour[] { uiCtrl };
+            BakeNs8Slots(remote, DefaultCommunityRelayUrl, VRVideoRules.MAX_SLOTS, VRVideoRules.MAX_SERVER_LIST_SLOTS, "");
             SyncAllUdonProxies(root);
 
             return root;
