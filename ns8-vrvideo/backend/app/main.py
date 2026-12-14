@@ -7,6 +7,7 @@ import functools
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -23,7 +24,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from fastapi import FastAPI, Query, Request
@@ -204,8 +205,8 @@ class WebhookTestRequest(BaseModel):
     webhookUrl: str = Field(default="", max_length=2048)
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.4.0 Offline Shell Service Worker */
-const CACHE_NAME = 'vrvideo-shell-v240';
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.4.2 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v242';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -431,9 +432,44 @@ class _UpstreamStaleError(Exception):
         self.status_code = status_code
 
 
+_TRUSTED_PROXY_IPV4_NETWORKS: tuple[ipaddress.IPv4Network, ...] = (
+    ipaddress.IPv4Network("127.0.0.0/8"),
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+    ipaddress.IPv4Network("169.254.0.0/16"),
+)
+_TRUSTED_PROXY_IPV6_NETWORKS: tuple[ipaddress.IPv6Network, ...] = (
+    ipaddress.IPv6Network("::1/128"),
+    ipaddress.IPv6Network("fc00::/7"),
+    ipaddress.IPv6Network("fe80::/10"),
+)
+
+
+def _is_trusted_proxy_peer(peer: str) -> bool:
+    """Return True when peer is a local loopback, RFC1918/ULA private, or link-local reverse proxy.
+
+    Explicitly checks trusted local/bridge CIDRs (handling IPv4-mapped IPv6 such as ``::ffff:10.0.2.2``)
+    so NS8 rootless Podman/Traefik bridge peers (``10.0.2.2``, ``10.88.0.1``, ``169.254.x.x``) are
+    trusted while public or documentation IPs (e.g. ``203.0.113.5``) are rejected.
+    """
+    raw = (peer or "").strip()
+    if not raw:
+        return False
+    try:
+        ip = ipaddress.ip_address(raw)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv4Address):
+        return any(ip in net for net in _TRUSTED_PROXY_IPV4_NETWORKS)
+    return any(ip in net for net in _TRUSTED_PROXY_IPV6_NETWORKS)
+
+
 def _get_client_ip(request: Request) -> str:
     peer = request.client.host if request.client else "unknown"
-    if peer in ("127.0.0.1", "::1"):
+    if _is_trusted_proxy_peer(peer):
         xff = request.headers.get("x-forwarded-for", "")
         if xff:
             first = xff.split(",", 1)[0].strip()
@@ -444,13 +480,18 @@ def _get_client_ip(request: Request) -> str:
 
 def _get_public_base_url(request: Request) -> str:
     peer = request.client.host if request.client else ""
-    if peer in ("127.0.0.1", "::1"):
+    if _is_trusted_proxy_peer(peer):
         xf_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
-        xf_host = request.headers.get("x-forwarded-host", "").split(",", 1)[0].strip()
+        raw_xf_host = request.headers.get("x-forwarded-host", "")
+        xf_host = (
+            raw_xf_host.split(",", 1)[0].strip()
+            if raw_xf_host
+            else request.headers.get("host", "").split(",", 1)[0].strip()
+        )
         if (
             xf_proto in ("http", "https")
             and xf_host
-            and not any(ch.isspace() or ch in "/\\@" for ch in xf_host)
+            and not any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() or ch in "/\\@" for ch in xf_host)
         ):
             return f"{xf_proto}://{xf_host}"
     return str(request.base_url).rstrip("/")
@@ -1106,6 +1147,25 @@ async def _fetch_upstream_with_redirects(
     return None, current_url, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream exceeded maximum redirect hops.")
 
 
+_VRCHAT_TRUSTED_HLS_DOMAINS: tuple[str, ...] = (
+    "ttvnw.net",
+    "twitch.tv",
+    "googlevideo.com",
+    "youtube.com",
+    "vimeo.com",
+    "vimeocdn.com",
+)
+
+
+def _is_vrchat_trusted_hls_host(url: str) -> bool:
+    """Return True when url's host is on VRChat's globally-trusted video CDN list."""
+    parsed = urlparse((url or "").strip())
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        return False
+    return any(host == domain or host.endswith(f".{domain}") for domain in _VRCHAT_TRUSTED_HLS_DOMAINS)
+
+
 def _respond_hls_stream(
     runtime: AppRuntime,
     request: Request,
@@ -1115,7 +1175,7 @@ def _respond_hls_stream(
     mode: Literal["auto", "redirect", "proxy"],
     transcode_tag: str = "",
 ) -> Response:
-    """Route HLS streams: direct 302 for non-IP-bound hosts (Twitch/Jellyfin), token proxy for IP-bound/explicit proxy."""
+    """Route HLS streams: direct 302 for non-IP-bound VRChat-trusted hosts (e.g. Twitch), token proxy otherwise when proxyMode is enabled."""
     out_headers: dict[str, str] = {
         "Cache-Control": "no-store",
         "X-VRVideo-Media-Type": resolved.media_type,
@@ -1123,10 +1183,15 @@ def _respond_hls_stream(
     if transcode_tag:
         out_headers["X-VRVideo-Transcode"] = transcode_tag
 
-    if mode == "redirect" or (not is_ip_bound_stream_url(resolved.stream_url) and mode != "proxy"):
+    if mode == "redirect":
         return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
 
-    if runtime.settings.proxyMode and mode != "redirect":
+    should_proxy = runtime.settings.proxyMode and (
+        mode == "proxy"
+        or is_ip_bound_stream_url(resolved.stream_url)
+        or not _is_vrchat_trusted_hls_host(resolved.stream_url)
+    )
+    if should_proxy:
         try:
             entry = runtime.hls_proxy.register(
                 resolved.stream_url,

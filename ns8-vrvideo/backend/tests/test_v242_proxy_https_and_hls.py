@@ -1,0 +1,519 @@
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from starlette.requests import Request
+
+from app import PROTOCOL_VERSION, SERVER_VERSION
+from app.main import (
+    _get_client_ip,
+    _get_public_base_url,
+    _is_trusted_proxy_peer,
+    _is_vrchat_trusted_hls_host,
+    create_app,
+)
+from app.models import PlaylistEntrySource, PlaylistSourceConfig, ServerSettings
+from app.resolver import MediaResolver, ResolvedStream
+from app.store import StateStore
+from app.transcoder import TranscodeJob, TranscodeManager
+from app.updater import YtdlpUpdater
+
+NS8_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _make_request(
+    peer: str | None,
+    *,
+    headers: dict[str, str] | None = None,
+    scheme: str = "http",
+    host: str = "127.0.0.1:8080",
+    path: str = "/api/v1/dyn/pc/1",
+) -> Request:
+    raw_headers: list[tuple[bytes, bytes]] = []
+    has_host = False
+    for k, v in (headers or {}).items():
+        if k.lower() == "host":
+            has_host = True
+        raw_headers.append((k.lower().encode("latin-1"), v.encode("latin-1")))
+    if not has_host:
+        raw_headers.append((b"host", host.encode("latin-1")))
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": scheme,
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": b"",
+        "headers": raw_headers,
+        "client": (peer, 54321) if peer is not None else None,
+        "server": ("127.0.0.1", 8080),
+    }
+    return Request(scope)
+
+
+class _HlsRoutingResolver(MediaResolver):
+    """Deterministic resolver returning Twitch, YouTube Live, Jellyfin HLS, or MP4 streams."""
+
+    def __init__(self, updater: YtdlpUpdater) -> None:
+        super().__init__(updater, dns_resolver=lambda _: ["93.184.216.34"])
+
+    async def _extract_with_ytdlp(self, source_url, platform, settings, *, audio_only):
+        low = source_url.lower()
+        if "twitch.tv" in low:
+            return ResolvedStream(
+                stream_url="https://video-weaver.fra02.hls.ttvnw.net/v1/playlist/twitch_v242.m3u8",
+                media_type="live",
+                content_type="application/vnd.apple.mpegurl",
+                is_live=True,
+                title="Twitch Live",
+                expires_at=time.monotonic() + 300,
+                http_headers={},
+            )
+        if "youtube.com" in low:
+            return ResolvedStream(
+                stream_url="https://manifest.googlevideo.com/api/manifest/hls_variant/yt_v242/master.m3u8",
+                media_type="live",
+                content_type="application/vnd.apple.mpegurl",
+                is_live=True,
+                title="YouTube Live",
+                expires_at=time.monotonic() + 300,
+                http_headers={"User-Agent": "Mozilla/5.0"},
+            )
+        if "jellyfin.example.org" in low or "custom-hls.example.net" in low:
+            return ResolvedStream(
+                stream_url=source_url,
+                media_type="video",
+                content_type="application/vnd.apple.mpegurl",
+                is_live=False,
+                title="External HLS Stream",
+                expires_at=time.monotonic() + 300,
+                http_headers={},
+            )
+        return ResolvedStream(
+            stream_url="https://cdn.example.com/clip.mp4",
+            media_type="video",
+            content_type="video/mp4",
+            is_live=False,
+            title="MP4 Clip",
+            expires_at=time.monotonic() + 300,
+            http_headers={},
+        )
+
+
+# ---------------------------------------------------------------------------
+# 1. Version Bump & Service Worker Verification (v2.4.2)
+# ---------------------------------------------------------------------------
+
+
+def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
+    assert SERVER_VERSION == "2.4.2"
+    assert PROTOCOL_VERSION == 1
+
+    ui_pkg = json.loads((NS8_ROOT / "ui" / "package.json").read_text(encoding="utf-8"))
+    assert ui_pkg["version"] == "2.4.2"
+
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    updater = YtdlpUpdater(ytdlp_dir)
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=_HlsRoutingResolver(updater),
+        updater=updater,
+        enable_background_tasks=False,
+    )
+    with TestClient(app) as client:
+        assert client.get("/api/v1/health").json()["serverVersion"] == "2.4.2"
+        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.4.2"
+        sw = client.get("/sw.js")
+        assert sw.status_code == 200
+        assert "VR-Video v2.4.2" in sw.text
+        assert "vrvideo-shell-v242" in sw.text
+
+
+# ---------------------------------------------------------------------------
+# 2. Podman/Traefik Reverse Proxy Peer Trust & HTTPS Public Base URL
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "peer",
+    [
+        "127.0.0.1",
+        "127.0.1.1",
+        "::1",
+        "10.0.2.2",
+        "10.88.0.1",
+        "172.16.0.1",
+        "172.17.0.1",
+        "192.168.1.10",
+        "169.254.1.2",
+        "fc00::1",
+        "fd12:3456:789a::1",
+        "fe80::1",
+        "::ffff:10.0.2.2",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.1.2",
+    ],
+)
+def test_is_trusted_proxy_peer_accepts_loopback_private_and_link_local(peer: str) -> None:
+    assert _is_trusted_proxy_peer(peer) is True
+
+
+@pytest.mark.parametrize(
+    "peer",
+    [
+        "",
+        "   ",
+        "testclient",
+        "not-an-ip",
+        "203.0.113.5",
+        "::ffff:203.0.113.5",
+        "198.51.100.10",
+        "192.0.2.1",
+        "93.184.216.34",
+        "8.8.8.8",
+        "::ffff:8.8.8.8",
+        "2001:4860:4860::8888",
+        "2001:db8::1",
+        "0.0.0.0",
+        "255.255.255.255",
+    ],
+)
+def test_is_trusted_proxy_peer_rejects_public_and_invalid_peers(peer: str) -> None:
+    assert _is_trusted_proxy_peer(peer) is False
+
+
+@pytest.mark.parametrize(
+    "peer",
+    [
+        "10.0.2.2",
+        "10.88.0.1",
+        "169.254.1.2",
+        "127.0.0.1",
+        "::1",
+        "::ffff:10.0.2.2",
+    ],
+)
+def test_get_public_base_url_trusts_podman_and_loopback_peers(peer: str) -> None:
+    req = _make_request(
+        peer,
+        headers={
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": "vrvideo.bls-isp.net",
+        },
+    )
+    assert _get_public_base_url(req) == "https://vrvideo.bls-isp.net"
+
+
+def test_get_public_base_url_falls_back_to_host_header_and_rejects_spoofing_and_malformed_headers() -> None:
+    # Public peer 203.0.113.5 MUST NOT be trusted to spoof X-Forwarded-Proto / X-Forwarded-Host
+    spoofed = _make_request(
+        "203.0.113.5",
+        headers={
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-Host": "evil.example.com",
+            "Host": "internal.local:8080",
+        },
+    )
+    assert _get_public_base_url(spoofed) == "http://internal.local:8080"
+
+    # Trusted peer with X-Forwarded-Proto + Host (without X-Forwarded-Host) emits HTTPS cleanly
+    host_only = _make_request(
+        "10.0.2.2",
+        headers={
+            "X-Forwarded-Proto": "https",
+            "Host": "vrvideo.bls-isp.net",
+        },
+    )
+    assert _get_public_base_url(host_only) == "https://vrvideo.bls-isp.net"
+
+    # Malformed X-Forwarded-Host / X-Forwarded-Proto rejected even from trusted Podman peer
+    for bad_headers in (
+        {"X-Forwarded-Proto": "javascript", "X-Forwarded-Host": "vrvideo.bls-isp.net"},
+        {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "vrvideo.bls-isp.net/evil"},
+        {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "vrvideo.bls-isp.net\\evil"},
+        {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "user@vrvideo.bls-isp.net"},
+        {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "vrvideo.bls-isp.net evil"},
+        {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "vrvideo.bls-isp.net\x00bad"},
+    ):
+        req = _make_request("10.0.2.2", headers=bad_headers, host="127.0.0.1:8080")
+        assert _get_public_base_url(req) == "http://127.0.0.1:8080"
+
+
+def test_get_client_ip_trusts_podman_bridge_and_rejects_public_spoofing() -> None:
+    podman_req = _make_request("10.0.2.2", headers={"X-Forwarded-For": "198.51.100.42, 10.0.2.2"})
+    assert _get_client_ip(podman_req) == "198.51.100.42"
+
+    public_req = _make_request("203.0.113.5", headers={"X-Forwarded-For": "198.51.100.42"})
+    assert _get_client_ip(public_req) == "203.0.113.5"
+
+
+def test_podman_bridge_redirects_emit_https_for_transcode_and_live_endpoints(tmp_path: Path) -> None:
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(
+        ServerSettings(
+            proxyMode=True,
+            enableMobileTranscode=True,
+            enableAudioDsp=True,
+            enableAutoLoudnessNorm=True,
+            enableLiveIngest=True,
+            enableWebRemoteRooms=True,
+            enableCrossPlatformPrewarm=False,
+        )
+    )
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = _HlsRoutingResolver(updater)
+    tc_mgr = TranscodeManager(work_dir=tmp_path / "transcodes", dns_resolver=lambda _: ["93.184.216.34"])
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        transcode_manager=tc_mgr,
+        enable_background_tasks=False,
+    )
+
+    job_key = "b" * 24
+    job_dir = tc_mgr.work_dir / job_key
+    job_dir.mkdir(parents=True, exist_ok=True)
+    pl_file = job_dir / "index.m3u8"
+    pl_file.write_text("#EXTM3U\n#EXT-X-ENDLIST\n", encoding="utf-8")
+    fake_job = TranscodeJob(
+        job_key=job_key,
+        source_url="https://cdn.example.com/clip.mp4",
+        output_dir=job_dir,
+        playlist_path=pl_file,
+        target_height=720,
+        audio_lang="auto",
+        created_at=time.monotonic(),
+        last_accessed=time.monotonic(),
+        completed=True,
+    )
+
+    traefik_headers = {
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "vrvideo.bls-isp.net",
+        "X-Forwarded-For": "198.51.100.77",
+    }
+
+    with TestClient(app, client=("10.0.2.2", 54321)) as client:
+        # Enqueue a dynamic slot in Room 0 and trigger /api/v1/dyn/pc/{slot} -> MUST redirect to https://
+        enq = client.post(
+            "/api/v1/rooms/0/enqueue",
+            json={"url": "https://cdn.example.com/clip.mp4", "title": "HTTPS Test"},
+            headers=traefik_headers,
+        )
+        assert enq.status_code == 201
+        dyn_slot = enq.json()["dynSlot"]
+
+        with patch.object(tc_mgr, "ensure_audio_dsp_job", new=AsyncMock(return_value=fake_job)):
+            resp = client.get(
+                f"/api/v1/dyn/pc/{dyn_slot}",
+                headers=traefik_headers,
+                follow_redirects=False,
+            )
+            assert resp.status_code == 302
+            assert resp.headers["location"] == f"https://vrvideo.bls-isp.net/api/v1/transcode/{job_key}/index.m3u8"
+
+        # Live channel listing also emits https://vrvideo.bls-isp.net/...
+        tok = app.state.runtime.internal_token
+        created = client.post(
+            "/api/v1/internal/live/channels",
+            json={"slug": "club-stage", "title": "Club Stage", "pullUrl": "https://jellyfin.example.org/live/index.m3u8"},
+            headers={"X-VRVideo-Internal-Token": tok, **traefik_headers},
+        )
+        assert created.status_code == 201
+        live_list = client.get("/api/v1/live/channels", headers=traefik_headers)
+        assert live_list.status_code == 200
+        assert live_list.json()["channels"][0]["playbackUrl"] == "https://vrvideo.bls-isp.net/api/v1/live/club-stage/index.m3u8"
+
+        # Live pull HLS redirect uses https://vrvideo.bls-isp.net/api/v1/hls/...
+        live_pull = client.get("/api/v1/live/club-stage/index.m3u8", headers=traefik_headers, follow_redirects=False)
+        assert live_pull.status_code == 302
+        assert live_pull.headers["location"].startswith("https://vrvideo.bls-isp.net/api/v1/hls/")
+        assert live_pull.headers["location"].endswith(".m3u8")
+
+
+# ---------------------------------------------------------------------------
+# 3. Single-Domain Public VRChat World Compatibility for External HLS Streams
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://video-weaver.fra02.hls.ttvnw.net/v1/playlist/abc.m3u8", True),
+        ("https://ttvnw.net/live.m3u8", True),
+        ("https://www.twitch.tv/live.m3u8", True),
+        ("https://manifest.googlevideo.com/api/manifest/hls_variant/master.m3u8", True),
+        ("https://www.youtube.com/live/master.m3u8", True),
+        ("https://vimeo.com/live/master.m3u8", True),
+        ("https://skyfire.vimeocdn.com/live/master.m3u8", True),
+        ("https://jellyfin.example.org/videos/1/master.m3u8", False),
+        ("https://plex.example.net/video/:/transcode/universal/start.m3u8", False),
+        ("https://evil-ttvnw.net/v1/playlist/spoof.m3u8", False),
+        ("https://stream.akamaized.net/live/master.m3u8", False),
+        ("", False),
+    ],
+)
+def test_is_vrchat_trusted_hls_host(url: str, expected: bool) -> None:
+    assert _is_vrchat_trusted_hls_host(url) is expected
+
+
+def test_respond_hls_stream_single_domain_proxy_for_external_hls_and_direct_for_twitch(tmp_path: Path) -> None:
+    jf_master = (
+        "#EXTM3U\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720\n"
+        "hls1/main.m3u8?api_key=TOPSECRET\n"
+    )
+    jf_media = (
+        "#EXTM3U\n"
+        "#EXT-X-TARGETDURATION:4\n"
+        "#EXTINF:4.0,\n"
+        "seg0.ts?api_key=TOPSECRET\n"
+        "#EXT-X-ENDLIST\n"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://jellyfin.example.org/videos/1/master.m3u8":
+            return httpx.Response(200, text=jf_master, headers={"Content-Type": "application/vnd.apple.mpegurl"})
+        if url == "https://jellyfin.example.org/videos/1/hls1/main.m3u8?api_key=TOPSECRET":
+            return httpx.Response(200, text=jf_media, headers={"Content-Type": "application/vnd.apple.mpegurl"})
+        if url == "https://jellyfin.example.org/videos/1/hls1/seg0.ts?api_key=TOPSECRET":
+            return httpx.Response(200, content=b"JELLYFIN_TS_DATA", headers={"Content-Type": "video/mp2t"})
+        return httpx.Response(404)
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(
+        ServerSettings(
+            proxyMode=True,
+            relayEnabled=True,
+            enableCrossPlatformPrewarm=False,
+        )
+    )
+    store.save_playlist_sources(
+        [
+            PlaylistSourceConfig(
+                id="mixed-hls",
+                title="Mixed HLS",
+                kind="playlist",
+                entries=[
+                    PlaylistEntrySource(
+                        url="https://jellyfin.example.org/videos/1/master.m3u8",
+                        title="Jellyfin HLS",
+                        mediaType="video",
+                    ),
+                    PlaylistEntrySource(
+                        url="https://www.twitch.tv/vrchatdj",
+                        title="Twitch Live",
+                        mediaType="live",
+                    ),
+                    PlaylistEntrySource(
+                        url="https://www.youtube.com/watch?v=ytlive242",
+                        title="YouTube Live",
+                        mediaType="live",
+                    ),
+                ],
+            )
+        ]
+    )
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = _HlsRoutingResolver(updater)
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        enable_background_tasks=False,
+        http_client=mock_client,
+    )
+
+    traefik_headers = {
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "vrvideo.bls-isp.net",
+    }
+
+    with TestClient(app, client=("10.88.0.1", 40000)) as client:
+        # 1. External non-VRChat-trusted HLS (Jellyfin) with proxyMode=True + mode=auto
+        #    MUST proxy through https://vrvideo.bls-isp.net/api/v1/hls/{token}.m3u8
+        jf_resp = client.get("/api/v1/m/pc/0", headers=traefik_headers, follow_redirects=False)
+        assert jf_resp.status_code == 302
+        jf_proxy_url = jf_resp.headers["location"]
+        assert re.fullmatch(r"https://vrvideo\.bls-isp\.net/api/v1/hls/[A-Za-z0-9_-]+\.m3u8", jf_proxy_url)
+
+        # Walking the proxied HLS chain stays 100% on https://vrvideo.bls-isp.net/api/v1/hls/...
+        master_path = jf_proxy_url.replace("https://vrvideo.bls-isp.net", "")
+        r_master = client.get(master_path, headers=traefik_headers)
+        assert r_master.status_code == 200
+        assert "jellyfin.example.org" not in r_master.text
+        assert "TOPSECRET" not in r_master.text
+        sub_urls = re.findall(r"https://vrvideo\.bls-isp\.net(/api/v1/hls/[A-Za-z0-9_-]+\.m3u8)", r_master.text)
+        assert len(sub_urls) == 1
+
+        r_media = client.get(sub_urls[0], headers=traefik_headers)
+        assert r_media.status_code == 200
+        assert "jellyfin.example.org" not in r_media.text
+        seg_urls = re.findall(r"https://vrvideo\.bls-isp\.net(/api/v1/hls/[A-Za-z0-9_-]+\.ts)", r_media.text)
+        assert len(seg_urls) == 1
+
+        r_seg = client.get(seg_urls[0], headers=traefik_headers)
+        assert r_seg.status_code == 200
+        assert r_seg.content == b"JELLYFIN_TS_DATA"
+
+        # 2. Explicit mode=redirect still redirects directly to external HLS
+        jf_redir = client.get("/api/v1/m/pc/0?mode=redirect", headers=traefik_headers, follow_redirects=False)
+        assert jf_redir.status_code == 302
+        assert jf_redir.headers["location"] == "https://jellyfin.example.org/videos/1/master.m3u8"
+
+        # 3. Globally-trusted Twitch ttvnw.net stays direct 302 in proxyMode=True + mode=auto
+        tw_auto = client.get("/api/v1/m/pc/1", headers=traefik_headers, follow_redirects=False)
+        assert tw_auto.status_code == 302
+        assert tw_auto.headers["location"] == "https://video-weaver.fra02.hls.ttvnw.net/v1/playlist/twitch_v242.m3u8"
+
+        # 4. Twitch with explicit mode=proxy routes through https://vrvideo.bls-isp.net/api/v1/hls/...
+        tw_proxy = client.get("/api/v1/m/pc/1?mode=proxy", headers=traefik_headers, follow_redirects=False)
+        assert tw_proxy.status_code == 302
+        assert re.fullmatch(r"https://vrvideo\.bls-isp\.net/api/v1/hls/[A-Za-z0-9_-]+\.m3u8", tw_proxy.headers["location"])
+
+        # 5. IP-bound YouTube Live (googlevideo.com) routes through https://vrvideo.bls-isp.net/api/v1/hls/...
+        yt_live = client.get("/api/v1/m/pc/2", headers=traefik_headers, follow_redirects=False)
+        assert yt_live.status_code == 302
+        assert re.fullmatch(r"https://vrvideo\.bls-isp\.net/api/v1/hls/[A-Za-z0-9_-]+\.m3u8", yt_live.headers["location"])
+
+    # 6. With proxyMode=False, external HLS still redirects directly
+    data_dir_off = tmp_path / "state_off"
+    store_off = StateStore(data_dir_off)
+    store_off.save_settings(ServerSettings(proxyMode=False, relayEnabled=True, enableCrossPlatformPrewarm=False))
+    app_off = create_app(
+        data_dir=data_dir_off,
+        ytdlp_dir=ytdlp_dir,
+        resolver=_HlsRoutingResolver(updater),
+        updater=updater,
+        enable_background_tasks=False,
+        http_client=mock_client,
+    )
+    with TestClient(app_off, client=("10.88.0.1", 40000)) as client_off:
+        jf_direct = client_off.get(
+            "/api/v1/r/pc",
+            params={"u": "https://jellyfin.example.org/videos/1/master.m3u8"},
+            headers=traefik_headers,
+            follow_redirects=False,
+        )
+        assert jf_direct.status_code == 302
+        assert jf_direct.headers["location"] == "https://jellyfin.example.org/videos/1/master.m3u8"

@@ -229,12 +229,12 @@ namespace VRVideo
         {
             _activeTab = 2;
             ApplyActiveTab();
-            if (remoteClient != null && remoteClient.enableRemoteService && !remoteClient.serverListsLoaded)
+            if (remoteClient != null && remoteClient.enableRemoteService && !remoteClient.serverListIndexLoaded)
             {
                 remoteClient.FetchServerListIndex();
             }
             else if (remoteClient != null && remoteClient.enableRemoteService &&
-                     remoteClient.serverListsLoaded && remoteClient.serverListCount > 0 &&
+                     remoteClient.serverListIndexLoaded && remoteClient.serverListCount > 0 &&
                      !remoteClient.serverSearchIndexLoaded)
             {
                 remoteClient.FetchServerListSearchIndex();
@@ -1913,9 +1913,18 @@ namespace VRVideo
                 if (serverListHeaderLabel != null)
                 {
                     string host = remoteClient != null ? remoteClient.GetFallbackHostDisplay() : "";
-                    serverListHeaderLabel.text = string.IsNullOrEmpty(host)
-                        ? "No NS8 Server Configured"
-                        : "No Server Lists on " + host + " (add in NS8 Cockpit)";
+                    if (string.IsNullOrEmpty(host))
+                    {
+                        serverListHeaderLabel.text = "No NS8 Server Configured";
+                    }
+                    else if (remoteClient != null && remoteClient.enableRemoteService && !remoteClient.serverListIndexLoaded)
+                    {
+                        serverListHeaderLabel.text = "Loading Server Lists from " + host + "...";
+                    }
+                    else
+                    {
+                        serverListHeaderLabel.text = "No Server Lists on " + host + " (add in NS8 Cockpit)";
+                    }
                 }
                 if (serverListPageLabel != null) serverListPageLabel.text = "Page 0 / 0";
                 for (int r = 0; r < rowCount; r++)

@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.4.2] — 2026-12-14
+- **Zero-Starvation `VRCStringDownloader` Bootstrap & Fair-Yield Scheduler:**
+  - Added pure UdonSharp-safe `VRVideoRules.SelectNextStringQueueIndex(...)` and `STR_PRIO_BOOTSTRAP = 0` in `VRVideoRemoteClient` so initial `config.json`, `catalog.json`, `server-lists/index.json`, and initial `page 0` loads always complete in ~15 seconds on world join instead of being starved behind `5.5s` Web-Remote room polling (`STR_KIND_ROOM_STATE`).
+  - Enforced anti-starvation fair yield: room-state polling can never dispatch twice in a row while any catalog, server-list index/page/search-index, subtitle, or config request is queued. Clicking the **Server Lists** tab proactively triggers `FetchServerListIndex()` at bootstrap priority if not yet loaded.
+- **Honest `"Loading Server Lists..."` UI State (`VRVideoUIController`):**
+  - Replaced the misleading premature `"No Server Lists on <host> (add in NS8 Cockpit)"` placeholder while `server-lists/index.json` is still downloading with `"Loading Server Lists from <host>..."`. The empty-list message now appears only after `serverListIndexLoaded == true` and `serverListCount == 0`.
+- **Clearer Public-World `AccessDenied` Hint & 1-Domain Public World Guide:**
+  - Updated `VRVideoPlayerCore` `VideoError.AccessDenied` message to guide both viewers (`Enable 'Allow Untrusted URLs' in VRChat Settings`) and public world creators (`Public worlds: add relay domain to 'Video Player Allowed Domains' on vrchat.com`).
+  - Documented the **1-Domain Public VRChat World Setup** (`vrvideo.bls-isp.net` or your own NS8 host) across `VRVideoSetupWindow`, READMEs, Showcase World boards, and the VPM listing page.
+
 ## [2.4.1] — 2026-12-14
 - **Zero-Config Pre-Baked Community Relay in All 4 All-In-One Prefabs & Spawned Rigs:**
   - Pre-baked the free public community NethServer 8 relay (`https://vrvideo.bls-isp.net`, `VRVideoSetupWindow.DefaultCommunityRelayUrl`) directly into all 4 All-In-One 3D Creator Prefabs (`VRVideo_ModernGlass.prefab`, `VRVideo_CinemaConsole.prefab`, `VRVideo_ClubDJDeck.prefab`, `VRVideo_WallMountTV.prefab`) and every rig spawned via `CreateRigInternal(...)`. Drag-and-drop world creators now get the 512-room QR Web Remote, 24/7 Web Radio catalog, Karaoke synced lyrics, and zero-reupload `yt-dlp` updates immediately out of the box without running their own server.

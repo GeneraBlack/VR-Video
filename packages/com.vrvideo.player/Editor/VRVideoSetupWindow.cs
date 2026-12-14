@@ -20,7 +20,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v2.4.1):
+    /// 1-click VRChat World Creator Setup Window (v2.4.2):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
     ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 15 Quest-safe Blender .fbx
     ///   hardware models and 9 shared Built-In Standard PBR materials -- pre-baked out of the box with
@@ -83,10 +83,11 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v2.4.1 -- Production 3D VRChat World Player Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v2.4.2 -- Production 3D VRChat World Player Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke & Zero-Reupload yt-dlp work immediately out of the box alongside Fast Multiplayer Sync and 8 sculpted 3D Quest-safe Creator Prefabs (1-Click Auto-Attach). " +
-                "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.",
+                "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke & Zero-Reupload yt-dlp work immediately out of the box alongside Fast Multiplayer Sync, zero-starvation startup loading, and 8 sculpted 3D Quest-safe Creator Prefabs (1-Click Auto-Attach). " +
+                "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.\n" +
+                "Public World Tip (1-Domain Setup): Add ONE domain (vrvideo.bls-isp.net or your NS8 host) to 'Video Player Allowed Domains' on vrchat.com so all 40,000+ radios, media servers, YouTube & Twitch work cleanly for visitors.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);

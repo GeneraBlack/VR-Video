@@ -1852,7 +1852,7 @@ namespace VRVideo
             if (error == VideoError.AccessDenied)
             {
                 _hasPlaybackFailed = true;
-                _errorMessage = "Access denied: Enable 'Allow Untrusted URLs' in VRChat Settings.";
+                _errorMessage = "Access denied: Enable 'Allow Untrusted URLs' in VRChat Settings (Public worlds: add relay domain to 'Video Player Allowed Domains' on vrchat.com).";
                 _statusMessage = "Error";
                 NotifyUiStateChanged();
                 return;

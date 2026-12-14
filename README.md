@@ -1,12 +1,12 @@
-# VR-Video — Update-Stable VRChat World Player (`v2.4.1`) + Optional NethServer 8 Relay (`v2.4.0`)
+# VR-Video — Update-Stable VRChat World Player (`v2.4.2`) + Optional NethServer 8 Relay (`v2.4.2`)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Unity 2022.3](https://img.shields.io/badge/Unity-2022.3-000000.svg?logo=unity)](https://unity.com/)
 [![VRChat Worlds SDK >= 3.7](https://img.shields.io/badge/VRChat%20Worlds%20SDK-%3E%3D%203.7-0ea5e9.svg)](https://creators.vrchat.com/)
-[![VPM v2.4.1](https://img.shields.io/badge/VPM-v2.4.1-10b981.svg)](https://generablack.github.io/VR-Video/)
+[![VPM v2.4.2](https://img.shields.io/badge/VPM-v2.4.2-10b981.svg)](https://generablack.github.io/VR-Video/)
 [![VCC Repository](https://img.shields.io/badge/VCC%20Repo-GitHub%20Pages-38bdf8.svg)](https://generablack.github.io/VR-Video/)
 
-A drop-in **VRChat World Video, Live-Stream, Radio & Karaoke Player (`com.vrvideo.player` `v2.4.1`)** built for **PC, Meta Quest/Android, and iOS** — all **4 All-In-One 3D Creator Prefabs** ship **pre-baked with the free public community relay (`https://vrvideo.bls-isp.net`)** so QR Web Remote, 24/7 Web Radio, Karaoke & zero-reupload `yt-dlp` updates work immediately via drag-and-drop without hosting a server! Features **Fast Multiplayer Sync (`< 1–2s`)**, **8 sculpted Quest-safe 3D Creator Prefabs** with **1-Click Auto-Attach**, **AudioLink + 5 GPU Visualizers**, **100% GPU Ambilight**, **3D Cinema Comfort**, **Public Creator Event-API + `VRVideoCinemaLightingHook`**, **Synced 3-State Loop & A-B Repeat**, 1-click **Clear NS8 Endpoints** for pure standalone mode, and optional self-hosting via the **NethServer 8 Media Relay (`ns8-vrvideo` `v2.4.0`)**.
+A drop-in **VRChat World Video, Live-Stream, Radio & Karaoke Player (`com.vrvideo.player` `v2.4.2`)** built for **PC, Meta Quest/Android, and iOS** — all **4 All-In-One 3D Creator Prefabs** ship **pre-baked with the free public community relay (`https://vrvideo.bls-isp.net`)** so QR Web Remote, 24/7 Web Radio, Karaoke & zero-reupload `yt-dlp` updates work immediately via drag-and-drop without hosting a server! Features **Zero-Starvation Startup Loading (~15s Server Lists & Web Radio)**, **Fast Multiplayer Sync (`< 1–2s`)**, **8 sculpted Quest-safe 3D Creator Prefabs** with **1-Click Auto-Attach**, **AudioLink + 5 GPU Visualizers**, **100% GPU Ambilight**, **3D Cinema Comfort**, **Public Creator Event-API + `VRVideoCinemaLightingHook`**, **Synced 3-State Loop & A-B Repeat**, 1-click **Clear NS8 Endpoints** for pure standalone mode, and optional self-hosting via the **NethServer 8 Media Relay (`ns8-vrvideo` `v2.4.2`)**.
 
 > **Start in 60 Seconds — Zero Server Hosting Required:**
 > - **1-Click Install in VCC / ALCOM:** Open the **[VR-Video VPM Listing Page](https://generablack.github.io/VR-Video/)** or launch the direct deep-link **[Add to VRChat Creator Companion (VCC)](vcc://vpm/addRepo?url=https://generablack.github.io/VR-Video/index.json)**
@@ -14,22 +14,25 @@ A drop-in **VRChat World Video, Live-Stream, Radio & Karaoke Player (`com.vrvide
 >   ```text
 >   https://generablack.github.io/VR-Video/index.json
 >   ```
-> - **Zero-Config Drag & Drop (`v2.4.1`):** All 4 All-In-One Prefabs (`VRVideo_ModernGlass`, `VRVideo_CinemaConsole`, `VRVideo_ClubDJDeck`, `VRVideo_WallMountTV`) ship pre-baked with the free public community relay (**`https://vrvideo.bls-isp.net`**) — override with your own NS8 server or clear to standalone-only in 1 click inside `Tools -> VR-Video -> Player Setup & NS8 Baker`.
+> - **Zero-Config Drag & Drop (`v2.4.2`):** All 4 All-In-One Prefabs (`VRVideo_ModernGlass`, `VRVideo_CinemaConsole`, `VRVideo_ClubDJDeck`, `VRVideo_WallMountTV`) ship pre-baked with the free public community relay (**`https://vrvideo.bls-isp.net`**) — override with your own NS8 server or clear to standalone-only in 1 click inside `Tools -> VR-Video -> Player Setup & NS8 Baker`.
 > - **Try It Live in VRChat (Public Showcase World):** **[Launch VR-Video Showcase World](https://vrchat.com/home/world/wrld_a833682f-e554-4ef4-9664-9f2cad2c32a7)** *(inspect all 8 3D Creator Prefabs, test Fast Multiplayer Sync, AudioLink, GPU Ambilight, Portable Remote, QR Stand & Cinema Lighting Hook live in VR!)*
+
+> **Publishing a Public VRChat World? (1-Domain Setup):**
+> You only need **ONE** domain in **Video Player Allowed Domains** on [`vrchat.com`](https://vrchat.com) — either **`vrvideo.bls-isp.net`** *(default community relay)* or your own self-hosted NethServer 8 domain! Because all **40,000+ live internet radio stations, Jellyfin/Plex/Subsonic media servers, YouTube & Twitch streams** proxy cleanly through that single relay domain, visitors in Public worlds get seamless playback without whitelisting dozens of domains.
 
 ---
 
 ## Zero-Friction Adoption: Pre-Baked Community Relay, Self-Hosted NS8, or Standalone
 
-VR-Video `v2.4.1` works out of the box immediately on drag-and-drop — and lets every world creator choose their preferred hosting model in 1 click inside `Tools -> VR-Video -> Player Setup & NS8 Baker`:
+VR-Video `v2.4.2` works out of the box immediately on drag-and-drop — and lets every world creator choose their preferred hosting model in 1 click inside `Tools -> VR-Video -> Player Setup & NS8 Baker`:
 
 | Mode | Setup Effort | What You Get Immediately |
 |---|---|---|
-| **Default — Zero-Config Pre-Baked Community Relay (`https://vrvideo.bls-isp.net`)** | 60 seconds in VCC + drag any of the 4 All-In-One Prefabs into your scene | **Zero server hosting required!** All 4 All-In-One Prefabs & spawned rigs ship pre-baked with the free public community NS8 `v2.4.0` relay — unlocking **512-Room Smartphone PWA Web Remote**, **24/7 Web Radio & Auto-DJ**, **Karaoke Pro 3-Line Lyrics**, **Cross-Platform PC+Quest Cache Pre-Warming**, and **Zero-Reupload `yt-dlp` Updates** right away alongside **Fast Multiplayer Sync (`< 1–2s`)**, all **8 sculpted 3D Creator Prefabs**, AudioLink, GPU Ambilight & Creator Event-API. |
-| **Optional — Self-Hosted NethServer 8 Relay (`ns8-vrvideo` `v2.4.0`)** | 1-click NS8 install + 1-click URL override in `VRVideoSetupWindow` | Full private control over your own domain: private **Plex / Jellyfin / Subsonic / Navidrome** server lists, **Self-Hosted DJ Live-HLS Push & Pull Channels**, **Multi-Tenant World Profiles**, custom **Global & Per-Room Idle Branding**, **Opt-In Server Audio DSP**, **Event Timetables**, **YouTube Anti-Bot `cookies.txt`**, and **Discord Webhooks** — all **100% Protocol `v1` compatible** with existing `v1.6–v2.4` worlds! |
+| **Default — Zero-Config Pre-Baked Community Relay (`https://vrvideo.bls-isp.net`)** | 60 seconds in VCC + drag any of the 4 All-In-One Prefabs into your scene | **Zero server hosting required!** All 4 All-In-One Prefabs & spawned rigs ship pre-baked with the free public community NS8 `v2.4.2` relay — unlocking **512-Room Smartphone PWA Web Remote**, **24/7 Web Radio & Auto-DJ**, **Karaoke Pro 3-Line Lyrics**, **Cross-Platform PC+Quest Cache Pre-Warming**, **Single-Domain Public World HLS Proxy**, and **Zero-Reupload `yt-dlp` Updates** right away alongside **Fast Multiplayer Sync (`< 1–2s`)**, all **8 sculpted 3D Creator Prefabs**, AudioLink, GPU Ambilight & Creator Event-API. |
+| **Optional — Self-Hosted NethServer 8 Relay (`ns8-vrvideo` `v2.4.2`)** | 1-click NS8 install + 1-click URL override in `VRVideoSetupWindow` | Full private control over your own domain: private **Plex / Jellyfin / Subsonic / Navidrome** server lists, **Self-Hosted DJ Live-HLS Push & Pull Channels**, **Multi-Tenant World Profiles**, custom **Global & Per-Room Idle Branding**, **Opt-In Server Audio DSP**, **Event Timetables**, **YouTube Anti-Bot `cookies.txt`**, and **Discord Webhooks** — all **100% Protocol `v1` compatible** with existing `v1.6–v2.4` worlds! |
 | **Optional — 1-Click Standalone / Direct-First Only** | Click **Clear NS8 Endpoints** in `VRVideoSetupWindow` | Strips all baked relay endpoints in 1 click (`enableRemoteService = false`) for 100% serverless/offline worlds using direct URLs (YouTube, Twitch, MP4, MP3, OGG, HLS) and baked local playlists — keeping **Fast Multiplayer Sync (`< 1–2s`)**, Dual-Backend (AVPro + UnityVideo), AudioLink + 5 GPU Visualizers, 100% GPU Ambilight, 3D Stereo, 0.6s Smooth Fades, Synced Loop/A-B, Fair Queue, Vote-to-Skip, Approval Queue & `VRVideoCinemaLightingHook`. |
 
-> **Release Note `v2.4.1` (Unity VPM Patch) + `v2.4.0` (NS8 Relay):** `com.vrvideo.player` **`v2.4.1`** pre-bakes the free public community relay (`https://vrvideo.bls-isp.net`) into all 4 All-In-One 3D Creator Prefabs & spawned rigs, adds the 1-click **Clear NS8 Endpoints (Standalone / Direct-First Only)** button (`ClearNs8Slots`) in `VRVideoSetupWindow`, and respects custom NS8 URLs / World Profile Slugs typed before spawning. Builds on **`v2.4.0`** Fast Multiplayer Sync (`< 1–2s` lock via ~90% smaller compact `[UdonSynced]` payloads, Owner Ready-Anchor, 1.2s fast-converge, `+0.25s` AVPro seek compensation, `5.5s` room polling, zero-cooldown `ResyncNow()` / smart `ReloadLocal()`) and **NS8 `v2.4.0`** Cross-Platform Cache Pre-Warming. 100% compatible with NethServer 8 **`v2.4.0`** (zero server update needed!).
+> **Release Note `v2.4.2` (Zero-Starvation Startup, Single-Domain Public World Proxy & HTTPS Reverse-Proxy Fix):** `com.vrvideo.player` **`v2.4.2`** introduces the zero-starvation `VRCStringDownloader` bootstrap & fair-yield scheduler (`VRVideoRules.SelectNextStringQueueIndex`, `STR_PRIO_BOOTSTRAP = 0`) so Server Lists & Web Radio catalog load in ~15 seconds on world join instead of waiting behind 5.5s Web-Remote room polling, replaces premature empty-list placeholders with `"Loading Server Lists from <host>..."`, and adds a clearer Public-World 1-Domain `AccessDenied` hint. Paired with **NS8 `v2.4.2`** (trusted Podman/Traefik HTTPS proxy detection + single-domain Public World HLS proxy for Jellyfin/Plex/external HLS streams). 100% Protocol `v1` compatible with existing `v1.6–v2.4` worlds.
 
 ---
 
@@ -38,14 +41,14 @@ VR-Video `v2.4.1` works out of the box immediately on drag-and-drop — and lets
 | Component | Path | Responsibility |
 |---|---|---|
 | **Protocol Contract (`v1`)** | `protocol/v1/` | Frozen, strictly additive HTTP/JSON contract (`config.json` with `2.0s`/`1.0s` sync defaults & `crossPlatformPrewarmEnabled`, `catalog.json` with auto-published `web-radio`, `radio/stations`, `server-lists`, `rooms/{0..511}/state.json` & `rooms/{0..511}/branding/idle.jpg`, `branding/idle.jpg`, `profiles/{slug}/config.json` & `branding/idle.jpg`, `live/channels` & `live/{slug}/index.m3u8`, `subs/*.json`, `playlist/resolve`, platform slots `/api/v1/m/`, `/api/v1/s/`, `/api/v1/rooms/`, relay `/api/v1/r`) — `v1.6–v2.4` worlds continue running without re-uploads. |
-| **VRChat VPM Plugin (`v2.4.1`)** | `packages/com.vrvideo.player/` | Update-stable UdonSharp core with **Zero-Config Pre-Baked Community Relay (`https://vrvideo.bls-isp.net`)** across all 4 All-In-One Prefabs & spawned rigs (+ 1-click **Clear NS8 Endpoints** for standalone-only mode), **Fast Multiplayer Sync (`< 1–2s`)** (~90% smaller dynamic `[UdonSynced]` payloads, Owner Ready-Anchor, 1.2s Post-Start Fast-Converge, `+0.25s` AVPro seek compensation, 4.0s anti-thrash cooldown, 5.5s room polling, instant zero-cooldown `ResyncNow()` / smart `ReloadLocal()`), **8 production-grade 3D Creator Prefabs** (4 Complete All-In-One Rigs + 4 Modular Plug-In Add-Ons), **15 deterministically sculpted Quest-safe MIT-licensed Blender `.fbx` hardware models** + 9 shared Unity built-in `Standard` PBR materials, lightweight `VRVideoQrStand` UdonSharp listener, **1-Click Auto-Attach** in `VRVideoSetupWindow`, Dual-Backend (AVPro + UnityVideo incl. AVPro D3D11 single-flip fix) with Auto-Aspect Fit & Multi-Zone Secondary Screens, Per-Room Idle Branding (`Global` / `Custom Poster` / `None`, `[UdonSynced]` + In-World PIN tag verification), Public Creator Event-API + drop-in `VRVideoCinemaLightingHook`, client-side 0.6s Smooth Audio Fades & Audio Zones, Synced 3-State Loop (`Off`/`Single`/`Queue`) & A-B Repeat, Karaoke Pro Stage Callouts & 3-Line Lyrics, 4-Tab Control Deck (2,048-slot In-World Search & In-World PIN), Event-Sync, Now-Playing Toast, Cover-Art + 5 GPU Visualizers + AudioLink, GPU Ambilight & 3D SBS/OU. |
-| **NethServer 8 Module (`v2.4.0`)** | `ns8-vrvideo/` | Rootless Podman module with FastAPI + `yt-dlp` auto-updater + `ffmpeg` + `segno` QR generator, **Cross-Platform PC+Quest Cache Pre-Warming** (`enableCrossPlatformPrewarm`, max 2 concurrent background jobs, `< 10 ms` cache hits) & **faster live-sync defaults (`2.0s` interval / `1.0s` drift threshold for all `v1.6–v2.4` worlds without re-upload)**, **auto-published in-world `Web Radio (24/7)` catalog** (18 curated HTTPS presets + up to 32 admin custom stations), **dedicated 5-language `Web Radio` portal tab** (`GET /api/v1/radio/stations`, 10 genre quick-chips, 40,000+ Radio-Browser stations), **visible 3-mode 24/7 Auto-DJ (`Global` / `Custom` / `Off`, instant start in empty rooms, Icecast/Shoutcast detection & 1-click Cockpit presets)**, Per-Room Idle Branding (volatile 64 MB LRU cache), Self-Hosted DJ Live-HLS Push & Pull Channels, 512 rooms + Democratic Upvote Queue & Event Timetable, Opt-In Audio DSP (`loudnorm`, `0.75x–1.5x`, `±4 st` pitch-shift, vocal reduction), 5-Language PWA (`/manifest.webmanifest`, `/sw.js`, Mobile Share-Target), YouTube Anti-Bot Diagnostics + `cookies.txt` (`0600`) + PO-Token/Proxy, Discord Webhooks, Plex + Subsonic/Navidrome + Jellyfin Server Lists, Multi-Tenant World Profiles, Community Catalog + Dead-Link Scanner, hardened NS8 Restic Backup & Cockpit UI. |
-| **Showcase World (`v2.4.1`)** | `test-world/` | Complete Unity `2022.3.22f1` VRChat demo world featuring Fast Multiplayer Sync (`< 1–2s`), 3D stage hardware (`VRV_StudioSpeakerTower`, `VRV_Cinema_Podium`), dedicated **3D Prefab Showcase Alcove** (`ModernGlass`, `CinemaConsole`, `ClubDJDeck`, `WallMountTV`), unibody `VRVideo_PortableRemote` in its Magnetic Charging Dock, live `VRVideo_QRStand_Tabletop`, `VRV_SecondaryMonitor` at the Bar/DJ desk, live `VRVideoCinemaLightingHook` house-light dimming, GPU Ambilight, Now-Playing Toast, Karaoke/Subtitle Bar, Creator Lab Pods & English exhibition boards. |
+| **VRChat VPM Plugin (`v2.4.2`)** | `packages/com.vrvideo.player/` | Update-stable UdonSharp core with **Zero-Starvation Startup Loading (`STR_PRIO_BOOTSTRAP` + fair-yield scheduler)**, **Zero-Config Pre-Baked Community Relay (`https://vrvideo.bls-isp.net`)** across all 4 All-In-One Prefabs & spawned rigs (+ 1-click **Clear NS8 Endpoints** for standalone-only mode), **Fast Multiplayer Sync (`< 1–2s`)** (~90% smaller dynamic `[UdonSynced]` payloads, Owner Ready-Anchor, 1.2s Post-Start Fast-Converge, `+0.25s` AVPro seek compensation, 4.0s anti-thrash cooldown, 5.5s room polling, instant zero-cooldown `ResyncNow()` / smart `ReloadLocal()`), **8 production-grade 3D Creator Prefabs** (4 Complete All-In-One Rigs + 4 Modular Plug-In Add-Ons), **15 deterministically sculpted Quest-safe MIT-licensed Blender `.fbx` hardware models** + 9 shared Unity built-in `Standard` PBR materials, lightweight `VRVideoQrStand` UdonSharp listener, **1-Click Auto-Attach** in `VRVideoSetupWindow`, Dual-Backend (AVPro + UnityVideo incl. AVPro D3D11 single-flip fix) with Auto-Aspect Fit & Multi-Zone Secondary Screens, Per-Room Idle Branding (`Global` / `Custom Poster` / `None`, `[UdonSynced]` + In-World PIN tag verification), Public Creator Event-API + drop-in `VRVideoCinemaLightingHook`, client-side 0.6s Smooth Audio Fades & Audio Zones, Synced 3-State Loop (`Off`/`Single`/`Queue`) & A-B Repeat, Karaoke Pro Stage Callouts & 3-Line Lyrics, 4-Tab Control Deck (2,048-slot In-World Search, honest Server Lists loading UI & In-World PIN), Event-Sync, Now-Playing Toast, Cover-Art + 5 GPU Visualizers + AudioLink, GPU Ambilight & 3D SBS/OU. |
+| **NethServer 8 Module (`v2.4.2`)** | `ns8-vrvideo/` | Rootless Podman module with FastAPI + `yt-dlp` auto-updater + `ffmpeg` + `segno` QR generator, **Trusted Podman/Traefik HTTPS Proxy & Single-Domain Public World HLS Proxy** (routes Jellyfin/Plex/external HLS through your single NS8 domain over HTTPS while keeping VRChat-trusted Twitch `ttvnw.net` direct), **Cross-Platform PC+Quest Cache Pre-Warming** (`enableCrossPlatformPrewarm`, max 2 concurrent background jobs, `< 10 ms` cache hits) & **faster live-sync defaults (`2.0s` interval / `1.0s` drift threshold for all `v1.6–v2.4` worlds without re-upload)**, **auto-published in-world `Web Radio (24/7)` catalog** (18 curated HTTPS presets + up to 32 admin custom stations), **dedicated 5-language `Web Radio` portal tab** (`GET /api/v1/radio/stations`, 10 genre quick-chips, 40,000+ Radio-Browser stations), **visible 3-mode 24/7 Auto-DJ (`Global` / `Custom` / `Off`, instant start in empty rooms, Icecast/Shoutcast detection & 1-click Cockpit presets)**, Per-Room Idle Branding (volatile 64 MB LRU cache), Self-Hosted DJ Live-HLS Push & Pull Channels, 512 rooms + Democratic Upvote Queue & Event Timetable, Opt-In Audio DSP (`loudnorm`, `0.75x–1.5x`, `±4 st` pitch-shift, vocal reduction), 5-Language PWA (`/manifest.webmanifest`, `/sw.js`, Mobile Share-Target), YouTube Anti-Bot Diagnostics + `cookies.txt` (`0600`) + PO-Token/Proxy, Discord Webhooks, Plex + Subsonic/Navidrome + Jellyfin Server Lists, Multi-Tenant World Profiles, Community Catalog + Dead-Link Scanner, hardened NS8 Restic Backup & Cockpit UI. |
+| **Showcase World (`v2.4.2`)** | `test-world/` | Complete Unity `2022.3.22f1` VRChat demo world featuring Fast Multiplayer Sync (`< 1–2s`), 3D stage hardware (`VRV_StudioSpeakerTower`, `VRV_Cinema_Podium`), dedicated **3D Prefab Showcase Alcove** (`ModernGlass`, `CinemaConsole`, `ClubDJDeck`, `WallMountTV`), unibody `VRVideo_PortableRemote` in its Magnetic Charging Dock, live `VRVideo_QRStand_Tabletop`, `VRV_SecondaryMonitor` at the Bar/DJ desk, live `VRVideoCinemaLightingHook` house-light dimming, GPU Ambilight, Now-Playing Toast, Karaoke/Subtitle Bar, Creator Lab Pods & English exhibition boards. |
 | **VPM Repo Builder & Listing** | `scripts/build_vpm_repo.py` | Generates deterministic `.zip` archives (all 8 `.prefab`, 15 `.fbx`, and 9 PBR `.mat` assets + `.meta` + `LICENSE.md` + `README.md`) with SHA-256 checksums, multi-version `index.json` (`--existing-index`), and a zero-CDN Dark-Studio `index.html` with 1-Click VCC & Live Showcase World buttons. |
 
 ---
 
-## Creator Prefab Suite (`v2.4.1` — 8 Drop-In 3D Prefabs, Pre-Baked Community Relay & 1-Click Auto-Attach)
+## Creator Prefab Suite (`v2.4.2` — 8 Drop-In 3D Prefabs, Pre-Baked Community Relay & 1-Click Auto-Attach)
 
 All **8 Creator Prefabs** are built on **15 sculpted, Quest-safe, MIT-licensed Blender `.fbx` hardware models** (`650–3,600` tris/model, clean lightmap UVs, `isReadable = false`) sharing **9 Unity built-in `Standard` PBR materials** — with zero third-party shader dependencies across **PC, Meta Quest/Android, and iOS**. All **4 Complete All-In-One Rigs** ship **pre-baked with the free public community relay (`https://vrvideo.bls-isp.net`)** for instant drag-and-drop operation, and can be switched to your own NS8 server or cleared to standalone-only in 1 click.
 
@@ -69,7 +72,7 @@ All **8 Creator Prefabs** are built on **15 sculpted, Quest-safe, MIT-licensed B
 
 ---
 
-## Core Capabilities (`v2.4.1` Unity VPM + `v2.4.0` NS8 Server)
+## Core Capabilities (`v2.4.2` Unity VPM + `v2.4.2` NS8 Server)
 
 ### Fast Multiplayer Sync (`< 1–2s`) & NS8 Cross-Platform Cache Pre-Warming (`v2.4.0`)
 - **~90% Smaller Compact `[UdonSynced]` Payloads & Zero Join Spam:** All 17 synced queue, skip-voter, and pending-approval arrays compact dynamically to their active length (`0` when idle), blanking redundant URLs for slot/room tracks and capping synced titles at `80` characters while removing redundant `OnPlayerJoined` serialization bursts.
@@ -127,7 +130,7 @@ All **8 Creator Prefabs** are built on **15 sculpted, Quest-safe, MIT-licensed B
 - **YouTube Anti-Bot Diagnostics, `cookies.txt` (`0600`) & PO-Token / Proxy:** Manage Netscape `cookies.txt` (`0600`, max `512 KB`, never exported in plaintext), a PO-Token provider, and an outbound proxy in the NS8 Cockpit, and verify live extraction via **Test Extraction** (`yt-dlp` & `deno` diagnostics).
 - **Discord Webhooks, Visuals & NS8 Restic Backup Hardening:** SSRF-validated, debounced Discord alerts (Events / Live ON AIR, Community activity, `yt-dlp` bot/error alerts), Jellyfin HLS/FLAC handling & opt-in 720p mobile transcode, 5 GPU Visualizers, AudioLink, 100% GPU Ambilight, 3D Cinema (SBS/OU), privacy-safe Cockpit analytics (0 IP/URL logs), and full `state-include.conf` protection for NS8 Restic backup/restore.
 
-> **VRChat Note:** Using a self-hosted NethServer 8 domain requires **"Allow Untrusted URLs"** enabled in the VRChat client. Direct YouTube and Twitch URLs work in standalone Direct-First mode without that setting.
+> **VRChat Note:** Using the community relay (`vrvideo.bls-isp.net`) or a self-hosted NethServer 8 domain requires **"Allow Untrusted URLs"** enabled in the VRChat client — and for **Public worlds**, simply add that **ONE** relay domain to **Video Player Allowed Domains** on [`vrchat.com`](https://vrchat.com) so all 40,000+ radios, media servers, YouTube & Twitch proxy cleanly. Direct YouTube and Twitch URLs also work in standalone Direct-First mode without that setting.
 
 ---
 
@@ -139,7 +142,7 @@ All **8 Creator Prefabs** are built on **15 sculpted, Quest-safe, MIT-licensed B
 Inside the showcase world you can experience:
 - Architectural multi-screen theater with 3D stage hardware (`VRV_StudioSpeakerTower` & `VRV_Cinema_Podium`), synchronized side wall, **Secondary Bar/DJ Monitor** (`VRV_SecondaryMonitor`), **Live `VRVideoCinemaLightingHook`** automatic house-light dimming, AudioLink pillars, **100% GPU Ambilight**, **Now-Playing / Up-Next Toast**, and **3-Line Karaoke / Subtitle Bar**.
 - Dedicated **3D Prefab Showcase Alcove** to inspect all 4 Complete Rigs (`ModernGlass`, `CinemaConsole`, `ClubDJDeck`, `WallMountTV`) up close, a lounge side table with the unibody **`VRVideo_PortableRemote`** in its Magnetic Charging Dock and a live **`VRVideo_QRStand_Tabletop`**, plus interactive **Creator Inputs & Outputs Lab Pods**.
-- 4-Tab Control Deck (`v2.4.1` Zero-Config Pre-Baked Community Relay & Fast Multiplayer Sync, 3-State Loop & A-B Repeat, 512-Room QR Web Remote + In-World PIN & Per-Room Idle Branding, 2,048-slot In-World Search) and English documentation boards.
+- 4-Tab Control Deck (`v2.4.2` Zero-Starvation Bootstrap, Pre-Baked Community Relay & Fast Multiplayer Sync, 3-State Loop & A-B Repeat, 512-Room QR Web Remote + In-World PIN & Per-Room Idle Branding, 2,048-slot In-World Search) and English documentation boards.
 
 ---
 
@@ -148,32 +151,32 @@ Inside the showcase world you can experience:
 ### 1. Install the VRChat Plugin via VCC / ALCOM (1-Click)
 
 1. Open **[https://generablack.github.io/VR-Video/](https://generablack.github.io/VR-Video/)** and click **Add to VRChat Creator Companion (VCC)** *(or open `vcc://vpm/addRepo?url=https://generablack.github.io/VR-Video/index.json` directly)*.
-2. In VCC or ALCOM under **Manage Project**, add **`VR-Video Player`** (`com.vrvideo.player` `v2.4.1`) to your VRChat Worlds project.
+2. In VCC or ALCOM under **Manage Project**, add **`VR-Video Player`** (`com.vrvideo.player` `v2.4.2`) to your VRChat Worlds project.
 3. Drag any of the **4 Complete All-In-One Rigs** (`VRVideo_ModernGlass`, `VRVideo_CinemaConsole`, `VRVideo_ClubDJDeck`, `VRVideo_WallMountTV`) directly into your scene (**already pre-baked with `https://vrvideo.bls-isp.net` for instant zero-config QR Web Remote, 24/7 Web Radio, Karaoke & `yt-dlp`!**) — or open **`Tools -> VR-Video -> Player Setup & NS8 Baker`** (`VRVideoSetupWindow`) to spawn rigs, attach **Modular Add-Ons** (`PortableRemote + Charging Dock`, `SecondaryScreen_TV`, `SpeakerTower_AudioLink`, `QRStand_Tabletop`) via **1-Click Auto-Attach**, override with your own NS8 relay URL (`v2.4.0+`) + **World Profile Slug**, or click **Clear NS8 Endpoints** for standalone-only mode.
 
-### 2. Optional: Install the NethServer 8 Module (`v2.4.0`, 100% Protocol `v1` Compatible)
+### 2. Optional: Install the NethServer 8 Module (`v2.4.2`, 100% Protocol `v1` Compatible)
 
 **Recommended via BLS-ISP NethForge (NS8 Software Center):**
 - Add the repository URL in the NS8 Software Center:
   ```text
   https://raw.githubusercontent.com/BLS-ISP/ns8-nethforge/repomd/ns8/updates/
   ```
-- Install **VR-Video** or update to **`2.4.0`** directly from the Software Center (**zero Unity world re-upload required** — existing `v1.6–v2.3` worlds immediately gain `2.0s`/`1.0s` sync defaults & PC+Quest Cache Pre-Warming).
+- Install **VR-Video** or update to **`2.4.2`** directly from the Software Center (**zero Unity world re-upload required** — existing `v1.6–v2.4` worlds immediately gain trusted Podman/Traefik HTTPS proxy URLs, Single-Domain Public World HLS proxying, `2.0s`/`1.0s` sync defaults & PC+Quest Cache Pre-Warming).
 
 **Or via NS8 CLI:**
 ```bash
 # Fresh install on node 1:
-add-module ghcr.io/generablack/vrvideo:2.4.0 1
+add-module ghcr.io/generablack/vrvideo:2.4.2 1
 
 # Update an existing instance (no VRChat world re-upload required!):
-api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.4.0","instances":["vrvideo1"]}'
+api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.4.2","instances":["vrvideo1"]}'
 ```
 
 **Or build from source (`ns8-vrvideo/`):**
 ```bash
 cd ns8-vrvideo
-IMAGETAG=2.4.0 REPO_PREFIX=ghcr.io/<your-org> ./build-images.sh
-add-module ghcr.io/<your-org>/vrvideo:2.4.0 1
+IMAGETAG=2.4.2 REPO_PREFIX=ghcr.io/<your-org> ./build-images.sh
+add-module ghcr.io/<your-org>/vrvideo:2.4.2 1
 ```
 Then open **NS8 Cockpit -> Apps -> VR-Video** to configure your FQDN, Let's Encrypt TLS, `yt-dlp` auto-updates, Cross-Platform Cache Pre-Warming, Web Radio catalog & 24/7 Auto-DJ, DJ Live-HLS channels, Event Timetable, Opt-In Audio DSP, YouTube Anti-Bot Diagnostics, Discord Webhooks, Plex/Subsonic/Jellyfin lists, Multi-Tenant World Profiles, and Idle Branding. See [`ns8-vrvideo/README.md`](ns8-vrvideo/README.md) for the complete server guide.
 
@@ -195,7 +198,7 @@ Push-Location ns8-vrvideo\ui; npm run build; Pop-Location
   --repo-url https://generablack.github.io/VR-Video `
   --existing-index https://generablack.github.io/VR-Video/index.json
 ```
-Output is written to `dist/vpm/` (`index.html`, `index.json`, and `com.vrvideo.player-2.4.1.zip`).
+Output is written to `dist/vpm/` (`index.html`, `index.json`, and `com.vrvideo.player-2.4.2.zip`).
 
 ---
 

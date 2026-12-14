@@ -37,9 +37,10 @@ namespace VRVideo
         private const int STR_KIND_ROOM_STATE = 6;
         private const int STR_KIND_SL_SEARCH_INDEX = 7;
 
+        private const int STR_PRIO_BOOTSTRAP = 0;   // First-time initial config / catalog / server-list index & page 0
         private const int STR_PRIO_INTERACTIVE = 1; // Active room poll / server-list page
         private const int STR_PRIO_PLAYBACK = 2;    // Subtitles for active track
-        private const int STR_PRIO_BACKGROUND = 3;  // Config / catalog / server-list index
+        private const int STR_PRIO_BACKGROUND = 3;  // Periodic background refreshes
 
         private const int IMG_KIND_NONE = 0;
         private const int IMG_KIND_COVER = 1;
@@ -169,6 +170,7 @@ namespace VRVideo
 
         // Server Lists index state (lightweight metadata)
         [HideInInspector] public bool serverListsLoaded = false;
+        [HideInInspector] public bool serverListIndexLoaded = false;
         [HideInInspector] public int serverListsRevision = -1;
         [HideInInspector] public int serverListsTotalItems = 0;
         [HideInInspector] public int serverListsTotalPages = 0;
@@ -272,6 +274,7 @@ namespace VRVideo
         private float _strInFlightStartTime = 0f;
         private float _strLastSendTime = -100f;
         private bool _strPumpScheduled = false;
+        private int _lastDispatchedStrKind = STR_KIND_NONE;
         private int _subRequestGen = 0;
 
         // ---- Centralized 5.2s VRCImageDownloader Queue & Texture Lifetime Management ----
@@ -753,7 +756,8 @@ namespace VRVideo
             {
                 return;
             }
-            EnqueueStringRequest(configUrl, STR_KIND_CONFIG, STR_PRIO_BACKGROUND, 0, false, 0, false);
+            int prio = remoteConfigLoaded ? STR_PRIO_BACKGROUND : STR_PRIO_BOOTSTRAP;
+            EnqueueStringRequest(configUrl, STR_KIND_CONFIG, prio, 0, false, 0, false);
         }
 
         public void FetchCatalog()
@@ -762,7 +766,8 @@ namespace VRVideo
             {
                 return;
             }
-            EnqueueStringRequest(catalogUrl, STR_KIND_CATALOG, STR_PRIO_BACKGROUND, 0, false, 0, false);
+            int prio = remoteCatalogLoaded ? STR_PRIO_BACKGROUND : STR_PRIO_BOOTSTRAP;
+            EnqueueStringRequest(catalogUrl, STR_KIND_CATALOG, prio, 0, false, 0, false);
         }
 
         public void FetchServerListIndex()
@@ -771,7 +776,8 @@ namespace VRVideo
             {
                 return;
             }
-            EnqueueStringRequest(serverListIndexUrl, STR_KIND_SL_INDEX, STR_PRIO_BACKGROUND, 0, false, 0, false);
+            int prio = serverListIndexLoaded ? STR_PRIO_BACKGROUND : STR_PRIO_BOOTSTRAP;
+            EnqueueStringRequest(serverListIndexUrl, STR_KIND_SL_INDEX, prio, 0, false, 0, false);
         }
 
         public void FetchServerListSearchIndex()
@@ -792,7 +798,8 @@ namespace VRVideo
 
             requestedServerListPage = pageIndex;
             isLoadingServerListPage = true;
-            EnqueueStringRequest(pageUrl, STR_KIND_SL_PAGE, STR_PRIO_INTERACTIVE, pageIndex, false, 0, true);
+            int prio = loadedServerListPage < 0 ? STR_PRIO_BOOTSTRAP : STR_PRIO_INTERACTIVE;
+            EnqueueStringRequest(pageUrl, STR_KIND_SL_PAGE, prio, pageIndex, false, 0, true);
         }
 
         public bool HasDynamicSubtitlesForSlot(int dynSlot)
@@ -1151,6 +1158,10 @@ namespace VRVideo
                         _strQueueIsDynamic[i] = isDynamic;
                         _strQueueGens[i] = gen;
                     }
+                    else if (prio < _strQueuePrios[i])
+                    {
+                        _strQueuePrios[i] = prio;
+                    }
                     ScheduleStringPump();
                     return;
                 }
@@ -1280,16 +1291,16 @@ namespace VRVideo
                 return;
             }
 
-            // Pick highest-priority (lowest numeric prio; FIFO on tie)
-            int bestIdx = 0;
-            int bestPrio = _strQueuePrios[0];
-            for (int i = 1; i < _strQueueCount; i++)
+            // Zero-starvation fair-yield selector (lowest numeric prio; FIFO on tie; room polling yields after running)
+            int bestIdx = VRVideoRules.SelectNextStringQueueIndex(
+                _strQueueKinds,
+                _strQueuePrios,
+                _strQueueCount,
+                _lastDispatchedStrKind,
+                STR_KIND_ROOM_STATE);
+            if (bestIdx < 0 || bestIdx >= _strQueueCount)
             {
-                if (_strQueuePrios[i] < bestPrio)
-                {
-                    bestPrio = _strQueuePrios[i];
-                    bestIdx = i;
-                }
+                return;
             }
 
             VRCUrl url = _strQueueUrls[bestIdx];
@@ -1315,6 +1326,7 @@ namespace VRVideo
             _strInFlightUrlStr = url.Get();
             _strInFlightStartTime = Time.realtimeSinceStartup;
             _strLastSendTime = Time.realtimeSinceStartup;
+            _lastDispatchedStrKind = kind;
 
             VRCStringDownloader.LoadUrl(url, (IUdonEventReceiver)this);
 
@@ -2140,7 +2152,7 @@ namespace VRVideo
             if (!IsSupportedProtocolV1(root)) return;
 
             int rev = ReadInt(root, "revision", 0, 0, 2000000000);
-            bool revisionChanged = !serverListsLoaded || rev != serverListsRevision;
+            bool revisionChanged = !serverListsLoaded || !serverListIndexLoaded || rev != serverListsRevision;
             if (!revisionChanged)
             {
                 if (serverListCount > 0 && (rev != serverSearchIndexRevision || !serverSearchIndexLoaded))
@@ -2250,6 +2262,7 @@ namespace VRVideo
             serverListsTotalPages = ReadInt(root, "totalPages", 0, 0, VRVideoRules.MAX_SERVER_LIST_PAGES);
             serverListsRevision = rev;
             serverListsLoaded = true;
+            serverListIndexLoaded = true;
             loadedServerListPage = -1;
 
             if (serverListsTotalPages > 0)

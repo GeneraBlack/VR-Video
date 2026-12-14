@@ -1,9 +1,12 @@
-# VR-Video Interactive Showcase & Documentation World (`v2.4.1`)
+# VR-Video Interactive Showcase & Documentation World (`v2.4.2`)
 
-Ready-to-upload Unity `2022.3.22f1` VRChat Worlds SDK (`3.10+`) showcase project demonstrating the reusable **`com.vrvideo.player` (`v2.4.1`)** VPM package, all **8 sculpted 3D Creator Prefabs** (with all 4 All-In-One Prefabs pre-baked with the free public community relay `https://vrvideo.bls-isp.net`), **12 UdonSharp programs**, and **Fast Multiplayer Sync (`< 1–2s`)**.
+Ready-to-upload Unity `2022.3.22f1` VRChat Worlds SDK (`3.10+`) showcase project demonstrating the reusable **`com.vrvideo.player` (`v2.4.2`)** VPM package, all **8 sculpted 3D Creator Prefabs** (with all 4 All-In-One Prefabs pre-baked with the free public community relay `https://vrvideo.bls-isp.net`), **12 UdonSharp programs**, **Zero-Starvation Startup Loading (~15s)**, and **Fast Multiplayer Sync (`< 1–2s`)**.
 
 - **Try the Live Public Showcase World in VRChat:** **[Launch VR-Video Showcase World](https://vrchat.com/home/world/wrld_a833682f-e554-4ef4-9664-9f2cad2c32a7)**
 - **Clean Upload Slot:** The cloned `test-world/` scene intentionally ships **without a bound VRChat Blueprint ID**, so creators can open, customize, and upload it directly to their own VRChat world slot without ID conflicts.
+
+> **Publishing a Public VRChat World? (1-Domain Setup):**
+> Creators only need **ONE** domain (`vrvideo.bls-isp.net` or their own self-hosted NethServer 8 domain) in **Video Player Allowed Domains** on `vrchat.com` — because all 40,000+ radios, Jellyfin/Plex/Subsonic media servers, YouTube & Twitch streams proxy cleanly through that single domain!
 
 ---
 

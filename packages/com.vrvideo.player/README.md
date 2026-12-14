@@ -8,7 +8,14 @@ Update-stable, cross-platform **VRChat World Video, Live-Stream, Web Radio & Kar
 
 ---
 
-## Highlights (`v2.4.1`)
+## Highlights (`v2.4.2`)
+
+### Zero-Starvation Startup Loading & Public-World Clarity (`v2.4.2`)
+- **~15s Server Lists & Web Radio Startup:** Centralized `VRCStringDownloader` bootstrap priority (`STR_PRIO_BOOTSTRAP = 0`) and anti-starvation fair yield (`VRVideoRules.SelectNextStringQueueIndex`) prevent `5.5s` Web-Remote room polling from starving initial `config.json`, `catalog.json`, `server-lists/index.json`, and `page 0` loads.
+- **Honest Loading UI & Clearer `AccessDenied` Hint:** Displays `"Loading Server Lists from <host>..."` while fetching (instead of prematurely saying no lists exist) and guides visitors & Public world creators clearly when `VideoError.AccessDenied` triggers.
+
+> **Publishing a Public VRChat World? (1-Domain Setup):**
+> Add just **ONE** domain (`vrvideo.bls-isp.net` or your own NS8 host) to **Video Player Allowed Domains** on `vrchat.com`. Because all 40,000+ live radio stations, Jellyfin/Plex/Subsonic media servers, YouTube & Twitch streams proxy through that single relay domain, visitors get instant access in Public worlds without maintaining long domain allowlists.
 
 ### Zero-Config Pre-Baked Community Relay & 1-Click Standalone Clear (`v2.4.1`)
 - **Drag-and-Drop Instant Full Suite:** All 4 All-In-One Creator Prefabs (`VRVideo_ModernGlass`, `VRVideo_CinemaConsole`, `VRVideo_ClubDJDeck`, `VRVideo_WallMountTV`) and newly spawned rigs ship pre-baked with the free public community relay (**`https://vrvideo.bls-isp.net`**) — unlocking the 512-room QR Web Remote, 24/7 Web Radio, Karaoke lyrics, Cross-Platform Cache Pre-Warming, and zero-reupload `yt-dlp` updates immediately with zero server setup.
@@ -44,7 +51,7 @@ Built from **15 Quest-safe, MIT-licensed Blender `.fbx` hardware models** + **9 
 
 ## 60-Second Unity Setup (VCC / ALCOM)
 
-1. Add the repository via **[https://generablack.github.io/VR-Video/](https://generablack.github.io/VR-Video/)** (1-Click VCC link) or add `https://generablack.github.io/VR-Video/index.json` in VCC / ALCOM, then install **`VR-Video Player`** (`com.vrvideo.player` `v2.4.1`) into your VRChat Worlds project (`Unity 2022.3`, VRChat Worlds SDK `>= 3.7.0`).
+1. Add the repository via **[https://generablack.github.io/VR-Video/](https://generablack.github.io/VR-Video/)** (1-Click VCC link) or add `https://generablack.github.io/VR-Video/index.json` in VCC / ALCOM, then install **`VR-Video Player`** (`com.vrvideo.player` `v2.4.2`) into your VRChat Worlds project (`Unity 2022.3`, VRChat Worlds SDK `>= 3.7.0`).
 2. Either drag any of the 4 All-In-One Prefabs from `Packages/com.vrvideo.player/Runtime/Prefabs/` directly into your scene (**already pre-baked with the free public community relay `https://vrvideo.bls-isp.net`!**) **or** open **`Tools -> VR-Video -> Player Setup & NS8 Baker`** (`VRVideoSetupWindow`).
 3. Choose a 3D rig (`ModernGlass`, `CinemaConsole`, `ClubDJDeck`, or `WallMountTV`) and click **Create Complete 3D VR-Video Player Rig in Scene**. Optionally click **Modular Add-Ons (1-Click Auto-Attach)** to wire Portable Remotes, Secondary TVs, Speaker Towers, or Tabletop QR Stands automatically.
 4. *(Optional — Self-Hosting or Standalone Only)* Under **NethServer 8 v1 Slot Baker**, leave the pre-baked community relay (`https://vrvideo.bls-isp.net`) for instant zero-config operation, override it with your own self-hosted NS8 relay URL (e.g. `https://media.example.com`) + optional **World Profile Slug** and click **Bake NS8 v1 Endpoints**, or click **Clear NS8 Endpoints (Standalone / Direct-First Only)** for pure standalone playback.

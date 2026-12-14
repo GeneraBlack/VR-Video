@@ -1858,5 +1858,68 @@ namespace VRVideo
             }
             return s.Substring(0, rawCut);
         }
+
+        /// <summary>
+        /// Zero-starvation string download scheduler selector (v2.4.2).
+        /// Prevents frequent room-state polling from running twice in a row while any
+        /// non-room-state request (config, catalog, server-list index/page/search, or
+        /// subtitles) is waiting in the queue. Picks the lowest numeric priority
+        /// (FIFO on tie) among non-room-state entries when lastDispatchedKind == roomStateKind,
+        /// or across all entries otherwise.
+        /// </summary>
+        public static int SelectNextStringQueueIndex(
+            int[] kinds,
+            int[] prios,
+            int count,
+            int lastDispatchedKind,
+            int roomStateKind)
+        {
+            if (count <= 0 || kinds == null || prios == null)
+            {
+                return -1;
+            }
+
+            int limit = count;
+            if (kinds.Length < limit) limit = kinds.Length;
+            if (prios.Length < limit) limit = prios.Length;
+            if (limit <= 0)
+            {
+                return -1;
+            }
+
+            if (lastDispatchedKind == roomStateKind)
+            {
+                int yieldIdx = -1;
+                int yieldPrio = int.MaxValue;
+                for (int i = 0; i < limit; i++)
+                {
+                    if (kinds[i] == roomStateKind)
+                    {
+                        continue;
+                    }
+                    if (yieldIdx < 0 || prios[i] < yieldPrio)
+                    {
+                        yieldPrio = prios[i];
+                        yieldIdx = i;
+                    }
+                }
+                if (yieldIdx >= 0)
+                {
+                    return yieldIdx;
+                }
+            }
+
+            int bestIdx = 0;
+            int bestPrio = prios[0];
+            for (int i = 1; i < limit; i++)
+            {
+                if (prios[i] < bestPrio)
+                {
+                    bestPrio = prios[i];
+                    bestIdx = i;
+                }
+            }
+            return bestIdx;
+        }
     }
 }

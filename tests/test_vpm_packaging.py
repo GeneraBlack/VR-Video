@@ -743,11 +743,16 @@ def test_publish_vpm_workflow_deploys_pages_from_main_and_releases_on_tags() -> 
 def test_v241_all_four_all_in_one_prefabs_prebake_community_relay_and_setup_clear(tmp_path: Path) -> None:
     meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
     ver = meta["version"]
-    assert ver == "2.4.1"
+    assert ver == "2.4.2"
 
     build_vpm_repo(tmp_path, "https://generablack.github.io/VR-Video")
     zip_path = tmp_path / f"com.vrvideo.player-{ver}.zip"
     assert zip_path.is_file()
+
+    html_text = (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert "Publishing a Public VRChat World? (1-Domain Setup)" in html_text
+    assert "Video Player Allowed Domains" in html_text
+    assert "vrvideo.bls-isp.net" in html_text
 
     all_in_one_prefabs = (
         "Runtime/Prefabs/VRVideo_ModernGlass.prefab",

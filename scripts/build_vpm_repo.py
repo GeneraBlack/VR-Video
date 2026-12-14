@@ -831,8 +831,8 @@ def render_vpm_index_html(
       <h2>Highlights &amp; Quick Setup</h2>
       <div class="grid-2" style="margin-bottom: 18px;">
         <div class="feature-box">
-          <div class="feature-title">Fast Multiplayer Sync (&lt; 1&ndash;2s) &amp; Cache Pre-Warming</div>
-          <p class="feature-desc">~90% smaller compact dynamic <code>[UdonSynced]</code> payloads, Owner Ready-Anchor, 1.2s post-start fast-converge, +0.25s AVPro seek compensation, instant zero-cooldown <code>ResyncNow()</code>, 5.5s room polling, and NethServer 8 <code>v2.4.0</code> Cross-Platform Cache Pre-Warming (&lt; 10 ms PC+Quest cache hits).</p>
+          <div class="feature-title">Fast Multiplayer Sync (&lt; 1&ndash;2s) &amp; Zero-Starvation Startup</div>
+          <p class="feature-desc">Zero-starvation <code>VRCStringDownloader</code> bootstrap &amp; fair-yield scheduler loads Server Lists &amp; Web Radio in ~15s on join alongside ~90% smaller compact dynamic <code>[UdonSynced]</code> payloads, Owner Ready-Anchor, 1.2s post-start fast-converge, +0.25s AVPro seek compensation, instant zero-cooldown <code>ResyncNow()</code>, 5.5s room polling, and NethServer 8 <code>v2.4.0+</code> Cross-Platform Cache Pre-Warming (&lt; 10 ms PC+Quest cache hits).</p>
         </div>
         <div class="feature-box">
           <div class="feature-title">Zero-Config Community Relay, Protocol v1 &amp; World Profiles</div>
@@ -861,6 +861,11 @@ def render_vpm_index_html(
         <li>Open your VRChat Worlds project in VCC and add <strong>{esc_display_name}</strong> (<code>{esc_pkg_name}</code>).</li>
         <li>Drag any of the 4 All-In-One Prefabs directly into your scene (pre-baked with <code>https://vrvideo.bls-isp.net</code> for instant QR Web Remote, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code>!), or open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> (<code>VRVideoSetupWindow</code>) to spawn rigs, 1-Click Auto-Attach the 4 Modular Add-Ons, override with your own NethServer 8 <code>v2.4.0+</code> URL / World Profile slug, or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode.</li>
       </ol>
+
+      <div class="feature-box" style="margin-top: 16px;">
+        <div class="feature-title">Publishing a Public VRChat World? (1-Domain Setup)</div>
+        <p class="feature-desc">Creators only need <strong>ONE</strong> domain (<code>vrvideo.bls-isp.net</code> or your own self-hosted NethServer 8 domain) in <strong>Video Player Allowed Domains</strong> on <code>vrchat.com</code> &mdash; because all 40,000+ live internet radios, Jellyfin/Plex/Subsonic media servers, YouTube &amp; Twitch streams proxy cleanly through that single domain!</p>
+      </div>
     </section>
 
     <section class="card">

@@ -1,4 +1,4 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.4.0`)
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.4.2`)
 
 Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
@@ -6,7 +6,12 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ---
 
-## Key Features (`v2.4.0`)
+## Key Features (`v2.4.2`)
+
+- **NS8 Podman Reverse-Proxy HTTPS & Single-Domain Public VRChat World HLS Proxy (`v2.4.2`):**
+  - Trusts `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` from NS8 rootless Podman/Traefik bridge peers (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `::1`, `fc00::/7`, `fe80::/10`, and IPv4-mapped IPv6) while rejecting spoofed forwarded headers from public IPs — ensuring every transcode, token-HLS, live-ingest, and QR URL emits `https://`.
+  - When **Stream Proxy Mode (`proxyMode`)** is enabled, external non-VRChat-trusted HLS streams (e.g., Jellyfin, Plex, or custom HLS relays) automatically route through opaque `/api/v1/hls/{token}.m3u8` proxy URLs on your NS8 FQDN while globally-trusted Twitch (`ttvnw.net`) remains direct `302`.
+  - **Public VRChat World Tip (Single Domain):** When publishing a **Public** VRChat world, you only need to add **one single domain** (`vrvideo.bls-isp.net` or your own NS8 FQDN) to **Video Player Allowed Domains** in your world settings on `vrchat.com` — all proxied media servers, 40,000+ web radios, transcodes, and external HLS streams stay on that one domain.
 
 - **Cross-Platform PC+Quest Cache Pre-Warming (`enableCrossPlatformPrewarm`):**
   - Enqueuing a link from the Smartphone Web Remote, Event Scheduler, or 24/7 Auto-DJ automatically pre-warms both **`pc`** and **`android`/Quest** stream caches in parallel before VRChat polls `state.json`.
@@ -46,21 +51,22 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
    ```
    Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
    ```bash
-   add-module ghcr.io/generablack/vrvideo:2.4.0 1
+   add-module ghcr.io/generablack/vrvideo:2.4.2 1
    ```
 3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
    - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
    - Configure playlists, custom radio stations, 24/7 Auto-DJ presets, Cross-Platform Cache Pre-Warming, Live-HLS channels, Plex/Subsonic/Jellyfin lists, Multi-Tenant World Profiles, or Idle Event Branding.
 4. In Unity (one time per world): open **`Tools -> VR-Video -> Player Setup & NS8 Baker`**, enter your NS8 URL (`https://media.example.com`) and optional World Profile Slug, and click **Bake NS8 v1 Endpoints**.
+   - **Publishing a Public VRChat world?** Add just **one domain** (`vrvideo.bls-isp.net` or your own NS8 FQDN, e.g. `media.example.com`) to **Video Player Allowed Domains** in your world's settings on `vrchat.com` (with `proxyMode` enabled, every external stream and HLS relay stays on that single domain).
 
 ## Option B: Build Directly on a NethServer 8 Node
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.4.0 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:2.4.0
-podman push ghcr.io/generablack/vrvideo:2.4.0
-add-module ghcr.io/generablack/vrvideo:2.4.0 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.4.2 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.4.2
+podman push ghcr.io/generablack/vrvideo:2.4.2
+add-module ghcr.io/generablack/vrvideo:2.4.2 1
 ```
 
 ## Updating Without VRChat World Re-Uploads
@@ -70,9 +76,9 @@ add-module ghcr.io/generablack/vrvideo:2.4.0 1
   api-cli run module/vrvideo1/update-ytdlp
   ```
 - **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
-- **Full NS8 Module Upgrade to `2.4.0`:**
+- **Full NS8 Module Upgrade to `2.4.2`:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.4.0","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.4.2","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Local Development & Testing (Windows / Linux Without NS8)
