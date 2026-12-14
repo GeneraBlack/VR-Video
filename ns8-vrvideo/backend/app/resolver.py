@@ -694,6 +694,7 @@ class MediaResolver:
         self._clock = clock
         self._cache: OrderedDict[tuple[str, Platform, bool], ResolvedStream] = OrderedDict()
         self._inflight: dict[tuple[str, Platform, bool], asyncio.Task[ResolvedStream]] = {}
+        self._inflight_tasks: set[asyncio.Task[ResolvedStream]] = set()
         self._semaphore = asyncio.Semaphore(max(1, max_concurrent_extractions))
         self._sb_cache: OrderedDict[str, tuple[float, list[list[float]]]] = OrderedDict()
 
@@ -737,6 +738,30 @@ class MediaResolver:
 
     def clear_cache(self) -> None:
         self._cache.clear()
+
+    def has_fresh_cache(
+        self,
+        source_url: str,
+        platform: Platform,
+        audio_only: bool = False,
+    ) -> bool:
+        """Return True if a non-expired resolved stream entry is already cached."""
+        clean_url = (source_url or "").strip()
+        if not clean_url:
+            return False
+        key = (clean_url, platform, bool(audio_only))
+        cached = self._cache.get(key)
+        return cached is not None and cached.expires_at > time.monotonic()
+
+    async def shutdown(self) -> None:
+        """Cancel any still-running extraction tasks cleanly on server shutdown."""
+        pending = list(self._inflight_tasks)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        self._inflight_tasks.clear()
+        self._inflight.clear()
 
     def evict_cache(
         self,
@@ -904,6 +929,8 @@ class MediaResolver:
 
         task = asyncio.create_task(_run_and_store())
         self._inflight[cache_key] = task
+        self._inflight_tasks.add(task)
+        task.add_done_callback(self._inflight_tasks.discard)
         try:
             return await asyncio.shield(task)
         finally:

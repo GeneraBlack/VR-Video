@@ -59,6 +59,13 @@ namespace VRVideo
         public const int BRANDING_CUSTOM = 1;
         public const int BRANDING_NONE = 2;
 
+        // ---- v2.4.0 Fast Multiplayer Sync & Latency Turbo Constants ----
+        public const float DEFAULT_SYNC_INTERVAL_SECONDS = 2.0f;
+        public const float DEFAULT_SYNC_DRIFT_THRESHOLD_SECONDS = 1.0f;
+        public const float FAST_CONVERGE_DRIFT_THRESHOLD_SECONDS = 0.6f;
+        public const float AVPRO_SEEK_COMPENSATION_SECONDS = 0.25f;
+        public const float MIN_DRIFT_SEEK_COOLDOWN_SECONDS = 4.0f;
+
         public static string[] GetDefaultAudioExtensions()
         {
             return new string[]
@@ -1707,6 +1714,149 @@ namespace VRVideo
             if (lower == "custom") return BRANDING_CUSTOM;
             if (lower == "none") return BRANDING_NONE;
             return BRANDING_GLOBAL;
+        }
+
+        // ---- v2.4.0 Fast Multiplayer Sync & Latency Turbo Helpers ----
+
+        /// <summary>
+        /// Applies forward seek-latency compensation (e.g. +0.25s for AVPro decoder flush)
+        /// to targetSeconds, clamping safely within [0, duration - 0.25f] for finite non-looping
+        /// media or wrapping cleanly modulo duration when looping with duration > 1.0f.
+        /// Always returns >= 0f.
+        /// </summary>
+        public static float ComputeCompensatedSeekTarget(
+            float targetSeconds,
+            float durationSeconds,
+            float compensationSeconds,
+            bool isLooping)
+        {
+            if (float.IsNaN(targetSeconds) || float.IsInfinity(targetSeconds))
+            {
+                return 0f;
+            }
+
+            float result = targetSeconds;
+            if (!float.IsNaN(compensationSeconds) && !float.IsInfinity(compensationSeconds) && compensationSeconds > 0f)
+            {
+                result += compensationSeconds;
+            }
+
+            if (result < 0f)
+            {
+                result = 0f;
+            }
+
+            bool hasFiniteDuration = !float.IsNaN(durationSeconds) && !float.IsInfinity(durationSeconds) && durationSeconds > 0.01f;
+            if (hasFiniteDuration)
+            {
+                if (isLooping && durationSeconds > 1.0f)
+                {
+                    if (result >= durationSeconds)
+                    {
+                        result = result % durationSeconds;
+                    }
+                    if (result < 0f)
+                    {
+                        result = 0f;
+                    }
+                }
+                else
+                {
+                    float maxSeek = durationSeconds - 0.25f;
+                    if (maxSeek < 0f)
+                    {
+                        maxSeek = 0f;
+                    }
+                    if (result > maxSeek)
+                    {
+                        result = maxSeek;
+                    }
+                }
+            }
+
+            return result < 0f ? 0f : result;
+        }
+
+        /// <summary>
+        /// Anti-thrash drift check that enforces a minimum cooldown between automatic drift seeks
+        /// before delegating to loop-aware drift evaluation.
+        /// </summary>
+        public static bool ShouldCorrectDriftWithCooldown(
+            float currentTime,
+            float targetTime,
+            float thresholdSeconds,
+            float secondsSinceLastSeek,
+            float minSeekCooldownSeconds,
+            bool isLive,
+            bool isLooping,
+            float durationSeconds)
+        {
+            if (isLive)
+            {
+                return false;
+            }
+
+            if (!float.IsNaN(minSeekCooldownSeconds) &&
+                !float.IsInfinity(minSeekCooldownSeconds) &&
+                minSeekCooldownSeconds > 0f)
+            {
+                if (float.IsNaN(secondsSinceLastSeek) || secondsSinceLastSeek < minSeekCooldownSeconds)
+                {
+                    return false;
+                }
+            }
+
+            return ShouldCorrectDriftLoopAware(
+                currentTime,
+                targetTime,
+                thresholdSeconds,
+                false,
+                isLooping,
+                durationSeconds);
+        }
+
+        /// <summary>
+        /// Pure-ASCII-safe trim for synced track titles (default maxLen = 80) to keep Udon
+        /// manual serialization payloads lean without splitting UTF-16 surrogate pairs.
+        /// </summary>
+        public static string TrimSyncedTitle(string title, int maxLen = 80)
+        {
+            if (string.IsNullOrEmpty(title))
+            {
+                return "";
+            }
+
+            int limit = maxLen > 0 ? maxLen : 80;
+            string s = title.Replace("\r\n", " ").Replace("\n", " ").Replace("\r", " ").Replace("\t", " ").Trim();
+            if (s.Length <= limit)
+            {
+                return s;
+            }
+
+            if (limit > 3)
+            {
+                int cut = limit - 3;
+                if (cut > 0 && cut < s.Length)
+                {
+                    uint last = (uint)s[cut - 1];
+                    if (last >= 0xD800u && last <= 0xDBFFu)
+                    {
+                        cut--;
+                    }
+                }
+                return s.Substring(0, cut).Trim() + "...";
+            }
+
+            int rawCut = limit;
+            if (rawCut > 0 && rawCut < s.Length)
+            {
+                uint last = (uint)s[rawCut - 1];
+                if (last >= 0xD800u && last <= 0xDBFFu)
+                {
+                    rawCut--;
+                }
+            }
+            return s.Substring(0, rawCut);
         }
     }
 }

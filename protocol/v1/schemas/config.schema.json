@@ -79,7 +79,7 @@
         },
         "syncDriftThresholdSeconds": {
           "type": "number",
-          "minimum": 0.5,
+          "minimum": 0.4,
           "maximum": 30
         },
         "catalogRefreshSeconds": {
@@ -179,6 +179,9 @@
       "type": "boolean"
     },
     "audioDspEnabled": {
+      "type": "boolean"
+    },
+    "crossPlatformPrewarmEnabled": {
       "type": "boolean"
     },
     "worldProfileSlug": {

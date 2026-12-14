@@ -112,6 +112,8 @@
     "http2https": "HTTPS erzwingen",
     "relay_enabled": "Ad-hoc-Relay-Endpunkt erlauben (/api/v1/r)",
     "proxy_mode": "Streams über NS8 proxyn (statt 302-Redirect)",
+    "enable_cross_platform_prewarm": "Plattformübergreifenden Stream-Cache vorwärmen (PC + Quest/Android)",
+    "enable_cross_platform_prewarm_hint": "Löst PC- und Quest-Streams beim Einreihen oder ersten Abspielen im Hintergrund vorab auf (max. 2 parallele Jobs), damit Cross-Platform-Freunde mit < 10 ms Cache-Hit synchron starten.",
     "auto_update_ytdlp": "yt-dlp-Extraktoren automatisch aktualisieren",
     "ytdlp_interval_hours": "yt-dlp-Update-Intervall (Stunden)",
     "max_height_pc": "Maximale Videohöhe (PC)",

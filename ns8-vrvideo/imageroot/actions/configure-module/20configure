@@ -54,6 +54,7 @@ for key in (
         settings[key] = data[key]
 
 for bool_key in (
+    "enableCrossPlatformPrewarm",
     "enableSubtitles",
     "enableSponsorBlock",
     "enableMobileTranscode",

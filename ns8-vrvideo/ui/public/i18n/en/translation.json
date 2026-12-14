@@ -112,6 +112,8 @@
     "http2https": "Force HTTPS",
     "relay_enabled": "Allow on-demand relay endpoint (/api/v1/r)",
     "proxy_mode": "Proxy streams through NS8 (instead of 302 redirect)",
+    "enable_cross_platform_prewarm": "Pre-warm cross-platform stream cache (PC + Quest/Android)",
+    "enable_cross_platform_prewarm_hint": "Resolves PC and Quest streams in the background on room enqueue or first play (max. 2 concurrent jobs) so cross-platform friends start synchronized with < 10ms cache hits.",
     "auto_update_ytdlp": "Auto-update yt-dlp extractors",
     "ytdlp_interval_hours": "yt-dlp update check interval (hours)",
     "max_height_pc": "Max video height (PC)",

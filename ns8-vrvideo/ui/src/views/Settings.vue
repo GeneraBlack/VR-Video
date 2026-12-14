@@ -132,6 +132,19 @@
               <template slot="text-left">{{ $t("common.disabled") }}</template>
               <template slot="text-right">{{ $t("common.enabled") }}</template>
             </NsToggle>
+            <NsToggle
+              value="enableCrossPlatformPrewarm"
+              :label="$t('settings.enable_cross_platform_prewarm')"
+              v-model="enableCrossPlatformPrewarm"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.enable_cross_platform_prewarm_hint") }}
+            </p>
 
             <h4 class="section-heading">
               {{ $t("settings.section_media_features") }}
@@ -1919,6 +1932,7 @@ export default {
       ytdlpUpdateIntervalHours: 12,
       relayEnabled: true,
       proxyMode: false,
+      enableCrossPlatformPrewarm: true,
       maxVideoHeightPc: 1080,
       maxVideoHeightMobile: 720,
       enableSubtitles: true,
@@ -2129,6 +2143,10 @@ export default {
       this.relayEnabled =
         cfg.relayEnabled !== undefined ? Boolean(cfg.relayEnabled) : true;
       this.proxyMode = Boolean(cfg.proxyMode);
+      this.enableCrossPlatformPrewarm =
+        cfg.enableCrossPlatformPrewarm !== undefined
+          ? Boolean(cfg.enableCrossPlatformPrewarm)
+          : true;
       this.maxVideoHeightPc = Number(cfg.maxVideoHeightPc || 1080);
       this.maxVideoHeightMobile = Number(cfg.maxVideoHeightMobile || 720);
       this.enableSubtitles =
@@ -2378,6 +2396,7 @@ export default {
         ),
         relayEnabled: this.relayEnabled,
         proxyMode: this.proxyMode,
+        enableCrossPlatformPrewarm: Boolean(this.enableCrossPlatformPrewarm),
         maxVideoHeightPc: Math.max(
           240,
           Math.min(2160, Number(this.maxVideoHeightPc) || 1080)

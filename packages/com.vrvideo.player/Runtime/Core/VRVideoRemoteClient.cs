@@ -108,8 +108,8 @@ namespace VRVideo
         [HideInInspector] public int remoteIosBackend = VRVideoRules.BACKEND_UNITY;
         [HideInInspector] public float remoteRetryDelay = 5f;
         [HideInInspector] public int remoteMaxRetries = 3;
-        [HideInInspector] public float remoteSyncInterval = 5f;
-        [HideInInspector] public float remoteSyncDriftThreshold = 2.5f;
+        [HideInInspector] public float remoteSyncInterval = 2f;
+        [HideInInspector] public float remoteSyncDriftThreshold = 1.0f;
         [HideInInspector] public int remoteCatalogRefreshSeconds = 300;
         [HideInInspector] public bool remoteAudioVisualizerEnabled = true;
         [HideInInspector] public string[] remoteAudioExtensions;
@@ -1831,8 +1831,8 @@ namespace VRVideo
                 remoteIosBackend = VRVideoRules.ParseBackendString(ReadString(defs, "iosBackend", "unity"), VRVideoRules.BACKEND_UNITY);
                 remoteRetryDelay = ReadFloat(defs, "retryDelaySeconds", 5f, 1f, 60f);
                 remoteMaxRetries = ReadInt(defs, "maxRetries", 3, 0, 10);
-                remoteSyncInterval = ReadFloat(defs, "syncIntervalSeconds", 5f, 1f, 60f);
-                remoteSyncDriftThreshold = ReadFloat(defs, "syncDriftThresholdSeconds", 2.5f, 0.5f, 30f);
+                remoteSyncInterval = ReadFloat(defs, "syncIntervalSeconds", VRVideoRules.DEFAULT_SYNC_INTERVAL_SECONDS, 1f, 60f);
+                remoteSyncDriftThreshold = ReadFloat(defs, "syncDriftThresholdSeconds", VRVideoRules.DEFAULT_SYNC_DRIFT_THRESHOLD_SECONDS, 0.5f, 30f);
                 remoteCatalogRefreshSeconds = ReadInt(defs, "catalogRefreshSeconds", 300, 30, 86400);
                 remoteAudioVisualizerEnabled = ReadBool(defs, "audioVisualizerEnabled", true);
 

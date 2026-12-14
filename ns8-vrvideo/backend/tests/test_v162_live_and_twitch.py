@@ -602,7 +602,9 @@ def test_proxy_evicts_stale_cache_and_reresolves_once(tmp_path: Path, stale_stat
     data_dir = tmp_path / "state"
     ytdlp_dir = tmp_path / "ytdlp"
     store = StateStore(data_dir)
-    store.save_settings(ServerSettings(proxyMode=True, relayEnabled=True))
+    store.save_settings(
+        ServerSettings(proxyMode=True, relayEnabled=True, enableCrossPlatformPrewarm=False)
+    )
     store.save_playlist_sources(
         [
             PlaylistSourceConfig(

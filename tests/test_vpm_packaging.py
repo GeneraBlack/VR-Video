@@ -540,8 +540,7 @@ def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: P
         assert "avtr_" not in lower_doc, f"Avatar blueprint ID found in {doc_name}"
 
     for readme_snippet in (
-        "v2.3.0",
-        "v2.2.0",
+        f"v{ver}",
         "VRVideo_ModernGlass",
         "VRVideo_CinemaConsole",
         "VRVideo_ClubDJDeck",
@@ -552,7 +551,7 @@ def test_index_html_showcases_v230_creator_prefab_suite_and_security(tmp_path: P
         "VRVideo_QRStand_Tabletop",
         "1-Click Auto-Attach",
     ):
-        assert readme_snippet in readme_text, f"Missing v2.3.0 documentation snippet in README.md: {readme_snippet}"
+        assert readme_snippet in readme_text, f"Missing documentation snippet in README.md: {readme_snippet}"
 
 
 def test_merge_packages_preserves_190_and_orders_200_first() -> None:

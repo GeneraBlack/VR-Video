@@ -14,6 +14,7 @@
     "notice": { "type": "string", "maxLength": 240 },
     "relayEnabled": { "type": "boolean" },
     "proxyMode": { "type": "boolean" },
+    "enableCrossPlatformPrewarm": { "type": "boolean" },
     "maxVideoHeightPc": { "type": "integer", "minimum": 240, "maximum": 2160 },
     "maxVideoHeightMobile": { "type": "integer", "minimum": 240, "maximum": 1080 },
     "streamCacheTtlSeconds": { "type": "integer", "minimum": 30, "maximum": 14400 },

@@ -435,3 +435,30 @@ def test_v220_additive_radio_catalog_and_auto_dj_mode() -> None:
 
     with pytest.raises(ValidationError):
         room_validator.validate(dict(base_state, autoDjActive="yes"))
+
+
+def test_v240_additive_fast_sync_defaults_and_prewarm_config() -> None:
+    cfg_validator = _validator("config")
+    # Legacy v1.0 fixture MUST still pass
+    cfg_validator.validate(_load_json(FIXTURES_DIR / "config.valid.json"))
+
+    cfg = _load_json(FIXTURES_DIR / "config.valid.json")
+    cfg["serverVersion"] = "2.4.0"
+    cfg["defaults"]["syncIntervalSeconds"] = 2.0
+    cfg["defaults"]["syncDriftThresholdSeconds"] = 1.0
+    cfg["crossPlatformPrewarmEnabled"] = True
+    cfg_validator.validate(cfg)
+
+    # Lower bound 0.4s MUST be accepted; below 0.4s MUST be rejected
+    cfg_min = _load_json(FIXTURES_DIR / "config.valid.json")
+    cfg_min["defaults"]["syncDriftThresholdSeconds"] = 0.4
+    cfg_min["crossPlatformPrewarmEnabled"] = False
+    cfg_validator.validate(cfg_min)
+
+    cfg_too_low = _load_json(FIXTURES_DIR / "config.valid.json")
+    cfg_too_low["defaults"]["syncDriftThresholdSeconds"] = 0.39
+    with pytest.raises(ValidationError):
+        cfg_validator.validate(cfg_too_low)
+
+    with pytest.raises(ValidationError):
+        cfg_validator.validate(dict(cfg, crossPlatformPrewarmEnabled="yes"))

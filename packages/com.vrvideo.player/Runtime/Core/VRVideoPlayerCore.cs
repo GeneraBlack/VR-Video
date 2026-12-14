@@ -48,8 +48,8 @@ namespace VRVideo
 
         [Header("Defaults (Overridable From NS8 config.json Without World Re-Upload)")]
         public int defaultLockMode = VRVideoRules.LOCK_EVERYONE;
-        public float defaultSyncInterval = 5f;
-        public float defaultSyncDriftThreshold = 2.5f;
+        public float defaultSyncInterval = VRVideoRules.DEFAULT_SYNC_INTERVAL_SECONDS;
+        public float defaultSyncDriftThreshold = VRVideoRules.DEFAULT_SYNC_DRIFT_THRESHOLD_SECONDS;
         public float defaultRetryDelay = 5f;
         public int defaultMaxRetries = 3;
         public float voteSkipRatio = 0.5f;
@@ -79,32 +79,32 @@ namespace VRVideo
         [UdonSynced] private int _syncedSeekNonce = 0;
         [UdonSynced] private string _syncedTitle = "";
 
-        // Synced Queue & Fair-Queue Round-Robin
-        [UdonSynced] private VRCUrl[] _queueUrls = new VRCUrl[VRVideoRules.MAX_QUEUE_SIZE];
-        [UdonSynced] private int[] _queueSlots = new int[VRVideoRules.MAX_QUEUE_SIZE];
-        [UdonSynced] private int[] _queueServerListSlots = new int[VRVideoRules.MAX_QUEUE_SIZE];
-        [UdonSynced] private int[] _queueRoomIds = new int[VRVideoRules.MAX_QUEUE_SIZE];
-        [UdonSynced] private int[] _queueRoomSlots = new int[VRVideoRules.MAX_QUEUE_SIZE];
-        [UdonSynced] private int[] _queueDynamicSlots = new int[VRVideoRules.MAX_QUEUE_SIZE];
-        [UdonSynced] private int[] _queueMediaTypes = new int[VRVideoRules.MAX_QUEUE_SIZE];
-        [UdonSynced] private string[] _queueTitles = new string[VRVideoRules.MAX_QUEUE_SIZE];
-        [UdonSynced] private int[] _queueOwnerIds = new int[VRVideoRules.MAX_QUEUE_SIZE];
+        // Synced Queue & Fair-Queue Round-Robin (compact dynamic arrays: length 0 when empty)
+        [UdonSynced] private VRCUrl[] _queueUrls = new VRCUrl[0];
+        [UdonSynced] private int[] _queueSlots = new int[0];
+        [UdonSynced] private int[] _queueServerListSlots = new int[0];
+        [UdonSynced] private int[] _queueRoomIds = new int[0];
+        [UdonSynced] private int[] _queueRoomSlots = new int[0];
+        [UdonSynced] private int[] _queueDynamicSlots = new int[0];
+        [UdonSynced] private int[] _queueMediaTypes = new int[0];
+        [UdonSynced] private string[] _queueTitles = new string[0];
+        [UdonSynced] private int[] _queueOwnerIds = new int[0];
         [UdonSynced] private int _queueCount = 0;
         [UdonSynced] private bool _syncedFairQueueEnabled = false;
         [UdonSynced] private int _lastPlayedOwnerId = -1;
 
         // Synced Vote-to-Skip (reset whenever _syncedPlaybackNonce increments)
-        [UdonSynced] private int[] _skipVoterIds = new int[VRVideoRules.MAX_QUEUE_SIZE];
+        [UdonSynced] private int[] _skipVoterIds = new int[0];
         [UdonSynced] private int _skipVoterCount = 0;
 
-        // Synced Approval Queue (LOCK_APPROVAL, 8 slots)
-        [UdonSynced] private VRCUrl[] _pendingUrls = new VRCUrl[VRVideoRules.MAX_PENDING_QUEUE];
-        [UdonSynced] private int[] _pendingSlots = new int[VRVideoRules.MAX_PENDING_QUEUE];
-        [UdonSynced] private int[] _pendingServerListSlots = new int[VRVideoRules.MAX_PENDING_QUEUE];
-        [UdonSynced] private string[] _pendingTitles = new string[VRVideoRules.MAX_PENDING_QUEUE];
-        [UdonSynced] private int[] _pendingMediaTypes = new int[VRVideoRules.MAX_PENDING_QUEUE];
-        [UdonSynced] private string[] _pendingSubmitters = new string[VRVideoRules.MAX_PENDING_QUEUE];
-        [UdonSynced] private int[] _pendingSubmitterIds = new int[VRVideoRules.MAX_PENDING_QUEUE];
+        // Synced Approval Queue (LOCK_APPROVAL, capped at MAX_PENDING_QUEUE, length 0 when empty)
+        [UdonSynced] private VRCUrl[] _pendingUrls = new VRCUrl[0];
+        [UdonSynced] private int[] _pendingSlots = new int[0];
+        [UdonSynced] private int[] _pendingServerListSlots = new int[0];
+        [UdonSynced] private string[] _pendingTitles = new string[0];
+        [UdonSynced] private int[] _pendingMediaTypes = new int[0];
+        [UdonSynced] private string[] _pendingSubmitters = new string[0];
+        [UdonSynced] private int[] _pendingSubmitterIds = new int[0];
         [UdonSynced] private int _pendingCount = 0;
 
         // Synced Web-Remote Room, Per-Room Idle Branding, In-World Room PIN Lock & SponsorBlock Auto-Skip
@@ -123,7 +123,6 @@ namespace VRVideo
         private bool _localPaused = false;
         private int _localRemoteRoom = -1;
         private bool _hasDeserialized = false;
-        private bool _queueInitialized = false;
         private int _loadToken = 0;
         private int _pendingRetryToken = -1;
         private int _deferredLoadToken = -1;
@@ -131,7 +130,12 @@ namespace VRVideo
         private int _deferredBackend = VRVideoRules.BACKEND_AVPRO;
         private float _lastLoadUrlTime = -100f;
         private const float VRCHAT_LOAD_COOLDOWN_SECONDS = 5.4f;
-        private const float ROOM_POLL_INTERVAL_SECONDS = 10.0f;
+        private const float ROOM_POLL_INTERVAL_SECONDS = 5.5f;
+        private bool _pendingOwnerStartAnchor = false;
+        private int _pendingOwnerStartAnchorNonce = -1;
+        private float _lastDriftSeekTime = -100f;
+        private int _fastConvergeToken = -1;
+        private float _lastQuickResyncTime = -100f;
         private int _activeBackend = VRVideoRules.BACKEND_AUTO;
         private BaseVRCVideoPlayer _activePlayer;
         private bool _isLoading = false;
@@ -468,20 +472,8 @@ namespace VRVideo
             if (!CanLocalPlayerControl()) return;
             EnsureQueueArrays();
             TakeOwnership();
-            for (int i = 0; i < VRVideoRules.MAX_QUEUE_SIZE; i++)
-            {
-                _queueUrls[i] = VRCUrl.Empty;
-                _queueSlots[i] = -1;
-                _queueServerListSlots[i] = -1;
-                _queueRoomIds[i] = -1;
-                _queueRoomSlots[i] = -1;
-                _queueDynamicSlots[i] = -1;
-                _queueMediaTypes[i] = VRVideoRules.MEDIA_VIDEO;
-                _queueTitles[i] = "";
-                _queueOwnerIds[i] = -1;
-            }
             _queueCount = 0;
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -490,6 +482,8 @@ namespace VRVideo
             if (!CanLocalPlayerControl()) return;
             if (_syncedMediaType == VRVideoRules.MEDIA_LIVE) return;
 
+            _pendingOwnerStartAnchor = false;
+            _pendingOwnerStartAnchorNonce = -1;
             TakeOwnership();
             if (_syncedPaused)
             {
@@ -503,7 +497,7 @@ namespace VRVideo
             }
 
             _localPaused = _syncedPaused;
-            RequestSerialization();
+            RequestCompactSerialization();
             ApplyPauseStateLocally();
             NotifyUiStateChanged();
         }
@@ -538,7 +532,7 @@ namespace VRVideo
             TakeOwnership();
             _syncedLoopMode = VRVideoRules.CycleLoopMode(_syncedLoopMode);
             _syncedLoop = (_syncedLoopMode == VRVideoRules.LOOP_SINGLE);
-            RequestSerialization();
+            RequestCompactSerialization();
             ApplyLoopLocally();
             NotifyUiStateChanged();
         }
@@ -579,7 +573,7 @@ namespace VRVideo
                 _statusMessage = "A-B Loop cleared";
             }
 
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -589,7 +583,7 @@ namespace VRVideo
             TakeOwnership();
             _syncedAbLoopStart = -1f;
             _syncedAbLoopEnd = -1f;
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -599,26 +593,87 @@ namespace VRVideo
 
             TakeOwnership();
             _syncedLockMode = (_syncedLockMode + 1) % 4;
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
         public void SetBackendOverride(int backendMode)
         {
             if (!CanLocalPlayerControl()) return;
+            _pendingOwnerStartAnchor = false;
+            _pendingOwnerStartAnchorNonce = -1;
             TakeOwnership();
             _syncedBackendOverride = backendMode;
             AdvancePlaybackNonce();
             CommitAndApply();
         }
 
+        public void ResyncNow()
+        {
+            if (_activePlayer != null &&
+                _isReady &&
+                !_hasPlaybackFailed &&
+                !_syncedPaused &&
+                _syncedMediaType != VRVideoRules.MEDIA_LIVE)
+            {
+                float duration = GetDuration();
+                if (!float.IsInfinity(duration))
+                {
+                    _lastQuickResyncTime = Time.realtimeSinceStartup;
+                    EnforceTimeSync(true);
+                    _statusMessage = "Resynced";
+                    NotifyUiStateChanged();
+                    return;
+                }
+            }
+
+            ForceFullReloadLocal();
+        }
+
         public void ReloadLocal()
+        {
+            if (_activePlayer != null &&
+                _isReady &&
+                !_hasPlaybackFailed &&
+                !_syncedPaused &&
+                _syncedMediaType != VRVideoRules.MEDIA_LIVE)
+            {
+                float duration = GetDuration();
+                if (!float.IsInfinity(duration) && (Time.realtimeSinceStartup - _lastQuickResyncTime) >= 4.0f)
+                {
+                    bool isSingleLoop = (_syncedLoopMode == VRVideoRules.LOOP_SINGLE) || (_syncedLoopMode == VRVideoRules.LOOP_OFF && _syncedLoop);
+                    float target = VRVideoRules.ComputeTargetTime(
+                        _syncedStartServerTime,
+                        Networking.GetServerTimeInSeconds(),
+                        _syncedPaused,
+                        _syncedPauseTime,
+                        duration,
+                        isSingleLoop);
+                    if (VRVideoRules.ShouldCorrectDriftLoopAware(
+                        _activePlayer.GetTime(),
+                        target,
+                        0.5f,
+                        false,
+                        isSingleLoop,
+                        duration))
+                    {
+                        ResyncNow();
+                        return;
+                    }
+                }
+            }
+
+            ForceFullReloadLocal();
+        }
+
+        private void ForceFullReloadLocal()
         {
             _retryCount = 0;
             _triedFallbackBackend = false;
             _triedNs8Fallback = false;
             _activeFallbackSlot = -1;
             _activeFallbackIsServerList = false;
+            _lastQuickResyncTime = -100f;
             StartLocalLoad();
         }
 
@@ -635,7 +690,7 @@ namespace VRVideo
             if (!CanLocalPlayerControl()) return;
             TakeOwnership();
             _syncedFairQueueEnabled = !_syncedFairQueueEnabled;
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -661,6 +716,7 @@ namespace VRVideo
 
             if (_skipVoterCount < VRVideoRules.MAX_QUEUE_SIZE)
             {
+                EnsureSkipVoterCapacity(_skipVoterCount + 1);
                 _skipVoterIds[_skipVoterCount] = pid;
                 _skipVoterCount++;
             }
@@ -680,7 +736,7 @@ namespace VRVideo
                 return;
             }
 
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -694,12 +750,13 @@ namespace VRVideo
         public int GetSkipVoteCount()
         {
             if (_skipVoterCount <= 0 || _skipVoterIds == null) return 0;
+            int safeCount = _skipVoterCount < _skipVoterIds.Length ? _skipVoterCount : _skipVoterIds.Length;
             int activeCount = CollectActivePlayerIds();
             if (activeCount <= 0)
             {
-                return _skipVoterCount;
+                return safeCount;
             }
-            return VRVideoRules.CountActiveVoters(_skipVoterIds, _skipVoterCount, _activePlayerIdCache, activeCount);
+            return VRVideoRules.CountActiveVoters(_skipVoterIds, safeCount, _activePlayerIdCache, activeCount);
         }
 
         public int GetSkipVotesNeeded()
@@ -716,12 +773,12 @@ namespace VRVideo
             EnsureQueueArrays();
             if (index < 0 || index >= _pendingCount) return;
 
-            VRCUrl url = _pendingUrls[index];
-            int slot = _pendingSlots[index];
-            int slSlot = _pendingServerListSlots[index];
-            string title = _pendingTitles[index];
-            int mType = _pendingMediaTypes[index];
-            int submitterId = _pendingSubmitterIds[index];
+            VRCUrl url = (_pendingUrls != null && index < _pendingUrls.Length) ? _pendingUrls[index] : VRCUrl.Empty;
+            int slot = (_pendingSlots != null && index < _pendingSlots.Length) ? _pendingSlots[index] : -1;
+            int slSlot = (_pendingServerListSlots != null && index < _pendingServerListSlots.Length) ? _pendingServerListSlots[index] : -1;
+            string title = (_pendingTitles != null && index < _pendingTitles.Length) ? _pendingTitles[index] : "";
+            int mType = (_pendingMediaTypes != null && index < _pendingMediaTypes.Length) ? _pendingMediaTypes[index] : VRVideoRules.MEDIA_VIDEO;
+            int submitterId = (_pendingSubmitterIds != null && index < _pendingSubmitterIds.Length) ? _pendingSubmitterIds[index] : -1;
 
             TakeOwnership();
             RemovePendingAt(index);
@@ -740,7 +797,7 @@ namespace VRVideo
             }
             else
             {
-                RequestSerialization();
+                RequestCompactSerialization();
                 NotifyUiStateChanged();
             }
         }
@@ -753,7 +810,7 @@ namespace VRVideo
 
             TakeOwnership();
             RemovePendingAt(index);
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -820,7 +877,7 @@ namespace VRVideo
             _syncedRoomProcessedSeq = -1;
             _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
             _syncedRoomBrandingVersion = "";
-            RequestSerialization();
+            RequestCompactSerialization();
             ApplyRemoteRoomLocally();
             NotifyUiStateChanged();
         }
@@ -900,7 +957,7 @@ namespace VRVideo
             _syncedRoomProcessedSeq = -1;
             _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
             _syncedRoomBrandingVersion = "";
-            RequestSerialization();
+            RequestCompactSerialization();
             ApplyRemoteRoomLocally();
             NotifyUiStateChanged();
         }
@@ -961,7 +1018,7 @@ namespace VRVideo
                 _syncedWorldPinEnabled = true;
                 _syncedWorldPin = UnityEngine.Random.Range(1000, 10000).ToString();
             }
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -971,7 +1028,7 @@ namespace VRVideo
             TakeOwnership();
             _syncedWorldPinEnabled = true;
             _syncedWorldPin = UnityEngine.Random.Range(1000, 10000).ToString();
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -1051,7 +1108,7 @@ namespace VRVideo
             TakeOwnership();
             _syncedAutoSkipSponsors = !_syncedAutoSkipSponsors;
             _lastAutoSkippedEnd = -1f;
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -1149,7 +1206,7 @@ namespace VRVideo
         public int GetActiveBackend() { return _activeBackend; }
         public int GetSyncedMediaType() { return _syncedMediaType; }
         public int GetQueueCount() { return _queueCount; }
-        public string GetQueueTitle(int index) { return (index >= 0 && index < _queueCount) ? _queueTitles[index] : ""; }
+        public string GetQueueTitle(int index) { return (index >= 0 && index < _queueCount && _queueTitles != null && index < _queueTitles.Length) ? _queueTitles[index] : ""; }
         public bool IsUsingNs8Fallback() { return _activeFallbackSlot >= 0; }
 
         public float GetCurrentTime()
@@ -1169,6 +1226,8 @@ namespace VRVideo
         public override void OnDeserialization()
         {
             _hasDeserialized = true;
+            _pendingOwnerStartAnchor = false;
+            _pendingOwnerStartAnchorNonce = -1;
             if (_syncedRemoteRoom >= 0)
             {
                 _waitingForFreeRoomFromConfig = false;
@@ -1214,11 +1273,8 @@ namespace VRVideo
 
         public override void OnPlayerJoined(VRCPlayerApi player)
         {
+            // VRChat BehaviourSyncMode.Manual delivers the latest state to joining players automatically.
             EnsureQueueArrays();
-            if (Networking.IsOwner(gameObject))
-            {
-                RequestSerialization();
-            }
         }
 
         public override void OnPlayerLeft(VRCPlayerApi player)
@@ -1401,7 +1457,7 @@ namespace VRVideo
 
                     if (!joinedActiveEvent)
                     {
-                        RequestSerialization();
+                        RequestCompactSerialization();
                     }
                 }
                 else if (rev > _syncedRoomProcessedRevision || HasUnprocessedRoomSeq(itemCount))
@@ -1470,7 +1526,7 @@ namespace VRVideo
 
                     if (!enqueuedAny)
                     {
-                        RequestSerialization();
+                        RequestCompactSerialization();
                     }
                 }
 
@@ -1506,7 +1562,7 @@ namespace VRVideo
                     {
                         _syncedRoomBrandingMode = nextBrandingMode;
                         _syncedRoomBrandingVersion = nextBrandingVer;
-                        RequestSerialization();
+                        RequestCompactSerialization();
                     }
                 }
 
@@ -1607,9 +1663,51 @@ namespace VRVideo
                     _lastFadeInNonce = _syncedPlaybackNonce;
                     audioLinkBridge.TriggerFadeIn();
                 }
+
+                bool ownerAnchoredFreshStart = false;
+                bool ownerFreshNearZero = false;
+                if (Networking.IsOwner(gameObject) &&
+                    _pendingOwnerStartAnchor &&
+                    _pendingOwnerStartAnchorNonce == _syncedPlaybackNonce &&
+                    _syncedMediaType != VRVideoRules.MEDIA_LIVE &&
+                    !IsEventSyncActive())
+                {
+                    _pendingOwnerStartAnchor = false;
+                    _pendingOwnerStartAnchorNonce = -1;
+                    double nowServer = Networking.GetServerTimeInSeconds();
+                    double elapsed = nowServer - _syncedStartServerTime;
+                    if (elapsed > 0.35 && elapsed < 18.0)
+                    {
+                        _syncedStartServerTime = nowServer;
+                        RequestCompactSerialization();
+                        ownerAnchoredFreshStart = true;
+                    }
+                    else if (elapsed >= 0.0 && elapsed <= 0.35)
+                    {
+                        ownerFreshNearZero = true;
+                    }
+                }
+                else
+                {
+                    _pendingOwnerStartAnchor = false;
+                    _pendingOwnerStartAnchorNonce = -1;
+                }
+
                 _activePlayer.Play();
-                TryAlignEventSyncAsOwner(false);
-                EnforceTimeSync(true);
+                if (ownerAnchoredFreshStart)
+                {
+                    _lastDriftSeekTime = Time.realtimeSinceStartup;
+                }
+                else if (ownerFreshNearZero)
+                {
+                    TryAlignEventSyncAsOwner(false);
+                    EnforceTimeSync(false);
+                }
+                else
+                {
+                    TryAlignEventSyncAsOwner(false);
+                    EnforceTimeSync(true);
+                }
                 TriggerNowPlayingToastIfNewTrack();
                 DispatchCreatorTrackStartedIfNewTrack();
             }
@@ -1634,10 +1732,60 @@ namespace VRVideo
                 audioLinkBridge.TriggerFadeIn();
             }
             EnforceTimeSync(false);
+            if (!_syncedPaused && _syncedMediaType != VRVideoRules.MEDIA_LIVE)
+            {
+                _fastConvergeToken = _loadToken;
+                SendCustomEventDelayedSeconds(nameof(_RunPostStartFastConverge), 1.2f);
+            }
             TriggerNowPlayingToastIfNewTrack();
             DispatchCreatorTrackStartedIfNewTrack();
             EvaluateAndDispatchCreatorStateEvents();
             NotifyUiStateChanged();
+        }
+
+        public void _RunPostStartFastConverge()
+        {
+            if (_fastConvergeToken != _loadToken || !_isReady || _syncedPaused || _activePlayer == null)
+            {
+                return;
+            }
+            _fastConvergeToken = -1;
+
+            float duration = GetDuration();
+            bool isLive = _syncedMediaType == VRVideoRules.MEDIA_LIVE || float.IsInfinity(duration);
+            if (isLive) return;
+
+            bool isSingleLoop = (_syncedLoopMode == VRVideoRules.LOOP_SINGLE) || (_syncedLoopMode == VRVideoRules.LOOP_OFF && _syncedLoop);
+            float target = VRVideoRules.ComputeTargetTime(
+                _syncedStartServerTime,
+                Networking.GetServerTimeInSeconds(),
+                _syncedPaused,
+                _syncedPauseTime,
+                duration,
+                isSingleLoop);
+
+            if (VRVideoRules.ShouldCorrectDriftWithCooldown(
+                _activePlayer.GetTime(),
+                target,
+                VRVideoRules.FAST_CONVERGE_DRIFT_THRESHOLD_SECONDS,
+                VRVideoRules.MIN_DRIFT_SEEK_COOLDOWN_SECONDS,
+                0f,
+                false,
+                isSingleLoop,
+                duration))
+            {
+                float seekTarget = target;
+                if (_activeBackend == VRVideoRules.BACKEND_AVPRO)
+                {
+                    seekTarget = VRVideoRules.ComputeCompensatedSeekTarget(
+                        target,
+                        duration,
+                        VRVideoRules.AVPRO_SEEK_COMPENSATION_SECONDS,
+                        isSingleLoop);
+                }
+                _lastDriftSeekTime = Time.realtimeSinceStartup;
+                _activePlayer.SetTime(seekTarget);
+            }
         }
 
         public void HandleBackendEnd(int backendId)
@@ -1666,7 +1814,7 @@ namespace VRVideo
                     _syncedPaused = true;
                     _localPaused = true;
                     _syncedPauseTime = 0f;
-                    RequestSerialization();
+                    RequestCompactSerialization();
                 }
                 if (screenManager != null)
                 {
@@ -1688,7 +1836,7 @@ namespace VRVideo
             if (Networking.IsOwner(gameObject))
             {
                 _syncedStartServerTime = Networking.GetServerTimeInSeconds();
-                RequestSerialization();
+                RequestCompactSerialization();
             }
         }
 
@@ -1870,65 +2018,318 @@ namespace VRVideo
             return _syncedUrl == null || string.IsNullOrEmpty(_syncedUrl.Get());
         }
 
+        private VRCUrl[] ResizeUrlArray(VRCUrl[] src, int newLen)
+        {
+            if (newLen < 0) newLen = 0;
+            VRCUrl[] dst = new VRCUrl[newLen];
+            int copyLen = src != null ? (src.Length < newLen ? src.Length : newLen) : 0;
+            for (int i = 0; i < copyLen; i++)
+            {
+                dst[i] = src[i] != null ? src[i] : VRCUrl.Empty;
+            }
+            for (int i = copyLen; i < newLen; i++)
+            {
+                dst[i] = VRCUrl.Empty;
+            }
+            return dst;
+        }
+
+        private int[] ResizeIntArray(int[] src, int newLen)
+        {
+            if (newLen < 0) newLen = 0;
+            int[] dst = new int[newLen];
+            int copyLen = src != null ? (src.Length < newLen ? src.Length : newLen) : 0;
+            for (int i = 0; i < copyLen; i++)
+            {
+                dst[i] = src[i];
+            }
+            return dst;
+        }
+
+        private string[] ResizeStringArray(string[] src, int newLen)
+        {
+            if (newLen < 0) newLen = 0;
+            string[] dst = new string[newLen];
+            int copyLen = src != null ? (src.Length < newLen ? src.Length : newLen) : 0;
+            for (int i = 0; i < copyLen; i++)
+            {
+                dst[i] = src[i] != null ? src[i] : "";
+            }
+            for (int i = copyLen; i < newLen; i++)
+            {
+                dst[i] = "";
+            }
+            return dst;
+        }
+
+        private void EnsureQueueCapacity(int neededCount)
+        {
+            if (neededCount < 0) neededCount = 0;
+            if (neededCount > VRVideoRules.MAX_QUEUE_SIZE) neededCount = VRVideoRules.MAX_QUEUE_SIZE;
+
+            if (_queueUrls == null || _queueUrls.Length < neededCount)
+            {
+                _queueUrls = ResizeUrlArray(_queueUrls, neededCount);
+            }
+            if (_queueSlots == null || _queueSlots.Length < neededCount)
+            {
+                int oldLen = _queueSlots != null ? _queueSlots.Length : 0;
+                _queueSlots = ResizeIntArray(_queueSlots, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _queueSlots[i] = -1;
+            }
+            if (_queueServerListSlots == null || _queueServerListSlots.Length < neededCount)
+            {
+                int oldLen = _queueServerListSlots != null ? _queueServerListSlots.Length : 0;
+                _queueServerListSlots = ResizeIntArray(_queueServerListSlots, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _queueServerListSlots[i] = -1;
+            }
+            if (_queueRoomIds == null || _queueRoomIds.Length < neededCount)
+            {
+                int oldLen = _queueRoomIds != null ? _queueRoomIds.Length : 0;
+                _queueRoomIds = ResizeIntArray(_queueRoomIds, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _queueRoomIds[i] = -1;
+            }
+            if (_queueRoomSlots == null || _queueRoomSlots.Length < neededCount)
+            {
+                int oldLen = _queueRoomSlots != null ? _queueRoomSlots.Length : 0;
+                _queueRoomSlots = ResizeIntArray(_queueRoomSlots, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _queueRoomSlots[i] = -1;
+            }
+            if (_queueDynamicSlots == null || _queueDynamicSlots.Length < neededCount)
+            {
+                int oldLen = _queueDynamicSlots != null ? _queueDynamicSlots.Length : 0;
+                _queueDynamicSlots = ResizeIntArray(_queueDynamicSlots, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _queueDynamicSlots[i] = -1;
+            }
+            if (_queueMediaTypes == null || _queueMediaTypes.Length < neededCount)
+            {
+                int oldLen = _queueMediaTypes != null ? _queueMediaTypes.Length : 0;
+                _queueMediaTypes = ResizeIntArray(_queueMediaTypes, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _queueMediaTypes[i] = VRVideoRules.MEDIA_VIDEO;
+            }
+            if (_queueTitles == null || _queueTitles.Length < neededCount)
+            {
+                _queueTitles = ResizeStringArray(_queueTitles, neededCount);
+            }
+            if (_queueOwnerIds == null || _queueOwnerIds.Length < neededCount)
+            {
+                int oldLen = _queueOwnerIds != null ? _queueOwnerIds.Length : 0;
+                _queueOwnerIds = ResizeIntArray(_queueOwnerIds, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _queueOwnerIds[i] = -1;
+            }
+        }
+
+        private void EnsureSkipVoterCapacity(int neededCount)
+        {
+            if (neededCount < 0) neededCount = 0;
+            if (neededCount > VRVideoRules.MAX_QUEUE_SIZE) neededCount = VRVideoRules.MAX_QUEUE_SIZE;
+            if (_skipVoterIds == null || _skipVoterIds.Length < neededCount)
+            {
+                _skipVoterIds = ResizeIntArray(_skipVoterIds, neededCount);
+            }
+        }
+
+        private void EnsurePendingCapacity(int neededCount)
+        {
+            if (neededCount < 0) neededCount = 0;
+            if (neededCount > VRVideoRules.MAX_PENDING_QUEUE) neededCount = VRVideoRules.MAX_PENDING_QUEUE;
+
+            if (_pendingUrls == null || _pendingUrls.Length < neededCount)
+            {
+                _pendingUrls = ResizeUrlArray(_pendingUrls, neededCount);
+            }
+            if (_pendingSlots == null || _pendingSlots.Length < neededCount)
+            {
+                int oldLen = _pendingSlots != null ? _pendingSlots.Length : 0;
+                _pendingSlots = ResizeIntArray(_pendingSlots, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _pendingSlots[i] = -1;
+            }
+            if (_pendingServerListSlots == null || _pendingServerListSlots.Length < neededCount)
+            {
+                int oldLen = _pendingServerListSlots != null ? _pendingServerListSlots.Length : 0;
+                _pendingServerListSlots = ResizeIntArray(_pendingServerListSlots, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _pendingServerListSlots[i] = -1;
+            }
+            if (_pendingTitles == null || _pendingTitles.Length < neededCount)
+            {
+                _pendingTitles = ResizeStringArray(_pendingTitles, neededCount);
+            }
+            if (_pendingMediaTypes == null || _pendingMediaTypes.Length < neededCount)
+            {
+                int oldLen = _pendingMediaTypes != null ? _pendingMediaTypes.Length : 0;
+                _pendingMediaTypes = ResizeIntArray(_pendingMediaTypes, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _pendingMediaTypes[i] = VRVideoRules.MEDIA_VIDEO;
+            }
+            if (_pendingSubmitters == null || _pendingSubmitters.Length < neededCount)
+            {
+                _pendingSubmitters = ResizeStringArray(_pendingSubmitters, neededCount);
+            }
+            if (_pendingSubmitterIds == null || _pendingSubmitterIds.Length < neededCount)
+            {
+                int oldLen = _pendingSubmitterIds != null ? _pendingSubmitterIds.Length : 0;
+                _pendingSubmitterIds = ResizeIntArray(_pendingSubmitterIds, neededCount);
+                for (int i = oldLen; i < neededCount; i++) _pendingSubmitterIds[i] = -1;
+            }
+        }
+
         private void EnsureQueueArrays()
         {
-            int qMax = VRVideoRules.MAX_QUEUE_SIZE;
-            bool reallocated = false;
-            if (_queueUrls == null || _queueUrls.Length != qMax) { _queueUrls = new VRCUrl[qMax]; reallocated = true; }
-            if (_queueSlots == null || _queueSlots.Length != qMax) { _queueSlots = new int[qMax]; reallocated = true; }
-            if (_queueServerListSlots == null || _queueServerListSlots.Length != qMax) { _queueServerListSlots = new int[qMax]; reallocated = true; }
-            if (_queueRoomIds == null || _queueRoomIds.Length != qMax) { _queueRoomIds = new int[qMax]; reallocated = true; }
-            if (_queueRoomSlots == null || _queueRoomSlots.Length != qMax) { _queueRoomSlots = new int[qMax]; reallocated = true; }
-            if (_queueDynamicSlots == null || _queueDynamicSlots.Length != qMax) { _queueDynamicSlots = new int[qMax]; reallocated = true; }
-            if (_queueMediaTypes == null || _queueMediaTypes.Length != qMax) { _queueMediaTypes = new int[qMax]; reallocated = true; }
-            if (_queueTitles == null || _queueTitles.Length != qMax) { _queueTitles = new string[qMax]; reallocated = true; }
-            if (_queueOwnerIds == null || _queueOwnerIds.Length != qMax) { _queueOwnerIds = new int[qMax]; reallocated = true; }
-            if (_skipVoterIds == null || _skipVoterIds.Length != qMax) { _skipVoterIds = new int[qMax]; reallocated = true; }
+            if (_queueCount < 0) _queueCount = 0;
+            if (_queueCount > VRVideoRules.MAX_QUEUE_SIZE) _queueCount = VRVideoRules.MAX_QUEUE_SIZE;
+            if (_skipVoterCount < 0) _skipVoterCount = 0;
+            if (_skipVoterCount > VRVideoRules.MAX_QUEUE_SIZE) _skipVoterCount = VRVideoRules.MAX_QUEUE_SIZE;
+            if (_pendingCount < 0) _pendingCount = 0;
+            if (_pendingCount > VRVideoRules.MAX_PENDING_QUEUE) _pendingCount = VRVideoRules.MAX_PENDING_QUEUE;
 
-            int pMax = VRVideoRules.MAX_PENDING_QUEUE;
-            if (_pendingUrls == null || _pendingUrls.Length != pMax) { _pendingUrls = new VRCUrl[pMax]; reallocated = true; }
-            if (_pendingSlots == null || _pendingSlots.Length != pMax) { _pendingSlots = new int[pMax]; reallocated = true; }
-            if (_pendingServerListSlots == null || _pendingServerListSlots.Length != pMax) { _pendingServerListSlots = new int[pMax]; reallocated = true; }
-            if (_pendingTitles == null || _pendingTitles.Length != pMax) { _pendingTitles = new string[pMax]; reallocated = true; }
-            if (_pendingMediaTypes == null || _pendingMediaTypes.Length != pMax) { _pendingMediaTypes = new int[pMax]; reallocated = true; }
-            if (_pendingSubmitters == null || _pendingSubmitters.Length != pMax) { _pendingSubmitters = new string[pMax]; reallocated = true; }
-            if (_pendingSubmitterIds == null || _pendingSubmitterIds.Length != pMax) { _pendingSubmitterIds = new int[pMax]; reallocated = true; }
+            EnsureQueueCapacity(_queueCount);
+            EnsureSkipVoterCapacity(_skipVoterCount);
+            EnsurePendingCapacity(_pendingCount);
 
-            if (reallocated)
-            {
-                _queueInitialized = false;
-            }
-            if (_queueInitialized) return;
-            _queueInitialized = true;
-
-            for (int i = 0; i < qMax; i++)
+            for (int i = 0; i < _queueCount; i++)
             {
                 if (_queueUrls[i] == null) _queueUrls[i] = VRCUrl.Empty;
                 if (_queueTitles[i] == null) _queueTitles[i] = "";
-                if (i >= _queueCount)
-                {
-                    _queueSlots[i] = -1;
-                    _queueServerListSlots[i] = -1;
-                    _queueRoomIds[i] = -1;
-                    _queueRoomSlots[i] = -1;
-                    _queueDynamicSlots[i] = -1;
-                    _queueOwnerIds[i] = -1;
-                }
             }
 
-            for (int i = 0; i < pMax; i++)
+            for (int i = 0; i < _pendingCount; i++)
             {
                 if (_pendingUrls[i] == null) _pendingUrls[i] = VRCUrl.Empty;
                 if (_pendingTitles[i] == null) _pendingTitles[i] = "";
                 if (_pendingSubmitters[i] == null) _pendingSubmitters[i] = "";
-                if (i >= _pendingCount)
-                {
-                    _pendingSlots[i] = -1;
-                    _pendingServerListSlots[i] = -1;
-                    _pendingMediaTypes[i] = VRVideoRules.MEDIA_VIDEO;
-                    _pendingSubmitterIds[i] = -1;
-                }
             }
+
+            if (_syncedTitle == null) _syncedTitle = "";
+        }
+
+        private void CompactSyncedArrays()
+        {
+            if (_queueCount < 0) _queueCount = 0;
+            if (_queueCount > VRVideoRules.MAX_QUEUE_SIZE) _queueCount = VRVideoRules.MAX_QUEUE_SIZE;
+            if (_skipVoterCount < 0) _skipVoterCount = 0;
+            if (_skipVoterCount > VRVideoRules.MAX_QUEUE_SIZE) _skipVoterCount = VRVideoRules.MAX_QUEUE_SIZE;
+            if (_pendingCount < 0) _pendingCount = 0;
+            if (_pendingCount > VRVideoRules.MAX_PENDING_QUEUE) _pendingCount = VRVideoRules.MAX_PENDING_QUEUE;
+
+            _syncedTitle = VRVideoRules.TrimSyncedTitle(_syncedTitle, 80);
+            if (_syncedSlotIndex >= 0 || _syncedServerListSlot >= 0 || _syncedRoomId >= 0 || _syncedDynamicSlot >= 0)
+            {
+                _syncedUrl = VRCUrl.Empty;
+            }
+            else if (_syncedUrl == null)
+            {
+                _syncedUrl = VRCUrl.Empty;
+            }
+
+            if (_queueUrls == null || _queueUrls.Length != _queueCount) _queueUrls = ResizeUrlArray(_queueUrls, _queueCount);
+            if (_queueSlots == null || _queueSlots.Length != _queueCount)
+            {
+                int oldLen = _queueSlots != null ? _queueSlots.Length : 0;
+                _queueSlots = ResizeIntArray(_queueSlots, _queueCount);
+                for (int i = oldLen; i < _queueCount; i++) _queueSlots[i] = -1;
+            }
+            if (_queueServerListSlots == null || _queueServerListSlots.Length != _queueCount)
+            {
+                int oldLen = _queueServerListSlots != null ? _queueServerListSlots.Length : 0;
+                _queueServerListSlots = ResizeIntArray(_queueServerListSlots, _queueCount);
+                for (int i = oldLen; i < _queueCount; i++) _queueServerListSlots[i] = -1;
+            }
+            if (_queueRoomIds == null || _queueRoomIds.Length != _queueCount)
+            {
+                int oldLen = _queueRoomIds != null ? _queueRoomIds.Length : 0;
+                _queueRoomIds = ResizeIntArray(_queueRoomIds, _queueCount);
+                for (int i = oldLen; i < _queueCount; i++) _queueRoomIds[i] = -1;
+            }
+            if (_queueRoomSlots == null || _queueRoomSlots.Length != _queueCount)
+            {
+                int oldLen = _queueRoomSlots != null ? _queueRoomSlots.Length : 0;
+                _queueRoomSlots = ResizeIntArray(_queueRoomSlots, _queueCount);
+                for (int i = oldLen; i < _queueCount; i++) _queueRoomSlots[i] = -1;
+            }
+            if (_queueDynamicSlots == null || _queueDynamicSlots.Length != _queueCount)
+            {
+                int oldLen = _queueDynamicSlots != null ? _queueDynamicSlots.Length : 0;
+                _queueDynamicSlots = ResizeIntArray(_queueDynamicSlots, _queueCount);
+                for (int i = oldLen; i < _queueCount; i++) _queueDynamicSlots[i] = -1;
+            }
+            if (_queueMediaTypes == null || _queueMediaTypes.Length != _queueCount)
+            {
+                int oldLen = _queueMediaTypes != null ? _queueMediaTypes.Length : 0;
+                _queueMediaTypes = ResizeIntArray(_queueMediaTypes, _queueCount);
+                for (int i = oldLen; i < _queueCount; i++) _queueMediaTypes[i] = VRVideoRules.MEDIA_VIDEO;
+            }
+            if (_queueTitles == null || _queueTitles.Length != _queueCount) _queueTitles = ResizeStringArray(_queueTitles, _queueCount);
+            if (_queueOwnerIds == null || _queueOwnerIds.Length != _queueCount)
+            {
+                int oldLen = _queueOwnerIds != null ? _queueOwnerIds.Length : 0;
+                _queueOwnerIds = ResizeIntArray(_queueOwnerIds, _queueCount);
+                for (int i = oldLen; i < _queueCount; i++) _queueOwnerIds[i] = -1;
+            }
+
+            for (int i = 0; i < _queueCount; i++)
+            {
+                if (_queueSlots[i] >= 0 || _queueServerListSlots[i] >= 0 || _queueRoomIds[i] >= 0 || _queueDynamicSlots[i] >= 0)
+                {
+                    _queueUrls[i] = VRCUrl.Empty;
+                }
+                else if (_queueUrls[i] == null)
+                {
+                    _queueUrls[i] = VRCUrl.Empty;
+                }
+                _queueTitles[i] = VRVideoRules.TrimSyncedTitle(_queueTitles[i], 80);
+            }
+
+            if (_skipVoterIds == null || _skipVoterIds.Length != _skipVoterCount)
+            {
+                _skipVoterIds = ResizeIntArray(_skipVoterIds, _skipVoterCount);
+            }
+
+            if (_pendingUrls == null || _pendingUrls.Length != _pendingCount) _pendingUrls = ResizeUrlArray(_pendingUrls, _pendingCount);
+            if (_pendingSlots == null || _pendingSlots.Length != _pendingCount)
+            {
+                int oldLen = _pendingSlots != null ? _pendingSlots.Length : 0;
+                _pendingSlots = ResizeIntArray(_pendingSlots, _pendingCount);
+                for (int i = oldLen; i < _pendingCount; i++) _pendingSlots[i] = -1;
+            }
+            if (_pendingServerListSlots == null || _pendingServerListSlots.Length != _pendingCount)
+            {
+                int oldLen = _pendingServerListSlots != null ? _pendingServerListSlots.Length : 0;
+                _pendingServerListSlots = ResizeIntArray(_pendingServerListSlots, _pendingCount);
+                for (int i = oldLen; i < _pendingCount; i++) _pendingServerListSlots[i] = -1;
+            }
+            if (_pendingTitles == null || _pendingTitles.Length != _pendingCount) _pendingTitles = ResizeStringArray(_pendingTitles, _pendingCount);
+            if (_pendingMediaTypes == null || _pendingMediaTypes.Length != _pendingCount)
+            {
+                int oldLen = _pendingMediaTypes != null ? _pendingMediaTypes.Length : 0;
+                _pendingMediaTypes = ResizeIntArray(_pendingMediaTypes, _pendingCount);
+                for (int i = oldLen; i < _pendingCount; i++) _pendingMediaTypes[i] = VRVideoRules.MEDIA_VIDEO;
+            }
+            if (_pendingSubmitters == null || _pendingSubmitters.Length != _pendingCount) _pendingSubmitters = ResizeStringArray(_pendingSubmitters, _pendingCount);
+            if (_pendingSubmitterIds == null || _pendingSubmitterIds.Length != _pendingCount)
+            {
+                int oldLen = _pendingSubmitterIds != null ? _pendingSubmitterIds.Length : 0;
+                _pendingSubmitterIds = ResizeIntArray(_pendingSubmitterIds, _pendingCount);
+                for (int i = oldLen; i < _pendingCount; i++) _pendingSubmitterIds[i] = -1;
+            }
+
+            for (int i = 0; i < _pendingCount; i++)
+            {
+                if (_pendingSlots[i] >= 0 || _pendingServerListSlots[i] >= 0)
+                {
+                    _pendingUrls[i] = VRCUrl.Empty;
+                }
+                else if (_pendingUrls[i] == null)
+                {
+                    _pendingUrls[i] = VRCUrl.Empty;
+                }
+                _pendingTitles[i] = VRVideoRules.TrimSyncedTitle(_pendingTitles[i], 80);
+                _pendingSubmitters[i] = VRVideoRules.TrimSyncedTitle(_pendingSubmitters[i], 80);
+            }
+        }
+
+        private void RequestCompactSerialization()
+        {
+            CompactSyncedArrays();
+            RequestSerialization();
         }
 
         private void AdvancePlaybackNonce()
@@ -2013,26 +2414,23 @@ namespace VRVideo
             if (!hasRoom && !hasSl && !hasCat && !hasUrl) return;
 
             int idx = _queueCount;
-            _queueUrls[idx] = hasUrl ? _syncedUrl : VRCUrl.Empty;
+            EnsureQueueCapacity(idx + 1);
+            _queueUrls[idx] = (hasRoom || hasSl || hasCat) ? VRCUrl.Empty : (hasUrl ? _syncedUrl : VRCUrl.Empty);
             _queueSlots[idx] = _syncedSlotIndex;
             _queueServerListSlots[idx] = _syncedServerListSlot;
             _queueRoomIds[idx] = _syncedRoomId;
             _queueRoomSlots[idx] = _syncedRoomSlot;
             _queueDynamicSlots[idx] = _syncedDynamicSlot;
             _queueMediaTypes[idx] = _syncedMediaType;
-            _queueTitles[idx] = string.IsNullOrEmpty(_syncedTitle) ? "Track" : _syncedTitle;
+            _queueTitles[idx] = VRVideoRules.TrimSyncedTitle(string.IsNullOrEmpty(_syncedTitle) ? "Track" : _syncedTitle, 80);
             _queueOwnerIds[idx] = _lastPlayedOwnerId;
             _queueCount++;
         }
 
         private void ResetSkipVotes()
         {
-            EnsureQueueArrays();
-            for (int i = 0; i < VRVideoRules.MAX_QUEUE_SIZE; i++)
-            {
-                _skipVoterIds[i] = 0;
-            }
             _skipVoterCount = 0;
+            _skipVoterIds = new int[0];
         }
 
         private bool HasPlayerVotedSkip(int playerId)
@@ -2140,7 +2538,7 @@ namespace VRVideo
             }
             else
             {
-                RequestSerialization();
+                RequestCompactSerialization();
                 NotifyUiStateChanged();
             }
         }
@@ -2157,41 +2555,43 @@ namespace VRVideo
 
             TakeOwnership();
             int idx = _pendingCount;
-            _pendingUrls[idx] = url != null ? url : VRCUrl.Empty;
+            EnsurePendingCapacity(idx + 1);
+            _pendingUrls[idx] = (slot >= 0 || serverListSlot >= 0) ? VRCUrl.Empty : (url != null ? url : VRCUrl.Empty);
             _pendingSlots[idx] = slot;
             _pendingServerListSlots[idx] = serverListSlot;
-            _pendingTitles[idx] = string.IsNullOrEmpty(title) ? "Pending Item" : title;
+            _pendingTitles[idx] = VRVideoRules.TrimSyncedTitle(string.IsNullOrEmpty(title) ? "Pending Item" : title, 80);
             _pendingMediaTypes[idx] = mediaType;
-            _pendingSubmitters[idx] = GetLocalPlayerName();
+            _pendingSubmitters[idx] = VRVideoRules.TrimSyncedTitle(GetLocalPlayerName(), 80);
             _pendingSubmitterIds[idx] = GetLocalPlayerId();
             _pendingCount++;
 
             _statusMessage = "Submitted for approval (" + _pendingCount.ToString() + ")";
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
         private void RemovePendingAt(int index)
         {
+            EnsureQueueArrays();
             if (index < 0 || index >= _pendingCount) return;
             for (int i = index + 1; i < _pendingCount; i++)
             {
-                _pendingUrls[i - 1] = _pendingUrls[i];
-                _pendingSlots[i - 1] = _pendingSlots[i];
-                _pendingServerListSlots[i - 1] = _pendingServerListSlots[i];
-                _pendingTitles[i - 1] = _pendingTitles[i];
-                _pendingMediaTypes[i - 1] = _pendingMediaTypes[i];
-                _pendingSubmitters[i - 1] = _pendingSubmitters[i];
-                _pendingSubmitterIds[i - 1] = _pendingSubmitterIds[i];
+                if (_pendingUrls != null && i < _pendingUrls.Length) _pendingUrls[i - 1] = _pendingUrls[i];
+                if (_pendingSlots != null && i < _pendingSlots.Length) _pendingSlots[i - 1] = _pendingSlots[i];
+                if (_pendingServerListSlots != null && i < _pendingServerListSlots.Length) _pendingServerListSlots[i - 1] = _pendingServerListSlots[i];
+                if (_pendingTitles != null && i < _pendingTitles.Length) _pendingTitles[i - 1] = _pendingTitles[i];
+                if (_pendingMediaTypes != null && i < _pendingMediaTypes.Length) _pendingMediaTypes[i - 1] = _pendingMediaTypes[i];
+                if (_pendingSubmitters != null && i < _pendingSubmitters.Length) _pendingSubmitters[i - 1] = _pendingSubmitters[i];
+                if (_pendingSubmitterIds != null && i < _pendingSubmitterIds.Length) _pendingSubmitterIds[i - 1] = _pendingSubmitterIds[i];
             }
             _pendingCount--;
-            _pendingUrls[_pendingCount] = VRCUrl.Empty;
-            _pendingSlots[_pendingCount] = -1;
-            _pendingServerListSlots[_pendingCount] = -1;
-            _pendingTitles[_pendingCount] = "";
-            _pendingMediaTypes[_pendingCount] = VRVideoRules.MEDIA_VIDEO;
-            _pendingSubmitters[_pendingCount] = "";
-            _pendingSubmitterIds[_pendingCount] = -1;
+            if (_pendingUrls != null && _pendingCount < _pendingUrls.Length) _pendingUrls[_pendingCount] = VRCUrl.Empty;
+            if (_pendingSlots != null && _pendingCount < _pendingSlots.Length) _pendingSlots[_pendingCount] = -1;
+            if (_pendingServerListSlots != null && _pendingCount < _pendingServerListSlots.Length) _pendingServerListSlots[_pendingCount] = -1;
+            if (_pendingTitles != null && _pendingCount < _pendingTitles.Length) _pendingTitles[_pendingCount] = "";
+            if (_pendingMediaTypes != null && _pendingCount < _pendingMediaTypes.Length) _pendingMediaTypes[_pendingCount] = VRVideoRules.MEDIA_VIDEO;
+            if (_pendingSubmitters != null && _pendingCount < _pendingSubmitters.Length) _pendingSubmitters[_pendingCount] = "";
+            if (_pendingSubmitterIds != null && _pendingCount < _pendingSubmitterIds.Length) _pendingSubmitterIds[_pendingCount] = -1;
         }
 
         private void EnqueueDirectUrlInternal(VRCUrl url, string title, int mediaType, int ownerId)
@@ -2208,6 +2608,7 @@ namespace VRVideo
 
             TakeOwnership();
             int idx = _queueCount;
+            EnsureQueueCapacity(idx + 1);
             _queueUrls[idx] = url;
             _queueSlots[idx] = -1;
             _queueServerListSlots[idx] = -1;
@@ -2215,10 +2616,10 @@ namespace VRVideo
             _queueRoomSlots[idx] = -1;
             _queueDynamicSlots[idx] = -1;
             _queueMediaTypes[idx] = mediaType;
-            _queueTitles[idx] = string.IsNullOrEmpty(title) ? url.Get() : title;
+            _queueTitles[idx] = VRVideoRules.TrimSyncedTitle(string.IsNullOrEmpty(title) ? url.Get() : title, 80);
             _queueOwnerIds[idx] = ownerId;
             _queueCount++;
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -2245,6 +2646,7 @@ namespace VRVideo
 
             TakeOwnership();
             int idx = _queueCount;
+            EnsureQueueCapacity(idx + 1);
             _queueUrls[idx] = VRCUrl.Empty;
             _queueSlots[idx] = slotIndex;
             _queueServerListSlots[idx] = -1;
@@ -2252,10 +2654,10 @@ namespace VRVideo
             _queueRoomSlots[idx] = -1;
             _queueDynamicSlots[idx] = -1;
             _queueMediaTypes[idx] = mType;
-            _queueTitles[idx] = title;
+            _queueTitles[idx] = VRVideoRules.TrimSyncedTitle(title, 80);
             _queueOwnerIds[idx] = ownerId;
             _queueCount++;
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -2273,6 +2675,7 @@ namespace VRVideo
 
             TakeOwnership();
             int idx = _queueCount;
+            EnsureQueueCapacity(idx + 1);
             _queueUrls[idx] = VRCUrl.Empty;
             _queueSlots[idx] = -1;
             _queueServerListSlots[idx] = slotIndex;
@@ -2280,10 +2683,10 @@ namespace VRVideo
             _queueRoomSlots[idx] = -1;
             _queueDynamicSlots[idx] = -1;
             _queueMediaTypes[idx] = mediaType;
-            _queueTitles[idx] = string.IsNullOrEmpty(title) ? ("Server #" + slotIndex.ToString()) : title;
+            _queueTitles[idx] = VRVideoRules.TrimSyncedTitle(string.IsNullOrEmpty(title) ? ("Server #" + slotIndex.ToString()) : title, 80);
             _queueOwnerIds[idx] = ownerId;
             _queueCount++;
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -2305,6 +2708,7 @@ namespace VRVideo
 
             TakeOwnership();
             int idx = _queueCount;
+            EnsureQueueCapacity(idx + 1);
             _queueUrls[idx] = VRCUrl.Empty;
             _queueSlots[idx] = -1;
             _queueServerListSlots[idx] = -1;
@@ -2312,10 +2716,10 @@ namespace VRVideo
             _queueRoomSlots[idx] = roomSlot;
             _queueDynamicSlots[idx] = dynSlot;
             _queueMediaTypes[idx] = mediaType;
-            _queueTitles[idx] = string.IsNullOrEmpty(title) ? ("Room #" + VRVideoRules.FormatRoomNumber(roomId) + " Slot " + (roomSlot >= 0 ? roomSlot : dynSlot).ToString()) : title;
+            _queueTitles[idx] = VRVideoRules.TrimSyncedTitle(string.IsNullOrEmpty(title) ? ("Room #" + VRVideoRules.FormatRoomNumber(roomId) + " Slot " + (roomSlot >= 0 ? roomSlot : dynSlot).ToString()) : title, 80);
             _queueOwnerIds[idx] = ownerId;
             _queueCount++;
-            RequestSerialization();
+            RequestCompactSerialization();
             NotifyUiStateChanged();
         }
 
@@ -2345,7 +2749,7 @@ namespace VRVideo
             _syncedUrl = VRCUrl.Empty;
             _syncedMediaType = mType;
             _syncedBackendOverride = prefBackend;
-            _syncedTitle = title;
+            _syncedTitle = VRVideoRules.TrimSyncedTitle(title, 80);
             _syncedPaused = false;
             _localPaused = false;
             _syncedPauseTime = 0f;
@@ -2353,6 +2757,8 @@ namespace VRVideo
             _lastPlayedOwnerId = ownerId;
             ClearActiveKaraokeMetadata();
             AdvancePlaybackNonce();
+            _pendingOwnerStartAnchor = true;
+            _pendingOwnerStartAnchorNonce = _syncedPlaybackNonce;
             CommitAndApply();
         }
 
@@ -2370,7 +2776,7 @@ namespace VRVideo
             _syncedUrl = VRCUrl.Empty;
             _syncedMediaType = mediaType;
             _syncedBackendOverride = preferredBackend;
-            _syncedTitle = string.IsNullOrEmpty(title) ? ("Server #" + slotIndex.ToString()) : title;
+            _syncedTitle = VRVideoRules.TrimSyncedTitle(string.IsNullOrEmpty(title) ? ("Server #" + slotIndex.ToString()) : title, 80);
             _syncedPaused = false;
             _localPaused = false;
             _syncedPauseTime = 0f;
@@ -2378,6 +2784,8 @@ namespace VRVideo
             _lastPlayedOwnerId = ownerId;
             ClearActiveKaraokeMetadata();
             AdvancePlaybackNonce();
+            _pendingOwnerStartAnchor = true;
+            _pendingOwnerStartAnchorNonce = _syncedPlaybackNonce;
             CommitAndApply();
         }
 
@@ -2399,7 +2807,7 @@ namespace VRVideo
             _syncedUrl = VRCUrl.Empty;
             _syncedMediaType = mediaType;
             _syncedBackendOverride = preferredBackend;
-            _syncedTitle = string.IsNullOrEmpty(title) ? ("Room #" + VRVideoRules.FormatRoomNumber(roomId) + " Slot " + (roomSlot >= 0 ? roomSlot : dynSlot).ToString()) : title;
+            _syncedTitle = VRVideoRules.TrimSyncedTitle(string.IsNullOrEmpty(title) ? ("Room #" + VRVideoRules.FormatRoomNumber(roomId) + " Slot " + (roomSlot >= 0 ? roomSlot : dynSlot).ToString()) : title, 80);
             _syncedPaused = false;
             _localPaused = false;
             _syncedPauseTime = 0f;
@@ -2407,6 +2815,8 @@ namespace VRVideo
             _lastPlayedOwnerId = ownerId;
             PopulateActiveKaraokeMetadataFromRoom(roomId, roomSlot, dynSlot);
             AdvancePlaybackNonce();
+            _pendingOwnerStartAnchor = true;
+            _pendingOwnerStartAnchorNonce = _syncedPlaybackNonce;
             CommitAndApply();
         }
 
@@ -2418,39 +2828,39 @@ namespace VRVideo
             int pickIdx = VRVideoRules.SelectNextQueueIndex(_queueOwnerIds, _queueCount, _lastPlayedOwnerId, _syncedFairQueueEnabled);
             if (pickIdx < 0 || pickIdx >= _queueCount) return;
 
-            VRCUrl nextUrl = _queueUrls[pickIdx];
-            int nextSlot = _queueSlots[pickIdx];
-            int nextServerListSlot = _queueServerListSlots[pickIdx];
-            int nextRoomId = _queueRoomIds[pickIdx];
-            int nextRoomSlot = _queueRoomSlots[pickIdx];
-            int nextDynamicSlot = _queueDynamicSlots[pickIdx];
-            int nextMediaType = _queueMediaTypes[pickIdx];
-            string nextTitle = _queueTitles[pickIdx];
-            int nextOwnerId = _queueOwnerIds[pickIdx];
+            VRCUrl nextUrl = (_queueUrls != null && pickIdx < _queueUrls.Length) ? _queueUrls[pickIdx] : VRCUrl.Empty;
+            int nextSlot = (_queueSlots != null && pickIdx < _queueSlots.Length) ? _queueSlots[pickIdx] : -1;
+            int nextServerListSlot = (_queueServerListSlots != null && pickIdx < _queueServerListSlots.Length) ? _queueServerListSlots[pickIdx] : -1;
+            int nextRoomId = (_queueRoomIds != null && pickIdx < _queueRoomIds.Length) ? _queueRoomIds[pickIdx] : -1;
+            int nextRoomSlot = (_queueRoomSlots != null && pickIdx < _queueRoomSlots.Length) ? _queueRoomSlots[pickIdx] : -1;
+            int nextDynamicSlot = (_queueDynamicSlots != null && pickIdx < _queueDynamicSlots.Length) ? _queueDynamicSlots[pickIdx] : -1;
+            int nextMediaType = (_queueMediaTypes != null && pickIdx < _queueMediaTypes.Length) ? _queueMediaTypes[pickIdx] : VRVideoRules.MEDIA_VIDEO;
+            string nextTitle = (_queueTitles != null && pickIdx < _queueTitles.Length) ? _queueTitles[pickIdx] : "";
+            int nextOwnerId = (_queueOwnerIds != null && pickIdx < _queueOwnerIds.Length) ? _queueOwnerIds[pickIdx] : -1;
 
             TakeOwnership();
             for (int i = pickIdx + 1; i < _queueCount; i++)
             {
-                _queueUrls[i - 1] = _queueUrls[i];
-                _queueSlots[i - 1] = _queueSlots[i];
-                _queueServerListSlots[i - 1] = _queueServerListSlots[i];
-                _queueRoomIds[i - 1] = _queueRoomIds[i];
-                _queueRoomSlots[i - 1] = _queueRoomSlots[i];
-                _queueDynamicSlots[i - 1] = _queueDynamicSlots[i];
-                _queueMediaTypes[i - 1] = _queueMediaTypes[i];
-                _queueTitles[i - 1] = _queueTitles[i];
-                _queueOwnerIds[i - 1] = _queueOwnerIds[i];
+                if (_queueUrls != null && i < _queueUrls.Length) _queueUrls[i - 1] = _queueUrls[i];
+                if (_queueSlots != null && i < _queueSlots.Length) _queueSlots[i - 1] = _queueSlots[i];
+                if (_queueServerListSlots != null && i < _queueServerListSlots.Length) _queueServerListSlots[i - 1] = _queueServerListSlots[i];
+                if (_queueRoomIds != null && i < _queueRoomIds.Length) _queueRoomIds[i - 1] = _queueRoomIds[i];
+                if (_queueRoomSlots != null && i < _queueRoomSlots.Length) _queueRoomSlots[i - 1] = _queueRoomSlots[i];
+                if (_queueDynamicSlots != null && i < _queueDynamicSlots.Length) _queueDynamicSlots[i - 1] = _queueDynamicSlots[i];
+                if (_queueMediaTypes != null && i < _queueMediaTypes.Length) _queueMediaTypes[i - 1] = _queueMediaTypes[i];
+                if (_queueTitles != null && i < _queueTitles.Length) _queueTitles[i - 1] = _queueTitles[i];
+                if (_queueOwnerIds != null && i < _queueOwnerIds.Length) _queueOwnerIds[i - 1] = _queueOwnerIds[i];
             }
             _queueCount = VRVideoRules.ShiftQueueOnPop(_queueCount);
-            _queueUrls[_queueCount] = VRCUrl.Empty;
-            _queueSlots[_queueCount] = -1;
-            _queueServerListSlots[_queueCount] = -1;
-            _queueRoomIds[_queueCount] = -1;
-            _queueRoomSlots[_queueCount] = -1;
-            _queueDynamicSlots[_queueCount] = -1;
-            _queueMediaTypes[_queueCount] = VRVideoRules.MEDIA_VIDEO;
-            _queueTitles[_queueCount] = "";
-            _queueOwnerIds[_queueCount] = -1;
+            if (_queueUrls != null && _queueCount < _queueUrls.Length) _queueUrls[_queueCount] = VRCUrl.Empty;
+            if (_queueSlots != null && _queueCount < _queueSlots.Length) _queueSlots[_queueCount] = -1;
+            if (_queueServerListSlots != null && _queueCount < _queueServerListSlots.Length) _queueServerListSlots[_queueCount] = -1;
+            if (_queueRoomIds != null && _queueCount < _queueRoomIds.Length) _queueRoomIds[_queueCount] = -1;
+            if (_queueRoomSlots != null && _queueCount < _queueRoomSlots.Length) _queueRoomSlots[_queueCount] = -1;
+            if (_queueDynamicSlots != null && _queueCount < _queueDynamicSlots.Length) _queueDynamicSlots[_queueCount] = -1;
+            if (_queueMediaTypes != null && _queueCount < _queueMediaTypes.Length) _queueMediaTypes[_queueCount] = VRVideoRules.MEDIA_VIDEO;
+            if (_queueTitles != null && _queueCount < _queueTitles.Length) _queueTitles[_queueCount] = "";
+            if (_queueOwnerIds != null && _queueCount < _queueOwnerIds.Length) _queueOwnerIds[_queueCount] = -1;
 
             if (nextRoomId >= 0 && (nextRoomSlot >= 0 || nextDynamicSlot >= 0))
             {
@@ -2470,7 +2880,7 @@ namespace VRVideo
             }
             else
             {
-                RequestSerialization();
+                RequestCompactSerialization();
                 NotifyUiStateChanged();
             }
         }
@@ -2486,7 +2896,7 @@ namespace VRVideo
             _syncedRoomSlot = -1;
             _syncedDynamicSlot = -1;
             _syncedUrl = url;
-            _syncedTitle = string.IsNullOrEmpty(title) ? url.Get() : title;
+            _syncedTitle = VRVideoRules.TrimSyncedTitle(string.IsNullOrEmpty(title) ? url.Get() : title, 80);
             _syncedMediaType = mediaType;
             _syncedBackendOverride = backendOverride;
             _syncedPaused = false;
@@ -2496,12 +2906,16 @@ namespace VRVideo
             _lastPlayedOwnerId = ownerId;
             ClearActiveKaraokeMetadata();
             AdvancePlaybackNonce();
+            _pendingOwnerStartAnchor = true;
+            _pendingOwnerStartAnchorNonce = _syncedPlaybackNonce;
             CommitAndApply();
         }
 
         private void StopPlaybackInternal()
         {
             _hasPlaybackFailed = false;
+            _pendingOwnerStartAnchor = false;
+            _pendingOwnerStartAnchorNonce = -1;
             TakeOwnership();
             _syncedSlotIndex = -1;
             _syncedServerListSlot = -1;
@@ -2526,15 +2940,18 @@ namespace VRVideo
         {
             if (targetSeconds < 0f) targetSeconds = 0f;
 
+            _pendingOwnerStartAnchor = false;
+            _pendingOwnerStartAnchorNonce = -1;
             TakeOwnership();
             _syncedPauseTime = targetSeconds;
             _syncedStartServerTime = Networking.GetServerTimeInSeconds() - (double)targetSeconds;
             _syncedSeekNonce++;
             _localSeekNonce = _syncedSeekNonce;
-            RequestSerialization();
+            RequestCompactSerialization();
 
             if (_activePlayer != null && _isReady)
             {
+                _lastDriftSeekTime = Time.realtimeSinceStartup;
                 _activePlayer.SetTime(targetSeconds);
             }
             NotifyUiStateChanged();
@@ -2808,7 +3225,7 @@ namespace VRVideo
             _activeFallbackSlot = -1;
             _activeFallbackIsServerList = false;
             _lastAutoSkippedEnd = -1f;
-            RequestSerialization();
+            RequestCompactSerialization();
             StartLocalLoad();
             NotifyUiStateChanged();
         }
@@ -2843,6 +3260,8 @@ namespace VRVideo
         private void StartLocalLoad()
         {
             _loadToken++;
+            _fastConvergeToken = -1;
+            _lastDriftSeekTime = -100f;
             _trackEnded = false;
             _hasPlaybackFailed = false;
             _lastAutoSkippedEnd = -1f;
@@ -3111,13 +3530,16 @@ namespace VRVideo
 
             if (forceAlign || drift > GetSyncDriftThreshold())
             {
+                _pendingOwnerStartAnchor = false;
+                _pendingOwnerStartAnchorNonce = -1;
                 _syncedStartServerTime = serverNow - (double)targetTime;
                 _syncedPauseTime = targetTime;
                 _syncedSeekNonce++;
                 _localSeekNonce = _syncedSeekNonce;
-                RequestSerialization();
+                RequestCompactSerialization();
                 if (_activePlayer != null && _isReady)
                 {
+                    _lastDriftSeekTime = Time.realtimeSinceStartup;
                     _activePlayer.SetTime(targetTime);
                 }
             }
@@ -3130,23 +3552,37 @@ namespace VRVideo
             bool isLive = _syncedMediaType == VRVideoRules.MEDIA_LIVE || float.IsInfinity(duration);
             if (isLive) return;
 
+            bool isSingleLoop = (_syncedLoopMode == VRVideoRules.LOOP_SINGLE) || (_syncedLoopMode == VRVideoRules.LOOP_OFF && _syncedLoop);
             float target = VRVideoRules.ComputeTargetTime(
                 _syncedStartServerTime,
                 Networking.GetServerTimeInSeconds(),
                 _syncedPaused,
                 _syncedPauseTime,
                 duration,
-                _syncedLoop);
+                isSingleLoop);
 
-            if (forceSeek || VRVideoRules.ShouldCorrectDriftLoopAware(
+            float secondsSinceLastSeek = Time.realtimeSinceStartup - _lastDriftSeekTime;
+            if (forceSeek || VRVideoRules.ShouldCorrectDriftWithCooldown(
                 _activePlayer.GetTime(),
                 target,
                 GetSyncDriftThreshold(),
+                secondsSinceLastSeek,
+                VRVideoRules.MIN_DRIFT_SEEK_COOLDOWN_SECONDS,
                 false,
-                _syncedLoop,
+                isSingleLoop,
                 duration))
             {
-                _activePlayer.SetTime(target);
+                float seekTarget = target;
+                if (_activeBackend == VRVideoRules.BACKEND_AVPRO)
+                {
+                    seekTarget = VRVideoRules.ComputeCompensatedSeekTarget(
+                        target,
+                        duration,
+                        VRVideoRules.AVPRO_SEEK_COMPENSATION_SECONDS,
+                        isSingleLoop);
+                }
+                _lastDriftSeekTime = Time.realtimeSinceStartup;
+                _activePlayer.SetTime(seekTarget);
             }
         }
 

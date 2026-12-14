@@ -53,8 +53,8 @@ class ClientDefaults(BaseModel):
     iosBackend: BackendChoice = "unity"
     retryDelaySeconds: float = Field(default=5.0, ge=1.0, le=60.0)
     maxRetries: int = Field(default=3, ge=0, le=10)
-    syncIntervalSeconds: float = Field(default=5.0, ge=1.0, le=60.0)
-    syncDriftThresholdSeconds: float = Field(default=2.5, ge=0.5, le=30.0)
+    syncIntervalSeconds: float = Field(default=2.0, ge=1.0, le=60.0)
+    syncDriftThresholdSeconds: float = Field(default=1.0, ge=0.4, le=30.0)
     catalogRefreshSeconds: int = Field(default=300, ge=30, le=86400)
     audioVisualizerEnabled: bool = True
     audioExtensions: list[str] = Field(default_factory=lambda: list(DEFAULT_AUDIO_EXTENSIONS))
@@ -91,6 +91,7 @@ class RemoteConfigPayload(BaseModel):
     vocalReductionEnabled: bool = False
     liveIngestEnabled: bool = True
     audioDspEnabled: bool = False
+    crossPlatformPrewarmEnabled: bool = True
     worldProfileSlug: str = ""
     profileDefaultServerListId: str = ""
 
@@ -217,6 +218,7 @@ class ServerSettings(BaseModel):
     notice: str = Field(default="", max_length=240)
     relayEnabled: bool = True
     proxyMode: bool = False
+    enableCrossPlatformPrewarm: bool = True
     maxVideoHeightPc: int = Field(default=1080, ge=240, le=2160)
     maxVideoHeightMobile: int = Field(default=720, ge=240, le=1080)
     streamCacheTtlSeconds: int = Field(default=900, ge=30, le=14400)

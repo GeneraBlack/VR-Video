@@ -20,7 +20,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v2.3.0):
+    /// 1-click VRChat World Creator Setup Window (v2.4.0):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
     ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 15 Quest-safe Blender .fbx
     ///   hardware models and 9 shared Built-In Standard PBR materials
@@ -79,9 +79,9 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v2.3.0 -- Production 3D VRChat World Player Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v2.4.0 -- Production 3D VRChat World Player Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "Runs 100% standalone in VRChat for direct URLs and baked playlists with 8 sculpted 3D Quest-safe Creator Prefabs (4 Complete Rigs + 4 Modular Plug-In Add-Ons with 1-Click Auto-Attach). " +
+                "Runs 100% standalone in VRChat for direct URLs and baked playlists with v2.4.0 Fast Multiplayer Sync (compact dynamic [UdonSynced] payloads, Owner Ready-Anchor, 2.0s/1.0s sync, +0.25s AVPro seek compensation, instant zero-cooldown Resync) and 8 sculpted 3D Quest-safe Creator Prefabs (4 Complete Rigs + 4 Modular Plug-In Add-Ons with 1-Click Auto-Attach). " +
                 "Connect your optional NethServer 8 VR-Video v2.2.0+ relay once for zero-reupload yt-dlp updates, Per-Room Idle Branding (Global / Custom / None), Live DJ Push-HLS, Multi-Tenant World Profiles, Public Creator Event-API + Cinema Lighting Hook, 3-State Loop & A-B Repeat, Smooth 0.6s Audio Fade, Upvote Queue, Auto-DJ, Audio DSP, and 512 Rooms + 512 Shared Slots QR PWA remote.",
                 MessageType.Info);
 
@@ -511,7 +511,7 @@ namespace VRVideo.Editor
             SyncAllUdonProxies(rigRoot);
         }
 
-        // ---- 9 Shared Built-In Standard PBR Materials + Clean FBX Mesh Instantiation (v2.3.0) ----
+        // ---- 9 Shared Built-In Standard PBR Materials + Clean FBX Mesh Instantiation (v2.3+) ----
 
         public static Dictionary<string, Material> EnsureSharedPbrMaterials(string assetsDir)
         {

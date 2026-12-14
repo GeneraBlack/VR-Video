@@ -103,6 +103,7 @@ from .resolver import (
     MediaResolver,
     ResolvedStream,
     infer_media_type_hint,
+    is_direct_media_url,
     validate_netscape_cookies,
 )
 from .rooms import (
@@ -143,6 +144,8 @@ from .webhooks import DiscordWebhookDispatcher, WebhookError, validate_discord_w
 logger = logging.getLogger(__name__)
 VALID_PLATFORMS: set[str] = {"pc", "android", "ios"}
 MAX_PROXY_REDIRECTS = 5
+MAX_CONCURRENT_PREWARMS = 2
+MAX_QUEUED_PREWARM_TASKS = 32
 PLAYLIST_RESOLVE_CACHE_TTL_SECONDS = 600.0  # 10 minutes
 MAX_PLAYLIST_CACHE_ENTRIES = 128
 MAX_PLAYLIST_RESOLVE_ITEMS = 30
@@ -201,8 +204,8 @@ class WebhookTestRequest(BaseModel):
     webhookUrl: str = Field(default="", max_length=2048)
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.2.0 Offline Shell Service Worker */
-const CACHE_NAME = 'vrvideo-shell-v220';
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.4.0 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v240';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -645,6 +648,9 @@ class AppRuntime:
         self.community_lock = asyncio.Lock()
         self.community_entries: list[CommunitySubmission] = []
         self._tasks: list[asyncio.Task[None]] = []
+        self._prewarm_semaphore: asyncio.Semaphore = asyncio.Semaphore(MAX_CONCURRENT_PREWARMS)
+        self._active_prewarm_keys: set[tuple[str, str]] = set()
+        self._prewarm_tasks: set[asyncio.Task[None]] = set()
         self._external_http_client = http_client is not None
         self._http_client: httpx.AsyncClient | None = http_client
         self._last_ytdlp_version: str = self.updater.detect_version_sync()
@@ -662,6 +668,95 @@ class AppRuntime:
             if pl.id == "web-radio":
                 return len(pl.items)
         return 0
+
+    def schedule_cross_platform_prewarm(
+        self,
+        url: str,
+        platforms: tuple[Platform, ...],
+        *,
+        media_type_hint: MediaType | None = None,
+    ) -> int:
+        """Schedule bounded, non-blocking background cache pre-warming for target platforms."""
+        if not self.settings.enableCrossPlatformPrewarm or not self.settings.relayEnabled:
+            return 0
+        clean_url = (url or "").strip()
+        if not clean_url or not clean_url.lower().startswith(("http://", "https://")):
+            return 0
+        if is_direct_media_url(clean_url, self.settings.defaults.audioExtensions):
+            return 0
+        if any(
+            marker in clean_url
+            for marker in ("/Videos/", "/Audio/", "/Items/", "/library/parts/", "/rest/stream")
+        ):
+            return 0
+        known_radio_urls = {st.url.strip().lower() for st in self.settings.radioCustomStations}
+        if is_radio_audio_stream_url(clean_url, known_radio_urls=known_radio_urls):
+            return 0
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return 0
+
+        audio_only = media_type_hint == "audio"
+        scheduled = 0
+        for plat in platforms:
+            if plat not in VALID_PLATFORMS:
+                continue
+            if len(self._prewarm_tasks) >= MAX_QUEUED_PREWARM_TASKS:
+                break
+            if self.resolver.has_fresh_cache(clean_url, plat, audio_only=audio_only):
+                continue
+            dedupe_key = (clean_url, plat)
+            if dedupe_key in self._active_prewarm_keys:
+                continue
+            self._active_prewarm_keys.add(dedupe_key)
+
+            async def _run_prewarm(
+                target_url: str = clean_url,
+                target_platform: Platform = plat,
+                target_audio_only: bool = audio_only,
+                key: tuple[str, str] = dedupe_key,
+            ) -> None:
+                try:
+                    async with self._prewarm_semaphore:
+                        if not self.settings.enableCrossPlatformPrewarm or not self.settings.relayEnabled:
+                            return
+                        if self.resolver.has_fresh_cache(
+                            target_url, target_platform, audio_only=target_audio_only
+                        ):
+                            return
+                        await self.resolver.resolve_stream(
+                            target_url,
+                            target_platform,
+                            self.settings,
+                            audio_only=target_audio_only,
+                        )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.debug(
+                        "Cross-platform pre-warm skipped/failed (fail-open) for %s (%s): %s",
+                        target_url,
+                        target_platform,
+                        exc,
+                    )
+                finally:
+                    self._active_prewarm_keys.discard(key)
+
+            task = loop.create_task(_run_prewarm(), name=f"prewarm-{plat}")
+            self._prewarm_tasks.add(task)
+
+            def _on_prewarm_done(
+                done_task: asyncio.Task[None],
+                key: tuple[str, str] = dedupe_key,
+            ) -> None:
+                self._prewarm_tasks.discard(done_task)
+                self._active_prewarm_keys.discard(key)
+
+            task.add_done_callback(_on_prewarm_done)
+            scheduled += 1
+        return scheduled
 
     def _init_internal_token(self) -> str:
         """Generate and persist a 32-byte hex loopback admin token with 0600 permissions on POSIX."""
@@ -828,6 +923,15 @@ class AppRuntime:
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks.clear()
+        pending_prewarms = list(self._prewarm_tasks)
+        for prewarm_task in pending_prewarms:
+            prewarm_task.cancel()
+        if pending_prewarms:
+            await asyncio.gather(*pending_prewarms, return_exceptions=True)
+        self._prewarm_tasks.clear()
+        self._active_prewarm_keys.clear()
+        if hasattr(self.resolver, "shutdown"):
+            await self.resolver.shutdown()
         self.flush_community_play_counts(force=True)
         self.analytics.flush(force=True)
         await self.webhook_dispatcher.shutdown()
@@ -948,6 +1052,11 @@ class AppRuntime:
                     settings=self.settings,
                     room_manager=self.room_manager,
                     on_scheduled_event=_on_sched,
+                    on_enqueued=lambda src_url, mt: self.schedule_cross_platform_prewarm(
+                        src_url,
+                        ("pc", "android"),
+                        media_type_hint=mt,
+                    ),
                 )
             except Exception as exc:
                 logger.exception("Error running event scheduler / Auto-DJ tick: %s", exc)
@@ -1236,6 +1345,13 @@ async def _resolve_and_respond_media(
                 cache_hit=resolved.from_cache,
                 ytdlp_error=False,
             )
+            if not direct_passthrough:
+                opposite_platform: Platform = "android" if platform == "pc" else "pc"
+                runtime.schedule_cross_platform_prewarm(
+                    source_url,
+                    (opposite_platform,),
+                    media_type_hint=media_type,
+                )
         except UnsafeUrlError as exc:
             return _error_response(400, "INVALID_URL", str(exc))
         except ExtractionError as exc:
@@ -1916,6 +2032,7 @@ def create_app(
             "liveIngestEnabled": runtime.settings.enableLiveIngest,
             "audioDspEnabled": runtime.settings.enableAudioDsp,
             "autoLoudnessNormEnabled": runtime.settings.enableAutoLoudnessNorm,
+            "crossPlatformPrewarmEnabled": runtime.settings.enableCrossPlatformPrewarm,
             "autoDjEnabled": runtime.settings.enableAutoDj,
             "autoDjDefaultTitle": sanitize_text(runtime.settings.autoDjDefaultTitle, 160) or "24/7 Auto-DJ",
             "hasYtdlpCookies": runtime.resolver.has_valid_cookies(),
@@ -1963,6 +2080,7 @@ def create_app(
             vocalReductionEnabled=runtime.settings.enableVocalReduction,
             liveIngestEnabled=runtime.settings.enableLiveIngest,
             audioDspEnabled=runtime.settings.enableAudioDsp,
+            crossPlatformPrewarmEnabled=runtime.settings.enableCrossPlatformPrewarm,
             worldProfileSlug=world_profile_slug,
             profileDefaultServerListId=profile_default_server_list_id,
         )
@@ -2686,6 +2804,11 @@ def create_app(
 
         runtime.increment_community_play_count(public_url or validated_internal)
         runtime.analytics.record_room_enqueue(source="spotify" if spotify_bridged else "")
+        runtime.schedule_cross_platform_prewarm(
+            validated_internal,
+            ("pc", "android"),
+            media_type_hint=detected_type,
+        )
 
         state = runtime.room_manager.get_state(room, mark_polled=False)
         return JSONResponse(
@@ -2911,6 +3034,12 @@ def create_app(
                 room_manager=runtime.room_manager,
             )
             auto_dj_started_now = triggered is not None
+            if triggered is not None:
+                runtime.schedule_cross_platform_prewarm(
+                    str(triggered.get("sourceUrl") or ""),
+                    ("pc", "android"),
+                    media_type_hint=triggered.get("mediaType"),
+                )
 
         state = runtime.room_manager.get_state(room, mark_polled=False)
         if not prev_event_sync and state.get("eventSyncEnabled"):

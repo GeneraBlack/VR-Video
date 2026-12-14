@@ -19,6 +19,7 @@ DEFAULT_SETTINGS = {
     "notice": "",
     "relayEnabled": True,
     "proxyMode": False,
+    "enableCrossPlatformPrewarm": True,
     "maxVideoHeightPc": 1080,
     "maxVideoHeightMobile": 720,
     "streamCacheTtlSeconds": 900,

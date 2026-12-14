@@ -2,8 +2,13 @@
 
 Update-stabiler VRChat-World-Video- & Audio-Player (PC, Quest/Android, iOS) — 100 % abwärtskompatibel zu Protocol `v1`, Direct-First und vollständig offline-/serverlos nutzbar oder mit dem optionalen NethServer-8-Media-Relay (`ns8-vrvideo`).
 
-## Highlights (`v2.3.0`)
+## Highlights (`v2.4.0`)
 
+- **Fast Multiplayer Sync & Latency Turbo (`v2.4.0`):**
+  - **~90 % kleinere `[UdonSynced]`-Payloads & kein Join-Spam:** Alle 17 Queue-, Vote-Skip- und Approval-Arrays werden dynamisch auf ihre exakte Länge (`0` im Leerlauf) kompaktiert, redundante Slot-URLs geleert, Titel auf 80 Zeichen begrenzt und unnötige `RequestSerialization()`-Resends in `OnPlayerJoined` entfernt.
+  - **Owner Ready-Anchor ohne Doppel-Buffering:** Beim frischen Track-Start ankert der Owner `_syncedStartServerTime` exakt beim ersten Ready-Signal neu — kein ruckelndes 3-5 s Nachspringen nach dem Puffern.
+  - **Präziser Sync (`2,0 s` Intervall / `1,0 s` Drift), `1,2 s` Fast-Converge, `+0,25 s` AVPro-Kompensation & `4,0 s` Anti-Thrash-Cooldown:** Alle Spieler (PC/Quest/iOS) rasten direkt nach dem Laden auf `< 0,4 s` synchron ein; Web-Remote-Room-Polling ist fast doppelt so schnell (`5,5 s` statt `10,0 s`).
+  - **Sofort-Resync ohne 5,4 s Reload-Cooldown (`ResyncNow()` & smartes `ReloadLocal()`):** Ein Klick auf `Reload` korrigiert Zeit-Drift (`> 0,5 s`) sofort per Seek ohne `LoadURL`-Sperre; ein zweiter Klick innerhalb von `4 s` (oder bei Fehler/Live) lädt den Stream komplett neu.
 - **8 Drop-In 3D Creator-Prefabs (15 Quest-sichere Blender-`.fbx`-Modelle & 9 geteilte PBR-Materialien):**
   - **4 komplette All-in-One-Player-Rigs (`Runtime/Prefabs/`):** `VRVideo_ModernGlass.prefab` (OLED-Rahmen + Soundbar + Boden-Pedestal), `VRVideo_CinemaConsole.prefab` (21:9 Walnuss-/Messing-Proscenium + Kino-Podium + Dual-Studio-Speaker-Towers), `VRVideo_ClubDJDeck.prefab` (Alu-Truss-Gantry + Pro-DJ-Booth + Dual-Sub-Stacks + Visualizer-Wings) und **NEU** `VRVideo_WallMountTV.prefab` (rahmenloser Wand-OLED + Wand-Control-Dock mit `Z = 0` Wand-Pivot).
   - **4 modulare Plug-In-Add-Ons mit 1-Klick-Auto-Attach:** `VRVideo_PortableRemote.prefab` *(Unibody-Alu-Tablet + magnetisches Tisch-Ladedock mit `ResetPosition()`-Rücksprung)*, **NEU** `VRVideo_SecondaryScreen_TV.prefab` *(Bar-/DJ-Monitor + Ambilight-Strip)*, **NEU** `VRVideo_SpeakerTower_AudioLink.prefab` *(3D-Referenz-Standlautsprecher + 3D-AudioSource)* und **NEU** `VRVideo_QRStand_Tabletop.prefab` *(Tisch-QR-Aufsteller + leichtgewichtiger `VRVideoQrStand`-UdonSharp-Listener ohne Netzwerk-Traffic)*.

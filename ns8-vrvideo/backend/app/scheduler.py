@@ -313,6 +313,7 @@ class EventScheduler:
         settings: ServerSettings,
         room_manager: Any,
         on_scheduled_event: Callable[[ScheduleEntry, list[int]], None] | None = None,
+        on_enqueued: Callable[[str, MediaType], None] | None = None,
     ) -> dict[str, Any]:
         """Run one deterministic scheduler + Auto-DJ evaluation tick."""
         now = now_utc or datetime.now(timezone.utc)
@@ -376,6 +377,11 @@ class EventScheduler:
                         "enableEventSync": rule.enableEventSync,
                     }
                 )
+                if on_enqueued is not None:
+                    try:
+                        on_enqueued(rule.sourceUrl, rule.mediaType)
+                    except Exception as exc:
+                        logger.debug("Scheduled enqueue pre-warm callback failed: %s", exc)
                 if on_scheduled_event is not None:
                     try:
                         on_scheduled_event(rule, fired_rooms)
@@ -414,6 +420,11 @@ class EventScheduler:
                     auto_dj_triggered.append(
                         {"room": rid, "title": dj_title, "mediaType": dj_media_type}
                     )
+                    if on_enqueued is not None:
+                        try:
+                            on_enqueued(dj_url, dj_media_type)
+                        except Exception as exc:
+                            logger.debug("Auto-DJ enqueue pre-warm callback failed: %s", exc)
                 except Exception as exc:
                     logger.warning("Auto-DJ enqueue failed for room %s: %s", rid, exc)
 

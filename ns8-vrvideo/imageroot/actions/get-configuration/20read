@@ -72,6 +72,7 @@ config = {
     "notice": settings.get("notice", ""),
     "relayEnabled": bool(settings.get("relayEnabled", True)),
     "proxyMode": bool(settings.get("proxyMode", False)),
+    "enableCrossPlatformPrewarm": bool(settings.get("enableCrossPlatformPrewarm", True)),
     "maxVideoHeightPc": int(settings.get("maxVideoHeightPc", 1080)),
     "maxVideoHeightMobile": int(settings.get("maxVideoHeightMobile", 720)),
     "streamCacheTtlSeconds": int(settings.get("streamCacheTtlSeconds", 900)),
