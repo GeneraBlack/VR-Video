@@ -73,6 +73,7 @@ namespace VRVideo
         [UdonSynced] private float _syncedActivePlaybackSpeed = 1.0f;
         [UdonSynced] private bool _syncedActiveVocalReduce = false;
         [UdonSynced] private int _syncedLockMode = VRVideoRules.LOCK_EVERYONE;
+        [UdonSynced] private int _syncedVisualizerMode = -1;
         [UdonSynced] private double _syncedStartServerTime = 0.0;
         [UdonSynced] private float _syncedPauseTime = 0f;
         [UdonSynced] private int _syncedPlaybackNonce = 0;
@@ -204,6 +205,9 @@ namespace VRVideo
             if (!_hasDeserialized && Networking.IsOwner(gameObject))
             {
                 _syncedLockMode = defaultLockMode;
+                _syncedVisualizerMode = screenManager != null
+                    ? VRVideoRules.ClampVisualizerMode(screenManager.defaultVisualizerMode)
+                    : 0;
 
                 if (_syncedRemoteRoom < 0 &&
                     autoActivateRemoteRoomOnStart &&
@@ -237,10 +241,12 @@ namespace VRVideo
                     ? localPlaylistMediaTypes[0]
                     : VRVideoRules.MEDIA_VIDEO;
                 PlayDirectUrlInternal(localPlaylistUrls[0], title, mType, VRVideoRules.BACKEND_AUTO, 0, GetLocalPlayerId());
+                ApplyVisualizerModeLocally();
                 ApplyIdleBrandingLocally();
             }
             else
             {
+                ApplyVisualizerModeLocally();
                 ApplyRemoteRoomLocally();
                 ApplyIdleBrandingLocally();
                 NotifyUiStateChanged();
@@ -549,6 +555,33 @@ namespace VRVideo
             RequestCompactSerialization();
             ApplyLoopLocally();
             NotifyUiStateChanged();
+        }
+
+        public int GetVisualizerMode()
+        {
+            if (_syncedVisualizerMode >= 0)
+            {
+                return VRVideoRules.ClampVisualizerMode(_syncedVisualizerMode);
+            }
+
+            return screenManager != null
+                ? VRVideoRules.ClampVisualizerMode(screenManager.defaultVisualizerMode)
+                : 0;
+        }
+
+        public void SetVisualizerMode(int mode)
+        {
+            if (!CanLocalPlayerControl()) return;
+            TakeOwnership();
+            _syncedVisualizerMode = VRVideoRules.ClampVisualizerMode(mode);
+            RequestCompactSerialization();
+            ApplyVisualizerModeLocally();
+            NotifyUiStateChanged();
+        }
+
+        public void CycleVisualizerMode()
+        {
+            SetVisualizerMode(VRVideoRules.CycleVisualizerMode(GetVisualizerMode()));
         }
 
         public void MarkAbLoopPoint()
@@ -1367,6 +1400,7 @@ namespace VRVideo
                 EnforceTimeSync(forceSeek);
             }
 
+            ApplyVisualizerModeLocally();
             ApplyRemoteRoomLocally();
             ApplyIdleBrandingLocally();
             NotifyUiStateChanged();
@@ -1992,6 +2026,10 @@ namespace VRVideo
                 _hasPlaybackFailed = true;
                 _errorMessage = "Access denied: Enable 'Allow Untrusted URLs' in VRChat Settings (Public worlds: add relay domain to 'Video Player Allowed Domains' on vrchat.com).";
                 _statusMessage = "Error";
+                if (screenManager != null)
+                {
+                    screenManager.SetPlaybackVisualState(_activeBackend, false, false, 0f);
+                }
                 NotifyUiStateChanged();
                 return;
             }
@@ -2011,6 +2049,10 @@ namespace VRVideo
                     _hasPlaybackFailed = true;
                     _statusMessage = "Rate limited";
                     _errorMessage = "VRChat video rate limit reached. Try again in 5s.";
+                    if (screenManager != null)
+                    {
+                        screenManager.SetPlaybackVisualState(_activeBackend, false, false, 0f);
+                    }
                     NotifyUiStateChanged();
                 }
                 return;
@@ -2116,6 +2158,11 @@ namespace VRVideo
                 {
                     _errorMessage = "Failed after retries (" + error.ToString() + ").";
                 }
+            }
+
+            if (_hasPlaybackFailed && screenManager != null)
+            {
+                screenManager.SetPlaybackVisualState(_activeBackend, false, false, 0f);
             }
 
             NotifyUiStateChanged();
@@ -3110,6 +3157,16 @@ namespace VRVideo
                 target = duration - 0.1f;
             }
             SeekSecondsInternal(target);
+        }
+
+        private void ApplyVisualizerModeLocally()
+        {
+            if (screenManager == null) return;
+            int targetMode = GetVisualizerMode();
+            if (screenManager.GetVisualizerMode() != targetMode)
+            {
+                screenManager.SetVisualizerMode(targetMode);
+            }
         }
 
         private void ApplyRemoteRoomLocally()

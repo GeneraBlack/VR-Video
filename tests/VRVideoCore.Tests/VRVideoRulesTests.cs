@@ -2527,5 +2527,60 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(setupWin, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
             Assert.False(Regex.IsMatch(worldBuilder, @"[^\x00-\x7F]"), "VRVideoTestWorldBuilder.cs must remain pure ASCII");
         }
+
+        [Fact]
+        public void VisualizerModeClampCycleAndLabelsWork()
+        {
+            Assert.Equal(VRVideoRules.VIS_MODE_SPECTRUM, VRVideoRules.ClampVisualizerMode(-5));
+            Assert.Equal(VRVideoRules.VIS_MODE_PLASMA, VRVideoRules.ClampVisualizerMode(99));
+            Assert.Equal(VRVideoRules.VIS_MODE_RADIAL, VRVideoRules.CycleVisualizerMode(VRVideoRules.VIS_MODE_SPECTRUM));
+            Assert.Equal(VRVideoRules.VIS_MODE_WAVE, VRVideoRules.CycleVisualizerMode(VRVideoRules.VIS_MODE_RADIAL));
+            Assert.Equal(VRVideoRules.VIS_MODE_SYNTHWAVE, VRVideoRules.CycleVisualizerMode(VRVideoRules.VIS_MODE_WAVE));
+            Assert.Equal(VRVideoRules.VIS_MODE_PLASMA, VRVideoRules.CycleVisualizerMode(VRVideoRules.VIS_MODE_SYNTHWAVE));
+            Assert.Equal(VRVideoRules.VIS_MODE_SPECTRUM, VRVideoRules.CycleVisualizerMode(VRVideoRules.VIS_MODE_PLASMA));
+            Assert.Equal(VRVideoRules.VIS_MODE_RADIAL, VRVideoRules.CycleVisualizerMode(-1));
+
+            Assert.Equal("Spectrum", VRVideoRules.GetVisualizerModeLabel(0));
+            Assert.Equal("Radial", VRVideoRules.GetVisualizerModeLabel(1));
+            Assert.Equal("Wave", VRVideoRules.GetVisualizerModeLabel(2));
+            Assert.Equal("Synthwave", VRVideoRules.GetVisualizerModeLabel(3));
+            Assert.Equal("Plasma", VRVideoRules.GetVisualizerModeLabel(4));
+            Assert.Equal("Spectrum", VRVideoRules.GetVisualizerModeLabel(-10));
+            Assert.Equal("Plasma", VRVideoRules.GetVisualizerModeLabel(100));
+        }
+
+        [Fact]
+        public void VisualizerModeAndTowerSpectrumSyncContractsAreWired()
+        {
+            string repoRoot = FindRepoRoot();
+            string pkgDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player");
+            string rules = File.ReadAllText(Path.Combine(pkgDir, "Runtime", "Core", "VRVideoRules.cs"));
+            string playerCore = File.ReadAllText(Path.Combine(pkgDir, "Runtime", "Core", "VRVideoPlayerCore.cs"));
+            string screenMgr = File.ReadAllText(Path.Combine(pkgDir, "Runtime", "Core", "VRVideoScreenManager.cs"));
+            string uiCtrl = File.ReadAllText(Path.Combine(pkgDir, "Runtime", "UI", "VRVideoUIController.cs"));
+            string visDriver = File.ReadAllText(Path.Combine(pkgDir, "Runtime", "Visualizer", "VRVideoVisualizerDriver.cs"));
+
+            Assert.Contains("[UdonSynced] private int _syncedVisualizerMode = -1;", playerCore);
+            Assert.Contains("public int GetVisualizerMode()", playerCore);
+            Assert.Contains("public void SetVisualizerMode(int mode)", playerCore);
+            Assert.Contains("public void CycleVisualizerMode()", playerCore);
+            Assert.Contains("private void ApplyVisualizerModeLocally()", playerCore);
+            Assert.Matches(@"public override void OnDeserialization\(\)[\s\S]*?ApplyVisualizerModeLocally\(\);", playerCore);
+            Assert.Matches(@"public void SetVisualizerMode\(int mode\)[\s\S]*?CanLocalPlayerControl\(\)[\s\S]*?TakeOwnership\(\)[\s\S]*?RequestCompactSerialization\(\)", playerCore);
+
+            Assert.Contains("public bool IsPlaying()", screenMgr);
+            Assert.Contains("public bool HasVisualizerOnlyRenderers()", screenMgr);
+            Assert.Contains("screenManager.HasVisualizerOnlyRenderers()", visDriver);
+
+            Assert.Matches(@"public void OnCycleVisualizerModePressed\(\)[\s\S]*?core\.CycleVisualizerMode\(\);", uiCtrl);
+            Assert.Matches(@"private void RefreshDisplayUI\(\)[\s\S]*?SyncVisualizerModeFromSource\(\);", uiCtrl);
+            Assert.Contains("VRVideoRules.GetVisualizerModeLabel(", uiCtrl);
+
+            Assert.False(Regex.IsMatch(rules, @"[^\x00-\x7F]"), "VRVideoRules.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(playerCore, @"[^\x00-\x7F]"), "VRVideoPlayerCore.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(screenMgr, @"[^\x00-\x7F]"), "VRVideoScreenManager.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(uiCtrl, @"[^\x00-\x7F]"), "VRVideoUIController.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(visDriver, @"[^\x00-\x7F]"), "VRVideoVisualizerDriver.cs must remain pure ASCII");
+        }
     }
 }

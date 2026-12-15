@@ -60,7 +60,9 @@ namespace VRVideo
 
         private void Update()
         {
-            bool visActive = screenManager != null && screenManager.IsVisualizerVisible();
+            bool visActive = screenManager != null &&
+                (screenManager.IsVisualizerVisible() ||
+                 (screenManager.IsPlaying() && screenManager.HasVisualizerOnlyRenderers()));
             if (!visActive && !forceStandaloneSpectrum)
             {
                 if (_wasPublishing)

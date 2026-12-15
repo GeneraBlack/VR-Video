@@ -140,10 +140,7 @@ namespace VRVideo
             _propVisualizerMode = VRCShader.PropertyToID("_VisualizerMode");
             ResetDisplayedServerSlots(serverRowButtons != null && serverRowButtons.Length > 0 ? serverRowButtons.Length : 8);
 
-            if (screenManager != null)
-            {
-                _visualizerMode = screenManager.GetVisualizerMode();
-            }
+            SyncVisualizerModeFromSource();
 
             _updatingSliders = true;
             if (volumeSlider != null && audioLinkBridge != null)
@@ -350,17 +347,22 @@ namespace VRVideo
 
         public void OnCycleVisualizerModePressed()
         {
-            if (screenManager != null)
+            if (core != null)
+            {
+                core.CycleVisualizerMode();
+                _visualizerMode = core.GetVisualizerMode();
+            }
+            else if (screenManager != null)
             {
                 screenManager.CycleVisualizerMode();
                 _visualizerMode = screenManager.GetVisualizerMode();
             }
             else
             {
-                _visualizerMode = (_visualizerMode + 1) % VRVideoRules.VIS_MODE_COUNT;
-                ApplyVisualizerModeToScreens();
+                _visualizerMode = VRVideoRules.CycleVisualizerMode(_visualizerMode);
             }
 
+            ApplyVisualizerModeToScreens();
             RefreshVisualizerLabel();
         }
 
@@ -1093,10 +1095,7 @@ namespace VRVideo
 
         private void RefreshDisplayUI()
         {
-            if (screenManager != null)
-            {
-                _visualizerMode = screenManager.GetVisualizerMode();
-            }
+            SyncVisualizerModeFromSource();
             RefreshVisualizerLabel();
 
             if (stereoModeLabel != null)
@@ -1335,15 +1334,31 @@ namespace VRVideo
             }
         }
 
+        private void SyncVisualizerModeFromSource()
+        {
+            if (core != null)
+            {
+                _visualizerMode = core.GetVisualizerMode();
+                if (screenManager != null && screenManager.GetVisualizerMode() != _visualizerMode)
+                {
+                    screenManager.SetVisualizerMode(_visualizerMode);
+                }
+            }
+            else if (screenManager != null)
+            {
+                _visualizerMode = screenManager.GetVisualizerMode();
+            }
+
+            ApplyVisualizerModeToScreens();
+        }
+
         private void RefreshVisualizerLabel()
         {
             if (visualizerModeLabel == null) return;
-            int mode = screenManager != null ? screenManager.GetVisualizerMode() : _visualizerMode;
-            if (mode == 0) visualizerModeLabel.text = "Vis: Spectrum";
-            else if (mode == 1) visualizerModeLabel.text = "Vis: Radial";
-            else if (mode == 2) visualizerModeLabel.text = "Vis: Wave";
-            else if (mode == 3) visualizerModeLabel.text = "Vis: Synthwave";
-            else visualizerModeLabel.text = "Vis: Plasma";
+            int mode = core != null
+                ? core.GetVisualizerMode()
+                : (screenManager != null ? screenManager.GetVisualizerMode() : _visualizerMode);
+            visualizerModeLabel.text = "Vis: " + VRVideoRules.GetVisualizerModeLabel(mode);
         }
 
         private void ApplyVisualizerModeToScreens()

@@ -185,6 +185,16 @@ namespace VRVideo
             return _currentVisualizerMix > 0.05f;
         }
 
+        public bool IsPlaying()
+        {
+            return _isPlaying;
+        }
+
+        public bool HasVisualizerOnlyRenderers()
+        {
+            return visualizerOnlyRenderers != null && visualizerOnlyRenderers.Length > 0;
+        }
+
         // ---- Local Per-Player Cover Art, Cinema & Comfort API ----
 
         public void SetCoverTexture(Texture tex)

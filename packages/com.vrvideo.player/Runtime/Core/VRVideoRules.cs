@@ -48,6 +48,11 @@ namespace VRVideo
         public const int ASPECT_FILL = 5;
         public const int ASPECT_MODE_COUNT = 6;
 
+        public const int VIS_MODE_SPECTRUM = 0;
+        public const int VIS_MODE_RADIAL = 1;
+        public const int VIS_MODE_WAVE = 2;
+        public const int VIS_MODE_SYNTHWAVE = 3;
+        public const int VIS_MODE_PLASMA = 4;
         public const int VIS_MODE_COUNT = 5;
 
         public const int LOOP_OFF = 0;
@@ -1544,6 +1549,37 @@ namespace VRVideo
         }
 
         // ---- v2.0.0 Pure Playback, Fade, A-B Repeat & Karaoke Pro Rules ----
+
+        /// <summary>
+        /// Clamps a visualizer shader mode strictly into [0..VIS_MODE_COUNT - 1].
+        /// </summary>
+        public static int ClampVisualizerMode(int mode)
+        {
+            if (mode < VIS_MODE_SPECTRUM) return VIS_MODE_SPECTRUM;
+            if (mode >= VIS_MODE_COUNT) return VIS_MODE_COUNT - 1;
+            return mode;
+        }
+
+        /// <summary>
+        /// Cycles visualizer shader mode cleanly through [0..VIS_MODE_COUNT - 1].
+        /// </summary>
+        public static int CycleVisualizerMode(int mode)
+        {
+            return (ClampVisualizerMode(mode) + 1) % VIS_MODE_COUNT;
+        }
+
+        /// <summary>
+        /// Returns the pure-ASCII display label for a visualizer shader mode.
+        /// </summary>
+        public static string GetVisualizerModeLabel(int mode)
+        {
+            int m = ClampVisualizerMode(mode);
+            if (m == VIS_MODE_RADIAL) return "Radial";
+            if (m == VIS_MODE_WAVE) return "Wave";
+            if (m == VIS_MODE_SYNTHWAVE) return "Synthwave";
+            if (m == VIS_MODE_PLASMA) return "Plasma";
+            return "Spectrum";
+        }
 
         /// <summary>
         /// Cycles 3-state loop mode cleanly: LOOP_OFF (0) -> LOOP_SINGLE (1) -> LOOP_QUEUE (2) -> LOOP_OFF (0).
