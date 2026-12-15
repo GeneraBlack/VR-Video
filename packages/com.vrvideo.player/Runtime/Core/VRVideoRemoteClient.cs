@@ -225,6 +225,12 @@ namespace VRVideo
         [HideInInspector] public string roomStateBrandingVersion = "";
         [HideInInspector] public int roomStateBrandingSeq = 0;
         [HideInInspector] public string roomStateBrandingPinTag = "";
+        [HideInInspector] public int roomStateBrandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
+        [HideInInspector] public int roomStateVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;
+        [HideInInspector] public string roomStateBrandColorA = "";
+        [HideInInspector] public string roomStateBrandColorB = "";
+        [HideInInspector] public string roomStateEventTitle = "";
+        [HideInInspector] public string roomStateEventTicker = "";
         [HideInInspector] public int roomStateItemCount = 0;
         [HideInInspector] public int[] roomStateItemSlots = new int[0];
         [HideInInspector] public int[] roomStateItemDynSlots = new int[0];
@@ -2453,6 +2459,32 @@ namespace VRVideo
             string brandingVersion = ReadString(root, "brandingVersion", "");
             int brandingSeq = ReadInt(root, "brandingSeq", 0, 0, 2000000000);
             string brandingPinTag = ReadString(root, "brandingPinTag", "");
+            int brandingLayout = VRVideoRules.ParseBrandingLayout(ReadString(root, "brandingLayout", "single"));
+            int venueMode = VRVideoRules.ParseVenueMode(ReadString(root, "venueMode", "default"));
+            string brandColorA = ReadString(root, "brandColorA", "");
+            string brandColorB = ReadString(root, "brandColorB", "");
+            string eventTitle = VRVideoRules.TrimSyncedTitle(ReadString(root, "eventTitle", ""), 80);
+            string eventTicker = VRVideoRules.TrimSyncedTitle(ReadString(root, "eventTicker", ""), 160);
+
+            float tmpR;
+            float tmpG;
+            float tmpB;
+            if (!VRVideoRules.TryParseHexColor6(brandColorA, out tmpR, out tmpG, out tmpB))
+            {
+                brandColorA = "";
+            }
+            else
+            {
+                brandColorA = brandColorA.Trim();
+            }
+            if (!VRVideoRules.TryParseHexColor6(brandColorB, out tmpR, out tmpG, out tmpB))
+            {
+                brandColorB = "";
+            }
+            else
+            {
+                brandColorB = brandColorB.Trim();
+            }
 
             DataToken itemsTok;
             if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
@@ -2522,6 +2554,12 @@ namespace VRVideo
             roomStateBrandingVersion = brandingVersion;
             roomStateBrandingSeq = brandingSeq;
             roomStateBrandingPinTag = brandingPinTag;
+            roomStateBrandingLayout = brandingLayout;
+            roomStateVenueMode = venueMode;
+            roomStateBrandColorA = brandColorA;
+            roomStateBrandColorB = brandColorB;
+            roomStateEventTitle = eventTitle;
+            roomStateEventTicker = eventTicker;
             roomStateItemCount = cursor;
             roomStateItemSlots = slots;
             roomStateItemDynSlots = dynSlots;

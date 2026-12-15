@@ -21,17 +21,18 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v2.5.0):
+    /// 1-click VRChat World Creator Setup Window (v2.6.0):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
-    ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 23 Quest-safe Blender .fbx
-    ///   hardware models and shared Built-In Standard PBR + GPU Club Lightshow materials -- pre-baked out of the box with
+    ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 26 Quest-safe Blender .fbx
+    ///   hardware models and shared Built-In Standard PBR + GPU Club Lightshow + BrandingSurface materials -- pre-baked out of the box with
     ///   the free public community relay (https://vrvideo.bls-isp.net) for instant zero-config usage
-    /// - Spawns & 1-click Auto-Attaches 4 modular plug-in add-ons and 5 Club & Disco Lightshow prefabs
-    ///   to any scene VRVideoPlayerCore (13 self-contained VPM Prefabs total):
+    /// - Spawns & 1-click Auto-Attaches 4 modular plug-in add-ons, 5 Club & Disco Lightshow prefabs,
+    ///   and 3 Live Room Branding & Venue Theme prefabs to any scene VRVideoPlayerCore (16 self-contained VPM Prefabs total):
     ///   VRVideo_PortableRemote (+ Magnetic Charging Dock), VRVideo_SecondaryScreen_TV,
     ///   VRVideo_SpeakerTower_AudioLink, VRVideo_QRStand_Tabletop,
     ///   VRVideo_MovingHead_Beam, VRVideo_LaserArray_Bar, VRVideo_LED_StrobeBar,
-    ///   VRVideo_Dancefloor_Visualizer, and VRVideo_ClubLightshow_TrussRig (with VRVideoClubLightshowDriver)
+    ///   VRVideo_Dancefloor_Visualizer, VRVideo_ClubLightshow_TrussRig (with VRVideoClubLightshowDriver),
+    ///   VRVideo_EventBrand_WallSign, VRVideo_EventBrand_StageBanner, and VRVideo_VenueTheme_Controller (with VRVideoVenueThemeDriver)
     /// - Builds the 4-Tab Control Deck (Control with 3-State Loop & A-B Repeat, Playlists, Server Lists, Display & Remote)
     /// - Builds the top-of-screen Now-Playing / Karaoke Stage ScreenToastCanvas (inactive by default, 0 idle GPU cost)
     /// - Supports Public Creator Event-API + drop-in VRVideoCinemaLightingHook, VRVideoClubLightshowDriver & Multi-Zone Secondary Screens
@@ -87,15 +88,15 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v2.5.0 -- Production 3D VRChat World Player & Club Lightshow Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v2.6.0 -- Production 3D VRChat World Player, Lightshow & Branding Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke & Zero-Reupload yt-dlp work immediately out of the box alongside Fast Multiplayer Sync, zero-starvation startup loading, and 13 sculpted 3D Quest-safe Creator Prefabs (4 Rigs + 4 Modular Add-Ons + 5 Club & Disco Lightshow Prefabs with 1-Click Auto-Attach). " +
+                "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke, Zero-Reupload yt-dlp & Live Room Branding Atlas + Venue Theme Engine work immediately out of the box alongside Fast Multiplayer Sync, zero-starvation startup loading, and 16 sculpted 3D Quest-safe Creator Prefabs (4 Rigs + 4 Modular Add-Ons + 5 Club & Disco Lightshow + 3 Live Branding & Venue Theme Prefabs with 1-Click Auto-Attach). " +
                 "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.\n" +
                 "Public World Tip (1-Domain Setup): Add ONE domain (vrvideo.bls-isp.net or your NS8 host) to 'Video Player Allowed Domains' on vrchat.com so all 40,000+ radios, media servers, YouTube & Twitch work cleanly for visitors.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);
-            EditorGUILayout.LabelField("1. Drop-In 3D Scene Rig & 13 VPM Creator Prefabs", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("1. Drop-In 3D Scene Rig & 16 VPM Creator Prefabs", EditorStyles.boldLabel);
             _selectedSkinIndex = EditorGUILayout.Popup("Creator Skin", _selectedSkinIndex, SkinDisplayNames);
 
             if (GUILayout.Button("Create Complete 3D VR-Video Player Rig in Scene", GUILayout.Height(32)))
@@ -108,10 +109,10 @@ namespace VRVideo.Editor
             {
                 WireAmbilightAndSubtitlesInScene();
             }
-            if (GUILayout.Button("Generate All 13 VPM Creator Prefabs", GUILayout.Height(24)))
+            if (GUILayout.Button("Generate All 16 VPM Creator Prefabs", GUILayout.Height(24)))
             {
                 GenerateCreatorPrefabs();
-                _lastStatus = "Generated all 13 self-contained 3D Creator Prefabs (4 Rigs + 4 Add-Ons + 5 Club Lightshow) & shared assets in " + PackagePrefabsDir + ".";
+                _lastStatus = "Generated all 16 self-contained 3D Creator Prefabs (4 Rigs + 4 Add-Ons + 5 Club Lightshow + 3 Branding & Venue Theme) & shared assets in " + PackagePrefabsDir + ".";
             }
             EditorGUILayout.EndHorizontal();
 
@@ -162,6 +163,23 @@ namespace VRVideo.Editor
             if (GUILayout.Button("+ Dancefloor Visualizer (4m x 4m)", GUILayout.Height(26)))
             {
                 CreateDancefloorVisualizerInScene();
+            }
+            EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Live Room Branding & Venue Theme Prefabs (1-Click Auto-Attach)", EditorStyles.boldLabel);
+            if (GUILayout.Button("+ Venue Theme Controller Console (VRVideoVenueThemeDriver)", GUILayout.Height(28)))
+            {
+                CreateVenueThemeControllerInScene();
+            }
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("+ Event Brand Wall Sign", GUILayout.Height(26)))
+            {
+                CreateEventBrandWallSignInScene();
+            }
+            if (GUILayout.Button("+ Event Brand Stage Banner", GUILayout.Height(26)))
+            {
+                CreateEventBrandStageBannerInScene();
             }
             EditorGUILayout.EndHorizontal();
 
@@ -2010,12 +2028,659 @@ namespace VRVideo.Editor
             EditorUtility.SetDirty(driver);
         }
 
+        // ---- v2.6.0 Live Room Branding & Venue Theme Assets, 3 Prefab Builders & 1-Click Auto-Attach ----
+
+        public struct VenueBrandingAssetBundle
+        {
+            public Material BrandingSurfaceMat;
+            public Mesh LogoBadgeDiskMesh;
+            public Texture2D DefaultLogoTex;
+        }
+
+        public static VenueBrandingAssetBundle EnsureVenueBrandingAssets(string assetsDir)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? PackagePrefabAssetsDir : assetsDir;
+            EnsureAssetFolder(dir);
+            EnsureSharedPbrMaterials(dir);
+
+            VenueBrandingAssetBundle bundle = new VenueBrandingAssetBundle();
+
+            Shader brandShader = Shader.Find("VRVideo/BrandingSurface") ?? Shader.Find("Unlit/Texture");
+            Material brandMat = LoadOrCreateAssetInDir(dir, "VRV_Mat_BrandingSurface.mat", () => new Material(brandShader));
+            if (brandShader != null && brandMat.shader != brandShader)
+            {
+                brandMat.shader = brandShader;
+            }
+            if (brandMat.HasProperty("_BaseColor")) brandMat.SetColor("_BaseColor", new Color(0.04f, 0.05f, 0.09f, 1.0f));
+            if (brandMat.HasProperty("_VRV_HasAtlasTex")) brandMat.SetFloat("_VRV_HasAtlasTex", 0.0f);
+            if (brandMat.HasProperty("_VRV_AtlasST")) brandMat.SetVector("_VRV_AtlasST", new Vector4(1f, 1f, 0f, 0f));
+            if (brandMat.HasProperty("_VRV_ColorA")) brandMat.SetColor("_VRV_ColorA", new Color(0.0f, 0.90f, 1.0f, 1.0f));
+            if (brandMat.HasProperty("_VRV_ColorB")) brandMat.SetColor("_VRV_ColorB", new Color(1.0f, 0.12f, 0.68f, 1.0f));
+            if (brandMat.HasProperty("_VRV_BorderWidth")) brandMat.SetFloat("_VRV_BorderWidth", 0.018f);
+            if (brandMat.HasProperty("_VRV_FrameGlow")) brandMat.SetFloat("_VRV_FrameGlow", 1.15f);
+            EditorUtility.SetDirty(brandMat);
+            bundle.BrandingSurfaceMat = brandMat;
+
+            bundle.LogoBadgeDiskMesh = LoadOrCreateAssetInDir(dir, "VRV_Mesh_LogoBadgeDisk.asset", () =>
+            {
+                Mesh m = new Mesh();
+                m.name = "VRV_Mesh_LogoBadgeDisk";
+                PopulateLogoBadgeDiskMesh(m, 0.288f, 24);
+                return m;
+            });
+            PopulateLogoBadgeDiskMesh(bundle.LogoBadgeDiskMesh, 0.288f, 24);
+            EditorUtility.SetDirty(bundle.LogoBadgeDiskMesh);
+
+            Texture2D logoTex = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/VRVideo_LogoEmblem.png");
+            if (logoTex == null && dir != PackagePrefabAssetsDir)
+            {
+                logoTex = AssetDatabase.LoadAssetAtPath<Texture2D>(PackagePrefabAssetsDir + "/VRVideo_LogoEmblem.png");
+            }
+            bundle.DefaultLogoTex = logoTex;
+
+            return bundle;
+        }
+
+        private static void PopulateLogoBadgeDiskMesh(Mesh mesh, float radius, int segments)
+        {
+            if (mesh == null) return;
+            int segs = Mathf.Max(8, segments);
+            Vector3[] vertices = new Vector3[segs + 1];
+            Vector3[] normals = new Vector3[segs + 1];
+            Vector2[] uvs = new Vector2[segs + 1];
+            int[] triangles = new int[segs * 3];
+
+            vertices[0] = Vector3.zero;
+            normals[0] = new Vector3(0f, 0f, -1f);
+            uvs[0] = new Vector2(0.5f, 0.5f);
+
+            for (int i = 0; i < segs; i++)
+            {
+                float angle = (i / (float)segs) * Mathf.PI * 2f;
+                float x = Mathf.Cos(angle) * radius;
+                float y = Mathf.Sin(angle) * radius;
+                vertices[i + 1] = new Vector3(x, y, 0f);
+                normals[i + 1] = new Vector3(0f, 0f, -1f);
+                uvs[i + 1] = new Vector2(0.5f + x / (2f * radius), 0.5f + y / (2f * radius));
+            }
+
+            // Clockwise winding when viewed from -Z facing +Z
+            for (int i = 0; i < segs; i++)
+            {
+                int curr = 1 + i;
+                int next = 1 + ((i + 1) % segs);
+                triangles[i * 3] = 0;
+                triangles[i * 3 + 1] = next;
+                triangles[i * 3 + 2] = curr;
+            }
+
+            mesh.Clear();
+            mesh.name = "VRV_Mesh_LogoBadgeDisk";
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.uv = uvs;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+        }
+
+        private static Renderer AddBrandingEmissiveTrim(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            Vector3 localSize,
+            Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = localSize;
+            Collider col = go.GetComponent<Collider>();
+            if (col != null) DestroyImmediate(col);
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+            }
+            return mr;
+        }
+
+        private static Text CreateBrandingLegacyText(
+            Transform parent,
+            string name,
+            string initialText,
+            Vector2 anchoredPos,
+            Vector2 size,
+            Color color,
+            int fontSize,
+            int minFitSize,
+            FontStyle style)
+        {
+            GameObject obj = new GameObject(name);
+            obj.transform.SetParent(parent, false);
+            RectTransform rt = obj.AddComponent<RectTransform>();
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+
+            Text txt = obj.AddComponent<Text>();
+            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            txt.text = initialText;
+            txt.fontSize = fontSize;
+            txt.fontStyle = style;
+            txt.color = color;
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            txt.verticalOverflow = VerticalWrapMode.Truncate;
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = minFitSize;
+            txt.resizeTextMaxSize = fontSize;
+            return txt;
+        }
+
+        private static void CreateBrandingConsoleButton(
+            Transform parent,
+            string name,
+            string label,
+            Vector2 anchoredPos,
+            Vector2 size,
+            Color bgColor,
+            VRVideoVenueThemeDriver driver,
+            string eventName)
+        {
+            GameObject btnObj = new GameObject(name);
+            btnObj.transform.SetParent(parent, false);
+            RectTransform brt = btnObj.AddComponent<RectTransform>();
+            brt.anchoredPosition = anchoredPos;
+            brt.sizeDelta = size;
+
+            Image img = btnObj.AddComponent<Image>();
+            img.color = bgColor;
+
+            Button btn = btnObj.AddComponent<Button>();
+            btn.targetGraphic = img;
+            if (driver != null && !string.IsNullOrEmpty(eventName))
+            {
+                UnityEventTools.AddStringPersistentListener(
+                    btn.onClick,
+                    new UnityAction<string>(UdonSharpEditorUtility.GetBackingUdonBehaviour(driver).SendCustomEvent),
+                    eventName);
+            }
+
+            TextMeshProUGUI tmp = CreateLabel(btnObj.transform, "Label", label, Vector2.zero, size - new Vector2(10f, 4f), 20f);
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.enableWordWrapping = false;
+            tmp.overflowMode = TextOverflowModes.Ellipsis;
+        }
+
+        public static GameObject CreateEventBrandWallSignPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
+            VenueBrandingAssetBundle brandAssets = EnsureVenueBrandingAssets(dir);
+
+            GameObject root = new GameObject("VRVideo_EventBrand_WallSign");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Event Brand Wall Sign");
+            }
+
+            Dictionary<string, Material> overrides = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            overrides["VRV_Mat_DarkGlass"] = brandAssets.BrandingSurfaceMat;
+            overrides["VRV_Mat_EmissiveCyan"] = pbrMats["VRV_Mat_AnodizedDark"];
+            overrides["VRV_Mat_EmissiveMagenta"] = pbrMats["VRV_Mat_AnodizedDark"];
+
+            GameObject modelObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_WallSign", root.transform, Vector3.zero, Vector3.zero, dir, true, overrides);
+            modelObj.name = "WallSign_PosterMesh";
+
+            AddBrandingEmissiveTrim(root.transform, "NeonColorA_Top", new Vector3(0f, 0.884f, -0.079f), new Vector3(1.440f, 0.017f, 0.017f), pbrMats["VRV_Mat_EmissiveCyan"]);
+            AddBrandingEmissiveTrim(root.transform, "NeonColorA_Bot", new Vector3(0f, -0.858f, -0.077f), new Vector3(1.360f, 0.010f, 0.013f), pbrMats["VRV_Mat_EmissiveCyan"]);
+            AddBrandingEmissiveTrim(root.transform, "NeonColorB_Top", new Vector3(0f, 0.858f, -0.077f), new Vector3(1.360f, 0.010f, 0.013f), pbrMats["VRV_Mat_EmissiveMagenta"]);
+            AddBrandingEmissiveTrim(root.transform, "NeonColorB_Bot", new Vector3(0f, -0.884f, -0.079f), new Vector3(1.440f, 0.017f, 0.017f), pbrMats["VRV_Mat_EmissiveMagenta"]);
+
+            // Crisp WorldSpace Event Title + Ticker UI strip seated in the lower nameplate channel [0, -0.715, -0.090]
+            GameObject canvasObj = new GameObject("WallSignLabelCanvas");
+            canvasObj.transform.SetParent(root.transform, false);
+            canvasObj.transform.localPosition = new Vector3(0f, -0.715f, -0.090f);
+            canvasObj.transform.localRotation = Quaternion.identity;
+            canvasObj.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform rt = canvasObj.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(1320f, 162f);
+
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.045f, 0.065f, 0.110f, 0.96f);
+
+            GameObject divider = new GameObject("NameplateAccentBar");
+            divider.transform.SetParent(canvasObj.transform, false);
+            RectTransform divRt = divider.AddComponent<RectTransform>();
+            divRt.anchoredPosition = new Vector2(0f, 4f);
+            divRt.sizeDelta = new Vector2(1240f, 3f);
+            Image divImg = divider.AddComponent<Image>();
+            divImg.color = new Color(0.18f, 0.84f, 1.0f, 0.72f);
+
+            CreateBrandingLegacyText(
+                canvasObj.transform,
+                "EventTitleText",
+                "VR-Video v2.6.0 Live Showcase",
+                new Vector2(0f, 38f),
+                new Vector2(1260f, 60f),
+                Color.white,
+                40,
+                22,
+                FontStyle.Bold);
+
+            CreateBrandingLegacyText(
+                canvasObj.transform,
+                "EventTickerText",
+                "Scan Web Remote QR to upload Logo, Poster, Banner & Colors!",
+                new Vector2(0f, -38f),
+                new Vector2(1260f, 52f),
+                new Color(0.46f, 0.94f, 0.86f, 1f),
+                28,
+                16,
+                FontStyle.Normal);
+
+            return root;
+        }
+
+        public static GameObject CreateEventBrandStageBannerPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
+            VenueBrandingAssetBundle brandAssets = EnsureVenueBrandingAssets(dir);
+
+            GameObject root = new GameObject("VRVideo_EventBrand_StageBanner");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Event Brand Stage Banner");
+            }
+
+            Dictionary<string, Material> overrides = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            overrides["VRV_Mat_DarkGlass"] = brandAssets.BrandingSurfaceMat;
+            overrides["VRV_Mat_AcousticGrille"] = pbrMats["VRV_Mat_DarkGlass"];
+            overrides["VRV_Mat_EmissiveCyan"] = pbrMats["VRV_Mat_AnodizedDark"];
+            overrides["VRV_Mat_EmissiveMagenta"] = pbrMats["VRV_Mat_AnodizedDark"];
+
+            GameObject modelObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_StageBanner", root.transform, Vector3.zero, Vector3.zero, dir, true, overrides);
+            modelObj.name = "StageBanner_BannerMesh";
+
+            // Dedicated circular planar-UV Side Logo Badges (so logoRenderers[] never fights bannerRenderers[] MPB!)
+            float[] sideXs = new float[] { -1.440f, 1.440f };
+            string[] sideNames = new string[] { "LogoBadge_Left", "LogoBadge_Right" };
+            for (int i = 0; i < sideXs.Length; i++)
+            {
+                GameObject badgeObj = new GameObject(sideNames[i]);
+                badgeObj.transform.SetParent(root.transform, false);
+                badgeObj.transform.localPosition = new Vector3(sideXs[i], -0.840f, -0.1145f);
+                badgeObj.transform.localRotation = Quaternion.identity;
+
+                MeshFilter mf = badgeObj.AddComponent<MeshFilter>();
+                mf.sharedMesh = brandAssets.LogoBadgeDiskMesh;
+                MeshRenderer mr = badgeObj.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = brandAssets.BrandingSurfaceMat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+            }
+
+            AddBrandingEmissiveTrim(root.transform, "NeonColorA_UpperOuter", new Vector3(0f, -0.172f, -0.0925f), new Vector3(2.880f, 0.019f, 0.017f), pbrMats["VRV_Mat_EmissiveCyan"]);
+            AddBrandingEmissiveTrim(root.transform, "NeonColorA_UpperInner", new Vector3(0f, -0.120f, -0.0865f), new Vector3(2.600f, 0.010f, 0.011f), pbrMats["VRV_Mat_EmissiveCyan"]);
+            AddBrandingEmissiveTrim(root.transform, "NeonColorB_LowerOuter", new Vector3(0f, -1.494f, -0.0865f), new Vector3(2.880f, 0.019f, 0.017f), pbrMats["VRV_Mat_EmissiveMagenta"]);
+            AddBrandingEmissiveTrim(root.transform, "NeonColorB_LowerInner", new Vector3(0f, -1.536f, -0.0785f), new Vector3(2.600f, 0.010f, 0.011f), pbrMats["VRV_Mat_EmissiveMagenta"]);
+
+            return root;
+        }
+
+        public static GameObject CreateVenueThemeControllerPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
+            VenueBrandingAssetBundle brandAssets = EnsureVenueBrandingAssets(dir);
+
+            GameObject root = new GameObject("VRVideo_VenueTheme_Controller");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Venue Theme Controller");
+            }
+
+            VRVideoVenueThemeDriver driver = root.AddUdonSharpComponent<VRVideoVenueThemeDriver>();
+
+            Dictionary<string, Material> overrides = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            overrides["VRV_Mat_DarkGlass"] = brandAssets.BrandingSurfaceMat;
+            overrides["VRV_Mat_EmissiveCyan"] = pbrMats["VRV_Mat_AnodizedDark"];
+            overrides["VRV_Mat_EmissiveMagenta"] = pbrMats["VRV_Mat_AnodizedDark"];
+
+            GameObject consoleObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_VenueConsole", root.transform, Vector3.zero, Vector3.zero, dir, true, overrides);
+            consoleObj.name = "VenueConsole_Body";
+            Renderer fasciaRenderer = consoleObj.GetComponent<Renderer>();
+
+            List<Renderer> colorARenderers = new List<Renderer>();
+            List<Renderer> colorBRenderers = new List<Renderer>();
+            colorARenderers.Add(AddBrandingEmissiveTrim(root.transform, "NeonColorA_FasciaTop", new Vector3(0f, 0.876f, -0.1785f), new Vector3(0.560f, 0.010f, 0.011f), pbrMats["VRV_Mat_EmissiveCyan"]));
+            colorARenderers.Add(AddBrandingEmissiveTrim(root.transform, "NeonColorA_SideL", new Vector3(-0.298f, 0.545f, -0.1725f), new Vector3(0.010f, 0.760f, 0.011f), pbrMats["VRV_Mat_EmissiveCyan"]));
+            colorARenderers.Add(AddBrandingEmissiveTrim(root.transform, "NeonColorA_SideR", new Vector3(0.298f, 0.545f, -0.1725f), new Vector3(0.010f, 0.760f, 0.011f), pbrMats["VRV_Mat_EmissiveCyan"]));
+            colorARenderers.Add(AddBrandingEmissiveTrim(root.transform, "NeonColorA_Plinth", new Vector3(0f, 0.036f, -0.2825f), new Vector3(0.720f, 0.011f, 0.013f), pbrMats["VRV_Mat_EmissiveCyan"]));
+
+            colorBRenderers.Add(AddBrandingEmissiveTrim(root.transform, "NeonColorB_FasciaBot", new Vector3(0f, 0.604f, -0.1785f), new Vector3(0.560f, 0.010f, 0.011f), pbrMats["VRV_Mat_EmissiveMagenta"]));
+            colorBRenderers.Add(AddBrandingEmissiveTrim(root.transform, "NeonColorB_InnerL", new Vector3(-0.282f, 0.345f, -0.1665f), new Vector3(0.008f, 0.380f, 0.009f), pbrMats["VRV_Mat_EmissiveMagenta"]));
+            colorBRenderers.Add(AddBrandingEmissiveTrim(root.transform, "NeonColorB_InnerR", new Vector3(0.282f, 0.345f, -0.1665f), new Vector3(0.008f, 0.380f, 0.009f), pbrMats["VRV_Mat_EmissiveMagenta"]));
+
+            // 22-deg UI Mount: localPosition=[0.0, 1.0895, -0.0388], localRotation=[22.0, 0.0, 0.0], clear aperture [0.74, 0.33]
+            GameObject canvasObj = new GameObject("VenueThemeConsoleCanvas");
+            canvasObj.transform.SetParent(root.transform, false);
+            canvasObj.transform.localPosition = new Vector3(0f, 1.0895f, -0.0388f);
+            canvasObj.transform.localRotation = Quaternion.Euler(22f, 0f, 0f);
+            canvasObj.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform rt = canvasObj.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(736f, 326f);
+            canvasObj.AddComponent<GraphicRaycaster>();
+            canvasObj.AddComponent<VRCUiShape>();
+
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.045f, 0.065f, 0.115f, 0.98f);
+
+            GameObject topStrip = new GameObject("TopAccentStrip");
+            topStrip.transform.SetParent(canvasObj.transform, false);
+            RectTransform topRt = topStrip.AddComponent<RectTransform>();
+            topRt.anchorMin = new Vector2(0f, 1f);
+            topRt.anchorMax = new Vector2(1f, 1f);
+            topRt.offsetMin = new Vector2(0f, -6f);
+            topRt.offsetMax = Vector2.zero;
+            Image topImg = topStrip.AddComponent<Image>();
+            topImg.color = new Color(0.18f, 0.84f, 1.0f, 1f);
+
+            TextMeshProUGUI hdr = CreateLabel(canvasObj.transform, "HeaderLabel", "EVENT BRANDING & VENUE THEME STUDIO", new Vector2(0f, 142f), new Vector2(704f, 26f), 17f);
+            hdr.alignment = TextAlignmentOptions.Center;
+            hdr.color = new Color(0.32f, 0.88f, 1.0f, 1f);
+            hdr.fontStyle = FontStyles.Bold;
+            hdr.enableWordWrapping = false;
+
+            Text statusTxt = CreateBrandingLegacyText(
+                canvasObj.transform,
+                "VenueStatusText",
+                "Venue: Default | Single",
+                new Vector2(0f, 114f),
+                new Vector2(704f, 26f),
+                new Color(0.99f, 0.83f, 0.34f, 1f),
+                20,
+                14,
+                FontStyle.Bold);
+
+            Text titleTxt = CreateBrandingLegacyText(
+                canvasObj.transform,
+                "EventTitleText",
+                "VR-Video v2.6.0 Live Showcase",
+                new Vector2(0f, 82f),
+                new Vector2(704f, 32f),
+                Color.white,
+                24,
+                14,
+                FontStyle.Bold);
+
+            Text tickerTxt = CreateBrandingLegacyText(
+                canvasObj.transform,
+                "EventTickerText",
+                "Scan Web Remote QR to upload Logo, Poster, Banner, Colors & Venue Mode live in 60s!",
+                new Vector2(0f, 52f),
+                new Vector2(704f, 24f),
+                new Color(0.46f, 0.94f, 0.86f, 1f),
+                17,
+                12,
+                FontStyle.Normal);
+
+            // Interactive local demo buttons: Row 1 (Club, Bar, Cinema, Karaoke), Row 2 (Panel, Expo, Reset)
+            string[] row1Labels = new string[] { "Club", "Bar", "Cinema", "Karaoke" };
+            string[] row1Events = new string[] { "SetLocalDemoVenueClub", "SetLocalDemoVenueBar", "SetLocalDemoVenueCinema", "SetLocalDemoVenueKaraoke" };
+            Color[] row1Colors = new Color[]
+            {
+                new Color(0.08f, 0.44f, 0.62f, 1f),
+                new Color(0.54f, 0.34f, 0.08f, 1f),
+                new Color(0.54f, 0.12f, 0.22f, 1f),
+                new Color(0.38f, 0.16f, 0.54f, 1f)
+            };
+            for (int i = 0; i < row1Labels.Length; i++)
+            {
+                float x = -255f + i * 170f;
+                CreateBrandingConsoleButton(canvasObj.transform, "VenueBtn_" + row1Labels[i], row1Labels[i], new Vector2(x, -4f), new Vector2(156f, 54f), row1Colors[i], driver, row1Events[i]);
+            }
+
+            string[] row2Labels = new string[] { "Panel", "Expo", "Reset" };
+            string[] row2Events = new string[] { "SetLocalDemoVenuePanel", "SetLocalDemoVenueExpo", "ResetLocalDemoTheme" };
+            Color[] row2Colors = new Color[]
+            {
+                new Color(0.14f, 0.36f, 0.56f, 1f),
+                new Color(0.08f, 0.48f, 0.36f, 1f),
+                new Color(0.26f, 0.28f, 0.36f, 1f)
+            };
+            for (int i = 0; i < row2Labels.Length; i++)
+            {
+                float x = -205f + i * 205f;
+                CreateBrandingConsoleButton(canvasObj.transform, "VenueBtn_" + row2Labels[i], row2Labels[i], new Vector2(x, -72f), new Vector2(188f, 54f), row2Colors[i], driver, row2Events[i]);
+            }
+
+            TextMeshProUGUI footer = CreateLabel(canvasObj.transform, "FooterNote", "Local Demo Preview (zero network)  |  Live Web Remote overrides all venues", new Vector2(0f, -130f), new Vector2(704f, 24f), 14f);
+            footer.alignment = TextAlignmentOptions.Center;
+            footer.color = new Color(0.70f, 0.80f, 0.92f, 1f);
+            footer.enableWordWrapping = false;
+
+            driver.defaultLogoTexture = brandAssets.DefaultLogoTex;
+            driver.logoRenderers = fasciaRenderer != null ? new Renderer[] { fasciaRenderer } : new Renderer[0];
+            driver.posterRenderers = new Renderer[0];
+            driver.bannerRenderers = new Renderer[0];
+            driver.neonColorARenderers = colorARenderers.ToArray();
+            driver.neonColorBRenderers = colorBRenderers.ToArray();
+            driver.eventTitleTexts = new Text[] { titleTxt };
+            driver.eventTickerTexts = new Text[] { tickerTxt };
+            driver.statusSummaryText = statusTxt;
+            driver.syncLightshowColors = true;
+            driver.syncLightshowPreset = true;
+
+            SyncAllUdonProxies(root);
+            return root;
+        }
+
+        private void CreateVenueThemeControllerInScene()
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            GameObject ctrlObj = InstantiatePackagePrefabOrFallback(
+                "VRVideo_VenueTheme_Controller",
+                () => CreateVenueThemeControllerPrefabObject(GeneratedAssetsDir, false));
+            Undo.RegisterCreatedObjectUndo(ctrlObj, "Create Venue Theme Controller");
+            ctrlObj.transform.position = new Vector3(-2.0f, 0f, -1.6f);
+
+            VRVideoVenueThemeDriver driver = ctrlObj.GetComponent<VRVideoVenueThemeDriver>();
+            if (driver != null && _targetCore != null)
+            {
+                AttachVenueThemeDriverToCore(driver, _targetCore);
+            }
+            SyncAllUdonProxies(ctrlObj);
+            Selection.activeGameObject = ctrlObj;
+            _lastStatus = "Created VRVideo_VenueTheme_Controller in scene" +
+                (_targetCore != null ? (" and auto-attached VRVideoVenueThemeDriver to " + _targetCore.gameObject.name + ".") : ".");
+        }
+
+        private void CreateEventBrandWallSignInScene()
+        {
+            SpawnAndAttachBrandingAssetInScene(
+                "VRVideo_EventBrand_WallSign",
+                () => CreateEventBrandWallSignPrefabObject(GeneratedAssetsDir, false),
+                new Vector3(0f, 2.2f, 0f));
+        }
+
+        private void CreateEventBrandStageBannerInScene()
+        {
+            SpawnAndAttachBrandingAssetInScene(
+                "VRVideo_EventBrand_StageBanner",
+                () => CreateEventBrandStageBannerPrefabObject(GeneratedAssetsDir, false),
+                new Vector3(0f, 4.8f, 0f));
+        }
+
+        private void SpawnAndAttachBrandingAssetInScene(string prefabName, Func<GameObject> fallbackFactory, Vector3 spawnPos)
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            GameObject brandObj = InstantiatePackagePrefabOrFallback(prefabName, fallbackFactory);
+            Undo.RegisterCreatedObjectUndo(brandObj, "Create " + prefabName);
+            brandObj.transform.position = spawnPos;
+
+            VRVideoVenueThemeDriver driver = EnsureSceneVenueThemeDriver(_targetCore);
+            AttachBrandingObjectToDriver(brandObj, driver);
+            if (_targetCore != null)
+            {
+                AttachVenueThemeDriverToCore(driver, _targetCore);
+            }
+
+            Selection.activeGameObject = brandObj;
+            _lastStatus = "Created " + prefabName + " and auto-attached to " + driver.gameObject.name +
+                (_targetCore != null ? (" -> " + _targetCore.gameObject.name + ".") : ".");
+        }
+
+        public static VRVideoVenueThemeDriver EnsureSceneVenueThemeDriver(VRVideoPlayerCore core)
+        {
+            VRVideoVenueThemeDriver existing = FindObjectOfType<VRVideoVenueThemeDriver>();
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            GameObject driverObj = new GameObject("VRVideo_VenueThemeDriver");
+            Undo.RegisterCreatedObjectUndo(driverObj, "Create VRVideoVenueThemeDriver");
+            if (core != null)
+            {
+                driverObj.transform.SetParent(core.transform, false);
+            }
+            VRVideoVenueThemeDriver driver = driverObj.AddUdonSharpComponent<VRVideoVenueThemeDriver>();
+            if (core != null)
+            {
+                AttachVenueThemeDriverToCore(driver, core);
+            }
+            return driver;
+        }
+
+        public static void AttachVenueThemeDriverToCore(VRVideoVenueThemeDriver driver, VRVideoPlayerCore core)
+        {
+            if (driver == null || core == null) return;
+            Undo.RecordObject(driver, "Attach Venue Theme Driver");
+            Undo.RecordObject(core, "Register Venue Theme Driver on Core");
+
+            driver.core = core;
+            driver.remoteClient = core.remoteClient != null ? core.remoteClient : FindObjectOfType<VRVideoRemoteClient>();
+            driver.screenManager = core.GetComponentInChildren<VRVideoScreenManager>(true);
+            if (driver.screenManager == null) driver.screenManager = FindObjectOfType<VRVideoScreenManager>();
+            driver.ambilightDriver = core.GetComponentInChildren<VRVideoAmbilightDriver>(true);
+            if (driver.ambilightDriver == null) driver.ambilightDriver = FindObjectOfType<VRVideoAmbilightDriver>();
+            driver.lightshowDriver = core.GetComponentInChildren<VRVideoClubLightshowDriver>(true);
+            if (driver.lightshowDriver == null) driver.lightshowDriver = FindObjectOfType<VRVideoClubLightshowDriver>();
+
+            List<UdonSharpBehaviour> eventListeners = new List<UdonSharpBehaviour>();
+            if (core.creatorEventListeners != null)
+            {
+                for (int i = 0; i < core.creatorEventListeners.Length; i++)
+                {
+                    if (core.creatorEventListeners[i] != null && !eventListeners.Contains(core.creatorEventListeners[i]))
+                    {
+                        eventListeners.Add(core.creatorEventListeners[i]);
+                    }
+                }
+            }
+            if (!eventListeners.Contains(driver))
+            {
+                eventListeners.Add(driver);
+            }
+            core.creatorEventListeners = eventListeners.ToArray();
+
+            UdonSharpEditorUtility.CopyProxyToUdon(driver);
+            UdonSharpEditorUtility.CopyProxyToUdon(core);
+            EditorUtility.SetDirty(driver);
+            EditorUtility.SetDirty(core);
+        }
+
+        public static void AttachBrandingObjectToDriver(GameObject brandRoot, VRVideoVenueThemeDriver driver)
+        {
+            if (brandRoot == null || driver == null) return;
+            Undo.RecordObject(driver, "Attach Branding Asset to Venue Theme Driver");
+
+            List<Renderer> logos = driver.logoRenderers != null ? new List<Renderer>(driver.logoRenderers) : new List<Renderer>();
+            List<Renderer> posters = driver.posterRenderers != null ? new List<Renderer>(driver.posterRenderers) : new List<Renderer>();
+            List<Renderer> banners = driver.bannerRenderers != null ? new List<Renderer>(driver.bannerRenderers) : new List<Renderer>();
+            List<Renderer> neonA = driver.neonColorARenderers != null ? new List<Renderer>(driver.neonColorARenderers) : new List<Renderer>();
+            List<Renderer> neonB = driver.neonColorBRenderers != null ? new List<Renderer>(driver.neonColorBRenderers) : new List<Renderer>();
+            List<Text> titles = driver.eventTitleTexts != null ? new List<Text>(driver.eventTitleTexts) : new List<Text>();
+            List<Text> tickers = driver.eventTickerTexts != null ? new List<Text>(driver.eventTickerTexts) : new List<Text>();
+
+            Renderer[] renderers = brandRoot.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+                string n = r.gameObject.name;
+                if (n.StartsWith("NeonColorA", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!neonA.Contains(r)) neonA.Add(r);
+                }
+                else if (n.StartsWith("NeonColorB", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!neonB.Contains(r)) neonB.Add(r);
+                }
+                else if (n.IndexOf("BannerMesh", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (!banners.Contains(r)) banners.Add(r);
+                }
+                else if (n.IndexOf("PosterMesh", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (!posters.Contains(r)) posters.Add(r);
+                }
+                else if (n.IndexOf("LogoBadge", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         n.IndexOf("VenueConsole", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (!logos.Contains(r)) logos.Add(r);
+                }
+            }
+
+            Text[] texts = brandRoot.GetComponentsInChildren<Text>(true);
+            for (int i = 0; i < texts.Length; i++)
+            {
+                Text t = texts[i];
+                if (t == null) continue;
+                if (string.Equals(t.gameObject.name, "EventTitleText", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!titles.Contains(t)) titles.Add(t);
+                }
+                else if (string.Equals(t.gameObject.name, "EventTickerText", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!tickers.Contains(t)) tickers.Add(t);
+                }
+            }
+
+            driver.logoRenderers = logos.ToArray();
+            driver.posterRenderers = posters.ToArray();
+            driver.bannerRenderers = banners.ToArray();
+            driver.neonColorARenderers = neonA.ToArray();
+            driver.neonColorBRenderers = neonB.ToArray();
+            driver.eventTitleTexts = titles.ToArray();
+            driver.eventTickerTexts = tickers.ToArray();
+
+            UdonSharpEditorUtility.CopyProxyToUdon(driver);
+            EditorUtility.SetDirty(driver);
+        }
+
         public static void GenerateCreatorPrefabs()
         {
             EnsureAssetFolder(PackagePrefabsDir);
             EnsureAssetFolder(PackagePrefabAssetsDir);
             EnsureSharedPbrMaterials(PackagePrefabAssetsDir);
             EnsureClubLightshowAssets(PackagePrefabAssetsDir);
+            EnsureVenueBrandingAssets(PackagePrefabAssetsDir);
 
             // 4 Complete All-In-One 3D Player Rigs
             string[] rigPrefabNames = new string[]
@@ -2054,6 +2719,11 @@ namespace VRVideo.Editor
             SaveStandaloneAddonPrefab("VRVideo_LED_StrobeBar", () => CreateLedStrobeBarPrefabObject(PackagePrefabAssetsDir, false));
             SaveStandaloneAddonPrefab("VRVideo_Dancefloor_Visualizer", () => CreateDancefloorVisualizerPrefabObject(PackagePrefabAssetsDir, false));
             SaveStandaloneAddonPrefab("VRVideo_ClubLightshow_TrussRig", () => CreateClubLightshowTrussRigPrefabObject(PackagePrefabAssetsDir, false));
+
+            // 3 Live Room Branding & Venue Theme Prefabs (v2.6.0)
+            SaveStandaloneAddonPrefab("VRVideo_EventBrand_WallSign", () => CreateEventBrandWallSignPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_EventBrand_StageBanner", () => CreateEventBrandStageBannerPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_VenueTheme_Controller", () => CreateVenueThemeControllerPrefabObject(PackagePrefabAssetsDir, false));
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);

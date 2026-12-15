@@ -462,3 +462,52 @@ def test_v240_additive_fast_sync_defaults_and_prewarm_config() -> None:
 
     with pytest.raises(ValidationError):
         cfg_validator.validate(dict(cfg, crossPlatformPrewarmEnabled="yes"))
+
+
+def test_v260_additive_branding_atlas_and_venue_theme() -> None:
+    room_validator = _validator("room_state")
+    base_state = {
+        "protocolVersion": 1,
+        "room": 5,
+        "revision": 1,
+        "updatedAt": "2026-12-15T12:00:00Z",
+        "items": [],
+    }
+    # Legacy room_state without v2.6.0 fields MUST remain valid
+    room_validator.validate(base_state)
+
+    for layout in ("single", "atlas2048"):
+        for venue_mode in ("default", "club", "bar", "cinema", "karaoke", "panel", "expo"):
+            state = dict(
+                base_state,
+                brandingMode="custom",
+                brandingLayout=layout,
+                venueMode=venue_mode,
+                brandColorA="#00E5FF",
+                brandColorB="#FF1FAD",
+                eventTitle="VR-Video Live Showcase",
+                eventTicker="Scan QR to customize Logo, Poster, Banner and Venue Theme!",
+            )
+            room_validator.validate(state)
+
+    # Empty hex strings are valid
+    room_validator.validate(dict(base_state, brandColorA="", brandColorB=""))
+
+    # Invalid enum / pattern / length rejections
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, brandingLayout="atlas4096"))
+
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, venueMode="stadium"))
+
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, brandColorA="00E5FF"))
+
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, brandColorB="#ZZZZZZ"))
+
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, eventTitle="x" * 81))
+
+    with pytest.raises(ValidationError):
+        room_validator.validate(dict(base_state, eventTicker="x" * 161))

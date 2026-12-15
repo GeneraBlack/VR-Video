@@ -36,3 +36,8 @@ VRChat worlds compile Udon scripts and `VRCUrl` arrays at Unity build time and c
    - Parse JSON defensively via `VRCJson.TryDeserializeFromJson`; ignore unknown keys.
    - Supply safe hardcoded defaults whenever an optional key is missing or the NS8 server is unreachable.
    - If NS8 is unconfigured or offline, direct URLs (YouTube, Twitch, MP4, MP3, HLS) MUST continue playing in-world without error.
+
+5. **Additive `v2.6.0` Live Room Branding Atlas & Venue Theme Engine:**
+   - Optional `room_state.schema.json` fields (`brandingLayout`, `venueMode`, `brandColorA`, `brandColorB`, `eventTitle`, `eventTicker`) extend `/api/v1/rooms/{room}/state.json` without changing `required` keys.
+   - When `brandingLayout == "atlas2048"`, `/api/v1/rooms/{room}/branding/idle.jpg` (and `/api/v1/rooms/{room}/branding/atlas.jpg`) serves a composed `2048x2048` JPEG texture with deterministic UV regions (`logo` top-left `0..1024,0..1024` -> Unity UV `(0.0, 0.5, 0.5, 0.5)`; `poster` top-right `1024..2048,0..1024` -> Unity UV `(0.5, 0.5, 0.5, 0.5)`; `banner` bottom `0..2048,1024..2048` -> Unity UV `(0.0, 0.0, 1.0, 0.5)`).
+   - Host control endpoints `/api/v1/rooms/{room}/branding/atlas`, `/api/v1/rooms/{room}/branding/slot/{slot}`, and `/api/v1/rooms/{room}/meta` remain strictly additive.

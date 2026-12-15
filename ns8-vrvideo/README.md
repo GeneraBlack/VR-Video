@@ -1,4 +1,4 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.4.3`)
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.6.0`)
 
 Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
@@ -6,7 +6,11 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ---
 
-## Key Features (`v2.4.3`)
+## Key Features (`v2.6.0`)
+
+- **Live Room Branding Atlas (`2048×2048`) & Venue Theme Engine (`v2.6.0`):**
+  - Hosts can upload independent **Logo** (`1:1` transparent PNG/JPEG), **Poster** (`1:1`), and **Stage Banner** (`2:1`) slots via `POST /api/v1/rooms/{room}/branding/atlas`, composed server-side into a single deterministic `2048×2048` UV atlas JPEG (`quality=86`) cached in the volatile 64 MB LRU cache with crisp per-slot preview endpoints (`GET /api/v1/rooms/{room}/branding/slot/{slot}`).
+  - Instant 1-tap **Venue Mode** (`default`, `club`, `bar`, `cinema`, `karaoke`, `panel`, `expo`), **Brand Colors (`brandColorA` / `brandColorB`)**, **Event Title**, and **Live Ticker** updates via `POST /api/v1/rooms/{room}/meta` without re-uploading images.
 
 - **Windows AVPro MediaFoundation Absolute HLS Playlists & 48 kHz AAC Audio (`v2.4.3`):**
   - Rewrites relative segment and tag (`#EXT-X-MAP`, `#EXT-X-KEY`) URIs in transcoded (`/api/v1/transcode/{job}/index.m3u8`) and pushed Live-DJ (`/api/v1/live/{slug}/index.m3u8`) playlists to full `https://...` URLs with exact `Content-Length` headers on `GET` and `HEAD`, preventing Windows MediaFoundation (`WMFSDK`) from resolving relative segments against pre-redirect URLs after a `302`.
@@ -55,7 +59,7 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
    ```
    Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
    ```bash
-   add-module ghcr.io/generablack/vrvideo:2.4.3 1
+   add-module ghcr.io/generablack/vrvideo:2.6.0 1
    ```
 3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
    - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
@@ -67,10 +71,10 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.4.3 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:2.4.3
-podman push ghcr.io/generablack/vrvideo:2.4.3
-add-module ghcr.io/generablack/vrvideo:2.4.3 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.6.0 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.6.0
+podman push ghcr.io/generablack/vrvideo:2.6.0
+add-module ghcr.io/generablack/vrvideo:2.6.0 1
 ```
 
 ## Updating Without VRChat World Re-Uploads
@@ -80,9 +84,9 @@ add-module ghcr.io/generablack/vrvideo:2.4.3 1
   api-cli run module/vrvideo1/update-ytdlp
   ```
 - **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
-- **Full NS8 Module Upgrade to `2.4.3`:**
+- **Full NS8 Module Upgrade to `2.6.0`:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.4.3","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.6.0","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Local Development & Testing (Windows / Linux Without NS8)

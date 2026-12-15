@@ -82,6 +82,32 @@
     "hasRoomBranding": {
       "type": "boolean"
     },
+    "brandingLayout": {
+      "type": "string",
+      "enum": ["single", "atlas2048"]
+    },
+    "venueMode": {
+      "type": "string",
+      "enum": ["default", "club", "bar", "cinema", "karaoke", "panel", "expo"]
+    },
+    "brandColorA": {
+      "type": "string",
+      "pattern": "^(|#[0-9A-Fa-f]{6})$",
+      "maxLength": 7
+    },
+    "brandColorB": {
+      "type": "string",
+      "pattern": "^(|#[0-9A-Fa-f]{6})$",
+      "maxLength": 7
+    },
+    "eventTitle": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "eventTicker": {
+      "type": "string",
+      "maxLength": 160
+    },
     "items": {
       "type": "array",
       "maxItems": 16,

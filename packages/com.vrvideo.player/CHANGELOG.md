@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.6.0] — 2026-12-15
+- **Live Room Branding Atlas (`2048x2048`) & Venue Theme Engine (3 New Drop-In Prefabs — 16 VPM Creator Prefabs Total):**
+  - `VRVideo_EventBrand_WallSign.prefab` (`VRV_Brand_WallSign.fbx`) — Framed `1:1` Event Poster Sign (`VRVideo/BrandingSurface`) with brand-color (`brandColorA` / `brandColorB`) perimeter neon rails and live Event Title / Ticker TMP display.
+  - `VRVideo_EventBrand_StageBanner.prefab` (`VRV_Brand_StageBanner.fbx`) — Rigged `2:1` Overhead Stage/DJ Banner Truss Frame with flanking `1:1` Logo Badges, dual brand-color LED strips, and wide `2:1` Banner display (`VRVideo/BrandingSurface`).
+  - `VRVideo_VenueTheme_Controller.prefab` (`VRV_Brand_VenueConsole.fbx` + `VRVideoVenueThemeDriver`) — Drop-In Live Venue Theme & `2048x2048` Atlas Router with local 1-click Venue Mode demo presets and **1-Click Auto-Attach** in `VRVideoSetupWindow`.
+- **3 New Sculpted Blender 5.3 PBR `.fbx` Branding Models (26 Quest-Safe `.fbx` Models Total):**
+  - Added `VRV_Brand_WallSign.fbx`, `VRV_Brand_StageBanner.fbx`, and `VRV_Brand_VenueConsole.fbx` under `Runtime/Prefabs/Models/` (`0` non-manifold edges, `0` ngons, planar `0..1` UVs on poster/banner/logo faces, lightmap UV2, sharing the package's 9 Built-In `Standard` PBR materials).
+- **New `VRVideoBrandingSurface.shader` (`VRVideo/BrandingSurface`) & Screen Atlas Crop (`_IdleBrandingST`):**
+  - Added Quest-safe Single-Pass Instanced Stereo `VRVideoBrandingSurface.shader` with `_VRV_AtlasTex`, `_VRV_AtlasST` quadrant mapping, `_VRV_ColorA` / `_VRV_ColorB` frame glow, and automatic `_MainTex` fallback when no custom atlas is active.
+  - Extended `VRVideoScreenVisualizer.shader` and `VRVideoScreenManager` (`SetIdleBrandingLayout`) with `_IdleBrandingST` so `MainScreen` and `SecondaryScreen` automatically crop the `POSTER` quadrant (`(0.5, 0.5, 0.5, 0.5)`) on `atlas2048` and reset cleanly to `(1, 1, 0, 0)` on `single` / `global`.
+- **`VRVideoVenueThemeDriver.cs` & Protocol `v1` Sync (`VRVideoRules`, `VRVideoRemoteClient`, `VRVideoPlayerCore`):**
+  - Added additive optional `state.json` fields (`brandingLayout`, `venueMode`, `brandColorA`, `brandColorB`, `eventTitle`, `eventTicker`) — 100% backwards-compatible with Protocol `v1` (`v1.6–v2.5` worlds keep working unchanged).
+  - `VRVideoPlayerCore` validates and `[UdonSynced]`-syncs theme state under the same World PIN Lock (`brandingAllowed`) and notifies `OnVRVideoVenueThemeChanged`.
+  - `VRVideoVenueThemeDriver` routes Logo/Poster/Banner atlas crops, updates neon `MaterialPropertyBlock` colors, scrolls Event Title/Ticker TMP displays (sleeping when idle), toggles venue-mode `GameObject[]` sets (`Club / Bar / Cinema / Karaoke / Panel / Expo`), and coordinates `VRVideoClubLightshowDriver` presets (`Club->Rave`, `Bar->Chill`, `Cinema->Auto`, `Karaoke->Laser`, `Panel->Off`, `Expo->Chill`) & `VRVideoAmbilightDriver`.
+- **NethServer 8 `v2.6.0` Atlas Compositor & Smartphone PWA 60-Second Event Studio:**
+  - Upgraded `ns8-vrvideo` to **`v2.6.0`** with Pillow `2048x2048` JPEG atlas compositing (`LOGO` top-left `1024x1024`, `POSTER` top-right `1024x1024`, `BANNER` bottom `2048x1024`), `POST /api/v1/rooms/{room}/branding/atlas`, `GET /api/v1/rooms/{room}/branding/slot/{slot}`, `GET|HEAD /api/v1/rooms/{room}/branding/atlas.jpg`, and instant theme switching via `POST /api/v1/rooms/{room}/meta`.
+  - Upgraded the 5-language (`EN/DE/JA/FR/ES`) Smartphone PWA `#roomBrandingWrap` into the **60-Second Event Studio** (3 side-by-side Logo/Poster/Banner upload tiles with client-side canvas resize, 2 brand color pickers + 5 quick palettes, 6 one-tap Venue Mode chips + Default, Event Title & Live Ticker inputs).
+- **Showcase World Upgrade (`test-world/`):**
+  - Integrated live `VRVideo_EventBrand_WallSign`, `VRVideo_EventBrand_StageBanner`, and `VRVideo_VenueTheme_Controller` across the 4-Zone Showcase World (`https://vrchat.com/home/world/wrld_a833682f-e554-4ef4-9664-9f2cad2c32a7`) with interactive Venue Mode demo buttons.
+
 ## [2.5.0] — 2026-12-14
 - **Club & Disco Lightshow Prefab Suite (5 New Drop-In Prefabs — 13 VPM Creator Prefabs Total):**
   - `VRVideo_MovingHead_Beam.prefab` — Articulated Pan/Tilt Moving Head fixture (`VRV_Light_MovingHead_Base`, `VRV_Light_MovingHead_Yoke`, `VRV_Light_MovingHead_Head`) + Volumetric Fresnel Beam (`VRV_Light_VolumetricCone`, `VRVideo/ClubLightBeam`).

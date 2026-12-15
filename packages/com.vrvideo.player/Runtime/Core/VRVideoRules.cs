@@ -59,6 +59,24 @@ namespace VRVideo
         public const int BRANDING_CUSTOM = 1;
         public const int BRANDING_NONE = 2;
 
+        // ---- v2.6.0 Live Room Branding Atlas & Venue Theme Constants ----
+        public const int BRANDING_LAYOUT_SINGLE = 0;
+        public const int BRANDING_LAYOUT_ATLAS_2048 = 1;
+
+        public const int BRANDING_SLOT_LOGO = 0;
+        public const int BRANDING_SLOT_POSTER = 1;
+        public const int BRANDING_SLOT_BANNER = 2;
+        public const int BRANDING_SLOT_FULL = 3;
+
+        public const int VENUE_MODE_DEFAULT = 0;
+        public const int VENUE_MODE_CLUB = 1;
+        public const int VENUE_MODE_BAR = 2;
+        public const int VENUE_MODE_CINEMA = 3;
+        public const int VENUE_MODE_KARAOKE = 4;
+        public const int VENUE_MODE_PANEL = 5;
+        public const int VENUE_MODE_EXPO = 6;
+        public const int VENUE_MODE_COUNT = 7;
+
         // ---- v2.4.0 Fast Multiplayer Sync & Latency Turbo Constants ----
         public const float DEFAULT_SYNC_INTERVAL_SECONDS = 2.0f;
         public const float DEFAULT_SYNC_DRIFT_THRESHOLD_SECONDS = 1.0f;
@@ -2090,6 +2108,193 @@ namespace VRVideo
 
             panDeg = (float)pan;
             tiltDeg = (float)tilt;
+        }
+
+        // ---- v2.6.0 Live Room Branding Atlas & Venue Theme Pure Helpers ----
+
+        /// <summary>
+        /// Parses a room branding layout string ("atlas2048" vs "single") into
+        /// BRANDING_LAYOUT_ATLAS_2048 (1) or BRANDING_LAYOUT_SINGLE (0).
+        /// Null, blank, or unrecognized values default safely to BRANDING_LAYOUT_SINGLE.
+        /// </summary>
+        public static int ParseBrandingLayout(string raw)
+        {
+            if (string.IsNullOrEmpty(raw))
+            {
+                return BRANDING_LAYOUT_SINGLE;
+            }
+
+            string lower = raw.Trim().ToLower();
+            if (lower == "atlas2048")
+            {
+                return BRANDING_LAYOUT_ATLAS_2048;
+            }
+            return BRANDING_LAYOUT_SINGLE;
+        }
+
+        /// <summary>
+        /// Parses a venue mode string ("default", "club", "bar", "cinema", "karaoke",
+        /// "panel", "expo") case-insensitively into [VENUE_MODE_DEFAULT..VENUE_MODE_EXPO].
+        /// Unknown or blank strings fall back safely to VENUE_MODE_DEFAULT.
+        /// </summary>
+        public static int ParseVenueMode(string raw)
+        {
+            if (string.IsNullOrEmpty(raw))
+            {
+                return VENUE_MODE_DEFAULT;
+            }
+
+            string lower = raw.Trim().ToLower();
+            if (lower == "club") return VENUE_MODE_CLUB;
+            if (lower == "bar") return VENUE_MODE_BAR;
+            if (lower == "cinema") return VENUE_MODE_CINEMA;
+            if (lower == "karaoke") return VENUE_MODE_KARAOKE;
+            if (lower == "panel") return VENUE_MODE_PANEL;
+            if (lower == "expo") return VENUE_MODE_EXPO;
+            return VENUE_MODE_DEFAULT;
+        }
+
+        /// <summary>
+        /// Clamps a venue mode ID strictly into [VENUE_MODE_DEFAULT..VENUE_MODE_EXPO] (0..6).
+        /// </summary>
+        public static int ClampVenueMode(int mode)
+        {
+            if (mode < VENUE_MODE_DEFAULT) return VENUE_MODE_DEFAULT;
+            if (mode >= VENUE_MODE_COUNT) return VENUE_MODE_COUNT - 1;
+            return mode;
+        }
+
+        /// <summary>
+        /// Returns the pure-ASCII display label for a venue mode.
+        /// </summary>
+        public static string GetVenueModeLabel(int mode)
+        {
+            if (mode == VENUE_MODE_CLUB) return "Club";
+            if (mode == VENUE_MODE_BAR) return "Bar";
+            if (mode == VENUE_MODE_CINEMA) return "Cinema";
+            if (mode == VENUE_MODE_KARAOKE) return "Karaoke";
+            if (mode == VENUE_MODE_PANEL) return "Panel";
+            if (mode == VENUE_MODE_EXPO) return "Expo";
+            return "Default";
+        }
+
+        private static int ParseHexNibble(char c)
+        {
+            if (c >= '0' && c <= '9') return (int)(c - '0');
+            if (c >= 'a' && c <= 'f') return 10 + (int)(c - 'a');
+            if (c >= 'A' && c <= 'F') return 10 + (int)(c - 'A');
+            return -1;
+        }
+
+        /// <summary>
+        /// Parses a strict #RRGGBB hex color string into normalized [0..1] RGB floats
+        /// without throwing or using Udon-incompatible System.Globalization APIs.
+        /// Returns false and zeroes RGB on null, empty, or malformed input.
+        /// </summary>
+        public static bool TryParseHexColor6(string hex, out float r, out float g, out float b)
+        {
+            r = 0f;
+            g = 0f;
+            b = 0f;
+            if (string.IsNullOrEmpty(hex))
+            {
+                return false;
+            }
+
+            string s = hex.Trim();
+            if (s.Length != 7 || s[0] != '#')
+            {
+                return false;
+            }
+
+            int rHi = ParseHexNibble(s[1]);
+            int rLo = ParseHexNibble(s[2]);
+            int gHi = ParseHexNibble(s[3]);
+            int gLo = ParseHexNibble(s[4]);
+            int bHi = ParseHexNibble(s[5]);
+            int bLo = ParseHexNibble(s[6]);
+
+            if (rHi < 0 || rLo < 0 || gHi < 0 || gLo < 0 || bHi < 0 || bLo < 0)
+            {
+                return false;
+            }
+
+            r = (float)((rHi << 4) | rLo) / 255.0f;
+            g = (float)((gHi << 4) | gLo) / 255.0f;
+            b = (float)((bHi << 4) | bLo) / 255.0f;
+            return true;
+        }
+
+        /// <summary>
+        /// Computes Unity shader ST (scaleX, scaleY, offsetX, offsetY) for sampling a slot
+        /// inside the 2048x2048 live branding atlas (matching Unity bottom-left UV origin):
+        /// - LOGO (top-left 1024x1024): (0.5, 0.5, 0.0, 0.5)
+        /// - POSTER (top-right 1024x1024): (0.5, 0.5, 0.5, 0.5)
+        /// - BANNER (bottom 2048x1024): (1.0, 0.5, 0.0, 0.0)
+        /// - Single layout or FULL slot: (1.0, 1.0, 0.0, 0.0)
+        /// </summary>
+        public static void GetBrandingSlotUvRect(
+            int layout,
+            int slot,
+            out float scaleX,
+            out float scaleY,
+            out float offsetX,
+            out float offsetY)
+        {
+            if (layout != BRANDING_LAYOUT_ATLAS_2048 || slot == BRANDING_SLOT_FULL)
+            {
+                scaleX = 1.0f;
+                scaleY = 1.0f;
+                offsetX = 0.0f;
+                offsetY = 0.0f;
+                return;
+            }
+
+            if (slot == BRANDING_SLOT_LOGO)
+            {
+                scaleX = 0.5f;
+                scaleY = 0.5f;
+                offsetX = 0.0f;
+                offsetY = 0.5f;
+                return;
+            }
+
+            if (slot == BRANDING_SLOT_POSTER)
+            {
+                scaleX = 0.5f;
+                scaleY = 0.5f;
+                offsetX = 0.5f;
+                offsetY = 0.5f;
+                return;
+            }
+
+            if (slot == BRANDING_SLOT_BANNER)
+            {
+                scaleX = 1.0f;
+                scaleY = 0.5f;
+                offsetX = 0.0f;
+                offsetY = 0.0f;
+                return;
+            }
+
+            scaleX = 1.0f;
+            scaleY = 1.0f;
+            offsetX = 0.0f;
+            offsetY = 0.0f;
+        }
+
+        /// <summary>
+        /// Maps a venue mode to its recommended Club Lightshow DMX preset.
+        /// </summary>
+        public static int MapVenueModeToLightshowPreset(int venueMode)
+        {
+            if (venueMode == VENUE_MODE_CLUB) return LIGHTSHOW_RAVE;
+            if (venueMode == VENUE_MODE_BAR) return LIGHTSHOW_CHILL;
+            if (venueMode == VENUE_MODE_CINEMA) return LIGHTSHOW_AUTO;
+            if (venueMode == VENUE_MODE_KARAOKE) return LIGHTSHOW_LASER;
+            if (venueMode == VENUE_MODE_PANEL) return LIGHTSHOW_OFF;
+            if (venueMode == VENUE_MODE_EXPO) return LIGHTSHOW_CHILL;
+            return LIGHTSHOW_AUTO;
         }
     }
 }

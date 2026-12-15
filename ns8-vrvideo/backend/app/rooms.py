@@ -16,8 +16,17 @@ import segno
 from pydantic import BaseModel, Field, field_validator
 
 from . import MAX_ROOM_BRANDING_CACHE_BYTES
+from .branding_atlas import VALID_BRANDING_SLOTS
 from .community import default_title_from_url, sanitize_text
-from .models import AutoDjMode, MediaType, PreferredBackend, RoomBrandingMode, utc_now_iso
+from .models import (
+    AutoDjMode,
+    BrandingLayout,
+    MediaType,
+    PreferredBackend,
+    RoomBrandingMode,
+    VenueMode,
+    utc_now_iso,
+)
 from .search import redact_api_key
 
 MAX_ROOMS = 512
@@ -32,6 +41,40 @@ MAX_QR_CACHE_ENTRIES = 128
 ALLOWED_PLAYBACK_SPEEDS: tuple[float, ...] = (0.75, 1.0, 1.25, 1.5)
 
 _PIN_PATTERN = re.compile(r"^\d{4}$")
+_HEX_COLOR_PATTERN = re.compile(r"^#[0-9A-Fa-f]{6}$")
+VALID_VENUE_MODES: tuple[str, ...] = (
+    "default",
+    "club",
+    "bar",
+    "cinema",
+    "karaoke",
+    "panel",
+    "expo",
+)
+
+
+def normalize_hex_color(value: str | None) -> str:
+    """Validate and normalize an optional `#RRGGBB` color string (empty string clears it)."""
+    clean = (value or "").strip()
+    if not clean:
+        return ""
+    if not _HEX_COLOR_PATTERN.match(clean):
+        raise RoomError(
+            "Brand color must be empty or a 6-digit hex color (e.g. #00E5FF).",
+            status_code=400,
+        )
+    return clean.upper()
+
+
+def normalize_venue_mode(value: str | None) -> VenueMode:
+    """Validate and normalize a venue mode enum string."""
+    clean = (value or "default").strip().lower()
+    if clean not in VALID_VENUE_MODES:
+        raise RoomError(
+            "venueMode must be one of default, club, bar, cinema, karaoke, panel, expo.",
+            status_code=400,
+        )
+    return clean  # type: ignore[return-value]
 
 
 def normalize_playback_speed(speed: float) -> float:
@@ -133,6 +176,11 @@ class RoomMetaRequest(BaseModel):
     autoDjTitle: str | None = Field(default=None, max_length=160)
     autoDjStartNow: bool = True
     brandingMode: RoomBrandingMode | None = None
+    venueMode: VenueMode | None = None
+    brandColorA: str | None = Field(default=None, max_length=7)
+    brandColorB: str | None = Field(default=None, max_length=7)
+    eventTitle: str | None = Field(default=None, max_length=80)
+    eventTicker: str | None = Field(default=None, max_length=160)
     pin: str = Field(default="", max_length=16)
 
 
@@ -223,10 +271,18 @@ class _RoomChannel:
     auto_dj_url: str = ""
     auto_dj_title: str = ""
     branding_mode: RoomBrandingMode = "global"
+    branding_layout: BrandingLayout = "single"
     branding_bytes: bytes = field(default=b"", repr=False)
+    branding_slots: dict[str, bytes] = field(default_factory=dict, repr=False)
+    branding_slot_versions: dict[str, str] = field(default_factory=dict)
     branding_version: str = ""
     branding_seq: int = 0
     branding_pin_tag: str = ""
+    venue_mode: VenueMode = "default"
+    brand_color_a: str = ""
+    brand_color_b: str = ""
+    event_title: str = ""
+    event_ticker: str = ""
 
 
 def generate_room_qr_png(url: str, *, scale: int = 8, border: int = 2) -> bytes:
@@ -444,7 +500,14 @@ class RoomManager:
             or room.auto_dj_url
             or room.auto_dj_mode != "global"
             or room.branding_bytes
+            or room.branding_slots
             or room.branding_mode != "global"
+            or room.branding_layout != "single"
+            or room.venue_mode != "default"
+            or room.brand_color_a
+            or room.brand_color_b
+            or room.event_title
+            or room.event_ticker
         )
 
     def _evict_room_branding_cache(self, room_id: int) -> None:
@@ -452,14 +515,49 @@ class RoomManager:
         if old_size:
             self._branding_cache_bytes = max(0, self._branding_cache_bytes - old_size)
 
-    def _reset_room_branding(self, room: _RoomChannel, *, reset_seq_and_pin: bool = True) -> None:
+    def _evict_lru_for_branding_size(self, room_id: int, new_size: int) -> None:
+        if new_size > self._max_branding_cache_bytes:
+            raise RoomError("Room branding image exceeds cache capacity.", status_code=413)
+        self._evict_room_branding_cache(room_id)
+        while self._branding_lru and (self._branding_cache_bytes + new_size) > self._max_branding_cache_bytes:
+            evicted_rid, evicted_size = self._branding_lru.popitem(last=False)
+            self._branding_cache_bytes = max(0, self._branding_cache_bytes - evicted_size)
+            evicted_room = self._rooms.get(evicted_rid)
+            if evicted_room is not None:
+                evicted_room.branding_bytes = b""
+                evicted_room.branding_slots.clear()
+                evicted_room.branding_slot_versions.clear()
+                evicted_room.branding_version = ""
+                evicted_room.branding_layout = "single"
+                if evicted_room.branding_mode == "custom":
+                    evicted_room.branding_mode = "global"
+                evicted_room.revision += 1
+                evicted_room.updated_at = utc_now_iso()
+                evicted_room.has_activity = self._compute_has_activity(evicted_room)
+
+    def _reset_room_branding(
+        self,
+        room: _RoomChannel,
+        *,
+        reset_seq_and_pin: bool = True,
+        reset_theme: bool = True,
+    ) -> None:
         self._evict_room_branding_cache(room.room_id)
         room.branding_bytes = b""
+        room.branding_slots.clear()
+        room.branding_slot_versions.clear()
         room.branding_version = ""
         room.branding_mode = "global"
+        room.branding_layout = "single"
         if reset_seq_and_pin:
             room.branding_seq = 0
             room.branding_pin_tag = ""
+        if reset_theme:
+            room.venue_mode = "default"
+            room.brand_color_a = ""
+            room.brand_color_b = ""
+            room.event_title = ""
+            room.event_ticker = ""
 
     def _reset_room_policy_and_queue(self, room: _RoomChannel, *, reset_guest_limit: bool = True) -> None:
         room.slots.clear()
@@ -481,7 +579,14 @@ class RoomManager:
         has_state = bool(
             room.has_activity
             or room.branding_bytes
+            or room.branding_slots
             or room.branding_mode != "global"
+            or room.branding_layout != "single"
+            or room.venue_mode != "default"
+            or room.brand_color_a
+            or room.brand_color_b
+            or room.event_title
+            or room.event_ticker
             or room.auto_dj_mode != "global"
         )
         if room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS:
@@ -582,23 +687,11 @@ class RoomManager:
             raise RoomError("Branding image payload must not be empty.", status_code=400)
         data = bytes(jpeg_bytes)
         new_size = len(data)
-        if new_size > self._max_branding_cache_bytes:
-            raise RoomError("Room branding image exceeds cache capacity.", status_code=413)
+        self._evict_lru_for_branding_size(rid, new_size)
 
-        self._evict_room_branding_cache(rid)
-        while self._branding_lru and (self._branding_cache_bytes + new_size) > self._max_branding_cache_bytes:
-            evicted_rid, evicted_size = self._branding_lru.popitem(last=False)
-            self._branding_cache_bytes = max(0, self._branding_cache_bytes - evicted_size)
-            evicted_room = self._rooms.get(evicted_rid)
-            if evicted_room is not None:
-                evicted_room.branding_bytes = b""
-                evicted_room.branding_version = ""
-                if evicted_room.branding_mode == "custom":
-                    evicted_room.branding_mode = "global"
-                evicted_room.revision += 1
-                evicted_room.updated_at = utc_now_iso()
-                evicted_room.has_activity = self._compute_has_activity(evicted_room)
-
+        room.branding_slots.clear()
+        room.branding_slot_versions.clear()
+        room.branding_layout = "single"
         room.branding_bytes = data
         room.branding_mode = "custom"
         room.branding_version = hashlib.sha256(data).hexdigest()[:16]
@@ -615,12 +708,254 @@ class RoomManager:
         return {
             "room": rid,
             "brandingMode": room.branding_mode,
+            "brandingLayout": room.branding_layout,
             "brandingVersion": room.branding_version,
             "brandingSeq": room.branding_seq,
             "brandingPinTag": room.branding_pin_tag,
             "sizeBytes": new_size,
             "revision": room.revision,
         }
+
+    def prepare_room_branding_atlas(
+        self,
+        room_id: int,
+        *,
+        slot_updates: dict[str, bytes] | None = None,
+        clear_slots: list[str] | set[str] | tuple[str, ...] = (),
+        venue_mode: VenueMode | None = None,
+        brand_color_a: str | None = None,
+        brand_color_b: str | None = None,
+        event_title: str | None = None,
+        event_ticker: str | None = None,
+        pin: str = "",
+        require_pin: bool = False,
+    ) -> dict[str, Any]:
+        """Validate atlas update inputs and build an immutable snapshot for off-thread composition."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._check_branding_pin(room, pin, require_pin)
+
+        clean_clear: set[str] = set()
+        for raw_slot in clear_slots:
+            slot_key = str(raw_slot or "").strip().lower()
+            if slot_key not in VALID_BRANDING_SLOTS:
+                raise RoomError(
+                    "clearSlots entries must be 'logo', 'poster', or 'banner'.",
+                    status_code=400,
+                )
+            clean_clear.add(slot_key)
+
+        clean_updates: dict[str, bytes] = {}
+        for slot_key, payload in (slot_updates or {}).items():
+            if slot_key not in VALID_BRANDING_SLOTS:
+                raise RoomError("Atlas slot must be 'logo', 'poster', or 'banner'.", status_code=400)
+            if not isinstance(payload, (bytes, bytearray)) or len(payload) == 0:
+                raise RoomError(f"Atlas slot '{slot_key}' payload must not be empty.", status_code=400)
+            clean_updates[slot_key] = bytes(payload)
+
+        next_venue_mode: VenueMode = (
+            normalize_venue_mode(venue_mode) if venue_mode is not None else room.venue_mode
+        )
+        next_color_a = (
+            normalize_hex_color(brand_color_a) if brand_color_a is not None else room.brand_color_a
+        )
+        next_color_b = (
+            normalize_hex_color(brand_color_b) if brand_color_b is not None else room.brand_color_b
+        )
+        next_title = (
+            sanitize_text(event_title, 80) if event_title is not None else room.event_title
+        )
+        next_ticker = (
+            sanitize_text(event_ticker, 160) if event_ticker is not None else room.event_ticker
+        )
+
+        next_slots = dict(room.branding_slots)
+        for s in clean_clear:
+            next_slots.pop(s, None)
+        next_slots.update(clean_updates)
+
+        return {
+            "slots": next_slots,
+            "venue_mode": next_venue_mode,
+            "brand_color_a": next_color_a,
+            "brand_color_b": next_color_b,
+            "event_title": next_title,
+            "event_ticker": next_ticker,
+        }
+
+    def set_room_branding_atlas(
+        self,
+        room_id: int,
+        *,
+        slot_updates: dict[str, bytes] | None = None,
+        clear_slots: list[str] | set[str] | tuple[str, ...] = (),
+        venue_mode: VenueMode | None = None,
+        brand_color_a: str | None = None,
+        brand_color_b: str | None = None,
+        event_title: str | None = None,
+        event_ticker: str | None = None,
+        compose_fn: Callable[..., bytes],
+        pin: str = "",
+        require_pin: bool = False,
+    ) -> dict[str, Any]:
+        """Update individual atlas slots/theme, recompose 2048x2048 JPEG, and cache in bounded LRU."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        prepared = self.prepare_room_branding_atlas(
+            rid,
+            slot_updates=slot_updates,
+            clear_slots=clear_slots,
+            venue_mode=venue_mode,
+            brand_color_a=brand_color_a,
+            brand_color_b=brand_color_b,
+            event_title=event_title,
+            event_ticker=event_ticker,
+            pin=pin,
+            require_pin=require_pin,
+        )
+        next_slots: dict[str, bytes] = prepared["slots"]
+        next_venue_mode: VenueMode = prepared["venue_mode"]
+        next_color_a: str = prepared["brand_color_a"]
+        next_color_b: str = prepared["brand_color_b"]
+        next_title: str = prepared["event_title"]
+        next_ticker: str = prepared["event_ticker"]
+
+        atlas_bytes = bytes(
+            compose_fn(
+                slots=next_slots,
+                venue_mode=next_venue_mode,
+                brand_color_a=next_color_a,
+                brand_color_b=next_color_b,
+                event_title=next_title,
+                event_ticker=next_ticker,
+            )
+        )
+        if not atlas_bytes:
+            raise RoomError("Composed atlas JPEG must not be empty.", status_code=500)
+
+        total_size = len(atlas_bytes) + sum(len(v) for v in next_slots.values())
+        self._evict_lru_for_branding_size(rid, total_size)
+
+        room.branding_slots = next_slots
+        room.branding_slot_versions = {
+            k: hashlib.sha256(v).hexdigest()[:16] for k, v in next_slots.items()
+        }
+        room.branding_bytes = atlas_bytes
+        room.branding_layout = "atlas2048"
+        room.branding_mode = "custom"
+        room.branding_version = hashlib.sha256(atlas_bytes).hexdigest()[:16]
+        room.branding_seq += 1
+        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, pin)
+        room.venue_mode = next_venue_mode
+        room.brand_color_a = next_color_a
+        room.brand_color_b = next_color_b
+        room.event_title = next_title
+        room.event_ticker = next_ticker
+
+        self._branding_lru[rid] = total_size
+        self._branding_lru.move_to_end(rid)
+        self._branding_cache_bytes += total_size
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = True
+        return {
+            "room": rid,
+            "brandingMode": room.branding_mode,
+            "brandingLayout": room.branding_layout,
+            "brandingVersion": room.branding_version,
+            "brandingSeq": room.branding_seq,
+            "brandingPinTag": room.branding_pin_tag,
+            "sizeBytes": len(atlas_bytes),
+            "cacheBytes": total_size,
+            "venueMode": room.venue_mode,
+            "brandColorA": room.brand_color_a,
+            "brandColorB": room.brand_color_b,
+            "eventTitle": room.event_title,
+            "eventTicker": room.event_ticker,
+            "slots": sorted(room.branding_slots.keys()),
+            "revision": room.revision,
+        }
+
+    def set_room_venue_theme(
+        self,
+        room_id: int,
+        *,
+        venue_mode: VenueMode | None = None,
+        brand_color_a: str | None = None,
+        brand_color_b: str | None = None,
+        event_title: str | None = None,
+        event_ticker: str | None = None,
+        pin: str = "",
+        require_pin: bool = False,
+        bump_branding_seq: bool = True,
+    ) -> dict[str, Any]:
+        """Update venue theme fields (`venueMode`, `brandColorA/B`, `eventTitle/Ticker`) without re-uploading images."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._check_branding_pin(room, pin, require_pin)
+
+        next_venue_mode = (
+            normalize_venue_mode(venue_mode) if venue_mode is not None else room.venue_mode
+        )
+        next_color_a = (
+            normalize_hex_color(brand_color_a) if brand_color_a is not None else room.brand_color_a
+        )
+        next_color_b = (
+            normalize_hex_color(brand_color_b) if brand_color_b is not None else room.brand_color_b
+        )
+        next_title = (
+            sanitize_text(event_title, 80) if event_title is not None else room.event_title
+        )
+        next_ticker = (
+            sanitize_text(event_ticker, 160) if event_ticker is not None else room.event_ticker
+        )
+
+        room.venue_mode = next_venue_mode
+        room.brand_color_a = next_color_a
+        room.brand_color_b = next_color_b
+        room.event_title = next_title
+        room.event_ticker = next_ticker
+
+        if bump_branding_seq:
+            room.branding_seq += 1
+            room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, pin)
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "venueMode": room.venue_mode,
+            "brandColorA": room.brand_color_a,
+            "brandColorB": room.brand_color_b,
+            "eventTitle": room.event_title,
+            "eventTicker": room.event_ticker,
+            "brandingSeq": room.branding_seq,
+            "brandingPinTag": room.branding_pin_tag,
+            "revision": room.revision,
+        }
+
+    def get_room_branding_slot(self, room_id: int, slot: str) -> tuple[bytes, str, str] | None:
+        """Return `(image_bytes, version, media_type)` for a cached atlas slot (`logo`, `poster`, `banner`)."""
+        rid = self.validate_room_id(room_id)
+        slot_key = (slot or "").strip().lower()
+        if slot_key not in VALID_BRANDING_SLOTS:
+            raise RoomError("Branding slot must be 'logo', 'poster', or 'banner'.", status_code=404)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        data = room.branding_slots.get(slot_key)
+        if not data:
+            return None
+        if rid in self._branding_lru:
+            self._branding_lru.move_to_end(rid)
+        version = room.branding_slot_versions.get(slot_key) or hashlib.sha256(data).hexdigest()[:16]
+        media_type = "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+        return (data, version, media_type)
 
     def set_room_branding_mode(
         self,
@@ -629,6 +964,7 @@ class RoomManager:
         *,
         pin: str = "",
         clear_image: bool = False,
+        reset_theme: bool = False,
         require_pin: bool = False,
     ) -> dict[str, Any]:
         """Switch a room's idle branding mode ('global', 'custom', 'none'), optionally purging its poster."""
@@ -645,7 +981,17 @@ class RoomManager:
         if clear_image:
             self._evict_room_branding_cache(rid)
             room.branding_bytes = b""
+            room.branding_slots.clear()
+            room.branding_slot_versions.clear()
             room.branding_version = ""
+            room.branding_layout = "single"
+
+        if reset_theme:
+            room.venue_mode = "default"
+            room.brand_color_a = ""
+            room.brand_color_b = ""
+            room.event_title = ""
+            room.event_ticker = ""
 
         room.branding_mode = mode
         room.branding_seq += 1
@@ -657,6 +1003,7 @@ class RoomManager:
         return {
             "room": rid,
             "brandingMode": room.branding_mode,
+            "brandingLayout": room.branding_layout,
             "brandingVersion": room.branding_version if room.branding_mode == "custom" else "",
             "brandingSeq": room.branding_seq,
             "brandingPinTag": room.branding_pin_tag,
@@ -1021,6 +1368,9 @@ class RoomManager:
                     "autoDjActive": auto_dj_active,
                     "autoDjEffectiveTitle": auto_dj_eff_title,
                     "brandingMode": room.branding_mode,
+                    "brandingLayout": room.branding_layout,
+                    "venueMode": room.venue_mode,
+                    "eventTitle": room.event_title,
                     "latestTitle": latest_title,
                     "updatedAt": room.updated_at,
                     "revision": room.revision,
@@ -1342,10 +1692,16 @@ class RoomManager:
             "autoDjActive": auto_dj_active,
             "autoDjEffectiveTitle": auto_dj_eff_title,
             "brandingMode": room.branding_mode,
+            "brandingLayout": room.branding_layout,
             "brandingVersion": room.branding_version if room.branding_mode == "custom" else "",
             "brandingSeq": room.branding_seq,
             "brandingPinTag": room.branding_pin_tag,
             "hasRoomBranding": bool(room.branding_bytes),
+            "venueMode": room.venue_mode,
+            "brandColorA": room.brand_color_a,
+            "brandColorB": room.brand_color_b,
+            "eventTitle": room.event_title,
+            "eventTicker": room.event_ticker,
             "eventStartedAt": event_started_iso,
             "eventStartedAtUnix": event_started_unix,
             "serverNow": server_now_iso,

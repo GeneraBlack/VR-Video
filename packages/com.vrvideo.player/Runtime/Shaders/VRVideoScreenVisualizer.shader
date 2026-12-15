@@ -6,6 +6,7 @@ Shader "VRVideo/ScreenVisualizer"
         _MainTex ("Video Texture", 2D) = "black" {}
         _IdleColor ("Idle Screen Color", Color) = (0.04, 0.05, 0.08, 1)
         [Toggle] _HasIdleTex ("Has Idle Branding Texture", Float) = 0
+        _IdleBrandingST ("Idle Branding Crop ST", Vector) = (1, 1, 0, 0)
         _Brightness ("Screen Brightness", Range(0, 2)) = 1.0
         _Gamma ("Screen Gamma", Range(0.6, 1.6)) = 1.0
         [Toggle] _IsAVPro ("AVPro Active (Auto Flip & Gamma)", Float) = 0
@@ -68,6 +69,7 @@ Shader "VRVideo/ScreenVisualizer"
             float4 _MainTex_TexelSize;
             half4 _IdleColor;
             float _HasIdleTex;
+            float4 _IdleBrandingST;
             float _Brightness;
             float _Gamma;
             float _IsAVPro;
@@ -593,6 +595,7 @@ Shader "VRVideo/ScreenVisualizer"
                     {
                         float inBounds = 1.0;
                         float2 idleUv = ApplyAspectUV(i.uv, 0.0, 0.0, inBounds);
+                        idleUv = idleUv * _IdleBrandingST.xy + _IdleBrandingST.zw;
                         half4 idleCol = tex2D(_MainTex, idleUv);
                         videoRgb = lerp(_IdleColor.rgb, idleCol.rgb, (half)inBounds);
                     }

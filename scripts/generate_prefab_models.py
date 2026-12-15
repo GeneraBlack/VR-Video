@@ -756,6 +756,57 @@ class UnityMeshBuilder:
 
         self._merge_sub(sub, mat, smooth=False, sharp_deg=sharp_deg, preserve_uvs=True)
 
+    def add_planar_uv_disk(
+        self,
+        center: tuple,
+        radius: float,
+        depth: float,
+        mat: str,
+        segs: int = 24,
+        rot: tuple = (0.0, 0.0, 0.0),
+        sharp_deg: float = 42.0,
+    ):
+        """
+        Build a watertight circular disk along local Z with exact 0..1 planar UVs
+        on its -Z front face: u = 0.5 + x/(2r) (0..1), v = 0.5 + y/(2r) (0..1).
+        """
+        hz = depth * 0.5
+        sub = bmesh.new()
+        uv_layer = sub.loops.layers.uv.verify()
+        uv_lookup = {}
+
+        vc_f = sub.verts.new(unity_xform((0.0, 0.0, -hz), center, rot))
+        vc_b = sub.verts.new(unity_xform((0.0, 0.0, +hz), center, rot))
+        uv_lookup[vc_f] = (0.5, 0.5)
+        uv_lookup[vc_b] = (0.5, 0.5)
+
+        ring_f = []
+        ring_b = []
+        for i in range(segs):
+            th = (2.0 * math.pi * i) / segs
+            lx = radius * math.cos(th)
+            ly = radius * math.sin(th)
+            vf = sub.verts.new(unity_xform((lx, ly, -hz), center, rot))
+            vb = sub.verts.new(unity_xform((lx, ly, +hz), center, rot))
+            ring_f.append(vf)
+            ring_b.append(vb)
+            uv_val = (0.5 + 0.5 * math.cos(th), 0.5 + 0.5 * math.sin(th))
+            uv_lookup[vf] = uv_val
+            uv_lookup[vb] = uv_val
+
+        for i in range(segs):
+            j = (i + 1) % segs
+            sub.faces.new((vc_f, ring_f[i], ring_f[j]))
+            sub.faces.new((vc_b, ring_b[j], ring_b[i]))
+            sub.faces.new((ring_f[i], ring_b[i], ring_b[j], ring_f[j]))
+
+        bmesh.ops.recalc_face_normals(sub, faces=list(sub.faces))
+        for f in sub.faces:
+            for l in f.loops:
+                l[uv_layer].uv = uv_lookup[l.vert]
+
+        self._merge_sub(sub, mat, smooth=True, sharp_deg=sharp_deg, preserve_uvs=True)
+
     def add_volumetric_dual_cone(
         self,
         length: float = 14.0,
@@ -3631,6 +3682,474 @@ def build_light_truss_bridge_6m():
     return b, mount
 
 
+def build_brand_wall_sign():
+    """
+    24. VRV_Brand_WallSign.fbx (~1,100-1,500 tris)
+    Sleek wall-mounted 1:1 event poster lightframe:
+    - Rear wall mount plane cleanly at Unity Z = 0.000, projecting forward into -Z
+    - Exact 1.560m W x 1.840m H outer chassis (X in [-0.780, +0.780], Y in [-0.920, +0.920])
+    - Chamfered VRV_Mat_AnodizedDark backbox housing + stepped VRV_Mat_BrushedTitanium inner bezel
+    - Recessed lower nameplate/ticker channel (VRV_Mat_MatteChassis backing + titanium mullions)
+    - Top & bottom twin VRV_Mat_EmissiveCyan (ColorA) & VRV_Mat_EmissiveMagenta (ColorB) light rails
+    - Clean 1.340m x 1.340m Poster Display Face (VRV_Mat_DarkGlass EXCLUSIVE slot, planar UV 0..1 facing -Z)
+    """
+    b = UnityMeshBuilder("VRV_Brand_WallSign")
+
+    # 1. Rear wall-mount shadow-gap cleat plate flush at Unity Z = 0.000 (Z in [-0.018, 0.000])
+    b.add_beveled_box(
+        center=(0.0, 0.0, -0.009), size=(1.320, 1.580, 0.018),
+        mat="VRV_Mat_AnodizedDark", bevel=0.004, segments=1,
+    )
+    # Rear sculpted French-cleat horizontal hanger rail & 4 corner mounting bosses
+    b.add_beveled_box(
+        center=(0.0, 0.420, -0.012), size=(1.120, 0.080, 0.024),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.002, segments=1,
+    )
+    for sx in (-0.610, 0.610):
+        for sy in (-0.740, 0.740):
+            b.add_tube((sx, sy, -0.024), (sx, sy, 0.000), 0.014, "VRV_Mat_BrushedTitanium", segs=6)
+
+    # 2. Chamfered main backbox housing (exact 1.560m W x 1.840m H, Z in [-0.070, -0.018])
+    b.add_beveled_box(
+        center=(0.0, 0.0, -0.044), size=(1.560, 1.840, 0.052),
+        mat="VRV_Mat_AnodizedDark", bevel=0.014, segments=2,
+    )
+    # Side vertical brushed-titanium architectural accent fins (flush within +-0.780m)
+    for sx in (-1.0, 1.0):
+        b.add_beveled_box(
+            center=(sx * 0.770, 0.0, -0.048), size=(0.014, 1.480, 0.036),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.003, segments=1,
+        )
+
+    # 3. Stepped VRV_Mat_BrushedTitanium inner bezel framing the 1.340m x 1.340m poster aperture (center Y = +0.140)
+    b.add_hollow_frame(
+        inner_w=1.340, inner_h=1.340, border_w=0.056, border_h=0.056, depth=0.028,
+        center=(0.0, 0.140, -0.086), mat="VRV_Mat_BrushedTitanium",
+        bevel=0.006, segments=2, front_inset_w=0.010, front_inset_h=0.010,
+    )
+    # Dark anodized inner shadow liner tucking behind titanium bezel
+    b.add_hollow_frame(
+        inner_w=1.338, inner_h=1.338, border_w=0.016, border_h=0.016, depth=0.014,
+        center=(0.0, 0.140, -0.076), mat="VRV_Mat_AnodizedDark",
+        bevel=0.002, segments=1,
+    )
+    # 4 corner bezel hex fasteners
+    for sx in (-0.706, 0.706):
+        for sy in (0.140 - 0.706, 0.140 + 0.706):
+            b.add_tube((sx, sy, -0.092), (sx, sy, -0.102), 0.008, "VRV_Mat_AnodizedDark", segs=6)
+
+    # 4. Recessed lower nameplate / ticker channel (Y = -0.715, below poster opening)
+    b.add_hollow_frame(
+        inner_w=1.340, inner_h=0.172, border_w=0.034, border_h=0.024, depth=0.024,
+        center=(0.0, -0.715, -0.084), mat="VRV_Mat_BrushedTitanium",
+        bevel=0.004, segments=2, front_inset_w=0.006, front_inset_h=0.004,
+    )
+    # Matte-chassis recessed nameplate backing (proud of -0.070 backbox, NOT DarkGlass!)
+    b.add_beveled_box(
+        center=(0.0, -0.715, -0.074), size=(1.344, 0.174, 0.012),
+        mat="VRV_Mat_MatteChassis", bevel=0.002, segments=1,
+    )
+    # Sculpted nameplate divider mullions & center titanium ticker trim bar
+    for mx in (-0.460, 0.460):
+        b.add_beveled_box(
+            center=(mx, -0.715, -0.083), size=(0.016, 0.170, 0.014),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.002, segments=1,
+        )
+    b.add_beveled_box(
+        center=(0.0, -0.715, -0.083), size=(0.820, 0.032, 0.010),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.002, segments=1,
+    )
+
+    # 5. Clean 1.340m x 1.340m Poster Display Face (VRV_Mat_DarkGlass EXCLUSIVE slot, front at Z=-0.080!)
+    b.add_planar_uv_slab(
+        center=(0.0, 0.140, -0.074), size=(1.340, 1.340, 0.012),
+        mat="VRV_Mat_DarkGlass", uv_face="-Z", sub_u=2, sub_v=2,
+    )
+
+    # 6. Top & bottom twin perimeter light rails (ColorA = EmissiveCyan, ColorB = EmissiveMagenta)
+    # Top twin rails (primary outer Cyan + inner Magenta hairline + top wall-wash Cyan)
+    b.add_beveled_box(
+        center=(0.0, 0.884, -0.078), size=(1.440, 0.016, 0.016),
+        mat="VRV_Mat_EmissiveCyan", bevel=0.002, segments=1,
+    )
+    b.add_beveled_box(
+        center=(0.0, 0.858, -0.076), size=(1.360, 0.009, 0.012),
+        mat="VRV_Mat_EmissiveMagenta", bevel=0.001, segments=1,
+    )
+    b.add_beveled_box(
+        center=(0.0, 0.906, -0.018), size=(1.300, 0.010, 0.012),
+        mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+    )
+    # Bottom twin rails (primary outer Magenta + inner Cyan hairline + bottom wall-wash Magenta)
+    b.add_beveled_box(
+        center=(0.0, -0.884, -0.078), size=(1.440, 0.016, 0.016),
+        mat="VRV_Mat_EmissiveMagenta", bevel=0.002, segments=1,
+    )
+    b.add_beveled_box(
+        center=(0.0, -0.858, -0.076), size=(1.360, 0.009, 0.012),
+        mat="VRV_Mat_EmissiveCyan", bevel=0.001, segments=1,
+    )
+    b.add_beveled_box(
+        center=(0.0, -0.906, -0.018), size=(1.300, 0.010, 0.012),
+        mat="VRV_Mat_EmissiveMagenta", bevel=0.0, segments=0,
+    )
+
+    mount = {
+        "pivot": "Wall-mounted: rear mount plane flush at Unity Z = 0.000, centered X=0, Y=0, projecting into -Z",
+        "size_m": [1.560, 1.840, 0.104],
+        "poster_display_face": {
+            "size_m": [1.340, 1.340],
+            "center_local": [0.0, 0.140, -0.078],
+            "uv_mapping": "Exact planar u=0..1, v=0..1 facing -Z",
+            "exclusive_slot": "VRV_Mat_DarkGlass",
+        },
+        "color_slots": {
+            "color_a": "VRV_Mat_EmissiveCyan",
+            "color_b": "VRV_Mat_EmissiveMagenta",
+        },
+        "material_slots": list(b.material_names),
+    }
+    return b, mount
+
+
+def build_brand_stage_banner():
+    """
+    25. VRV_Brand_StageBanner.fbx (~1,300-1,700 tris)
+    Overhead riggable 2:1 Stage / DJ Banner Truss Frame:
+    - Exact Y = 0.000 top hoist clamp pivot, 3.600m W x 1.550m H, facing -Z
+    - Chamfered VRV_Mat_AnodizedDark structural spine + tubular VRV_Mat_BrushedTitanium truss lacing
+    - Dual top machined VRV_Mat_BrushedTitanium C-clamps + safety shackle loops (max_y == 0.000)
+    - Dual horizontal upper/lower neon accent strips (VRV_Mat_EmissiveCyan / VRV_Mat_EmissiveMagenta)
+    - Flanking 0.720m x 0.720m circular/beveled Side Logo Badges (VRV_Mat_SatinBrass rings +
+      VRV_Mat_AcousticGrille EXCLUSIVE planar 0..1 UV Logo Faces)
+    - Wide 2.800m x 1.240m 2:1 Center Banner Display Face (VRV_Mat_DarkGlass EXCLUSIVE, planar UV 0..1)
+    """
+    b = UnityMeshBuilder("VRV_Brand_StageBanner")
+
+    # 1. Chamfered AnodizedDark structural upper & lower spine beams + vertical uprights
+    b.add_beveled_box(
+        center=(0.0, -0.145, 0.0), size=(3.120, 0.108, 0.156),
+        mat="VRV_Mat_AnodizedDark", bevel=0.008, segments=1,
+    )
+    b.add_beveled_box(
+        center=(0.0, -1.505, 0.0), size=(3.120, 0.090, 0.148),
+        mat="VRV_Mat_AnodizedDark", bevel=0.008, segments=1,
+    )
+    for sx in (-1.0, 1.0):
+        b.add_beveled_box(
+            center=(sx * 1.480, -0.825, 0.0), size=(0.130, 1.320, 0.140),
+            mat="VRV_Mat_AnodizedDark", bevel=0.008, segments=1,
+        )
+    # Solid rear light-tight housing plate behind center banner (+Z)
+    b.add_beveled_box(
+        center=(0.0, -0.840, -0.022), size=(2.880, 1.290, 0.044),
+        mat="VRV_Mat_AnodizedDark", bevel=0.0, segments=0,
+    )
+
+    # 2. Stepped BrushedTitanium inner bezel framing the 2.800m x 1.240m 2:1 center banner
+    b.add_hollow_frame(
+        inner_w=2.800, inner_h=1.240, border_w=0.044, border_h=0.042, depth=0.028,
+        center=(0.0, -0.840, -0.068), mat="VRV_Mat_BrushedTitanium",
+        bevel=0.005, segments=1, front_inset_w=0.008, front_inset_h=0.008,
+    )
+
+    # Rear tubular truss spine chords & diagonal bracing along top/rear bay
+    for cy in (-0.115, -0.175):
+        b.add_tube((-1.540, cy, 0.092), (1.540, cy, 0.092), 0.016, "VRV_Mat_BrushedTitanium", segs=8)
+    for k in range(6):
+        xa = -1.44 + k * 0.48
+        xb = xa + 0.48
+        y0, y1 = (-0.175, -0.115) if k % 2 == 0 else (-0.115, -0.175)
+        b.add_tube((xa, y0, 0.092), (xb, y1, 0.092), 0.009, "VRV_Mat_BrushedTitanium", segs=6)
+
+    # 3. Dual top machined BrushedTitanium C-clamps + safety shackle loops (max_y == 0.000!)
+    for cx in (-1.050, 1.050):
+        # Anodized spreader riser connecting top truss beam (Y=-0.091) to clamp saddle (Y=-0.045)
+        b.add_beveled_box(
+            center=(cx, -0.072, 0.0), size=(0.088, 0.048, 0.072),
+            mat="VRV_Mat_AnodizedDark", bevel=0.0, segments=0,
+        )
+        # Machined BrushedTitanium C-clamp block (Y=-0.052 to Y=-0.004)
+        b.add_beveled_box(
+            center=(cx, -0.028, 0.0), size=(0.064, 0.048, 0.064),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.003, segments=1,
+        )
+        # Lathe-turned clamp locking T-knob protruding cleanly to +Z
+        knob_prof = [
+            (0.0, 0.032),
+            (0.012, 0.032),
+            (0.012, 0.044),
+            (0.022, 0.047),
+            (0.022, 0.064),
+            (0.0, 0.064),
+        ]
+        b.add_lathe(knob_prof, center=(cx, -0.028, 0.0), mat="VRV_Mat_BrushedTitanium", segs=8, axis="Z")
+        # Forged BrushedTitanium safety shackle loop (center Y=-0.026, outer R=0.026 -> crown flush at exact Y=0.000!)
+        shackle_prof = [
+            (0.018, -0.0055),
+            (0.026, -0.0055),
+            (0.026, +0.0055),
+            (0.018, +0.0055),
+        ]
+        b.add_lathe(shackle_prof, center=(cx - 0.058, -0.026, 0.0), mat="VRV_Mat_BrushedTitanium", segs=12, axis="Z", close_loop=True)
+        # SatinBrass forged shackle load pin
+        b.add_tube((cx - 0.058, -0.050, -0.018), (cx - 0.058, -0.050, 0.018), 0.007, "VRV_Mat_SatinBrass", segs=6)
+
+    # 4. Wide 2.800m x 1.240m 2:1 Center Banner Display Face (VRV_Mat_DarkGlass EXCLUSIVE, planar UV 0..1!)
+    b.add_planar_uv_slab(
+        center=(0.0, -0.840, -0.064), size=(2.800, 1.240, 0.012),
+        mat="VRV_Mat_DarkGlass", uv_face="-Z", sub_u=2, sub_v=1,
+    )
+
+    # 5. Flanking 0.720m x 0.720m Circular/Beveled Side Logo Badges (X = +-1.440 -> outer edge +-1.800m exact!)
+    for sx in (-1.0, 1.0):
+        bx = sx * 1.440
+        by = -0.840
+        # Anodized outrigger pod housing bridging truss upright to circular medallion
+        b.add_beveled_box(
+            center=(bx - sx * 0.04, by, -0.072), size=(0.340, 0.340, 0.048),
+            mat="VRV_Mat_AnodizedDark", bevel=0.0, segments=0,
+        )
+        # Sculpted SatinBrass stepped outer ring (OD = 0.720m -> r_outer = 0.360m!)
+        brass_ring = [
+            (0.285, -0.014),
+            (0.360, -0.006),
+            (0.360, +0.016),
+            (0.285, +0.016),
+        ]
+        b.add_lathe(brass_ring, center=(bx, by, -0.106), mat="VRV_Mat_SatinBrass", segs=16, axis="Z", close_loop=True)
+        # 4 SatinBrass radial bezel accent pins on each medallion
+        for ang_deg in (45.0, 135.0, 225.0, 315.0):
+            ar = math.radians(ang_deg)
+            px = bx + 0.324 * math.cos(ar)
+            py = by + 0.324 * math.sin(ar)
+            b.add_tube((px, py, -0.108), (px, py, -0.120), 0.011, "VRV_Mat_SatinBrass", segs=5)
+        # Circular planar 0..1 UV Logo Face (VRV_Mat_AcousticGrille EXCLUSIVE slot!)
+        b.add_planar_uv_disk(
+            center=(bx, by, -0.106), radius=0.290, depth=0.014,
+            mat="VRV_Mat_AcousticGrille", segs=16,
+        )
+
+    # 6. Dual horizontal upper & lower neon accent strips (ColorA = EmissiveCyan, ColorB = EmissiveMagenta)
+    # Upper horizontal accent strip (ColorA)
+    b.add_beveled_box(
+        center=(0.0, -0.172, -0.092), size=(2.880, 0.018, 0.016),
+        mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+    )
+    b.add_beveled_box(
+        center=(0.0, -0.120, -0.086), size=(2.600, 0.009, 0.010),
+        mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+    )
+    # Lower horizontal accent strip (ColorB)
+    b.add_beveled_box(
+        center=(0.0, -1.494, -0.086), size=(2.880, 0.018, 0.016),
+        mat="VRV_Mat_EmissiveMagenta", bevel=0.002, segments=1,
+    )
+    b.add_beveled_box(
+        center=(0.0, -1.536, -0.078), size=(2.600, 0.009, 0.010),
+        mat="VRV_Mat_EmissiveMagenta", bevel=0.0, segments=0,
+    )
+
+    mount = {
+        "pivot": "Top hoist clamp pivot at (0, 0, 0); max_y == 0.000, width 3.600m, height 1.550m, facing -Z",
+        "size_m": [3.600, 1.550, 0.236],
+        "hoist_clamp_xs": [-1.050, 1.050],
+        "center_banner_face": {
+            "size_m": [2.800, 1.240],
+            "center_local": [0.0, -0.840, -0.070],
+            "uv_mapping": "Exact planar u=0..1, v=0..1 facing -Z",
+            "exclusive_slot": "VRV_Mat_DarkGlass",
+        },
+        "side_logo_badges": {
+            "diameter_m": 0.720,
+            "centers_local": [[-1.440, -0.840, -0.113], [1.440, -0.840, -0.113]],
+            "uv_mapping": "Exact planar u=0..1, v=0..1 circular disk facing -Z",
+            "exclusive_slot": "VRV_Mat_AcousticGrille",
+        },
+        "color_slots": {
+            "color_a": "VRV_Mat_EmissiveCyan",
+            "color_b": "VRV_Mat_EmissiveMagenta",
+        },
+        "material_slots": list(b.material_names),
+    }
+    return b, mount
+
+
+def build_brand_venue_console():
+    """
+    26. VRV_Brand_VenueConsole.fbx (~1,100-1,500 tris)
+    Compact sculpted Event Branding & Venue Theme Control Podium:
+    - Floor-grounded min_y == 0.000, exact 0.940m W x 1.280m H x 0.580m D, facing -Z
+    - Weighted chamfered VRV_Mat_AnodizedDark base plinth
+    - VRV_Mat_WalnutWood & VRV_Mat_BrushedTitanium upright pedestal spine + VRV_Mat_SatinBrass corner inlays
+    - Front 0.560m x 0.240m Logo/Ticker Trim Fascia (VRV_Mat_DarkGlass EXCLUSIVE slot, planar UV 0..1)
+    - Dual neon status strips (VRV_Mat_EmissiveCyan + VRV_Mat_EmissiveMagenta)
+    - Ergonomic 22-deg angled upper UI bezel (VRV_Mat_AnodizedDark + MatteChassis backing)
+    """
+    b = UnityMeshBuilder("VRV_Brand_VenueConsole")
+
+    # 1. Weighted chamfered AnodizedDark base plinth (exact 0.940m W x 0.084m H x 0.580m D, min_y == 0.000!)
+    b.add_beveled_box(
+        center=(0.0, 0.042, 0.0), size=(0.940, 0.084, 0.580),
+        mat="VRV_Mat_AnodizedDark", bevel=0.012, segments=2,
+    )
+    # BrushedTitanium plinth step collar
+    b.add_beveled_box(
+        center=(0.0, 0.092, 0.0), size=(0.820, 0.018, 0.460),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.004, segments=1,
+    )
+
+    # 2. Sculpted WalnutWood upright side cheeks sweeping gracefully upward & back (Y = 0.098 .. 1.020)
+    cheek_profile = [
+        (-0.195, 0.098),
+        (0.195, 0.098),
+        (0.165, 1.010),
+        (-0.155, 0.985),
+        (-0.205, 0.520),
+    ]
+    for sx in (-1.0, 1.0):
+        b.add_prism_extrude(
+            cheek_profile, depth=0.064, center=(sx * 0.320, 0.0, 0.0),
+            mat="VRV_Mat_WalnutWood", axis="X", bevel=0.008, segments=2,
+        )
+        # SatinBrass vertical corner inlay strips on front & rear edges of walnut cheeks
+        b.add_beveled_box(
+            center=(sx * 0.354, 0.545, -0.172), size=(0.012, 0.850, 0.014),
+            mat="VRV_Mat_SatinBrass", bevel=0.002, segments=1,
+        )
+        b.add_beveled_box(
+            center=(sx * 0.354, 0.545, 0.165), size=(0.012, 0.850, 0.014),
+            mat="VRV_Mat_SatinBrass", bevel=0.002, segments=1,
+        )
+
+    # 3. BrushedTitanium central upright pedestal spine (between walnut cheeks)
+    b.add_beveled_box(
+        center=(0.0, 0.545, 0.005), size=(0.576, 0.890, 0.310),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.008, segments=1,
+    )
+    # Rear AnodizedDark ventilated service access panel (+Z) with horizontal louver ribs
+    b.add_beveled_box(
+        center=(0.0, 0.520, 0.162), size=(0.440, 0.720, 0.016),
+        mat="VRV_Mat_AnodizedDark", bevel=0.004, segments=1,
+    )
+    for ry in (0.280, 0.340, 0.400):
+        b.add_beveled_box(
+            center=(0.0, ry, 0.172), size=(0.320, 0.014, 0.008),
+            mat="VRV_Mat_BrushedTitanium", bevel=0.0, segments=0,
+        )
+
+    # SatinBrass horizontal collar trim bar below upper angled console head
+    b.add_beveled_box(
+        center=(0.0, 0.992, -0.010), size=(0.740, 0.018, 0.350),
+        mat="VRV_Mat_SatinBrass", bevel=0.003, segments=1,
+    )
+
+    # 4. Lower front apron recessed MatteChassis bay + 3 WalnutWood vertical acoustic slats
+    b.add_beveled_box(
+        center=(0.0, 0.345, -0.154), size=(0.556, 0.440, 0.016),
+        mat="VRV_Mat_MatteChassis", bevel=0.002, segments=1,
+    )
+    for wx in (-0.160, 0.0, 0.160):
+        b.add_beveled_box(
+            center=(wx, 0.345, -0.166), size=(0.044, 0.410, 0.016),
+            mat="VRV_Mat_WalnutWood", bevel=0.003, segments=1,
+        )
+
+    # 5. Front 0.560m x 0.240m Logo / Ticker Trim Fascia (VRV_Mat_DarkGlass EXCLUSIVE, planar UV 0..1!)
+    b.add_hollow_frame(
+        inner_w=0.560, inner_h=0.240, border_w=0.026, border_h=0.024, depth=0.026,
+        center=(0.0, 0.740, -0.168), mat="VRV_Mat_BrushedTitanium",
+        bevel=0.004, segments=1, front_inset_w=0.005, front_inset_h=0.005,
+    )
+    b.add_planar_uv_slab(
+        center=(0.0, 0.740, -0.162), size=(0.560, 0.240, 0.012),
+        mat="VRV_Mat_DarkGlass", uv_face="-Z", sub_u=2, sub_v=1,
+    )
+
+    # 6. Dual neon status strips (ColorA = EmissiveCyan, ColorB = EmissiveMagenta)
+    # Left & right vertical status light blades + fascia accent bars + front plinth underglow
+    for sx in (-1.0, 1.0):
+        b.add_beveled_box(
+            center=(sx * 0.298, 0.545, -0.172), size=(0.009, 0.760, 0.010),
+            mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+        )
+        b.add_beveled_box(
+            center=(sx * 0.282, 0.345, -0.166), size=(0.007, 0.380, 0.008),
+            mat="VRV_Mat_EmissiveMagenta", bevel=0.0, segments=0,
+        )
+    b.add_beveled_box(
+        center=(0.0, 0.876, -0.178), size=(0.560, 0.009, 0.010),
+        mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+    )
+    b.add_beveled_box(
+        center=(0.0, 0.604, -0.178), size=(0.560, 0.009, 0.010),
+        mat="VRV_Mat_EmissiveMagenta", bevel=0.0, segments=0,
+    )
+    b.add_beveled_box(
+        center=(0.0, 0.036, -0.282), size=(0.720, 0.010, 0.012),
+        mat="VRV_Mat_EmissiveCyan", bevel=0.0, segments=0,
+    )
+
+    # 7. Ergonomic 22-deg angled upper UI bezel (VRV_Mat_AnodizedDark, top crest exact Y = 1.280m!)
+    tilt_deg = 22.0
+    tilt_rad = math.radians(tilt_deg)
+    # Outer bezel height = 0.410m, depth = 0.044m -> max rotated dy = 0.205*cos(22) + 0.022*sin(22) = 0.1983m
+    # With bevel=0.006 (~0.0018m corner trim), center Y = 1.0835m yields top crest exact 1.2800m!
+    ui_center = (0.0, 1.0835, -0.024)
+    b.add_hollow_frame(
+        inner_w=0.740, inner_h=0.330, border_w=0.048, border_h=0.040, depth=0.044,
+        center=ui_center, mat="VRV_Mat_AnodizedDark",
+        bevel=0.006, segments=2, rot=(tilt_deg, 0.0, 0.0),
+        front_inset_w=0.008, front_inset_h=0.008,
+    )
+    # Recessed MatteChassis UI backing plate inside 22-deg bezel (NOT DarkGlass!)
+    b.add_beveled_box(
+        center=(0.0, 1.0835 + 0.006 * math.sin(tilt_rad), -0.024 + 0.006 * math.cos(tilt_rad)),
+        size=(0.748, 0.338, 0.022),
+        mat="VRV_Mat_MatteChassis", bevel=0.003, segments=1, rot=(tilt_deg, 0.0, 0.0),
+    )
+    # Rear BrushedTitanium angled UI cowl shell
+    b.add_beveled_box(
+        center=(0.0, 1.074, 0.004), size=(0.720, 0.310, 0.036),
+        mat="VRV_Mat_BrushedTitanium", bevel=0.006, segments=1, rot=(tilt_deg, 0.0, 0.0),
+    )
+    # SatinBrass lower stylus / wrist-rest lip along bottom edge of UI bezel
+    b.add_beveled_box(
+        center=(0.0, 1.0835 - 0.186 * math.cos(tilt_rad) - 0.018 * math.sin(tilt_rad),
+                -0.024 - 0.186 * math.sin(tilt_rad) - 0.018 * math.cos(tilt_rad)),
+        size=(0.760, 0.022, 0.026),
+        mat="VRV_Mat_SatinBrass", bevel=0.003, segments=1, rot=(tilt_deg, 0.0, 0.0),
+    )
+
+    normal_22 = (0.0, math.sin(tilt_rad), -math.cos(tilt_rad))
+    mount = {
+        "pivot": "Floor-grounded at bottom center (X=0, Y=0, Z=0); min_y == 0.000, facing -Z",
+        "size_m": [0.940, 1.280, 0.580],
+        "fascia_display_face": {
+            "size_m": [0.560, 0.240],
+            "center_local": [0.0, 0.740, -0.168],
+            "uv_mapping": "Exact planar u=0..1, v=0..1 facing -Z",
+            "exclusive_slot": "VRV_Mat_DarkGlass",
+        },
+        "ui_canvas_mount": {
+            "localPosition": [
+                round(ui_center[0] + normal_22[0] * 0.016, 4),
+                round(ui_center[1] + normal_22[1] * 0.016, 4),
+                round(ui_center[2] + normal_22[2] * 0.016, 4),
+            ],
+            "localRotation": [22.0, 0.0, 0.0],
+            "clear_aperture": [0.740, 0.330],
+            "normal": [round(c, 4) for c in normal_22],
+        },
+        "color_slots": {
+            "color_a": "VRV_Mat_EmissiveCyan",
+            "color_b": "VRV_Mat_EmissiveMagenta",
+        },
+        "material_slots": list(b.material_names),
+    }
+    return b, mount
+
+
 MODEL_REGISTRY = [
     ("VRV_ModernGlass_Frame", build_modern_glass_frame, 1.0),
     ("VRV_ModernGlass_Soundbar", build_modern_glass_soundbar, 1.0),
@@ -3656,6 +4175,10 @@ MODEL_REGISTRY = [
     ("VRV_Light_LedStrobeBar", build_light_led_strobe_bar, 1.0),
     ("VRV_Light_Dancefloor_Tile", build_light_dancefloor_tile, 0.5),
     ("VRV_Light_TrussBridge_6m", build_light_truss_bridge_6m, 0.5),
+    # v2.6.0 Live Room Branding Atlas & Venue Theme Hardware Models (3 sculpted PBR models)
+    ("VRV_Brand_WallSign", build_brand_wall_sign, 1.0),
+    ("VRV_Brand_StageBanner", build_brand_stage_banner, 1.0),
+    ("VRV_Brand_VenueConsole", build_brand_venue_console, 1.0),
 ]
 
 
@@ -3729,6 +4252,26 @@ def audit_reimported_fbx(fbx_path: Path) -> dict:
         uxs.append(u.x)
         uys.append(u.y)
         uzs.append(u.z)
+
+    uv_slot_bounds = {}
+    uv_layer = bm.loops.layers.uv.active
+    if uv_layer is not None:
+        mat_list = [m.name.split(".")[0] if m else "" for m in o.data.materials]
+        for f in bm.faces:
+            if 0 <= f.material_index < len(mat_list):
+                mname = mat_list[f.material_index]
+                us = [l[uv_layer].uv[0] for l in f.loops]
+                vs = [l[uv_layer].uv[1] for l in f.loops]
+                if mname not in uv_slot_bounds:
+                    uv_slot_bounds[mname] = [min(us), max(us), min(vs), max(vs)]
+                else:
+                    b0 = uv_slot_bounds[mname]
+                    b0[0] = min(b0[0], min(us))
+                    b0[1] = max(b0[1], max(us))
+                    b0[2] = min(b0[2], min(vs))
+                    b0[3] = max(b0[3], max(vs))
+        for k, v in uv_slot_bounds.items():
+            uv_slot_bounds[k] = [round(x, 4) for x in v]
     bm.free()
 
     # Also verify raw FBX binary has zero Lcl Rotation & matches Unity (-x, y, z) bbox!
@@ -3773,6 +4316,7 @@ def audit_reimported_fbx(fbx_path: Path) -> dict:
         "ngons": ngons,
         "uv_layers": uv_count,
         "materials": [m.name for m in o.data.materials if m is not None],
+        "uv_slot_bounds": uv_slot_bounds,
         "unity_bbox_min": min_u,
         "unity_bbox_max": max_u,
         "unity_size": size_u,
@@ -4467,6 +5011,309 @@ def render_lightshow_contact_sheet(out_dir: Path, sheet_path: Path):
         pass
 
 
+def _make_brand_uv_preview_mat(name: str, mode: str):
+    """Procedural 0..1 planar UV verification shader for Branding contact sheet (poster/banner/logo/fascia)."""
+    mat = bpy.data.materials.new(name=name)
+    if bpy.app.version < (5, 0, 0):
+        mat.use_nodes = True
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    uv_node = nt.nodes.new("ShaderNodeUVMap")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(uv_node.outputs["UV"], sep.inputs["Vector"])
+
+    # Clean studio grid inside [0, 1] UV space so stretching/clipping is immediately obvious
+    brick = nt.nodes.new("ShaderNodeTexBrick")
+    brick.offset = 0.0
+    if mode == "banner":
+        brick.inputs["Scale"].default_value = 4.0
+        brick.inputs["Brick Width"].default_value = 0.5
+        brick.inputs["Row Height"].default_value = 0.5
+        c1 = (0.04, 0.22, 0.34, 1.0)
+        c2 = (0.10, 0.06, 0.22, 1.0)
+        glow_col = (0.08, 0.88, 1.0, 1.0)
+    elif mode == "logo":
+        brick.inputs["Scale"].default_value = 6.0
+        brick.inputs["Brick Width"].default_value = 1.0
+        brick.inputs["Row Height"].default_value = 1.0
+        c1 = (0.14, 0.08, 0.22, 1.0)
+        c2 = (0.04, 0.16, 0.28, 1.0)
+        glow_col = (0.98, 0.18, 0.68, 1.0)
+    elif mode == "fascia":
+        brick.inputs["Scale"].default_value = 4.0
+        brick.inputs["Brick Width"].default_value = 0.5
+        brick.inputs["Row Height"].default_value = 1.0
+        c1 = (0.05, 0.16, 0.26, 1.0)
+        c2 = (0.14, 0.05, 0.18, 1.0)
+        glow_col = (0.08, 0.88, 1.0, 1.0)
+    else:  # poster 1:1
+        brick.inputs["Scale"].default_value = 6.0
+        brick.inputs["Brick Width"].default_value = 1.0
+        brick.inputs["Row Height"].default_value = 1.0
+        c1 = (0.05, 0.14, 0.26, 1.0)
+        c2 = (0.12, 0.06, 0.24, 1.0)
+        glow_col = (0.96, 0.20, 0.72, 1.0)
+
+    brick.inputs["Mortar Size"].default_value = 0.03
+    brick.inputs["Mortar Smooth"].default_value = 0.02
+    brick.inputs["Color1"].default_value = c1
+    brick.inputs["Color2"].default_value = c2
+    brick.inputs["Mortar"].default_value = (0.16, 0.42, 0.56, 1.0)
+    nt.links.new(uv_node.outputs["UV"], brick.inputs["Vector"])
+
+    # Concentric ring centered at UV (0.5, 0.5) to prove exact 0..1 centering
+    sub_c = nt.nodes.new("ShaderNodeVectorMath")
+    sub_c.operation = "SUBTRACT"
+    sub_c.inputs[1].default_value = (0.5, 0.5, 0.0)
+    nt.links.new(uv_node.outputs["UV"], sub_c.inputs[0])
+
+    vlen = nt.nodes.new("ShaderNodeVectorMath")
+    vlen.operation = "LENGTH"
+    nt.links.new(sub_c.outputs["Vector"], vlen.inputs[0])
+
+    ring_ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ring_ramp.color_ramp.elements[0].position = 0.0
+    ring_ramp.color_ramp.elements[0].color = (0.15, 0.15, 0.15, 1.0)
+    e1 = ring_ramp.color_ramp.elements.new(0.24)
+    e1.color = (1.0, 1.0, 1.0, 1.0)
+    e2 = ring_ramp.color_ramp.elements.new(0.32)
+    e2.color = (0.18, 0.18, 0.18, 1.0)
+    e3 = ring_ramp.color_ramp.elements.new(0.45)
+    e3.color = (0.85, 0.85, 0.85, 1.0)
+    ring_ramp.color_ramp.elements[4].position = 0.50
+    ring_ramp.color_ramp.elements[4].color = (0.10, 0.10, 0.10, 1.0)
+    nt.links.new(vlen.outputs["Value"], ring_ramp.inputs["Fac"])
+
+    mix_col = nt.nodes.new("ShaderNodeMix")
+    mix_col.data_type = "RGBA"
+    nt.links.new(ring_ramp.outputs["Color"], mix_col.inputs["Factor"])
+    nt.links.new(brick.outputs["Color"], mix_col.inputs["A"])
+    mix_col.inputs["B"].default_value = glow_col
+
+    bsdf.inputs["Roughness"].default_value = 0.10
+    bsdf.inputs["Metallic"].default_value = 0.12
+    nt.links.new(mix_col.outputs["Result"], bsdf.inputs["Base Color"])
+    if "Emission Color" in bsdf.inputs:
+        nt.links.new(mix_col.outputs["Result"], bsdf.inputs["Emission Color"])
+    if "Emission Strength" in bsdf.inputs:
+        bsdf.inputs["Emission Strength"].default_value = 1.6
+    return mat
+
+
+def render_brand_contact_sheet(out_dir: Path, sheet_path: Path):
+    """
+    Render a crisp 1920x1080 (3x2) Blender 5.3 Studio Contact Sheet PNG showcasing all 3
+    v2.6.0 Live Room Branding & Venue Theme sculpted PBR models with procedural 0..1 UV
+    verification textures, front 3/4 heroes (top row) and rear/angle/lineup views (bottom row).
+    """
+    import tempfile
+
+    pw, ph = 624, 516
+    tmp_dir = Path(tempfile.mkdtemp(prefix="vrv_brandsheet_"))
+    panel_files = []
+
+    def spawn_fbx(model_name, local_pos_u, local_rot_u=(0.0, 0.0, 0.0), mats=None, slot_overrides=None):
+        fbx_p = out_dir / f"{model_name}.fbx"
+        before = set(bpy.context.scene.objects)
+        bpy.ops.import_scene.fbx(filepath=str(fbx_p))
+        added = [o for o in bpy.context.scene.objects if o not in before]
+        holder = bpy.data.objects.new(f"Holder_{model_name}", None)
+        bpy.context.collection.objects.link(holder)
+        holder.location = u2b(*local_pos_u)
+        holder.rotation_mode = "XYZ"
+        holder.rotation_euler = (math.radians(local_rot_u[0]), 0.0, -math.radians(local_rot_u[1]))
+        for o in added:
+            if o.type == "MESH" and mats:
+                for sl_idx, m in enumerate(o.data.materials):
+                    if m is not None:
+                        base_n = m.name.split(".")[0]
+                        if slot_overrides and base_n in slot_overrides:
+                            o.data.materials[sl_idx] = slot_overrides[base_n]
+                        elif base_n in mats:
+                            o.data.materials[sl_idx] = mats[base_n]
+            o.parent = holder
+        return holder
+
+    def setup_panel(cam_u, target_u, lens, floor_y=0.0, show_wall=False, wall_z=0.002):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        scene = bpy.context.scene
+        scene.render.engine = "BLENDER_EEVEE"
+        if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
+            scene.eevee.taa_render_samples = 64
+        scene.render.resolution_x = pw
+        scene.render.resolution_y = ph
+        scene.render.resolution_percentage = 100
+        scene.render.image_settings.file_format = "PNG"
+
+        world = bpy.data.worlds.new("BrandStudioWorld")
+        scene.world = world
+        if bpy.app.version < (5, 0, 0):
+            world.use_nodes = True
+        bg = world.node_tree.nodes.get("Background") if world.node_tree else None
+        if bg:
+            bg.inputs["Color"].default_value = (0.042, 0.052, 0.072, 1.0)
+            bg.inputs["Strength"].default_value = 1.0
+
+        mats = create_materials()
+        bpy.ops.mesh.primitive_plane_add(size=24.0, location=(0.0, 0.0, floor_y - 0.002))
+        fl = bpy.context.active_object
+        fm = bpy.data.materials.new("StudioFloor")
+        if bpy.app.version < (5, 0, 0):
+            fm.use_nodes = True
+        fb = fm.node_tree.nodes.get("Principled BSDF") if fm.node_tree else None
+        if fb:
+            fb.inputs["Base Color"].default_value = (0.068, 0.078, 0.098, 1.0)
+            fb.inputs["Roughness"].default_value = 0.48
+            fb.inputs["Metallic"].default_value = 0.14
+        fl.data.materials.append(fm)
+
+        if show_wall:
+            bpy.ops.mesh.primitive_plane_add(size=10.0, location=(0.0, -wall_z, 2.0), rotation=(math.pi * 0.5, 0.0, 0.0))
+            wall = bpy.context.active_object
+            wm = bpy.data.materials.new("StudioWall")
+            if bpy.app.version < (5, 0, 0):
+                wm.use_nodes = True
+            wb = wm.node_tree.nodes.get("Principled BSDF") if wm.node_tree else None
+            if wb:
+                wb.inputs["Base Color"].default_value = (0.12, 0.135, 0.165, 1.0)
+                wb.inputs["Roughness"].default_value = 0.68
+            wall.data.materials.append(wm)
+
+        def add_area(name, pos_u, energy, size, color):
+            ld = bpy.data.lights.new(name=name, type="AREA")
+            ld.energy = energy
+            ld.size = size
+            ld.color = color
+            lo = bpy.data.objects.new(name=name, object_data=ld)
+            bpy.context.collection.objects.link(lo)
+            lo.location = u2b(*pos_u)
+            lo.rotation_euler = (u2b(*target_u) - lo.location).to_track_quat("-Z", "Y").to_euler()
+
+        cam_dist = (Vector(cam_u) - Vector(target_u)).length
+        e_scale = max(0.22, (cam_dist / 3.2) ** 2)
+        tx, ty, tz = target_u
+        add_area("KeyLight", (tx - cam_dist * 0.85, ty + cam_dist * 0.95, tz - cam_dist * 0.85), 980 * e_scale, cam_dist * 0.65, (1.0, 0.97, 0.93))
+        add_area("FillLight", (tx + cam_dist * 1.05, ty + cam_dist * 0.55, tz - cam_dist * 0.80), 520 * e_scale, cam_dist * 0.90, (0.76, 0.88, 1.0))
+        add_area("RimLight", (tx + cam_dist * 0.15, ty + cam_dist * 1.15, tz + cam_dist * 0.95), 760 * e_scale, cam_dist * 0.70, (0.84, 0.94, 1.0))
+
+        cd = bpy.data.cameras.new("StudioCam")
+        cd.lens = lens
+        cd.clip_start = 0.01
+        cd.clip_end = 100.0
+        co = bpy.data.objects.new("StudioCam", cd)
+        bpy.context.collection.objects.link(co)
+        co.location = u2b(*cam_u)
+        co.rotation_euler = (u2b(*target_u) - co.location).to_track_quat("-Z", "Y").to_euler()
+        scene.camera = co
+        return scene, mats
+
+    # --- PANEL 1: VRV_Brand_WallSign Front 3/4 (Wall-Mounted at Z=0.000 + 1:1 Poster UV Preview) ---
+    scene, mats = setup_panel(cam_u=(-1.25, 1.48, -2.55), target_u=(0.0, 1.38, -0.05), lens=38.0, floor_y=0.0, show_wall=True, wall_z=0.003)
+    poster_prev = _make_brand_uv_preview_mat("PrevPoster", "poster")
+    spawn_fbx("VRV_Brand_WallSign", (0.0, 1.38, 0.0), (0.0, 0.0, 0.0), mats=mats, slot_overrides={"VRV_Mat_DarkGlass": poster_prev})
+    p1 = tmp_dir / "b1_wallsign_front.png"
+    scene.render.filepath = str(p1)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p1)
+
+    # --- PANEL 2: VRV_Brand_StageBanner Front 3/4 (Top Truss Pipe + C-Clamps + 2:1 Banner + 0.72m Brass Logo Badges) ---
+    scene, mats = setup_panel(cam_u=(-1.95, 2.38, -4.45), target_u=(0.0, 2.05, 0.0), lens=36.0, floor_y=0.0)
+    banner_prev = _make_brand_uv_preview_mat("PrevBanner", "banner")
+    logo_prev = _make_brand_uv_preview_mat("PrevLogo", "logo")
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.024, depth=3.60, location=u2b(0.0, 2.86, 0.0), rotation=(0.0, math.pi * 0.5, 0.0))
+    pipe_obj = bpy.context.active_object
+    pipe_obj.data.materials.append(mats["VRV_Mat_BrushedTitanium"])
+    spawn_fbx(
+        "VRV_Brand_StageBanner", (0.0, 2.84, 0.0), (0.0, 0.0, 0.0),
+        mats=mats, slot_overrides={"VRV_Mat_DarkGlass": banner_prev, "VRV_Mat_AcousticGrille": logo_prev},
+    )
+    p2 = tmp_dir / "b2_stagebanner_front.png"
+    scene.render.filepath = str(p2)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p2)
+
+    # --- PANEL 3: VRV_Brand_VenueConsole Front 3/4 (Floor-Grounded + Walnut/Brass + 0.56x0.24 Fascia + 22-deg UI Bezel) ---
+    scene, mats = setup_panel(cam_u=(-0.95, 1.05, -1.78), target_u=(0.0, 0.66, 0.0), lens=38.0, floor_y=0.0)
+    fascia_prev = _make_brand_uv_preview_mat("PrevFascia", "fascia")
+    spawn_fbx(
+        "VRV_Brand_VenueConsole", (0.0, 0.0, 0.0), (0.0, -8.0, 0.0),
+        mats=mats, slot_overrides={"VRV_Mat_DarkGlass": fascia_prev},
+    )
+    p3 = tmp_dir / "b3_venueconsole_front.png"
+    scene.render.filepath = str(p3)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p3)
+
+    # --- PANEL 4: VRV_Brand_WallSign Rear/Edge 3/4 (Wall Cleat Z=0.000, Chamfered Backbox & Stepped Bezel) ---
+    scene, mats = setup_panel(cam_u=(1.45, 1.48, 2.25), target_u=(0.0, 1.38, -0.04), lens=38.0, floor_y=0.0)
+    spawn_fbx("VRV_Brand_WallSign", (0.0, 1.38, 0.0), (0.0, 0.0, 0.0), mats=mats)
+    p4 = tmp_dir / "b4_wallsign_rear.png"
+    scene.render.filepath = str(p4)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p4)
+
+    # --- PANEL 5: VRV_Brand_StageBanner Rear/Top C-Clamps & Truss Lacing + Brass Badge Close-Up ---
+    scene, mats = setup_panel(cam_u=(2.15, 2.95, 3.65), target_u=(0.0, 2.15, 0.0), lens=36.0, floor_y=0.0)
+    spawn_fbx("VRV_Brand_StageBanner", (0.0, 2.84, 0.0), (0.0, 0.0, 0.0), mats=mats)
+    p5 = tmp_dir / "b5_stagebanner_rear.png"
+    scene.render.filepath = str(p5)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p5)
+
+    # --- PANEL 6: Complete 3-Model Scale & Venue Ensemble Lineup ---
+    scene, mats = setup_panel(cam_u=(-1.55, 1.85, -6.30), target_u=(-0.25, 1.48, 0.0), lens=35.0, floor_y=0.0, show_wall=True, wall_z=0.58)
+    poster_prev = _make_brand_uv_preview_mat("PrevPosterAll", "poster")
+    banner_prev = _make_brand_uv_preview_mat("PrevBannerAll", "banner")
+    logo_prev = _make_brand_uv_preview_mat("PrevLogoAll", "logo")
+    fascia_prev = _make_brand_uv_preview_mat("PrevFasciaAll", "fascia")
+    spawn_fbx("VRV_Brand_StageBanner", (0.15, 3.15, 0.25), (0.0, 0.0, 0.0), mats=mats, slot_overrides={"VRV_Mat_DarkGlass": banner_prev, "VRV_Mat_AcousticGrille": logo_prev})
+    spawn_fbx("VRV_Brand_WallSign", (-2.10, 1.35, 0.56), (0.0, 0.0, 0.0), mats=mats, slot_overrides={"VRV_Mat_DarkGlass": poster_prev})
+    spawn_fbx("VRV_Brand_VenueConsole", (1.25, 0.0, -0.65), (0.0, -22.0, 0.0), mats=mats, slot_overrides={"VRV_Mat_DarkGlass": fascia_prev})
+    p6 = tmp_dir / "b6_ensemble_lineup.png"
+    scene.render.filepath = str(p6)
+    bpy.ops.render.render(write_still=True)
+    panel_files.append(p6)
+
+    # Composite exact 1920x1080 (3x2) studio contact sheet PNG
+    cols, rows = 3, 2
+    gap_x, gap_y = 12, 16
+    total_w = cols * pw + (cols + 1) * gap_x  # 3*624 + 4*12 = 1920 exact
+    total_h = rows * ph + (rows + 1) * gap_y  # 2*516 + 3*16 = 1080 exact
+
+    sheet_img = bpy.data.images.new("BrandContactSheet", width=total_w, height=total_h, alpha=False)
+    bg_pixel = [0.045, 0.055, 0.078, 1.0]
+    buf = bg_pixel * (total_w * total_h)
+
+    for idx, pfile in enumerate(panel_files):
+        img = bpy.data.images.load(str(pfile))
+        src = list(img.pixels)
+        col = idx % cols
+        row = idx // cols
+        dest_x0 = gap_x + col * (pw + gap_x)
+        dest_y0 = gap_y + (rows - 1 - row) * (ph + gap_y)
+        for y in range(ph):
+            src_row_start = y * pw * 4
+            dst_row_start = ((dest_y0 + y) * total_w + dest_x0) * 4
+            buf[dst_row_start:dst_row_start + pw * 4] = src[src_row_start:src_row_start + pw * 4]
+        bpy.data.images.remove(img)
+
+    sheet_img.pixels.foreach_set(buf)
+    sheet_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet_img.filepath_raw = str(sheet_path)
+    sheet_img.file_format = "PNG"
+    sheet_img.save()
+
+    for pfile in panel_files:
+        try:
+            pfile.unlink()
+        except OSError:
+            pass
+    try:
+        tmp_dir.rmdir()
+    except OSError:
+        pass
+
+
 def parse_args():
     argv = sys.argv
     if "--" in argv:
@@ -4481,11 +5328,13 @@ def parse_args():
         / "Prefabs"
         / "Models"
     )
-    parser = argparse.ArgumentParser(description="Generate VR-Video v2.5.0 sculpted 3D FBX models (23 total).")
+    parser = argparse.ArgumentParser(description="Generate VR-Video v2.6.0 sculpted 3D FBX models (26 total).")
     parser.add_argument("--out", default=default_out, help="Output directory for .fbx models.")
     parser.add_argument("--manifest", default="", help="Optional path to write JSON geometry/mount manifest.")
     parser.add_argument("--render-sheet", default="", help="Optional path to render 3x2 core 15-model contact sheet PNG.")
     parser.add_argument("--render-lightshow-sheet", default="", help="Optional path to render 2048x1152 v2.5.0 8-model lightshow contact sheet PNG.")
+    parser.add_argument("--render-brand-sheet", default="", help="Optional path to render 1920x1080 v2.6.0 3-model branding contact sheet PNG.")
+    parser.add_argument("--only", default="", help="Optional comma-separated model names to generate/audit.")
     return parser.parse_args(argv)
 
 
@@ -4515,7 +5364,11 @@ def main():
     total_bytes = 0
     audit_errors = []
 
+    only_set = {s.strip() for s in args.only.split(",") if s.strip()} if args.only else None
+
     for model_name, builder_fn, uv_scale in MODEL_REGISTRY:
+        if only_set is not None and model_name not in only_set:
+            continue
         bpy.ops.wm.read_factory_settings(use_empty=True)
         mats = create_materials()
         builder, mount_info = builder_fn()
@@ -4544,13 +5397,36 @@ def main():
             "VRV_ModernGlass_Soundbar", "VRV_ModernGlass_Pedestal", "VRV_Cinema_Podium",
             "VRV_StudioSpeakerTower", "VRV_Club_TrussStage", "VRV_Club_DJBooth",
             "VRV_Club_SubStack", "VRV_PortableTablet_Dock", "VRV_SecondaryMonitor",
-            "VRV_TabletopQrStand", "VRV_Light_Dancefloor_Tile",
+            "VRV_TabletopQrStand", "VRV_Light_Dancefloor_Tile", "VRV_Brand_VenueConsole",
         }
-        wall_models = {"VRV_WallTV_Frame", "VRV_WallControlDock", "VRV_Light_LedStrobeBar"}
+        wall_models = {"VRV_WallTV_Frame", "VRV_WallControlDock", "VRV_Light_LedStrobeBar", "VRV_Brand_WallSign"}
         if model_name in floor_models and abs(audit["unity_bbox_min"][1]) > 0.001:
             audit_errors.append(f"[{model_name}] Floor pivot min_y={audit['unity_bbox_min'][1]} != 0.000!")
         if model_name in wall_models and abs(audit["unity_bbox_max"][2]) > 0.001:
             audit_errors.append(f"[{model_name}] Wall pivot max_z={audit['unity_bbox_max'][2]} != 0.000!")
+        if model_name == "VRV_Brand_WallSign":
+            if abs(audit["unity_size"][0] - 1.560) > 0.004 or abs(audit["unity_size"][1] - 1.840) > 0.004:
+                audit_errors.append(f"[{model_name}] WallSign size {audit['unity_size']} != 1.560 x 1.840m!")
+            dg_uv = audit["uv_slot_bounds"].get("VRV_Mat_DarkGlass")
+            if dg_uv != [0.0, 1.0, 0.0, 1.0]:
+                audit_errors.append(f"[{model_name}] Poster UV bounds {dg_uv} != [0.0, 1.0, 0.0, 1.0]!")
+        if model_name == "VRV_Brand_StageBanner":
+            if abs(audit["unity_bbox_max"][1]) > 0.001 or abs(audit["unity_bbox_min"][1] + 1.550) > 0.004:
+                audit_errors.append(f"[{model_name}] StageBanner Y span {audit['unity_bbox_min'][1]}..{audit['unity_bbox_max'][1]} != -1.550..0.000!")
+            if abs(audit["unity_size"][0] - 3.600) > 0.004:
+                audit_errors.append(f"[{model_name}] StageBanner width {audit['unity_size'][0]} != 3.600m!")
+            dg_uv = audit["uv_slot_bounds"].get("VRV_Mat_DarkGlass")
+            if dg_uv != [0.0, 1.0, 0.0, 1.0]:
+                audit_errors.append(f"[{model_name}] Center Banner UV bounds {dg_uv} != [0.0, 1.0, 0.0, 1.0]!")
+            ag_uv = audit["uv_slot_bounds"].get("VRV_Mat_AcousticGrille")
+            if not ag_uv or any(abs(ag_uv[i] - exp) > 0.015 for i, exp in enumerate([0.0, 1.0, 0.0, 1.0])):
+                audit_errors.append(f"[{model_name}] Side Logo UV bounds {ag_uv} != ~[0.0, 1.0, 0.0, 1.0]!")
+        if model_name == "VRV_Brand_VenueConsole":
+            if abs(audit["unity_size"][0] - 0.940) > 0.004 or abs(audit["unity_bbox_max"][1] - 1.280) > 0.004 or abs(audit["unity_size"][2] - 0.580) > 0.004:
+                audit_errors.append(f"[{model_name}] VenueConsole bbox {audit['unity_size']} max_y={audit['unity_bbox_max'][1]} != 0.940 x 1.280 x 0.580m!")
+            dg_uv = audit["uv_slot_bounds"].get("VRV_Mat_DarkGlass")
+            if dg_uv != [0.0, 1.0, 0.0, 1.0]:
+                audit_errors.append(f"[{model_name}] Fascia UV bounds {dg_uv} != [0.0, 1.0, 0.0, 1.0]!")
         if model_name == "VRV_Light_Dancefloor_Tile":
             if abs(audit["unity_bbox_max"][1] - 0.075) > 0.001:
                 audit_errors.append(f"[{model_name}] Top surface max_y={audit['unity_bbox_max'][1]} != 0.075!")
@@ -4584,6 +5460,7 @@ def main():
             "ngons": audit["ngons"],
             "uv_layers": audit["uv_layers"],
             "materials": audit["materials"],
+            "uv_slot_bounds": audit["uv_slot_bounds"],
             "unity_bbox_min": audit["unity_bbox_min"],
             "unity_bbox_max": audit["unity_bbox_max"],
             "unity_size": audit["unity_size"],
@@ -4622,6 +5499,8 @@ def main():
         render_studio_contact_sheet(out_dir, Path(args.render_sheet).resolve())
     if args.render_lightshow_sheet:
         render_lightshow_contact_sheet(out_dir, Path(args.render_lightshow_sheet).resolve())
+    if args.render_brand_sheet:
+        render_brand_contact_sheet(out_dir, Path(args.render_brand_sheet).resolve())
 
 
 if __name__ == "__main__":

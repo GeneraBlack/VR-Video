@@ -90,6 +90,7 @@ namespace VRVideo
 
         private Texture _coverTexture;
         private Texture _customIdleTexture;
+        private int _idleBrandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
         private Texture _activeVideoTexture;
         private int _stereoMode = STEREO_2D;
         private int _aspectMode = ASPECT_AUTO;
@@ -106,6 +107,7 @@ namespace VRVideo
         private int _propVisualizerMode;
         private int _propIsPlaying;
         private int _propHasIdleTex;
+        private int _propIdleBrandingST;
         private int _propProgress;
         private int _propCoverTex;
         private int _propHasCoverTex;
@@ -140,6 +142,7 @@ namespace VRVideo
             _propVisualizerMode = VRCShader.PropertyToID("_VisualizerMode");
             _propIsPlaying = VRCShader.PropertyToID("_VRV_IsPlaying");
             _propHasIdleTex = VRCShader.PropertyToID("_HasIdleTex");
+            _propIdleBrandingST = VRCShader.PropertyToID("_IdleBrandingST");
             _propProgress = VRCShader.PropertyToID("_VRV_Progress");
             _propCoverTex = VRCShader.PropertyToID("_CoverTex");
             _propHasCoverTex = VRCShader.PropertyToID("_HasCoverTex");
@@ -209,7 +212,21 @@ namespace VRVideo
         {
             EnsureInitialized();
             _customIdleTexture = null;
+            _idleBrandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
             _dirty = true;
+        }
+
+        public void SetIdleBrandingLayout(int layout)
+        {
+            EnsureInitialized();
+            int normalized = layout == VRVideoRules.BRANDING_LAYOUT_ATLAS_2048
+                ? VRVideoRules.BRANDING_LAYOUT_ATLAS_2048
+                : VRVideoRules.BRANDING_LAYOUT_SINGLE;
+            if (normalized != _idleBrandingLayout)
+            {
+                _idleBrandingLayout = normalized;
+                _dirty = true;
+            }
         }
 
         public void SetStereoMode(int mode)
@@ -501,6 +518,23 @@ namespace VRVideo
             bool hasCover = _coverTexture != null;
             Vector4 avProTexSt = ResolveAvProTexST();
 
+            Vector4 idleBrandingSt = new Vector4(1f, 1f, 0f, 0f);
+            if (_customIdleTexture != null && _idleBrandingLayout == VRVideoRules.BRANDING_LAYOUT_ATLAS_2048)
+            {
+                float sx;
+                float sy;
+                float ox;
+                float oy;
+                VRVideoRules.GetBrandingSlotUvRect(
+                    VRVideoRules.BRANDING_LAYOUT_ATLAS_2048,
+                    VRVideoRules.BRANDING_SLOT_POSTER,
+                    out sx,
+                    out sy,
+                    out ox,
+                    out oy);
+                idleBrandingSt = new Vector4(sx, sy, ox, oy);
+            }
+
             if (screenRenderers != null)
             {
                 for (int i = 0; i < screenRenderers.Length; i++)
@@ -522,6 +556,7 @@ namespace VRVideo
                     }
                     _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
                     _mpb.SetFloat(_propHasIdleTex, hasIdleTexFlag);
+                    _mpb.SetVector(_propIdleBrandingST, idleBrandingSt);
                     _mpb.SetFloat(_propIsAvPro, isAvProFlag);
                     _mpb.SetVector(_propAvProTexST, avProTexSt);
                     _mpb.SetFloat(_propScreenAspect, screenAspect);
@@ -559,6 +594,7 @@ namespace VRVideo
                     }
                     _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
                     _mpb.SetFloat(_propHasIdleTex, hasIdleTexFlag);
+                    _mpb.SetVector(_propIdleBrandingST, idleBrandingSt);
                     _mpb.SetFloat(_propIsAvPro, isAvProFlag);
                     _mpb.SetVector(_propAvProTexST, avProTexSt);
                     _mpb.SetFloat(_propScreenAspect, screenAspect);
@@ -587,6 +623,7 @@ namespace VRVideo
                     vr.GetPropertyBlock(_mpb);
                     _mpb.SetFloat(_propHasCoverTex, 0f);
                     _mpb.SetFloat(_propHasIdleTex, 0f);
+                    _mpb.SetVector(_propIdleBrandingST, new Vector4(1f, 1f, 0f, 0f));
                     _mpb.SetFloat(_propIsAvPro, 0f);
                     _mpb.SetVector(_propAvProTexST, new Vector4(1f, 1f, 0f, 0f));
                     _mpb.SetFloat(_propScreenAspect, towerAspect);

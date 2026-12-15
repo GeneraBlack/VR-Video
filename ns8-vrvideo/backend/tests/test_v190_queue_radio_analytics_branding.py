@@ -123,7 +123,7 @@ class _MockResolver(MediaResolver):
 
 
 def test_v190_version_settings_and_health_config_flags(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.4.3"
+    assert SERVER_VERSION == "2.6.0"
     assert PROTOCOL_VERSION == 1
 
     defaults = ServerSettings()
@@ -153,14 +153,14 @@ def test_v190_version_settings_and_health_config_flags(tmp_path: Path) -> None:
     )
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "2.4.3"
+        assert health["serverVersion"] == "2.6.0"
         assert health["radioDirectoryEnabled"] is True
         assert health["vocalReductionEnabled"] is False
         assert health["hasIdleBranding"] is False
 
         cfg = client.get("/api/v1/config.json").json()
         _validator("config").validate(cfg)
-        assert cfg["serverVersion"] == "2.4.3"
+        assert cfg["serverVersion"] == "2.6.0"
         assert cfg["hasIdleBranding"] is False
         assert cfg["idleBrandingVersion"] == ""
         assert cfg["radioDirectoryEnabled"] is True
@@ -376,7 +376,8 @@ def test_room_queue_and_policy_http_endpoints(tmp_path: Path) -> None:
         )
         assert r_meta.status_code == 200
         mj = r_meta.json()
-        assert mj == {
+        assert isinstance(mj.get("state"), dict)
+        assert {k: v for k, v in mj.items() if k != "state"} == {
             "ok": True,
             "room": 3,
             "roomLabel": "Watch Party",
@@ -391,9 +392,16 @@ def test_room_queue_and_policy_http_endpoints(tmp_path: Path) -> None:
             "autoDjEffectiveTitle": "",
             "autoDjStartedNow": False,
             "brandingMode": "global",
+            "brandingLayout": "single",
             "brandingVersion": "",
             "brandingSeq": 0,
+            "brandingPinTag": "",
             "hasRoomBranding": False,
+            "venueMode": "default",
+            "brandColorA": "",
+            "brandColorB": "",
+            "eventTitle": "",
+            "eventTicker": "",
         }
 
         # Updating policy without label preserves existing roomLabel

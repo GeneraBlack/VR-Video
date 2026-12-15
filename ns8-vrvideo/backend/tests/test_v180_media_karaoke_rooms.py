@@ -83,7 +83,7 @@ def _strip_ytdlp_prefix(cmd: tuple[str, ...]) -> list[str]:
 
 
 def test_v180_version_and_server_settings_defaults(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.4.3"
+    assert SERVER_VERSION == "2.6.0"
     assert PROTOCOL_VERSION == 1
 
     defaults = ServerSettings()
@@ -114,7 +114,7 @@ def test_v180_version_and_server_settings_defaults(tmp_path: Path) -> None:
     )
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "2.4.3"
+        assert health["serverVersion"] == "2.6.0"
         assert health["abandonedRoomClearMinutes"] == 15
         assert health["enableSpotifyBridge"] is True
         assert health["enableKaraokeLyrics"] is True
@@ -301,7 +301,9 @@ def test_room_meta_endpoint_and_zero_trust_internal_admin_api(tmp_path: Path) ->
             json={"label": "  Karaoke\x00 Night · Group A  "},
         )
         assert r_meta.status_code == 200
-        assert r_meta.json() == {
+        meta_json = r_meta.json()
+        assert isinstance(meta_json.get("state"), dict)
+        assert {k: v for k, v in meta_json.items() if k != "state"} == {
             "ok": True,
             "room": 5,
             "roomLabel": "Karaoke Night · Group A",
@@ -316,9 +318,16 @@ def test_room_meta_endpoint_and_zero_trust_internal_admin_api(tmp_path: Path) ->
             "autoDjEffectiveTitle": "",
             "autoDjStartedNow": False,
             "brandingMode": "global",
+            "brandingLayout": "single",
             "brandingVersion": "",
             "brandingSeq": 0,
+            "brandingPinTag": "",
             "hasRoomBranding": False,
+            "venueMode": "default",
+            "brandColorA": "",
+            "brandColorB": "",
+            "eventTitle": "",
+            "eventTicker": "",
         }
 
         # Lock room 5 with PIN -> meta requires valid PIN

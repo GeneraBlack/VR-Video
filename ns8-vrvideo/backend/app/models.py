@@ -19,6 +19,9 @@ MediaType = Literal["video", "audio", "live"]
 PlaylistKind = Literal["playlist", "live", "radio"]
 ServerListKind = Literal["jellyfin", "plex", "subsonic", "json_catalog", "manual"]
 RoomBrandingMode = Literal["global", "custom", "none"]
+BrandingLayout = Literal["single", "atlas2048"]
+BrandingSlotName = Literal["logo", "poster", "banner"]
+VenueMode = Literal["default", "club", "bar", "cinema", "karaoke", "panel", "expo"]
 AutoDjMode = Literal["global", "custom", "off"]
 ErrorCode = Literal[
     "INVALID_URL",

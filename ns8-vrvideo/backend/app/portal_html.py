@@ -922,6 +922,317 @@ PORTAL_HTML = r"""<!doctype html>
       border-color: rgba(148, 163, 184, 0.30);
       color: var(--muted);
     }
+    .room-branding-badges {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .pill.studio-layout-pill {
+      background: rgba(14, 165, 233, 0.16);
+      border-color: rgba(56, 189, 248, 0.42);
+      color: var(--accent-text);
+    }
+    .studio-live-bar {
+      margin-top: -2px;
+      padding: 7px 9px;
+      border-radius: var(--radius-sm);
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid var(--border-strong);
+      border-left: 4px solid var(--accent);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .studio-live-bar-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .studio-live-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: #f8fafc;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .studio-live-venue {
+      font-size: 0.68rem;
+      flex-shrink: 0;
+    }
+    .studio-live-ticker {
+      font-size: 0.71rem;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .studio-subhead {
+      display: block;
+      font-size: 0.73rem;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+      margin: 2px 0 4px;
+    }
+    .studio-atlas-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .studio-tile {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 6px;
+      min-width: 0;
+    }
+    .studio-tile.has-img {
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .studio-tile.is-pending {
+      border-color: rgba(16, 185, 129, 0.72);
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.24);
+    }
+    .studio-tile-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 3px;
+      min-height: 20px;
+    }
+    .studio-tile-label {
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .studio-tile-clear {
+      width: 20px;
+      height: 20px;
+      min-height: 20px;
+      padding: 0;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      line-height: 1;
+      background: rgba(244, 63, 94, 0.2);
+      border: 1px solid rgba(251, 113, 133, 0.45);
+      color: #fecdd3;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .studio-tile-clear:hover:not(:disabled) {
+      background: rgba(244, 63, 94, 0.36);
+    }
+    .studio-tile-drop {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      border-radius: 6px;
+      background: #060911;
+      border: 1px dashed var(--border-strong);
+      overflow: hidden;
+      cursor: pointer;
+      text-align: center;
+      margin: 0;
+    }
+    .studio-tile-drop:hover {
+      border-color: var(--accent);
+    }
+    .studio-tile-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .studio-tile-empty {
+      font-size: 0.67rem;
+      color: var(--subtle);
+      padding: 2px 4px;
+      line-height: 1.25;
+    }
+    .studio-tile-file {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .studio-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .chip.studio-venue-chip {
+      padding: 4px 9px;
+      font-size: 0.75rem;
+      min-height: 30px;
+    }
+    .studio-color-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 6px;
+      align-items: end;
+    }
+    .studio-color-picker {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin: 0;
+      font-size: 0.74rem;
+      color: var(--muted);
+      min-width: 0;
+    }
+    .studio-color-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--input-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 4px 6px;
+      min-height: 34px;
+    }
+    .studio-color-ctrl input[type="color"] {
+      width: 26px;
+      height: 24px;
+      min-height: 24px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .studio-color-ctrl code {
+      font-size: 0.71rem;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .studio-clear-colors-btn {
+      min-height: 34px;
+      padding: 5px 10px;
+      font-size: 0.74rem;
+    }
+    .studio-palette-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 6px;
+    }
+    .studio-palette-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--surface-elevated);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      min-height: 28px;
+      cursor: pointer;
+    }
+    .studio-palette-btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      color: #f8fafc;
+    }
+    .studio-palette-btn.active {
+      background: var(--accent-soft);
+      border-color: rgba(56, 189, 248, 0.6);
+      color: #f8fafc;
+    }
+    .studio-swatch-pair {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .studio-swatch {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+    }
+    .sw-cyber-a { background: #00E5FF; }
+    .sw-cyber-b { background: #FF1FAD; }
+    .sw-gala-a { background: #F59E0B; }
+    .sw-gala-b { background: #FDE68A; }
+    .sw-emerald-a { background: #10B981; }
+    .sw-emerald-b { background: #06B6D4; }
+    .sw-crimson-a { background: #E11D48; }
+    .sw-crimson-b { background: #F59E0B; }
+    .sw-arctic-a { background: #38BDF8; }
+    .sw-arctic-b { background: #A855F7; }
+    .studio-text-fields {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .studio-text-fields input[type="text"] {
+      min-height: 36px;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+    }
+    .studio-actions-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    @media (max-width: 360px) {
+      .studio-actions-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    button.studio-apply-pending {
+      border-color: rgba(16, 185, 129, 0.68);
+      background: rgba(16, 185, 129, 0.18);
+      color: #d1fae5;
+    }
+    .studio-legacy-wrap {
+      margin-top: 2px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 6px 8px;
+      background: rgba(2, 6, 23, 0.35);
+    }
+    .studio-legacy-wrap summary {
+      cursor: pointer;
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .studio-legacy-body {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .studio-reset-row {
+      display: flex;
+    }
+    .studio-reset-btn {
+      width: 100%;
+    }
     .vocal-opt-bar {
       margin-top: 10px;
       padding: 8px 12px;
@@ -2030,8 +2341,11 @@ PORTAL_HTML = r"""<!doctype html>
                 </div>
                 <div id="roomBrandingWrap" class="room-branding-wrap">
                   <div class="room-branding-head">
-                    <span class="room-branding-title" data-i18n="roomBrandingHeading">Room Idle Branding</span>
-                    <span id="roomBrandingBadge" class="pill">Global</span>
+                    <span class="room-branding-title" data-i18n="roomBrandingHeading">Event Studio (60s Branding)</span>
+                    <span class="room-branding-badges">
+                      <span id="studioLayoutBadge" class="pill studio-layout-pill hidden">Atlas 2048</span>
+                      <span id="roomBrandingBadge" class="pill">Global</span>
+                    </span>
                   </div>
                   <div>
                     <label for="roomBrandingModeSelect" data-i18n="roomBrandingModeLabel">Idle screen mode</label>
@@ -2045,14 +2359,130 @@ PORTAL_HTML = r"""<!doctype html>
                     <img id="roomBrandingPreviewImg" class="room-branding-preview-img hidden" alt="" loading="lazy" />
                     <span id="roomBrandingPreviewEmpty" class="room-branding-preview-empty"></span>
                   </div>
-                  <div>
-                    <label for="roomBrandingFileInput" data-i18n="roomBrandingFileLabel">Room poster image (PNG / JPEG, max. 2 MB)</label>
-                    <input id="roomBrandingFileInput" type="file" accept="image/png,image/jpeg" class="room-branding-file" />
+                  <div id="studioLiveThemeBar" class="studio-live-bar hidden">
+                    <div class="studio-live-bar-top">
+                      <span id="studioLiveTitleText" class="studio-live-title"></span>
+                      <span id="studioLiveVenuePill" class="pill studio-live-venue"></span>
+                    </div>
+                    <div id="studioLiveTickerText" class="studio-live-ticker hidden"></div>
                   </div>
-                  <div class="room-branding-actions">
-                    <button id="roomBrandingUploadBtn" type="button" class="primary sm" data-i18n="roomBrandingUploadBtn">Upload Room Poster</button>
-                    <button id="roomBrandingResetBtn" type="button" class="sec sm" data-i18n="roomBrandingResetBtn">Reset to Global</button>
+                  <div id="studioAtlasWrap">
+                    <span class="studio-subhead" data-i18n="studioAtlasHeading">Stage Atlas (Logo · Poster · Banner)</span>
+                    <div id="studioAtlasGrid" class="studio-atlas-grid">
+                      <div id="studioTileLogo" class="studio-tile" data-slot="logo">
+                        <div class="studio-tile-top">
+                          <span class="studio-tile-label" data-i18n="studioSlotLogo">Logo</span>
+                          <button id="studioClearLogoBtn" type="button" class="studio-tile-clear hidden" data-slot="logo" title="Clear image slot" data-i18n-title="studioClearSlotTitle" aria-label="Clear logo slot" data-i18n-aria="studioClearLogoAria">&times;</button>
+                        </div>
+                        <label for="studioFileLogo" class="studio-tile-drop">
+                          <img id="studioPreviewLogo" class="studio-tile-img hidden" alt="" loading="lazy" />
+                          <span id="studioEmptyLogo" class="studio-tile-empty" data-i18n="studioSlotLogoHint">PNG / JPG</span>
+                        </label>
+                        <input id="studioFileLogo" type="file" accept="image/png,image/jpeg" class="studio-tile-file" aria-label="Choose Logo image" data-i18n-aria="studioSlotLogoAria" />
+                      </div>
+                      <div id="studioTilePoster" class="studio-tile" data-slot="poster">
+                        <div class="studio-tile-top">
+                          <span class="studio-tile-label" data-i18n="studioSlotPoster">Poster</span>
+                          <button id="studioClearPosterBtn" type="button" class="studio-tile-clear hidden" data-slot="poster" title="Clear image slot" data-i18n-title="studioClearSlotTitle" aria-label="Clear poster slot" data-i18n-aria="studioClearPosterAria">&times;</button>
+                        </div>
+                        <label for="studioFilePoster" class="studio-tile-drop">
+                          <img id="studioPreviewPoster" class="studio-tile-img hidden" alt="" loading="lazy" />
+                          <span id="studioEmptyPoster" class="studio-tile-empty" data-i18n="studioSlotPosterHint">1:1 / 16:9</span>
+                        </label>
+                        <input id="studioFilePoster" type="file" accept="image/png,image/jpeg" class="studio-tile-file" aria-label="Choose Poster image" data-i18n-aria="studioSlotPosterAria" />
+                      </div>
+                      <div id="studioTileBanner" class="studio-tile" data-slot="banner">
+                        <div class="studio-tile-top">
+                          <span class="studio-tile-label" data-i18n="studioSlotBanner">Stage Banner</span>
+                          <button id="studioClearBannerBtn" type="button" class="studio-tile-clear hidden" data-slot="banner" title="Clear image slot" data-i18n-title="studioClearSlotTitle" aria-label="Clear stage banner slot" data-i18n-aria="studioClearBannerAria">&times;</button>
+                        </div>
+                        <label for="studioFileBanner" class="studio-tile-drop">
+                          <img id="studioPreviewBanner" class="studio-tile-img hidden" alt="" loading="lazy" />
+                          <span id="studioEmptyBanner" class="studio-tile-empty" data-i18n="studioSlotBannerHint">2:1 Banner</span>
+                        </label>
+                        <input id="studioFileBanner" type="file" accept="image/png,image/jpeg" class="studio-tile-file" aria-label="Choose Stage Banner image" data-i18n-aria="studioSlotBannerAria" />
+                      </div>
+                    </div>
                   </div>
+                  <div id="studioVenueSection">
+                    <span class="studio-subhead" data-i18n="studioVenueModeLabel">Venue Mode</span>
+                    <div id="studioVenueChips" class="studio-chips" role="group" aria-label="Venue Mode" data-i18n-aria="studioVenueModeLabel">
+                      <button type="button" class="chip studio-venue-chip active" data-venue-mode="default" aria-pressed="true" data-i18n="venueModeDefault">Default</button>
+                      <button type="button" class="chip studio-venue-chip" data-venue-mode="club" aria-pressed="false" data-i18n="venueModeClub">Club</button>
+                      <button type="button" class="chip studio-venue-chip" data-venue-mode="bar" aria-pressed="false" data-i18n="venueModeBar">Bar</button>
+                      <button type="button" class="chip studio-venue-chip" data-venue-mode="cinema" aria-pressed="false" data-i18n="venueModeCinema">Cinema</button>
+                      <button type="button" class="chip studio-venue-chip" data-venue-mode="karaoke" aria-pressed="false" data-i18n="venueModeKaraoke">Karaoke</button>
+                      <button type="button" class="chip studio-venue-chip" data-venue-mode="panel" aria-pressed="false" data-i18n="venueModePanel">Panel</button>
+                      <button type="button" class="chip studio-venue-chip" data-venue-mode="expo" aria-pressed="false" data-i18n="venueModeExpo">Expo</button>
+                    </div>
+                  </div>
+                  <div id="studioColorSection">
+                    <span class="studio-subhead" data-i18n="studioColorsLabel">Brand Colors &amp; Palettes</span>
+                    <div class="studio-color-row">
+                      <label class="studio-color-picker" for="studioColorAInput">
+                        <span data-i18n="studioColorALabel">Color A</span>
+                        <span class="studio-color-ctrl">
+                          <input id="studioColorAInput" type="color" value="#00E5FF" />
+                          <code id="studioColorAHex">Auto</code>
+                        </span>
+                      </label>
+                      <label class="studio-color-picker" for="studioColorBInput">
+                        <span data-i18n="studioColorBLabel">Color B</span>
+                        <span class="studio-color-ctrl">
+                          <input id="studioColorBInput" type="color" value="#FF1FAD" />
+                          <code id="studioColorBHex">Auto</code>
+                        </span>
+                      </label>
+                      <button id="studioClearColorsBtn" type="button" class="sec sm studio-clear-colors-btn" title="Reset brand colors to automatic" data-i18n-title="studioClearColorsTitle" data-i18n="studioClearColorsBtn">Auto</button>
+                    </div>
+                    <div id="studioPaletteChips" class="studio-palette-row">
+                      <button type="button" class="studio-palette-btn" data-color-a="#00E5FF" data-color-b="#FF1FAD">
+                        <span class="studio-swatch-pair" aria-hidden="true"><span class="studio-swatch sw-cyber-a"></span><span class="studio-swatch sw-cyber-b"></span></span>
+                        <span data-i18n="paletteCyberNeon">Cyber Neon</span>
+                      </button>
+                      <button type="button" class="studio-palette-btn" data-color-a="#F59E0B" data-color-b="#FDE68A">
+                        <span class="studio-swatch-pair" aria-hidden="true"><span class="studio-swatch sw-gala-a"></span><span class="studio-swatch sw-gala-b"></span></span>
+                        <span data-i18n="paletteGoldGala">Gold Gala</span>
+                      </button>
+                      <button type="button" class="studio-palette-btn" data-color-a="#10B981" data-color-b="#06B6D4">
+                        <span class="studio-swatch-pair" aria-hidden="true"><span class="studio-swatch sw-emerald-a"></span><span class="studio-swatch sw-emerald-b"></span></span>
+                        <span data-i18n="paletteClubEmerald">Club Emerald</span>
+                      </button>
+                      <button type="button" class="studio-palette-btn" data-color-a="#E11D48" data-color-b="#F59E0B">
+                        <span class="studio-swatch-pair" aria-hidden="true"><span class="studio-swatch sw-crimson-a"></span><span class="studio-swatch sw-crimson-b"></span></span>
+                        <span data-i18n="paletteCrimsonTheater">Crimson Theater</span>
+                      </button>
+                      <button type="button" class="studio-palette-btn" data-color-a="#38BDF8" data-color-b="#A855F7">
+                        <span class="studio-swatch-pair" aria-hidden="true"><span class="studio-swatch sw-arctic-a"></span><span class="studio-swatch sw-arctic-b"></span></span>
+                        <span data-i18n="paletteArcticHolo">Arctic Holo</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="studio-text-fields">
+                    <div>
+                      <label for="studioEventTitleInput" data-i18n="studioEventTitleLabel">Event Title (max 80)</label>
+                      <input id="studioEventTitleInput" type="text" maxlength="80" placeholder="e.g. Midnight Rooftop Party" data-i18n-placeholder="studioEventTitlePlaceholder" autocomplete="off" />
+                    </div>
+                    <div>
+                      <label for="studioEventTickerInput" data-i18n="studioEventTickerLabel">Live Ticker (max 160)</label>
+                      <input id="studioEventTickerInput" type="text" maxlength="160" placeholder="e.g. DJ Sets 22:00 UTC · Song requests open!" data-i18n-placeholder="studioEventTickerPlaceholder" autocomplete="off" />
+                    </div>
+                  </div>
+                  <div class="studio-actions-grid">
+                    <button id="studioSaveThemeBtn" type="button" class="primary sm" data-i18n="studioSaveThemeBtn">Instant Theme Save</button>
+                    <button id="studioApplyAtlasBtn" type="button" class="sec sm" data-i18n="studioApplyAtlasBtn">Apply Studio Atlas &amp; Theme</button>
+                  </div>
+                  <div class="studio-reset-row">
+                    <button id="roomBrandingResetBtn" type="button" class="sec sm studio-reset-btn" data-i18n="roomBrandingResetBtn">Reset to Global</button>
+                  </div>
+                  <details id="roomBrandingLegacyWrap" class="studio-legacy-wrap">
+                    <summary data-i18n="studioLegacySummary">Single Poster Quick Upload (Legacy)</summary>
+                    <div class="studio-legacy-body">
+                      <label for="roomBrandingFileInput" data-i18n="roomBrandingFileLabel">Room poster image (PNG / JPEG, max. 2 MB)</label>
+                      <input id="roomBrandingFileInput" type="file" accept="image/png,image/jpeg" class="room-branding-file" />
+                      <button id="roomBrandingUploadBtn" type="button" class="sec sm" data-i18n="roomBrandingUploadBtn">Upload Room Poster</button>
+                    </div>
+                  </details>
                   <div id="roomBrandingPinNote" class="pin-note hidden"></div>
                   <div id="roomBrandingMsg" class="msg hidden" aria-live="polite"></div>
                 </div>
@@ -2645,7 +3075,63 @@ PORTAL_HTML = r"""<!doctype html>
           dspSpeedLabel: "Speed",
           dspNormalizeLabel: "Loudness Norm",
           pillDspNorm: "NORM",
-          roomBrandingHeading: "Room Idle Branding",
+          roomBrandingHeading: "Event Studio (60s Branding)",
+          studioLayoutAtlas: "Atlas 2048",
+          studioLayoutTheme: "Theme",
+          studioAtlasHeading: "Stage Atlas (Logo · Poster · Banner)",
+          studioSlotLogo: "Logo",
+          studioSlotPoster: "Poster",
+          studioSlotBanner: "Stage Banner",
+          studioSlotLogoHint: "PNG / JPG",
+          studioSlotPosterHint: "1:1 / 16:9",
+          studioSlotBannerHint: "2:1 Banner",
+          studioSlotCleared: "Cleared (apply)",
+          studioSlotMarkedClear: "Slot marked for removal — tap Apply Studio Atlas & Theme to update.",
+          studioSlotLogoAria: "Choose Logo image",
+          studioSlotPosterAria: "Choose Poster image",
+          studioSlotBannerAria: "Choose Stage Banner image",
+          studioClearSlotTitle: "Clear image slot",
+          studioClearLogoAria: "Clear logo slot",
+          studioClearPosterAria: "Clear poster slot",
+          studioClearBannerAria: "Clear stage banner slot",
+          studioVenueModeLabel: "Venue Mode",
+          venueModeDefault: "Default",
+          venueModeClub: "Club",
+          venueModeBar: "Bar",
+          venueModeCinema: "Cinema",
+          venueModeKaraoke: "Karaoke",
+          venueModePanel: "Panel",
+          venueModeExpo: "Expo",
+          studioColorsLabel: "Brand Colors & Palettes",
+          studioColorALabel: "Color A",
+          studioColorBLabel: "Color B",
+          studioColorAuto: "Auto",
+          studioClearColorsBtn: "Auto",
+          studioClearColorsTitle: "Reset brand colors to automatic",
+          paletteCyberNeon: "Cyber Neon",
+          paletteGoldGala: "Gold Gala",
+          paletteClubEmerald: "Club Emerald",
+          paletteCrimsonTheater: "Crimson Theater",
+          paletteArcticHolo: "Arctic Holo",
+          studioEventTitleLabel: "Event Title (max 80)",
+          studioEventTitlePlaceholder: "e.g. Midnight Rooftop Party",
+          studioEventTickerLabel: "Live Ticker (max 160)",
+          studioEventTickerPlaceholder: "e.g. DJ Sets 22:00 UTC · Song requests open!",
+          studioSaveThemeBtn: "Instant Theme Save",
+          studioApplyAtlasBtn: "Apply Studio Atlas & Theme",
+          studioAtlasApplying: "Applying Studio\u2026",
+          studioThemeSaving: "Saving room theme for {room}\u2026",
+          studioThemeSavedOk: "Event theme & text updated \u2713",
+          studioAtlasSaving: "Building 2048px Stage Atlas for {room}\u2026",
+          studioAtlasAppliedOk: "Studio Atlas & Theme applied \u2713",
+          errStudioThemeFallback: "Could not save room theme for {room} (HTTP {status}).",
+          errStudioThemeNetwork: "Network error while saving room theme.",
+          errStudioAtlasFallback: "Could not apply Studio Atlas for {room} (HTTP {status}).",
+          errStudioAtlasNetwork: "Network error while uploading Studio Atlas.",
+          studioResizingImage: "Optimizing large photo for fast VRChat upload\u2026",
+          studioImageResizedOk: "Photo optimized & ready — tap Apply Studio Atlas & Theme.",
+          studioImageReadyOk: "Image ready — tap Apply Studio Atlas & Theme.",
+          studioLegacySummary: "Single Poster Quick Upload (Legacy)",
           roomBrandingBadgeGlobal: "Global",
           roomBrandingBadgeCustom: "Room Custom",
           roomBrandingBadgeNone: "Hidden",
@@ -3008,7 +3494,63 @@ PORTAL_HTML = r"""<!doctype html>
           dspSpeedLabel: "Tempo",
           dspNormalizeLabel: "Lautstärke-Norm",
           pillDspNorm: "NORM",
-          roomBrandingHeading: "Raum-Idle-Branding",
+          roomBrandingHeading: "Event-Studio (60s-Branding)",
+          studioLayoutAtlas: "Atlas 2048",
+          studioLayoutTheme: "Design",
+          studioAtlasHeading: "Bühnen-Atlas (Logo · Poster · Banner)",
+          studioSlotLogo: "Logo",
+          studioSlotPoster: "Poster",
+          studioSlotBanner: "Bühnen-Banner",
+          studioSlotLogoHint: "PNG / JPG",
+          studioSlotPosterHint: "1:1 / 16:9",
+          studioSlotBannerHint: "2:1 Banner",
+          studioSlotCleared: "Entfernt (anwenden)",
+          studioSlotMarkedClear: "Slot zum Entfernen vorgemerkt — tippe auf „Studio-Atlas & Design anwenden“.",
+          studioSlotLogoAria: "Logo-Bild auswählen",
+          studioSlotPosterAria: "Poster-Bild auswählen",
+          studioSlotBannerAria: "Bühnen-Banner-Bild auswählen",
+          studioClearSlotTitle: "Bild-Slot leeren",
+          studioClearLogoAria: "Logo-Slot leeren",
+          studioClearPosterAria: "Poster-Slot leeren",
+          studioClearBannerAria: "Banner-Slot leeren",
+          studioVenueModeLabel: "Venue-Modus",
+          venueModeDefault: "Standard",
+          venueModeClub: "Club",
+          venueModeBar: "Bar",
+          venueModeCinema: "Kino",
+          venueModeKaraoke: "Karaoke",
+          venueModePanel: "Panel",
+          venueModeExpo: "Expo",
+          studioColorsLabel: "Markenfarben & Paletten",
+          studioColorALabel: "Farbe A",
+          studioColorBLabel: "Farbe B",
+          studioColorAuto: "Auto",
+          studioClearColorsBtn: "Auto",
+          studioClearColorsTitle: "Markenfarben auf Automatik zurücksetzen",
+          paletteCyberNeon: "Cyber-Neon",
+          paletteGoldGala: "Gold-Gala",
+          paletteClubEmerald: "Club-Smaragd",
+          paletteCrimsonTheater: "Karmesin-Kino",
+          paletteArcticHolo: "Arktis-Holo",
+          studioEventTitleLabel: "Event-Titel (max. 80)",
+          studioEventTitlePlaceholder: "z. B. Midnight Rooftop Party",
+          studioEventTickerLabel: "Live-Ticker (max. 160)",
+          studioEventTickerPlaceholder: "z. B. DJ-Sets ab 22:00 · Songwünsche offen!",
+          studioSaveThemeBtn: "Design sofort speichern",
+          studioApplyAtlasBtn: "Studio-Atlas & Design anwenden",
+          studioAtlasApplying: "Wende Studio an\u2026",
+          studioThemeSaving: "Speichere Raum-Design für {room}\u2026",
+          studioThemeSavedOk: "Event-Design & Texte aktualisiert \u2713",
+          studioAtlasSaving: "Erstelle 2048px-Bühnen-Atlas für {room}\u2026",
+          studioAtlasAppliedOk: "Studio-Atlas & Design aktiv \u2713",
+          errStudioThemeFallback: "Raum-Design für {room} konnte nicht gespeichert werden (HTTP {status}).",
+          errStudioThemeNetwork: "Netzwerkfehler beim Speichern des Raum-Designs.",
+          errStudioAtlasFallback: "Studio-Atlas für {room} konnte nicht angewendet werden (HTTP {status}).",
+          errStudioAtlasNetwork: "Netzwerkfehler beim Hochladen des Studio-Atlas.",
+          studioResizingImage: "Optimiere großes Foto für schnellen VRChat-Upload\u2026",
+          studioImageResizedOk: "Foto optimiert & bereit — tippe auf „Studio-Atlas & Design anwenden“.",
+          studioImageReadyOk: "Bild bereit — tippe auf „Studio-Atlas & Design anwenden“.",
+          studioLegacySummary: "Einzel-Poster Schnell-Upload (Klassisch)",
           roomBrandingBadgeGlobal: "Global",
           roomBrandingBadgeCustom: "Eigenes Poster",
           roomBrandingBadgeNone: "Ausgeblendet",
@@ -3371,7 +3913,63 @@ PORTAL_HTML = r"""<!doctype html>
           dspSpeedLabel: "速度",
           dspNormalizeLabel: "音量正規化",
           pillDspNorm: "NORM",
-          roomBrandingHeading: "ルーム待機画面ブランディング",
+          roomBrandingHeading: "イベントスタジオ（60秒ブランディング）",
+          studioLayoutAtlas: "アトラス 2048",
+          studioLayoutTheme: "テーマ",
+          studioAtlasHeading: "ステージアトラス（ロゴ・ポスター・バナー）",
+          studioSlotLogo: "ロゴ",
+          studioSlotPoster: "ポスター",
+          studioSlotBanner: "ステージバナー",
+          studioSlotLogoHint: "PNG / JPG",
+          studioSlotPosterHint: "1:1 / 16:9",
+          studioSlotBannerHint: "2:1 バナー",
+          studioSlotCleared: "削除予定（適用で反映）",
+          studioSlotMarkedClear: "スロットを削除予定にしました。「スタジオアトラス＆テーマを適用」を押してください。",
+          studioSlotLogoAria: "ロゴ画像を選択",
+          studioSlotPosterAria: "ポスター画像を選択",
+          studioSlotBannerAria: "ステージバナー画像を選択",
+          studioClearSlotTitle: "画像スロットをクリア",
+          studioClearLogoAria: "ロゴスロットをクリア",
+          studioClearPosterAria: "ポスタースロットをクリア",
+          studioClearBannerAria: "ステージバナースロットをクリア",
+          studioVenueModeLabel: "ベニューモード",
+          venueModeDefault: "標準",
+          venueModeClub: "クラブ",
+          venueModeBar: "バー",
+          venueModeCinema: "シネマ",
+          venueModeKaraoke: "カラオケ",
+          venueModePanel: "パネル",
+          venueModeExpo: "エキスポ",
+          studioColorsLabel: "ブランドカラー＆パレット",
+          studioColorALabel: "カラー A",
+          studioColorBLabel: "カラー B",
+          studioColorAuto: "自動",
+          studioClearColorsBtn: "自動",
+          studioClearColorsTitle: "ブランドカラーを自動にリセット",
+          paletteCyberNeon: "サイバーネオン",
+          paletteGoldGala: "ゴールドガラ",
+          paletteClubEmerald: "クラブエメラルド",
+          paletteCrimsonTheater: "クリムゾンシアター",
+          paletteArcticHolo: "アークティックホロ",
+          studioEventTitleLabel: "イベントタイトル（最大80文字）",
+          studioEventTitlePlaceholder: "例: ミッドナイト・パーティ",
+          studioEventTickerLabel: "ライブティッカー（最大160文字）",
+          studioEventTickerPlaceholder: "例: DJタイム 22:00〜 リクエスト受付中！",
+          studioSaveThemeBtn: "テーマを即時保存",
+          studioApplyAtlasBtn: "スタジオアトラス＆テーマを適用",
+          studioAtlasApplying: "スタジオ適用中\u2026",
+          studioThemeSaving: "{room} のテーマを保存中\u2026",
+          studioThemeSavedOk: "イベントテーマとテキストを更新しました \u2713",
+          studioAtlasSaving: "{room} の2048pxステージアトラスを作成中\u2026",
+          studioAtlasAppliedOk: "スタジオアトラス＆テーマを適用しました \u2713",
+          errStudioThemeFallback: "{room} のテーマを保存できませんでした（HTTP {status}）。",
+          errStudioThemeNetwork: "テーマ保存中にネットワークエラーが発生しました。",
+          errStudioAtlasFallback: "{room} のスタジオアトラスを適用できませんでした（HTTP {status}）。",
+          errStudioAtlasNetwork: "スタジオアトラスの送信中にネットワークエラーが発生しました。",
+          studioResizingImage: "大きな写真をVRChat用に最適化中\u2026",
+          studioImageResizedOk: "写真を最適化しました — 「スタジオアトラス＆テーマを適用」を押してください。",
+          studioImageReadyOk: "画像の準備完了 — 「スタジオアトラス＆テーマを適用」を押してください。",
+          studioLegacySummary: "単体ポスター高速アップロード（従来）",
           roomBrandingBadgeGlobal: "グローバル",
           roomBrandingBadgeCustom: "カスタムポスター",
           roomBrandingBadgeNone: "非表示",
@@ -3734,7 +4332,63 @@ PORTAL_HTML = r"""<!doctype html>
           dspSpeedLabel: "Vitesse",
           dspNormalizeLabel: "Normalisation",
           pillDspNorm: "NORM",
-          roomBrandingHeading: "Habillage d'écran de la salle",
+          roomBrandingHeading: "Studio Événement (60s)",
+          studioLayoutAtlas: "Atlas 2048",
+          studioLayoutTheme: "Thème",
+          studioAtlasHeading: "Atlas de scène (Logo · Affiche · Bannière)",
+          studioSlotLogo: "Logo",
+          studioSlotPoster: "Affiche",
+          studioSlotBanner: "Bannière scène",
+          studioSlotLogoHint: "PNG / JPG",
+          studioSlotPosterHint: "1:1 / 16:9",
+          studioSlotBannerHint: "Bannière 2:1",
+          studioSlotCleared: "Effacé (appliquer)",
+          studioSlotMarkedClear: "Emplacement marqué pour suppression — appuyez sur Appliquer Atlas & Thème.",
+          studioSlotLogoAria: "Choisir l'image du logo",
+          studioSlotPosterAria: "Choisir l'image de l'affiche",
+          studioSlotBannerAria: "Choisir l'image de la bannière",
+          studioClearSlotTitle: "Effacer l'emplacement",
+          studioClearLogoAria: "Effacer le logo",
+          studioClearPosterAria: "Effacer l'affiche",
+          studioClearBannerAria: "Effacer la bannière",
+          studioVenueModeLabel: "Mode de salle",
+          venueModeDefault: "Défaut",
+          venueModeClub: "Club",
+          venueModeBar: "Bar",
+          venueModeCinema: "Cinéma",
+          venueModeKaraoke: "Karaoké",
+          venueModePanel: "Conférence",
+          venueModeExpo: "Expo",
+          studioColorsLabel: "Couleurs & Palettes",
+          studioColorALabel: "Couleur A",
+          studioColorBLabel: "Couleur B",
+          studioColorAuto: "Auto",
+          studioClearColorsBtn: "Auto",
+          studioClearColorsTitle: "Réinitialiser les couleurs sur Auto",
+          paletteCyberNeon: "Néon Cyber",
+          paletteGoldGala: "Gala Doré",
+          paletteClubEmerald: "Émeraude Club",
+          paletteCrimsonTheater: "Théâtre Carmin",
+          paletteArcticHolo: "Holo Arctique",
+          studioEventTitleLabel: "Titre de l'événement (max 80)",
+          studioEventTitlePlaceholder: "ex. Soirée Rooftop Minuit",
+          studioEventTickerLabel: "Bandeau Live (max 160)",
+          studioEventTickerPlaceholder: "ex. DJ Set 22h00 · Demandes ouvertes !",
+          studioSaveThemeBtn: "Enregistrer le thème",
+          studioApplyAtlasBtn: "Appliquer Atlas & Thème",
+          studioAtlasApplying: "Application\u2026",
+          studioThemeSaving: "Enregistrement du thème pour {room}\u2026",
+          studioThemeSavedOk: "Thème et textes mis à jour \u2713",
+          studioAtlasSaving: "Création de l'Atlas 2048px pour {room}\u2026",
+          studioAtlasAppliedOk: "Atlas & Thème appliqués \u2713",
+          errStudioThemeFallback: "Impossible d'enregistrer le thème pour {room} (HTTP {status}).",
+          errStudioThemeNetwork: "Erreur réseau lors de l'enregistrement du thème.",
+          errStudioAtlasFallback: "Impossible d'appliquer l'Atlas pour {room} (HTTP {status}).",
+          errStudioAtlasNetwork: "Erreur réseau lors de l'envoi de l'Atlas.",
+          studioResizingImage: "Optimisation de la photo pour un envoi rapide\u2026",
+          studioImageResizedOk: "Photo optimisée et prête — appuyez sur Appliquer Atlas & Thème.",
+          studioImageReadyOk: "Image prête — appuyez sur Appliquer Atlas & Thème.",
+          studioLegacySummary: "Envoi rapide d'affiche unique (Classique)",
           roomBrandingBadgeGlobal: "Global",
           roomBrandingBadgeCustom: "Affiche personnalisée",
           roomBrandingBadgeNone: "Masqué",
@@ -4097,7 +4751,63 @@ PORTAL_HTML = r"""<!doctype html>
           dspSpeedLabel: "Velocidad",
           dspNormalizeLabel: "Norm. volumen",
           pillDspNorm: "NORM",
-          roomBrandingHeading: "Imagen en espera de la sala",
+          roomBrandingHeading: "Estudio de Eventos (60s)",
+          studioLayoutAtlas: "Atlas 2048",
+          studioLayoutTheme: "Tema",
+          studioAtlasHeading: "Atlas de escenario (Logo · Póster · Banner)",
+          studioSlotLogo: "Logo",
+          studioSlotPoster: "Póster",
+          studioSlotBanner: "Banner escenario",
+          studioSlotLogoHint: "PNG / JPG",
+          studioSlotPosterHint: "1:1 / 16:9",
+          studioSlotBannerHint: "Banner 2:1",
+          studioSlotCleared: "Borrado (aplicar)",
+          studioSlotMarkedClear: "Ranura marcada para borrar — pulsa Aplicar Atlas y Tema.",
+          studioSlotLogoAria: "Elegir imagen de logo",
+          studioSlotPosterAria: "Elegir imagen de póster",
+          studioSlotBannerAria: "Elegir imagen de banner",
+          studioClearSlotTitle: "Limpiar ranura",
+          studioClearLogoAria: "Limpiar logo",
+          studioClearPosterAria: "Limpiar póster",
+          studioClearBannerAria: "Limpiar banner",
+          studioVenueModeLabel: "Modo de sala",
+          venueModeDefault: "Estándar",
+          venueModeClub: "Club",
+          venueModeBar: "Bar",
+          venueModeCinema: "Cine",
+          venueModeKaraoke: "Karaoke",
+          venueModePanel: "Panel",
+          venueModeExpo: "Expo",
+          studioColorsLabel: "Colores y paletas",
+          studioColorALabel: "Color A",
+          studioColorBLabel: "Color B",
+          studioColorAuto: "Auto",
+          studioClearColorsBtn: "Auto",
+          studioClearColorsTitle: "Restablecer colores a automático",
+          paletteCyberNeon: "Neón Cyber",
+          paletteGoldGala: "Gala Dorada",
+          paletteClubEmerald: "Esmeralda Club",
+          paletteCrimsonTheater: "Teatro Carmesí",
+          paletteArcticHolo: "Holo Ártico",
+          studioEventTitleLabel: "Título del evento (máx. 80)",
+          studioEventTitlePlaceholder: "ej. Fiesta Nocturna VIP",
+          studioEventTickerLabel: "Ticker en vivo (máx. 160)",
+          studioEventTickerPlaceholder: "ej. DJ Sets 22:00 · ¡Pide tu canción!",
+          studioSaveThemeBtn: "Guardar tema al instante",
+          studioApplyAtlasBtn: "Aplicar Atlas y Tema",
+          studioAtlasApplying: "Aplicando estudio\u2026",
+          studioThemeSaving: "Guardando tema para {room}\u2026",
+          studioThemeSavedOk: "Tema y textos del evento actualizados \u2713",
+          studioAtlasSaving: "Creando Atlas 2048px para {room}\u2026",
+          studioAtlasAppliedOk: "Atlas y tema del estudio aplicados \u2713",
+          errStudioThemeFallback: "No se pudo guardar el tema para {room} (HTTP {status}).",
+          errStudioThemeNetwork: "Error de red al guardar el tema de la sala.",
+          errStudioAtlasFallback: "No se pudo aplicar el Atlas para {room} (HTTP {status}).",
+          errStudioAtlasNetwork: "Error de red al subir el Atlas del estudio.",
+          studioResizingImage: "Optimizando foto grande para subida rápida\u2026",
+          studioImageResizedOk: "Foto optimizada y lista — pulsa Aplicar Atlas y Tema.",
+          studioImageReadyOk: "Imagen lista — pulsa Aplicar Atlas y Tema.",
+          studioLegacySummary: "Subida rápida de póster único (Clásico)",
           roomBrandingBadgeGlobal: "Global",
           roomBrandingBadgeCustom: "Póster de sala",
           roomBrandingBadgeNone: "Oculto",
@@ -4547,10 +5257,41 @@ PORTAL_HTML = r"""<!doctype html>
       var radioResults = document.getElementById("radioResults");
       var roomBrandingWrap = document.getElementById("roomBrandingWrap");
       var roomBrandingBadge = document.getElementById("roomBrandingBadge");
+      var studioLayoutBadge = document.getElementById("studioLayoutBadge");
       var roomBrandingModeSelect = document.getElementById("roomBrandingModeSelect");
       var roomBrandingPreviewBox = document.getElementById("roomBrandingPreviewBox");
       var roomBrandingPreviewImg = document.getElementById("roomBrandingPreviewImg");
       var roomBrandingPreviewEmpty = document.getElementById("roomBrandingPreviewEmpty");
+      var studioLiveThemeBar = document.getElementById("studioLiveThemeBar");
+      var studioLiveTitleText = document.getElementById("studioLiveTitleText");
+      var studioLiveVenuePill = document.getElementById("studioLiveVenuePill");
+      var studioLiveTickerText = document.getElementById("studioLiveTickerText");
+      var studioTileLogo = document.getElementById("studioTileLogo");
+      var studioTilePoster = document.getElementById("studioTilePoster");
+      var studioTileBanner = document.getElementById("studioTileBanner");
+      var studioPreviewLogo = document.getElementById("studioPreviewLogo");
+      var studioPreviewPoster = document.getElementById("studioPreviewPoster");
+      var studioPreviewBanner = document.getElementById("studioPreviewBanner");
+      var studioEmptyLogo = document.getElementById("studioEmptyLogo");
+      var studioEmptyPoster = document.getElementById("studioEmptyPoster");
+      var studioEmptyBanner = document.getElementById("studioEmptyBanner");
+      var studioFileLogo = document.getElementById("studioFileLogo");
+      var studioFilePoster = document.getElementById("studioFilePoster");
+      var studioFileBanner = document.getElementById("studioFileBanner");
+      var studioClearLogoBtn = document.getElementById("studioClearLogoBtn");
+      var studioClearPosterBtn = document.getElementById("studioClearPosterBtn");
+      var studioClearBannerBtn = document.getElementById("studioClearBannerBtn");
+      var studioVenueChips = document.getElementById("studioVenueChips");
+      var studioColorAInput = document.getElementById("studioColorAInput");
+      var studioColorBInput = document.getElementById("studioColorBInput");
+      var studioColorAHex = document.getElementById("studioColorAHex");
+      var studioColorBHex = document.getElementById("studioColorBHex");
+      var studioClearColorsBtn = document.getElementById("studioClearColorsBtn");
+      var studioPaletteChips = document.getElementById("studioPaletteChips");
+      var studioEventTitleInput = document.getElementById("studioEventTitleInput");
+      var studioEventTickerInput = document.getElementById("studioEventTickerInput");
+      var studioSaveThemeBtn = document.getElementById("studioSaveThemeBtn");
+      var studioApplyAtlasBtn = document.getElementById("studioApplyAtlasBtn");
       var roomBrandingFileInput = document.getElementById("roomBrandingFileInput");
       var roomBrandingUploadBtn = document.getElementById("roomBrandingUploadBtn");
       var roomBrandingResetBtn = document.getElementById("roomBrandingResetBtn");
@@ -4635,13 +5376,32 @@ PORTAL_HTML = r"""<!doctype html>
       var liveIngestEnabled = true;
       var audioDspAvailable = false;
       var MAX_ROOM_BRANDING_BYTES = 2 * 1024 * 1024;
+      var STUDIO_AUTO_RESIZE_THRESHOLD_BYTES = 1536 * 1024;
+      var MAX_STUDIO_CLIENT_FILE_BYTES = 25 * 1024 * 1024;
+      var STUDIO_SLOTS = ["logo", "poster", "banner"];
+      var STUDIO_VENUE_MODES = ["default", "club", "bar", "cinema", "karaoke", "panel", "expo"];
+      var STUDIO_SLOT_LIMITS = {
+        logo: { maxW: 768, maxH: 768 },
+        poster: { maxW: 1280, maxH: 1280 },
+        banner: { maxW: 1600, maxH: 800 }
+      };
       var roomBrandingEnabled = true;
       var roomBrandingRequirePin = false;
       var globalIdleBrandingAvailable = false;
       var roomBrandingMode = "global";
+      var roomBrandingLayout = "single";
       var roomBrandingVersion = "";
       var roomHasCustomBranding = false;
       var roomBrandingBusy = false;
+      var studioVenueMode = "default";
+      var studioBrandColorA = "";
+      var studioBrandColorB = "";
+      var studioEventTitle = "";
+      var studioEventTicker = "";
+      var studioPendingSlots = { logo: "", poster: "", banner: "" };
+      var studioPendingDataUrls = { logo: "", poster: "", banner: "" };
+      var studioClearedSlots = { logo: false, poster: false, banner: false };
+      var studioSlotBroken = { logo: false, poster: false, banner: false };
       var communityPasscodeRequired = false;
       var activeRoomPin = "";
       var activeRoomLabel = "";
@@ -6168,6 +6928,111 @@ PORTAL_HTML = r"""<!doctype html>
         return "global";
       }
 
+      function normalizeBrandingLayout(raw) {
+        return String(raw || "").toLowerCase().trim() === "atlas2048" ? "atlas2048" : "single";
+      }
+
+      function normalizeVenueMode(raw) {
+        var m = String(raw || "").toLowerCase().trim();
+        for (var i = 0; i < STUDIO_VENUE_MODES.length; i++) {
+          if (STUDIO_VENUE_MODES[i] === m) return m;
+        }
+        return "default";
+      }
+
+      function normalizeHexColor(raw) {
+        var s = String(raw || "").trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+        return "";
+      }
+
+      function translateVenueMode(mode) {
+        var m = normalizeVenueMode(mode);
+        if (m === "club") return t("venueModeClub");
+        if (m === "bar") return t("venueModeBar");
+        if (m === "cinema") return t("venueModeCinema");
+        if (m === "karaoke") return t("venueModeKaraoke");
+        if (m === "panel") return t("venueModePanel");
+        if (m === "expo") return t("venueModeExpo");
+        return t("venueModeDefault");
+      }
+
+      function getStudioSlotHint(slot) {
+        if (slot === "logo") return t("studioSlotLogoHint");
+        if (slot === "banner") return t("studioSlotBannerHint");
+        return t("studioSlotPosterHint");
+      }
+
+      function getStudioSlotEls(slot) {
+        if (slot === "logo") {
+          return {
+            tile: studioTileLogo,
+            img: studioPreviewLogo,
+            empty: studioEmptyLogo,
+            file: studioFileLogo,
+            clearBtn: studioClearLogoBtn
+          };
+        }
+        if (slot === "banner") {
+          return {
+            tile: studioTileBanner,
+            img: studioPreviewBanner,
+            empty: studioEmptyBanner,
+            file: studioFileBanner,
+            clearBtn: studioClearBannerBtn
+          };
+        }
+        return {
+          tile: studioTilePoster,
+          img: studioPreviewPoster,
+          empty: studioEmptyPoster,
+          file: studioFilePoster,
+          clearBtn: studioClearPosterBtn
+        };
+      }
+
+      function hasStudioImageChanges() {
+        for (var i = 0; i < STUDIO_SLOTS.length; i++) {
+          var s = STUDIO_SLOTS[i];
+          if (studioPendingSlots[s] || studioClearedSlots[s]) return true;
+        }
+        return false;
+      }
+
+      function resetStudioSlotDrafts() {
+        studioPendingSlots = { logo: "", poster: "", banner: "" };
+        studioPendingDataUrls = { logo: "", poster: "", banner: "" };
+        studioClearedSlots = { logo: false, poster: false, banner: false };
+        studioSlotBroken = { logo: false, poster: false, banner: false };
+        for (var i = 0; i < STUDIO_SLOTS.length; i++) {
+          var els = getStudioSlotEls(STUDIO_SLOTS[i]);
+          if (els.file) {
+            try { els.file.value = ""; } catch (_e) {}
+          }
+        }
+      }
+
+      function extractBase64FromDataUrl(dataUrl) {
+        var result = String(dataUrl || "");
+        var commaIdx = result.indexOf(",");
+        return commaIdx >= 0 ? result.slice(commaIdx + 1).trim() : result.trim();
+      }
+
+      function estimateBase64Bytes(b64) {
+        var len = String(b64 || "").length;
+        return Math.floor(len * 0.75);
+      }
+
+      function isSupportedBrandingImageFile(file) {
+        if (!file) return false;
+        var mime = String(file.type || "").toLowerCase();
+        var name = String(file.name || "").toLowerCase();
+        return mime === "image/png"
+          || mime === "image/jpeg"
+          || /\.png$/i.test(name)
+          || /\.jpe?g$/i.test(name);
+      }
+
       function setRoomBrandingMessage(kind, text) {
         if (!roomBrandingMsg) return;
         if (!text) {
@@ -6188,17 +7053,181 @@ PORTAL_HTML = r"""<!doctype html>
 
       function validateRoomBrandingFile(file) {
         if (!file) return t("errRoomBrandingNoFile");
-        var mime = String(file.type || "").toLowerCase();
-        var name = String(file.name || "").toLowerCase();
-        var okType = mime === "image/png"
-          || mime === "image/jpeg"
-          || /\.png$/i.test(name)
-          || /\.jpe?g$/i.test(name);
-        if (!okType) return t("errRoomBrandingType");
-        if (typeof file.size === "number" && file.size > MAX_ROOM_BRANDING_BYTES) {
+        if (!isSupportedBrandingImageFile(file)) return t("errRoomBrandingType");
+        if (typeof file.size === "number" && file.size > MAX_STUDIO_CLIENT_FILE_BYTES) {
           return t("errRoomBrandingSize");
         }
         return "";
+      }
+
+      function readAndPrepareStudioImage(file, slot, onReady, onError) {
+        if (!file) {
+          onError(t("errRoomBrandingNoFile"));
+          return;
+        }
+        if (!isSupportedBrandingImageFile(file)) {
+          onError(t("errRoomBrandingType"));
+          return;
+        }
+        if (typeof file.size === "number" && file.size > MAX_STUDIO_CLIENT_FILE_BYTES) {
+          onError(t("errRoomBrandingSize"));
+          return;
+        }
+        if (typeof FileReader !== "function") {
+          onError(t("errRoomBrandingRead"));
+          return;
+        }
+        var mime = String(file.type || "").toLowerCase();
+        var name = String(file.name || "").toLowerCase();
+        var isPng = mime === "image/png" || /\.png$/i.test(name);
+        var limits = STUDIO_SLOT_LIMITS[slot] || STUDIO_SLOT_LIMITS.poster;
+
+        var reader = new FileReader();
+        reader.onload = function () {
+          var dataUrl = String(reader.result || "");
+          var rawB64 = extractBase64FromDataUrl(dataUrl);
+          if (!rawB64) {
+            onError(t("errRoomBrandingRead"));
+            return;
+          }
+          var estBytes = estimateBase64Bytes(rawB64);
+          var rawFileOver = typeof file.size === "number" && file.size > STUDIO_AUTO_RESIZE_THRESHOLD_BYTES;
+          if (estBytes <= STUDIO_AUTO_RESIZE_THRESHOLD_BYTES && !rawFileOver) {
+            onReady({ base64: rawB64, dataUrl: dataUrl, resized: false });
+            return;
+          }
+          if (typeof Image !== "function" || typeof document === "undefined" || typeof document.createElement !== "function") {
+            if (estBytes <= MAX_ROOM_BRANDING_BYTES) {
+              onReady({ base64: rawB64, dataUrl: dataUrl, resized: false });
+            } else {
+              onError(t("errRoomBrandingSize"));
+            }
+            return;
+          }
+
+          setRoomBrandingMessage("info", t("studioResizingImage"));
+          var img = new Image();
+          img.onload = function () {
+            try {
+              var natW = Number(img.naturalWidth || img.width || 0);
+              var natH = Number(img.naturalHeight || img.height || 0);
+              if (natW <= 0 || natH <= 0) {
+                onError(t("errRoomBrandingRead"));
+                return;
+              }
+              var scale = Math.min(1, limits.maxW / natW, limits.maxH / natH);
+              var targetW = Math.max(1, Math.round(natW * scale));
+              var targetH = Math.max(1, Math.round(natH * scale));
+              var canvas = document.createElement("canvas");
+              if (!canvas || typeof canvas.getContext !== "function") {
+                if (estBytes <= MAX_ROOM_BRANDING_BYTES) {
+                  onReady({ base64: rawB64, dataUrl: dataUrl, resized: false });
+                } else {
+                  onError(t("errRoomBrandingSize"));
+                }
+                return;
+              }
+              canvas.width = targetW;
+              canvas.height = targetH;
+              var ctx = canvas.getContext("2d");
+              if (!ctx) {
+                onError(t("errRoomBrandingRead"));
+                return;
+              }
+              var outUrl = "";
+              var outB64 = "";
+              if (slot === "logo" && isPng) {
+                ctx.clearRect(0, 0, targetW, targetH);
+                ctx.drawImage(img, 0, 0, targetW, targetH);
+                outUrl = canvas.toDataURL("image/png");
+                outB64 = extractBase64FromDataUrl(outUrl);
+                if (estimateBase64Bytes(outB64) > STUDIO_AUTO_RESIZE_THRESHOLD_BYTES) {
+                  var smallW = Math.max(1, Math.round(targetW * 0.65));
+                  var smallH = Math.max(1, Math.round(targetH * 0.65));
+                  canvas.width = smallW;
+                  canvas.height = smallH;
+                  ctx.clearRect(0, 0, smallW, smallH);
+                  ctx.drawImage(img, 0, 0, smallW, smallH);
+                  outUrl = canvas.toDataURL("image/png");
+                  outB64 = extractBase64FromDataUrl(outUrl);
+                }
+              }
+              if (!outB64 || estimateBase64Bytes(outB64) > STUDIO_AUTO_RESIZE_THRESHOLD_BYTES) {
+                canvas.width = targetW;
+                canvas.height = targetH;
+                ctx.fillStyle = "#060911";
+                ctx.fillRect(0, 0, targetW, targetH);
+                ctx.drawImage(img, 0, 0, targetW, targetH);
+                outUrl = canvas.toDataURL("image/jpeg", 0.86);
+                outB64 = extractBase64FromDataUrl(outUrl);
+                if (estimateBase64Bytes(outB64) > STUDIO_AUTO_RESIZE_THRESHOLD_BYTES) {
+                  outUrl = canvas.toDataURL("image/jpeg", 0.72);
+                  outB64 = extractBase64FromDataUrl(outUrl);
+                }
+                if (estimateBase64Bytes(outB64) > MAX_ROOM_BRANDING_BYTES) {
+                  var w2 = Math.max(1, Math.round(targetW * 0.6));
+                  var h2 = Math.max(1, Math.round(targetH * 0.6));
+                  canvas.width = w2;
+                  canvas.height = h2;
+                  ctx.fillStyle = "#060911";
+                  ctx.fillRect(0, 0, w2, h2);
+                  ctx.drawImage(img, 0, 0, w2, h2);
+                  outUrl = canvas.toDataURL("image/jpeg", 0.70);
+                  outB64 = extractBase64FromDataUrl(outUrl);
+                }
+              }
+              if (!outB64 || estimateBase64Bytes(outB64) > MAX_ROOM_BRANDING_BYTES) {
+                onError(t("errRoomBrandingSize"));
+                return;
+              }
+              onReady({ base64: outB64, dataUrl: outUrl, resized: true });
+            } catch (_canvasErr) {
+              onError(t("errRoomBrandingRead"));
+            }
+          };
+          img.onerror = function () {
+            onError(t("errRoomBrandingRead"));
+          };
+          img.src = dataUrl;
+        };
+        reader.onerror = function () {
+          onError(t("errRoomBrandingRead"));
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function renderStudioLiveThemeBar() {
+        if (!studioLiveThemeBar) return;
+        var curVenue = normalizeVenueMode(studioVenueMode);
+        var curColorA = normalizeHexColor(studioBrandColorA);
+        var curColorB = normalizeHexColor(studioBrandColorB);
+        var curTitle = (studioEventTitleInput && document.activeElement === studioEventTitleInput)
+          ? String(studioEventTitleInput.value || "").trim().slice(0, 80)
+          : studioEventTitle;
+        var curTicker = (studioEventTickerInput && document.activeElement === studioEventTickerInput)
+          ? String(studioEventTickerInput.value || "").trim().slice(0, 160)
+          : studioEventTicker;
+        var showBar = curVenue !== "default" || Boolean(curColorA || curColorB || curTitle || curTicker);
+        studioLiveThemeBar.classList.toggle("hidden", !showBar);
+        if (!showBar) return;
+        if (studioLiveThemeBar.style) {
+          studioLiveThemeBar.style.borderLeftColor = curColorA || "#38BDF8";
+          if (curColorA && curColorB) {
+            studioLiveThemeBar.style.backgroundImage = "linear-gradient(90deg, " + curColorA + "22, " + curColorB + "1A)";
+          } else {
+            studioLiveThemeBar.style.backgroundImage = "";
+          }
+        }
+        if (studioLiveTitleText) {
+          studioLiveTitleText.textContent = curTitle || translateVenueMode(curVenue);
+        }
+        if (studioLiveVenuePill) {
+          studioLiveVenuePill.textContent = translateVenueMode(curVenue);
+        }
+        if (studioLiveTickerText) {
+          studioLiveTickerText.textContent = curTicker;
+          studioLiveTickerText.classList.toggle("hidden", !curTicker);
+        }
       }
 
       function renderRoomBrandingState() {
@@ -6207,6 +7236,26 @@ PORTAL_HTML = r"""<!doctype html>
           roomBrandingWrap.classList.toggle("hidden", !roomBrandingEnabled);
         }
         var mode = normalizeBrandingMode(roomBrandingMode);
+        var layout = normalizeBrandingLayout(roomBrandingLayout);
+        var curVenue = normalizeVenueMode(studioVenueMode);
+        var curColorA = normalizeHexColor(studioBrandColorA);
+        var curColorB = normalizeHexColor(studioBrandColorB);
+        var pendingImgChanges = hasStudioImageChanges();
+        var hasThemeExtras = curVenue !== "default" || Boolean(curColorA || curColorB || studioEventTitle || studioEventTicker);
+
+        if (studioLayoutBadge) {
+          if (mode === "custom" && layout === "atlas2048") {
+            studioLayoutBadge.classList.remove("hidden");
+            studioLayoutBadge.textContent = t("studioLayoutAtlas");
+          } else if (hasThemeExtras) {
+            studioLayoutBadge.classList.remove("hidden");
+            studioLayoutBadge.textContent = t("studioLayoutTheme");
+          } else {
+            studioLayoutBadge.classList.add("hidden");
+            studioLayoutBadge.textContent = "";
+          }
+        }
+
         if (roomBrandingBadge) {
           if (mode === "custom") {
             roomBrandingBadge.className = "pill branding-custom";
@@ -6232,8 +7281,12 @@ PORTAL_HTML = r"""<!doctype html>
             roomBrandingUploadBtn.textContent = t("roomBrandingUploadBtn");
           }
         }
+        var hasAnyRoomCustomization = mode !== "global"
+          || roomHasCustomBranding
+          || hasThemeExtras
+          || pendingImgChanges;
         if (roomBrandingResetBtn) {
-          roomBrandingResetBtn.disabled = !enabled || roomBrandingBusy || (mode === "global" && !roomHasCustomBranding);
+          roomBrandingResetBtn.disabled = !enabled || roomBrandingBusy || !hasAnyRoomCustomization;
           if (!roomBrandingBusy) {
             roomBrandingResetBtn.textContent = t("roomBrandingResetBtn");
           }
@@ -6276,6 +7329,110 @@ PORTAL_HTML = r"""<!doctype html>
             if (roomBrandingPreviewBox) roomBrandingPreviewBox.classList.remove("has-img");
           }
         }
+
+        for (var si = 0; si < STUDIO_SLOTS.length; si++) {
+          var slot = STUDIO_SLOTS[si];
+          var els = getStudioSlotEls(slot);
+          var pendingUrl = studioPendingDataUrls[slot];
+          var cleared = Boolean(studioClearedSlots[slot]);
+          var serverSlotUrl = (!cleared && mode === "custom" && roomBrandingVersion && layout === "atlas2048" && !studioSlotBroken[slot])
+            ? ("/api/v1/rooms/" + roomId + "/branding/slot/" + slot + "?v=" + encodeURIComponent(roomBrandingVersion))
+            : "";
+          var activeSlotSrc = pendingUrl || serverSlotUrl;
+
+          if (els.file) els.file.disabled = !enabled || roomBrandingBusy;
+          if (els.tile) {
+            els.tile.classList.toggle("has-img", Boolean(activeSlotSrc));
+            els.tile.classList.toggle("is-pending", Boolean(pendingUrl || cleared));
+          }
+          if (els.clearBtn) {
+            els.clearBtn.classList.toggle("hidden", !activeSlotSrc);
+            els.clearBtn.disabled = !enabled || roomBrandingBusy;
+          }
+          if (els.img && els.empty) {
+            if (activeSlotSrc) {
+              if (els.img.src !== activeSlotSrc) {
+                els.img.src = activeSlotSrc;
+              }
+              els.img.classList.remove("hidden");
+              els.empty.classList.add("hidden");
+            } else {
+              els.img.src = "";
+              els.img.classList.add("hidden");
+              els.empty.classList.remove("hidden");
+              els.empty.textContent = cleared ? t("studioSlotCleared") : getStudioSlotHint(slot);
+            }
+          }
+        }
+
+        if (studioVenueChips && studioVenueChips.children) {
+          for (var vi = 0; vi < studioVenueChips.children.length; vi++) {
+            var vBtn = studioVenueChips.children[vi];
+            if (!vBtn || !vBtn.getAttribute) continue;
+            var vm = vBtn.getAttribute("data-venue-mode");
+            if (!vm) continue;
+            var isVAct = vm === curVenue;
+            vBtn.classList.toggle("active", isVAct);
+            if (typeof vBtn.setAttribute === "function") {
+              vBtn.setAttribute("aria-pressed", isVAct ? "true" : "false");
+            }
+            vBtn.disabled = !enabled || roomBrandingBusy;
+          }
+        }
+
+        if (studioColorAInput && (!document.activeElement || document.activeElement !== studioColorAInput)) {
+          studioColorAInput.value = curColorA || "#00E5FF";
+        }
+        if (studioColorAInput) studioColorAInput.disabled = !enabled || roomBrandingBusy;
+        if (studioColorAHex) studioColorAHex.textContent = curColorA || t("studioColorAuto");
+
+        if (studioColorBInput && (!document.activeElement || document.activeElement !== studioColorBInput)) {
+          studioColorBInput.value = curColorB || "#FF1FAD";
+        }
+        if (studioColorBInput) studioColorBInput.disabled = !enabled || roomBrandingBusy;
+        if (studioColorBHex) studioColorBHex.textContent = curColorB || t("studioColorAuto");
+
+        if (studioClearColorsBtn) {
+          studioClearColorsBtn.disabled = !enabled || roomBrandingBusy || (!curColorA && !curColorB);
+        }
+
+        if (studioPaletteChips && studioPaletteChips.children) {
+          for (var pi = 0; pi < studioPaletteChips.children.length; pi++) {
+            var pBtn = studioPaletteChips.children[pi];
+            if (!pBtn || !pBtn.getAttribute) continue;
+            var pa = normalizeHexColor(pBtn.getAttribute("data-color-a"));
+            var pb = normalizeHexColor(pBtn.getAttribute("data-color-b"));
+            var isPAct = Boolean(curColorA && curColorB && curColorA === pa && curColorB === pb);
+            pBtn.classList.toggle("active", isPAct);
+            pBtn.disabled = !enabled || roomBrandingBusy;
+          }
+        }
+
+        if (studioEventTitleInput && (!document.activeElement || document.activeElement !== studioEventTitleInput)) {
+          studioEventTitleInput.value = studioEventTitle;
+        }
+        if (studioEventTitleInput) studioEventTitleInput.disabled = !enabled || roomBrandingBusy;
+
+        if (studioEventTickerInput && (!document.activeElement || document.activeElement !== studioEventTickerInput)) {
+          studioEventTickerInput.value = studioEventTicker;
+        }
+        if (studioEventTickerInput) studioEventTickerInput.disabled = !enabled || roomBrandingBusy;
+
+        if (studioSaveThemeBtn) {
+          studioSaveThemeBtn.disabled = !enabled || roomBrandingBusy;
+          if (!roomBrandingBusy) {
+            studioSaveThemeBtn.textContent = t("studioSaveThemeBtn");
+          }
+        }
+        if (studioApplyAtlasBtn) {
+          studioApplyAtlasBtn.disabled = !enabled || roomBrandingBusy;
+          studioApplyAtlasBtn.classList.toggle("studio-apply-pending", pendingImgChanges);
+          if (!roomBrandingBusy) {
+            studioApplyAtlasBtn.textContent = t("studioApplyAtlasBtn");
+          }
+        }
+
+        renderStudioLiveThemeBar();
       }
 
       if (roomBrandingPreviewImg) {
@@ -6368,75 +7525,244 @@ PORTAL_HTML = r"""<!doctype html>
         }
         var files = roomBrandingFileInput && roomBrandingFileInput.files;
         var file = files && files[0];
-        var fileErr = validateRoomBrandingFile(file);
-        if (fileErr) {
-          setRoomBrandingMessage("err", fileErr);
-          return;
-        }
-        if (typeof FileReader !== "function") {
-          setRoomBrandingMessage("err", t("errRoomBrandingRead"));
-          return;
-        }
-        roomBrandingBusy = true;
-        renderRoomBrandingState();
-        if (roomBrandingUploadBtn) {
-          roomBrandingUploadBtn.textContent = t("roomBrandingUploading");
-        }
-
-        var reader = new FileReader();
-        reader.onload = function () {
-          var result = String(reader.result || "");
-          var commaIdx = result.indexOf(",");
-          var b64 = commaIdx >= 0 ? result.slice(commaIdx + 1).trim() : result.trim();
-          if (!b64) {
-            roomBrandingBusy = false;
+        readAndPrepareStudioImage(
+          file,
+          "poster",
+          function (prepared) {
+            roomBrandingBusy = true;
             renderRoomBrandingState();
-            setRoomBrandingMessage("err", t("errRoomBrandingRead"));
-            return;
-          }
-          fetch("/api/v1/rooms/" + roomId + "/branding", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              imageBase64: b64,
-              pin: getCleanPin()
+            if (roomBrandingUploadBtn) {
+              roomBrandingUploadBtn.textContent = t("roomBrandingUploading");
+            }
+            fetch("/api/v1/rooms/" + roomId + "/branding", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                imageBase64: prepared.base64,
+                pin: getCleanPin()
+              })
             })
-          })
-            .then(readJsonSafe)
-            .then(function (res) {
-              roomBrandingBusy = false;
-              if (res.status >= 200 && res.status < 300) {
-                roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || "custom");
-                roomBrandingVersion = String((res.body && res.body.brandingVersion) || "");
-                roomHasCustomBranding = true;
-                clearRoomBrandingFileInput();
-                setRoomBrandingMessage("ok", t("roomBrandingUploadedOk"));
-                if (res.body && res.body.state) {
-                  renderRoomQueue(res.body.state);
+              .then(readJsonSafe)
+              .then(function (res) {
+                roomBrandingBusy = false;
+                if (res.status >= 200 && res.status < 300) {
+                  roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || "custom");
+                  roomBrandingLayout = normalizeBrandingLayout((res.body && res.body.brandingLayout) || "single");
+                  roomBrandingVersion = String((res.body && res.body.brandingVersion) || "");
+                  roomHasCustomBranding = true;
+                  clearRoomBrandingFileInput();
+                  setRoomBrandingMessage("ok", t("roomBrandingUploadedOk"));
+                  if (res.body && res.body.state) {
+                    renderRoomQueue(res.body.state);
+                  } else {
+                    renderRoomBrandingState();
+                    loadRoomState();
+                  }
                 } else {
                   renderRoomBrandingState();
-                  loadRoomState();
+                  setRoomBrandingMessage(
+                    "err",
+                    extractErrorMsg(res.body, t("errRoomBrandingUploadFallback", { room: rLabel, status: res.status }))
+                  );
                 }
+              })
+              .catch(function () {
+                roomBrandingBusy = false;
+                renderRoomBrandingState();
+                setRoomBrandingMessage("err", t("errRoomBrandingUploadNetwork"));
+              });
+          },
+          function (errMsg) {
+            setRoomBrandingMessage("err", errMsg);
+          }
+        );
+      }
+
+      function buildStudioThemePayload() {
+        var titleVal = studioEventTitleInput ? String(studioEventTitleInput.value || "").trim().slice(0, 80) : studioEventTitle;
+        var tickerVal = studioEventTickerInput ? String(studioEventTickerInput.value || "").trim().slice(0, 160) : studioEventTicker;
+        return {
+          venueMode: normalizeVenueMode(studioVenueMode),
+          brandColorA: normalizeHexColor(studioBrandColorA),
+          brandColorB: normalizeHexColor(studioBrandColorB),
+          eventTitle: titleVal,
+          eventTicker: tickerVal,
+          pin: getCleanPin()
+        };
+      }
+
+      function saveStudioThemeMeta() {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          setRoomBrandingMessage("err", t("errRoomsDisabled"));
+          return;
+        }
+        if (!roomBrandingEnabled) {
+          setRoomBrandingMessage("err", t("errRoomBrandingDisabled"));
+          return;
+        }
+        var payload = buildStudioThemePayload();
+        roomBrandingBusy = true;
+        renderRoomBrandingState();
+        if (studioSaveThemeBtn) {
+          studioSaveThemeBtn.textContent = t("btnSaving");
+        }
+        setRoomBrandingMessage("info", t("studioThemeSaving", { room: rLabel }));
+
+        fetch("/api/v1/rooms/" + roomId + "/meta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            roomBrandingBusy = false;
+            if (res.status >= 200 && res.status < 300) {
+              studioVenueMode = normalizeVenueMode((res.body && res.body.venueMode) || payload.venueMode);
+              studioBrandColorA = normalizeHexColor((res.body && res.body.brandColorA !== undefined) ? res.body.brandColorA : payload.brandColorA);
+              studioBrandColorB = normalizeHexColor((res.body && res.body.brandColorB !== undefined) ? res.body.brandColorB : payload.brandColorB);
+              studioEventTitle = String((res.body && res.body.eventTitle !== undefined) ? res.body.eventTitle : payload.eventTitle).slice(0, 80);
+              studioEventTicker = String((res.body && res.body.eventTicker !== undefined) ? res.body.eventTicker : payload.eventTicker).slice(0, 160);
+              setRoomBrandingMessage("ok", t("studioThemeSavedOk"));
+              if (res.body && res.body.state) {
+                renderRoomQueue(res.body.state);
               } else {
                 renderRoomBrandingState();
-                setRoomBrandingMessage(
-                  "err",
-                  extractErrorMsg(res.body, t("errRoomBrandingUploadFallback", { room: rLabel, status: res.status }))
-                );
+                loadRoomState();
               }
-            })
-            .catch(function () {
-              roomBrandingBusy = false;
+            } else {
               renderRoomBrandingState();
-              setRoomBrandingMessage("err", t("errRoomBrandingUploadNetwork"));
-            });
-        };
-        reader.onerror = function () {
-          roomBrandingBusy = false;
-          renderRoomBrandingState();
-          setRoomBrandingMessage("err", t("errRoomBrandingRead"));
-        };
-        reader.readAsDataURL(file);
+              setRoomBrandingMessage(
+                "err",
+                extractErrorMsg(res.body, t("errStudioThemeFallback", { room: rLabel, status: res.status }))
+              );
+            }
+          })
+          .catch(function () {
+            roomBrandingBusy = false;
+            renderRoomBrandingState();
+            setRoomBrandingMessage("err", t("errStudioThemeNetwork"));
+          });
+      }
+
+      function applyStudioAtlasAndTheme() {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          setRoomBrandingMessage("err", t("errRoomsDisabled"));
+          return;
+        }
+        if (!roomBrandingEnabled) {
+          setRoomBrandingMessage("err", t("errRoomBrandingDisabled"));
+          return;
+        }
+        if (!hasStudioImageChanges()) {
+          saveStudioThemeMeta();
+          return;
+        }
+        var payload = buildStudioThemePayload();
+        if (studioPendingSlots.logo) payload.logoBase64 = studioPendingSlots.logo;
+        if (studioPendingSlots.poster) payload.posterBase64 = studioPendingSlots.poster;
+        if (studioPendingSlots.banner) payload.bannerBase64 = studioPendingSlots.banner;
+        var clears = [];
+        for (var i = 0; i < STUDIO_SLOTS.length; i++) {
+          var sl = STUDIO_SLOTS[i];
+          if (studioClearedSlots[sl] && !studioPendingSlots[sl]) {
+            clears.push(sl);
+          }
+        }
+        if (clears.length) {
+          payload.clearSlots = clears;
+        }
+
+        roomBrandingBusy = true;
+        renderRoomBrandingState();
+        if (studioApplyAtlasBtn) {
+          studioApplyAtlasBtn.textContent = t("studioAtlasApplying");
+        }
+        setRoomBrandingMessage("info", t("studioAtlasSaving", { room: rLabel }));
+
+        fetch("/api/v1/rooms/" + roomId + "/branding/atlas", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            roomBrandingBusy = false;
+            if (res.status >= 200 && res.status < 300) {
+              roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || "custom");
+              roomBrandingLayout = normalizeBrandingLayout((res.body && res.body.brandingLayout) || "atlas2048");
+              roomBrandingVersion = String((res.body && res.body.brandingVersion) || "");
+              roomHasCustomBranding = roomBrandingMode === "custom" && Boolean(roomBrandingVersion);
+              studioVenueMode = normalizeVenueMode((res.body && res.body.venueMode) || payload.venueMode);
+              studioBrandColorA = normalizeHexColor((res.body && res.body.brandColorA !== undefined) ? res.body.brandColorA : payload.brandColorA);
+              studioBrandColorB = normalizeHexColor((res.body && res.body.brandColorB !== undefined) ? res.body.brandColorB : payload.brandColorB);
+              studioEventTitle = String((res.body && res.body.eventTitle !== undefined) ? res.body.eventTitle : payload.eventTitle).slice(0, 80);
+              studioEventTicker = String((res.body && res.body.eventTicker !== undefined) ? res.body.eventTicker : payload.eventTicker).slice(0, 160);
+              resetStudioSlotDrafts();
+              setRoomBrandingMessage("ok", t("studioAtlasAppliedOk"));
+              if (res.body && res.body.state) {
+                renderRoomQueue(res.body.state);
+              } else {
+                renderRoomBrandingState();
+                loadRoomState();
+              }
+            } else {
+              renderRoomBrandingState();
+              setRoomBrandingMessage(
+                "err",
+                extractErrorMsg(res.body, t("errStudioAtlasFallback", { room: rLabel, status: res.status }))
+              );
+            }
+          })
+          .catch(function () {
+            roomBrandingBusy = false;
+            renderRoomBrandingState();
+            setRoomBrandingMessage("err", t("errStudioAtlasNetwork"));
+          });
+      }
+
+      function handleStudioSlotFilePick(slot) {
+        var els = getStudioSlotEls(slot);
+        var files = els.file && els.file.files;
+        var file = files && files[0];
+        if (!file) return;
+        readAndPrepareStudioImage(
+          file,
+          slot,
+          function (prepared) {
+            studioPendingSlots[slot] = prepared.base64;
+            studioPendingDataUrls[slot] = prepared.dataUrl;
+            studioClearedSlots[slot] = false;
+            studioSlotBroken[slot] = false;
+            setRoomBrandingMessage("info", prepared.resized ? t("studioImageResizedOk") : t("studioImageReadyOk"));
+            renderRoomBrandingState();
+          },
+          function (errMsg) {
+            if (els.file) {
+              try { els.file.value = ""; } catch (_e) {}
+            }
+            setRoomBrandingMessage("err", errMsg);
+          }
+        );
+      }
+
+      function clearStudioSlot(slot) {
+        var els = getStudioSlotEls(slot);
+        if (els.file) {
+          try { els.file.value = ""; } catch (_e) {}
+        }
+        if (studioPendingSlots[slot]) {
+          studioPendingSlots[slot] = "";
+          studioPendingDataUrls[slot] = "";
+          setRoomBrandingMessage("", "");
+        } else if (normalizeBrandingMode(roomBrandingMode) === "custom" && normalizeBrandingLayout(roomBrandingLayout) === "atlas2048" && !studioSlotBroken[slot]) {
+          studioClearedSlots[slot] = true;
+          setRoomBrandingMessage("info", t("studioSlotMarkedClear"));
+        }
+        renderRoomBrandingState();
       }
 
       function resetRoomBrandingToGlobal() {
@@ -6471,8 +7797,17 @@ PORTAL_HTML = r"""<!doctype html>
             roomBrandingBusy = false;
             if (res.status >= 200 && res.status < 300) {
               roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || "global");
+              roomBrandingLayout = "single";
               roomBrandingVersion = String((res.body && res.body.brandingVersion) || "");
               roomHasCustomBranding = false;
+              studioVenueMode = "default";
+              studioBrandColorA = "";
+              studioBrandColorB = "";
+              studioEventTitle = "";
+              studioEventTicker = "";
+              if (studioEventTitleInput) studioEventTitleInput.value = "";
+              if (studioEventTickerInput) studioEventTickerInput.value = "";
+              resetStudioSlotDrafts();
               clearRoomBrandingFileInput();
               setRoomBrandingMessage("ok", t("roomBrandingResetOk"));
               if (res.body && res.body.state) {
@@ -6523,6 +7858,121 @@ PORTAL_HTML = r"""<!doctype html>
       if (roomBrandingResetBtn) {
         roomBrandingResetBtn.addEventListener("click", resetRoomBrandingToGlobal);
       }
+      if (studioSaveThemeBtn) {
+        studioSaveThemeBtn.addEventListener("click", saveStudioThemeMeta);
+      }
+      if (studioApplyAtlasBtn) {
+        studioApplyAtlasBtn.addEventListener("click", applyStudioAtlasAndTheme);
+      }
+      if (studioFileLogo) {
+        studioFileLogo.addEventListener("change", function () { handleStudioSlotFilePick("logo"); });
+      }
+      if (studioFilePoster) {
+        studioFilePoster.addEventListener("change", function () { handleStudioSlotFilePick("poster"); });
+      }
+      if (studioFileBanner) {
+        studioFileBanner.addEventListener("change", function () { handleStudioSlotFilePick("banner"); });
+      }
+      if (studioClearLogoBtn) {
+        studioClearLogoBtn.addEventListener("click", function () { clearStudioSlot("logo"); });
+      }
+      if (studioClearPosterBtn) {
+        studioClearPosterBtn.addEventListener("click", function () { clearStudioSlot("poster"); });
+      }
+      if (studioClearBannerBtn) {
+        studioClearBannerBtn.addEventListener("click", function () { clearStudioSlot("banner"); });
+      }
+      if (studioPreviewLogo) {
+        studioPreviewLogo.addEventListener("error", function () {
+          if (!studioPendingDataUrls.logo && studioPreviewLogo.src) {
+            studioSlotBroken.logo = true;
+            renderRoomBrandingState();
+          }
+        });
+      }
+      if (studioPreviewPoster) {
+        studioPreviewPoster.addEventListener("error", function () {
+          if (!studioPendingDataUrls.poster && studioPreviewPoster.src) {
+            studioSlotBroken.poster = true;
+            renderRoomBrandingState();
+          }
+        });
+      }
+      if (studioPreviewBanner) {
+        studioPreviewBanner.addEventListener("error", function () {
+          if (!studioPendingDataUrls.banner && studioPreviewBanner.src) {
+            studioSlotBroken.banner = true;
+            renderRoomBrandingState();
+          }
+        });
+      }
+      if (studioVenueChips) {
+        studioVenueChips.addEventListener("click", function (ev) {
+          var btn = ev && ev.target;
+          while (btn && btn !== studioVenueChips && (!btn.getAttribute || !btn.getAttribute("data-venue-mode"))) {
+            btn = btn.parentNode;
+          }
+          if (!btn || btn === studioVenueChips || !btn.getAttribute) return;
+          var nextVm = btn.getAttribute("data-venue-mode");
+          if (!nextVm) return;
+          studioVenueMode = normalizeVenueMode(nextVm);
+          renderRoomBrandingState();
+        });
+      }
+      if (studioPaletteChips) {
+        studioPaletteChips.addEventListener("click", function (ev) {
+          var btn = ev && ev.target;
+          while (btn && btn !== studioPaletteChips && (!btn.getAttribute || !btn.getAttribute("data-color-a"))) {
+            btn = btn.parentNode;
+          }
+          if (!btn || btn === studioPaletteChips || !btn.getAttribute) return;
+          var ca = normalizeHexColor(btn.getAttribute("data-color-a"));
+          var cb = normalizeHexColor(btn.getAttribute("data-color-b"));
+          if (!ca || !cb) return;
+          studioBrandColorA = ca;
+          studioBrandColorB = cb;
+          if (studioColorAInput) studioColorAInput.value = ca;
+          if (studioColorBInput) studioColorBInput.value = cb;
+          renderRoomBrandingState();
+        });
+      }
+      if (studioColorAInput) {
+        studioColorAInput.addEventListener("input", function () {
+          var hex = normalizeHexColor(studioColorAInput.value);
+          if (hex) {
+            studioBrandColorA = hex;
+            renderRoomBrandingState();
+          }
+        });
+      }
+      if (studioColorBInput) {
+        studioColorBInput.addEventListener("input", function () {
+          var hex = normalizeHexColor(studioColorBInput.value);
+          if (hex) {
+            studioBrandColorB = hex;
+            renderRoomBrandingState();
+          }
+        });
+      }
+      if (studioClearColorsBtn) {
+        studioClearColorsBtn.addEventListener("click", function () {
+          studioBrandColorA = "";
+          studioBrandColorB = "";
+          renderRoomBrandingState();
+        });
+      }
+      if (studioEventTitleInput) {
+        studioEventTitleInput.addEventListener("input", function () {
+          studioEventTitle = String(studioEventTitleInput.value || "").slice(0, 80);
+          renderStudioLiveThemeBar();
+        });
+      }
+      if (studioEventTickerInput) {
+        studioEventTickerInput.addEventListener("input", function () {
+          studioEventTicker = String(studioEventTickerInput.value || "").slice(0, 160);
+          renderStudioLiveThemeBar();
+        });
+      }
 
       function renderRoomQueue(data) {
         lastRoomStateData = data;
@@ -6569,11 +8019,21 @@ PORTAL_HTML = r"""<!doctype html>
         if (roomLabelInput && (!document.activeElement || document.activeElement !== roomLabelInput)) {
           roomLabelInput.value = activeRoomLabel;
         }
+        var prevBrandingVersion = roomBrandingVersion;
         roomBrandingMode = normalizeBrandingMode(data && data.brandingMode);
+        roomBrandingLayout = normalizeBrandingLayout(data && data.brandingLayout);
         roomBrandingVersion = String((data && data.brandingVersion) || "").trim();
+        if (roomBrandingVersion !== prevBrandingVersion) {
+          studioSlotBroken = { logo: false, poster: false, banner: false };
+        }
         roomHasCustomBranding = Boolean(
           data && (data.hasRoomBranding || (roomBrandingMode === "custom" && roomBrandingVersion))
         );
+        studioVenueMode = normalizeVenueMode(data && data.venueMode);
+        studioBrandColorA = normalizeHexColor(data && data.brandColorA);
+        studioBrandColorB = normalizeHexColor(data && data.brandColorB);
+        studioEventTitle = String((data && data.eventTitle) || "").slice(0, 80);
+        studioEventTicker = String((data && data.eventTicker) || "").slice(0, 160);
         roomAutoDjMode = normalizeAutoDjMode(data && data.autoDjMode);
         roomAutoDjUrl = String((data && data.autoDjUrl) || "").trim();
         roomAutoDjTitle = String((data && data.autoDjTitle) || "").trim();
@@ -6818,8 +8278,17 @@ PORTAL_HTML = r"""<!doctype html>
         activeRoomPin = "";
         activeRoomLabel = "";
         roomBrandingMode = "global";
+        roomBrandingLayout = "single";
         roomBrandingVersion = "";
         roomHasCustomBranding = false;
+        studioVenueMode = "default";
+        studioBrandColorA = "";
+        studioBrandColorB = "";
+        studioEventTitle = "";
+        studioEventTicker = "";
+        if (studioEventTitleInput) studioEventTitleInput.value = "";
+        if (studioEventTickerInput) studioEventTickerInput.value = "";
+        resetStudioSlotDrafts();
         roomAutoDjMode = "global";
         roomAutoDjUrl = "";
         roomAutoDjTitle = "";

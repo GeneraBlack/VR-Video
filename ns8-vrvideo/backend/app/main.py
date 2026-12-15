@@ -50,6 +50,11 @@ from . import (
     SERVER_VERSION,
 )
 from .analytics import AnalyticsTracker, classify_media_source
+from .branding_atlas import (
+    BrandingAtlasError,
+    compose_branding_atlas,
+    normalize_atlas_slot_image,
+)
 from .catalog import CatalogManager
 from .community import (
     build_community_playlist_source,
@@ -89,6 +94,7 @@ from .models import (
     RoomBrandingMode,
     ServerListSourceConfig,
     ServerSettings,
+    VenueMode,
     utc_now_iso,
 )
 from .portal_html import PORTAL_HTML
@@ -180,6 +186,19 @@ class RoomBrandingUploadRequest(BaseModel):
     pin: str = Field(default="", max_length=16)
 
 
+class RoomBrandingAtlasRequest(BaseModel):
+    logoBase64: str | None = None
+    posterBase64: str | None = None
+    bannerBase64: str | None = None
+    clearSlots: list[str] = Field(default_factory=list, max_length=3)
+    venueMode: VenueMode | None = None
+    brandColorA: str | None = Field(default=None, max_length=7)
+    brandColorB: str | None = Field(default=None, max_length=7)
+    eventTitle: str | None = Field(default=None, max_length=80)
+    eventTicker: str | None = Field(default=None, max_length=160)
+    pin: str = Field(default="", max_length=16)
+
+
 class LiveChannelCreateRequest(BaseModel):
     slug: str = Field(min_length=2, max_length=32)
     title: str = Field(default="", max_length=120)
@@ -205,8 +224,8 @@ class WebhookTestRequest(BaseModel):
     webhookUrl: str = Field(default="", max_length=2048)
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.4.3 Offline Shell Service Worker */
-const CACHE_NAME = 'vrvideo-shell-v243';
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.6.0 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v260';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -319,6 +338,22 @@ class _BrandingValidationError(RuntimeError):
     def __init__(self, message: str, *, status_code: int = 400) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+def _decode_base64_image_payload(raw_value: str) -> bytes:
+    """Decode and size-check a raw or data-URI base64 image payload (<= 2 MB)."""
+    raw_b64 = re.sub(r"\s+", "", _DATA_URI_IMAGE_RE.sub("", (raw_value or "").strip()))
+    if not raw_b64:
+        raise _BrandingValidationError("Invalid base64 image payload.", status_code=400)
+    if len(raw_b64) > int(MAX_BRANDING_IMAGE_BYTES * 4 / 3) + 64:
+        raise _BrandingValidationError("Image exceeds the 2 MB maximum size limit.", status_code=413)
+    try:
+        decoded = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise _BrandingValidationError("Invalid base64 image payload.", status_code=400) from exc
+    if len(decoded) > MAX_BRANDING_IMAGE_BYTES:
+        raise _BrandingValidationError("Image exceeds the 2 MB maximum size limit.", status_code=413)
+    return decoded
 
 
 async def _normalize_branding_image_to_jpeg(
@@ -3076,14 +3111,21 @@ def create_app(
                 or validated_auto_dj_url is not None
                 or body.autoDjTitle is not None
             )
-            if body.brandingMode is not None:
+            has_theme_fields = (
+                body.venueMode is not None
+                or body.brandColorA is not None
+                or body.brandColorB is not None
+                or body.eventTitle is not None
+                or body.eventTicker is not None
+            )
+            if body.brandingMode is not None or has_theme_fields:
                 runtime.room_manager.check_branding_pin(
                     room,
                     body.pin,
                     require_pin=runtime.settings.roomBrandingRequirePin,
                 )
-                if body.brandingMode == "custom" and not prev_state.get("hasRoomBranding"):
-                    raise RoomError("No custom room branding uploaded yet.", status_code=400)
+            if body.brandingMode == "custom" and not prev_state.get("hasRoomBranding"):
+                raise RoomError("No custom room branding uploaded yet.", status_code=400)
             if has_policy_fields:
                 runtime.room_manager.configure_room_policy(
                     room,
@@ -3106,7 +3148,24 @@ def create_app(
                     clear_image=False,
                     require_pin=runtime.settings.roomBrandingRequirePin,
                 )
-            if not has_policy_fields and body.label is None and body.brandingMode is None:
+            if has_theme_fields:
+                runtime.room_manager.set_room_venue_theme(
+                    room,
+                    venue_mode=body.venueMode,
+                    brand_color_a=body.brandColorA,
+                    brand_color_b=body.brandColorB,
+                    event_title=body.eventTitle,
+                    event_ticker=body.eventTicker,
+                    pin=body.pin,
+                    require_pin=runtime.settings.roomBrandingRequirePin,
+                    bump_branding_seq=(body.brandingMode is None),
+                )
+            if (
+                not has_policy_fields
+                and body.label is None
+                and body.brandingMode is None
+                and not has_theme_fields
+            ):
                 # Validate room ID and PIN even on empty meta payload
                 runtime.room_manager.configure_room_policy(room, pin=body.pin)
         except RoomNotFoundError as exc:
@@ -3166,14 +3225,23 @@ def create_app(
                 "autoDjEffectiveTitle": state["autoDjEffectiveTitle"],
                 "autoDjStartedNow": auto_dj_started_now,
                 "brandingMode": state["brandingMode"],
+                "brandingLayout": state["brandingLayout"],
                 "brandingVersion": state["brandingVersion"],
                 "brandingSeq": state["brandingSeq"],
+                "brandingPinTag": state["brandingPinTag"],
                 "hasRoomBranding": state["hasRoomBranding"],
+                "venueMode": state["venueMode"],
+                "brandColorA": state["brandColorA"],
+                "brandColorB": state["brandColorB"],
+                "eventTitle": state["eventTitle"],
+                "eventTicker": state["eventTicker"],
+                "state": state,
             },
             headers={"Cache-Control": "no-store"},
         )
 
     @app.api_route("/api/v1/rooms/{room}/branding/idle.jpg", methods=["GET", "HEAD"])
+    @app.api_route("/api/v1/rooms/{room}/branding/atlas.jpg", methods=["GET", "HEAD"])
     async def get_room_idle_branding_image(room: int, request: Request) -> Response:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
@@ -3202,6 +3270,157 @@ def create_app(
                 headers={**headers, "Content-Length": str(len(jpeg_bytes))},
             )
         return Response(content=jpeg_bytes, media_type="image/jpeg", headers=headers)
+
+    @app.api_route("/api/v1/rooms/{room}/branding/slot/{slot}", methods=["GET", "HEAD"])
+    async def get_room_branding_slot_image(room: int, slot: str, request: Request) -> Response:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(404, "SLOT_NOT_FOUND", "Per-room idle branding is disabled on this server.")
+        try:
+            found = runtime.room_manager.get_room_branding_slot(room, slot)
+        except (RoomNotFoundError, RoomError) as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        if found is None:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"No branding slot '{slot}' cached for room {room}.",
+            )
+        slot_bytes, version, media_type = found
+        etag = f'"{version}"'
+        headers = {
+            "ETag": etag,
+            "Cache-Control": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+        }
+        inm = (request.headers.get("if-none-match") or "").strip()
+        if inm and (inm == etag or inm == f"W/{etag}"):
+            return Response(status_code=304, headers=headers)
+        if request.method == "HEAD":
+            return Response(
+                status_code=200,
+                media_type=media_type,
+                headers={**headers, "Content-Length": str(len(slot_bytes))},
+            )
+        return Response(content=slot_bytes, media_type=media_type, headers=headers)
+
+    @app.post("/api/v1/rooms/{room}/branding/atlas")
+    async def upload_room_branding_atlas(
+        room: int,
+        body: RoomBrandingAtlasRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        if runtime.room_branding_upload_limiter.is_limited(client_ip):
+            return _error_response(
+                429,
+                "RATE_LIMITED",
+                "Room branding upload rate limit exceeded. Please try again later.",
+            )
+
+        try:
+            runtime.room_manager.check_branding_pin(
+                room,
+                body.pin,
+                require_pin=runtime.settings.roomBrandingRequirePin,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        runtime.room_branding_upload_limiter.record(client_ip)
+
+        slot_inputs = (
+            ("logo", body.logoBase64),
+            ("poster", body.posterBase64),
+            ("banner", body.bannerBase64),
+        )
+        normalized_slots: dict[str, bytes] = {}
+        for slot_name, raw_val in slot_inputs:
+            if raw_val is None or not raw_val.strip():
+                continue
+            try:
+                decoded = _decode_base64_image_payload(raw_val)
+                normalized_slots[slot_name] = await asyncio.to_thread(
+                    normalize_atlas_slot_image,
+                    decoded,
+                    slot_name,
+                    ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+                )
+            except (_BrandingValidationError, BrandingAtlasError) as exc:
+                return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        try:
+            prepared = runtime.room_manager.prepare_room_branding_atlas(
+                room,
+                slot_updates=normalized_slots,
+                clear_slots=body.clearSlots,
+                venue_mode=body.venueMode,
+                brand_color_a=body.brandColorA,
+                brand_color_b=body.brandColorB,
+                event_title=body.eventTitle,
+                event_ticker=body.eventTicker,
+                pin=body.pin,
+                require_pin=runtime.settings.roomBrandingRequirePin,
+            )
+            atlas_bytes = await asyncio.to_thread(
+                compose_branding_atlas,
+                slots=prepared["slots"],
+                venue_mode=prepared["venue_mode"],
+                brand_color_a=prepared["brand_color_a"],
+                brand_color_b=prepared["brand_color_b"],
+                event_title=prepared["event_title"],
+                event_ticker=prepared["event_ticker"],
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+            res = runtime.room_manager.set_room_branding_atlas(
+                room,
+                slot_updates=normalized_slots,
+                clear_slots=body.clearSlots,
+                venue_mode=body.venueMode,
+                brand_color_a=body.brandColorA,
+                brand_color_b=body.brandColorB,
+                event_title=body.eventTitle,
+                event_ticker=body.eventTicker,
+                compose_fn=lambda **_kw: atlas_bytes,
+                pin=body.pin,
+                require_pin=runtime.settings.roomBrandingRequirePin,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except (RoomError, BrandingAtlasError) as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        runtime.sync_room_auto_dj_defaults()
+        return JSONResponse(
+            content={
+                "ok": True,
+                "room": room,
+                "brandingMode": res["brandingMode"],
+                "brandingLayout": res["brandingLayout"],
+                "brandingVersion": res["brandingVersion"],
+                "brandingSeq": res["brandingSeq"],
+                "sizeBytes": res["sizeBytes"],
+                "brandingUrl": f"/api/v1/rooms/{room}/branding/idle.jpg",
+                "state": runtime.room_manager.get_state(room, mark_polled=False),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.post("/api/v1/rooms/{room}/branding")
     async def upload_room_idle_branding(
@@ -3239,19 +3458,8 @@ def create_app(
 
         runtime.room_branding_upload_limiter.record(client_ip)
 
-        raw_b64 = re.sub(r"\s+", "", _DATA_URI_IMAGE_RE.sub("", body.imageBase64.strip()))
-        if not raw_b64:
-            return _error_response(400, "INVALID_URL", "Invalid base64 image payload.")
-        if len(raw_b64) > int(MAX_BRANDING_IMAGE_BYTES * 4 / 3) + 64:
-            return _error_response(413, "INVALID_URL", "Image exceeds the 2 MB maximum size limit.")
         try:
-            decoded = base64.b64decode(raw_b64, validate=True)
-        except (binascii.Error, ValueError):
-            return _error_response(400, "INVALID_URL", "Invalid base64 image payload.")
-        if len(decoded) > MAX_BRANDING_IMAGE_BYTES:
-            return _error_response(413, "INVALID_URL", "Image exceeds the 2 MB maximum size limit.")
-
-        try:
+            decoded = _decode_base64_image_payload(body.imageBase64)
             jpeg_bytes = await _normalize_branding_image_to_jpeg(
                 decoded,
                 ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
@@ -3296,6 +3504,7 @@ def create_app(
         request: Request,
         mode: str | None = Query(default=None, max_length=16),
         pin: str = Query(default="", max_length=16),
+        resetTheme: bool = Query(default=False),
     ) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
@@ -3334,12 +3543,18 @@ def create_app(
             return _error_response(400, "INVALID_URL", "mode must be 'global' or 'none'.")
         typed_mode: RoomBrandingMode = eff_mode  # type: ignore[assignment]
 
+        body_reset_raw = body_data.get("resetTheme")
+        if body_reset_raw is not None and not isinstance(body_reset_raw, bool):
+            return _error_response(400, "INVALID_URL", "resetTheme must be a boolean.")
+        eff_reset_theme = bool(resetTheme or body_reset_raw)
+
         try:
             res = runtime.room_manager.set_room_branding_mode(
                 room,
                 typed_mode,
                 pin=eff_pin,
                 clear_image=True,
+                reset_theme=eff_reset_theme,
                 require_pin=runtime.settings.roomBrandingRequirePin,
             )
         except RoomNotFoundError as exc:
@@ -3357,6 +3572,7 @@ def create_app(
                 "ok": True,
                 "room": room,
                 "brandingMode": res["brandingMode"],
+                "brandingLayout": res["brandingLayout"],
                 "brandingVersion": "",
                 "brandingSeq": res["brandingSeq"],
                 "state": runtime.room_manager.get_state(room, mark_polled=False),
@@ -4534,19 +4750,8 @@ def create_app(
         if runtime.profile_manager.get_profile(slug) is None:
             return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
 
-        raw_b64 = re.sub(r"\s+", "", _DATA_URI_IMAGE_RE.sub("", body.imageBase64.strip()))
-        if not raw_b64:
-            return _error_response(400, "INVALID_URL", "Invalid base64 image payload.")
-        if len(raw_b64) > int(MAX_BRANDING_IMAGE_BYTES * 4 / 3) + 64:
-            return _error_response(413, "INVALID_URL", "Image exceeds the 2 MB maximum size limit.")
         try:
-            decoded = base64.b64decode(raw_b64, validate=True)
-        except (binascii.Error, ValueError):
-            return _error_response(400, "INVALID_URL", "Invalid base64 image payload.")
-        if len(decoded) > MAX_BRANDING_IMAGE_BYTES:
-            return _error_response(413, "INVALID_URL", "Image exceeds the 2 MB maximum size limit.")
-
-        try:
+            decoded = _decode_base64_image_payload(body.imageBase64)
             jpeg_bytes = await _normalize_branding_image_to_jpeg(
                 decoded,
                 ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
