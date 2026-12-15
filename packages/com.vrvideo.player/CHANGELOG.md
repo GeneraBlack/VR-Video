@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.7.2] — 2026-12-15
+- **Full Web-Remote Room Display Sync & Ownership-Transfer Serialization Fix (`VRVideoPlayerCore`, `VRVideoClubLightshowDriver`, `VRVideoRemoteClient`, `VRVideoRules`):**
+  - Eliminated Non-Owner `BehaviourSyncMode.Manual` packet drops when guests toggle synced controls by persisting `_pendingOwnershipSerialization`, re-calling `RequestSerialization()` inside `OnOwnershipTransferred`, and running a `0.35s` delayed retry guard (`_VerifyPendingOwnershipSerialization` / `_RetryPendingOwnershipSerialization`).
+  - Promoted `AmbilightPreset` (`Off / Subtle / Vivid`) to a room-wide synced control via `VRVideoPlayerCore`, `VRVideoScreenManager`, `VRVideoAmbilightDriver`, and `VRVideoUIController`, while keeping personal comfort settings (brightness, gamma, volume, mute, spatial/zone audio, strobe-safe, local dimmer, captions UI/size/offset, manual karaoke toggle, mirrors) strictly local per player.
+  - Added Smartphone Web-Remote **Room Display & Show Controls** (`visualizerMode`, `lightshowPreset`, `stereoMode`, `aspectMode`, `ambilightPreset`, `displaySeq`, `displayPinTag`) across `room_state.schema.json`, NS8 backend (`models.py`, `rooms.py`, `main.py`), 5-language PWA (`portal_html.py`), and Udon remote polling (including `OnVRVideoWebRemoteLightshowChanged`).
+
 ## [2.7.1] — 2026-12-15
 - **Synchronized Visualizer Mode & Visualizer-Tower Spectrum Fallback (`VRVideoPlayerCore`, `VRVideoUIController`, `VRVideoScreenManager`, `VRVideoVisualizerDriver`):**
   - Added `[UdonSynced] _syncedVisualizerMode` (`Spectrum / Radial / Wave / Synthwave / Plasma`) with `GetVisualizerMode()`, `SetVisualizerMode()`, and `CycleVisualizerMode()` gated by `CanLocalPlayerControl()`.
