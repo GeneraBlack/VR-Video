@@ -2582,5 +2582,133 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(uiCtrl, @"[^\x00-\x7F]"), "VRVideoUIController.cs must remain pure ASCII");
             Assert.False(Regex.IsMatch(visDriver, @"[^\x00-\x7F]"), "VRVideoVisualizerDriver.cs must remain pure ASCII");
         }
+
+        [Fact]
+        public void StereoAndAspectModeClampAndCycleWork()
+        {
+            Assert.Equal(3, VRVideoRules.STEREO_MODE_COUNT);
+            Assert.Equal(VRVideoRules.STEREO_2D, VRVideoRules.ClampStereoMode(-5));
+            Assert.Equal(VRVideoRules.STEREO_SBS, VRVideoRules.ClampStereoMode(VRVideoRules.STEREO_SBS));
+            Assert.Equal(VRVideoRules.STEREO_OU, VRVideoRules.ClampStereoMode(99));
+
+            Assert.Equal(VRVideoRules.STEREO_SBS, VRVideoRules.CycleStereoMode(VRVideoRules.STEREO_2D));
+            Assert.Equal(VRVideoRules.STEREO_OU, VRVideoRules.CycleStereoMode(VRVideoRules.STEREO_SBS));
+            Assert.Equal(VRVideoRules.STEREO_2D, VRVideoRules.CycleStereoMode(VRVideoRules.STEREO_OU));
+            Assert.Equal(VRVideoRules.STEREO_SBS, VRVideoRules.CycleStereoMode(-1));
+
+            Assert.Equal(VRVideoRules.ASPECT_AUTO, VRVideoRules.ClampAspectMode(-3));
+            Assert.Equal(VRVideoRules.ASPECT_21_9, VRVideoRules.ClampAspectMode(VRVideoRules.ASPECT_21_9));
+            Assert.Equal(VRVideoRules.ASPECT_FILL, VRVideoRules.ClampAspectMode(99));
+
+            Assert.Equal(VRVideoRules.ASPECT_16_9, VRVideoRules.CycleAspectMode(VRVideoRules.ASPECT_AUTO));
+            Assert.Equal(VRVideoRules.ASPECT_21_9, VRVideoRules.CycleAspectMode(VRVideoRules.ASPECT_16_9));
+            Assert.Equal(VRVideoRules.ASPECT_4_3, VRVideoRules.CycleAspectMode(VRVideoRules.ASPECT_21_9));
+            Assert.Equal(VRVideoRules.ASPECT_9_16, VRVideoRules.CycleAspectMode(VRVideoRules.ASPECT_4_3));
+            Assert.Equal(VRVideoRules.ASPECT_FILL, VRVideoRules.CycleAspectMode(VRVideoRules.ASPECT_9_16));
+            Assert.Equal(VRVideoRules.ASPECT_AUTO, VRVideoRules.CycleAspectMode(VRVideoRules.ASPECT_FILL));
+            Assert.Equal(VRVideoRules.ASPECT_16_9, VRVideoRules.CycleAspectMode(-1));
+        }
+
+        [Fact]
+        public void ResolveEffectiveJoinerBackendUsesResolvedBackendOnlyForMatchingNonce()
+        {
+            Assert.Equal(
+                VRVideoRules.BACKEND_UNITY,
+                VRVideoRules.ResolveEffectiveJoinerBackend(VRVideoRules.BACKEND_AUTO, VRVideoRules.BACKEND_UNITY, 4, 4));
+            Assert.Equal(
+                VRVideoRules.BACKEND_AVPRO,
+                VRVideoRules.ResolveEffectiveJoinerBackend(VRVideoRules.BACKEND_UNITY, VRVideoRules.BACKEND_AVPRO, 7, 7));
+
+            // Stale or uninitialized resolvedNonce falls back to backendOverride
+            Assert.Equal(
+                VRVideoRules.BACKEND_AUTO,
+                VRVideoRules.ResolveEffectiveJoinerBackend(VRVideoRules.BACKEND_AUTO, VRVideoRules.BACKEND_UNITY, 5, 4));
+            Assert.Equal(
+                VRVideoRules.BACKEND_UNITY,
+                VRVideoRules.ResolveEffectiveJoinerBackend(VRVideoRules.BACKEND_UNITY, VRVideoRules.BACKEND_AVPRO, 1, -1));
+            Assert.Equal(
+                VRVideoRules.BACKEND_AUTO,
+                VRVideoRules.ResolveEffectiveJoinerBackend(VRVideoRules.BACKEND_AUTO, VRVideoRules.BACKEND_UNITY, -1, -1));
+
+            // Unresolved BACKEND_AUTO or invalid backend preserves backendOverride
+            Assert.Equal(
+                VRVideoRules.BACKEND_UNITY,
+                VRVideoRules.ResolveEffectiveJoinerBackend(VRVideoRules.BACKEND_UNITY, VRVideoRules.BACKEND_AUTO, 3, 3));
+            Assert.Equal(
+                VRVideoRules.BACKEND_AUTO,
+                VRVideoRules.ResolveEffectiveJoinerBackend(VRVideoRules.BACKEND_AUTO, 99, 3, 3));
+        }
+
+        [Fact]
+        public void FastLateJoinerDisplaySyncAndCrossPageContractsAreWired()
+        {
+            string repoRoot = FindRepoRoot();
+            string pkgDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player");
+            string rulesPath = Path.Combine(pkgDir, "Runtime", "Core", "VRVideoRules.cs");
+            string playerCorePath = Path.Combine(pkgDir, "Runtime", "Core", "VRVideoPlayerCore.cs");
+            string screenMgrPath = Path.Combine(pkgDir, "Runtime", "Core", "VRVideoScreenManager.cs");
+            string remoteClientPath = Path.Combine(pkgDir, "Runtime", "Core", "VRVideoRemoteClient.cs");
+            string uiCtrlPath = Path.Combine(pkgDir, "Runtime", "UI", "VRVideoUIController.cs");
+            string testsPath = Path.Combine(repoRoot, "tests", "VRVideoCore.Tests", "VRVideoRulesTests.cs");
+
+            string rules = File.ReadAllText(rulesPath);
+            string playerCore = File.ReadAllText(playerCorePath);
+            string screenMgr = File.ReadAllText(screenMgrPath);
+            string remoteClient = File.ReadAllText(remoteClientPath);
+            string uiCtrl = File.ReadAllText(uiCtrlPath);
+            string testsSrc = File.ReadAllText(testsPath);
+
+            // 1. VRVideoPlayerCore late-joiner resolved fallback/backend sync & debounced join snapshot
+            Assert.Contains("[UdonSynced] private int _syncedResolvedFallbackNonce = -1;", playerCore);
+            Assert.Contains("[UdonSynced] private int _syncedResolvedFallbackSlot = -1;", playerCore);
+            Assert.Contains("[UdonSynced] private bool _syncedResolvedFallbackIsServerList = false;", playerCore);
+            Assert.Contains("[UdonSynced] private int _syncedResolvedBackend = VRVideoRules.BACKEND_AUTO;", playerCore);
+            Assert.Contains("[UdonSynced] private int _syncedStereoMode = -1;", playerCore);
+            Assert.Contains("[UdonSynced] private int _syncedAspectMode = -1;", playerCore);
+            Assert.Contains("private void ResetResolvedPlaybackState()", playerCore);
+            Assert.Matches(@"private void AdvancePlaybackNonce\(\)[\s\S]*?ResetResolvedPlaybackState\(\);", playerCore);
+            Assert.Contains("UpdateSyncedResolvedPlaybackStateAsOwner(", playerCore);
+            Assert.Contains("VRVideoRules.ResolveEffectiveJoinerBackend(", playerCore);
+            Assert.Contains("_pendingJoinSnapshot", playerCore);
+            Assert.Contains("_lastJoinSnapshotTime", playerCore);
+            Assert.Contains("SendCustomEventDelayedSeconds(nameof(_SendLateJoinSnapshot), 1.0f);", playerCore);
+            Assert.Contains("public void _SendLateJoinSnapshot()", playerCore);
+
+            // 2. _RunPostStartFastConverge passes real elapsed time since last seek instead of 0f cooldown
+            Match convergeMatch = Regex.Match(playerCore, @"public void _RunPostStartFastConverge\(\)[\s\S]*?public void HandleBackendEnd");
+            Assert.True(convergeMatch.Success, "Could not locate _RunPostStartFastConverge");
+            Assert.Contains("Time.realtimeSinceStartup - _lastDriftSeekTime", convergeMatch.Value);
+            Assert.Contains("VRVideoRules.MIN_DRIFT_SEEK_COOLDOWN_SECONDS", convergeMatch.Value);
+            Assert.DoesNotContain("0f,", convergeMatch.Value);
+
+            // 3. Stereo & Aspect synced API and ScreenManager defaults
+            Assert.Contains("public int GetStereoMode()", playerCore);
+            Assert.Contains("public void SetStereoMode(int mode)", playerCore);
+            Assert.Contains("public void CycleStereoMode()", playerCore);
+            Assert.Contains("public int GetAspectMode()", playerCore);
+            Assert.Contains("public void SetAspectMode(int mode)", playerCore);
+            Assert.Contains("public void CycleAspectMode()", playerCore);
+            Assert.Contains("private void ApplyDisplayModesLocally()", playerCore);
+            Assert.Contains("public int defaultStereoMode = STEREO_2D;", screenMgr);
+            Assert.Contains("public int defaultAspectMode = ASPECT_AUTO;", screenMgr);
+
+            // 4. Interactive search index fetch + cross-page boundary checks + core display routing
+            Assert.Contains("public void FetchServerListSearchIndexInteractive()", remoteClient);
+            Assert.Matches(@"FetchServerListSearchIndexInteractive\(\)[\s\S]*?STR_KIND_SL_SEARCH_INDEX,\s*STR_PRIO_INTERACTIVE,\s*0,\s*false,\s*0,\s*true", remoteClient);
+            Assert.Matches(@"public void OnTabServerListsPressed\(\)[\s\S]*?FetchServerListSearchIndexInteractive\(\);", uiCtrl);
+            Assert.Matches(@"private void EnsureActiveServerListPageLoaded\(\)[\s\S]*?ComputeServerListPage\(firstGlobalSlot\)[\s\S]*?ComputeServerListPage\(lastGlobalSlot\)", uiCtrl);
+            Assert.Contains("VRVideoRules.ComputeServerListPage(slotCandidate) == remoteClient.loadedServerListPage", uiCtrl);
+            Assert.Matches(@"public void OnCycleStereoModePressed\(\)[\s\S]*?core\.CycleStereoMode\(\);", uiCtrl);
+            Assert.Matches(@"public void OnCycleAspectModePressed\(\)[\s\S]*?core\.CycleAspectMode\(\);", uiCtrl);
+            Assert.Contains("private void SyncDisplayModesFromSource()", uiCtrl);
+
+            // 5. Strict pure-ASCII guard on all modified C# files
+            Assert.False(Regex.IsMatch(rules, @"[^\x00-\x7F]"), "VRVideoRules.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(playerCore, @"[^\x00-\x7F]"), "VRVideoPlayerCore.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(screenMgr, @"[^\x00-\x7F]"), "VRVideoScreenManager.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(remoteClient, @"[^\x00-\x7F]"), "VRVideoRemoteClient.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(uiCtrl, @"[^\x00-\x7F]"), "VRVideoUIController.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(testsSrc, @"[^\x00-\x7F]"), "VRVideoRulesTests.cs must remain pure ASCII");
+        }
     }
 }

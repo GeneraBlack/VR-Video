@@ -801,6 +801,15 @@ namespace VRVideo
             EnqueueStringRequest(serverListSearchIndexUrl, STR_KIND_SL_SEARCH_INDEX, STR_PRIO_BACKGROUND, 0, false, 0, false);
         }
 
+        public void FetchServerListSearchIndexInteractive()
+        {
+            if (!enableRemoteService || serverListSearchIndexUrl == null || string.IsNullOrEmpty(serverListSearchIndexUrl.Get()))
+            {
+                return;
+            }
+            EnqueueStringRequest(serverListSearchIndexUrl, STR_KIND_SL_SEARCH_INDEX, STR_PRIO_INTERACTIVE, 0, false, 0, true);
+        }
+
         public void FetchServerListPage(int pageIndex)
         {
             if (!enableRemoteService || serverListPageUrls == null) return;

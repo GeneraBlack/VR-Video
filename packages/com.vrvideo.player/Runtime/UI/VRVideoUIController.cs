@@ -140,7 +140,7 @@ namespace VRVideo
             _propVisualizerMode = VRCShader.PropertyToID("_VisualizerMode");
             ResetDisplayedServerSlots(serverRowButtons != null && serverRowButtons.Length > 0 ? serverRowButtons.Length : 8);
 
-            SyncVisualizerModeFromSource();
+            SyncDisplayModesFromSource();
 
             _updatingSliders = true;
             if (volumeSlider != null && audioLinkBridge != null)
@@ -188,6 +188,15 @@ namespace VRVideo
         public void OnVRVideoServerListsUpdated()
         {
             ClampSelectedServerList();
+            if (_activeTab == 2 &&
+                remoteClient != null &&
+                remoteClient.enableRemoteService &&
+                remoteClient.serverListIndexLoaded &&
+                remoteClient.serverListCount > 0 &&
+                !remoteClient.serverSearchIndexLoaded)
+            {
+                remoteClient.FetchServerListSearchIndexInteractive();
+            }
             RefreshServerListBrowser();
             RefreshTabBadge();
         }
@@ -234,7 +243,7 @@ namespace VRVideo
                      remoteClient.serverListIndexLoaded && remoteClient.serverListCount > 0 &&
                      !remoteClient.serverSearchIndexLoaded)
             {
-                remoteClient.FetchServerListSearchIndex();
+                remoteClient.FetchServerListSearchIndexInteractive();
             }
             EnsureActiveServerListPageLoaded();
             RefreshServerListBrowser();
@@ -438,15 +447,27 @@ namespace VRVideo
 
         public void OnCycleStereoModePressed()
         {
-            if (screenManager == null) return;
-            screenManager.CycleStereoMode();
+            if (core != null)
+            {
+                core.CycleStereoMode();
+            }
+            else if (screenManager != null)
+            {
+                screenManager.CycleStereoMode();
+            }
             RefreshDisplayAndRemoteUI();
         }
 
         public void OnCycleAspectModePressed()
         {
-            if (screenManager == null) return;
-            screenManager.CycleAspectMode();
+            if (core != null)
+            {
+                core.CycleAspectMode();
+            }
+            else if (screenManager != null)
+            {
+                screenManager.CycleAspectMode();
+            }
             RefreshDisplayAndRemoteUI();
         }
 
@@ -1095,12 +1116,14 @@ namespace VRVideo
 
         private void RefreshDisplayUI()
         {
-            SyncVisualizerModeFromSource();
+            SyncDisplayModesFromSource();
             RefreshVisualizerLabel();
 
             if (stereoModeLabel != null)
             {
-                int sm = screenManager != null ? screenManager.GetStereoMode() : VRVideoRules.STEREO_2D;
+                int sm = core != null
+                    ? core.GetStereoMode()
+                    : (screenManager != null ? screenManager.GetStereoMode() : VRVideoRules.STEREO_2D);
                 if (sm == VRVideoRules.STEREO_SBS) stereoModeLabel.text = "3D: SBS";
                 else if (sm == VRVideoRules.STEREO_OU) stereoModeLabel.text = "3D: Over-Under";
                 else stereoModeLabel.text = "3D: 2D";
@@ -1108,7 +1131,9 @@ namespace VRVideo
 
             if (aspectModeLabel != null)
             {
-                int am = screenManager != null ? screenManager.GetAspectMode() : VRVideoRules.ASPECT_AUTO;
+                int am = core != null
+                    ? core.GetAspectMode()
+                    : (screenManager != null ? screenManager.GetAspectMode() : VRVideoRules.ASPECT_AUTO);
                 aspectModeLabel.text = "Aspect: " + VRVideoRules.GetAspectModeLabel(am);
             }
 
@@ -1331,6 +1356,25 @@ namespace VRVideo
                 _updatingSliders = true;
                 seekSlider.value = Mathf.Clamp01(curr / dur);
                 _updatingSliders = false;
+            }
+        }
+
+        private void SyncDisplayModesFromSource()
+        {
+            SyncVisualizerModeFromSource();
+            if (core != null && screenManager != null)
+            {
+                int targetStereo = core.GetStereoMode();
+                if (screenManager.GetStereoMode() != targetStereo)
+                {
+                    screenManager.SetStereoMode(targetStereo);
+                }
+
+                int targetAspect = core.GetAspectMode();
+                if (screenManager.GetAspectMode() != targetAspect)
+                {
+                    screenManager.SetAspectMode(targetAspect);
+                }
             }
         }
 
@@ -1903,13 +1947,26 @@ namespace VRVideo
             if (rangeItems <= 0) return;
 
             int rangeStart = GetActiveServerRangeStartSlot();
-            int firstGlobalSlot = rangeStart + _serverListUiPage * rowCount;
-            int requiredServerPage = VRVideoRules.ComputeServerListPage(firstGlobalSlot);
+            int firstOrdinal = _serverListUiPage * rowCount;
+            int lastOrdinal = firstOrdinal + rowCount - 1;
+            if (lastOrdinal >= rangeItems) lastOrdinal = rangeItems - 1;
+            if (lastOrdinal < firstOrdinal) lastOrdinal = firstOrdinal;
 
-            if (remoteClient.loadedServerListPage != requiredServerPage &&
-                !(remoteClient.isLoadingServerListPage && remoteClient.requestedServerListPage == requiredServerPage))
+            int firstGlobalSlot = rangeStart + firstOrdinal;
+            int lastGlobalSlot = rangeStart + lastOrdinal;
+            int firstPage = VRVideoRules.ComputeServerListPage(firstGlobalSlot);
+            int lastPage = VRVideoRules.ComputeServerListPage(lastGlobalSlot);
+
+            int targetPage = firstPage;
+            if (remoteClient.loadedServerListPage == firstPage && lastPage != firstPage)
             {
-                remoteClient.FetchServerListPage(requiredServerPage);
+                targetPage = lastPage;
+            }
+
+            if (remoteClient.loadedServerListPage != targetPage &&
+                !(remoteClient.isLoadingServerListPage && remoteClient.requestedServerListPage == targetPage))
+            {
+                remoteClient.FetchServerListPage(targetPage);
             }
         }
 
@@ -2125,9 +2182,16 @@ namespace VRVideo
             if (_serverListUiPage >= totalUiPages) _serverListUiPage = totalUiPages - 1;
             if (_serverListUiPage < 0) _serverListUiPage = 0;
 
-            int firstGlobalSlot = rangeStartSlot + _serverListUiPage * rowCount;
-            int neededServerPage = VRVideoRules.ComputeServerListPage(firstGlobalSlot);
-            bool pageReady = remoteClient.loadedServerListPage == neededServerPage;
+            int firstOrdinal = _serverListUiPage * rowCount;
+            int lastOrdinal = firstOrdinal + rowCount - 1;
+            if (lastOrdinal >= rangeItemCount) lastOrdinal = rangeItemCount - 1;
+            if (lastOrdinal < firstOrdinal) lastOrdinal = firstOrdinal;
+            int firstGlobalSlot = rangeStartSlot + firstOrdinal;
+            int lastGlobalSlot = rangeStartSlot + lastOrdinal;
+            int firstServerPage = VRVideoRules.ComputeServerListPage(firstGlobalSlot);
+            int lastServerPage = VRVideoRules.ComputeServerListPage(lastGlobalSlot);
+            bool pageReady = (remoteClient.loadedServerListPage == firstServerPage) ||
+                             (remoteClient.loadedServerListPage == lastServerPage);
             bool hasGlobalIndex = HasGlobalSearchIndex();
 
             // Fallback filter over currently loaded 64-item page if global search index is not yet loaded
@@ -2216,11 +2280,13 @@ namespace VRVideo
                 int ordinal = _serverListUiPage * rowCount + r;
                 bool inRange = ordinal < rangeItemCount;
                 int slotCandidate = rangeStartSlot + ordinal;
+                bool slotPageReady = inRange &&
+                    VRVideoRules.ComputeServerListPage(slotCandidate) == remoteClient.loadedServerListPage;
                 bool slotIndexReady = inRange && hasGlobalIndex &&
                     slotCandidate >= 0 &&
                     slotCandidate < remoteClient.allServerSlotTitles.Length &&
                     !string.IsNullOrEmpty(remoteClient.allServerSlotTitles[slotCandidate]);
-                bool rowReady = inRange && (pageReady || slotIndexReady);
+                bool rowReady = inRange && (slotPageReady || slotIndexReady);
                 int globalSlot = rowReady ? slotCandidate : -1;
 
                 _displayedServerSlots[r] = globalSlot;

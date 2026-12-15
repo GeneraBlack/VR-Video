@@ -74,6 +74,12 @@ namespace VRVideo
         [UdonSynced] private bool _syncedActiveVocalReduce = false;
         [UdonSynced] private int _syncedLockMode = VRVideoRules.LOCK_EVERYONE;
         [UdonSynced] private int _syncedVisualizerMode = -1;
+        [UdonSynced] private int _syncedStereoMode = -1;
+        [UdonSynced] private int _syncedAspectMode = -1;
+        [UdonSynced] private int _syncedResolvedFallbackNonce = -1;
+        [UdonSynced] private int _syncedResolvedFallbackSlot = -1;
+        [UdonSynced] private bool _syncedResolvedFallbackIsServerList = false;
+        [UdonSynced] private int _syncedResolvedBackend = VRVideoRules.BACKEND_AUTO;
         [UdonSynced] private double _syncedStartServerTime = 0.0;
         [UdonSynced] private float _syncedPauseTime = 0f;
         [UdonSynced] private int _syncedPlaybackNonce = 0;
@@ -143,6 +149,8 @@ namespace VRVideo
         private float _lastDriftSeekTime = -100f;
         private int _fastConvergeToken = -1;
         private float _lastQuickResyncTime = -100f;
+        private bool _pendingJoinSnapshot = false;
+        private float _lastJoinSnapshotTime = -100f;
         private int _activeBackend = VRVideoRules.BACKEND_AUTO;
         private BaseVRCVideoPlayer _activePlayer;
         private bool _isLoading = false;
@@ -208,6 +216,12 @@ namespace VRVideo
                 _syncedVisualizerMode = screenManager != null
                     ? VRVideoRules.ClampVisualizerMode(screenManager.defaultVisualizerMode)
                     : 0;
+                _syncedStereoMode = screenManager != null
+                    ? VRVideoRules.ClampStereoMode(screenManager.defaultStereoMode)
+                    : VRVideoRules.STEREO_2D;
+                _syncedAspectMode = screenManager != null
+                    ? VRVideoRules.ClampAspectMode(screenManager.defaultAspectMode)
+                    : VRVideoRules.ASPECT_AUTO;
 
                 if (_syncedRemoteRoom < 0 &&
                     autoActivateRemoteRoomOnStart &&
@@ -242,11 +256,13 @@ namespace VRVideo
                     : VRVideoRules.MEDIA_VIDEO;
                 PlayDirectUrlInternal(localPlaylistUrls[0], title, mType, VRVideoRules.BACKEND_AUTO, 0, GetLocalPlayerId());
                 ApplyVisualizerModeLocally();
+                ApplyDisplayModesLocally();
                 ApplyIdleBrandingLocally();
             }
             else
             {
                 ApplyVisualizerModeLocally();
+                ApplyDisplayModesLocally();
                 ApplyRemoteRoomLocally();
                 ApplyIdleBrandingLocally();
                 NotifyUiStateChanged();
@@ -582,6 +598,60 @@ namespace VRVideo
         public void CycleVisualizerMode()
         {
             SetVisualizerMode(VRVideoRules.CycleVisualizerMode(GetVisualizerMode()));
+        }
+
+        public int GetStereoMode()
+        {
+            if (_syncedStereoMode >= 0)
+            {
+                return VRVideoRules.ClampStereoMode(_syncedStereoMode);
+            }
+
+            return screenManager != null
+                ? VRVideoRules.ClampStereoMode(screenManager.defaultStereoMode)
+                : VRVideoRules.STEREO_2D;
+        }
+
+        public void SetStereoMode(int mode)
+        {
+            if (!CanLocalPlayerControl()) return;
+            TakeOwnership();
+            _syncedStereoMode = VRVideoRules.ClampStereoMode(mode);
+            RequestCompactSerialization();
+            ApplyDisplayModesLocally();
+            NotifyUiStateChanged();
+        }
+
+        public void CycleStereoMode()
+        {
+            SetStereoMode(VRVideoRules.CycleStereoMode(GetStereoMode()));
+        }
+
+        public int GetAspectMode()
+        {
+            if (_syncedAspectMode >= 0)
+            {
+                return VRVideoRules.ClampAspectMode(_syncedAspectMode);
+            }
+
+            return screenManager != null
+                ? VRVideoRules.ClampAspectMode(screenManager.defaultAspectMode)
+                : VRVideoRules.ASPECT_AUTO;
+        }
+
+        public void SetAspectMode(int mode)
+        {
+            if (!CanLocalPlayerControl()) return;
+            TakeOwnership();
+            _syncedAspectMode = VRVideoRules.ClampAspectMode(mode);
+            RequestCompactSerialization();
+            ApplyDisplayModesLocally();
+            NotifyUiStateChanged();
+        }
+
+        public void CycleAspectMode()
+        {
+            SetAspectMode(VRVideoRules.CycleAspectMode(GetAspectMode()));
         }
 
         public void MarkAbLoopPoint()
@@ -1378,6 +1448,12 @@ namespace VRVideo
                 _triedNs8Fallback = false;
                 _activeFallbackSlot = -1;
                 _activeFallbackIsServerList = false;
+                if (_syncedResolvedFallbackNonce == _syncedPlaybackNonce && _syncedResolvedFallbackSlot >= 0)
+                {
+                    _activeFallbackSlot = _syncedResolvedFallbackSlot;
+                    _activeFallbackIsServerList = _syncedResolvedFallbackIsServerList;
+                    _triedNs8Fallback = true;
+                }
                 _activeLocalPlaylistIndex = -1;
                 _lastAutoSkippedEnd = -1f;
                 StartLocalLoad();
@@ -1401,6 +1477,7 @@ namespace VRVideo
             }
 
             ApplyVisualizerModeLocally();
+            ApplyDisplayModesLocally();
             ApplyRemoteRoomLocally();
             ApplyIdleBrandingLocally();
             NotifyUiStateChanged();
@@ -1410,6 +1487,20 @@ namespace VRVideo
         {
             // VRChat BehaviourSyncMode.Manual delivers the latest state to joining players automatically.
             EnsureQueueArrays();
+            if (!Networking.IsOwner(gameObject)) return;
+            if (_pendingJoinSnapshot) return;
+            _pendingJoinSnapshot = true;
+            SendCustomEventDelayedSeconds(nameof(_SendLateJoinSnapshot), 1.0f);
+        }
+
+        public void _SendLateJoinSnapshot()
+        {
+            _pendingJoinSnapshot = false;
+            if (!Networking.IsOwner(gameObject)) return;
+            float now = Time.realtimeSinceStartup;
+            if ((now - _lastJoinSnapshotTime) < 3.0f) return;
+            _lastJoinSnapshotTime = now;
+            RequestCompactSerialization();
         }
 
         public override void OnPlayerLeft(VRCPlayerApi player)
@@ -1822,6 +1913,11 @@ namespace VRVideo
                 _statusMessage = "Playing";
             }
 
+            bool needCompactSync = UpdateSyncedResolvedPlaybackStateAsOwner(
+                _activeBackend,
+                _activeFallbackSlot,
+                _activeFallbackIsServerList);
+
             ApplyLoopLocally();
             if (_syncedPaused)
             {
@@ -1851,7 +1947,7 @@ namespace VRVideo
                     if (elapsed > 0.35 && elapsed < 18.0)
                     {
                         _syncedStartServerTime = nowServer;
-                        RequestCompactSerialization();
+                        needCompactSync = true;
                         ownerAnchoredFreshStart = true;
                     }
                     else if (elapsed >= 0.0 && elapsed <= 0.35)
@@ -1882,6 +1978,11 @@ namespace VRVideo
                 }
                 TriggerNowPlayingToastIfNewTrack();
                 DispatchCreatorTrackStartedIfNewTrack();
+            }
+
+            if (needCompactSync)
+            {
+                RequestCompactSerialization();
             }
 
             if (audioLinkBridge != null)
@@ -1936,12 +2037,13 @@ namespace VRVideo
                 duration,
                 isSingleLoop);
 
+            float secondsSinceLastSeek = Time.realtimeSinceStartup - _lastDriftSeekTime;
             if (VRVideoRules.ShouldCorrectDriftWithCooldown(
                 _activePlayer.GetTime(),
                 target,
                 VRVideoRules.FAST_CONVERGE_DRIFT_THRESHOLD_SECONDS,
+                secondsSinceLastSeek,
                 VRVideoRules.MIN_DRIFT_SEEK_COOLDOWN_SECONDS,
-                0f,
                 false,
                 isSingleLoop,
                 duration))
@@ -2064,6 +2166,10 @@ namespace VRVideo
             {
                 _triedFallbackBackend = true;
                 int fallback = VRVideoRules.GetFallbackBackend(_activeBackend, hasAvPro, hasUnity);
+                if (UpdateSyncedResolvedPlaybackStateAsOwner(fallback, _activeFallbackSlot, _activeFallbackIsServerList))
+                {
+                    RequestCompactSerialization();
+                }
                 LoadOrDeferBackend(ResolveEffectiveUrl(), fallback, "Switching backend...");
                 NotifyUiStateChanged();
                 return;
@@ -2105,6 +2211,10 @@ namespace VRVideo
                             remoteClient.domainOverrideBackends,
                             hasAvPro,
                             hasUnity);
+                        if (UpdateSyncedResolvedPlaybackStateAsOwner(fbBackend, fbSlot, fbIsServerList))
+                        {
+                            RequestCompactSerialization();
+                        }
                         LoadOrDeferBackend(fbUrl, fbBackend, "Fallback: NS8 Relay...");
                         NotifyUiStateChanged();
                         return;
@@ -2517,12 +2627,41 @@ namespace VRVideo
             RequestSerialization();
         }
 
+        private void ResetResolvedPlaybackState()
+        {
+            _syncedResolvedFallbackNonce = -1;
+            _syncedResolvedFallbackSlot = -1;
+            _syncedResolvedFallbackIsServerList = false;
+            _syncedResolvedBackend = VRVideoRules.BACKEND_AUTO;
+        }
+
+        private bool UpdateSyncedResolvedPlaybackStateAsOwner(int backendId, int fallbackSlot, bool fallbackIsServerList)
+        {
+            if (!Networking.IsOwner(gameObject)) return false;
+            int targetSlot = fallbackSlot >= 0 ? fallbackSlot : -1;
+            bool targetIsSl = targetSlot >= 0 && fallbackIsServerList;
+            if (_syncedResolvedFallbackNonce == _syncedPlaybackNonce &&
+                _syncedResolvedFallbackSlot == targetSlot &&
+                _syncedResolvedFallbackIsServerList == targetIsSl &&
+                _syncedResolvedBackend == backendId)
+            {
+                return false;
+            }
+
+            _syncedResolvedFallbackNonce = _syncedPlaybackNonce;
+            _syncedResolvedFallbackSlot = targetSlot;
+            _syncedResolvedFallbackIsServerList = targetIsSl;
+            _syncedResolvedBackend = backendId;
+            return true;
+        }
+
         private void AdvancePlaybackNonce()
         {
             _syncedPlaybackNonce++;
             _syncedAbLoopStart = -1f;
             _syncedAbLoopEnd = -1f;
             _lastAbLoopWrapTime = -10f;
+            ResetResolvedPlaybackState();
             ResetSkipVotes();
         }
 
@@ -3169,6 +3308,22 @@ namespace VRVideo
             }
         }
 
+        private void ApplyDisplayModesLocally()
+        {
+            ApplyVisualizerModeLocally();
+            if (screenManager == null) return;
+            int targetStereo = GetStereoMode();
+            if (screenManager.GetStereoMode() != targetStereo)
+            {
+                screenManager.SetStereoMode(targetStereo);
+            }
+            int targetAspect = GetAspectMode();
+            if (screenManager.GetAspectMode() != targetAspect)
+            {
+                screenManager.SetAspectMode(targetAspect);
+            }
+        }
+
         private void ApplyRemoteRoomLocally()
         {
             if (_syncedRemoteRoom != _localRemoteRoom)
@@ -3508,6 +3663,13 @@ namespace VRVideo
                 remoteClient.ClearActiveSubtitles();
             }
 
+            if (_syncedResolvedFallbackNonce == _syncedPlaybackNonce && _syncedResolvedFallbackSlot >= 0)
+            {
+                _activeFallbackSlot = _syncedResolvedFallbackSlot;
+                _activeFallbackIsServerList = _syncedResolvedFallbackIsServerList;
+                _triedNs8Fallback = true;
+            }
+
             RefreshActiveTrackMetadata();
 
             VRCUrl targetUrl = ResolveEffectiveUrl();
@@ -3534,8 +3696,14 @@ namespace VRVideo
                 ? remoteClient.GetPlatformDefaultBackend()
                 : VRVideoRules.BACKEND_AVPRO;
 
-            int chosenBackend = VRVideoRules.ResolveBackend(
+            int effectiveBackendRequest = VRVideoRules.ResolveEffectiveJoinerBackend(
                 _syncedBackendOverride,
+                _syncedResolvedBackend,
+                _syncedPlaybackNonce,
+                _syncedResolvedFallbackNonce);
+
+            int chosenBackend = VRVideoRules.ResolveBackend(
+                effectiveBackendRequest,
                 _syncedMediaType,
                 targetUrl.Get(),
                 platformDefault,

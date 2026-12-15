@@ -344,7 +344,7 @@ class ServerListSourceConfig(BaseModel):
     searchTerm: str = ""
     sortBy: str = "SortName"
     sortOrder: Literal["Ascending", "Descending"] = "Ascending"
-    maxItems: int = Field(default=500, ge=1, le=2048)
+    maxItems: int = Field(default=500, ge=1, le=10000)
     mediaTypeOverride: MediaType | None = None
     preferredBackend: PreferredBackend = "auto"
     entries: list[ServerListEntrySource] = Field(default_factory=list)
@@ -367,6 +367,8 @@ class ServerListSummary(BaseModel):
     kind: ServerListKind
     startSlot: int = Field(ge=0, le=2047)
     itemCount: int = Field(ge=0, le=2048)
+    totalAvailableItems: int = Field(default=0, ge=0)
+    truncated: bool = False
     groups: list[ServerListGroupSummary] = Field(default_factory=list)
 
 

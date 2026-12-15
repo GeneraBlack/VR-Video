@@ -39,6 +39,7 @@ namespace VRVideo
         public const int STEREO_2D = 0;
         public const int STEREO_SBS = 1;
         public const int STEREO_OU = 2;
+        public const int STEREO_MODE_COUNT = 3;
 
         public const int ASPECT_AUTO = 0;
         public const int ASPECT_16_9 = 1;
@@ -1579,6 +1580,62 @@ namespace VRVideo
             if (m == VIS_MODE_SYNTHWAVE) return "Synthwave";
             if (m == VIS_MODE_PLASMA) return "Plasma";
             return "Spectrum";
+        }
+
+        /// <summary>
+        /// Clamps a 3D stereo mode strictly into [STEREO_2D..STEREO_MODE_COUNT - 1].
+        /// </summary>
+        public static int ClampStereoMode(int mode)
+        {
+            if (mode < STEREO_2D) return STEREO_2D;
+            if (mode >= STEREO_MODE_COUNT) return STEREO_MODE_COUNT - 1;
+            return mode;
+        }
+
+        /// <summary>
+        /// Cycles 3D stereo mode cleanly through [0..STEREO_MODE_COUNT - 1].
+        /// </summary>
+        public static int CycleStereoMode(int mode)
+        {
+            return (ClampStereoMode(mode) + 1) % STEREO_MODE_COUNT;
+        }
+
+        /// <summary>
+        /// Clamps a screen aspect ratio mode strictly into [ASPECT_AUTO..ASPECT_MODE_COUNT - 1].
+        /// </summary>
+        public static int ClampAspectMode(int mode)
+        {
+            if (mode < ASPECT_AUTO) return ASPECT_AUTO;
+            if (mode >= ASPECT_MODE_COUNT) return ASPECT_MODE_COUNT - 1;
+            return mode;
+        }
+
+        /// <summary>
+        /// Cycles screen aspect ratio mode cleanly through [0..ASPECT_MODE_COUNT - 1].
+        /// </summary>
+        public static int CycleAspectMode(int mode)
+        {
+            return (ClampAspectMode(mode) + 1) % ASPECT_MODE_COUNT;
+        }
+
+        /// <summary>
+        /// Returns the Owner's already-resolved working backend (AVPro or UnityVideo) when
+        /// resolvedNonce matches playbackNonce so late joiners skip repeating failed waterfalls.
+        /// </summary>
+        public static int ResolveEffectiveJoinerBackend(
+            int backendOverride,
+            int resolvedBackend,
+            int playbackNonce,
+            int resolvedNonce)
+        {
+            if (resolvedNonce >= 0 &&
+                resolvedNonce == playbackNonce &&
+                (resolvedBackend == BACKEND_AVPRO || resolvedBackend == BACKEND_UNITY))
+            {
+                return resolvedBackend;
+            }
+
+            return backendOverride;
         }
 
         /// <summary>

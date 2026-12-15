@@ -69,6 +69,12 @@ namespace VRVideo
         [Range(0, 4)]
         public int defaultVisualizerMode = 0;
 
+        [Range(0, 2)]
+        public int defaultStereoMode = STEREO_2D;
+
+        [Range(0, 5)]
+        public int defaultAspectMode = ASPECT_AUTO;
+
         [Header("Ambilight (Optional)")]
         [Tooltip("Optional real-time GPU Ambilight driver synchronized with active video/visualizer state.")]
         public VRVideoAmbilightDriver ambilightDriver;
@@ -157,6 +163,8 @@ namespace VRVideo
             if (visDef < 0) visDef = 0;
             if (visDef >= VIS_MODE_COUNT) visDef = VIS_MODE_COUNT - 1;
             _visualizerMode = visDef;
+            _stereoMode = VRVideoRules.ClampStereoMode(defaultStereoMode);
+            _aspectMode = VRVideoRules.ClampAspectMode(defaultAspectMode);
 
             _initialized = true;
         }

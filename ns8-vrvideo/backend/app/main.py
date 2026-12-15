@@ -2739,7 +2739,8 @@ def create_app(
     async def list_grouped_series(
         request: Request,
         q: str = Query(default="", max_length=120),
-        limit: int = Query(default=100, ge=1, le=200),
+        limit: int = Query(default=500, ge=1, le=2000),
+        offset: int = Query(default=0, ge=0),
     ) -> JSONResponse:
         if not runtime.settings.enablePublicSearch:
             return _error_response(403, "INVALID_URL", "Public live search is disabled on this server.")
@@ -2747,12 +2748,20 @@ def create_app(
         if not runtime.search_rate_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Search rate limit exceeded. Please retry shortly.")
         clean_q = sanitize_search_query(q)
-        series = runtime.server_list_manager.get_grouped_series(clean_q, limit=limit)
+        series, total_count = runtime.server_list_manager.get_grouped_series_page(
+            clean_q,
+            limit=limit,
+            offset=offset,
+        )
+        has_more = (offset + len(series)) < total_count
         return JSONResponse(
             content={
                 "protocolVersion": PROTOCOL_VERSION,
                 "query": clean_q,
                 "count": len(series),
+                "totalCount": total_count,
+                "offset": offset,
+                "hasMore": has_more,
                 "series": series,
             },
             headers={"Cache-Control": "no-store"},

@@ -10057,7 +10057,16 @@ PORTAL_HTML = r"""<!doctype html>
         }
 
         var seq = ++lastSearchSeq;
-        var endpoint = q ? ("/api/v1/series?q=" + encodeURIComponent(q)) : "/api/v1/series";
+        var pageLimit = 500;
+        var allSeries = [];
+
+        function buildSeriesEndpoint(offsetVal) {
+          var params = [];
+          if (q) params.push("q=" + encodeURIComponent(q));
+          params.push("limit=" + pageLimit);
+          if (offsetVal > 0) params.push("offset=" + offsetVal);
+          return "/api/v1/series?" + params.join("&");
+        }
 
         liveSearchBtn.disabled = true;
         lastSearchSummary = { kind: "none", count: 0, warnings: [] };
@@ -10065,42 +10074,56 @@ PORTAL_HTML = r"""<!doctype html>
         remoteMsg.textContent = q ? t("msgLoadingSeriesQuery", { query: q }) : t("msgLoadingSeriesAll");
         renderLoadingSkeleton();
 
-        fetch(endpoint)
-          .then(readJsonSafe)
-          .then(function (res) {
-            if (seq !== lastSearchSeq) return;
-            liveSearchBtn.disabled = false;
-            if (res.status === 403) {
-              searchEnabled = false;
-              searchDisabledNotice.classList.remove("hidden");
-              lastSearchSummary = { kind: "none", count: 0, warnings: [] };
-              remoteMsg.className = "msg err";
-              remoteMsg.textContent = extractErrorMsg(res.body, t("errSeriesDisabledFallback"));
-              renderSeriesCards([], q);
-              return;
-            }
-            if (res.status >= 200 && res.status < 300) {
-              var list = Array.isArray(res.body && res.body.series) ? res.body.series : [];
-              lastSearchSummary = { kind: "series", count: list.length, warnings: [] };
-              updateSearchSummaryMsg();
-              renderSeriesCards(list, q);
-            } else {
-              lastSearchSummary = { kind: "none", count: 0, warnings: [] };
-              remoteMsg.className = "msg err";
-              remoteMsg.textContent = extractErrorMsg(
-                res.body,
-                t("errSeriesLoadFallback", { status: res.status })
-              );
-              clearNode(searchResults);
-            }
-          })
-          .catch(function () {
-            if (seq !== lastSearchSeq) return;
-            liveSearchBtn.disabled = false;
-            lastSearchSummary = { kind: "none", count: 0, warnings: [] };
-            remoteMsg.className = "msg err";
-            remoteMsg.textContent = t("errSeriesNetwork");
-          });
+        function fetchSeriesPage(offsetVal) {
+          return fetch(buildSeriesEndpoint(offsetVal))
+            .then(readJsonSafe)
+            .then(function (res) {
+              if (seq !== lastSearchSeq) return;
+              if (res.status === 403) {
+                liveSearchBtn.disabled = false;
+                searchEnabled = false;
+                searchDisabledNotice.classList.remove("hidden");
+                lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+                remoteMsg.className = "msg err";
+                remoteMsg.textContent = extractErrorMsg(res.body, t("errSeriesDisabledFallback"));
+                renderSeriesCards([], q);
+                return;
+              }
+              if (res.status >= 200 && res.status < 300) {
+                var body = res.body || {};
+                var chunk = Array.isArray(body.series) ? body.series : [];
+                for (var i = 0; i < chunk.length; i++) {
+                  allSeries.push(chunk[i]);
+                }
+                var hasMore = Boolean(body.hasMore) && chunk.length > 0 && allSeries.length < 10000;
+                if (hasMore) {
+                  var nextOffset = (typeof body.offset === "number" ? body.offset : offsetVal) + chunk.length;
+                  return fetchSeriesPage(nextOffset);
+                }
+                liveSearchBtn.disabled = false;
+                lastSearchSummary = { kind: "series", count: allSeries.length, warnings: [] };
+                updateSearchSummaryMsg();
+                renderSeriesCards(allSeries, q);
+              } else {
+                liveSearchBtn.disabled = false;
+                lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+                remoteMsg.className = "msg err";
+                remoteMsg.textContent = extractErrorMsg(
+                  res.body,
+                  t("errSeriesLoadFallback", { status: res.status })
+                );
+                clearNode(searchResults);
+              }
+            });
+        }
+
+        fetchSeriesPage(0).catch(function () {
+          if (seq !== lastSearchSeq) return;
+          liveSearchBtn.disabled = false;
+          lastSearchSummary = { kind: "none", count: 0, warnings: [] };
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = t("errSeriesNetwork");
+        });
       }
 
       function detectDirectMediaType(normUrl) {

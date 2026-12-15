@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from pydantic import ValidationError
 
 from app import PROTOCOL_VERSION, SERVER_VERSION
 from app.main import create_app
@@ -454,6 +455,9 @@ def test_series_endpoint_grouping_filtering_security_and_room_enqueue(tmp_path: 
         assert body["protocolVersion"] == 1
         assert body["query"] == ""
         assert body["count"] == 2
+        assert body["totalCount"] == 2
+        assert body["offset"] == 0
+        assert body["hasMore"] is False
         assert [s["name"] for s in body["series"]] == ["Cyber Noir", "Galaxy Quest"]
 
         gq = body["series"][1]
@@ -797,13 +801,16 @@ const enqueuePayloads = [];
 
 function fakeFetch(url, opts) {
   fetchLog.push({ url, method: (opts && opts.method) || "GET" });
-  if (url === "/api/v1/series") {
+  if (url === "/api/v1/series?limit=500") {
     return Promise.resolve({
       status: 200,
       text: () => Promise.resolve(JSON.stringify({
         protocolVersion: 1,
         query: "",
-        count: 2,
+        count: 1,
+        totalCount: 2,
+        offset: 0,
+        hasMore: true,
         series: [
           {
             name: "Alpha Tales",
@@ -821,7 +828,22 @@ function fakeFetch(url, opts) {
                 hasThumbnail: false, thumbnailUrl: "", sourceId: "jf-series", jellyfinItemId: "a1"
               }]
             }]
-          },
+          }
+        ]
+      }))
+    });
+  }
+  if (url === "/api/v1/series?limit=500&offset=1") {
+    return Promise.resolve({
+      status: 200,
+      text: () => Promise.resolve(JSON.stringify({
+        protocolVersion: 1,
+        query: "",
+        count: 1,
+        totalCount: 2,
+        offset: 1,
+        hasMore: false,
+        series: [
           {
             name: "Beta Show",
             seasonCount: 2,
@@ -952,13 +974,13 @@ vm.runInNewContext(scriptSrc, sandbox);
   const flush = () => new Promise((r) => setTimeout(r, 20));
   await flush();
 
-  // Test 1: Click "Serien" chip with EMPTY search box -> calls /api/v1/series
+  // Test 1: Click "Serien" chip with EMPTY search box -> calls /api/v1/series?limit=500 & paginates hasMore
   getEl("liveQuery").value = "";
   filterChipsEl.dispatch("click", { target: chipSeries });
   await flush();
 
-  if (!fetchLog.some((f) => f.url === "/api/v1/series")) {
-    console.error("FAIL: clicking Serien chip with empty query did not fetch /api/v1/series");
+  if (!fetchLog.some((f) => f.url === "/api/v1/series?limit=500") || !fetchLog.some((f) => f.url === "/api/v1/series?limit=500&offset=1")) {
+    console.error("FAIL: clicking Serien chip did not fetch paginated /api/v1/series?limit=500", fetchLog);
     process.exit(1);
   }
   const resultsEl = getEl("searchResults");
@@ -1057,3 +1079,275 @@ vm.runInNewContext(scriptSrc, sandbox);
         f"Portal v1.6.5 JS runtime harness failed (rc={run_proc.returncode}): "
         f"{run_proc.stdout}\n{run_proc.stderr}"
     )
+
+
+def test_server_list_source_max_items_bounds_and_water_filling_helper() -> None:
+    import pytest
+    from app.server_lists import ServerListManager
+
+    cfg = ServerListSourceConfig(id="large-jf", title="Large Library", maxItems=10000)
+    assert cfg.maxItems == 10000
+
+    with pytest.raises(ValidationError):
+        ServerListSourceConfig(id="too-large", title="Too Large", maxItems=10001)
+
+    # Exact fit including 8-alignment stays unchanged
+    assert ServerListManager._allocate_in_world_list_budgets([10, 6, 2]) == [10, 6, 2]
+
+    # 2-list overflow: 1800 movies + 1000 episodes -> 1048 + 1000 (both 8-aligned, 2048 total)
+    assert ServerListManager._allocate_in_world_list_budgets([1800, 1000]) == [1048, 1000]
+
+    # 3-list overflow: 1500 + 1500 + 1500 -> 688 + 680 + 680 (all 8-aligned, 2048 total, zero starvation)
+    assert ServerListManager._allocate_in_world_list_budgets([1500, 1500, 1500]) == [688, 680, 680]
+
+
+def test_fair_water_filling_2048_slot_allocation_and_valid_groups(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        item_types = request.url.params.get("includeItemTypes", "")
+        start_idx = int(request.url.params.get("startIndex", "0"))
+        limit = int(request.url.params.get("limit", "200"))
+        if item_types == "Movie":
+            total = 1800
+            end = min(total, start_idx + limit)
+            items = [
+                {
+                    "Id": f"mov_{i:04d}",
+                    "Name": f"Movie {i:04d}",
+                    "Type": "Movie",
+                    "ProductionYear": 2024,
+                    "RunTimeTicks": 54_000_000_000,
+                }
+                for i in range(start_idx, end)
+            ]
+            return httpx.Response(200, json={"Items": items, "TotalRecordCount": total})
+        if item_types == "Episode":
+            total = 1000
+            end = min(total, start_idx + limit)
+            items = []
+            for i in range(start_idx, end):
+                s_idx = i // 50
+                ep_num = (i % 50) + 1
+                items.append(
+                    {
+                        "Id": f"ep_{i:04d}",
+                        "Name": f"Episode {ep_num}",
+                        "SeriesName": f"Show {s_idx:02d}",
+                        "ParentIndexNumber": 1,
+                        "IndexNumber": ep_num,
+                        "Type": "Episode",
+                        "RunTimeTicks": 24_000_000_000,
+                    }
+                )
+            return httpx.Response(200, json={"Items": items, "TotalRecordCount": total})
+        return httpx.Response(200, json={"Items": [], "TotalRecordCount": 0})
+
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    sources = [
+        ServerListSourceConfig(
+            id="jf-movies",
+            title="Movies",
+            kind="jellyfin",
+            baseUrl="https://media.public.example",
+            apiKey="SECRET_FAIR_KEY",
+            itemTypes="Movie",
+            maxItems=5000,
+        ),
+        ServerListSourceConfig(
+            id="jf-series",
+            title="Series",
+            kind="jellyfin",
+            baseUrl="https://media.public.example",
+            apiKey="SECRET_FAIR_KEY",
+            itemTypes="Episode",
+            maxItems=5000,
+        ),
+    ]
+    app = _build_app(tmp_path, sources=sources, http_client=http_client)
+
+    with TestClient(app) as client:
+        idx_resp = client.get("/api/v1/server-lists/index.json")
+        assert idx_resp.status_code == 200
+        assert "SECRET_FAIR_KEY" not in idx_resp.text
+        idx = idx_resp.json()
+        _validator("server_lists_index").validate(idx)
+
+        assert idx["totalItems"] == 2048
+        assert idx["totalPages"] == 32
+        assert len(idx["lists"]) == 2
+
+        mov_sum = idx["lists"][0]
+        ser_sum = idx["lists"][1]
+        assert mov_sum["startSlot"] == 0
+        assert mov_sum["itemCount"] == 1048
+        assert mov_sum["totalAvailableItems"] == 1800
+        assert mov_sum["truncated"] is True
+        assert mov_sum["groups"] == []
+
+        assert ser_sum["startSlot"] == 1048
+        assert ser_sum["startSlot"] % 8 == 0
+        assert ser_sum["itemCount"] == 1000
+        assert ser_sum["totalAvailableItems"] == 1000
+        assert ser_sum["truncated"] is False
+        assert len(ser_sum["groups"]) == 20
+        for g in ser_sum["groups"]:
+            assert 1048 <= g["startSlot"] < 2048
+            assert g["itemCount"] == 50
+            assert g["startSlot"] + g["itemCount"] <= 2048
+
+        # Last page (page 31 -> slots 1984..2047) validates cleanly
+        p31_resp = client.get("/api/v1/server-lists/p/31.json")
+        assert p31_resp.status_code == 200
+        p31 = p31_resp.json()
+        _validator("server_lists_page").validate(p31)
+        assert len(p31["items"]) == 64
+
+
+def test_series_endpoint_returns_all_series_beyond_2048_slots_and_100_series(tmp_path: Path) -> None:
+    total_episodes = 2500  # 125 series * 20 episodes > 2048 slots AND > 100 series
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        start_idx = int(request.url.params.get("startIndex", "0"))
+        limit = int(request.url.params.get("limit", "200"))
+        end = min(total_episodes, start_idx + limit)
+        items = []
+        for i in range(start_idx, end):
+            s_idx = i // 20
+            ep_num = (i % 20) + 1
+            items.append(
+                {
+                    "Id": f"ep_{i:04d}",
+                    "Name": f"Chapter {ep_num}",
+                    "SeriesName": f"Series {s_idx:03d}",
+                    "ParentIndexNumber": 1,
+                    "IndexNumber": ep_num,
+                    "Type": "Episode",
+                    "RunTimeTicks": 24_000_000_000,
+                    "ImageTags": {"Primary": f"img_{i:04d}"},
+                }
+            )
+        return httpx.Response(200, json={"Items": items, "TotalRecordCount": total_episodes})
+
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    sources = [
+        ServerListSourceConfig(
+            id="jf-big-series",
+            title="All Series",
+            kind="jellyfin",
+            baseUrl="https://media.public.example",
+            apiKey="SECRET_OVER_2048",
+            itemTypes="Episode",
+            maxItems=5000,
+        )
+    ]
+    app = _build_app(tmp_path, sources=sources, http_client=http_client, search_rate_limit_per_min=30)
+
+    with TestClient(app) as client:
+        idx = client.get("/api/v1/server-lists/index.json").json()
+        _validator("server_lists_index").validate(idx)
+        assert idx["totalItems"] == 2048
+        assert idx["lists"][0]["itemCount"] == 2048
+        assert idx["lists"][0]["totalAvailableItems"] == 2500
+        assert idx["lists"][0]["truncated"] is True
+
+        # Default /api/v1/series (limit=500) returns ALL 125 series and ALL 2500 episodes!
+        resp_all = client.get("/api/v1/series")
+        assert resp_all.status_code == 200
+        assert "SECRET_OVER_2048" not in resp_all.text
+        data_all = resp_all.json()
+        assert data_all["count"] == 125
+        assert data_all["totalCount"] == 125
+        assert data_all["offset"] == 0
+        assert data_all["hasMore"] is False
+        assert sum(s["episodeCount"] for s in data_all["series"]) == 2500
+
+        # Series 000 episodes are baked in 0..19 -> slot >= 0 with proxy thumbnail
+        first_ep = data_all["series"][0]["seasons"][0]["episodes"][0]
+        assert first_ep["slot"] == 0
+        assert first_ep["hasThumbnail"] is True
+        assert first_ep["thumbnailUrl"] == "/api/v1/server-lists/thumb/0.jpg"
+
+        # Series 124 (beyond 2048 baked slots) has slot == -1, no broken /thumb/-1.jpg, and valid enqueue!
+        last_series = data_all["series"][-1]
+        assert last_series["name"] == "Series 124"
+        assert last_series["startSlot"] == -1
+        assert last_series["episodeCount"] == 20
+        last_ep = last_series["seasons"][0]["episodes"][0]
+        assert last_ep["slot"] == -1
+        assert last_ep["hasThumbnail"] is False
+        assert last_ep["thumbnailUrl"] == ""
+        assert "SECRET_OVER_2048" not in last_ep["url"]
+
+        enq = client.post(
+            "/api/v1/rooms/0/enqueue",
+            json={
+                "url": last_ep["url"],
+                "title": last_ep["title"],
+                "artist": last_series["name"],
+                "mediaType": last_ep["mediaType"],
+                "duration": last_ep["duration"],
+                "thumbnailUrl": "",
+                "sourceId": last_ep["sourceId"],
+                "jellyfinItemId": last_ep["jellyfinItemId"],
+                "playNow": True,
+            },
+        )
+        assert enq.status_code == 201
+        play_resp = client.get("/api/v1/rooms/0/pc/0", follow_redirects=False)
+        assert play_resp.status_code == 302
+        assert "api_key=SECRET_OVER_2048" in play_resp.headers["location"]
+
+        # Offset pagination over /api/v1/series
+        p1 = client.get("/api/v1/series", params={"limit": 50, "offset": 0}).json()
+        p2 = client.get("/api/v1/series", params={"limit": 50, "offset": 50}).json()
+        p3 = client.get("/api/v1/series", params={"limit": 50, "offset": 100}).json()
+        assert (p1["count"], p1["totalCount"], p1["offset"], p1["hasMore"]) == (50, 125, 0, True)
+        assert (p2["count"], p2["totalCount"], p2["offset"], p2["hasMore"]) == (50, 125, 50, True)
+        assert (p3["count"], p3["totalCount"], p3["offset"], p3["hasMore"]) == (25, 125, 100, False)
+        seen_names = [s["name"] for p in (p1, p2, p3) for s in p["series"]]
+        assert len(seen_names) == 125
+        assert len(set(seen_names)) == 125
+
+
+def test_unicode_series_titles_sort_before_ungrouped_movies(tmp_path: Path) -> None:
+    sources = [
+        ServerListSourceConfig(
+            id="mixed-unicode",
+            title="Mixed Library",
+            kind="manual",
+            entries=[
+                ServerListEntrySource(url="https://cdn.example.com/mov.mp4", title="Action Film"),
+                ServerListEntrySource(
+                    url="https://cdn.example.com/ueber1.mp4",
+                    title="Übermensch S01E01 - Pilot",
+                    seriesName="Übermensch",
+                    seasonNumber=1,
+                    episodeNumber=1,
+                ),
+                ServerListEntrySource(
+                    url="https://cdn.example.com/aether1.mp4",
+                    title="Äther S01E01 - Start",
+                    seriesName="Äther",
+                    seasonNumber=1,
+                    episodeNumber=1,
+                ),
+                ServerListEntrySource(
+                    url="https://cdn.example.com/jp1.mp4",
+                    title="日本語アニメ S01E01 - Erste",
+                    seriesName="日本語アニメ",
+                    seasonNumber=1,
+                    episodeNumber=1,
+                ),
+            ],
+        )
+    ]
+    app = _build_app(tmp_path, sources=sources)
+    with TestClient(app) as client:
+        idx = client.get("/api/v1/server-lists/index.json").json()
+        _validator("server_lists_index").validate(idx)
+        p0 = client.get("/api/v1/server-lists/p/0.json").json()
+        _validator("server_lists_page").validate(p0)
+
+        titles = [it["title"] for it in p0["items"]]
+        assert titles[-1] == "Action Film"
+        assert len(idx["lists"][0]["groups"]) == 3
+        assert [g["name"] for g in idx["lists"][0]["groups"]] == ["Äther", "Übermensch", "日本語アニメ"]
