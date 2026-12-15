@@ -86,9 +86,9 @@ namespace VRVideo.TestWorld
         public Transform cinemaCurtainLeft;
         public Transform cinemaCurtainRight;
         public float curtainClosedScaleX = 1.0f;
-        public float curtainAudioScaleX = 0.55f;
-        public float curtainOpenScaleX = 0.28f;
-        public float curtainSlideOutX = 0.0f;
+        public float curtainAudioScaleX = 0.14f;
+        public float curtainOpenScaleX = 0.12f;
+        public float curtainSlideOutX = 0.48f;
         public float curtainMoveSpeed = 1.6f;
 
         private int _activeZone = ZONE_CABIN;

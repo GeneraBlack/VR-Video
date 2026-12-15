@@ -66,6 +66,9 @@ namespace VRVideo.TestWorld
             public Material WallAcousticLong;
             public Material CeilingAcoustic;
             public Material WoodSlats;
+            public Material CinemaWallDark;
+            public Material CinemaCeilingDark;
+            public Material CinemaWoodSlatsDark;
             public Material WalnutTrim;
             public Material Gunmetal;
             public Material ObsidianStage;
@@ -612,9 +615,76 @@ namespace VRVideo.TestWorld
                 CaptureShotMultiDir(cam, rt, tex, outDirs, "02_cinema_portal_threshold.png",
                     new Vector3(-9.55f, 1.68f, -8.50f), new Vector3(-16.80f, 1.05f, -10.10f), 62f);
 
-                // 3. Dedicated Left Private Cinema Theater (velvet curtains, 9.6m Ambilight screen, ROW A/B/C markers, 24 VIP recliners, handrails, concession props)
+                // 3. Dedicated Left Private Cinema Theater (Idle Lights ON -> open curtains framing 9.6m screen)
                 CaptureShotMultiDir(cam, rt, tex, outDirs, "03_cinema_theater_room.png",
                     new Vector3(-17.35f, 2.85f, -9.20f), new Vector3(-25.80f, 2.65f, 3.50f), 66f);
+
+                // 3b. Dedicated Left Private Cinema Theater with Movie-Mode Auto-Dimming active
+                VRVideoCinemaLightingHook previewHook = UnityEngine.Object.FindObjectOfType<VRVideoCinemaLightingHook>();
+                if (previewHook != null)
+                {
+                    if (previewHook.houseLights != null)
+                    {
+                        for (int i = 0; i < previewHook.houseLights.Length; i++)
+                        {
+                            if (previewHook.houseLights[i] != null) previewHook.houseLights[i].intensity = previewHook.cinemaVideoIntensity;
+                        }
+                    }
+                    if (previewHook.houseEmissiveRenderers != null)
+                    {
+                        float emM = previewHook.emissiveVideoMultiplier;
+                        for (int i = 0; i < previewHook.houseEmissiveRenderers.Length; i++)
+                        {
+                            Renderer er = previewHook.houseEmissiveRenderers[i];
+                            if (er == null) continue;
+                            Material[] erMats = er.sharedMaterials;
+                            bool dimmedEmission = false;
+                            if (erMats != null)
+                            {
+                                for (int m = 0; m < erMats.Length; m++)
+                                {
+                                    Material emat = erMats[m];
+                                    if (emat != null && emat.IsKeywordEnabled("_EMISSION") && emat.HasProperty("_EmissionColor"))
+                                    {
+                                        Color ec = emat.GetColor("_EmissionColor");
+                                        if (ec.r > 0.001f || ec.g > 0.001f || ec.b > 0.001f)
+                                        {
+                                            er.GetPropertyBlock(previewMpb);
+                                            previewMpb.SetColor("_EmissionColor", new Color(ec.r * emM, ec.g * emM, ec.b * emM, ec.a));
+                                            er.SetPropertyBlock(previewMpb);
+                                            dimmedEmission = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if (!dimmedEmission && er.sharedMaterial != null && er.sharedMaterial.HasProperty("_Color"))
+                            {
+                                er.GetPropertyBlock(previewMpb);
+                                Color c = er.sharedMaterial.GetColor("_Color");
+                                previewMpb.SetColor("_Color", new Color(c.r * emM, c.g * emM, c.b * emM, c.a));
+                                er.SetPropertyBlock(previewMpb);
+                            }
+                        }
+                    }
+                }
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "03b_cinema_theater_dark.png",
+                    new Vector3(-17.35f, 2.85f, -9.20f), new Vector3(-25.80f, 2.65f, 3.50f), 66f);
+                if (previewHook != null && previewHook.houseLights != null)
+                {
+                    for (int i = 0; i < previewHook.houseLights.Length; i++)
+                    {
+                        if (previewHook.houseLights[i] != null) previewHook.houseLights[i].intensity = previewHook.idleIntensity;
+                    }
+                    if (previewHook.houseEmissiveRenderers != null)
+                    {
+                        for (int i = 0; i < previewHook.houseEmissiveRenderers.Length; i++)
+                        {
+                            Renderer er = previewHook.houseEmissiveRenderers[i];
+                            if (er != null) er.SetPropertyBlock(null);
+                        }
+                    }
+                }
 
                 // 4. Full-Scale Nightclub & Disco Superclub overview (4-corner Truss Cage, Mirrorball, Floor Haze, 10 Moving Heads, Dual Lasers, Wall VU Bars, 8m Dancefloor & DJ Stage)
                 CaptureShotMultiDir(cam, rt, tex, outDirs, "04_disco_superclub_overview.png",
@@ -1186,14 +1256,14 @@ namespace VRVideo.TestWorld
 
             // ---- Lighting & Atmospheric Depth (Exact Budget: 1 Directional + 6 Point Lights) ----
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.28f, 0.28f, 0.34f);
-            RenderSettings.ambientEquatorColor = new Color(0.22f, 0.21f, 0.25f);
-            RenderSettings.ambientGroundColor = new Color(0.12f, 0.11f, 0.14f);
+            RenderSettings.ambientSkyColor = new Color(0.16f, 0.17f, 0.21f);
+            RenderSettings.ambientEquatorColor = new Color(0.11f, 0.11f, 0.14f);
+            RenderSettings.ambientGroundColor = new Color(0.06f, 0.06f, 0.08f);
             if (mat.StudioReflection != null)
             {
                 RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
                 RenderSettings.customReflectionTexture = mat.StudioReflection;
-                RenderSettings.reflectionIntensity = 0.85f;
+                RenderSettings.reflectionIntensity = 0.56f;
             }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
@@ -1201,11 +1271,11 @@ namespace VRVideo.TestWorld
             RenderSettings.fogDensity = 0.0042f;
 
             GameObject lightingRoot = new GameObject("Lighting");
-            CreateDirectionalLight(lightingRoot.transform, "KeyLight", new Vector3(42f, -28f, 0f), new Color(1.0f, 0.95f, 0.88f), 0.68f);
-            CreatePointLight(lightingRoot.transform, "CabinWarmLoungeLight", new Vector3(0f, 5.4f, -2.5f), new Color(1.0f, 0.86f, 0.68f), 1.55f, 22f);
+            CreateDirectionalLight(lightingRoot.transform, "KeyLight", new Vector3(42f, -28f, 0f), new Color(1.0f, 0.95f, 0.88f), 0.42f);
+            CreatePointLight(lightingRoot.transform, "CabinWarmLoungeLight", new Vector3(0f, 5.4f, -2.5f), new Color(1.0f, 0.86f, 0.68f), 1.85f, 23f);
             CreatePointLight(lightingRoot.transform, "CabinHearthFireLight", new Vector3(-10.8f, 1.15f, 9.95f), new Color(1.0f, 0.52f, 0.18f), 1.65f, 11f);
-            CreatePointLight(lightingRoot.transform, "CabinGalleryWashLight", new Vector3(0f, 5.2f, -9.8f), new Color(1.0f, 0.90f, 0.78f), 1.45f, 20f);
-            CreatePointLight(lightingRoot.transform, "CinemaHouseLight", new Vector3(-23.95f, 5.4f, 0.5f), new Color(1.0f, 0.84f, 0.62f), 1.45f, 22f);
+            CreatePointLight(lightingRoot.transform, "CabinGalleryWashLight", new Vector3(0f, 5.2f, -9.8f), new Color(1.0f, 0.90f, 0.78f), 1.70f, 21f);
+            CreatePointLight(lightingRoot.transform, "CinemaHouseLight", new Vector3(-23.95f, 5.75f, 1.5f), new Color(1.0f, 0.84f, 0.62f), 3.20f, 28f);
             CreatePointLight(lightingRoot.transform, "DiscoCyanAccentLight", new Vector3(23.5f, 5.6f, 4.2f), new Color(0.18f, 0.86f, 1.0f), 1.95f, 24f);
             CreatePointLight(lightingRoot.transform, "DiscoMagentaAccentLight", new Vector3(30.2f, 5.4f, -2.5f), new Color(1.0f, 0.24f, 0.74f), 1.85f, 24f);
 
@@ -1214,16 +1284,16 @@ namespace VRVideo.TestWorld
             ConfigureZoneLightBakeModes(lightingRoot.transform, hearthFireLight, cinemaHouseLight);
 
             // Baked-only fill lights (zero runtime shader passes, enrich lightmap GI in Expo, Cabin & Cinema)
-            CreateBakedFillLight(lightingRoot.transform, "ExpoGalleryFillNorth", new Vector3(0f, 5.6f, -20.5f), new Color(0.95f, 0.97f, 1.0f), 1.75f, 22f);
-            CreateBakedFillLight(lightingRoot.transform, "ExpoGalleryFillSouth", new Vector3(0f, 5.6f, -28.0f), new Color(0.95f, 0.97f, 1.0f), 1.75f, 22f);
-            CreateBakedFillLight(lightingRoot.transform, "CabinStageWarmBounce", new Vector3(0f, 4.8f, 7.2f), new Color(1.0f, 0.88f, 0.70f), 1.10f, 16f);
-            CreateBakedFillLight(lightingRoot.transform, "CinemaFoyerFill", new Vector3(-17.8f, 4.6f, -9.2f), new Color(1.0f, 0.86f, 0.64f), 0.95f, 14f);
+            CreateBakedFillLight(lightingRoot.transform, "ExpoGalleryFillNorth", new Vector3(0f, 5.6f, -20.5f), new Color(0.95f, 0.97f, 1.0f), 2.00f, 22f);
+            CreateBakedFillLight(lightingRoot.transform, "ExpoGalleryFillSouth", new Vector3(0f, 5.6f, -28.0f), new Color(0.95f, 0.97f, 1.0f), 2.00f, 22f);
+            CreateBakedFillLight(lightingRoot.transform, "CabinStageWarmBounce", new Vector3(0f, 4.8f, 7.2f), new Color(1.0f, 0.88f, 0.70f), 1.25f, 17f);
+            CreateBakedFillLight(lightingRoot.transform, "CinemaFoyerFill", new Vector3(-18.0f, 3.3f, -10.8f), new Color(1.0f, 0.86f, 0.64f), 0.25f, 6.5f);
 
             // 4 Baked Zone ReflectionProbes (box-projected PBR highlights per room)
-            CreateZoneReflectionProbe(lightingRoot.transform, "CabinReflectionProbe", new Vector3(0f, 3.0f, 0.55f), new Vector3(25.5f, 7.6f, 26.5f));
-            CreateZoneReflectionProbe(lightingRoot.transform, "CinemaReflectionProbe", new Vector3(-23.95f, 3.2f, 0f), new Vector3(17.5f, 8.0f, 25.0f));
-            CreateZoneReflectionProbe(lightingRoot.transform, "DiscoReflectionProbe", new Vector3(25.95f, 3.2f, 0f), new Vector3(21.5f, 8.0f, 25.0f));
-            CreateZoneReflectionProbe(lightingRoot.transform, "ExpoReflectionProbe", new Vector3(0f, 3.2f, -23.95f), new Vector3(25.5f, 7.6f, 17.5f));
+            CreateZoneReflectionProbe(lightingRoot.transform, "CabinReflectionProbe", new Vector3(0f, 3.0f, 0.55f), new Vector3(25.5f, 7.6f, 26.5f), 0.90f);
+            CreateZoneReflectionProbe(lightingRoot.transform, "CinemaReflectionProbe", new Vector3(-23.95f, 3.2f, 0f), new Vector3(17.5f, 8.0f, 25.0f), 0.28f);
+            CreateZoneReflectionProbe(lightingRoot.transform, "DiscoReflectionProbe", new Vector3(25.95f, 3.2f, 0f), new Vector3(21.5f, 8.0f, 25.0f), 0.95f);
+            CreateZoneReflectionProbe(lightingRoot.transform, "ExpoReflectionProbe", new Vector3(0f, 3.2f, -23.95f), new Vector3(25.5f, 7.6f, 17.5f), 0.90f);
 
             // ---- Center Cozy Alpine Cabin Lounge Shell (25.0m W x 26.1m D x 7.2m H) ----
             GameObject env = new GameObject("Environment");
@@ -1454,6 +1524,7 @@ namespace VRVideo.TestWorld
             // ---- LEFT WING: Dedicated Private Cinema Theater (9.6m Screen + Motorized Curtains + Ambilight + 24 VRCStation Recliners) ----
             Renderer cinemaMainScreenRenderer;
             List<Renderer> cinemaAmbilightRenderers;
+            List<Renderer> cinemaEmissiveRenderers;
             Transform cinemaCurtainLeft;
             Transform cinemaCurtainRight;
             BuildLeftCinemaTheaterWing(
@@ -1465,6 +1536,7 @@ namespace VRVideo.TestWorld
                 cinemaSpeakerSources,
                 out cinemaMainScreenRenderer,
                 out cinemaAmbilightRenderers,
+                out cinemaEmissiveRenderers,
                 out cinemaCurtainLeft,
                 out cinemaCurtainRight);
 
@@ -1517,11 +1589,16 @@ namespace VRVideo.TestWorld
             VRVideoCinemaLightingHook lightingHook = lightingHookObj.AddUdonSharpComponent<VRVideoCinemaLightingHook>();
             lightingHook.core = core;
             lightingHook.houseLights = new Light[] { cinemaHouseLight };
-            lightingHook.idleIntensity = 1.45f;
-            lightingHook.audioClubIntensity = 0.75f;
-            lightingHook.cinemaVideoIntensity = 0.14f;
-            lightingHook.transitionSpeed = 1.8f;
+            lightingHook.idleIntensity = 3.20f;
+            lightingHook.audioClubIntensity = 0.90f;
+            lightingHook.cinemaVideoIntensity = 0.02f;
+            lightingHook.transitionSpeed = 2.4f;
+            lightingHook.houseEmissiveRenderers = cinemaEmissiveRenderers != null ? cinemaEmissiveRenderers.ToArray() : new Renderer[0];
+            lightingHook.emissiveIdleMultiplier = 1.0f;
+            lightingHook.emissiveAudioMultiplier = 0.35f;
+            lightingHook.emissiveVideoMultiplier = 0.03f;
             lightingHook.enableOnAudioClub = new GameObject[] { clubAccentRings };
+            UdonSharpEditorUtility.CopyProxyToUdon(lightingHook);
             EditorUtility.SetDirty(lightingHook);
 
             // ---- Live Club & Disco Lightshow Zone (Inside Right Wing: 4-Corner Truss + Mirrorball + Floor Haze + 10 Moving Heads + 2 Lasers + DMX Console) ----
@@ -1620,10 +1697,10 @@ namespace VRVideo.TestWorld
             director.cinemaCurtainLeft = cinemaCurtainLeft;
             director.cinemaCurtainRight = cinemaCurtainRight;
             director.curtainClosedScaleX = 1.0f;
-            director.curtainAudioScaleX = 0.55f;
-            director.curtainOpenScaleX = 0.22f;
-            director.curtainSlideOutX = 0.15f;
-            director.curtainMoveSpeed = 1.6f;
+            director.curtainAudioScaleX = 0.14f;
+            director.curtainOpenScaleX = 0.12f;
+            director.curtainSlideOutX = 0.48f;
+            director.curtainMoveSpeed = 1.8f;
             UdonSharpEditorUtility.CopyProxyToUdon(director);
             EditorUtility.SetDirty(director);
 
@@ -1908,6 +1985,9 @@ namespace VRVideo.TestWorld
             p.WallAcousticLong = CreateTexturedMaterial("WallAcousticLongMat.mat", Color.white, 0.06f, 0.24f, texAcoustic, new Vector2(7.5f, 2.2f));
             p.CeilingAcoustic = CreateTexturedMaterial("CeilingAcousticMat.mat", new Color(0.88f, 0.90f, 0.95f), 0.05f, 0.20f, texAcoustic, new Vector2(7f, 7.5f));
             p.WoodSlats = CreateTexturedMaterial("WoodSlatsMat.mat", Color.white, 0.08f, 0.36f, texWoodSlats, new Vector2(3.0f, 1.5f));
+            p.CinemaWallDark = CreateTexturedMaterial("CinemaWallDarkMat.mat", new Color(0.46f, 0.45f, 0.50f), 0.04f, 0.14f, texAcoustic, new Vector2(7.5f, 2.2f));
+            p.CinemaCeilingDark = CreateTexturedMaterial("CinemaCeilingDarkMat.mat", new Color(0.42f, 0.42f, 0.46f), 0.04f, 0.12f, texAcoustic, new Vector2(7f, 7.5f));
+            p.CinemaWoodSlatsDark = CreateTexturedMaterial("CinemaWoodSlatsDarkMat.mat", new Color(0.56f, 0.52f, 0.50f), 0.06f, 0.26f, texWoodSlats, new Vector2(3.0f, 1.5f));
             p.WalnutTrim = CreateMaterial("WalnutTrimMat.mat", new Color(0.38f, 0.24f, 0.14f), 0.10f, 0.46f);
             p.Gunmetal = CreateMaterial("GunmetalMat.mat", new Color(0.14f, 0.165f, 0.215f), 0.26f, 0.58f);
             p.ObsidianStage = CreateTexturedMaterial("StageMat.mat", new Color(0.68f, 0.72f, 0.80f), 0.22f, 0.54f, texSlate, new Vector2(4f, 2f), nrmSlate, 0.60f);
@@ -1967,7 +2047,7 @@ namespace VRVideo.TestWorld
             dict["TW_Mat_CinemaVelvet"] = CreateMaterial("TW_CinemaVelvetMat.mat", new Color(0.52f, 0.06f, 0.10f), 0.05f, 0.24f);
             dict["TW_Mat_BrushedMetal"] = CreateMaterial("TW_BrushedMetalMat.mat", new Color(0.66f, 0.70f, 0.76f), 0.28f, 0.72f);
             dict["TW_Mat_SatinBrass"] = CreateMaterial("TW_SatinBrassMat.mat", new Color(0.82f, 0.63f, 0.28f), 0.28f, 0.66f);
-            dict["TW_Mat_WarmGlow"] = CreateEmissiveMaterial("TW_WarmGlowMat.mat", new Color(1.00f, 0.80f, 0.44f));
+            dict["TW_Mat_WarmGlow"] = CreateEmissivePbrMaterial("TW_WarmGlowMat.mat", new Color(0.24f, 0.18f, 0.10f), 0.10f, 0.55f, new Color(1.15f, 0.88f, 0.46f));
             dict["TW_Mat_Obsidian"] = CreateMaterial("TW_ObsidianMat.mat", new Color(0.06f, 0.07f, 0.10f), 0.22f, 0.86f);
             dict["TW_Mat_NeonCyan"] = CreateEmissiveMaterial("TW_NeonCyanMat.mat", new Color(0.06f, 0.90f, 1.00f));
             dict["TW_Mat_NeonMagenta"] = CreateEmissiveMaterial("TW_NeonMagentaMat.mat", new Color(1.00f, 0.14f, 0.68f));
@@ -5174,6 +5254,19 @@ namespace VRVideo.TestWorld
             CreateBox(saddle.transform, "SaddleBevelAccent", new Vector3(xPos, 0.0095f, zCenter), new Vector3(0.055f, 0.003f, 3.74f), accentMat, Vector3.zero, false, false);
         }
 
+        private static void MarkDynamicEmissiveAndCollect(GameObject go, List<Renderer> list)
+        {
+            if (go == null) return;
+            go.isStatic = false;
+            GameObjectUtility.SetStaticEditorFlags(go, (StaticEditorFlags)0);
+            if (list == null) return;
+            Renderer r = go.GetComponent<Renderer>();
+            if (r != null && !list.Contains(r))
+            {
+                list.Add(r);
+            }
+        }
+
         private static void BuildCinemaPosterLightbox(
             Transform parent,
             string name,
@@ -5183,7 +5276,8 @@ namespace VRVideo.TestWorld
             string badge,
             string title,
             string subtitle,
-            MaterialPalette mat)
+            MaterialPalette mat,
+            List<Renderer> cinemaEmissiveRenderers = null)
         {
             GameObject box = new GameObject(name);
             box.transform.SetParent(parent, false);
@@ -5196,7 +5290,8 @@ namespace VRVideo.TestWorld
             CreateBox(box.transform, "BrassFilletTop", new Vector3(0f, 1.03f, -0.068f), new Vector3(1.34f, 0.022f, 0.014f), mat.BrassAccent, Vector3.zero, false, false);
             CreateBox(box.transform, "BrassFilletBot", new Vector3(0f, -1.03f, -0.068f), new Vector3(1.34f, 0.022f, 0.014f), mat.BrassAccent, Vector3.zero, false, false);
             CreateBox(box.transform, "PictureLightHood", new Vector3(0f, 1.18f, -0.13f), new Vector3(0.76f, 0.045f, 0.14f), mat.BrassAccent, Vector3.zero, false, false);
-            CreateBox(box.transform, "PictureLightGlow", new Vector3(0f, 1.155f, -0.14f), new Vector3(0.68f, 0.018f, 0.06f), mat.LedWarmGold, Vector3.zero, false, false);
+            GameObject picGlow = CreateBox(box.transform, "PictureLightGlow", new Vector3(0f, 1.155f, -0.14f), new Vector3(0.68f, 0.018f, 0.06f), mat.LedWarmGold, Vector3.zero, false, false);
+            MarkDynamicEmissiveAndCollect(picGlow, cinemaEmissiveRenderers);
 
             const float ppm = 400f;
             const float w = 1.26f;
@@ -5279,25 +5374,25 @@ namespace VRVideo.TestWorld
                 ? mat.TestWorldProps["TW_Mat_CinemaVelvet"]
                 : mat.WalnutTrim;
 
-            // Motorized Curtain Rail spanning proscenium width
-            CreateBox(drapes.transform, "CinemaCurtainRail", new Vector3(centerX, 6.62f, screenZ - 0.24f), new Vector3(12.40f, 0.08f, 0.08f), mat.Gunmetal, Vector3.zero, false, false);
-            CreateBox(drapes.transform, "CinemaCurtainRailBrass", new Vector3(centerX, 6.575f, screenZ - 0.255f), new Vector3(12.36f, 0.025f, 0.03f), mat.BrassAccent, Vector3.zero, false, false);
+            // Motorized Curtain Rail spanning full retracted proscenium travel width
+            CreateBox(drapes.transform, "CinemaCurtainRail", new Vector3(centerX, 6.62f, screenZ - 0.24f), new Vector3(13.80f, 0.08f, 0.08f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(drapes.transform, "CinemaCurtainRailBrass", new Vector3(centerX, 6.575f, screenZ - 0.255f), new Vector3(13.76f, 0.025f, 0.03f), mat.BrassAccent, Vector3.zero, false, false);
 
-            // Motorized Crimson Velvet Curtains pivoted cleanly at outer left & right stage edges (span 6.05m inward to centerX!)
+            // Motorized Crimson Velvet Curtains pivoted cleanly at outer left & right stage edges (span 6.35m inward to centerX; retract completely clear of 9.6m screen)
             GameObject leftPivot = new GameObject("CinemaCurtainLeft");
             leftPivot.transform.SetParent(drapes.transform, false);
-            leftPivot.transform.localPosition = new Vector3(centerX - 6.05f, 0f, screenZ - 0.24f);
+            leftPivot.transform.localPosition = new Vector3(centerX - 6.35f, 0f, screenZ - 0.24f);
             leftPivot.isStatic = false;
             curtainLeft = leftPivot.transform;
 
             GameObject rightPivot = new GameObject("CinemaCurtainRight");
             rightPivot.transform.SetParent(drapes.transform, false);
-            rightPivot.transform.localPosition = new Vector3(centerX + 6.05f, 0f, screenZ - 0.24f);
+            rightPivot.transform.localPosition = new Vector3(centerX + 6.35f, 0f, screenZ - 0.24f);
             rightPivot.isStatic = false;
             curtainRight = rightPivot.transform;
 
             const int pleatCount = 14;
-            const float totalSpan = 6.05f;
+            const float totalSpan = 6.35f;
             float step = totalSpan / pleatCount;
             for (int side = -1; side <= 1; side += 2)
             {
@@ -5319,10 +5414,10 @@ namespace VRVideo.TestWorld
                     GameObjectUtility.SetStaticEditorFlags(pleat, (StaticEditorFlags)0);
                 }
 
-                // Satin brass tieback band at outer edge
+                // Satin brass tieback band tucked neatly on outer gathered bundle
                 GameObject tie = CreateBox(pivotTf, "Tieback_" + (side < 0 ? "L" : "R"),
-                    new Vector3(dir * 0.85f, 2.35f, -0.01f),
-                    new Vector3(1.60f, 0.085f, 0.28f),
+                    new Vector3(dir * 0.42f, 2.35f, -0.01f),
+                    new Vector3(0.88f, 0.085f, 0.26f),
                     mat.BrassAccent,
                     Vector3.zero,
                     false,
@@ -5332,19 +5427,19 @@ namespace VRVideo.TestWorld
             }
 
             // Overhead scalloped velvet valance pelmet + brass trim cord framing top of stage
-            CreateBox(drapes.transform, "VelvetValanceMain", new Vector3(centerX, 6.84f, screenZ - 0.30f), new Vector3(12.60f, 0.62f, 0.22f), velvetMat, Vector3.zero, false, false);
-            for (int s = -5; s <= 5; s++)
+            CreateBox(drapes.transform, "VelvetValanceMain", new Vector3(centerX, 6.84f, screenZ - 0.30f), new Vector3(13.90f, 0.62f, 0.22f), velvetMat, Vector3.zero, false, false);
+            for (int s = -6; s <= 6; s++)
             {
-                float sx = centerX + s * 1.12f;
-                CreateBox(drapes.transform, "ValanceSwag_" + (s + 5),
+                float sx = centerX + s * 1.08f;
+                CreateBox(drapes.transform, "ValanceSwag_" + (s + 6),
                     new Vector3(sx, 6.50f, screenZ - 0.33f),
-                    new Vector3(1.06f, 0.26f, 0.14f),
+                    new Vector3(1.02f, 0.26f, 0.14f),
                     velvetMat,
                     new Vector3(0f, 0f, (s % 2 == 0) ? 4f : -4f),
                     false,
                     false);
             }
-            CreateBox(drapes.transform, "ValanceBrassTrim", new Vector3(centerX, 6.53f, screenZ - 0.42f), new Vector3(12.64f, 0.035f, 0.025f), mat.BrassAccent, Vector3.zero, false, false);
+            CreateBox(drapes.transform, "ValanceBrassTrim", new Vector3(centerX, 6.53f, screenZ - 0.42f), new Vector3(13.94f, 0.035f, 0.025f), mat.BrassAccent, Vector3.zero, false, false);
         }
 
         private static void BuildLeftCinemaTheaterWing(
@@ -5356,10 +5451,12 @@ namespace VRVideo.TestWorld
             List<AudioSource> speakerSources,
             out Renderer cinemaScreenRenderer,
             out List<Renderer> cinemaAmbilightRenderers,
+            out List<Renderer> cinemaEmissiveRenderers,
             out Transform cinemaCurtainLeft,
             out Transform cinemaCurtainRight)
         {
             cinemaAmbilightRenderers = new List<Renderer>();
+            cinemaEmissiveRenderers = new List<Renderer>();
             GameObject wing = new GameObject("LeftPrivateCinemaTheater");
             wing.transform.SetParent(envParent, false);
 
@@ -5369,12 +5466,12 @@ namespace VRVideo.TestWorld
             GameObject tunnel = new GameObject("CinemaEntryTunnel");
             tunnel.transform.SetParent(wing.transform, false);
             CreateBox(tunnel.transform, "TunnelFloor", new Vector3(-13.975f, -0.25f, -9.80f), new Vector3(2.950f, 0.50f, 3.800f), mat.CinemaCarpet, Vector3.zero, true, false);
-            CreateBox(tunnel.transform, "TunnelCeiling", new Vector3(-13.975f, 4.05f, -9.80f), new Vector3(2.950f, 0.50f, 3.800f), mat.CeilingAcoustic, Vector3.zero, true, false);
-            CreateBox(tunnel.transform, "TunnelWallBack", new Vector3(-13.975f, 2.15f, -11.85f), new Vector3(2.950f, 4.30f, 0.30f), mat.WallAcousticLong, Vector3.zero, true, false);
-            CreateBox(tunnel.transform, "TunnelWallFront", new Vector3(-13.975f, 2.15f, -7.75f), new Vector3(2.950f, 4.30f, 0.30f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(tunnel.transform, "TunnelCeiling", new Vector3(-13.975f, 4.05f, -9.80f), new Vector3(2.950f, 0.50f, 3.800f), mat.CinemaCeilingDark, Vector3.zero, true, false);
+            CreateBox(tunnel.transform, "TunnelWallBack", new Vector3(-13.975f, 2.15f, -11.85f), new Vector3(2.950f, 4.30f, 0.30f), mat.CinemaWallDark, Vector3.zero, true, false);
+            CreateBox(tunnel.transform, "TunnelWallFront", new Vector3(-13.975f, 2.15f, -7.75f), new Vector3(2.950f, 4.30f, 0.30f), mat.CinemaWallDark, Vector3.zero, true, false);
             // Wood slats strictly recessed inside X = [-14.94, -13.01]
-            CreateBox(tunnel.transform, "TunnelSlatBack", new Vector3(-13.975f, 1.90f, -11.675f), new Vector3(1.93f, 3.60f, 0.05f), mat.WoodSlats, Vector3.zero, false, false);
-            CreateBox(tunnel.transform, "TunnelSlatFront", new Vector3(-13.975f, 1.90f, -7.925f), new Vector3(1.93f, 3.60f, 0.05f), mat.WoodSlats, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "TunnelSlatBack", new Vector3(-13.975f, 1.90f, -11.675f), new Vector3(1.93f, 3.60f, 0.05f), mat.CinemaWoodSlatsDark, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "TunnelSlatFront", new Vector3(-13.975f, 1.90f, -7.925f), new Vector3(1.93f, 3.60f, 0.05f), mat.CinemaWoodSlatsDark, Vector3.zero, false, false);
             CreateBox(tunnel.transform, "TunnelFloorStripA", new Vector3(-13.975f, 0.004f, -11.45f), new Vector3(2.66f, 0.008f, 0.05f), mat.LedWarmGold, Vector3.zero, false, false);
             CreateBox(tunnel.transform, "TunnelFloorStripB", new Vector3(-13.975f, 0.004f, -8.15f), new Vector3(2.66f, 0.008f, 0.05f), mat.LedWarmGold, Vector3.zero, false, false);
             CreateBox(tunnel.transform, "TunnelCeilingStripA", new Vector3(-13.975f, 3.792f, -11.45f), new Vector3(1.93f, 0.016f, 0.045f), mat.LedWarmGold, Vector3.zero, false, false);
@@ -5386,15 +5483,15 @@ namespace VRVideo.TestWorld
             GameObject shell = new GameObject("CinemaShell");
             shell.transform.SetParent(wing.transform, false);
             CreateBox(shell.transform, "CinemaFloor", new Vector3(cx, -0.25f, 0f), new Vector3(17.00f, 0.50f, 24.40f), mat.CinemaCarpet, Vector3.zero, true, false);
-            CreateBox(shell.transform, "CinemaCeiling", new Vector3(cx, 7.85f, 0f), new Vector3(18.00f, 0.50f, 25.40f), mat.CeilingAcoustic, Vector3.zero, true, false);
-            CreateBox(shell.transform, "CinemaFrontWall", new Vector3(cx, 3.80f, 12.45f), new Vector3(18.00f, 7.60f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
-            CreateBox(shell.transform, "CinemaBackWall", new Vector3(cx, 3.80f, -12.45f), new Vector3(18.00f, 7.60f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
-            CreateBox(shell.transform, "CinemaLeftWall", new Vector3(-32.70f, 3.80f, 0f), new Vector3(0.50f, 7.60f, 24.40f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(shell.transform, "CinemaCeiling", new Vector3(cx, 7.85f, 0f), new Vector3(18.00f, 0.50f, 25.40f), mat.CinemaCeilingDark, Vector3.zero, true, false);
+            CreateBox(shell.transform, "CinemaFrontWall", new Vector3(cx, 3.80f, 12.45f), new Vector3(18.00f, 7.60f, 0.50f), mat.CinemaWallDark, Vector3.zero, true, false);
+            CreateBox(shell.transform, "CinemaBackWall", new Vector3(cx, 3.80f, -12.45f), new Vector3(18.00f, 7.60f, 0.50f), mat.CinemaWallDark, Vector3.zero, true, false);
+            CreateBox(shell.transform, "CinemaLeftWall", new Vector3(-32.70f, 3.80f, 0f), new Vector3(0.50f, 7.60f, 24.40f), mat.CinemaWallDark, Vector3.zero, true, false);
 
             // Split CinemaRightWall (X = [-15.450, -14.950]) cleanly around Portal (Z = [-12.000, -7.600], Y = [0, 4.300])
-            CreateBox(shell.transform, "CinemaRightWall_Back", new Vector3(-15.20f, 3.80f, -12.10f), new Vector3(0.50f, 7.60f, 0.20f), mat.WallAcousticLong, Vector3.zero, true, false);
-            CreateBox(shell.transform, "CinemaRightWall_Header", new Vector3(-15.20f, 5.95f, -9.80f), new Vector3(0.50f, 3.30f, 4.40f), mat.WallAcousticLong, Vector3.zero, true, false);
-            CreateBox(shell.transform, "CinemaRightWall_Front", new Vector3(-15.20f, 3.80f, 2.30f), new Vector3(0.50f, 7.60f, 19.80f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(shell.transform, "CinemaRightWall_Back", new Vector3(-15.20f, 3.80f, -12.10f), new Vector3(0.50f, 7.60f, 0.20f), mat.CinemaWallDark, Vector3.zero, true, false);
+            CreateBox(shell.transform, "CinemaRightWall_Header", new Vector3(-15.20f, 5.95f, -9.80f), new Vector3(0.50f, 3.30f, 4.40f), mat.CinemaWallDark, Vector3.zero, true, false);
+            CreateBox(shell.transform, "CinemaRightWall_Front", new Vector3(-15.20f, 3.80f, 2.30f), new Vector3(0.50f, 7.60f, 19.80f), mat.CinemaWallDark, Vector3.zero, true, false);
 
             // Warm walnut lower wainscoting (Y = 0..1.15m) + cap rail + brass trim bead around perimeter (split cleanly at portal!)
             CreateBox(shell.transform, "WainscotLeft", new Vector3(-32.41f, 0.575f, 0f), new Vector3(0.08f, 1.15f, 24.24f), mat.WalnutTrim, Vector3.zero, false, false);
@@ -5410,38 +5507,40 @@ namespace VRVideo.TestWorld
             CreateBox(shell.transform, "WainscotBack", new Vector3(cx, 0.575f, -12.16f), new Vector3(16.84f, 1.15f, 0.08f), mat.WalnutTrim, Vector3.zero, false, false);
             CreateBox(shell.transform, "WainscotCapBack", new Vector3(cx, 1.17f, -12.145f), new Vector3(16.88f, 0.05f, 0.11f), mat.WalnutTrim, Vector3.zero, false, false);
 
-            // Starlight Floating Acoustic Ceiling Clouds backlit with subtle warm-gold LED halo strips
-            CreateBox(shell.transform, "CinemaCoveL", new Vector3(-32.36f, 7.35f, 0f), new Vector3(0.05f, 0.04f, 23.8f), mat.LedWarmGold, Vector3.zero, false, false);
-            CreateBox(shell.transform, "CinemaCoveR", new Vector3(-15.54f, 7.35f, 0f), new Vector3(0.05f, 0.04f, 23.8f), mat.LedWarmGold, Vector3.zero, false, false);
+            // Starlight Floating Acoustic Ceiling Clouds backlit with smooth auto-dimmable warm-gold LED halo strips
+            MarkDynamicEmissiveAndCollect(CreateBox(shell.transform, "CinemaCoveL", new Vector3(-32.36f, 7.35f, 0f), new Vector3(0.05f, 0.04f, 23.8f), mat.LedWarmGold, Vector3.zero, false, false), cinemaEmissiveRenderers);
+            MarkDynamicEmissiveAndCollect(CreateBox(shell.transform, "CinemaCoveR", new Vector3(-15.54f, 7.35f, 0f), new Vector3(0.05f, 0.04f, 23.8f), mat.LedWarmGold, Vector3.zero, false, false), cinemaEmissiveRenderers);
             float[] cloudZs = new float[] { -4.5f, 0.5f, 5.5f };
             for (int c = 0; c < cloudZs.Length; c++)
             {
                 float cz = cloudZs[c];
                 CreateBox(shell.transform, "CeilingCloud_" + c, new Vector3(cx, 7.12f, cz), new Vector3(11.6f, 0.18f, 3.8f), mat.BezelDark, Vector3.zero, false, false);
                 CreateBox(shell.transform, "CeilingCloudTrim_" + c, new Vector3(cx, 7.04f, cz), new Vector3(11.72f, 0.05f, 3.92f), mat.WalnutTrim, Vector3.zero, false, false);
-                CreateBox(shell.transform, "CeilingCloudHaloF_" + c, new Vector3(cx, 7.23f, cz + 1.92f), new Vector3(11.4f, 0.03f, 0.04f), mat.LedWarmGold, Vector3.zero, false, false);
-                CreateBox(shell.transform, "CeilingCloudHaloB_" + c, new Vector3(cx, 7.23f, cz - 1.92f), new Vector3(11.4f, 0.03f, 0.04f), mat.LedWarmGold, Vector3.zero, false, false);
-                CreateBox(shell.transform, "CeilingCloudHaloL_" + c, new Vector3(cx - 5.82f, 7.23f, cz), new Vector3(0.04f, 0.03f, 3.80f), mat.LedWarmGold, Vector3.zero, false, false);
-                CreateBox(shell.transform, "CeilingCloudHaloR_" + c, new Vector3(cx + 5.82f, 7.23f, cz), new Vector3(0.04f, 0.03f, 3.80f), mat.LedWarmGold, Vector3.zero, false, false);
+                MarkDynamicEmissiveAndCollect(CreateBox(shell.transform, "CeilingCloudHaloF_" + c, new Vector3(cx, 7.23f, cz + 1.92f), new Vector3(11.4f, 0.03f, 0.04f), mat.LedWarmGold, Vector3.zero, false, false), cinemaEmissiveRenderers);
+                MarkDynamicEmissiveAndCollect(CreateBox(shell.transform, "CeilingCloudHaloB_" + c, new Vector3(cx, 7.23f, cz - 1.92f), new Vector3(11.4f, 0.03f, 0.04f), mat.LedWarmGold, Vector3.zero, false, false), cinemaEmissiveRenderers);
+                MarkDynamicEmissiveAndCollect(CreateBox(shell.transform, "CeilingCloudHaloL_" + c, new Vector3(cx - 5.82f, 7.23f, cz), new Vector3(0.04f, 0.03f, 3.80f), mat.LedWarmGold, Vector3.zero, false, false), cinemaEmissiveRenderers);
+                MarkDynamicEmissiveAndCollect(CreateBox(shell.transform, "CeilingCloudHaloR_" + c, new Vector3(cx + 5.82f, 7.23f, cz), new Vector3(0.04f, 0.03f, 3.80f), mat.LedWarmGold, Vector3.zero, false, false), cinemaEmissiveRenderers);
                 for (int sx = -2; sx <= 2; sx++)
                 {
                     for (int sz = -1; sz <= 1; sz++)
                     {
                         Material starMat = ((sx + sz + c) % 2 == 0) ? mat.LedSoftWhite : mat.LedWarmGold;
-                        CreateBox(shell.transform, "Starlight_" + c + "_" + (sx + 2) + "_" + (sz + 1),
-                            new Vector3(cx + sx * 2.15f, 7.015f, cz + sz * 1.10f),
-                            new Vector3(0.045f, 0.015f, 0.045f), starMat, Vector3.zero, false, false);
+                        MarkDynamicEmissiveAndCollect(
+                            CreateBox(shell.transform, "Starlight_" + c + "_" + (sx + 2) + "_" + (sz + 1),
+                                new Vector3(cx + sx * 2.15f, 7.015f, cz + sz * 1.10f),
+                                new Vector3(0.045f, 0.015f, 0.045f), starMat, Vector3.zero, false, false),
+                            cinemaEmissiveRenderers);
                     }
                 }
             }
 
-            // Deep acoustic panel bays (WoodSlats) + walnut pilasters + 8 sculpted TW_Cinema_WallSconce.fbx
+            // Deep acoustic panel bays (CinemaWoodSlatsDark) + walnut pilasters + 8 sculpted auto-dimmable TW_Cinema_WallSconce.fbx
             float[] bayZs = new float[] { -3.65f, 0.65f, 4.95f, 9.25f };
             for (int i = 0; i < bayZs.Length; i++)
             {
                 float bz = bayZs[i];
-                CreateBox(shell.transform, "CinemaLeftAcousticBay_" + i, new Vector3(-32.42f, 3.68f, bz), new Vector3(0.05f, 4.90f, 2.95f), mat.WoodSlats, Vector3.zero, false, false);
-                CreateBox(shell.transform, "CinemaRightAcousticBay_" + i, new Vector3(-15.48f, 3.68f, bz), new Vector3(0.05f, 4.90f, 2.95f), mat.WoodSlats, Vector3.zero, false, false);
+                CreateBox(shell.transform, "CinemaLeftAcousticBay_" + i, new Vector3(-32.42f, 3.68f, bz), new Vector3(0.05f, 4.90f, 2.95f), mat.CinemaWoodSlatsDark, Vector3.zero, false, false);
+                CreateBox(shell.transform, "CinemaRightAcousticBay_" + i, new Vector3(-15.48f, 3.68f, bz), new Vector3(0.05f, 4.90f, 2.95f), mat.CinemaWoodSlatsDark, Vector3.zero, false, false);
             }
 
             float[] sconceZs = new float[] { -5.80f, -1.50f, 2.80f, 7.10f };
@@ -5454,7 +5553,7 @@ namespace VRVideo.TestWorld
                 CreateBox(shell.transform, "CinemaRightPilaster_" + i, new Vector3(-15.49f, 3.68f, sz), new Vector3(0.08f, 5.02f, 1.05f), mat.WalnutTrim, Vector3.zero, false, false);
                 CreateBox(shell.transform, "CinemaRightPilasterBrass_" + i, new Vector3(-15.535f, 3.68f, sz), new Vector3(0.02f, 4.80f, 0.04f), mat.BrassAccent, Vector3.zero, false, false);
 
-                InstantiateTestWorldProp(
+                GameObject sconceL = InstantiateTestWorldProp(
                     "TW_Cinema_WallSconce",
                     wing.transform,
                     new Vector3(-32.36f, 2.65f, sz),
@@ -5462,7 +5561,7 @@ namespace VRVideo.TestWorld
                     Vector3.one,
                     mat.TestWorldProps,
                     false);
-                InstantiateTestWorldProp(
+                GameObject sconceR = InstantiateTestWorldProp(
                     "TW_Cinema_WallSconce",
                     wing.transform,
                     new Vector3(-15.54f, 2.65f, sz),
@@ -5470,6 +5569,33 @@ namespace VRVideo.TestWorld
                     Vector3.one,
                     mat.TestWorldProps,
                     false);
+                GameObject[] pair = new GameObject[] { sconceL, sconceR };
+                for (int si = 0; si < pair.Length; si++)
+                {
+                    Renderer[] sRenderers = pair[si].GetComponentsInChildren<Renderer>(true);
+                    for (int sr = 0; sr < sRenderers.Length; sr++)
+                    {
+                        Renderer rend = sRenderers[sr];
+                        if (rend == null) continue;
+                        Material[] sMats = rend.sharedMaterials;
+                        bool hasWarmGlow = false;
+                        if (sMats != null)
+                        {
+                            for (int sm = 0; sm < sMats.Length; sm++)
+                            {
+                                if (sMats[sm] != null && sMats[sm].name.StartsWith("TW_WarmGlow", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    hasWarmGlow = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (hasWarmGlow)
+                        {
+                            MarkDynamicEmissiveAndCollect(rend.gameObject, cinemaEmissiveRenderers);
+                        }
+                    }
+                }
             }
 
             // 4 Illuminated Cinema Feature Poster Lightboxes along the aisles
@@ -5478,13 +5604,13 @@ namespace VRVideo.TestWorld
             Color posterRose = new Color(0.96f, 0.34f, 0.48f, 1f);
             Color posterEmerald = new Color(0.20f, 0.84f, 0.62f, 1f);
             BuildCinemaPosterLightbox(wing.transform, "CinemaPoster_Left1", new Vector3(-32.39f, 3.05f, -3.65f), new Vector3(0f, -90f, 0f), posterGold,
-                "FEATURE PRESENTATION", "4K 21:9 & 16:9 CINEMA", "Auto-Aspect FitInside  |  Zero Distortion", mat);
+                "FEATURE PRESENTATION", "4K 21:9 & 16:9 CINEMA", "Auto-Aspect FitInside  |  Zero Distortion", mat, cinemaEmissiveRenderers);
             BuildCinemaPosterLightbox(wing.transform, "CinemaPoster_Left2", new Vector3(-32.39f, 3.05f, 0.65f), new Vector3(0f, -90f, 0f), posterCyan,
-                "GPU LIGHTING ENGINE", "9-TAP AMBILIGHT", "Spills Live Screen Colors Into The Theater", mat);
+                "GPU LIGHTING ENGINE", "9-TAP AMBILIGHT", "Spills Live Screen Colors Into The Theater", mat, cinemaEmissiveRenderers);
             BuildCinemaPosterLightbox(wing.transform, "CinemaPoster_Right1", new Vector3(-15.51f, 3.05f, -3.65f), new Vector3(0f, 90f, 0f), posterRose,
-                "IMMERSIVE 3D", "3D SBS / OU + CC", "Synced Subtitles & 3-Line Karaoke Mode", mat);
+                "IMMERSIVE 3D", "3D SBS / OU + CC", "Synced Subtitles & 3-Line Karaoke Mode", mat, cinemaEmissiveRenderers);
             BuildCinemaPosterLightbox(wing.transform, "CinemaPoster_Right2", new Vector3(-15.51f, 3.05f, 0.65f), new Vector3(0f, 90f, 0f), posterEmerald,
-                "AUDIOLINK SURROUND", "AUTO-DIM THEATER", "House Lights Smoothly Dim 1.45 -> 0.14", mat);
+                "AUDIOLINK SURROUND", "AUTO-DIM THEATER", "House Lights + Sconces Smoothly Dim 3.20 -> 0.02", mat, cinemaEmissiveRenderers);
 
             // 3. Giant 9.6m x 5.4m Cinema Screen + Crimson Velvet Curtains + Scalloped Pelmet + GPU Ambilight + Surround Speakers
             GameObject stage = new GameObject("CinemaProsceniumStage");
@@ -5710,7 +5836,7 @@ namespace VRVideo.TestWorld
                 "PRIVATE CINEMA THEATER  |  VR-VIDEO v2.7.0",
                 "Auto-Dim Lighting, Crimson Velvet Drapes & GPU Ambilight",
                 "Welcome to the dedicated <b>Private Cinema Theater</b> powered by the single Master VR-Video v2.7.0 rig:\n\n" +
-                "  <color=#FCD34D><b>- Auto-Dimming Cinema Lighting:</b></color> <b>VRVideoCinemaLightingHook</b> smoothly dims <b>CinemaHouseLight</b> (1.45 -> 0.14) whenever movies start and restores house lights on pause/stop.\n" +
+                "  <color=#FCD34D><b>- Auto-Dimming Cinema Lighting:</b></color> <b>VRVideoCinemaLightingHook</b> smoothly dims <b>CinemaHouseLight</b> (3.20 -> 0.02) plus overhead coves, starlights & wall sconces whenever movies start.\n" +
                 "  <color=#FCD34D><b>- 9.6m x 5.4m Screen + 9-Tap GPU Ambilight:</b></color> Driven via <b>screenRenderers[]</b> & <b>ambilightRenderers[]</b> behind crimson velvet curtains with zero extra cameras (Quest & iOS safe).\n" +
                 "  <color=#FCD34D><b>- 24 VIP Recliners & In-Cinema Control Pod:</b></color> Use the podium ahead to toggle <b>Subtitles CC</b>, <b>3D SBS / OU</b>, <b>Ambilight</b> & <b>Aspect Ratio</b>.",
                 "Walk back through the warm-gold tunnel to return to the Cozy Cabin Showroom & Nightclub Arena",
@@ -8237,6 +8363,10 @@ namespace VRVideo.TestWorld
                 {
                     l.lightmapBakeType = LightmapBakeType.Realtime;
                 }
+                else if (l.type == LightType.Directional)
+                {
+                    l.lightmapBakeType = LightmapBakeType.Baked;
+                }
                 else
                 {
                     l.lightmapBakeType = LightmapBakeType.Mixed;
@@ -8258,7 +8388,7 @@ namespace VRVideo.TestWorld
             l.shadows = LightShadows.None;
         }
 
-        private static void CreateZoneReflectionProbe(Transform parent, string name, Vector3 pos, Vector3 size)
+        private static void CreateZoneReflectionProbe(Transform parent, string name, Vector3 pos, Vector3 size, float intensity = 0.90f)
         {
             GameObject obj = new GameObject(name);
             obj.transform.SetParent(parent, false);
@@ -8269,6 +8399,7 @@ namespace VRVideo.TestWorld
             probe.size = size;
             probe.resolution = 128;
             probe.importance = 2;
+            probe.intensity = intensity;
             probe.backgroundColor = new Color(0.05f, 0.06f, 0.09f, 1f);
             probe.clearFlags = ReflectionProbeClearFlags.SolidColor;
             probe.cullingMask = -1;

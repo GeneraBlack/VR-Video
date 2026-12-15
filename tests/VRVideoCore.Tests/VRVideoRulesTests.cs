@@ -1677,6 +1677,7 @@ namespace VRVideoCore.Tests
             Assert.True(File.Exists(lightingHookPath));
             string lightingHook = File.ReadAllText(lightingHookPath);
             Assert.Contains("public Light[] houseLights;", lightingHook);
+            Assert.Contains("public Renderer[] houseEmissiveRenderers;", lightingHook);
             Assert.Contains("public float idleIntensity", lightingHook);
             Assert.Contains("public float audioClubIntensity", lightingHook);
             Assert.Contains("public float cinemaVideoIntensity", lightingHook);
