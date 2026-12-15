@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.7.1] — 2026-12-15
+- **Synchronized Visualizer Mode & Visualizer-Tower Spectrum Fallback (`VRVideoPlayerCore`, `VRVideoUIController`, `VRVideoScreenManager`, `VRVideoVisualizerDriver`):**
+  - Added `[UdonSynced] _syncedVisualizerMode` (`Spectrum / Radial / Wave / Synthwave / Plasma`) with `GetVisualizerMode()`, `SetVisualizerMode()`, and `CycleVisualizerMode()` gated by `CanLocalPlayerControl()`.
+  - Updated `VRVideoVisualizerDriver` to drive `_UdonVRVSpectrum` whenever `visualizerOnlyRenderers` are playing even during video playback without AudioLink, and ensured playback failure states reset visualizers cleanly.
+- **Fast Late-Joiner Stream Sync & Shared Display Sync (`VRVideoPlayerCore`, `VRVideoUIController`, `VRVideoScreenManager`, `VRVideoRules`):**
+  - Eliminated the 25–46s late-joiner retry/cooldown waterfall by syncing resolved NS8 fallback slots and effective backends per playback nonce (`_syncedResolvedFallback*` / `_syncedResolvedBackend`).
+  - Added a debounced `OnPlayerJoined` snapshot (`1.0s` delay, `3.0s` cooldown) and fixed `_RunPostStartFastConverge` cooldown parameters so joining clients do not flush initial CDN buffers with a duplicate seek at `1.2s`.
+  - Synchronized `3D Stereo Mode` (`2D / SBS / Over-Under`) and `Aspect Ratio` (`Auto / 16:9 / 21:9 / 4:3 / 9:16 / Fill`) across players (`CanLocalPlayerControl()`), plus priority-bumped `FetchServerListSearchIndexInteractive()` and dual-page cross-64-boundary loading in `VRVideoUIController`.
+- **NS8 `v2.7.1` Server-List Series Completeness at & beyond 2,048 Slots (`server_lists.py`, `models.py`, `main.py`, `portal_html.py`):**
+  - Raised `ServerListSourceConfig.maxItems` limit up to `10,000`, decoupled Web-Portal `/api/v1/series` from the `2,048` In-World baked slot limit (supporting `offset` & `limit` up to `2,000` with automatic multi-page fetch in Web-Remote), replaced greedy slot packing with an 8-aligned water-filling budget allocator across lists, and fixed Unicode series sort ordering (`\uffff`).
+
 ## [2.7.0] — 2026-12-15
 - **Global & World Profile Default Branding Studio (`NS8 v2.7.0` + Unity SDK Inheritance):**
   - Added full **Default Branding Studio** support across both **Server-Wide Global Branding** (`Card 7`) and **Per-World-Profile Branding** (`Card 8`) inside the **NethServer 8 Cockpit (`BrandingStudioCard.vue`)** (`ns8-vrvideo` `v2.7.0`): upload independent `Logo` + `Event Poster` + `2:1 Stage Banner` tiles into a `2048x2048` JPEG atlas (with live preview and per-slot clear), choose **Venue Mode** (`Default` / `Club` / `Bar` / `Cinema` / `Karaoke` / `Panel` / `Expo`, plus `Inherit Global` on World Profiles), pick dual **Brand Colors** (`brandColorA` / `brandColorB` + 5 quick palettes), and set **Event Title & Live Ticker** with zero world re-upload.

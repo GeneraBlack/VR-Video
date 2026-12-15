@@ -1,4 +1,4 @@
-"""v2.7.0 tests: Global & World Profile Default Branding Studio, DiskBrandingStore, Inheritance & NS8 Actions."""
+"""v2.7.1 tests: Global & World Profile Default Branding Studio, DiskBrandingStore, Inheritance & NS8 Actions."""
 
 from __future__ import annotations
 
@@ -385,7 +385,7 @@ def test_global_default_branding_studio_endpoints_and_config_schema(tmp_path: Pa
         assert r_get.json()["idleBrandingVersion"] == j_atlas["idleBrandingVersion"]
         assert r_get.json()["slots"] == ["logo", "poster"]
 
-        # GET /api/v1/config.json exposes additive v2.7.0 defaults & validates schema
+        # GET /api/v1/config.json exposes additive v2.7.1 defaults & validates schema
         cfg1 = client.get("/api/v1/config.json").json()
         cfg_validator.validate(cfg1)
         assert cfg1["hasIdleBranding"] is True
@@ -773,21 +773,21 @@ def test_ns8_state_include_and_cluster_actions_e2e(tmp_path: Path) -> None:
 
 
 def test_v270_version_constants_ui_and_sw(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.7.0"
+    assert SERVER_VERSION == "2.7.1"
     assert PROTOCOL_VERSION == 1
 
     ui_pkg = json.loads((NS8_ROOT / "ui" / "package.json").read_text(encoding="utf-8"))
-    assert ui_pkg["version"] == "2.7.0"
+    assert ui_pkg["version"] == "2.7.1"
 
     ui_lock = json.loads((NS8_ROOT / "ui" / "package-lock.json").read_text(encoding="utf-8"))
-    assert ui_lock["version"] == "2.7.0"
-    assert ui_lock["packages"][""]["version"] == "2.7.0"
+    assert ui_lock["version"] == "2.7.1"
+    assert ui_lock["packages"][""]["version"] == "2.7.1"
 
     app, _ = _make_app(tmp_path)
     with TestClient(app) as client:
-        assert client.get("/api/v1/health").json()["serverVersion"] == "2.7.0"
-        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.7.0"
+        assert client.get("/api/v1/health").json()["serverVersion"] == "2.7.1"
+        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.7.1"
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "VR-Video v2.7.0" in sw.text
+        assert "VR-Video v2.7.1" in sw.text
         assert "vrvideo-shell-v270" in sw.text
