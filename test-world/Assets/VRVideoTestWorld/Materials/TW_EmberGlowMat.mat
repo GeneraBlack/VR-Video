@@ -8,7 +8,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: TW_EmberGlowMat
-  m_Shader: {fileID: 10755, guid: 0000000000000000f000000000000000, type: 0}
+  m_Shader: {fileID: 4800000, guid: 9ff17070039d41488240c5ed67dd5bc9, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
@@ -24,7 +24,13 @@ Material:
     serializedVersion: 3
     m_TexEnvs: []
     m_Ints: []
-    m_Floats: []
+    m_Floats:
+    - _Intensity: 2
+    - _Scale: 7.5
+    - _Speed: 1.25
     m_Colors:
     - _Color: {r: 1, g: 0.42, b: 0.08, a: 1}
+    - _ColorDark: {r: 0.09, g: 0.025, b: 0.012, a: 1}
+    - _ColorEmber: {r: 1, g: 0.36, b: 0.05, a: 1}
+    - _ColorHot: {r: 1, g: 0.94, b: 0.62, a: 1}
   m_BuildTextureStacks: []

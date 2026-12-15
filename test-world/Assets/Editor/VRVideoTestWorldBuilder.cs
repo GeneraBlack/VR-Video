@@ -21,21 +21,23 @@ using VRVideo.Editor;
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat 3-Zone Architectural Showcase World (v2.5.0)
-    /// (PC, Quest/Android, iOS) powered by 1 synchronized Master VR-Video Player across 3 rooms:
-    /// 1) CENTER HALL: Warm Cozy Cabin & Product Showroom (timber plank floor, heavy cedar/walnut beams,
-    ///    sculpted stone fireplace + lounge armchairs, Control Deck, Creator Inputs/Outputs Labs,
-    ///    10 Feature Boards, and Rear 3D Prefab Hardware Showroom);
-    /// 2) LEFT WING: Dedicated Luxury Private Cinema Theater (17.0m x 24.4m, 9.6m x 5.4m screen + crimson velvet
-    ///    curtains & scalloped valance + GPU Ambilight, 24 sculpted VIP recliners across 3 x 11.2m tiers with
-    ///    gunmetal-and-brass handrails, walnut wainscoting, 8 wall sconces, 4 poster lightboxes, starlight ceiling
-    ///    clouds, auto-dimming CinemaHouseLight via VRVideoCinemaLightingHook, foyer concession lounge, and Control Pod);
+    /// Builds a complete, ready-to-upload English VRChat 4-Zone Architectural Showcase World (v2.5.0)
+    /// (PC, Quest/Android, iOS) powered by 1 synchronized Master VR-Video Player across 4 rooms:
+    /// 1) CENTER HALL: Cozy Alpine Chalet Cabin Lounge (timber plank floor + normal map, stone hearth
+    ///    with animated fireplace shader + flickering firelight, 6 night-forest panoramic windows,
+    ///    bookshelves & potted plants, 4 VRCStation armchairs + 2 VRCStation sofas, 4-Room Teleporter,
+    ///    Cabin Avatar Mirror Off/Low/High, Main Control Deck, Portable Remote + QR Stand, and Stage);
+    /// 2) LEFT WING: Dedicated Luxury Private Cinema Theater (17.0m x 24.4m, 9.6m x 5.4m screen + motorized
+    ///    crimson velvet curtains & scalloped valance + GPU Ambilight, 24 clickable VRCStation VIP recliners
+    ///    across 3 tiers with glowing ROW A/B/C markers & gunmetal-brass handrails, concession props,
+    ///    auto-dimming CinemaHouseLight via VRVideoCinemaLightingHook, and Cinema Control Pod);
     /// 3) RIGHT WING: Full-Scale EDM Superclub & Disco Arena (21.0m x 24.4m, raised DJ Stage with VRV_Club_DJBooth,
     ///    8.4m x 4.72m Club Backdrop Screen, 2 Visualizer Towers, 4 Club Sound Stacks + AudioLink, 4-corner Box-Truss
-    ///    Mega-Rig canopy with 10 Moving Heads + 2 opposing 6-Aperture Laser Fans + 6 overhead & 4 vertical Wall VU
-    ///    LED Strobe Bars + concentric Cyan/Magenta octagonal halo, 8m x 8m Reactive Dancefloor, interactive Club DMX
-    ///    Console, Elevated Neon Club Bar Terrace + 5 Barstools + backlit bottle wall + Bar TV, Elevated VIP Deck, and
-    ///    velvet-rope club entrance foyer).
+    ///    Mega-Rig canopy with Mirrorball shader, Floor Haze shader, 10 Moving Heads + 2 Laser Fans + 10 LED/VU Bars,
+    ///    8m x 8m Reactive Dancefloor, interactive DMX Console, Elevated Neon Club Bar with 5 VRCStation Barstools,
+    ///    VIP Lounge VRCStation sofas, and Club Avatar Mirror Off/Low/High);
+    /// 4) SOUTH REAR WING: Creator Expo & Feature Gallery (25.0m x 17.0m, 8 Feature Boards 01-08, Comparison Matrix,
+    ///    Creator Inputs & Outputs Interactive Labs, RearCenterBrandMedallion, and 3D Prefab Hardware Showroom).
     /// Demonstrates all VR-Video v2.5.0 features: Swappable Idle Event Branding, Per-Room Idle Branding (Global / Custom / None),
     /// Fast Sync, 512 Rooms, 2,048-Item Search, Series -> Season -> Episode Grouping, Host Mode, Watch-Party Sync,
     /// Now-Playing Toast, AudioLink + Standalone Fallback, and VRVideoCinemaLightingHook.
@@ -49,6 +51,7 @@ namespace VRVideo.TestWorld
         private const string MaterialsDir = "Assets/VRVideoTestWorld/Materials";
         private const string ModelsDir = "Assets/VRVideoTestWorld/Models";
         private const string VrcWorldPrefabPath = "Packages/com.vrchat.worlds/Samples/UdonExampleScene/Prefabs/VRCWorld.prefab";
+        private const string VrcMirrorPrefabPath = "Packages/com.vrchat.worlds/Samples/UdonExampleScene/Prefabs/VRCMirror.prefab";
         private const string AudioLinkPrefabPath = "Packages/com.llealloo.audiolink/Runtime/AudioLink.prefab";
 
         private struct MaterialPalette
@@ -78,6 +81,9 @@ namespace VRVideo.TestWorld
             public Material LedEmerald;
             public Material StageAmbilight;
             public Material LogoEmblem;
+            public Material CabinForestNight;
+            public Material ClubMirrorball;
+            public Material ClubFloorHaze;
             public Cubemap StudioReflection;
             public Dictionary<string, Material> TestWorldProps;
         }
@@ -94,7 +100,7 @@ namespace VRVideo.TestWorld
             CapturePreviewScreenshotsInternal();
         }
 
-        [MenuItem("Tools/VR-Video/Capture 3-Zone Showcase Screenshots (1920x1080)")]
+        [MenuItem("Tools/VR-Video/Capture 4-Zone Showcase Screenshots (1920x1080)")]
         public static void CaptureV250LightshowScreenshotsMenu()
         {
             CaptureV250LightshowScreenshotsInternal();
@@ -119,13 +125,18 @@ namespace VRVideo.TestWorld
             BuildAndCaptureV250Batch();
         }
 
+        public static void BuildAndCapture4ZoneBatch()
+        {
+            BuildAndCaptureV250Batch();
+        }
+
         public static void BuildAndCaptureV250Batch()
         {
             try
             {
                 BuildTestWorldInternal();
                 CaptureV250LightshowScreenshotsInternal();
-                Debug.Log("[VRVideoTestWorld] v2.5.0 3-Zone batch build + 1920x1080 screenshots completed cleanly.");
+                Debug.Log("[VRVideoTestWorld] v2.5.0 4-Zone batch build + 1920x1080 screenshots completed cleanly.");
                 if (Application.isBatchMode)
                 {
                     EditorApplication.Exit(0);
@@ -133,7 +144,7 @@ namespace VRVideo.TestWorld
             }
             catch (Exception ex)
             {
-                Debug.LogError("[VRVideoTestWorld] v2.5.0 3-Zone batch build/capture FAILED: " + ex);
+                Debug.LogError("[VRVideoTestWorld] v2.5.0 4-Zone batch build/capture FAILED: " + ex);
                 if (Application.isBatchMode)
                 {
                     EditorApplication.Exit(1);
@@ -494,6 +505,30 @@ namespace VRVideo.TestWorld
                 }
             }
 
+            // Temporarily part motorized Cinema velvet curtains so 9.6m screen + Ambilight shine cleanly in the cinema shot
+            VRVideoTestWorldDirector director = UnityEngine.Object.FindObjectOfType<VRVideoTestWorldDirector>();
+            if (director != null)
+            {
+                if (director.cinemaCurtainLeft != null)
+                {
+                    Vector3 ls = director.cinemaCurtainLeft.localScale;
+                    ls.x = director.curtainOpenScaleX;
+                    director.cinemaCurtainLeft.localScale = ls;
+                    Vector3 lp = director.cinemaCurtainLeft.localPosition;
+                    lp.x -= director.curtainSlideOutX;
+                    director.cinemaCurtainLeft.localPosition = lp;
+                }
+                if (director.cinemaCurtainRight != null)
+                {
+                    Vector3 rs = director.cinemaCurtainRight.localScale;
+                    rs.x = director.curtainOpenScaleX;
+                    director.cinemaCurtainRight.localScale = rs;
+                    Vector3 rp = director.cinemaCurtainRight.localPosition;
+                    rp.x += director.curtainSlideOutX;
+                    director.cinemaCurtainRight.localPosition = rp;
+                }
+            }
+
             const int width = 1920;
             const int height = 1080;
 
@@ -520,25 +555,29 @@ namespace VRVideo.TestWorld
 
                 tex = new Texture2D(width, height, TextureFormat.RGB24, false);
 
-                // 1. Cozy Cabin & Product Showroom main spawn overview showing wood floor/beams, Control Deck, boards & portal signage
-                CaptureShotMultiDir(cam, rt, tex, outDirs, "01_cozy_cabin_main.png",
-                    new Vector3(-4.8f, 2.85f, -13.25f), new Vector3(2.8f, 2.05f, 0.20f), 74f);
+                // 1. Cozy Cabin Lounge overview: fireplace flame shader, timber/stone relief, night-forest windows, bookshelves, Control Deck, Teleporter & Cabin Mirror
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "01_cozy_cabin_lounge.png",
+                    new Vector3(-6.80f, 2.55f, -11.40f), new Vector3(0.80f, 1.85f, 3.00f), 78f);
 
                 // 2. Close threshold shot standing inside Cozy Cabin looking through Cinema Portal Tunnel (proves 0 z-fighting & 0 clipping)
                 CaptureShotMultiDir(cam, rt, tex, outDirs, "02_cinema_portal_threshold.png",
                     new Vector3(-9.55f, 1.68f, -8.50f), new Vector3(-16.80f, 1.05f, -10.10f), 62f);
 
-                // 3. Dedicated Left Private Cinema Theater (velvet curtains, 9.6m Ambilight screen, 24 VIP recliners, handrails, sconces & starlight ceiling)
+                // 3. Dedicated Left Private Cinema Theater (velvet curtains, 9.6m Ambilight screen, ROW A/B/C markers, 24 VIP recliners, handrails, concession props)
                 CaptureShotMultiDir(cam, rt, tex, outDirs, "03_cinema_theater_room.png",
                     new Vector3(-17.35f, 2.85f, -9.20f), new Vector3(-25.80f, 2.65f, 3.50f), 66f);
 
-                // 4. Full-Scale Nightclub & Disco Superclub overview (4-corner Truss Cage, 10 Moving Heads, Dual Laser Fans, Wall VU Bars, 8m Dancefloor & DJ Stage)
-                CaptureShotMultiDir(cam, rt, tex, outDirs, "04_disco_arena_overview.png",
+                // 4. Full-Scale Nightclub & Disco Superclub overview (4-corner Truss Cage, Mirrorball, Floor Haze, 10 Moving Heads, Dual Lasers, Wall VU Bars, 8m Dancefloor & DJ Stage)
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "04_disco_superclub_overview.png",
                     new Vector3(17.80f, 3.85f, -9.80f), new Vector3(26.60f, 2.65f, 3.80f), 68f);
 
-                // 5. Disco Neon Club Bar Terrace + glowing bottle shelves + Bar TV + VIP Deck + Interactive Club DMX Console
-                CaptureShotMultiDir(cam, rt, tex, outDirs, "05_disco_bar_vip_console.png",
-                    new Vector3(17.95f, 2.30f, -7.85f), new Vector3(28.20f, 1.50f, -1.00f), 66f);
+                // 5. Disco Neon Club Bar Terrace (5 barstools, bottle wall, Bar TV) + VIP Deck + Club Mirror + Interactive Club DMX Console
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "05_disco_bar_vip_mirror.png",
+                    new Vector3(19.40f, 2.35f, -9.20f), new Vector3(26.20f, 1.55f, 1.20f), 78f);
+
+                // 6. New 4th Rear Wing: Creator Expo & Feature Gallery (Boards 01..08, Comparison Matrix, Creator I/O Labs & 3D Prefab Showroom)
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "06_rear_creator_expo_hall.png",
+                    new Vector3(0.00f, 3.15f, -15.65f), new Vector3(0.00f, 2.05f, -29.20f), 78f);
             }
             finally
             {
@@ -686,29 +725,50 @@ namespace VRVideo.TestWorld
 
             GameObject lightingRoot = new GameObject("Lighting");
             CreateDirectionalLight(lightingRoot.transform, "KeyLight", new Vector3(42f, -28f, 0f), new Color(1.0f, 0.95f, 0.88f), 0.68f);
-            CreatePointLight(lightingRoot.transform, "CabinWarmLoungeLight", new Vector3(0f, 5.4f, -3.5f), new Color(1.0f, 0.86f, 0.68f), 1.55f, 21f);
-            CreatePointLight(lightingRoot.transform, "CabinHearthFireLight", new Vector3(-10.8f, 1.15f, 9.95f), new Color(1.0f, 0.52f, 0.18f), 2.20f, 11f);
-            CreatePointLight(lightingRoot.transform, "CabinGalleryWashLight", new Vector3(0f, 5.2f, -10.4f), new Color(1.0f, 0.90f, 0.78f), 1.50f, 20f);
+            CreatePointLight(lightingRoot.transform, "CabinWarmLoungeLight", new Vector3(0f, 5.4f, -2.5f), new Color(1.0f, 0.86f, 0.68f), 1.55f, 22f);
+            CreatePointLight(lightingRoot.transform, "CabinHearthFireLight", new Vector3(-10.8f, 1.15f, 9.95f), new Color(1.0f, 0.52f, 0.18f), 1.65f, 11f);
+            CreatePointLight(lightingRoot.transform, "CabinGalleryWashLight", new Vector3(0f, 5.2f, -9.8f), new Color(1.0f, 0.90f, 0.78f), 1.45f, 20f);
             CreatePointLight(lightingRoot.transform, "CinemaHouseLight", new Vector3(-23.95f, 5.4f, 0.5f), new Color(1.0f, 0.84f, 0.62f), 1.45f, 22f);
             CreatePointLight(lightingRoot.transform, "DiscoCyanAccentLight", new Vector3(23.5f, 5.6f, 4.2f), new Color(0.18f, 0.86f, 1.0f), 1.95f, 24f);
             CreatePointLight(lightingRoot.transform, "DiscoMagentaAccentLight", new Vector3(30.2f, 5.4f, -2.5f), new Color(1.0f, 0.24f, 0.74f), 1.85f, 24f);
-            Light cinemaHouseLight = lightingRoot.transform.Find("CinemaHouseLight").GetComponent<Light>();
 
-            // ---- Center Cozy Cabin & Product Showroom Shell (26m W x 28m D x 7.2m H) ----
+            Light hearthFireLight = lightingRoot.transform.Find("CabinHearthFireLight").GetComponent<Light>();
+            Light cinemaHouseLight = lightingRoot.transform.Find("CinemaHouseLight").GetComponent<Light>();
+            ConfigureZoneLightBakeModes(lightingRoot.transform, hearthFireLight, cinemaHouseLight);
+
+            // Baked-only fill lights (zero runtime shader passes, enrich lightmap GI in Expo, Cabin & Cinema)
+            CreateBakedFillLight(lightingRoot.transform, "ExpoGalleryFillNorth", new Vector3(0f, 5.6f, -20.5f), new Color(0.95f, 0.97f, 1.0f), 1.75f, 22f);
+            CreateBakedFillLight(lightingRoot.transform, "ExpoGalleryFillSouth", new Vector3(0f, 5.6f, -28.0f), new Color(0.95f, 0.97f, 1.0f), 1.75f, 22f);
+            CreateBakedFillLight(lightingRoot.transform, "CabinStageWarmBounce", new Vector3(0f, 4.8f, 7.2f), new Color(1.0f, 0.88f, 0.70f), 1.10f, 16f);
+            CreateBakedFillLight(lightingRoot.transform, "CinemaFoyerFill", new Vector3(-17.8f, 4.6f, -9.2f), new Color(1.0f, 0.86f, 0.64f), 0.95f, 14f);
+
+            // 4 Baked Zone ReflectionProbes (box-projected PBR highlights per room)
+            CreateZoneReflectionProbe(lightingRoot.transform, "CabinReflectionProbe", new Vector3(0f, 3.0f, 0.55f), new Vector3(25.5f, 7.6f, 26.5f));
+            CreateZoneReflectionProbe(lightingRoot.transform, "CinemaReflectionProbe", new Vector3(-23.95f, 3.2f, 0f), new Vector3(17.5f, 8.0f, 25.0f));
+            CreateZoneReflectionProbe(lightingRoot.transform, "DiscoReflectionProbe", new Vector3(25.95f, 3.2f, 0f), new Vector3(21.5f, 8.0f, 25.0f));
+            CreateZoneReflectionProbe(lightingRoot.transform, "ExpoReflectionProbe", new Vector3(0f, 3.2f, -23.95f), new Vector3(25.5f, 7.6f, 17.5f));
+
+            // ---- Center Cozy Alpine Cabin Lounge Shell (25.0m W x 26.1m D x 7.2m H) ----
             GameObject env = new GameObject("Environment");
             BuildArchitecturalHallShell(env.transform, mat);
             BuildCeilingArchitecture(env.transform, mat);
             BuildWallAlcovesAndPilasters(env.transform, mat);
             BuildPortalArchways(env.transform, mat);
-            List<AudioSource> stageSpeakerSources = new List<AudioSource>();
-            BuildGrandCinemaStage(env.transform, mat, stageSpeakerSources);
+            List<AudioSource> cabinSpeakerSources = new List<AudioSource>();
+            List<AudioSource> cinemaSpeakerSources = new List<AudioSource>();
+            List<AudioSource> discoSpeakerSources = new List<AudioSource>();
+            List<AudioSource> expoSpeakerSources = new List<AudioSource>();
+            BuildGrandCinemaStage(env.transform, mat, cabinSpeakerSources);
             BuildExecutiveControlPlaza(env.transform, mat);
             BuildTieredCinemaLounge(env.transform, mat);
             BuildSideMultiScreenLoungeNook(env.transform, mat);
 
-            // ---- Curated English Feature Overview Exhibition & Architectural Brand Medallions ----
-            BuildShowcaseExhibitionBoards(env.transform, mat);
-            BuildBrandLogoMedallions(env.transform, mat);
+            // ---- South Rear Wing: Creator Expo & Feature Gallery Shell ----
+            GameObject expoRoot = BuildSouthCreatorExpoShell(env.transform, mat, expoSpeakerSources);
+
+            // ---- Curated English Feature Overview Exhibition (Cabin Welcome/Stage + Expo Boards 01..08) & Brand Medallions ----
+            BuildShowcaseExhibitionBoards(env.transform, expoRoot.transform, mat);
+            BuildBrandLogoMedallions(env.transform, expoRoot.transform, mat);
 
             // ---- VRCWorld / VRCSceneDescriptor + SpawnPoint ----
             GameObject spawnObj = new GameObject("SpawnPoint");
@@ -850,12 +910,13 @@ namespace VRVideo.TestWorld
             Renderer ambFloorStrip = CreateAmbilightQuad(ambRoot.transform, "AmbilightStageFloorStrip", new Vector3(0f, 0.55f, 8.96f), Vector3.zero, new Vector3(13.8f, 0.12f, 1f), mat.StageAmbilight);
             Renderer ambSideHalo = CreateAmbilightQuad(ambRoot.transform, "AmbilightSideScreenHalo", new Vector3(12.32f, 2.55f, 9.95f), new Vector3(0f, 90f, 0f), new Vector3(3.85f, 2.35f, 1f), mat.StageAmbilight);
 
-            // ---- Live Creator Inputs & Outputs Interactive Lab Pods + Stage Hardware Callouts ----
+            // ---- Live Creator Inputs & Outputs Interactive Lab Pods (in South Creator Expo) + Stage Callouts (in Cabin) ----
             Renderer labExtraScreenRenderer;
             Renderer labAmbilightPanelRenderer;
             Renderer labAmbilightStripRenderer;
             BuildCreatorInputsAndOutputsLabs(
                 rig.transform,
+                expoRoot.transform,
                 env.transform,
                 mat,
                 mainScreenRenderer,
@@ -864,7 +925,7 @@ namespace VRVideo.TestWorld
                 out labAmbilightPanelRenderer,
                 out labAmbilightStripRenderer);
 
-            // Add Secondary Side Multi-Screen in Front-Right Lounge Nook (zero overlap with 3 Right Wall alcoves)
+            // Add Secondary Side Multi-Screen in Front-Right Lounge Nook
             GameObject sideScreen = GameObject.CreatePrimitive(PrimitiveType.Quad);
             sideScreen.name = "SideWallScreen";
             sideScreen.transform.SetParent(rig.transform, false);
@@ -902,27 +963,31 @@ namespace VRVideo.TestWorld
             Renderer barDjAmbilightRenderer;
             Renderer barDjPreviewRenderer = BuildBarDjPreviewMonitor(env.transform, rig.transform, mainScreenRenderer, mat, out barDjAmbilightRenderer);
 
-            // ---- 3D Prefab Hardware Showroom (WallMountTV + ClubDJDeck + ClubSubStack + ModernGlassPedestal) ----
-            Renderer showroomWallTvRenderer = BuildPrefabShowroom(env.transform, rig.transform, mainScreenRenderer, mat);
+            // ---- 3D Prefab Hardware Showroom (Inside South Creator Expo Hall) ----
+            Renderer showroomWallTvRenderer = BuildPrefabShowroom(expoRoot.transform, rig.transform, mainScreenRenderer, mat);
 
             // ---- Lounge Side Table + Grabbable VRVideo_PortableRemote (+ Magnetic Dock) & Live VRVideo_QRStand_Tabletop ----
             VRVideoQrStand loungeQrStand;
             VRVideoPortableRemote portableRemote = BuildPortableRemoteLoungeStation(env.transform, rig.transform, core, audioBridge, remote, mat, out loungeQrStand);
 
-            // ---- LEFT WING: Dedicated Private Cinema Theater (9.6m Screen + Ambilight + 18 VIP Recliners + Auto-Dim) ----
+            // ---- LEFT WING: Dedicated Private Cinema Theater (9.6m Screen + Motorized Curtains + Ambilight + 24 VRCStation Recliners) ----
             Renderer cinemaMainScreenRenderer;
             List<Renderer> cinemaAmbilightRenderers;
+            Transform cinemaCurtainLeft;
+            Transform cinemaCurtainRight;
             BuildLeftCinemaTheaterWing(
                 env.transform,
                 rig.transform,
                 mainScreenRenderer,
                 uiCtrl,
                 mat,
-                stageSpeakerSources,
+                cinemaSpeakerSources,
                 out cinemaMainScreenRenderer,
-                out cinemaAmbilightRenderers);
+                out cinemaAmbilightRenderers,
+                out cinemaCurtainLeft,
+                out cinemaCurtainRight);
 
-            // ---- RIGHT WING: Full-Scale Nightclub & Disco Arena (DJ Stage + 7.6m Screen + Bar + Barstools + VIP Booths) ----
+            // ---- RIGHT WING: Full-Scale Nightclub & Disco Arena (DJ Stage + 8.4m Screen + Bar + 5 VRCStation Barstools + VIP Booths) ----
             Renderer clubBackdropRenderer;
             Renderer discoBarTvRenderer;
             Renderer clubVisLeft;
@@ -934,14 +999,14 @@ namespace VRVideo.TestWorld
                 mainScreenRenderer,
                 uiCtrl,
                 mat,
-                stageSpeakerSources,
+                discoSpeakerSources,
                 out clubBackdropRenderer,
                 out discoBarTvRenderer,
                 out clubVisLeft,
                 out clubVisRight,
                 out discoAmbilightRenderers);
 
-            // ---- Combine All Real-Time GPU Ambilight Surfaces Across All 3 Rooms ----
+            // ---- Combine All Real-Time GPU Ambilight Surfaces Across All 4 Rooms ----
             if (ambilightDriver != null)
             {
                 List<Renderer> ambList = new List<Renderer>
@@ -978,9 +1043,93 @@ namespace VRVideo.TestWorld
             lightingHook.enableOnAudioClub = new GameObject[] { clubAccentRings };
             EditorUtility.SetDirty(lightingHook);
 
-            // ---- Live Club & Disco Lightshow Zone (Inside Right Wing: Dual 6m Trusses + 6 Moving Heads + Laser Fan + 4 Strobe Bars + 8m x 8m Dancefloor + DMX Console) ----
+            // ---- Live Club & Disco Lightshow Zone (Inside Right Wing: 4-Corner Truss + Mirrorball + Floor Haze + 10 Moving Heads + 2 Lasers + DMX Console) ----
             VRVideoVisualizerDriver visDriver = rig.GetComponent<VRVideoVisualizerDriver>();
             VRVideoClubLightshowDriver clubLightshowDriver = BuildClubLightshowDiscoZone(env.transform, rig.transform, core, visDriver, mat);
+
+            // ---- 4-Zone World Director (Zone Audio Isolation, 1-Click Teleporters, Cabin & Disco Mirrors, Firelight & Cinema Curtains) ----
+            GameObject directorObj = new GameObject("VRVideoTestWorldDirector");
+            directorObj.transform.SetParent(rig.transform, false);
+            VRVideoTestWorldDirector director = directorObj.AddUdonSharpComponent<VRVideoTestWorldDirector>();
+
+            // Safe arrival transforms for 4-Room Quick-Teleport Stand
+            GameObject tpRoot = new GameObject("ZoneTeleportTargets");
+            tpRoot.transform.SetParent(env.transform, false);
+            Transform tpCabin = CreateTeleportTarget(tpRoot.transform, "TeleportTarget_Cabin", new Vector3(0f, 0.05f, -9.20f), Vector3.zero);
+            Transform tpCinema = CreateTeleportTarget(tpRoot.transform, "TeleportTarget_Cinema", new Vector3(-23.95f, 0.05f, -9.20f), Vector3.zero);
+            Transform tpDisco = CreateTeleportTarget(tpRoot.transform, "TeleportTarget_Disco", new Vector3(24.50f, 0.05f, -6.50f), Vector3.zero);
+            Transform tpExpo = CreateTeleportTarget(tpRoot.transform, "TeleportTarget_Expo", new Vector3(0f, 0.05f, -17.60f), new Vector3(0f, 180f, 0f));
+
+            // 4-Room Quick-Teleport Stand near Spawn
+            Text activeZoneLabelText = BuildFourZoneTeleporterStand(env.transform, director, mat);
+
+            // Cabin & Disco Quest-safe 3-state Avatar Mirrors (Off / Low Players / High Full)
+            GameObject cabinMirrorLow;
+            GameObject cabinMirrorHigh;
+            Text cabinMirrorLabelText = BuildMirrorPair(
+                env.transform,
+                "CabinAvatarMirror",
+                new Vector3(12.26f, 0f, 0.20f),
+                new Vector3(0f, 90f, 0f),
+                new Vector2(2.80f, 1.95f),
+                true,
+                director,
+                "CycleCabinMirror",
+                mat,
+                out cabinMirrorLow,
+                out cabinMirrorHigh);
+
+            GameObject discoMirrorLow;
+            GameObject discoMirrorHigh;
+            Text discoMirrorLabelText = BuildMirrorPair(
+                env.transform,
+                "DiscoAvatarMirror",
+                new Vector3(16.65f, 0f, 7.55f),
+                new Vector3(0f, -25f, 0f),
+                new Vector2(2.40f, 1.90f),
+                false,
+                director,
+                "CycleDiscoMirror",
+                mat,
+                out discoMirrorLow,
+                out discoMirrorHigh);
+
+            director.audioBridge = audioBridge;
+            director.core = core;
+            director.cabinSpeakers = cabinSpeakerSources.ToArray();
+            director.cinemaSpeakers = cinemaSpeakerSources.ToArray();
+            director.discoSpeakers = discoSpeakerSources.ToArray();
+            director.expoSpeakers = expoSpeakerSources.ToArray();
+            director.portalCutX = 13.8f;
+            director.expoCutZ = -13.9f;
+            director.zoneCheckInterval = 0.2f;
+            director.zoneFadeSpeed = 4.5f;
+            director.inactiveZoneBleed = 0.06f;
+            director.activeZoneLabel = activeZoneLabelText;
+            director.teleportCabinTarget = tpCabin;
+            director.teleportCinemaTarget = tpCinema;
+            director.teleportDiscoTarget = tpDisco;
+            director.teleportExpoTarget = tpExpo;
+            director.cabinMirrorLowObj = cabinMirrorLow;
+            director.cabinMirrorHighObj = cabinMirrorHigh;
+            director.cabinMirrorLabel = cabinMirrorLabelText;
+            director.discoMirrorLowObj = discoMirrorLow;
+            director.discoMirrorHighObj = discoMirrorHigh;
+            director.discoMirrorLabel = discoMirrorLabelText;
+            director.initialCabinMirrorState = 0;
+            director.initialDiscoMirrorState = 0;
+            director.hearthFireLight = hearthFireLight;
+            director.hearthBaseIntensity = 1.65f;
+            director.hearthFlickerAmplitude = 0.35f;
+            director.cinemaCurtainLeft = cinemaCurtainLeft;
+            director.cinemaCurtainRight = cinemaCurtainRight;
+            director.curtainClosedScaleX = 1.0f;
+            director.curtainAudioScaleX = 0.55f;
+            director.curtainOpenScaleX = 0.22f;
+            director.curtainSlideOutX = 0.15f;
+            director.curtainMoveSpeed = 1.6f;
+            UdonSharpEditorUtility.CopyProxyToUdon(director);
+            EditorUtility.SetDirty(director);
 
             if (core != null)
             {
@@ -996,7 +1145,7 @@ namespace VRVideo.TestWorld
             }
 
             // Register Cabin + Cinema + Lab screens on screenRenderers[],
-            // wire Bar/DJ Monitor + Showroom WallTV + Disco 7.6m Backdrop + Club Bar TV on secondaryScreens[] with 16:9 overrides,
+            // wire Bar/DJ Monitor + Showroom WallTV + Disco 8.4m Backdrop + Club Bar TV on secondaryScreens[] with 16:9 overrides,
             // and keep tall flanking towers (Cabin & Disco) strictly on visualizerOnlyRenderers[] so live video NEVER stretches on them!
             List<Renderer> screenList = new List<Renderer>();
             if (mainScreenRenderer != null) screenList.Add(mainScreenRenderer);
@@ -1078,16 +1227,21 @@ namespace VRVideo.TestWorld
                 EditorUtility.SetDirty(uiCtrl);
             }
 
-            // Link AudioLink & Stage Studio Speaker Tower AudioSources explicitly
+            // Link AudioLink & All 4-Zone Speaker AudioSources explicitly
+            List<AudioSource> allSpeakerSources = new List<AudioSource>();
+            allSpeakerSources.AddRange(cabinSpeakerSources);
+            allSpeakerSources.AddRange(cinemaSpeakerSources);
+            allSpeakerSources.AddRange(discoSpeakerSources);
+            allSpeakerSources.AddRange(expoSpeakerSources);
             if (audioBridge != null)
             {
                 if (audioLinkBehaviour != null)
                 {
                     audioBridge.audioLinkBehaviour = audioLinkBehaviour;
                 }
-                if (stageSpeakerSources.Count > 0)
+                if (allSpeakerSources.Count > 0)
                 {
-                    audioBridge.extraSpeakers = stageSpeakerSources.ToArray();
+                    audioBridge.extraSpeakers = allSpeakerSources.ToArray();
                 }
                 EditorUtility.SetDirty(audioBridge);
             }
@@ -1131,6 +1285,15 @@ namespace VRVideo.TestWorld
                     EditorUtility.SetDirty(rigBehaviours[i]);
                 }
             }
+            UdonSharpBehaviour[] envSeatBehaviours = env.GetComponentsInChildren<UdonSharpBehaviour>(true);
+            for (int i = 0; i < envSeatBehaviours.Length; i++)
+            {
+                if (envSeatBehaviours[i] != null)
+                {
+                    UdonSharpEditorUtility.CopyProxyToUdon(envSeatBehaviours[i]);
+                    EditorUtility.SetDirty(envSeatBehaviours[i]);
+                }
+            }
 
             // Add Preview Camera for Unity Editor inspection
             GameObject camObj = new GameObject("EditorPreviewCamera");
@@ -1160,12 +1323,23 @@ namespace VRVideo.TestWorld
                 }
             }
 
-            // Save Scene & Register in EditorBuildSettings
+            // Save initial Scene before baking so Unity knows the scene folder for LightmapData & ReflectionProbes
             EditorSceneManager.MarkSceneDirty(scene);
             bool saved = EditorSceneManager.SaveScene(scene, ScenePath);
             if (!saved)
             {
                 throw new InvalidOperationException("Failed to save scene to " + ScenePath);
+            }
+
+            // Configure Lightmapping & Bake Lightmaps + 4 ReflectionProbes cleanly
+            ConfigureAndBakeSceneLighting();
+
+            // Re-save Scene & Register in EditorBuildSettings after Lightmap bake
+            EditorSceneManager.MarkSceneDirty(scene);
+            saved = EditorSceneManager.SaveScene(scene, ScenePath);
+            if (!saved)
+            {
+                throw new InvalidOperationException("Failed to re-save baked scene to " + ScenePath);
             }
 
             EditorBuildSettings.scenes = new EditorBuildSettingsScene[]
@@ -1174,8 +1348,12 @@ namespace VRVideo.TestWorld
             };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[VRVideoTestWorld] Saved v2.5.0 Architectural Showcase & Live Disco Zone scene to " + ScenePath +
-                " (AudioLink linked: " + (audioLinkBehaviour != null) + ", TMP labels: " + allTmp.Length + ", font repairs: " + fixedFonts + ").");
+            Debug.Log("[VRVideoTestWorld] Saved v2.5.0 4-Zone Architectural Showcase scene to " + ScenePath +
+                " (AudioLink linked: " + (audioLinkBehaviour != null) +
+                ", TMP labels: " + allTmp.Length +
+                ", font repairs: " + fixedFonts +
+                ", lightmaps: " + LightmapSettings.lightmaps.Length +
+                ", reflectionProbes: " + UnityEngine.Object.FindObjectsOfType<ReflectionProbe>().Length + ").");
         }
 
         // ------------------------------------------------------------------
@@ -1195,6 +1373,15 @@ namespace VRVideo.TestWorld
             WriteProceduralPng("Tex_CabinStone.png", GenerateCabinStonePixels(texSize), texSize);
             WriteProceduralPng("Tex_CinemaCarpet.png", GenerateCinemaCarpetPixels(texSize), texSize);
 
+            // Companion tangent-space Normal Maps from deterministic heightfields
+            WriteProceduralPng("Tex_CabinWoodFloor_Normal.png", GenerateNormalMapFromHeights(GenerateCabinWoodFloorHeights(texSize), texSize, 2.2f), texSize);
+            WriteProceduralPng("Tex_CabinStone_Normal.png", GenerateNormalMapFromHeights(GenerateCabinStoneHeights(texSize), texSize, 3.2f), texSize);
+            WriteProceduralPng("Tex_CinemaCarpet_Normal.png", GenerateNormalMapFromHeights(GenerateCinemaCarpetHeights(texSize), texSize, 1.8f), texSize);
+            WriteProceduralPng("Tex_SlateFloor_Normal.png", GenerateNormalMapFromHeights(GenerateSlateFloorHeights(texSize), texSize, 2.4f), texSize);
+
+            // Moonlit Alpine Night-Forest Panorama for Cozy Cabin Windows (1024x512)
+            WriteProceduralPng("Tex_CabinForestNight.png", GenerateCabinForestNightPixels(1024, 512), 1024, 512);
+
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
             Texture2D texSlate = ConfigureAndLoadTexture("Tex_SlateFloor.png", TextureWrapMode.Repeat);
@@ -1206,22 +1393,29 @@ namespace VRVideo.TestWorld
             Texture2D texCabinStone = ConfigureAndLoadTexture("Tex_CabinStone.png", TextureWrapMode.Repeat);
             Texture2D texCinemaCarpet = ConfigureAndLoadTexture("Tex_CinemaCarpet.png", TextureWrapMode.Repeat);
 
+            Texture2D nrmSlate = ConfigureAndLoadNormalMap("Tex_SlateFloor_Normal.png", TextureWrapMode.Repeat);
+            Texture2D nrmCabinWood = ConfigureAndLoadNormalMap("Tex_CabinWoodFloor_Normal.png", TextureWrapMode.Repeat);
+            Texture2D nrmCabinStone = ConfigureAndLoadNormalMap("Tex_CabinStone_Normal.png", TextureWrapMode.Repeat);
+            Texture2D nrmCinemaCarpet = ConfigureAndLoadNormalMap("Tex_CinemaCarpet_Normal.png", TextureWrapMode.Repeat);
+
+            Texture2D texForestNight = ConfigureAndLoadTexture("Tex_CabinForestNight.png", TextureWrapMode.Clamp, 1024);
+
             MaterialPalette p = new MaterialPalette();
 
             // Standard materials (moderate metallic 0.05..0.28 so unbaked reflections never render black on PC/Quest/iOS)
-            p.SlateFloor = CreateTexturedMaterial("FloorMat.mat", Color.white, 0.12f, 0.42f, texSlate, new Vector2(8f, 9f));
-            p.CabinWoodFloor = CreateTexturedMaterial("CabinWoodFloorMat.mat", Color.white, 0.06f, 0.48f, texCabinWood, new Vector2(6.5f, 7.2f));
-            p.CabinStone = CreateTexturedMaterial("CabinStoneMat.mat", Color.white, 0.05f, 0.22f, texCabinStone, new Vector2(2.2f, 3.4f));
-            p.CinemaCarpet = CreateTexturedMaterial("CinemaCarpetMat.mat", Color.white, 0.05f, 0.16f, texCinemaCarpet, new Vector2(7f, 7f));
+            p.SlateFloor = CreateTexturedMaterial("FloorMat.mat", Color.white, 0.12f, 0.44f, texSlate, new Vector2(8f, 9f), nrmSlate, 0.85f);
+            p.CabinWoodFloor = CreateTexturedMaterial("CabinWoodFloorMat.mat", Color.white, 0.06f, 0.50f, texCabinWood, new Vector2(6.5f, 7.2f), nrmCabinWood, 0.80f);
+            p.CabinStone = CreateTexturedMaterial("CabinStoneMat.mat", Color.white, 0.05f, 0.24f, texCabinStone, new Vector2(2.2f, 3.4f), nrmCabinStone, 1.15f);
+            p.CinemaCarpet = CreateTexturedMaterial("CinemaCarpetMat.mat", Color.white, 0.05f, 0.18f, texCinemaCarpet, new Vector2(7f, 7f), nrmCinemaCarpet, 0.65f);
             p.WallAcousticWide = CreateTexturedMaterial("WallMat.mat", Color.white, 0.06f, 0.24f, texAcoustic, new Vector2(6.5f, 2.2f));
             p.WallAcousticLong = CreateTexturedMaterial("WallAcousticLongMat.mat", Color.white, 0.06f, 0.24f, texAcoustic, new Vector2(7.5f, 2.2f));
             p.CeilingAcoustic = CreateTexturedMaterial("CeilingAcousticMat.mat", new Color(0.88f, 0.90f, 0.95f), 0.05f, 0.20f, texAcoustic, new Vector2(7f, 7.5f));
             p.WoodSlats = CreateTexturedMaterial("WoodSlatsMat.mat", Color.white, 0.08f, 0.36f, texWoodSlats, new Vector2(3.0f, 1.5f));
-            p.WalnutTrim = CreateMaterial("WalnutTrimMat.mat", new Color(0.38f, 0.24f, 0.14f), 0.10f, 0.44f);
-            p.Gunmetal = CreateMaterial("GunmetalMat.mat", new Color(0.14f, 0.165f, 0.215f), 0.26f, 0.56f);
-            p.ObsidianStage = CreateTexturedMaterial("StageMat.mat", new Color(0.68f, 0.72f, 0.80f), 0.22f, 0.52f, texSlate, new Vector2(4f, 2f));
+            p.WalnutTrim = CreateMaterial("WalnutTrimMat.mat", new Color(0.38f, 0.24f, 0.14f), 0.10f, 0.46f);
+            p.Gunmetal = CreateMaterial("GunmetalMat.mat", new Color(0.14f, 0.165f, 0.215f), 0.26f, 0.58f);
+            p.ObsidianStage = CreateTexturedMaterial("StageMat.mat", new Color(0.68f, 0.72f, 0.80f), 0.22f, 0.54f, texSlate, new Vector2(4f, 2f), nrmSlate, 0.60f);
             p.BezelDark = CreateMaterial("ScreenFrameMat.mat", new Color(0.085f, 0.10f, 0.14f), 0.24f, 0.54f);
-            p.BrassAccent = CreateMaterial("BrassAccentMat.mat", new Color(0.70f, 0.56f, 0.32f), 0.28f, 0.62f);
+            p.BrassAccent = CreateMaterial("BrassAccentMat.mat", new Color(0.70f, 0.56f, 0.32f), 0.28f, 0.64f);
             p.LoungeRug = CreateTexturedMaterial("LoungeRugMat.mat", Color.white, 0.05f, 0.18f, texRug, new Vector2(1f, 1f));
             p.Upholstery = CreateTexturedMaterial("BenchMat.mat", Color.white, 0.05f, 0.22f, texUpholstery, new Vector2(3f, 2f));
             p.PillowCyan = CreateTexturedMaterial("PillowCyanMat.mat", new Color(0.45f, 0.82f, 0.96f), 0.05f, 0.24f, texUpholstery, new Vector2(2f, 2f));
@@ -1238,8 +1432,13 @@ namespace VRVideo.TestWorld
             // Real-Time GPU Ambilight shader material
             p.StageAmbilight = CreateAmbilightMaterial("StageAmbilightMat.mat");
 
-            // All 16 TW_Mat_* persistent PBR/emissive materials for sculpted Blender 5.3 room props
-            p.TestWorldProps = BuildTestWorldPropMaterials(texCabinStone, texCabinWood, texUpholstery);
+            // Cozy Panoramic Night-Forest Window + 2 New Quest-Safe Club Shaders
+            p.CabinForestNight = CreateUnlitTextureMaterial("CabinForestNightMat.mat", texForestNight);
+            p.ClubMirrorball = CreateMirrorballShaderMaterial("ClubMirrorballMat.mat");
+            p.ClubFloorHaze = CreateFloorHazeShaderMaterial("ClubFloorHazeMat.mat");
+
+            // All 16 TW_Mat_* persistent PBR/emissive materials for sculpted Blender 5.3 room props (including VRVideoTestWorld/Fireplace!)
+            p.TestWorldProps = BuildTestWorldPropMaterials(texCabinStone, nrmCabinStone, texCabinWood, nrmCabinWood, texUpholstery);
 
             // Brand Logo Emblem (1024x1024 Unlit/Texture) + VRChat World Thumbnail textures
             Texture2D texLogo = ConfigureAndLoadTexture("VRVideo_LogoEmblem.png", TextureWrapMode.Clamp, 1024);
@@ -1254,23 +1453,25 @@ namespace VRVideo.TestWorld
 
         private static Dictionary<string, Material> BuildTestWorldPropMaterials(
             Texture2D texCabinStone,
+            Texture2D nrmCabinStone,
             Texture2D texCabinWood,
+            Texture2D nrmCabinWood,
             Texture2D texUpholstery)
         {
             Dictionary<string, Material> dict = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
 
-            dict["TW_Mat_StoneHearth"] = CreateTexturedMaterial("TW_StoneHearthMat.mat", new Color(0.92f, 0.88f, 0.84f), 0.05f, 0.22f, texCabinStone, new Vector2(2.0f, 2.0f));
-            dict["TW_Mat_WarmTimber"] = CreateTexturedMaterial("TW_WarmTimberMat.mat", new Color(0.84f, 0.58f, 0.36f), 0.06f, 0.46f, texCabinWood, new Vector2(1.5f, 1.5f));
+            dict["TW_Mat_StoneHearth"] = CreateTexturedMaterial("TW_StoneHearthMat.mat", new Color(0.92f, 0.88f, 0.84f), 0.05f, 0.24f, texCabinStone, new Vector2(2.0f, 2.0f), nrmCabinStone, 1.15f);
+            dict["TW_Mat_WarmTimber"] = CreateTexturedMaterial("TW_WarmTimberMat.mat", new Color(0.84f, 0.58f, 0.36f), 0.06f, 0.48f, texCabinWood, new Vector2(1.5f, 1.5f), nrmCabinWood, 0.80f);
             dict["TW_Mat_DarkIron"] = CreateMaterial("TW_DarkIronMat.mat", new Color(0.11f, 0.12f, 0.145f), 0.24f, 0.52f);
             dict["TW_Mat_Firewood"] = CreateMaterial("TW_FirewoodMat.mat", new Color(0.32f, 0.19f, 0.10f), 0.05f, 0.18f);
-            dict["TW_Mat_EmberGlow"] = CreateEmissiveMaterial("TW_EmberGlowMat.mat", new Color(1.00f, 0.42f, 0.08f));
+            dict["TW_Mat_EmberGlow"] = CreateFireplaceShaderMaterial("TW_EmberGlowMat.mat");
             dict["TW_Mat_WarmLeather"] = CreateMaterial("TW_WarmLeatherMat.mat", new Color(0.50f, 0.24f, 0.11f), 0.05f, 0.42f);
             dict["TW_Mat_FabricAccent"] = CreateMaterial("TW_FabricAccentMat.mat", new Color(0.76f, 0.56f, 0.34f), 0.05f, 0.20f);
             dict["TW_Mat_CinemaVelvet"] = CreateMaterial("TW_CinemaVelvetMat.mat", new Color(0.52f, 0.06f, 0.10f), 0.05f, 0.24f);
             dict["TW_Mat_BrushedMetal"] = CreateMaterial("TW_BrushedMetalMat.mat", new Color(0.66f, 0.70f, 0.76f), 0.28f, 0.72f);
             dict["TW_Mat_SatinBrass"] = CreateMaterial("TW_SatinBrassMat.mat", new Color(0.82f, 0.63f, 0.28f), 0.28f, 0.66f);
             dict["TW_Mat_WarmGlow"] = CreateEmissiveMaterial("TW_WarmGlowMat.mat", new Color(1.00f, 0.80f, 0.44f));
-            dict["TW_Mat_Obsidian"] = CreateMaterial("TW_ObsidianMat.mat", new Color(0.06f, 0.07f, 0.10f), 0.22f, 0.82f);
+            dict["TW_Mat_Obsidian"] = CreateMaterial("TW_ObsidianMat.mat", new Color(0.06f, 0.07f, 0.10f), 0.22f, 0.86f);
             dict["TW_Mat_NeonCyan"] = CreateEmissiveMaterial("TW_NeonCyanMat.mat", new Color(0.06f, 0.90f, 1.00f));
             dict["TW_Mat_NeonMagenta"] = CreateEmissiveMaterial("TW_NeonMagentaMat.mat", new Color(1.00f, 0.14f, 0.68f));
             dict["TW_Mat_GlassBottle"] = CreateEmissivePbrMaterial("TW_GlassBottleMat.mat", new Color(0.10f, 0.62f, 0.76f), 0.24f, 0.88f, new Color(0.06f, 0.46f, 0.60f));
@@ -1534,7 +1735,12 @@ namespace VRVideo.TestWorld
 
         private static void WriteProceduralPng(string fileName, Color32[] pixels, int size)
         {
-            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            WriteProceduralPng(fileName, pixels, size, size);
+        }
+
+        private static void WriteProceduralPng(string fileName, Color32[] pixels, int width, int height)
+        {
+            Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, false);
             try
             {
                 tex.SetPixels32(pixels);
@@ -1569,6 +1775,25 @@ namespace VRVideo.TestWorld
             return AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
         }
 
+        private static Texture2D ConfigureAndLoadNormalMap(string fileName, TextureWrapMode wrapMode, int maxSize = 512)
+        {
+            string assetPath = TexturesDir + "/" + fileName;
+            TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (importer != null)
+            {
+                importer.textureType = TextureImporterType.NormalMap;
+                importer.sRGBTexture = false;
+                importer.wrapMode = wrapMode;
+                importer.filterMode = FilterMode.Trilinear;
+                importer.anisoLevel = 8;
+                importer.mipmapEnabled = true;
+                importer.maxTextureSize = maxSize;
+                importer.textureCompression = TextureImporterCompression.Compressed;
+                importer.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+        }
+
         private static Material CreateUnlitTextureMaterial(string fileName, Texture2D mainTex)
         {
             string path = MaterialsDir + "/" + fileName;
@@ -1588,18 +1813,21 @@ namespace VRVideo.TestWorld
             return mat;
         }
 
-        private static void BuildBrandLogoMedallions(Transform envParent, MaterialPalette mat)
+        private static void BuildBrandLogoMedallions(Transform envParent, Transform expoParent, MaterialPalette mat)
         {
             if (mat.LogoEmblem == null) return;
 
             GameObject root = new GameObject("BrandLogoMedallions");
             root.transform.SetParent(envParent, false);
 
-            // 1. Grand Rear Gallery Center Hero Crest between Board_07_Comparison and Board_08_ForCreators
+            GameObject expoMedRoot = new GameObject("ExpoBrandLogoMedallion");
+            expoMedRoot.transform.SetParent(expoParent, false);
+
+            // 1. Grand Rear Expo Gallery Center Hero Crest between Board_07_Comparison and Board_08_ForCreators
             CreateFramedLogoMedallion(
-                root.transform,
+                expoMedRoot.transform,
                 "RearCenterBrandMedallion",
-                new Vector3(0f, 2.75f, -13.62f),
+                new Vector3(0f, 2.75f, -32.10f),
                 new Vector3(0f, 180f, 0f),
                 2.05f,
                 mat);
@@ -2039,6 +2267,270 @@ namespace VRVideo.TestWorld
             return pixels;
         }
 
+        private static Color32[] GenerateNormalMapFromHeights(float[] heights, int size, float strength)
+        {
+            Color32[] normals = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                int ym = (y - 1 + size) % size;
+                int yp = (y + 1) % size;
+                for (int x = 0; x < size; x++)
+                {
+                    int xm = (x - 1 + size) % size;
+                    int xp = (x + 1) % size;
+                    float hL = heights[y * size + xm];
+                    float hR = heights[y * size + xp];
+                    float hD = heights[ym * size + x];
+                    float hU = heights[yp * size + x];
+                    float dx = (hR - hL) * strength;
+                    float dy = (hU - hD) * strength;
+                    Vector3 n = new Vector3(-dx, -dy, 1.0f).normalized;
+                    normals[y * size + x] = ToColor32(n.x * 0.5f + 0.5f, n.y * 0.5f + 0.5f, n.z * 0.5f + 0.5f);
+                }
+            }
+            return normals;
+        }
+
+        private static float[] GenerateCabinWoodFloorHeights(int size)
+        {
+            float[] heights = new float[size * size];
+            const int plankRows = 8;
+            int plankH = size / plankRows;
+            int plankW = size / 2;
+            float twoPi = Mathf.PI * 2f;
+
+            for (int y = 0; y < size; y++)
+            {
+                int row = y / plankH;
+                int ly = y % plankH;
+                int xOffset = (row * 167) % plankW;
+                for (int x = 0; x < size; x++)
+                {
+                    int sx = (x + xOffset) % size;
+                    int col = sx / plankW;
+                    int lx = sx % plankW;
+                    bool isSeam = ly < 2 || ly >= plankH - 1 || lx < 2 || lx >= plankW - 1;
+                    if (isSeam)
+                    {
+                        heights[y * size + x] = 0.08f;
+                        continue;
+                    }
+                    int plankId = row * 11 + col * 3;
+                    float normY = ly / (float)plankH;
+                    float u = sx / (float)plankW;
+                    float bevelEdge = Mathf.Min(Mathf.Min(ly - 2, plankH - 2 - ly), Mathf.Min(lx - 2, plankW - 2 - lx));
+                    float bevel = Mathf.Clamp01(bevelEdge / 3.0f) * 0.25f;
+                    float grain = Mathf.Sin(normY * 22f + plankId * 1.7f + Mathf.Sin(twoPi * u * 1.5f + plankId) * 1.6f) * 0.09f
+                        + Mathf.Sin(normY * 54f + twoPi * u * 2.0f + plankId * 0.9f) * 0.04f;
+                    float micro = (Hash01(x, y, 509) - 0.5f) * 0.05f;
+                    heights[y * size + x] = 0.55f + bevel + grain + micro;
+                }
+            }
+            return heights;
+        }
+
+        private static float[] GenerateCabinStoneHeights(int size)
+        {
+            float[] heights = new float[size * size];
+            const int courses = 8;
+            int rowH = size / courses;
+            float twoPi = Mathf.PI * 2f;
+
+            for (int y = 0; y < size; y++)
+            {
+                int row = y / rowH;
+                int ly = y % rowH;
+                int blockW = (row % 2 == 0) ? (size / 4) : (size / 3);
+                int xOff = (row * 97) % size;
+                for (int x = 0; x < size; x++)
+                {
+                    int sx = (x + xOff) % size;
+                    int col = sx / blockW;
+                    int lx = sx % blockW;
+                    bool mortar = ly < 3 || ly >= rowH - 2 || lx < 3 || lx >= blockW - 2;
+                    if (mortar)
+                    {
+                        heights[y * size + x] = 0.12f + (Hash01(x, y, 821) - 0.5f) * 0.04f;
+                        continue;
+                    }
+                    float edgeDist = Mathf.Min(Mathf.Min(ly - 3, rowH - 3 - ly), Mathf.Min(lx - 3, blockW - 3 - lx));
+                    float pillow = Mathf.Clamp01(edgeDist / 6.0f) * 0.34f;
+                    float blockHeight = (Hash01(col * 19 + row * 7, row * 23, 911) - 0.5f) * 0.14f;
+                    float mineral = Mathf.Sin(twoPi * (x / (float)size) * 5f + row) * 0.05f
+                        + Mathf.Cos(twoPi * (y / (float)size) * 7f) * 0.04f;
+                    float micro = (Hash01(x, y, 821) - 0.5f) * 0.08f;
+                    heights[y * size + x] = 0.48f + pillow + blockHeight + mineral + micro;
+                }
+            }
+            return heights;
+        }
+
+        private static float[] GenerateCinemaCarpetHeights(int size)
+        {
+            float[] heights = new float[size * size];
+            int cell = size / 4;
+            for (int y = 0; y < size; y++)
+            {
+                int ly = y % cell;
+                float cy = (ly / (float)cell) - 0.5f;
+                for (int x = 0; x < size; x++)
+                {
+                    int lx = x % cell;
+                    float cx = (lx / (float)cell) - 0.5f;
+                    float diamond = Mathf.Abs(cx) + Mathf.Abs(cy);
+                    float weave = ((x + y) % 4 < 2 ? 0.06f : -0.06f);
+                    float pile = (Hash01(x, y, 991) - 0.5f) * 0.12f;
+                    float ridge = Mathf.Abs(diamond - 0.44f) < 0.030f ? 0.14f : (Mathf.Abs(diamond - 0.22f) < 0.028f ? -0.10f : 0f);
+                    heights[y * size + x] = 0.50f + weave + pile + ridge;
+                }
+            }
+            return heights;
+        }
+
+        private static float[] GenerateSlateFloorHeights(int size)
+        {
+            float[] heights = new float[size * size];
+            int tileH = size / 2;
+            int tileW = size / 2;
+            float twoPi = Mathf.PI * 2f;
+
+            for (int y = 0; y < size; y++)
+            {
+                int row = y / tileH;
+                int localY = y % tileH;
+                int xOffset = (row % 2 == 1) ? (tileW / 2) : 0;
+                for (int x = 0; x < size; x++)
+                {
+                    int shiftedX = (x + xOffset) % size;
+                    int col = shiftedX / tileW;
+                    int localX = shiftedX % tileW;
+                    bool isGrout = localX < 3 || localX >= tileW - 2 || localY < 3 || localY >= tileH - 2;
+                    if (isGrout)
+                    {
+                        heights[y * size + x] = 0.10f;
+                        continue;
+                    }
+                    float edgeDist = Mathf.Min(Mathf.Min(localX - 3, tileW - 3 - localX), Mathf.Min(localY - 3, tileH - 3 - localY));
+                    float bevel = Mathf.Clamp01(edgeDist / 4.0f) * 0.24f;
+                    float tileStep = (Hash01(col + row * 7, row * 13, 37) - 0.5f) * 0.08f;
+                    float u = x / (float)size;
+                    float v = y / (float)size;
+                    float vein = Mathf.Sin(twoPi * (u * 2f + v * 1f) + Mathf.Sin(twoPi * v * 3f) * 0.6f) * 0.04f;
+                    float grain = (Hash01(x, y, 11) - 0.5f) * 0.05f;
+                    heights[y * size + x] = 0.54f + bevel + tileStep + vein + grain;
+                }
+            }
+            return heights;
+        }
+
+        private static Color32[] GenerateCabinForestNightPixels(int width, int height)
+        {
+            Color32[] pixels = new Color32[width * height];
+            float moonX = 0.74f;
+            float moonY = 0.78f;
+
+            for (int y = 0; y < height; y++)
+            {
+                float v = y / (float)(height - 1);
+                for (int x = 0; x < width; x++)
+                {
+                    float u = x / (float)(width - 1);
+
+                    // Deep indigo zenith fading to moonlit sapphire-teal horizon mist
+                    float skyT = Mathf.Pow(Mathf.Clamp01(v), 0.75f);
+                    float r = Mathf.Lerp(0.085f, 0.022f, skyT);
+                    float g = Mathf.Lerp(0.145f, 0.040f, skyT);
+                    float b = Mathf.Lerp(0.275f, 0.115f, skyT);
+
+                    // Soft alpine aurora / horizon mist ribbon
+                    float mistBand = Mathf.Exp(-Mathf.Pow((v - 0.34f) * 5.2f, 2f));
+                    float auroraWave = 0.5f + 0.5f * Mathf.Sin(u * 12f + Mathf.Cos(u * 5f) * 1.4f);
+                    r += mistBand * 0.028f;
+                    g += mistBand * (0.065f + 0.030f * auroraWave);
+                    b += mistBand * (0.095f + 0.045f * auroraWave);
+
+                    // Full moon + warm silver atmospheric halo
+                    float mdx = (u - moonX) * (width / (float)height);
+                    float mdy = v - moonY;
+                    float moonDist = Mathf.Sqrt(mdx * mdx + mdy * mdy);
+                    float halo = Mathf.Exp(-moonDist * 4.8f) * 0.38f + Mathf.Exp(-moonDist * 16.0f) * 0.55f;
+                    r += halo * 0.85f;
+                    g += halo * 0.90f;
+                    b += halo * 1.05f;
+                    if (moonDist < 0.048f)
+                    {
+                        float disc = Mathf.SmoothStep(0.048f, 0.038f, moonDist);
+                        float crater = 0.92f + 0.08f * Mathf.Sin(mdx * 120f) * Mathf.Cos(mdy * 120f);
+                        r = Mathf.Lerp(r, 0.98f * crater, disc);
+                        g = Mathf.Lerp(g, 0.96f * crater, disc);
+                        b = Mathf.Lerp(b, 0.90f * crater, disc);
+                    }
+
+                    // Twinkling starfield in upper sky
+                    if (v > 0.32f && moonDist > 0.055f)
+                    {
+                        float starRand = Hash01(x / 2, y / 2, 1337);
+                        if (starRand > 0.992f)
+                        {
+                            float twinkle = ((starRand - 0.992f) / 0.008f);
+                            float starBright = (0.45f + 0.55f * twinkle) * Mathf.SmoothStep(0.32f, 0.58f, v);
+                            r += starBright * 0.88f;
+                            g += starBright * 0.94f;
+                            b += starBright * 1.05f;
+                        }
+                    }
+
+                    // Distant moonlit alpine mountain ridge
+                    float ridgeH = 0.31f + 0.08f * Mathf.Sin(u * 9.5f + 0.6f) + 0.045f * Mathf.Abs(Mathf.Sin(u * 23f - 1.1f)) + 0.02f * Mathf.Cos(u * 41f);
+                    if (v < ridgeH)
+                    {
+                        float ridgeDepth = Mathf.Clamp01((ridgeH - v) * 28f);
+                        float rim = Mathf.Exp(-(ridgeH - v) * 95f) * 0.16f;
+                        r = Mathf.Lerp(r, 0.032f + rim * 0.6f, ridgeDepth);
+                        g = Mathf.Lerp(g, 0.058f + rim * 0.8f, ridgeDepth);
+                        b = Mathf.Lerp(b, 0.118f + rim * 1.1f, ridgeDepth);
+                    }
+
+                    // Midground & Foreground Alpine Pine Tree Silhouettes (28 deterministic pines)
+                    bool inPine = false;
+                    float pineRim = 0f;
+                    for (int p = 0; p < 28; p++)
+                    {
+                        float treeU = (p + 0.5f) / 28f + (Hash01(p, 7, 401) - 0.5f) * 0.025f;
+                        float treeH = 0.24f + Hash01(p, 19, 409) * 0.24f;
+                        float treeW = 0.030f + Hash01(p, 31, 419) * 0.022f;
+                        float du = Mathf.Abs(u - treeU);
+                        if (du < treeW && v < treeH)
+                        {
+                            float relY = v / treeH;
+                            // Tiered spruce silhouette (4 layered boughs)
+                            float boughMod = 0.72f + 0.28f * Mathf.Repeat((1f - relY) * 4.5f, 1f);
+                            float maxHalfW = treeW * (1f - relY * 0.92f) * boughMod;
+                            if (du <= maxHalfW)
+                            {
+                                inPine = true;
+                                if (du > maxHalfW * 0.78f && u > treeU * 0.98f)
+                                {
+                                    pineRim = Mathf.Max(pineRim, 0.045f);
+                                }
+                            }
+                        }
+                    }
+
+                    if (inPine || v < 0.075f)
+                    {
+                        float snowFloor = v < 0.075f ? Mathf.SmoothStep(0.075f, 0.01f, v) * 0.05f : 0f;
+                        r = 0.014f + pineRim * 0.5f + snowFloor;
+                        g = 0.030f + pineRim * 0.8f + snowFloor * 1.2f;
+                        b = 0.056f + pineRim * 1.1f + snowFloor * 1.6f;
+                    }
+
+                    pixels[y * width + x] = ToColor32(r, g, b);
+                }
+            }
+            return pixels;
+        }
+
         private static Material CreateMaterial(string fileName, Color color, float metallic, float smoothness)
         {
             return CreateTexturedMaterial(fileName, color, metallic, smoothness, null, Vector2.one);
@@ -2050,7 +2542,9 @@ namespace VRVideo.TestWorld
             float metallic,
             float smoothness,
             Texture2D mainTex,
-            Vector2 tiling)
+            Vector2 tiling,
+            Texture2D bumpMap = null,
+            float bumpScale = 1.0f)
         {
             string path = MaterialsDir + "/" + fileName;
             Shader shader = Shader.Find("Standard") ?? Shader.Find("Mobile/Diffuse");
@@ -2074,6 +2568,19 @@ namespace VRVideo.TestWorld
                 mat.SetTextureScale("_MainTex", tiling);
                 mat.SetTextureOffset("_MainTex", Vector2.zero);
             }
+            if (bumpMap != null && mat.HasProperty("_BumpMap"))
+            {
+                mat.SetTexture("_BumpMap", bumpMap);
+                mat.SetTextureScale("_BumpMap", tiling);
+                mat.SetTextureOffset("_BumpMap", Vector2.zero);
+                if (mat.HasProperty("_BumpScale")) mat.SetFloat("_BumpScale", bumpScale);
+                mat.EnableKeyword("_NORMALMAP");
+            }
+            else
+            {
+                mat.DisableKeyword("_NORMALMAP");
+                if (mat.HasProperty("_BumpMap")) mat.SetTexture("_BumpMap", null);
+            }
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", safeMetallic);
             if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", smoothness);
             mat.DisableKeyword("_EMISSION");
@@ -2087,6 +2594,75 @@ namespace VRVideo.TestWorld
             {
                 EditorUtility.SetDirty(mat);
             }
+            return mat;
+        }
+
+        private static Material CreateFireplaceShaderMaterial(string fileName)
+        {
+            string path = MaterialsDir + "/" + fileName;
+            Shader shader = Shader.Find("VRVideoTestWorld/Fireplace") ?? Shader.Find("Unlit/Color");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            bool isNew = mat == null;
+            if (isNew) mat = new Material(shader);
+            else if (shader != null && mat.shader != shader) mat.shader = shader;
+
+            if (mat.HasProperty("_ColorHot")) mat.SetColor("_ColorHot", new Color(1.0f, 0.94f, 0.62f, 1.0f));
+            if (mat.HasProperty("_ColorEmber")) mat.SetColor("_ColorEmber", new Color(1.0f, 0.36f, 0.05f, 1.0f));
+            if (mat.HasProperty("_ColorDark")) mat.SetColor("_ColorDark", new Color(0.09f, 0.025f, 0.012f, 1.0f));
+            if (mat.HasProperty("_Intensity")) mat.SetFloat("_Intensity", 2.0f);
+            if (mat.HasProperty("_Speed")) mat.SetFloat("_Speed", 1.25f);
+            if (mat.HasProperty("_Scale")) mat.SetFloat("_Scale", 7.5f);
+
+            if (isNew) AssetDatabase.CreateAsset(mat, path);
+            else EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material CreateMirrorballShaderMaterial(string fileName)
+        {
+            string path = MaterialsDir + "/" + fileName;
+            Shader shader = Shader.Find("VRVideoTestWorld/Mirrorball") ?? Shader.Find("Standard");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            bool isNew = mat == null;
+            if (isNew) mat = new Material(shader);
+            else if (shader != null && mat.shader != shader) mat.shader = shader;
+
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(0.07f, 0.09f, 0.14f, 1.0f));
+            if (mat.HasProperty("_GroutColor")) mat.SetColor("_GroutColor", new Color(0.015f, 0.018f, 0.025f, 1.0f));
+            if (mat.HasProperty("_ColorA")) mat.SetColor("_ColorA", new Color(0.0f, 0.90f, 1.0f, 1.0f));
+            if (mat.HasProperty("_ColorB")) mat.SetColor("_ColorB", new Color(1.0f, 0.14f, 0.70f, 1.0f));
+            if (mat.HasProperty("_ColorWarm")) mat.SetColor("_ColorWarm", new Color(1.0f, 0.94f, 0.84f, 1.0f));
+            if (mat.HasProperty("_FacetRows")) mat.SetFloat("_FacetRows", 20f);
+            if (mat.HasProperty("_GroutWidth")) mat.SetFloat("_GroutWidth", 0.085f);
+            if (mat.HasProperty("_RotationSpeed")) mat.SetFloat("_RotationSpeed", 0.42f);
+            if (mat.HasProperty("_GlintSharpness")) mat.SetFloat("_GlintSharpness", 36f);
+            if (mat.HasProperty("_Intensity")) mat.SetFloat("_Intensity", 1.85f);
+            if (mat.HasProperty("_UseAudioLinkTheme")) mat.SetFloat("_UseAudioLinkTheme", 1.0f);
+
+            if (isNew) AssetDatabase.CreateAsset(mat, path);
+            else EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Material CreateFloorHazeShaderMaterial(string fileName)
+        {
+            string path = MaterialsDir + "/" + fileName;
+            Shader shader = Shader.Find("VRVideoTestWorld/FloorHaze") ?? Shader.Find("Unlit/Color");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            bool isNew = mat == null;
+            if (isNew) mat = new Material(shader);
+            else if (shader != null && mat.shader != shader) mat.shader = shader;
+
+            if (mat.HasProperty("_ColorA")) mat.SetColor("_ColorA", new Color(0.0f, 0.86f, 1.0f, 1.0f));
+            if (mat.HasProperty("_ColorB")) mat.SetColor("_ColorB", new Color(1.0f, 0.14f, 0.68f, 1.0f));
+            if (mat.HasProperty("_Opacity")) mat.SetFloat("_Opacity", 0.24f);
+            if (mat.HasProperty("_Speed")) mat.SetFloat("_Speed", 0.28f);
+            if (mat.HasProperty("_Scale")) mat.SetFloat("_Scale", 3.6f);
+            if (mat.HasProperty("_EdgeSoftness")) mat.SetFloat("_EdgeSoftness", 1.6f);
+            if (mat.HasProperty("_UseAudioLinkTheme")) mat.SetFloat("_UseAudioLinkTheme", 1.0f);
+
+            if (isNew) AssetDatabase.CreateAsset(mat, path);
+            else EditorUtility.SetDirty(mat);
             return mat;
         }
 
@@ -2159,42 +2735,53 @@ namespace VRVideo.TestWorld
             GameObject shell = new GameObject("ArchitecturalShell");
             shell.transform.SetParent(env, false);
 
-            // Center Hall: Warm Cozy Cabin & Product Showroom (25.00m wide x 27.80m deep x 7.20m high)
-            // 0.000m coplanar overlap with Cinema/Disco tunnels: Floor strictly spans X = [-12.500, +12.500]!
-            CreateBox(shell.transform, "Floor", new Vector3(0f, -0.25f, -0.30f), new Vector3(25.00f, 0.50f, 27.80f), mat.CabinWoodFloor, Vector3.zero, true, false);
-            CreateBox(shell.transform, "Ceiling", new Vector3(0f, 7.45f, -0.30f), new Vector3(26.00f, 0.50f, 28.40f), mat.CeilingAcoustic, Vector3.zero, true, false);
+            // Center Hall: True Cozy Alpine Chalet Cabin Lounge (25.00m wide x 26.10m deep x 7.20m high)
+            // 0.000m coplanar overlap with Cinema, Disco, or Rear Expo tunnels:
+            // Floor strictly spans X = [-12.500, +12.500], Z = [-12.500, +13.600]!
+            CreateBox(shell.transform, "Floor", new Vector3(0f, -0.25f, 0.55f), new Vector3(25.00f, 0.50f, 26.10f), mat.CabinWoodFloor, Vector3.zero, true, false);
+            CreateBox(shell.transform, "Ceiling", new Vector3(0f, 7.45f, 0.675f), new Vector3(26.00f, 0.50f, 26.35f), mat.CeilingAcoustic, Vector3.zero, true, false);
             CreateBox(shell.transform, "FrontWall", new Vector3(0f, 3.60f, 13.60f), new Vector3(26.00f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
-            CreateBox(shell.transform, "BackWall", new Vector3(0f, 3.60f, -14.20f), new Vector3(26.00f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+
+            // BackWall (Z = [-13.000, -12.500]) split cleanly around Rear Creator Expo Portal (X = [-2.200, +2.200], Y = [0.000, 3.800])
+            CreateBox(shell.transform, "BackWall_Left", new Vector3(-7.75f, 3.60f, -12.75f), new Vector3(10.50f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            CreateBox(shell.transform, "BackWall_Header", new Vector3(0f, 5.75f, -12.75f), new Vector3(5.00f, 2.90f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            CreateBox(shell.transform, "BackWall_Right", new Vector3(7.75f, 3.60f, -12.75f), new Vector3(10.50f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
 
             // LeftWall (X = [-13.000, -12.500]) split cleanly around Left Cinema Portal (Z = [-11.700, -7.900], Y = [0.000, 3.800])
-            // Back/Front sections stop at Z = -12.000 / -7.600 and Header starts at Y = 4.300 so TunnelWalls/Ceiling never overlap!
-            CreateBox(shell.transform, "LeftWall_Back", new Vector3(-12.75f, 3.60f, -12.975f), new Vector3(0.50f, 7.20f, 1.95f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(shell.transform, "LeftWall_Back", new Vector3(-12.75f, 3.60f, -12.25f), new Vector3(0.50f, 7.20f, 0.50f), mat.WallAcousticLong, Vector3.zero, true, false);
             CreateBox(shell.transform, "LeftWall_Header", new Vector3(-12.75f, 5.75f, -9.80f), new Vector3(0.50f, 2.90f, 4.40f), mat.WallAcousticLong, Vector3.zero, true, false);
             CreateBox(shell.transform, "LeftWall_Front", new Vector3(-12.75f, 3.60f, 2.875f), new Vector3(0.50f, 7.20f, 20.95f), mat.WallAcousticLong, Vector3.zero, true, false);
 
             // RightWall (X = [+12.500, +13.000]) exact mirror around Right Disco Portal
-            CreateBox(shell.transform, "RightWall_Back", new Vector3(12.75f, 3.60f, -12.975f), new Vector3(0.50f, 7.20f, 1.95f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(shell.transform, "RightWall_Back", new Vector3(12.75f, 3.60f, -12.25f), new Vector3(0.50f, 7.20f, 0.50f), mat.WallAcousticLong, Vector3.zero, true, false);
             CreateBox(shell.transform, "RightWall_Header", new Vector3(12.75f, 5.75f, -9.80f), new Vector3(0.50f, 2.90f, 4.40f), mat.WallAcousticLong, Vector3.zero, true, false);
             CreateBox(shell.transform, "RightWall_Front", new Vector3(12.75f, 3.60f, 2.875f), new Vector3(0.50f, 7.20f, 20.95f), mat.WallAcousticLong, Vector3.zero, true, false);
 
-            // Warm walnut/cedar perimeter baseboards split cleanly strictly OUTSIDE the portal jambs (Z <= -11.96 and Z >= -7.64)
+            // Warm walnut/cedar perimeter baseboards split cleanly strictly OUTSIDE all 3 portal jambs
             CreateBox(shell.transform, "BaseboardFront", new Vector3(0f, 0.09f, 13.31f), new Vector3(25.00f, 0.18f, 0.08f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(shell.transform, "BaseboardBack", new Vector3(0f, 0.09f, -13.91f), new Vector3(25.00f, 0.18f, 0.08f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(shell.transform, "BaseboardLeft_Back", new Vector3(-12.46f, 0.09f, -12.915f), new Vector3(0.08f, 0.18f, 1.91f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(shell.transform, "BaseboardBack_Left", new Vector3(-7.48f, 0.09f, -12.46f), new Vector3(10.04f, 0.18f, 0.08f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(shell.transform, "BaseboardBack_Right", new Vector3(7.48f, 0.09f, -12.46f), new Vector3(10.04f, 0.18f, 0.08f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(shell.transform, "BaseboardLeft_Back", new Vector3(-12.46f, 0.09f, -12.21f), new Vector3(0.08f, 0.18f, 0.50f), mat.WalnutTrim, Vector3.zero, false, false);
             CreateBox(shell.transform, "BaseboardLeft_Front", new Vector3(-12.46f, 0.09f, 2.815f), new Vector3(0.08f, 0.18f, 20.91f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(shell.transform, "BaseboardRight_Back", new Vector3(12.46f, 0.09f, -12.915f), new Vector3(0.08f, 0.18f, 1.91f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(shell.transform, "BaseboardRight_Back", new Vector3(12.46f, 0.09f, -12.21f), new Vector3(0.08f, 0.18f, 0.50f), mat.WalnutTrim, Vector3.zero, false, false);
             CreateBox(shell.transform, "BaseboardRight_Front", new Vector3(12.46f, 0.09f, 2.815f), new Vector3(0.08f, 0.18f, 20.91f), mat.WalnutTrim, Vector3.zero, false, false);
+
+            // Warm walnut lower chalet wainscoting along rear cabin wall (clear of Rear Portal at X = [-2.50, +2.50])
+            CreateBox(shell.transform, "CabinRearWainscotLeft", new Vector3(-7.48f, 0.62f, -12.46f), new Vector3(9.96f, 0.90f, 0.06f), mat.WoodSlats, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CabinRearWainscotCapL", new Vector3(-7.48f, 1.09f, -12.44f), new Vector3(10.00f, 0.05f, 0.10f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CabinRearWainscotRight", new Vector3(7.48f, 0.62f, -12.46f), new Vector3(9.96f, 0.90f, 0.06f), mat.WoodSlats, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CabinRearWainscotCapR", new Vector3(7.48f, 1.09f, -12.44f), new Vector3(10.00f, 0.05f, 0.10f), mat.WalnutTrim, Vector3.zero, false, false);
 
             // Warm walnut crown molding + cozy warm-gold LED cove strips around entire cabin
             CreateBox(shell.transform, "CrownFront", new Vector3(0f, 7.07f, 13.24f), new Vector3(25.00f, 0.26f, 0.22f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(shell.transform, "CrownBack", new Vector3(0f, 7.07f, -13.84f), new Vector3(25.00f, 0.26f, 0.22f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(shell.transform, "CrownLeft", new Vector3(-12.39f, 7.07f, -0.30f), new Vector3(0.22f, 0.26f, 26.86f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(shell.transform, "CrownRight", new Vector3(12.39f, 7.07f, -0.30f), new Vector3(0.22f, 0.26f, 26.86f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CrownBack", new Vector3(0f, 7.07f, -12.39f), new Vector3(25.00f, 0.26f, 0.22f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CrownLeft", new Vector3(-12.39f, 7.07f, 0.425f), new Vector3(0.22f, 0.26f, 25.41f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CrownRight", new Vector3(12.39f, 7.07f, 0.425f), new Vector3(0.22f, 0.26f, 25.41f), mat.WalnutTrim, Vector3.zero, false, false);
 
             CreateBox(shell.transform, "CoveLedFront", new Vector3(0f, 6.91f, 13.26f), new Vector3(24.60f, 0.045f, 0.06f), mat.LedWarmGold, Vector3.zero, false, false);
-            CreateBox(shell.transform, "CoveLedBack", new Vector3(0f, 6.91f, -13.86f), new Vector3(24.60f, 0.045f, 0.06f), mat.LedWarmGold, Vector3.zero, false, false);
-            CreateBox(shell.transform, "CoveLedLeft", new Vector3(-12.41f, 6.91f, -0.30f), new Vector3(0.06f, 0.045f, 26.80f), mat.LedWarmGold, Vector3.zero, false, false);
-            CreateBox(shell.transform, "CoveLedRight", new Vector3(12.41f, 6.91f, -0.30f), new Vector3(0.06f, 0.045f, 26.80f), mat.LedWarmGold, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CoveLedBack", new Vector3(0f, 6.91f, -12.41f), new Vector3(24.60f, 0.045f, 0.06f), mat.LedWarmGold, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CoveLedLeft", new Vector3(-12.41f, 6.91f, 0.425f), new Vector3(0.06f, 0.045f, 25.35f), mat.LedWarmGold, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CoveLedRight", new Vector3(12.41f, 6.91f, 0.425f), new Vector3(0.06f, 0.045f, 25.35f), mat.LedWarmGold, Vector3.zero, false, false);
 
             // Warm brass promenade inlay strips guiding from Spawn straight to Control Deck AND stopping cleanly at X = +-12.35 before tunnel saddles
             CreateBox(shell.transform, "AisleInlayLeft", new Vector3(-1.85f, 0.004f, -8.50f), new Vector3(0.04f, 0.008f, 5.20f), mat.BrassAccent, Vector3.zero, false, false);
@@ -2217,9 +2804,9 @@ namespace VRVideo.TestWorld
                 CreateBox(ceilingRoot.transform, "CeilingBeamBrassPlateR_" + i, new Vector3(6.2f, 6.96f, beamZ[i]), new Vector3(0.42f, 0.44f, 0.38f), mat.Gunmetal, Vector3.zero, false, false);
             }
 
-            // 2 heavy longitudinal cedar beams framing central cabin nave vs side gallery aisles
-            CreateBox(ceilingRoot.transform, "CeilingBeamLongLeft", new Vector3(-6.2f, 6.98f, -0.3f), new Vector3(0.36f, 0.42f, 27.2f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(ceilingRoot.transform, "CeilingBeamLongRight", new Vector3(6.2f, 6.98f, -0.3f), new Vector3(0.36f, 0.42f, 27.2f), mat.WalnutTrim, Vector3.zero, false, false);
+            // 2 heavy longitudinal cedar beams framing central cabin nave vs side chalet aisles
+            CreateBox(ceilingRoot.transform, "CeilingBeamLongLeft", new Vector3(-6.2f, 6.98f, 0.45f), new Vector3(0.36f, 0.42f, 25.5f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(ceilingRoot.transform, "CeilingBeamLongRight", new Vector3(6.2f, 6.98f, 0.45f), new Vector3(0.36f, 0.42f, 25.5f), mat.WalnutTrim, Vector3.zero, false, false);
 
             // Suspended warm walnut acoustic ceiling rafters inside central bays + warm recessed ceiling light panels in side coffers
             float[] bayCenters = new float[] { -9.5f, -5.5f, -1.5f, 2.5f, 6.5f };
@@ -2253,52 +2840,118 @@ namespace VRVideo.TestWorld
 
         private static void BuildWallAlcovesAndPilasters(Transform env, MaterialPalette mat)
         {
-            GameObject alcovesRoot = new GameObject("GalleryAlcoves");
+            GameObject alcovesRoot = new GameObject("CabinChaletWallsAndWindows");
             alcovesRoot.transform.SetParent(env, false);
 
-            // Structural walnut-clad pilasters along Left & Right walls framing the 3 exhibition alcoves + end wings
-            // Pilaster_0 (-12.3) and Pilaster_1 (-7.3) frame the Portal openings at Z = -11.70..-7.90 with 0.60m clearance!
-            float[] pilasterZ = new float[] { -12.3f, -7.3f, -2.3f, 2.7f, 7.6f, 12.6f };
+            // Structural walnut-clad pilasters along Left & Right walls framing the 3 chalet window bays + end wings
+            // Pilaster_0 (-12.25) and Pilaster_1 (-7.3) frame the Portal openings at Z = -11.70..-7.90 cleanly!
+            float[] pilasterZ = new float[] { -12.25f, -7.3f, -2.3f, 2.7f, 7.6f, 12.6f };
             for (int i = 0; i < pilasterZ.Length; i++)
             {
                 CreateBox(alcovesRoot.transform, "LeftPilaster_" + i, new Vector3(-12.36f, 3.56f, pilasterZ[i]), new Vector3(0.28f, 6.76f, 0.28f), mat.WalnutTrim, Vector3.zero, true, false);
                 CreateBox(alcovesRoot.transform, "RightPilaster_" + i, new Vector3(12.36f, 3.56f, pilasterZ[i]), new Vector3(0.28f, 6.76f, 0.28f), mat.WalnutTrim, Vector3.zero, true, false);
             }
 
-            // 3 warm wood-slat exhibition alcoves on each side wall (z = -4.8, +0.2, +5.2)
-            float[] alcoveZ = new float[] { -4.8f, 0.2f, 5.2f };
-            for (int i = 0; i < alcoveZ.Length; i++)
+            // Warm glowing Chalet Wall Lanterns mounted on the interior pilasters between panoramic windows
+            float[] lanternZ = new float[] { -7.3f, -2.3f, 2.7f, 7.6f };
+            for (int i = 0; i < lanternZ.Length; i++)
             {
-                BuildSideWallAlcove(alcovesRoot.transform, "LeftAlcove_" + (i + 1), -1f, alcoveZ[i], mat);
-                BuildSideWallAlcove(alcovesRoot.transform, "RightAlcove_" + (i + 1), 1f, alcoveZ[i], mat);
+                BuildCabinWallLantern(alcovesRoot.transform, "LeftChaletLantern_" + i, new Vector3(-12.16f, 2.85f, lanternZ[i]), -90f, mat);
+                BuildCabinWallLantern(alcovesRoot.transform, "RightChaletLantern_" + i, new Vector3(12.16f, 2.85f, lanternZ[i]), 90f, mat);
             }
 
-            // Front-left Cozy Cabin Stone Chimney Breast backing behind TW_Cabin_Fireplace.fbx (X = -12.35, Z = 9.95)
+            // 6 Large Framed Panoramic Night-Forest Windows (Tex_CabinForestNight.png) + Warm Vertical Wood Paneling:
+            // Left Wall: 3 windows at Z = -4.8, +0.2, +5.2
+            float[] leftWinZ = new float[] { -4.8f, 0.2f, 5.2f };
+            for (int i = 0; i < leftWinZ.Length; i++)
+            {
+                BuildCabinNightWindowBay(alcovesRoot.transform, "CabinNightWindow_L_" + (i + 1), new Vector3(-12.45f, 0f, leftWinZ[i]), -90f, 4.30f, mat);
+            }
+            // Right Wall: 2 windows at Z = -4.8, +5.2 (middle bay Z = +0.2 holds the Walnut Cabin Avatar Mirror!),
+            // plus 6th panoramic Night-Forest window on the Rear-Right Chalet Wall at (7.80, 0, -12.45) facing +Z!
+            BuildCabinNightWindowBay(alcovesRoot.transform, "CabinNightWindow_R_1", new Vector3(12.45f, 0f, -4.8f), 90f, 4.30f, mat);
+            BuildCabinNightWindowBay(alcovesRoot.transform, "CabinNightWindow_R_2", new Vector3(12.45f, 0f, 5.2f), 90f, 4.30f, mat);
+            BuildCabinNightWindowBay(alcovesRoot.transform, "CabinNightWindow_Rear_6", new Vector3(7.60f, 0f, -12.45f), 180f, 4.30f, mat);
+
+            // Warm vertical wood paneling backing behind CabinAvatarMirror on Right Wall middle bay (Z = +0.2)
+            CreateBox(alcovesRoot.transform, "CabinMirrorBayWoodBack", new Vector3(12.46f, 2.42f, 0.20f), new Vector3(0.08f, 4.35f, 4.56f), mat.WoodSlats, Vector3.zero, false, false);
+
+            // Front-left Cozy Cabin Stone Chimney Breast backing behind TW_Cabin_Fireplace.fbx (X = -12.30, Z = 9.95)
             CreateBox(alcovesRoot.transform, "FireplaceChimneyBreast", new Vector3(-12.30f, 3.60f, 9.95f), new Vector3(0.36f, 7.20f, 2.95f), mat.CabinStone, Vector3.zero, true, false);
             CreateBox(alcovesRoot.transform, "FireplaceChimneyTrimL", new Vector3(-12.16f, 3.60f, 8.44f), new Vector3(0.14f, 7.20f, 0.12f), mat.WalnutTrim, Vector3.zero, false, false);
             CreateBox(alcovesRoot.transform, "FireplaceChimneyTrimR", new Vector3(-12.16f, 3.60f, 11.46f), new Vector3(0.14f, 7.20f, 0.12f), mat.WalnutTrim, Vector3.zero, false, false);
             CreateBox(alcovesRoot.transform, "FireplaceChimneyMantelCap", new Vector3(-12.14f, 4.95f, 9.95f), new Vector3(0.20f, 0.18f, 3.10f), mat.WalnutTrim, Vector3.zero, false, false);
 
-            // Rear gallery wall pilasters & 2 wide warm wood-slat alcoves (for Board_07 & Board_08 at x=+-4.2, z=-13.68)
-            float[] rearPilasterX = new float[] { -7.3f, 0f, 7.3f };
+            // Rear Cabin Chalet wall pilasters flanking the Rear Creator Expo Portal
+            float[] rearPilasterX = new float[] { -7.5f, -2.55f, 2.55f, 7.5f };
             for (int i = 0; i < rearPilasterX.Length; i++)
             {
-                CreateBox(alcovesRoot.transform, "RearPilaster_" + i, new Vector3(rearPilasterX[i], 3.56f, -13.81f), new Vector3(0.32f, 6.76f, 0.28f), mat.WalnutTrim, Vector3.zero, true, false);
+                CreateBox(alcovesRoot.transform, "RearPilaster_" + i, new Vector3(rearPilasterX[i], 3.56f, -12.36f), new Vector3(0.28f, 6.76f, 0.28f), mat.WalnutTrim, Vector3.zero, true, false);
             }
+        }
 
-            float[] rearBayX = new float[] { -4.2f, 4.2f };
-            for (int i = 0; i < rearBayX.Length; i++)
-            {
-                float bx = rearBayX[i];
-                GameObject bay = new GameObject("RearAlcove_" + (i + 1));
-                bay.transform.SetParent(alcovesRoot.transform, false);
-                CreateBox(bay.transform, "WoodSlatBack", new Vector3(bx, 2.48f, -13.91f), new Vector3(6.6f, 4.25f, 0.08f), mat.WoodSlats, Vector3.zero, false, false);
-                CreateBox(bay.transform, "LedGrooveLeft", new Vector3(bx - 3.16f, 2.48f, -13.86f), new Vector3(0.04f, 4.05f, 0.03f), mat.LedWarmGold, Vector3.zero, false, false);
-                CreateBox(bay.transform, "LedGrooveRight", new Vector3(bx + 3.16f, 2.48f, -13.86f), new Vector3(0.04f, 4.05f, 0.03f), mat.LedWarmGold, Vector3.zero, false, false);
-                CreateBox(bay.transform, "SpotlightValance", new Vector3(bx, 4.66f, -13.64f), new Vector3(6.5f, 0.14f, 0.56f), mat.WalnutTrim, Vector3.zero, false, false);
-                CreateSpotlightCanister(bay.transform, "SpotLeft", new Vector3(bx - 1.7f, 4.52f, -13.45f), new Vector3(28f, 180f, 0f), mat);
-                CreateSpotlightCanister(bay.transform, "SpotRight", new Vector3(bx + 1.7f, 4.52f, -13.45f), new Vector3(28f, 180f, 0f), mat);
-            }
+        private static void BuildCabinNightWindowBay(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            float yRot,
+            float width,
+            MaterialPalette mat)
+        {
+            GameObject bay = new GameObject(name);
+            bay.transform.SetParent(parent, false);
+            bay.transform.localPosition = localPos;
+            bay.transform.localRotation = Quaternion.Euler(0f, yRot, 0f);
+
+            // Lower warm vertical chalet wood paneling below window sill (Y = 0.18..1.22m)
+            CreateBox(bay.transform, "LowerWoodPanel", new Vector3(0f, 0.70f, 0f), new Vector3(width + 0.36f, 1.04f, 0.08f), mat.WoodSlats, Vector3.zero, false, false);
+            CreateBox(bay.transform, "UpperWoodHeader", new Vector3(0f, 4.46f, 0f), new Vector3(width + 0.36f, 0.72f, 0.08f), mat.WoodSlats, Vector3.zero, false, false);
+
+            // Panoramic window sill & walnut perimeter frame (window glass spans Y = 1.28..3.98m -> center Y = 2.63m, H = 2.70m)
+            const float winY = 2.63f;
+            const float winH = 2.70f;
+            CreateBox(bay.transform, "WindowSill", new Vector3(0f, 1.24f, -0.06f), new Vector3(width + 0.32f, 0.09f, 0.22f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(bay.transform, "SillBrassEdge", new Vector3(0f, 1.24f, -0.175f), new Vector3(width + 0.28f, 0.024f, 0.02f), mat.BrassAccent, Vector3.zero, false, false);
+            CreateBox(bay.transform, "FrameTop", new Vector3(0f, 4.04f, -0.04f), new Vector3(width + 0.24f, 0.14f, 0.16f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(bay.transform, "FrameLeft", new Vector3(-width * 0.5f - 0.06f, winY, -0.04f), new Vector3(0.14f, winH + 0.14f, 0.16f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(bay.transform, "FrameRight", new Vector3(width * 0.5f + 0.06f, winY, -0.04f), new Vector3(0.14f, winH + 0.14f, 0.16f), mat.WalnutTrim, Vector3.zero, false, false);
+
+            // Recessed glowing Night-Forest Panorama Quad (front faces local -Z into cabin!)
+            GameObject glass = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            glass.name = "NightForestPanorama";
+            glass.transform.SetParent(bay.transform, false);
+            glass.transform.localPosition = new Vector3(0f, winY, -0.025f);
+            glass.transform.localRotation = Quaternion.identity;
+            glass.transform.localScale = new Vector3(width, winH, 1f);
+            Collider gCol = glass.GetComponent<Collider>();
+            if (gCol != null) UnityEngine.Object.DestroyImmediate(gCol);
+            Renderer gr = glass.GetComponent<Renderer>();
+            if (mat.CabinForestNight != null) gr.sharedMaterial = mat.CabinForestNight;
+            gr.shadowCastingMode = ShadowCastingMode.Off;
+            gr.receiveShadows = false;
+
+            // Crisp chalet wooden mullions dividing panoramic glass cleanly into 3x2 panes
+            CreateBox(bay.transform, "MullionV_L", new Vector3(-width * 0.17f, winY, -0.045f), new Vector3(0.065f, winH, 0.05f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(bay.transform, "MullionV_R", new Vector3(width * 0.17f, winY, -0.045f), new Vector3(0.065f, winH, 0.05f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(bay.transform, "MullionH", new Vector3(0f, winY + 0.58f, -0.045f), new Vector3(width, 0.065f, 0.05f), mat.WalnutTrim, Vector3.zero, false, false);
+        }
+
+        private static void BuildCabinWallLantern(Transform parent, string name, Vector3 pos, float yRot, MaterialPalette mat)
+        {
+            GameObject lantern = new GameObject(name);
+            lantern.transform.SetParent(parent, false);
+            lantern.transform.localPosition = pos;
+            lantern.transform.localRotation = Quaternion.Euler(0f, yRot, 0f);
+
+            Material warmGlow = (mat.TestWorldProps != null && mat.TestWorldProps.ContainsKey("TW_Mat_WarmGlow"))
+                ? mat.TestWorldProps["TW_Mat_WarmGlow"]
+                : mat.LedWarmGold;
+
+            CreateBox(lantern.transform, "Backplate", new Vector3(0f, 0f, 0.03f), new Vector3(0.16f, 0.28f, 0.04f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(lantern.transform, "BracketArm", new Vector3(0f, 0.05f, -0.07f), new Vector3(0.04f, 0.04f, 0.18f), mat.BrassAccent, Vector3.zero, false, false);
+            CreateBox(lantern.transform, "LanternCap", new Vector3(0f, 0.02f, -0.14f), new Vector3(0.18f, 0.035f, 0.18f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(lantern.transform, "GlowCore", new Vector3(0f, -0.09f, -0.14f), new Vector3(0.12f, 0.18f, 0.12f), warmGlow, Vector3.zero, false, false);
+            CreateBox(lantern.transform, "LanternBase", new Vector3(0f, -0.20f, -0.14f), new Vector3(0.15f, 0.03f, 0.15f), mat.BrassAccent, Vector3.zero, false, false);
         }
 
         private static void BuildPortalArchways(Transform env, MaterialPalette mat)
@@ -2308,6 +2961,7 @@ namespace VRVideo.TestWorld
 
             Color goldColor = new Color(0.98f, 0.72f, 0.24f, 1f);
             Color cyanColor = new Color(0.18f, 0.86f, 1.00f, 1f);
+            Color emeraldColor = new Color(0.20f, 0.84f, 0.62f, 1f);
 
             // ---- LEFT PORTAL: <- PRIVATE CINEMA THEATER (flush at X = -12.42, back face at -12.500 -> zero wall clipping!) ----
             BuildPortalArchFrame(
@@ -2315,6 +2969,7 @@ namespace VRVideo.TestWorld
                 "LeftCinemaPortalArch",
                 new Vector3(-12.42f, 0f, -9.80f),
                 new Vector3(0f, -90f, 0f),
+                1.90f,
                 mat.WalnutTrim,
                 mat.WalnutTrim,
                 mat.LedWarmGold,
@@ -2332,6 +2987,7 @@ namespace VRVideo.TestWorld
                 "RightDiscoPortalArch",
                 new Vector3(12.42f, 0f, -9.80f),
                 new Vector3(0f, 90f, 0f),
+                1.90f,
                 mat.BezelDark,
                 mat.Gunmetal,
                 mat.LedCyan,
@@ -2341,14 +2997,33 @@ namespace VRVideo.TestWorld
                 "DiscoPortalMarquee",
                 cyanColor,
                 "NIGHTCLUB & DISCO ARENA ->",
-                "4-Corner Box-Truss  |  10 Moving Heads  |  2 Laser Fans  |  8m Dancefloor  |  Club Bar & VIP");
+                "4-Corner Box-Truss  |  Mirrorball & Haze  |  10 Moving Heads  |  2 Laser Fans  |  Bar & VIP");
 
-            // ---- INTERIOR WING PORTAL EXIT ARCH TRIMS (flush at X = -15.46 & +15.46 facing into Cinema & Disco!) ----
+            // ---- REAR PORTAL: CREATOR EXPO & FEATURE GALLERY -> (flush at Z = -12.42, opening X = [-2.20, +2.20], facing +Z!) ----
+            BuildPortalArchFrame(
+                portalsRoot.transform,
+                "RearExpoPortalArch",
+                new Vector3(0f, 0f, -12.42f),
+                new Vector3(0f, 180f, 0f),
+                2.20f,
+                mat.WalnutTrim,
+                mat.Gunmetal,
+                mat.LedEmerald,
+                mat.LedCyan,
+                true,
+                mat,
+                "ExpoPortalMarquee",
+                emeraldColor,
+                "CREATOR EXPO & FEATURE GALLERY ->",
+                "Boards 01-08  |  Comparison  |  Creator I/O Labs  |  3D Prefab Showroom");
+
+            // ---- INTERIOR WING PORTAL EXIT ARCH TRIMS (flush at X = -15.53, +15.53, Z = -15.53!) ----
             BuildPortalArchFrame(
                 portalsRoot.transform,
                 "CinemaPortalExitArch",
                 new Vector3(-15.53f, 0f, -9.80f),
                 new Vector3(0f, 90f, 0f),
+                1.90f,
                 mat.WalnutTrim,
                 mat.WalnutTrim,
                 mat.LedWarmGold,
@@ -2357,14 +3032,15 @@ namespace VRVideo.TestWorld
                 mat,
                 "CinemaExitMarquee",
                 goldColor,
-                "COZY CABIN SHOWROOM ->",
-                "Return to Main Hall & Nightclub Arena");
+                "COZY CABIN LOUNGE ->",
+                "Return to Main Hall, Nightclub Arena & Creator Expo");
 
             BuildPortalArchFrame(
                 portalsRoot.transform,
                 "DiscoPortalExitArch",
                 new Vector3(15.53f, 0f, -9.80f),
                 new Vector3(0f, -90f, 0f),
+                1.90f,
                 mat.BezelDark,
                 mat.Gunmetal,
                 mat.LedCyan,
@@ -2373,19 +3049,36 @@ namespace VRVideo.TestWorld
                 mat,
                 "DiscoExitMarquee",
                 cyanColor,
-                "<- COZY CABIN SHOWROOM",
-                "Return to Main Hall & Private Cinema");
+                "<- COZY CABIN LOUNGE",
+                "Return to Main Hall, Private Cinema & Creator Expo");
 
-            // Overhead 3-Zone Cabin Wayfinder Banner suspended cleanly from transverse beam at Z = -7.50, Y = 5.95m (readable right from Spawn!)
+            BuildPortalArchFrame(
+                portalsRoot.transform,
+                "ExpoPortalExitArch",
+                new Vector3(0f, 0f, -15.53f),
+                Vector3.zero,
+                2.20f,
+                mat.Gunmetal,
+                mat.BezelDark,
+                mat.LedCyan,
+                mat.LedEmerald,
+                true,
+                mat,
+                "ExpoExitMarquee",
+                emeraldColor,
+                "COZY CABIN LOUNGE ->",
+                "Return to Cozy Cabin, Private Cinema & EDM Superclub");
+
+            // Overhead 4-Zone Cabin Wayfinder Banner suspended cleanly from transverse beam at Z = -7.50, Y = 5.92m
             CreateCompactBanner(
                 portalsRoot.transform,
                 "CabinOverheadWayfinder",
                 new Vector3(0f, 5.92f, -7.50f),
                 Vector3.zero,
-                new Vector2(6.80f, 0.62f),
+                new Vector2(7.60f, 0.62f),
                 goldColor,
-                "<- PRIVATE CINEMA THEATER   |   COZY CABIN SHOWROOM   |   NIGHTCLUB & DISCO ARENA ->",
-                "3 Architected Worlds Powered By 1 Synchronized Master VR-Video v2.5.0 Player",
+                "<- PRIVATE CINEMA   |   COZY CABIN   |   EDM SUPERCLUB ->   |   REAR: CREATOR EXPO",
+                "4 Architected Zones Powered By 1 Synchronized Master VR-Video v2.5.0 Player",
                 mat);
         }
 
@@ -2394,6 +3087,7 @@ namespace VRVideo.TestWorld
             string archName,
             Vector3 localPos,
             Vector3 localEuler,
+            float halfOpeningW,
             Material jambMat,
             Material headerMat,
             Material ledLeftMat,
@@ -2410,29 +3104,33 @@ namespace VRVideo.TestWorld
             arch.transform.localPosition = localPos;
             arch.transform.localRotation = Quaternion.Euler(localEuler);
 
-            // Jambs span localX = [-2.16, -1.90] and [+1.90, +2.16] (Z = [-11.96, -7.64] outside 3.80m doorway),
-            // depth = 0.16m so back face sits flush at X = +-12.500 or +-15.450 with 0.000m wall clipping!
-            CreateBox(arch.transform, "JambLeft", new Vector3(-2.03f, 1.90f, 0f), new Vector3(0.26f, 3.80f, 0.16f), jambMat, Vector3.zero, true, false);
-            CreateBox(arch.transform, "JambRight", new Vector3(2.03f, 1.90f, 0f), new Vector3(0.26f, 3.80f, 0.16f), jambMat, Vector3.zero, true, false);
-            CreateBox(arch.transform, "HeaderBeam", new Vector3(0f, 3.96f, 0f), new Vector3(4.32f, 0.32f, 0.16f), headerMat, Vector3.zero, false, false);
+            const float jambW = 0.26f;
+            float jambX = halfOpeningW + jambW * 0.5f;
+            float totalW = (halfOpeningW + jambW) * 2f;
+            float ledX = halfOpeningW + 0.03f;
+            float topLedHalfW = halfOpeningW + 0.04f;
+
+            CreateBox(arch.transform, "JambLeft", new Vector3(-jambX, 1.90f, 0f), new Vector3(jambW, 3.80f, 0.16f), jambMat, Vector3.zero, true, false);
+            CreateBox(arch.transform, "JambRight", new Vector3(jambX, 1.90f, 0f), new Vector3(jambW, 3.80f, 0.16f), jambMat, Vector3.zero, true, false);
+            CreateBox(arch.transform, "HeaderBeam", new Vector3(0f, 3.96f, 0f), new Vector3(totalW, 0.32f, 0.16f), headerMat, Vector3.zero, false, false);
 
             if (addBrassTrim)
             {
-                CreateBox(arch.transform, "BrassTrimLeft", new Vector3(-1.895f, 1.90f, -0.088f), new Vector3(0.025f, 3.76f, 0.016f), mat.BrassAccent, Vector3.zero, false, false);
-                CreateBox(arch.transform, "BrassTrimRight", new Vector3(1.895f, 1.90f, -0.088f), new Vector3(0.025f, 3.76f, 0.016f), mat.BrassAccent, Vector3.zero, false, false);
+                CreateBox(arch.transform, "BrassTrimLeft", new Vector3(-(halfOpeningW - 0.005f), 1.90f, -0.088f), new Vector3(0.025f, 3.76f, 0.016f), mat.BrassAccent, Vector3.zero, false, false);
+                CreateBox(arch.transform, "BrassTrimRight", new Vector3(halfOpeningW - 0.005f, 1.90f, -0.088f), new Vector3(0.025f, 3.76f, 0.016f), mat.BrassAccent, Vector3.zero, false, false);
             }
 
-            CreateBox(arch.transform, "LedLeft", new Vector3(-1.93f, 1.90f, -0.088f), new Vector3(0.036f, 3.74f, 0.020f), ledLeftMat, Vector3.zero, false, false);
-            CreateBox(arch.transform, "LedRight", new Vector3(1.93f, 1.90f, -0.088f), new Vector3(0.036f, 3.74f, 0.020f), ledRightMat, Vector3.zero, false, false);
-            CreateBox(arch.transform, "LedTopLeft", new Vector3(-0.965f, 3.82f, -0.088f), new Vector3(1.94f, 0.036f, 0.020f), ledLeftMat, Vector3.zero, false, false);
-            CreateBox(arch.transform, "LedTopRight", new Vector3(0.965f, 3.82f, -0.088f), new Vector3(1.94f, 0.036f, 0.020f), ledRightMat, Vector3.zero, false, false);
+            CreateBox(arch.transform, "LedLeft", new Vector3(-ledX, 1.90f, -0.088f), new Vector3(0.036f, 3.74f, 0.020f), ledLeftMat, Vector3.zero, false, false);
+            CreateBox(arch.transform, "LedRight", new Vector3(ledX, 1.90f, -0.088f), new Vector3(0.036f, 3.74f, 0.020f), ledRightMat, Vector3.zero, false, false);
+            CreateBox(arch.transform, "LedTopLeft", new Vector3(-topLedHalfW * 0.5f, 3.82f, -0.088f), new Vector3(topLedHalfW, 0.036f, 0.020f), ledLeftMat, Vector3.zero, false, false);
+            CreateBox(arch.transform, "LedTopRight", new Vector3(topLedHalfW * 0.5f, 3.82f, -0.088f), new Vector3(topLedHalfW, 0.036f, 0.020f), ledRightMat, Vector3.zero, false, false);
 
             CreateCompactBanner(
                 arch.transform,
                 marqueeName,
                 new Vector3(0f, 4.52f, -0.06f),
                 Vector3.zero,
-                new Vector2(3.96f, 0.72f),
+                new Vector2(Mathf.Max(3.96f, halfOpeningW * 2.05f), 0.72f),
                 marqueeColor,
                 marqueeTitle,
                 marqueeSubtitle,
@@ -2611,7 +3309,7 @@ namespace VRVideo.TestWorld
             Vector3 centralSeatTarget = new Vector3(0f, 0f, 1.5f);
             Vector3 leftLoungeChairPos = new Vector3(-6.4f, 0f, -4.6f);
             Vector3 rightLoungeChairPos = new Vector3(6.4f, 0f, -4.6f);
-            InstantiateTestWorldProp(
+            GameObject loungeChairL = InstantiateTestWorldProp(
                 "TW_Cabin_Armchair",
                 lounge.transform,
                 leftLoungeChairPos,
@@ -2619,7 +3317,10 @@ namespace VRVideo.TestWorld
                 Vector3.one,
                 mat.TestWorldProps,
                 true);
-            InstantiateTestWorldProp(
+            loungeChairL.name = "CabinLoungeArmchair_Left";
+            AddSeatStationToObject(loungeChairL, new Vector3(0f, 0.44f, -0.04f), new Vector3(0f, 180f, 0f), new Vector3(0f, 0.05f, -0.82f), "Sit in Armchair", false);
+
+            GameObject loungeChairR = InstantiateTestWorldProp(
                 "TW_Cabin_Armchair",
                 lounge.transform,
                 rightLoungeChairPos,
@@ -2627,6 +3328,8 @@ namespace VRVideo.TestWorld
                 Vector3.one,
                 mat.TestWorldProps,
                 true);
+            loungeChairR.name = "CabinLoungeArmchair_Right";
+            AddSeatStationToObject(loungeChairR, new Vector3(0f, 0.44f, -0.04f), new Vector3(0f, 180f, 0f), new Vector3(0f, 0.05f, -0.82f), "Sit in Armchair", false);
 
             // Cozy Cabin Stone Fireplace Lounge (Front-Left Bay: X = -11.95, Y = 0, Z = +9.95, rotated Y = -90 so -Z faces +X!)
             GameObject hearthRoot = new GameObject("CabinStoneFireplaceHearth");
@@ -2642,13 +3345,14 @@ namespace VRVideo.TestWorld
                 mat.TestWorldProps,
                 true);
 
-            // Warm hearth area rug, rustic coffee table, and 2 angled TW_Cabin_Armchair.fbx facing the fireplace
-            CreateBox(hearthRoot.transform, "HearthLoungeRug", new Vector3(-9.80f, 0.008f, 9.95f), new Vector3(2.75f, 0.016f, 3.55f), mat.LoungeRug, Vector3.zero, false, false);
+            // Layered warm hearth rugs, rustic coffee table, and 2 angled TW_Cabin_Armchair.fbx facing the fireplace
+            CreateBox(hearthRoot.transform, "HearthLoungeRugOuter", new Vector3(-9.75f, 0.007f, 9.95f), new Vector3(3.15f, 0.014f, 4.05f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(hearthRoot.transform, "HearthLoungeRug", new Vector3(-9.80f, 0.015f, 9.95f), new Vector3(2.85f, 0.016f, 3.65f), mat.LoungeRug, Vector3.zero, false, false);
             CreateCoffeeTable(hearthRoot.transform, "HearthCoffeeTable", new Vector3(-9.95f, 0f, 9.95f), 90f, 1.15f, 0.62f, 0.34f, mat);
 
             Vector3 hearthChairNorthPos = new Vector3(-9.15f, 0f, 11.40f);
             Vector3 hearthChairSouthPos = new Vector3(-9.15f, 0f, 8.50f);
-            InstantiateTestWorldProp(
+            GameObject hearthChairN = InstantiateTestWorldProp(
                 "TW_Cabin_Armchair",
                 hearthRoot.transform,
                 hearthChairNorthPos,
@@ -2656,7 +3360,10 @@ namespace VRVideo.TestWorld
                 Vector3.one,
                 mat.TestWorldProps,
                 true);
-            InstantiateTestWorldProp(
+            hearthChairN.name = "CabinHearthArmchair_North";
+            AddSeatStationToObject(hearthChairN, new Vector3(0f, 0.44f, -0.04f), new Vector3(0f, 180f, 0f), new Vector3(0f, 0.05f, -0.82f), "Sit by Fireplace", false);
+
+            GameObject hearthChairS = InstantiateTestWorldProp(
                 "TW_Cabin_Armchair",
                 hearthRoot.transform,
                 hearthChairSouthPos,
@@ -2664,6 +3371,94 @@ namespace VRVideo.TestWorld
                 Vector3.one,
                 mat.TestWorldProps,
                 true);
+            hearthChairS.name = "CabinHearthArmchair_South";
+            AddSeatStationToObject(hearthChairS, new Vector3(0f, 0.44f, -0.04f), new Vector3(0f, 180f, 0f), new Vector3(0f, 0.05f, -0.82f), "Sit by Fireplace", false);
+
+            // 2 Cozy Wooden Bookshelves with colorful book spines & small green potted plants flanking the Front Chalet Corners
+            BuildCozyBookshelfAndPlants(lounge.transform, "CabinBookshelf_FrontLeft", new Vector3(-10.45f, 0f, 13.05f), 0f, mat);
+            BuildCozyBookshelfAndPlants(lounge.transform, "CabinBookshelf_FrontRight", new Vector3(10.45f, 0f, 13.05f), 0f, mat);
+        }
+
+        private static void BuildCozyBookshelfAndPlants(
+            Transform parent,
+            string name,
+            Vector3 pos,
+            float yRot,
+            MaterialPalette mat)
+        {
+            GameObject shelf = new GameObject(name);
+            shelf.transform.SetParent(parent, false);
+            shelf.transform.localPosition = pos;
+            shelf.transform.localRotation = Quaternion.Euler(0f, yRot, 0f);
+
+            // Frame (1.76m W x 2.15m H x 0.42m D, front faces -Z into room)
+            CreateBox(shelf.transform, "BackPanel", new Vector3(0f, 1.075f, 0.18f), new Vector3(1.72f, 2.12f, 0.04f), mat.WoodSlats, Vector3.zero, true, true);
+            CreateBox(shelf.transform, "SideLeft", new Vector3(-0.85f, 1.075f, 0f), new Vector3(0.06f, 2.15f, 0.40f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(shelf.transform, "SideRight", new Vector3(0.85f, 1.075f, 0f), new Vector3(0.06f, 2.15f, 0.40f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(shelf.transform, "TopCrown", new Vector3(0f, 2.14f, -0.02f), new Vector3(1.84f, 0.07f, 0.46f), mat.WalnutTrim, Vector3.zero, false, false);
+
+            float[] shelfYs = new float[] { 0.08f, 0.62f, 1.14f, 1.66f };
+            for (int s = 0; s < shelfYs.Length; s++)
+            {
+                CreateBox(shelf.transform, "ShelfPlank_" + s, new Vector3(0f, shelfYs[s], 0f), new Vector3(1.66f, 0.045f, 0.38f), mat.WalnutTrim, Vector3.zero, true, false);
+            }
+
+            // Colorful book rows across shelves 1..3
+            Material[] bookMats = new Material[]
+            {
+                mat.PillowCyan,
+                mat.PillowAmber,
+                (mat.TestWorldProps != null && mat.TestWorldProps.ContainsKey("TW_Mat_CinemaVelvet")) ? mat.TestWorldProps["TW_Mat_CinemaVelvet"] : mat.PillowAmber,
+                mat.Upholstery,
+                mat.BrassAccent,
+                mat.Gunmetal
+            };
+            for (int row = 1; row <= 3; row++)
+            {
+                float baseY = shelfYs[row] + 0.022f;
+                int bookCount = 11;
+                for (int b = 0; b < bookCount; b++)
+                {
+                    if ((row == 2 && b >= 8) || (row == 3 && b <= 2)) continue; // Leave space for potted plants & lantern!
+                    float bx = -0.68f + b * 0.125f;
+                    float bh = 0.24f + Hash01(b, row, 71) * 0.09f;
+                    float bw = 0.048f + Hash01(row, b, 83) * 0.022f;
+                    float tilt = (b == 6 && row == 1) ? 14f : 0f;
+                    Material bm = bookMats[(b + row * 2) % bookMats.Length];
+                    CreateBox(shelf.transform, "Book_" + row + "_" + b, new Vector3(bx, baseY + bh * 0.5f, -0.01f), new Vector3(bw, bh, 0.22f), bm, new Vector3(0f, 0f, tilt), false, false);
+                }
+            }
+
+            // Small green potted plants on shelf & floor beside bookshelf
+            Material leafMat = mat.LedEmerald;
+            Material potMat = (mat.TestWorldProps != null && mat.TestWorldProps.ContainsKey("TW_Mat_StoneHearth")) ? mat.TestWorldProps["TW_Mat_StoneHearth"] : mat.CabinStone;
+            CreatePottedPlant(shelf.transform, "ShelfPlant_A", new Vector3(0.56f, shelfYs[2] + 0.022f, -0.02f), 0.72f, potMat, leafMat);
+            CreatePottedPlant(shelf.transform, "ShelfPlant_B", new Vector3(-0.52f, shelfYs[3] + 0.022f, -0.02f), 0.68f, potMat, leafMat);
+            CreatePottedPlant(shelf.transform, "FloorCornerPlant", new Vector3(1.12f, 0f, -0.08f), 1.35f, potMat, leafMat);
+        }
+
+        private static void CreatePottedPlant(
+            Transform parent,
+            string name,
+            Vector3 pos,
+            float scale,
+            Material potMat,
+            Material leafMat)
+        {
+            GameObject plant = new GameObject(name);
+            plant.transform.SetParent(parent, false);
+            plant.transform.localPosition = pos;
+            plant.transform.localScale = new Vector3(scale, scale, scale);
+
+            CreateBox(plant.transform, "PotBase", new Vector3(0f, 0.11f, 0f), new Vector3(0.20f, 0.22f, 0.20f), potMat, Vector3.zero, false, false);
+            CreateBox(plant.transform, "PotRim", new Vector3(0f, 0.225f, 0f), new Vector3(0.23f, 0.035f, 0.23f), potMat, Vector3.zero, false, false);
+
+            for (int i = 0; i < 6; i++)
+            {
+                float yaw = i * 60f;
+                float pitch = (i % 2 == 0) ? 24f : 40f;
+                CreateBox(plant.transform, "Leaf_" + i, new Vector3(0f, 0.34f + (i % 2) * 0.05f, 0f), new Vector3(0.06f, 0.22f, 0.04f), leafMat, new Vector3(pitch, yaw, 0f), false, false);
+            }
         }
 
         private static void CreateArchitecturalSofa(
@@ -2706,7 +3501,11 @@ namespace VRVideo.TestWorld
             for (int i = 0; i < seatCount; i++)
             {
                 float cx = startX + i * (cushionW + 0.03f);
-                CreateBox(sofa.transform, "SeatCushion_" + i, new Vector3(cx, 0.32f, 0.08f), new Vector3(cushionW, 0.24f, 0.78f), mat.Upholstery, Vector3.zero, true, true);
+                GameObject cushion = CreateBox(sofa.transform, "SeatCushion_" + i, new Vector3(cx, 0.32f, 0.08f), new Vector3(cushionW, 0.24f, 0.78f), mat.Upholstery, Vector3.zero, true, true);
+                if (i == 0 || i == seatCount - 1)
+                {
+                    AddSeatStationToObject(cushion, new Vector3(0f, 0.12f, 0.02f), Vector3.zero, new Vector3(0f, -0.27f, 0.76f), "Sit on Sofa", false);
+                }
                 CreateBox(sofa.transform, "BackCushion_" + i, new Vector3(cx, 0.64f, -0.25f), new Vector3(cushionW, 0.48f, 0.22f), mat.Upholstery, new Vector3(-12f, 0f, 0f), false, true);
             }
 
@@ -2783,10 +3582,13 @@ namespace VRVideo.TestWorld
         // Complete English Feature Overview Exhibition (100% Pure ASCII)
         // ------------------------------------------------------------------
 
-        private static void BuildShowcaseExhibitionBoards(Transform envParent, MaterialPalette mat)
+        private static void BuildShowcaseExhibitionBoards(Transform cabinEnvParent, Transform expoEnvParent, MaterialPalette mat)
         {
             GameObject boardsRoot = new GameObject("ShowcaseInfoBoards");
-            boardsRoot.transform.SetParent(envParent, false);
+            boardsRoot.transform.SetParent(cabinEnvParent, false);
+
+            GameObject expoBoardsRoot = new GameObject("ExpoShowcaseInfoBoards");
+            expoBoardsRoot.transform.SetParent(expoEnvParent, false);
 
             Color cyan = new Color(0.22f, 0.78f, 0.98f, 1f);
             Color emerald = new Color(0.20f, 0.84f, 0.62f, 1f);
@@ -2803,8 +3605,8 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(7.4f, 0.68f),
                 cyan,
-                "VR-VIDEO v2.5.0  |  3-ZONE ARCHITECTURAL SHOWCASE WORLD",
-                "Cozy Cabin Showroom  |  <- Private Cinema Theater (9.6m)  |  Nightclub & Disco Superclub (4-Corner DMX Rig) ->",
+                "VR-VIDEO v2.5.0  |  4-ZONE ARCHITECTURAL SHOWCASE WORLD",
+                "Cozy Cabin Lounge  |  <- Private Cinema (9.6m)  |  EDM Superclub ->  |  Rear: Creator Expo",
                 mat);
 
             // 2. Side Screen Sync Plaque above SideWallScreen
@@ -2828,10 +3630,10 @@ namespace VRVideo.TestWorld
                 new Vector2(1.24f, 0.30f),
                 emerald,
                 "VR-VIDEO v2.5.0  |  CONTROL DECK",
-                "Fast Sync 2s/1s  |  3-Zone Sync  |  512 Rooms",
+                "Fast Sync 2s/1s  |  4-Zone Sync  |  512 Rooms",
                 mat);
 
-            // 4. Entry Left Angled Glass Monolith: 00 / WELCOME & 3-ZONE SHOWCASE MAP
+            // 4. Entry Left Angled Glass Monolith: 00 / WELCOME & 4-ZONE SHOWCASE MAP
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_Welcome",
@@ -2839,19 +3641,19 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -22f, 0f),
                 new Vector2(2.70f, 1.98f),
                 cyan,
-                "00 / WELCOME & 3-ZONE SHOWCASE MAP",
-                "VR-Video v2.5.0: Cabin + Cinema + Nightclub Arena",
-                "<b>VR-Video v2.5.0</b> drives all <b>3 architectural zones</b> from <b>1 synchronized Master Player</b> across <b>PC, Quest/Android & iOS</b> (13 3D Creator Prefabs, 23 Blender PBR .fbx models + 4 Quest-safe club shaders):\n\n" +
-                "  <color=#7DD3FC><b>- Center (Cozy Cabin & Showroom):</b></color> Timber plank floor, stone fireplace lounge, 4-Tab Control Deck, Portable Remote + QR Stand, Creator I/O Labs & Rear 3D Prefab Showroom.\n" +
-                "  <color=#7DD3FC><b>- Left Wing (<- Private Cinema Theater):</b></color> 9.6m Screen + crimson velvet curtains + GPU Ambilight, 24 VIP recliners with brass handrails, sconces, starlight ceiling & foyer pod.\n" +
-                "  <color=#7DD3FC><b>- Right Wing (Nightclub & Disco Arena ->):</b></color> 4-Corner Box-Truss Mega-Rig (10 Moving Heads + 2 Laser Fans + 6+4 LED/VU Bars), 8m Dancefloor, 8.4m DJ Stage, Bar Terrace & VIP Deck.\n" +
-                "  <color=#7DD3FC><b>- Full Suite (01 - 08):</b></color> Fast Sync, AudioLink + Fallback, Live DJ Push-HLS, 40k Radio, Plex/Subsonic, 512 Rooms, 2,048 Search & 1-Click VCC Setup.",
+                "00 / WELCOME & 4-ZONE SHOWCASE MAP",
+                "VR-Video v2.5.0: Cabin + Cinema + Superclub + Creator Expo",
+                "<b>VR-Video v2.5.0</b> drives all <b>4 architectural zones</b> from <b>1 synchronized Master Player</b> across <b>PC, Quest/Android & iOS</b> (13 3D Creator Prefabs, 23 Blender PBR .fbx models + Quest-safe shaders):\n\n" +
+                "  <color=#7DD3FC><b>- Center (Cozy Alpine Cabin):</b></color> Timber plank floor, stone hearth firelight, night-forest panoramic windows, 4-Tab Control Deck, Quick-Teleporter, Cabin Mirror & Portable Remote + QR.\n" +
+                "  <color=#7DD3FC><b>- Left Wing (<- Private Cinema):</b></color> 9.6m Screen + motorized crimson velvet curtains + GPU Ambilight, 24 clickable VIP recliners, ROW A/B/C markers & auto-dim house lights.\n" +
+                "  <color=#7DD3FC><b>- Right Wing (EDM Superclub ->):</b></color> 4-Corner Truss Mega-Rig, Mirrorball, Floor Haze, 10 Moving Heads, Dual Lasers, Wall VU Bars, 8m Dancefloor, Barstools, VIP & Club Mirror.\n" +
+                "  <color=#7DD3FC><b>- Rear Wing (Creator Expo):</b></color> Feature Boards 01-08, Comparison Matrix, Creator I/O Labs & 3D Prefab Showroom.",
                 "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v2.5.0",
                 mat,
                 true,
                 mat.LedCyan);
 
-            // 5. Entry Right Angled Glass Monolith: LIVE DEMO / TRY ALL 3 ZONES IN 60 SECONDS
+            // 5. Entry Right Angled Glass Monolith: LIVE DEMO / TRY ALL 4 ZONES IN 60 SECONDS
             CreateInfoBoard(
                 boardsRoot.transform,
                 "Board_TryItNow",
@@ -2859,23 +3661,23 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 22f, 0f),
                 new Vector2(2.70f, 1.98f),
                 emerald,
-                "LIVE DEMO / TRY ALL 3 ZONES IN 60 SECONDS",
-                "Hands-On Tour Across Cabin, Cinema & Disco Arena",
-                "Explore all 3 connected rooms powered simultaneously by the Master VR-Video v2.5.0 player:\n\n" +
-                "  <color=#6EE7B7><b>[1] Cozy Cabin Plaza & Labs:</b></color> Start a <b>[VIDEO]</b> or <b>[AUDIO]</b> track on the Control Deck, lift <b>VRVideo_PortableRemote.prefab</b>, or scan <b>VRVideo_QRStand_Tabletop</b> for the 5-language Mobile PWA.\n" +
-                "  <color=#6EE7B7><b>[2] Walk Left (<- Private Cinema Theater):</b></color> Watch the 9.6m screen + GPU Ambilight come alive while <b>VRVideoCinemaLightingHook</b> smoothly dims CinemaHouseLight from your VIP recliner.\n" +
-                "  <color=#6EE7B7><b>[3] Walk Right (Nightclub & Disco ->):</b></color> Tap <b>Auto / Rave / Laser / Chill / Strobe / Off</b> at the DMX Console to drive the 4-corner Mega-Rig, 10 Moving Heads, Dual Lasers, Wall VU Bars & 8m Dancefloor!\n" +
-                "  <color=#6EE7B7><b>[4] 3-State Loop, A-B Repeat, 2,048 Search & 3D Showroom:</b></color> Browse Jellyfin/Plex/Subsonic <b>[SERIES]</b>, test <b>Global / Custom / None</b> posters & tour the Rear Prefab Showroom.",
+                "LIVE DEMO / TRY ALL 4 ZONES IN 60 SECONDS",
+                "Hands-On Tour Across Cabin, Cinema, Superclub & Creator Expo",
+                "Explore all 4 connected rooms powered simultaneously by the Master VR-Video v2.5.0 player:\n\n" +
+                "  <color=#6EE7B7><b>[1] Cozy Cabin Lounge & Teleporter:</b></color> Start a <b>[VIDEO]</b> or <b>[AUDIO]</b> track, sit by the stone fireplace, lift <b>VRVideo_PortableRemote</b>, or use the <b>4-Room Teleporter</b> beside Spawn.\n" +
+                "  <color=#6EE7B7><b>[2] Walk Left (<- Private Cinema Theater):</b></color> Watch the crimson velvet curtains part automatically while <b>VRVideoCinemaLightingHook</b> smoothly dims CinemaHouseLight from your VIP recliner.\n" +
+                "  <color=#6EE7B7><b>[3] Walk Right (EDM Superclub ->):</b></color> Tap <b>Auto / Rave / Laser / Chill / Strobe / Off</b> at the DMX Console to drive the Mirrorball, Floor Haze, 10 Moving Heads, Dual Lasers & 8m Dancefloor!\n" +
+                "  <color=#6EE7B7><b>[4] Walk Rear (Creator Expo):</b></color> Browse 2,048 Search & <b>[SERIES]</b>, test <b>Global / Custom / None</b> posters, trigger Creator I/O Labs & tour the 3D Prefab Showroom.",
                 "Tip: Enable \"Allow Untrusted URLs\" in VRChat Settings (Public worlds: allowlist 1 domain on vrchat.com)",
                 mat,
                 true,
                 mat.LedEmerald);
 
-            // 6. Left Wall Alcove 1: 01 / LIVE DJ PUSH-HLS, 40K RADIO, PLEX & SUBSONIC
+            // 6. South Creator Expo Left Wall Alcove 1: 01 / LIVE DJ PUSH-HLS, 40K RADIO, PLEX & SUBSONIC
             CreateInfoBoard(
-                boardsRoot.transform,
+                expoBoardsRoot.transform,
                 "Board_01_PlaybackAndRelay",
-                new Vector3(-12.22f, 2.35f, -4.8f),
+                new Vector3(-12.22f, 2.45f, -19.20f),
                 new Vector3(0f, -90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 cyan,
@@ -2891,11 +3693,11 @@ namespace VRVideo.TestWorld
                 false,
                 null);
 
-            // 7. Left Wall Alcove 2: 02 / CREATOR EVENT-API, MULTI-TENANT BRANDING & VISUALIZERS
+            // 7. South Creator Expo Left Wall Alcove 2: 02 / CREATOR EVENT-API, MULTI-TENANT BRANDING & VISUALIZERS
             CreateInfoBoard(
-                boardsRoot.transform,
+                expoBoardsRoot.transform,
                 "Board_02_AudioVisualizer",
-                new Vector3(-12.22f, 2.35f, 0.2f),
+                new Vector3(-12.22f, 2.45f, -23.95f),
                 new Vector3(0f, -90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 violet,
@@ -2911,11 +3713,11 @@ namespace VRVideo.TestWorld
                 false,
                 null);
 
-            // 8. Left Wall Alcove 3: 03 / SMOOTH AUDIO FADE, DSP, A-B REPEAT & KARAOKE PRO
+            // 8. South Creator Expo Left Wall Alcove 3: 03 / SMOOTH AUDIO FADE, DSP, A-B REPEAT & KARAOKE PRO
             CreateInfoBoard(
-                boardsRoot.transform,
+                expoBoardsRoot.transform,
                 "Board_03_AmbilightAndComfort",
-                new Vector3(-12.22f, 2.35f, 5.2f),
+                new Vector3(-12.22f, 2.45f, -28.70f),
                 new Vector3(0f, -90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 amber,
@@ -2931,11 +3733,11 @@ namespace VRVideo.TestWorld
                 false,
                 null);
 
-            // 9. Right Wall Alcove 1: 04 / 512 ROOMS, UPVOTE QUEUE, PWA & WATCH-PARTY SYNC
+            // 9. South Creator Expo Right Wall Alcove 1: 04 / 512 ROOMS, UPVOTE QUEUE, PWA & WATCH-PARTY SYNC
             CreateInfoBoard(
-                boardsRoot.transform,
+                expoBoardsRoot.transform,
                 "Board_04_ScalableRemote",
-                new Vector3(12.22f, 2.35f, -4.8f),
+                new Vector3(12.22f, 2.45f, -19.20f),
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 emerald,
@@ -2951,11 +3753,11 @@ namespace VRVideo.TestWorld
                 false,
                 null);
 
-            // 10. Right Wall Alcove 2: 05 / FULL 2,048-ITEM SEARCH, SERIES & AUTO-DJ
+            // 10. South Creator Expo Right Wall Alcove 2: 05 / FULL 2,048-ITEM SEARCH, SERIES & AUTO-DJ
             CreateInfoBoard(
-                boardsRoot.transform,
+                expoBoardsRoot.transform,
                 "Board_05_SearchSeriesCatalog",
-                new Vector3(12.22f, 2.35f, 0.2f),
+                new Vector3(12.22f, 2.45f, -23.95f),
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 indigo,
@@ -2971,11 +3773,11 @@ namespace VRVideo.TestWorld
                 false,
                 null);
 
-            // 11. Right Wall Alcove 3: 06 / OPS SUITE: DISCORD, YOUTUBE DIAGNOSTICS & BACKUP
+            // 11. South Creator Expo Right Wall Alcove 3: 06 / OPS SUITE: DISCORD, YOUTUBE DIAGNOSTICS & BACKUP
             CreateInfoBoard(
-                boardsRoot.transform,
+                expoBoardsRoot.transform,
                 "Board_06_FairPlayModeration",
-                new Vector3(12.22f, 2.35f, 5.2f),
+                new Vector3(12.22f, 2.45f, -28.70f),
                 new Vector3(0f, 90f, 0f),
                 new Vector2(4.1f, 2.5f),
                 rose,
@@ -2991,11 +3793,11 @@ namespace VRVideo.TestWorld
                 false,
                 null);
 
-            // 12. Rear Gallery Wall Left (facing -Z puts +X on the left -> natural 07 -> 08 left-to-right reading!)
+            // 12. South Creator Expo Rear Wall Left (facing +Z puts +X on the left -> natural 07 -> 08 left-to-right reading!)
             CreateInfoBoard(
-                boardsRoot.transform,
+                expoBoardsRoot.transform,
                 "Board_07_Comparison",
-                new Vector3(4.2f, 2.45f, -13.68f),
+                new Vector3(4.2f, 2.45f, -32.15f),
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 rose,
@@ -3018,11 +3820,11 @@ namespace VRVideo.TestWorld
                 null,
                 31f);
 
-            // 13. Rear Gallery Wall Right (facing -Z puts -X on the right)
+            // 13. South Creator Expo Rear Wall Right (facing +Z puts -X on the right)
             CreateInfoBoard(
-                boardsRoot.transform,
+                expoBoardsRoot.transform,
                 "Board_08_ForCreators",
-                new Vector3(-4.2f, 2.45f, -13.68f),
+                new Vector3(-4.2f, 2.45f, -32.15f),
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 cyan,
@@ -3439,6 +4241,9 @@ namespace VRVideo.TestWorld
             box.transform.localRotation = Quaternion.Euler(euler);
             box.transform.localScale = scale;
             box.isStatic = true;
+            GameObjectUtility.SetStaticEditorFlags(
+                box,
+                StaticEditorFlags.ContributeGI | StaticEditorFlags.ReflectionProbeStatic | StaticEditorFlags.BatchingStatic);
             if (!keepCollider)
             {
                 Collider col = box.GetComponent<Collider>();
@@ -3550,35 +4355,39 @@ namespace VRVideo.TestWorld
         }
 
         private static Renderer BuildPrefabShowroom(
-            Transform envParent,
+            Transform expoEnvParent,
             Transform rigParent,
             Renderer mainScreenRenderer,
             MaterialPalette mat)
         {
             GameObject showroom = new GameObject("PrefabHardwareShowroom");
-            showroom.transform.SetParent(envParent, false);
+            showroom.transform.SetParent(expoEnvParent, false);
 
-            // Low architectural showroom plinth in Rear-Left Corner Bay (X = -12.2..-7.6, Z = -13.6..-12.0, completely clear of Left Portal at Z = -11.70..-7.90!)
-            CreateBox(showroom.transform, "ShowroomPlinth", new Vector3(-9.90f, 0.03f, -12.82f), new Vector3(4.60f, 0.06f, 1.50f), mat.ObsidianStage, Vector3.zero, true, true);
-            CreateBox(showroom.transform, "ShowroomPlinthLedFront", new Vector3(-9.90f, 0.015f, -12.065f), new Vector3(4.50f, 0.024f, 0.02f), mat.LedWarmGold, Vector3.zero, false, false);
+            // Low architectural showroom island in South Creator Expo Hall (centered around X = -0.35, Z = [-28.10, -26.10], facing +Z toward entrance!)
+            CreateBox(showroom.transform, "ShowroomPlinth", new Vector3(-0.35f, 0.03f, -27.10f), new Vector3(7.60f, 0.06f, 2.00f), mat.ObsidianStage, Vector3.zero, true, true);
+            CreateBox(showroom.transform, "ShowroomPlinthLedFront", new Vector3(-0.35f, 0.015f, -26.095f), new Vector3(7.50f, 0.024f, 0.02f), mat.LedEmerald, Vector3.zero, false, false);
 
-            // 1. VRVideo_WallMountTV Hardware mounted flush on Rear-Right BackWall (X = +9.90, Z = -13.92, facing +Z into Cabin!)
+            // 1. VRVideo_WallMountTV Hardware mounted on an angled freestanding Gallery Display Wall at (+8.75, 0, -27.20) in the left showcase flank (completely clear of Board_07_Comparison!)
             GameObject wallTvMount = new GameObject("Showroom_WallMountTV");
             wallTvMount.transform.SetParent(showroom.transform, false);
-            wallTvMount.transform.localPosition = new Vector3(9.90f, 0f, -13.92f);
-            wallTvMount.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            wallTvMount.transform.localPosition = new Vector3(8.75f, 0f, -27.20f);
+            wallTvMount.transform.localRotation = Quaternion.Euler(0f, 134f, 0f);
+
+            CreateBox(wallTvMount.transform, "WallMountGalleryBack", new Vector3(0f, 1.90f, 0.14f), new Vector3(2.85f, 3.80f, 0.22f), mat.Gunmetal, Vector3.zero, true, true);
+            CreateBox(wallTvMount.transform, "WallMountGallerySlats", new Vector3(0f, 1.90f, 0.02f), new Vector3(2.62f, 3.56f, 0.04f), mat.WoodSlats, Vector3.zero, false, false);
+            CreateBox(wallTvMount.transform, "WallMountGalleryLed", new Vector3(0f, 3.74f, 0.01f), new Vector3(2.62f, 0.03f, 0.02f), mat.LedCyan, Vector3.zero, false, false);
 
             VRVideoSetupWindow.InstantiateModelWithSharedPbr(
                 "VRV_WallTV_Frame",
                 wallTvMount.transform,
-                new Vector3(0f, 2.55f, 0f),
+                new Vector3(0f, 2.38f, 0f),
                 Vector3.zero,
                 VRVideoSetupWindow.PackagePrefabAssetsDir,
                 false);
             VRVideoSetupWindow.InstantiateModelWithSharedPbr(
                 "VRV_WallControlDock",
                 wallTvMount.transform,
-                new Vector3(0f, 1.15f, 0f),
+                new Vector3(0f, 1.05f, 0f),
                 Vector3.zero,
                 VRVideoSetupWindow.PackagePrefabAssetsDir,
                 true);
@@ -3587,7 +4396,7 @@ namespace VRVideo.TestWorld
             GameObject wallTvQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             wallTvQuad.name = "ShowroomWallTvScreen";
             wallTvQuad.transform.SetParent(rigParent, false);
-            wallTvQuad.transform.position = wallTvMount.transform.TransformPoint(new Vector3(0f, 2.55f, -0.09f));
+            wallTvQuad.transform.position = wallTvMount.transform.TransformPoint(new Vector3(0f, 2.38f, -0.09f));
             wallTvQuad.transform.rotation = wallTvMount.transform.rotation;
             wallTvQuad.transform.localScale = new Vector3(2.40f, 1.35f, 1f);
             Collider wtCol = wallTvQuad.GetComponent<Collider>();
@@ -3601,7 +4410,7 @@ namespace VRVideo.TestWorld
             CreateCompactBanner(
                 wallTvMount.transform,
                 "ShowroomWallTvPlaque",
-                new Vector3(0f, 3.55f, -0.04f),
+                new Vector3(0f, 3.36f, -0.04f),
                 Vector3.zero,
                 new Vector2(2.30f, 0.30f),
                 new Color(0.22f, 0.78f, 0.98f, 1f),
@@ -3609,19 +4418,19 @@ namespace VRVideo.TestWorld
                 "VRV_WallTV_Frame + VRV_WallControlDock  |  Live 16:9 Mirror",
                 mat);
 
-            // 2. VRV_Club_SubStack + VRV_Club_DJBooth + VRV_ModernGlass_Pedestal lineup on the showroom plinth (y = 0.06m)
+            // 2. VRV_Club_SubStack + VRV_Club_DJBooth + VRV_ModernGlass_Pedestal + Club Lightshow Fixture Plinths on centered island (y = 0.06m)
             VRVideoSetupWindow.InstantiateModelWithSharedPbr(
                 "VRV_Club_SubStack",
                 showroom.transform,
-                new Vector3(-11.45f, 0.06f, -12.85f),
-                new Vector3(0f, 166f, 0f),
+                new Vector3(-3.25f, 0.06f, -27.10f),
+                new Vector3(0f, 168f, 0f),
                 VRVideoSetupWindow.PackagePrefabAssetsDir,
                 true);
 
             VRVideoSetupWindow.InstantiateModelWithSharedPbr(
                 "VRV_Club_DJBooth",
                 showroom.transform,
-                new Vector3(-9.90f, 0.06f, -12.80f),
+                new Vector3(-1.55f, 0.06f, -27.10f),
                 new Vector3(0f, 180f, 0f),
                 VRVideoSetupWindow.PackagePrefabAssetsDir,
                 true);
@@ -3629,24 +4438,67 @@ namespace VRVideo.TestWorld
             VRVideoSetupWindow.InstantiateModelWithSharedPbr(
                 "VRV_ModernGlass_Pedestal",
                 showroom.transform,
-                new Vector3(-8.35f, 0.06f, -12.70f),
-                new Vector3(0f, 194f, 0f),
+                new Vector3(0.15f, 0.06f, -27.05f),
+                new Vector3(0f, 192f, 0f),
                 VRVideoSetupWindow.PackagePrefabAssetsDir,
                 true);
 
-            // Showroom Header Banner on Rear Wall
+            // Showcase Plinths for the v2.5.0 Club Lightshow Fixtures (with volumetric cones disabled for clean museum display)
+            CreateBox(showroom.transform, "LightshowFixturePlinthA", new Vector3(1.55f, 0.36f, -27.10f), new Vector3(0.76f, 0.60f, 0.76f), mat.Gunmetal, Vector3.zero, true, true);
+            CreateBox(showroom.transform, "LightshowFixturePlinthB", new Vector3(2.65f, 0.36f, -27.10f), new Vector3(0.76f, 0.60f, 0.76f), mat.Gunmetal, Vector3.zero, true, true);
+            GameObject showcaseMh = VRVideoSetupWindow.CreateMovingHeadBeamPrefabObject(
+                VRVideoSetupWindow.PackagePrefabAssetsDir, false, 0f, -24f, 0.0f);
+            showcaseMh.name = "Showroom_MovingHead_Display";
+            showcaseMh.transform.SetParent(showroom.transform, false);
+            showcaseMh.transform.localPosition = new Vector3(1.55f, 0.66f, -27.10f);
+            showcaseMh.transform.localRotation = Quaternion.Euler(0f, 180f, 180f);
+            DisableDisplayBeamCones(showcaseMh);
+
+            GameObject showcaseLaser = VRVideoSetupWindow.CreateLaserArrayBarPrefabObject(
+                VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            showcaseLaser.name = "Showroom_LaserArray_Display";
+            showcaseLaser.transform.SetParent(showroom.transform, false);
+            showcaseLaser.transform.localPosition = new Vector3(2.65f, 0.86f, -27.10f);
+            showcaseLaser.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            DisableDisplayBeamCones(showcaseLaser);
+
+            // Showroom Floor Plaque at front edge of island
             CreateCompactBanner(
                 showroom.transform,
                 "ShowroomHeaderBanner",
-                new Vector3(-9.90f, 3.25f, -13.86f),
-                new Vector3(0f, 180f, 0f),
+                new Vector3(-0.35f, 0.42f, -25.98f),
+                new Vector3(22f, 180f, 0f),
                 new Vector2(4.40f, 0.56f),
                 new Color(0.20f, 0.84f, 0.62f, 1f),
                 "3D PREFAB HARDWARE SHOWROOM  |  v2.5.0",
-                "13 Creator Prefabs  |  23 Blender PBR Models  |  Club DJ Booth, Wall-Mount TV & Live Disco Suite",
+                "13 Creator Prefabs  |  23 Blender PBR Models  |  Club DJ Booth, Wall-Mount TV & Lightshow Fixtures",
                 mat);
 
             return wallTvRenderer;
+        }
+
+        private static void DisableDisplayBeamCones(GameObject fixtureRoot)
+        {
+            if (fixtureRoot == null) return;
+            Renderer[] rens = fixtureRoot.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < rens.Length; i++)
+            {
+                Renderer r = rens[i];
+                if (r == null) continue;
+                string n = r.gameObject.name;
+                string shaderName = r.sharedMaterial != null && r.sharedMaterial.shader != null
+                    ? r.sharedMaterial.shader.name
+                    : string.Empty;
+                if (n.IndexOf("Beam", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Cone", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("LaserPlane", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Volumetric", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    shaderName.IndexOf("Beam", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    shaderName.IndexOf("Laser", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    r.gameObject.SetActive(false);
+                }
+            }
         }
 
         private static VRVideoPortableRemote BuildPortableRemoteLoungeStation(
@@ -3835,7 +4687,9 @@ namespace VRVideo.TestWorld
             Transform parent,
             float centerX,
             float screenZ,
-            MaterialPalette mat)
+            MaterialPalette mat,
+            out Transform curtainLeft,
+            out Transform curtainRight)
         {
             GameObject drapes = new GameObject("CinemaVelvetStageDrapes");
             drapes.transform.SetParent(parent, false);
@@ -3843,31 +4697,56 @@ namespace VRVideo.TestWorld
                 ? mat.TestWorldProps["TW_Mat_CinemaVelvet"]
                 : mat.WalnutTrim;
 
-            // Deep crimson velvet pleated curtains flanking BOTH sides of the 9.6m x 5.4m screen (screen spans centerX +- 4.80m)
+            // Motorized Curtain Rail spanning proscenium width
+            CreateBox(drapes.transform, "CinemaCurtainRail", new Vector3(centerX, 6.62f, screenZ - 0.24f), new Vector3(12.40f, 0.08f, 0.08f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(drapes.transform, "CinemaCurtainRailBrass", new Vector3(centerX, 6.575f, screenZ - 0.255f), new Vector3(12.36f, 0.025f, 0.03f), mat.BrassAccent, Vector3.zero, false, false);
+
+            // Motorized Crimson Velvet Curtains pivoted cleanly at outer left & right stage edges (span 6.05m inward to centerX!)
+            GameObject leftPivot = new GameObject("CinemaCurtainLeft");
+            leftPivot.transform.SetParent(drapes.transform, false);
+            leftPivot.transform.localPosition = new Vector3(centerX - 6.05f, 0f, screenZ - 0.24f);
+            leftPivot.isStatic = false;
+            curtainLeft = leftPivot.transform;
+
+            GameObject rightPivot = new GameObject("CinemaCurtainRight");
+            rightPivot.transform.SetParent(drapes.transform, false);
+            rightPivot.transform.localPosition = new Vector3(centerX + 6.05f, 0f, screenZ - 0.24f);
+            rightPivot.isStatic = false;
+            curtainRight = rightPivot.transform;
+
+            const int pleatCount = 14;
+            const float totalSpan = 6.05f;
+            float step = totalSpan / pleatCount;
             for (int side = -1; side <= 1; side += 2)
             {
-                float innerX = centerX + side * 4.88f;
-                for (int p = 0; p < 8; p++)
+                Transform pivotTf = (side < 0) ? curtainLeft : curtainRight;
+                float dir = (side < 0) ? 1f : -1f; // extends inward toward centerX
+                for (int p = 0; p < pleatCount; p++)
                 {
-                    float px = innerX + side * (p * 0.175f);
-                    float pz = screenZ - 0.24f + ((p % 2 == 0) ? -0.050f : 0.045f);
-                    float pHeight = 6.26f;
-                    CreateBox(drapes.transform, "CurtainPleat_" + (side < 0 ? "L" : "R") + "_" + p,
+                    float px = dir * ((p + 0.5f) * step);
+                    float pz = (p % 2 == 0) ? -0.048f : 0.042f;
+                    float pHeight = 6.22f;
+                    GameObject pleat = CreateBox(pivotTf, "CurtainPleat_" + (side < 0 ? "L" : "R") + "_" + p,
                         new Vector3(px, 0.36f + pHeight * 0.5f, pz),
-                        new Vector3(0.26f, pHeight, 0.16f),
+                        new Vector3(step * 1.18f, pHeight, 0.14f),
                         velvetMat,
-                        new Vector3(0f, side * ((p % 2 == 0) ? 12f : -12f), 0f),
+                        new Vector3(0f, side * ((p % 2 == 0) ? 10f : -10f), 0f),
                         false,
                         false);
+                    pleat.isStatic = false;
+                    GameObjectUtility.SetStaticEditorFlags(pleat, (StaticEditorFlags)0);
                 }
-                // Satin brass tieback band wrapping cleanly around the gathered velvet drape
-                CreateBox(drapes.transform, "Tieback_" + (side < 0 ? "L" : "R"),
-                    new Vector3(innerX + side * 0.61f, 2.35f, screenZ - 0.24f),
-                    new Vector3(1.54f, 0.085f, 0.32f),
+
+                // Satin brass tieback band at outer edge
+                GameObject tie = CreateBox(pivotTf, "Tieback_" + (side < 0 ? "L" : "R"),
+                    new Vector3(dir * 0.85f, 2.35f, -0.01f),
+                    new Vector3(1.60f, 0.085f, 0.28f),
                     mat.BrassAccent,
                     Vector3.zero,
                     false,
                     false);
+                tie.isStatic = false;
+                GameObjectUtility.SetStaticEditorFlags(tie, (StaticEditorFlags)0);
             }
 
             // Overhead scalloped velvet valance pelmet + brass trim cord framing top of stage
@@ -3894,7 +4773,9 @@ namespace VRVideo.TestWorld
             MaterialPalette mat,
             List<AudioSource> speakerSources,
             out Renderer cinemaScreenRenderer,
-            out List<Renderer> cinemaAmbilightRenderers)
+            out List<Renderer> cinemaAmbilightRenderers,
+            out Transform cinemaCurtainLeft,
+            out Transform cinemaCurtainRight)
         {
             cinemaAmbilightRenderers = new List<Renderer>();
             GameObject wing = new GameObject("LeftPrivateCinemaTheater");
@@ -4055,8 +4936,8 @@ namespace VRVideo.TestWorld
             CreateBox(stage.transform, "BrassInnerLeft", new Vector3(cx - 4.81f, 3.75f, 11.13f), new Vector3(0.035f, 5.52f, 0.04f), mat.BrassAccent, Vector3.zero, false, false);
             CreateBox(stage.transform, "BrassInnerRight", new Vector3(cx + 4.81f, 3.75f, 11.13f), new Vector3(0.035f, 5.52f, 0.04f), mat.BrassAccent, Vector3.zero, false, false);
 
-            // Crimson Velvet Theater Stage Curtains & Scalloped Valance Pelmet
-            BuildCinemaVelvetCurtainsAndValance(stage.transform, cx, 11.15f, mat);
+            // Motorized Crimson Velvet Theater Stage Curtains & Scalloped Valance Pelmet
+            BuildCinemaVelvetCurtainsAndValance(stage.transform, cx, 11.15f, mat, out cinemaCurtainLeft, out cinemaCurtainRight);
 
             // Real-Time GPU Ambilight surfaces spilling dramatically behind Cinema Screen & Velvet Curtains
             cinemaAmbilightRenderers.Add(CreateAmbilightQuad(rigParent, "CinemaAmbilightBackdrop", new Vector3(cx, 3.75f, 11.55f), Vector3.zero, new Vector3(12.8f, 7.0f, 1f), mat.StageAmbilight));
@@ -4130,13 +5011,17 @@ namespace VRVideo.TestWorld
             BuildStairHandrailRun(seating.transform, "RailStairs_Left", new Vector3(cx - 0.88f, 0.84f, -4.25f), new Vector3(cx - 0.88f, 0.00f, -5.68f), 0.90f, 1, mat);
             BuildStairHandrailRun(seating.transform, "RailStairs_Right", new Vector3(cx + 0.88f, 0.84f, -4.25f), new Vector3(cx + 0.88f, 0.00f, -5.68f), 0.90f, 1, mat);
 
-            // 3 tiers x 8 seats = 24 Luxury TW_Cinema_Recliner.fbx (+Z facing Screen!)
+            // 3 tiers x 8 seats = 24 Luxury Clickable VRCStation TW_Cinema_Recliner.fbx (+Z facing Screen!) + Glowing ROW A / B / C Markers
             float[] rowYs = new float[] { 0.00f, 0.42f, 0.84f };
             float[] rowZs = new float[] { 3.35f, 0.25f, -2.65f };
             float[] seatOffsetXs = new float[] { -4.85f, -3.75f, -2.65f, -1.55f, 1.55f, 2.65f, 3.75f, 4.85f };
+            string[] rowNames = new string[] { "ROW A", "ROW B", "ROW C" };
 
             for (int r = 0; r < 3; r++)
             {
+                BuildCinemaRowMarker(seating.transform, "CinemaRowMarker_" + rowNames[r].Replace(" ", ""),
+                    new Vector3(cx - 0.94f, rowYs[r], rowZs[r] + 0.36f), rowNames[r], posterGold, mat);
+
                 for (int s = 0; s < seatOffsetXs.Length; s++)
                 {
                     Vector3 seatPos = new Vector3(cx + seatOffsetXs[s], rowYs[r], rowZs[r]);
@@ -4149,6 +5034,7 @@ namespace VRVideo.TestWorld
                         mat.TestWorldProps,
                         true);
                     recl.name = "CinemaRecliner_R" + (r + 1) + "_S" + (s + 1);
+                    AddSeatStationToObject(recl, new Vector3(0f, 0.44f, 0.05f), Vector3.zero, new Vector3(0f, 0.05f, 0.78f), "Sit in VIP Recliner (" + rowNames[r] + ")", false);
                 }
             }
 
@@ -4157,7 +5043,7 @@ namespace VRVideo.TestWorld
             foyer.transform.SetParent(wing.transform, false);
             CreateBox(foyer.transform, "FoyerAreaRug", new Vector3(-17.80f, 0.007f, -9.25f), new Vector3(3.40f, 0.014f, 4.40f), mat.LoungeRug, Vector3.zero, false, false);
 
-            // Sleek Cinema Concession / Lobby Counter (Walnut + Obsidian + glowing warm showcase vitrine) at (-17.85, 0, -11.38) facing +Z
+            // Sleek Cinema Concession / Lobby Counter (Walnut + Obsidian + glowing warm showcase vitrine + Popcorn & Beverages) at (-17.85, 0, -11.38) facing +Z
             GameObject conc = new GameObject("CinemaConcessionCounter");
             conc.transform.SetParent(foyer.transform, false);
             conc.transform.localPosition = new Vector3(-17.85f, 0f, -11.38f);
@@ -4175,8 +5061,9 @@ namespace VRVideo.TestWorld
             CreateBox(conc.transform, "VitrineFrameTop", new Vector3(-0.56f, 1.35f, 0.02f), new Vector3(1.10f, 0.03f, 0.50f), mat.WalnutTrim, Vector3.zero, false, false);
             CreateBox(conc.transform, "VitrinePostL", new Vector3(-1.09f, 1.15f, 0.25f), new Vector3(0.03f, 0.40f, 0.03f), mat.BrassAccent, Vector3.zero, false, false);
             CreateBox(conc.transform, "VitrinePostR", new Vector3(-0.03f, 1.15f, 0.25f), new Vector3(0.03f, 0.40f, 0.03f), mat.BrassAccent, Vector3.zero, false, false);
-            CreateCompactBanner(conc.transform, "ConcessionBanner", new Vector3(0.55f, 1.24f, 0f), new Vector3(0f, 180f, 0f), new Vector2(1.12f, 0.24f),
+            CreateCompactBanner(conc.transform, "ConcessionBanner", new Vector3(0.55f, 1.46f, 0f), new Vector3(0f, 180f, 0f), new Vector2(1.12f, 0.24f),
                 posterGold, "CINEMA LOUNGE", "Concessions & VIP Foyer", mat);
+            BuildConcessionCounterProps(conc.transform, mat);
 
             // Plush Velvet Cinema Foyer Bench at (-17.75, 0, -7.05) facing -Z into foyer
             Material velvetMat = (mat.TestWorldProps != null && mat.TestWorldProps.ContainsKey("TW_Mat_CinemaVelvet"))
@@ -4468,7 +5355,7 @@ namespace VRVideo.TestWorld
                 mat.TestWorldProps,
                 true);
 
-            // 5 TW_Club_Barstool.fbx lined cleanly along footrest rail on terrace (X = 33.55, Y = 0.54, facing +X -> Y = -90)
+            // 5 Clickable VRCStation TW_Club_Barstool.fbx lined cleanly along footrest rail on terrace (X = 33.55, Y = 0.54, facing +X -> Y = -90)
             for (int b = 0; b < 5; b++)
             {
                 float sz = -0.50f + (b - 2) * 0.86f;
@@ -4481,6 +5368,7 @@ namespace VRVideo.TestWorld
                     mat.TestWorldProps,
                     true);
                 stool.name = "ClubBarstool_" + (b + 1);
+                AddSeatStationToObject(stool, new Vector3(0f, 0.72f, 0f), new Vector3(0f, 180f, 0f), new Vector3(0f, 0.05f, 0.62f), "Sit at Club Bar", false);
             }
 
             // Illuminated Multi-Shelf Backbar Bottle Wall + glowing bottle rows + Bar TV
@@ -4966,6 +5854,46 @@ namespace VRVideo.TestWorld
             // 6. Suspended Concentric Cyan/Magenta Octagonal Neon Canopy Halo above center of Dancefloor (25.95, 6.20, 1.50)
             BuildOctagonalNeonCanopyHalo(envParent, new Vector3(cx, 6.20f, danceZ), mat);
 
+            // 6b. Faceted Mirrorball (VRVideoTestWorld/Mirrorball) suspended cleanly below the octagonal Neon Halo at (25.95, 5.05, 1.50)
+            GameObject mirrorballRod = CreateBox(envParent, "DiscoMirrorballRod", new Vector3(cx, 5.62f, danceZ), new Vector3(0.035f, 1.12f, 0.035f), mat.Gunmetal, Vector3.zero, false, false);
+            mirrorballRod.isStatic = false;
+            GameObjectUtility.SetStaticEditorFlags(mirrorballRod, (StaticEditorFlags)0);
+            GameObject mirrorball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            mirrorball.name = "DiscoMirrorball";
+            mirrorball.transform.SetParent(rigParent, false);
+            mirrorball.transform.localPosition = new Vector3(cx, 5.05f, danceZ);
+            mirrorball.transform.localScale = new Vector3(0.85f, 0.85f, 0.85f);
+            mirrorball.isStatic = false;
+            GameObjectUtility.SetStaticEditorFlags(mirrorball, (StaticEditorFlags)0);
+            Collider mbCol = mirrorball.GetComponent<Collider>();
+            if (mbCol != null) UnityEngine.Object.DestroyImmediate(mbCol);
+            Renderer mbRen = mirrorball.GetComponent<Renderer>();
+            if (mbRen != null)
+            {
+                mbRen.shadowCastingMode = ShadowCastingMode.Off;
+                mbRen.receiveShadows = false;
+                if (mat.ClubMirrorball != null) mbRen.sharedMaterial = mat.ClubMirrorball;
+            }
+
+            // 6c. Translucent Additive Club Floor Haze (VRVideoTestWorld/FloorHaze) hovering at Y = 0.085m over 8m x 8m Dancefloor
+            GameObject floorHaze = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            floorHaze.name = "DiscoFloorHaze";
+            floorHaze.transform.SetParent(rigParent, false);
+            floorHaze.transform.localPosition = new Vector3(cx, 0.085f, danceZ);
+            floorHaze.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            floorHaze.transform.localScale = new Vector3(9.5f, 9.5f, 1f);
+            floorHaze.isStatic = false;
+            GameObjectUtility.SetStaticEditorFlags(floorHaze, (StaticEditorFlags)0);
+            Collider fhCol = floorHaze.GetComponent<Collider>();
+            if (fhCol != null) UnityEngine.Object.DestroyImmediate(fhCol);
+            Renderer fhRen = floorHaze.GetComponent<Renderer>();
+            if (fhRen != null)
+            {
+                fhRen.shadowCastingMode = ShadowCastingMode.Off;
+                fhRen.receiveShadows = false;
+                if (mat.ClubFloorHaze != null) fhRen.sharedMaterial = mat.ClubFloorHaze;
+            }
+
             // 7. Giant 8m x 8m (2x2 Seamlessly Tiled) Reactive Dancefloor centered around (25.95, 0.0, +1.50)
             GameObject floorPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(
                 VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_Dancefloor_Visualizer.prefab");
@@ -5418,7 +6346,9 @@ namespace VRVideo.TestWorld
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoUIController.cs",
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoSubtitleController.cs",
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoPortableRemote.cs",
-                "Packages/com.vrvideo.player/Runtime/UI/VRVideoQrStand.cs"
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoQrStand.cs",
+                "Assets/VRVideoTestWorld/Scripts/VRVideoSeatStation.cs",
+                "Assets/VRVideoTestWorld/Scripts/VRVideoTestWorldDirector.cs"
             };
 
             bool createdAny = false;
@@ -5508,7 +6438,8 @@ namespace VRVideo.TestWorld
 
         private static void BuildCreatorInputsAndOutputsLabs(
             Transform rigParent,
-            Transform envParent,
+            Transform expoEnvParent,
+            Transform cabinEnvParent,
             MaterialPalette mat,
             Renderer mainScreenRenderer,
             VRVideoUIController uiCtrl,
@@ -5522,13 +6453,16 @@ namespace VRVideo.TestWorld
             Color amber = new Color(0.96f, 0.62f, 0.04f, 1f);
 
             GameObject labsRoot = new GameObject("CreatorIOLabs");
-            labsRoot.transform.SetParent(envParent, false);
+            labsRoot.transform.SetParent(expoEnvParent, false);
 
-            // ---- POD A (Left Front): CREATOR INPUTS LAB + LIVE STANDALONE WALL REMOTE ----
+            GameObject cabinPlaquesRoot = new GameObject("StageHardwareOutputPlaques");
+            cabinPlaquesRoot.transform.SetParent(cabinEnvParent, false);
+
+            // ---- POD A (Expo Left): CREATOR INPUTS LAB + LIVE STANDALONE WALL REMOTE ----
             GameObject inputPod = new GameObject("CreatorInputsLabPod");
             inputPod.transform.SetParent(labsRoot.transform, false);
-            inputPod.transform.localPosition = new Vector3(-6.80f, 0f, 3.40f);
-            inputPod.transform.localRotation = Quaternion.Euler(0f, -38f, 0f);
+            inputPod.transform.localPosition = new Vector3(-5.25f, 0f, -21.20f);
+            inputPod.transform.localRotation = Quaternion.Euler(0f, 152f, 0f);
 
             BuildIoLabPedestal(inputPod.transform, "InputsPedestal", mat, mat.LedCyan);
 
@@ -5595,11 +6529,11 @@ namespace VRVideo.TestWorld
                 null,
                 32f);
 
-            // ---- POD B (Right Front): CREATOR OUTPUTS LAB + LIVE EXTRA SCREEN & AMBILIGHT HARDWARE ----
+            // ---- POD B (Expo Right): CREATOR OUTPUTS LAB + LIVE EXTRA SCREEN & AMBILIGHT HARDWARE ----
             GameObject outputPod = new GameObject("CreatorOutputsLabPod");
             outputPod.transform.SetParent(labsRoot.transform, false);
-            outputPod.transform.localPosition = new Vector3(6.80f, 0f, 3.40f);
-            outputPod.transform.localRotation = Quaternion.Euler(0f, 38f, 0f);
+            outputPod.transform.localPosition = new Vector3(5.25f, 0f, -21.20f);
+            outputPod.transform.localRotation = Quaternion.Euler(0f, 208f, 0f);
 
             BuildIoLabPedestal(outputPod.transform, "OutputsPedestal", mat, mat.LedEmerald);
 
@@ -5731,9 +6665,9 @@ namespace VRVideo.TestWorld
                 null,
                 32f);
 
-            // ---- 3 Stage Hardware Output Callout Plaques ----
+            // ---- 3 Stage Hardware Output Callout Plaques (Anchored in Cozy Cabin Stage) ----
             CreateCompactBanner(
-                labsRoot.transform,
+                cabinPlaquesRoot.transform,
                 "StageOutputPlaque_AudioLink",
                 new Vector3(-7.40f, 3.65f, 10.45f),
                 Vector3.zero,
@@ -5744,7 +6678,7 @@ namespace VRVideo.TestWorld
                 mat);
 
             CreateCompactBanner(
-                labsRoot.transform,
+                cabinPlaquesRoot.transform,
                 "StageOutputPlaque_VisualizerTower",
                 new Vector3(-5.05f, 5.45f, 11.40f),
                 Vector3.zero,
@@ -5755,7 +6689,7 @@ namespace VRVideo.TestWorld
                 mat);
 
             CreateCompactBanner(
-                labsRoot.transform,
+                cabinPlaquesRoot.transform,
                 "StageOutputPlaque_Subtitles",
                 new Vector3(0f, 0.66f, 11.18f),
                 Vector3.zero,
@@ -5931,6 +6865,681 @@ namespace VRVideo.TestWorld
                     12f,
                     22f);
             }
+        }
+
+        // ------------------------------------------------------------------
+        // 4-Zone Overhaul Helpers: South Creator Expo, Teleporter, Mirrors, VRCStations & Lightmapping
+        // ------------------------------------------------------------------
+
+        private static GameObject BuildSouthCreatorExpoShell(
+            Transform envParent,
+            MaterialPalette mat,
+            List<AudioSource> expoSpeakerSources)
+        {
+            GameObject expo = new GameObject("SouthCreatorExpoGallery");
+            expo.transform.SetParent(envParent, false);
+
+            // 1. Zero-Overlap Entry Tunnel (strictly Z = [-15.450, -12.500], X = [-2.200, +2.200], H = 3.800m)
+            GameObject tunnel = new GameObject("ExpoEntryTunnel");
+            tunnel.transform.SetParent(expo.transform, false);
+            CreateBox(tunnel.transform, "TunnelFloor", new Vector3(0f, -0.25f, -13.975f), new Vector3(4.400f, 0.50f, 2.950f), mat.SlateFloor, Vector3.zero, true, false);
+            CreateBox(tunnel.transform, "TunnelCeiling", new Vector3(0f, 4.05f, -13.975f), new Vector3(4.400f, 0.50f, 2.950f), mat.CeilingAcoustic, Vector3.zero, true, false);
+            CreateBox(tunnel.transform, "TunnelWallLeft", new Vector3(-2.35f, 2.15f, -13.975f), new Vector3(0.30f, 4.30f, 2.950f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(tunnel.transform, "TunnelWallRight", new Vector3(2.35f, 2.15f, -13.975f), new Vector3(0.30f, 4.30f, 2.950f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(tunnel.transform, "TunnelSlatLeft", new Vector3(-2.175f, 1.90f, -13.975f), new Vector3(0.05f, 3.60f, 1.93f), mat.WoodSlats, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "TunnelSlatRight", new Vector3(2.175f, 1.90f, -13.975f), new Vector3(0.05f, 3.60f, 1.93f), mat.WoodSlats, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "TunnelFloorStripL", new Vector3(-1.95f, 0.004f, -13.975f), new Vector3(0.05f, 0.008f, 2.66f), mat.LedEmerald, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "TunnelFloorStripR", new Vector3(1.95f, 0.004f, -13.975f), new Vector3(0.05f, 0.008f, 2.66f), mat.LedCyan, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "TunnelCeilingStripL", new Vector3(-1.95f, 3.792f, -13.975f), new Vector3(0.045f, 0.016f, 1.93f), mat.LedEmerald, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "TunnelCeilingStripR", new Vector3(1.95f, 3.792f, -13.975f), new Vector3(0.045f, 0.016f, 1.93f), mat.LedCyan, Vector3.zero, false, false);
+
+            // Brass threshold saddles along Z = -12.50 and Z = -15.45 spanning X = [-2.20, +2.20]
+            CreateBox(tunnel.transform, "ExpoSaddleCabinBase", new Vector3(0f, 0.004f, -12.50f), new Vector3(4.38f, 0.008f, 0.16f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "ExpoSaddleCabinAccent", new Vector3(0f, 0.0095f, -12.50f), new Vector3(4.34f, 0.003f, 0.055f), mat.BrassAccent, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "ExpoSaddleHallBase", new Vector3(0f, 0.004f, -15.45f), new Vector3(4.38f, 0.008f, 0.16f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "ExpoSaddleHallAccent", new Vector3(0f, 0.0095f, -15.45f), new Vector3(4.34f, 0.003f, 0.055f), mat.LedEmerald, Vector3.zero, false, false);
+
+            // 2. Crisp Bright Gallery Shell (X = [-12.500, +12.500], Z = [-32.450, -15.450], Center (0, 0, -23.95), H = 7.20m)
+            GameObject shell = new GameObject("ExpoShell");
+            shell.transform.SetParent(expo.transform, false);
+            CreateBox(shell.transform, "ExpoFloor", new Vector3(0f, -0.25f, -23.95f), new Vector3(25.00f, 0.50f, 17.00f), mat.SlateFloor, Vector3.zero, true, false);
+            CreateBox(shell.transform, "ExpoCeiling", new Vector3(0f, 7.45f, -23.95f), new Vector3(26.00f, 0.50f, 18.00f), mat.CeilingAcoustic, Vector3.zero, true, false);
+            CreateBox(shell.transform, "ExpoBackWall", new Vector3(0f, 3.60f, -32.70f), new Vector3(26.00f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            CreateBox(shell.transform, "ExpoLeftWall", new Vector3(-12.75f, 3.60f, -23.95f), new Vector3(0.50f, 7.20f, 17.00f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(shell.transform, "ExpoRightWall", new Vector3(12.75f, 3.60f, -23.95f), new Vector3(0.50f, 7.20f, 17.00f), mat.WallAcousticLong, Vector3.zero, true, false);
+
+            // Split ExpoFrontWall (Z = [-15.450, -14.950]) cleanly around ExpoEntryTunnel (X = [-2.50, +2.50], Y = [0, 4.30])
+            CreateBox(shell.transform, "ExpoFrontWall_Left", new Vector3(-7.75f, 3.60f, -15.20f), new Vector3(10.50f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            CreateBox(shell.transform, "ExpoFrontWall_Header", new Vector3(0f, 5.75f, -15.20f), new Vector3(5.00f, 2.90f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            CreateBox(shell.transform, "ExpoFrontWall_Right", new Vector3(7.75f, 3.60f, -15.20f), new Vector3(10.50f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+
+            // Gunmetal gallery baseboards & cyan/emerald ceiling coves
+            CreateBox(shell.transform, "ExpoBaseboardBack", new Vector3(0f, 0.09f, -32.41f), new Vector3(25.00f, 0.18f, 0.08f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(shell.transform, "ExpoBaseboardLeft", new Vector3(-12.46f, 0.09f, -23.95f), new Vector3(0.08f, 0.18f, 16.92f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(shell.transform, "ExpoBaseboardRight", new Vector3(12.46f, 0.09f, -23.95f), new Vector3(0.08f, 0.18f, 16.92f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(shell.transform, "ExpoCoveLeft", new Vector3(-12.41f, 6.91f, -23.95f), new Vector3(0.06f, 0.045f, 16.60f), mat.LedCyan, Vector3.zero, false, false);
+            CreateBox(shell.transform, "ExpoCoveRight", new Vector3(12.41f, 6.91f, -23.95f), new Vector3(0.06f, 0.045f, 16.60f), mat.LedEmerald, Vector3.zero, false, false);
+            CreateBox(shell.transform, "ExpoCoveBack", new Vector3(0f, 6.91f, -32.36f), new Vector3(24.60f, 0.045f, 0.06f), mat.LedSoftWhite, Vector3.zero, false, false);
+
+            // Crisp architectural ceiling beams & soft-white gallery skylights
+            float[] expoBeamZs = new float[] { -16.8f, -21.5f, -26.3f, -31.1f };
+            for (int i = 0; i < expoBeamZs.Length; i++)
+            {
+                CreateBox(shell.transform, "ExpoCeilingBeam_" + i, new Vector3(0f, 7.00f, expoBeamZs[i]), new Vector3(24.8f, 0.36f, 0.28f), mat.Gunmetal, Vector3.zero, false, false);
+            }
+            float[] panelZs = new float[] { -19.15f, -23.95f, -28.70f };
+            for (int i = 0; i < panelZs.Length; i++)
+            {
+                CreateBox(shell.transform, "ExpoSkylightFrameC_" + i, new Vector3(0f, 7.15f, panelZs[i]), new Vector3(5.40f, 0.06f, 2.50f), mat.Gunmetal, Vector3.zero, false, false);
+                CreateBox(shell.transform, "ExpoSkylightDiffC_" + i, new Vector3(0f, 7.125f, panelZs[i]), new Vector3(5.20f, 0.03f, 2.30f), mat.LedSoftWhite, Vector3.zero, false, false);
+                CreateBox(shell.transform, "ExpoSkylightFrameL_" + i, new Vector3(-8.80f, 7.15f, panelZs[i]), new Vector3(2.40f, 0.06f, 2.40f), mat.Gunmetal, Vector3.zero, false, false);
+                CreateBox(shell.transform, "ExpoSkylightDiffL_" + i, new Vector3(-8.80f, 7.125f, panelZs[i]), new Vector3(2.20f, 0.03f, 2.20f), mat.LedSoftWhite, Vector3.zero, false, false);
+                CreateBox(shell.transform, "ExpoSkylightFrameR_" + i, new Vector3(8.80f, 7.15f, panelZs[i]), new Vector3(2.40f, 0.06f, 2.40f), mat.Gunmetal, Vector3.zero, false, false);
+                CreateBox(shell.transform, "ExpoSkylightDiffR_" + i, new Vector3(8.80f, 7.125f, panelZs[i]), new Vector3(2.20f, 0.03f, 2.20f), mat.LedSoftWhite, Vector3.zero, false, false);
+            }
+
+            // 6 WoodSlat Exhibition Alcoves (Board_01..06) + Pilasters
+            float[] pilZs = new float[] { -16.8f, -21.55f, -26.35f, -31.1f };
+            for (int i = 0; i < pilZs.Length; i++)
+            {
+                CreateBox(shell.transform, "ExpoPilasterL_" + i, new Vector3(-12.36f, 3.56f, pilZs[i]), new Vector3(0.28f, 6.76f, 0.28f), mat.Gunmetal, Vector3.zero, true, false);
+                CreateBox(shell.transform, "ExpoPilasterR_" + i, new Vector3(12.36f, 3.56f, pilZs[i]), new Vector3(0.28f, 6.76f, 0.28f), mat.Gunmetal, Vector3.zero, true, false);
+            }
+            float[] expoAlcoveZ = new float[] { -19.20f, -23.95f, -28.70f };
+            for (int i = 0; i < expoAlcoveZ.Length; i++)
+            {
+                BuildSideWallAlcove(shell.transform, "ExpoLeftAlcove_" + (i + 1), -1f, expoAlcoveZ[i], mat);
+                BuildSideWallAlcove(shell.transform, "ExpoRightAlcove_" + (i + 1), 1f, expoAlcoveZ[i], mat);
+            }
+
+            // 2 Wide Rear Exhibition Alcoves (Board_07 & Board_08 at Z = -32.15)
+            float[] rearBayX = new float[] { -4.2f, 4.2f };
+            for (int i = 0; i < rearBayX.Length; i++)
+            {
+                float bx = rearBayX[i];
+                GameObject bay = new GameObject("ExpoRearAlcove_" + (i + 1));
+                bay.transform.SetParent(shell.transform, false);
+                CreateBox(bay.transform, "WoodSlatBack", new Vector3(bx, 2.48f, -32.39f), new Vector3(6.6f, 4.25f, 0.08f), mat.WoodSlats, Vector3.zero, false, false);
+                CreateBox(bay.transform, "LedGrooveLeft", new Vector3(bx - 3.16f, 2.48f, -32.34f), new Vector3(0.04f, 4.05f, 0.03f), mat.LedCyan, Vector3.zero, false, false);
+                CreateBox(bay.transform, "LedGrooveRight", new Vector3(bx + 3.16f, 2.48f, -32.34f), new Vector3(0.04f, 4.05f, 0.03f), mat.LedEmerald, Vector3.zero, false, false);
+                CreateBox(bay.transform, "SpotlightValance", new Vector3(bx, 4.66f, -32.12f), new Vector3(6.5f, 0.14f, 0.56f), mat.Gunmetal, Vector3.zero, false, false);
+                CreateSpotlightCanister(bay.transform, "SpotLeft", new Vector3(bx - 1.7f, 4.52f, -31.93f), new Vector3(28f, 180f, 0f), mat);
+                CreateSpotlightCanister(bay.transform, "SpotRight", new Vector3(bx + 1.7f, 4.52f, -31.93f), new Vector3(28f, 180f, 0f), mat);
+            }
+
+            // Welcome Banner above Expo Entrance (visible looking back toward Cabin, plus directional sign at South Gallery)
+            CreateCompactBanner(
+                shell.transform,
+                "ExpoGalleryHeaderBanner",
+                new Vector3(0f, 5.45f, -32.22f),
+                new Vector3(0f, 180f, 0f),
+                new Vector2(8.80f, 0.58f),
+                new Color(0.20f, 0.84f, 0.62f, 1f),
+                "CREATOR EXPO & FEATURE GALLERY  |  VR-VIDEO v2.5.0",
+                "Boards 01-08  |  Comparison Matrix  |  Creator I/O Labs  |  3D Prefab Hardware Showroom",
+                mat);
+
+            // 2 Spatial Audio Monitors dedicated to Expo Zone (expoSpeakers[])
+            AudioSource expL = BuildStudioMonitorStack(expo.transform, "ExpoSpeakerLeft", new Vector3(-9.60f, 0f, -31.40f), 162f, mat.LedCyan, mat);
+            AudioSource expR = BuildStudioMonitorStack(expo.transform, "ExpoSpeakerRight", new Vector3(9.60f, 0f, -31.40f), -162f, mat.LedEmerald, mat);
+            if (expoSpeakerSources != null)
+            {
+                if (expL != null) expoSpeakerSources.Add(expL);
+                if (expR != null) expoSpeakerSources.Add(expR);
+            }
+
+            return expo;
+        }
+
+        private static Text BuildFourZoneTeleporterStand(
+            Transform envParent,
+            VRVideoTestWorldDirector director,
+            MaterialPalette mat)
+        {
+            GameObject stand = new GameObject("FourZoneQuickTeleporterStand");
+            stand.transform.SetParent(envParent, false);
+            stand.transform.localPosition = new Vector3(-2.75f, 0f, -8.35f);
+            stand.transform.localRotation = Quaternion.Euler(0f, -25f, 0f);
+
+            // Sleek walnut & gunmetal quick-teleport kiosk near Spawn
+            CreateBox(stand.transform, "Plinth", new Vector3(0f, 0.04f, 0f), new Vector3(1.14f, 0.08f, 0.46f), mat.BezelDark, Vector3.zero, true, true);
+            CreateBox(stand.transform, "PlinthLed", new Vector3(0f, 0.02f, -0.235f), new Vector3(1.04f, 0.02f, 0.015f), mat.LedCyan, Vector3.zero, false, false);
+            CreateBox(stand.transform, "Pedestal", new Vector3(0f, 0.50f, 0.02f), new Vector3(0.90f, 0.84f, 0.30f), mat.Gunmetal, Vector3.zero, true, true);
+            CreateBox(stand.transform, "WalnutTrimL", new Vector3(-0.49f, 0.50f, 0.02f), new Vector3(0.08f, 0.88f, 0.38f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(stand.transform, "WalnutTrimR", new Vector3(0.49f, 0.50f, 0.02f), new Vector3(0.08f, 0.88f, 0.38f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(stand.transform, "TopShelf", new Vector3(0f, 0.94f, 0f), new Vector3(1.12f, 0.05f, 0.44f), mat.ObsidianStage, Vector3.zero, true, true);
+
+            CreateCompactBanner(
+                stand.transform,
+                "TeleporterPlaque",
+                new Vector3(0f, 0.50f, -0.145f),
+                Vector3.zero,
+                new Vector2(0.82f, 0.24f),
+                new Color(0.22f, 0.78f, 0.98f, 1f),
+                "4-ROOM TELEPORTER",
+                "Instant Jump + Zone Audio",
+                mat);
+
+            GameObject holder = new GameObject("TeleporterPanelHolder");
+            holder.transform.SetParent(stand.transform, false);
+            holder.transform.localPosition = new Vector3(0f, 1.28f, 0.03f);
+            holder.transform.localRotation = Quaternion.Euler(20f, 0f, 0f);
+
+            const float ppm = 600f;
+            const float panelW = 1.04f;
+            const float panelH = 0.58f;
+            float pxW = panelW * ppm;
+            float pxH = panelH * ppm;
+
+            CreateBox(holder.transform, "PanelBezel", new Vector3(0f, 0f, 0.024f), new Vector3(panelW + 0.06f, panelH + 0.06f, 0.036f), mat.BezelDark, Vector3.zero, false, true);
+            CreateBox(holder.transform, "PanelTopLed", new Vector3(0f, panelH * 0.5f + 0.034f, 0.004f), new Vector3(panelW * 0.88f, 0.016f, 0.016f), mat.LedCyan, Vector3.zero, false, false);
+
+            GameObject canvasObj = new GameObject("TeleporterCanvas");
+            canvasObj.transform.SetParent(holder.transform, false);
+            canvasObj.transform.localPosition = Vector3.zero;
+            canvasObj.transform.localRotation = Quaternion.identity;
+            canvasObj.transform.localScale = new Vector3(1f / ppm, 1f / ppm, 1f / ppm);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform rt = canvasObj.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(pxW, pxH);
+            canvasObj.AddComponent<GraphicRaycaster>();
+            canvasObj.AddComponent<VRCUiShape>();
+
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.045f, 0.068f, 0.120f, 0.98f);
+
+            Color cyan = new Color(0.22f, 0.78f, 0.98f, 1f);
+            CreateUiRectImage(canvasObj.transform, "TopStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -10f), Vector2.zero, cyan);
+
+            CreateBoardText(
+                canvasObj.transform,
+                "Header",
+                "JUMP TO ZONE  |  4-ROOM QUICK-TELEPORT",
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(16f, -52f),
+                new Vector2(-16f, -12f),
+                22f,
+                cyan,
+                FontStyles.Bold,
+                TextAlignmentOptions.Center,
+                true,
+                14f,
+                24f);
+
+            GameObject statusStrip = new GameObject("ZoneStatusStrip");
+            statusStrip.transform.SetParent(canvasObj.transform, false);
+            RectTransform statusRt = statusStrip.AddComponent<RectTransform>();
+            statusRt.anchorMin = new Vector2(0f, 1f);
+            statusRt.anchorMax = new Vector2(1f, 1f);
+            statusRt.offsetMin = new Vector2(18f, -100f);
+            statusRt.offsetMax = new Vector2(-18f, -56f);
+            Image statusBg = statusStrip.AddComponent<Image>();
+            statusBg.color = new Color(0.08f, 0.13f, 0.22f, 1f);
+
+            Text activeZoneText = CreateLegacyUiText(
+                statusStrip.transform,
+                "ActiveZoneLabel",
+                "Audio Focus: Cozy Cabin",
+                Vector2.zero,
+                Vector2.one,
+                new Color(0.46f, 0.94f, 0.76f, 1f),
+                18);
+
+            VRC.Udon.UdonBehaviour directorUdon = director != null
+                ? UdonSharpEditorUtility.GetBackingUdonBehaviour(director)
+                : null;
+
+            string[] labels = new string[] { "Cozy Cabin", "Private Cinema", "EDM Superclub", "Creator Expo" };
+            string[] events = new string[] { "TeleportToCabin", "TeleportToCinema", "TeleportToDisco", "TeleportToExpo" };
+            Color[] colors = new Color[]
+            {
+                new Color(0.46f, 0.28f, 0.12f, 1f),
+                new Color(0.48f, 0.14f, 0.20f, 1f),
+                new Color(0.10f, 0.36f, 0.58f, 1f),
+                new Color(0.10f, 0.46f, 0.34f, 1f)
+            };
+
+            float padX = 20f;
+            float gapX = 14f;
+            float gapY = 12f;
+            float btnW = (pxW - padX * 2f - gapX) * 0.5f;
+            float btnH = 82f;
+            float row0Y = pxH * 0.5f - 114f - btnH * 0.5f;
+
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int row = i / 2;
+                int col = i % 2;
+                float x = -pxW * 0.5f + padX + col * (btnW + gapX) + btnW * 0.5f;
+                float y = row0Y - row * (btnH + gapY);
+                CreateDmxConsoleButton(
+                    canvasObj.transform,
+                    "TeleportBtn_" + i,
+                    labels[i],
+                    new Vector2(x, y),
+                    new Vector2(btnW, btnH),
+                    colors[i],
+                    directorUdon,
+                    events[i]);
+            }
+
+            CreateBoardText(
+                canvasObj.transform,
+                "Footer",
+                "Local Spatial Audio Isolation Auto-Switches Per Room",
+                new Vector2(0f, 0f),
+                new Vector2(1f, 0f),
+                new Vector2(14f, 8f),
+                new Vector2(-14f, 38f),
+                15f,
+                new Color(0.72f, 0.82f, 0.94f, 1f),
+                FontStyles.Normal,
+                TextAlignmentOptions.Center,
+                true,
+                11f,
+                16f);
+
+            return activeZoneText;
+        }
+
+        private static Text BuildMirrorPair(
+            Transform envParent,
+            string name,
+            Vector3 localPos,
+            Vector3 localEuler,
+            Vector2 mirrorSize,
+            bool warmWoodFrame,
+            VRVideoTestWorldDirector director,
+            string cycleMethodName,
+            MaterialPalette mat,
+            out GameObject mirrorLowObj,
+            out GameObject mirrorHighObj)
+        {
+            GameObject root = new GameObject(name);
+            root.transform.SetParent(envParent, false);
+            root.transform.localPosition = localPos;
+            root.transform.localRotation = Quaternion.Euler(localEuler);
+
+            Material outerMat = warmWoodFrame ? mat.WalnutTrim : mat.Gunmetal;
+            Material accentLed = warmWoodFrame ? mat.LedWarmGold : mat.LedCyan;
+            Color accentColor = warmWoodFrame ? new Color(0.98f, 0.72f, 0.24f, 1f) : new Color(0.18f, 0.86f, 1.00f, 1f);
+
+            float centerY = mirrorSize.y * 0.5f + 0.52f;
+            Material darkGlassMat = (mat.TestWorldProps != null && mat.TestWorldProps.ContainsKey("TW_Mat_Obsidian"))
+                ? mat.TestWorldProps["TW_Mat_Obsidian"]
+                : mat.BezelDark;
+
+            // Sleek architectural frame + smoked glass backing (visible cleanly when Mirror = Off)
+            CreateBox(root.transform, "MirrorBacking", new Vector3(0f, centerY, 0.045f), new Vector3(mirrorSize.x + 0.16f, mirrorSize.y + 0.16f, 0.05f), mat.BezelDark, Vector3.zero, true, true);
+            CreateBox(root.transform, "SmokedGlassPane", new Vector3(0f, centerY, 0.012f), new Vector3(mirrorSize.x, mirrorSize.y, 0.015f), darkGlassMat, Vector3.zero, false, false);
+            CreateBox(root.transform, "FrameTop", new Vector3(0f, centerY + mirrorSize.y * 0.5f + 0.07f, 0.01f), new Vector3(mirrorSize.x + 0.26f, 0.14f, 0.12f), outerMat, Vector3.zero, false, false);
+            CreateBox(root.transform, "FrameBottom", new Vector3(0f, centerY - mirrorSize.y * 0.5f - 0.07f, 0.01f), new Vector3(mirrorSize.x + 0.26f, 0.14f, 0.12f), outerMat, Vector3.zero, false, false);
+            CreateBox(root.transform, "FrameLeft", new Vector3(-mirrorSize.x * 0.5f - 0.07f, centerY, 0.01f), new Vector3(0.14f, mirrorSize.y + 0.14f, 0.12f), outerMat, Vector3.zero, false, false);
+            CreateBox(root.transform, "FrameRight", new Vector3(mirrorSize.x * 0.5f + 0.07f, centerY, 0.01f), new Vector3(0.14f, mirrorSize.y + 0.14f, 0.12f), outerMat, Vector3.zero, false, false);
+            CreateBox(root.transform, "FrameLedTop", new Vector3(0f, centerY + mirrorSize.y * 0.5f + 0.005f, -0.052f), new Vector3(mirrorSize.x * 0.92f, 0.022f, 0.016f), accentLed, Vector3.zero, false, false);
+            if (!warmWoodFrame)
+            {
+                CreateBox(root.transform, "FrameLedBottom", new Vector3(0f, centerY - mirrorSize.y * 0.5f - 0.005f, -0.052f), new Vector3(mirrorSize.x * 0.92f, 0.022f, 0.016f), accentLed, Vector3.zero, false, false);
+                CreateBox(root.transform, "FrameLedLeft", new Vector3(-mirrorSize.x * 0.5f - 0.005f, centerY, -0.052f), new Vector3(0.022f, mirrorSize.y * 0.92f, 0.016f), accentLed, Vector3.zero, false, false);
+                CreateBox(root.transform, "FrameLedRight", new Vector3(mirrorSize.x * 0.5f + 0.005f, centerY, -0.052f), new Vector3(0.022f, mirrorSize.y * 0.92f, 0.016f), accentLed, Vector3.zero, false, false);
+            }
+            CreateBox(root.transform, "MirrorPlinth", new Vector3(0f, 0.22f, 0.03f), new Vector3(mirrorSize.x + 0.22f, 0.44f, 0.18f), outerMat, Vector3.zero, true, true);
+            CreateCompactBanner(
+                root.transform,
+                name + "_TopSign",
+                new Vector3(0f, centerY + mirrorSize.y * 0.5f + 0.25f, -0.02f),
+                Vector3.zero,
+                new Vector2(1.65f, 0.24f),
+                accentColor,
+                warmWoodFrame ? "CABIN AVATAR MIRROR" : "CLUB AVATAR MIRROR",
+                "Toggle: Off / Low (Players) / High (Full)",
+                mat);
+
+            // Instantiate 2 VRCMirror.prefab quads (Low = 512 Players only, High = 1024 Full), starting OFF for Quest/FPS safety
+            mirrorLowObj = InstantiateConfiguredMirrorQuad(
+                root.transform,
+                name + "_Low",
+                new Vector3(0f, centerY, -0.012f),
+                mirrorSize,
+                512,
+                (1 << 9) | (1 << 10) | (1 << 18));
+            mirrorLowObj.SetActive(false);
+
+            mirrorHighObj = InstantiateConfiguredMirrorQuad(
+                root.transform,
+                name + "_High",
+                new Vector3(0f, centerY, -0.014f),
+                mirrorSize,
+                1024,
+                -1);
+            mirrorHighObj.SetActive(false);
+
+            // Side interactive Mirror Control Pedestal (Off / Low Players / High Full)
+            float sideX = mirrorSize.x * 0.5f + 0.44f;
+            CreateBox(root.transform, "MirrorStandPost", new Vector3(sideX, 0.56f, -0.08f), new Vector3(0.10f, 1.12f, 0.10f), mat.Gunmetal, Vector3.zero, true, false);
+            CreateBox(root.transform, "MirrorStandBase", new Vector3(sideX, 0.03f, -0.08f), new Vector3(0.32f, 0.06f, 0.32f), outerMat, Vector3.zero, true, false);
+
+            GameObject ctrlHolder = new GameObject("MirrorControlHolder");
+            ctrlHolder.transform.SetParent(root.transform, false);
+            ctrlHolder.transform.localPosition = new Vector3(sideX, 1.16f, -0.10f);
+            ctrlHolder.transform.localRotation = Quaternion.Euler(18f, 0f, 0f);
+
+            const float ppm = 600f;
+            const float cw = 0.52f;
+            const float ch = 0.34f;
+            float pxW = cw * ppm;
+            float pxH = ch * ppm;
+            CreateBox(ctrlHolder.transform, "CtrlBezel", new Vector3(0f, 0f, 0.02f), new Vector3(cw + 0.04f, ch + 0.04f, 0.03f), mat.BezelDark, Vector3.zero, false, false);
+
+            GameObject canvasObj = new GameObject(name + "_ControlCanvas");
+            canvasObj.transform.SetParent(ctrlHolder.transform, false);
+            canvasObj.transform.localScale = new Vector3(1f / ppm, 1f / ppm, 1f / ppm);
+
+            Canvas c = canvasObj.AddComponent<Canvas>();
+            c.renderMode = RenderMode.WorldSpace;
+            RectTransform rt = canvasObj.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(pxW, pxH);
+            canvasObj.AddComponent<GraphicRaycaster>();
+            canvasObj.AddComponent<VRCUiShape>();
+
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.05f, 0.075f, 0.13f, 0.98f);
+            CreateUiRectImage(canvasObj.transform, "TopStrip", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -8f), Vector2.zero, accentColor);
+
+            CreateBoardText(
+                canvasObj.transform,
+                "Header",
+                "AVATAR MIRROR",
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(10f, -44f),
+                new Vector2(-10f, -10f),
+                20f,
+                accentColor,
+                FontStyles.Bold,
+                TextAlignmentOptions.Center,
+                true,
+                14f,
+                22f);
+
+            GameObject labelBox = new GameObject("StateBox");
+            labelBox.transform.SetParent(canvasObj.transform, false);
+            RectTransform lrt = labelBox.AddComponent<RectTransform>();
+            lrt.anchorMin = new Vector2(0.06f, 0.44f);
+            lrt.anchorMax = new Vector2(0.94f, 0.72f);
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+            Image lBg = labelBox.AddComponent<Image>();
+            lBg.color = new Color(0.09f, 0.13f, 0.22f, 1f);
+
+            Text stateLabel = CreateLegacyUiText(
+                labelBox.transform,
+                "MirrorStateLabel",
+                "Mirror: Off",
+                Vector2.zero,
+                Vector2.one,
+                Color.white,
+                18);
+
+            VRC.Udon.UdonBehaviour directorUdon = director != null
+                ? UdonSharpEditorUtility.GetBackingUdonBehaviour(director)
+                : null;
+            CreateDmxConsoleButton(
+                canvasObj.transform,
+                "CycleMirrorBtn",
+                "Cycle: Off / Low / High",
+                new Vector2(0f, -pxH * 0.28f),
+                new Vector2(pxW - 32f, 64f),
+                new Color(0.12f, 0.42f, 0.56f, 1f),
+                directorUdon,
+                cycleMethodName);
+
+            return stateLabel;
+        }
+
+        private static GameObject InstantiateConfiguredMirrorQuad(
+            Transform parent,
+            string quadName,
+            Vector3 localPos,
+            Vector2 mirrorSize,
+            int targetResolution,
+            int reflectLayerMask)
+        {
+            GameObject mirrorPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VrcMirrorPrefabPath);
+            GameObject obj;
+            if (mirrorPrefab != null)
+            {
+                obj = (GameObject)PrefabUtility.InstantiatePrefab(mirrorPrefab);
+                obj.transform.SetParent(parent, false);
+            }
+            else
+            {
+                obj = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                obj.transform.SetParent(parent, false);
+            }
+
+            obj.name = quadName;
+            obj.transform.localPosition = localPos;
+            obj.transform.localRotation = Quaternion.identity;
+            obj.transform.localScale = new Vector3(mirrorSize.x, mirrorSize.y, 1f);
+            obj.isStatic = false;
+            GameObjectUtility.SetStaticEditorFlags(obj, (StaticEditorFlags)0);
+
+            Component mirrorComp = obj.GetComponent("VRCMirrorReflection");
+            if (mirrorComp != null)
+            {
+                SerializedObject so = new SerializedObject(mirrorComp);
+                SerializedProperty layersProp = so.FindProperty("m_ReflectLayers");
+                if (layersProp != null)
+                {
+                    layersProp.intValue = reflectLayerMask;
+                }
+                SerializedProperty resProp = so.FindProperty("mirrorResolution");
+                if (resProp != null)
+                {
+                    resProp.intValue = targetResolution;
+                }
+                so.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(mirrorComp);
+            }
+            return obj;
+        }
+
+        private static void AddSeatStationToObject(
+            GameObject targetObj,
+            Vector3 enterLocalPos,
+            Vector3 enterLocalEuler,
+            Vector3 exitLocalPos,
+            string interactPrompt,
+            bool ensureCollider)
+        {
+            if (targetObj == null) return;
+
+            if (ensureCollider && targetObj.GetComponent<Collider>() == null)
+            {
+                BoxCollider col = targetObj.AddComponent<BoxCollider>();
+                col.size = new Vector3(0.75f, 0.85f, 0.75f);
+                col.center = new Vector3(0f, 0.42f, 0f);
+            }
+
+            GameObject enterObj = new GameObject("SeatEnter");
+            enterObj.transform.SetParent(targetObj.transform, false);
+            enterObj.transform.localPosition = enterLocalPos;
+            enterObj.transform.localRotation = Quaternion.Euler(enterLocalEuler);
+
+            GameObject exitObj = new GameObject("SeatExit");
+            exitObj.transform.SetParent(targetObj.transform, false);
+            exitObj.transform.localPosition = exitLocalPos;
+            exitObj.transform.localRotation = enterObj.transform.localRotation;
+
+            VRC.SDK3.Components.VRCStation station = targetObj.GetComponent<VRC.SDK3.Components.VRCStation>();
+            if (station == null)
+            {
+                station = targetObj.AddComponent<VRC.SDK3.Components.VRCStation>();
+            }
+            station.stationEnterPlayerLocation = enterObj.transform;
+            station.stationExitPlayerLocation = exitObj.transform;
+            station.seated = true;
+            station.canUseStationFromStation = true;
+            station.disableStationExit = false;
+
+            VRVideoSeatStation seatBehaviour = targetObj.GetComponent<VRVideoSeatStation>();
+            if (seatBehaviour == null)
+            {
+                seatBehaviour = targetObj.AddUdonSharpComponent<VRVideoSeatStation>();
+            }
+            seatBehaviour.targetStation = station;
+            seatBehaviour.seatInteractionText = interactPrompt;
+            UdonSharpEditorUtility.CopyProxyToUdon(seatBehaviour);
+            EditorUtility.SetDirty(seatBehaviour);
+        }
+
+        private static void BuildCinemaRowMarker(
+            Transform parent,
+            string name,
+            Vector3 pos,
+            string rowText,
+            Color accentColor,
+            MaterialPalette mat)
+        {
+            GameObject marker = new GameObject(name);
+            marker.transform.SetParent(parent, false);
+            marker.transform.localPosition = pos;
+
+            CreateBox(marker.transform, "Post", new Vector3(0f, 0.47f, 0f), new Vector3(0.08f, 0.94f, 0.08f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(marker.transform, "GlowTrim", new Vector3(0f, 0.95f, -0.04f), new Vector3(0.36f, 0.035f, 0.04f), mat.LedWarmGold, Vector3.zero, false, false);
+            CreateCompactBanner(
+                marker.transform,
+                name + "_Plaque",
+                new Vector3(0f, 1.04f, -0.04f),
+                Vector3.zero,
+                new Vector2(0.42f, 0.18f),
+                accentColor,
+                rowText,
+                null,
+                mat);
+        }
+
+        private static void BuildConcessionCounterProps(Transform concParent, MaterialPalette mat)
+        {
+            GameObject props = new GameObject("ConcessionProps");
+            props.transform.SetParent(concParent, false);
+            props.transform.localPosition = new Vector3(0.54f, 0.92f, 0.06f);
+
+            Material redMat = (mat.TestWorldProps != null && mat.TestWorldProps.ContainsKey("TW_Mat_CinemaVelvet"))
+                ? mat.TestWorldProps["TW_Mat_CinemaVelvet"]
+                : mat.PillowAmber;
+            Material butterMat = mat.LedWarmGold;
+            Material cupMat = mat.BezelDark;
+            Material lidMat = mat.BrassAccent;
+
+            // 2 Popcorn Tubs (striped box + butter-gold popcorn mound)
+            float[] tubXs = new float[] { -0.28f, 0.02f };
+            for (int i = 0; i < tubXs.Length; i++)
+            {
+                GameObject tub = new GameObject("PopcornTub_" + (i + 1));
+                tub.transform.SetParent(props.transform, false);
+                tub.transform.localPosition = new Vector3(tubXs[i], 0f, i == 0 ? 0.04f : -0.05f);
+                CreateBox(tub.transform, "TubBody", new Vector3(0f, 0.105f, 0f), new Vector3(0.16f, 0.21f, 0.16f), redMat, Vector3.zero, false, true);
+                CreateBox(tub.transform, "TubStripe", new Vector3(0f, 0.105f, 0f), new Vector3(0.166f, 0.06f, 0.166f), mat.LedSoftWhite, Vector3.zero, false, false);
+                CreateBox(tub.transform, "PopcornCore", new Vector3(0f, 0.22f, 0f), new Vector3(0.14f, 0.06f, 0.14f), butterMat, Vector3.zero, false, false);
+                CreateBox(tub.transform, "PopcornTop", new Vector3(0.02f, 0.255f, -0.01f), new Vector3(0.09f, 0.045f, 0.09f), butterMat, new Vector3(12f, 25f, 8f), false, false);
+            }
+
+            // 2 Cinema Beverage Cups with Brass Lids & Straws
+            float[] cupXs = new float[] { 0.30f, 0.48f };
+            for (int i = 0; i < cupXs.Length; i++)
+            {
+                GameObject cup = new GameObject("BeverageCup_" + (i + 1));
+                cup.transform.SetParent(props.transform, false);
+                cup.transform.localPosition = new Vector3(cupXs[i], 0f, i == 0 ? 0.02f : -0.08f);
+                CreateBox(cup.transform, "CupBody", new Vector3(0f, 0.095f, 0f), new Vector3(0.095f, 0.19f, 0.095f), cupMat, Vector3.zero, false, true);
+                CreateBox(cup.transform, "CupBand", new Vector3(0f, 0.105f, 0f), new Vector3(0.099f, 0.03f, 0.099f), i == 0 ? mat.LedCyan : mat.LedMagenta, Vector3.zero, false, false);
+                CreateBox(cup.transform, "CupLid", new Vector3(0f, 0.198f, 0f), new Vector3(0.106f, 0.02f, 0.106f), lidMat, Vector3.zero, false, false);
+                CreateBox(cup.transform, "Straw", new Vector3(0.015f, 0.25f, 0f), new Vector3(0.012f, 0.11f, 0.012f), mat.LedSoftWhite, new Vector3(0f, 0f, -12f), false, false);
+            }
+        }
+
+        private static Transform CreateTeleportTarget(Transform parent, string name, Vector3 pos, Vector3 euler)
+        {
+            GameObject target = new GameObject(name);
+            target.transform.SetParent(parent, false);
+            target.transform.localPosition = pos;
+            target.transform.localRotation = Quaternion.Euler(euler);
+            return target.transform;
+        }
+
+        private static void ConfigureZoneLightBakeModes(Transform lightingRoot, Light hearthFireLight, Light cinemaHouseLight)
+        {
+            Light[] lights = lightingRoot.GetComponentsInChildren<Light>(true);
+            for (int i = 0; i < lights.Length; i++)
+            {
+                Light l = lights[i];
+                if (l == null) continue;
+                if (l == hearthFireLight || l == cinemaHouseLight)
+                {
+                    l.lightmapBakeType = LightmapBakeType.Realtime;
+                }
+                else
+                {
+                    l.lightmapBakeType = LightmapBakeType.Mixed;
+                }
+            }
+        }
+
+        private static void CreateBakedFillLight(Transform parent, string name, Vector3 pos, Color color, float intensity, float range)
+        {
+            GameObject obj = new GameObject(name);
+            obj.transform.SetParent(parent, false);
+            obj.transform.localPosition = pos;
+            Light l = obj.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.lightmapBakeType = LightmapBakeType.Baked;
+            l.color = color;
+            l.intensity = intensity;
+            l.range = range;
+            l.shadows = LightShadows.None;
+        }
+
+        private static void CreateZoneReflectionProbe(Transform parent, string name, Vector3 pos, Vector3 size)
+        {
+            GameObject obj = new GameObject(name);
+            obj.transform.SetParent(parent, false);
+            obj.transform.localPosition = pos;
+            ReflectionProbe probe = obj.AddComponent<ReflectionProbe>();
+            probe.mode = ReflectionProbeMode.Baked;
+            probe.boxProjection = true;
+            probe.size = size;
+            probe.resolution = 128;
+            probe.importance = 2;
+            probe.backgroundColor = new Color(0.05f, 0.06f, 0.09f, 1f);
+            probe.clearFlags = ReflectionProbeClearFlags.SolidColor;
+            probe.cullingMask = -1;
+        }
+
+        private static void ConfigureAndBakeSceneLighting()
+        {
+            Lightmapping.giWorkflowMode = Lightmapping.GIWorkflowMode.OnDemand;
+            LightmapEditorSettings.lightmapper = LightmapEditorSettings.Lightmapper.ProgressiveCPU;
+            LightmapEditorSettings.lightmapsMode = LightmapsMode.NonDirectional;
+            LightmapEditorSettings.bakeResolution = 10f;
+            LightmapEditorSettings.directSampleCount = 8;
+            LightmapEditorSettings.indirectSampleCount = 32;
+            LightmapEditorSettings.bounces = 2;
+            LightmapEditorSettings.enableAmbientOcclusion = true;
+            LightmapEditorSettings.aoMaxDistance = 1.2f;
+            LightmapEditorSettings.maxAtlasSize = 1024;
+
+            System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+            bool ok = Lightmapping.Bake();
+            sw.Stop();
+            Debug.Log("[VRVideoTestWorld] Lightmapping.Bake() finished=" + ok +
+                " in " + sw.Elapsed.TotalSeconds.ToString("F1") + "s" +
+                ", lightmaps=" + LightmapSettings.lightmaps.Length +
+                ", reflectionProbes=" + UnityEngine.Object.FindObjectsOfType<ReflectionProbe>().Length);
         }
 
         private static void EnsureFolders()
