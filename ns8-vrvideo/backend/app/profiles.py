@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -12,6 +11,7 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from . import MAX_WORLD_PROFILES
+from .branding_store import DiskBrandingStore
 from .community import sanitize_text
 from .models import utc_now_iso
 
@@ -93,7 +93,7 @@ class WorldProfileManager:
         self.profiles_dir = self.data_dir / "profiles"
         self.max_profiles = max(1, min(int(max_profiles), MAX_WORLD_PROFILES))
         self._profiles: dict[str, WorldProfile] = {}
-        self._branding_cache: dict[str, tuple[tuple[int, int], str]] = {}
+        self._branding_stores: dict[str, DiskBrandingStore] = {}
         self.load()
 
     def load(self) -> None:
@@ -144,6 +144,29 @@ class WorldProfileManager:
             return None
         return candidate
 
+    def _get_or_create_branding_store(self, clean_slug: str) -> DiskBrandingStore | None:
+        pdir = self._safe_profile_dir(clean_slug)
+        if pdir is None:
+            return None
+        store = self._branding_stores.get(clean_slug)
+        if store is None:
+            store = DiskBrandingStore(
+                pdir / "branding",
+                image_path=pdir / "idle-branding.jpg",
+                allow_inherit_venue=True,
+            )
+            self._branding_stores[clean_slug] = store
+        return store
+
+    def _require_branding_store(self, slug: str) -> DiskBrandingStore:
+        clean = validate_profile_slug(slug)
+        if clean not in self._profiles:
+            raise ProfileError(f"World profile '{clean}' not found.", status_code=404)
+        store = self._get_or_create_branding_store(clean)
+        if store is None:
+            raise ProfileError("Invalid profile path.", status_code=400)
+        return store
+
     def get_branding_path(self, slug: str) -> Path | None:
         clean = (slug or "").strip().lower()
         pdir = self._safe_profile_dir(clean)
@@ -153,31 +176,80 @@ class WorldProfileManager:
 
     def get_branding_info(self, slug: str) -> tuple[bool, str]:
         clean = (slug or "").strip().lower()
-        path = self.get_branding_path(clean)
-        if path is None:
+        store = self._get_or_create_branding_store(clean)
+        if store is None:
             return False, ""
-        try:
-            st = path.stat()
-            if not path.is_file() or st.st_size <= 0:
-                self._branding_cache.pop(clean, None)
-                return False, ""
-            sig = (st.st_mtime_ns, st.st_size)
-            cached = self._branding_cache.get(clean)
-            if cached is not None and cached[0] == sig and cached[1]:
-                return True, cached[1]
-            ver = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
-            self._branding_cache[clean] = (sig, ver)
-            return True, ver
-        except OSError:
-            self._branding_cache.pop(clean, None)
-            return False, ""
+        return store.get_info()
+
+    def get_branding_state(self, slug: str) -> dict[str, Any]:
+        return self._require_branding_store(slug).get_state()
+
+    def get_branding_slot(self, slug: str, slot: str) -> tuple[bytes, str, str] | None:
+        return self._require_branding_store(slug).get_slot(slot)
+
+    def get_effective_branding_bundle(
+        self,
+        slug: str,
+        global_store: DiskBrandingStore,
+    ) -> dict[str, Any]:
+        """Resolve effective idle branding & theme fields with field-level Global fallback."""
+        store = self._require_branding_store(slug)
+        p_state = store.get_state()
+        g_state = global_store.get_state()
+        if p_state["hasIdleBranding"]:
+            has_branding = True
+            branding_version = p_state["idleBrandingVersion"]
+            branding_layout = p_state["brandingLayout"]
+            image_path: Path | None = store.image_path
+            image_from_profile = True
+        else:
+            has_branding = g_state["hasIdleBranding"]
+            branding_version = g_state["idleBrandingVersion"]
+            branding_layout = g_state["brandingLayout"]
+            image_path = global_store.image_path if g_state["hasIdleBranding"] else None
+            image_from_profile = False
+        return {
+            "hasIdleBranding": has_branding,
+            "idleBrandingVersion": branding_version,
+            "idleBrandingLayout": branding_layout,
+            "imagePath": image_path,
+            "imageFromProfile": image_from_profile,
+            "defaultVenueMode": p_state["venueMode"] or g_state["venueMode"] or "default",
+            "defaultBrandColorA": p_state["brandColorA"] or g_state["brandColorA"],
+            "defaultBrandColorB": p_state["brandColorB"] or g_state["brandColorB"],
+            "defaultEventTitle": p_state["eventTitle"] or g_state["eventTitle"],
+            "defaultEventTicker": p_state["eventTicker"] or g_state["eventTicker"],
+        }
 
     def _format_profile(self, prof: WorldProfile) -> dict[str, Any]:
-        has_b, b_ver = self.get_branding_info(prof.slug)
+        store = self._get_or_create_branding_store(prof.slug)
+        if store is not None:
+            state = store.get_state()
+        else:
+            state = {
+                "hasIdleBranding": False,
+                "idleBrandingVersion": "",
+                "brandingLayout": "single",
+                "venueMode": "",
+                "brandColorA": "",
+                "brandColorB": "",
+                "eventTitle": "",
+                "eventTicker": "",
+                "slots": [],
+                "slotVersions": {},
+            }
         return {
             **prof.model_dump(mode="json"),
-            "hasIdleBranding": has_b,
-            "idleBrandingVersion": b_ver,
+            "hasIdleBranding": state["hasIdleBranding"],
+            "idleBrandingVersion": state["idleBrandingVersion"],
+            "idleBrandingLayout": state["brandingLayout"],
+            "venueMode": state["venueMode"],
+            "brandColorA": state["brandColorA"],
+            "brandColorB": state["brandColorB"],
+            "eventTitle": state["eventTitle"],
+            "eventTicker": state["eventTicker"],
+            "brandingSlots": state["slots"],
+            "slotVersions": state["slotVersions"],
         }
 
     def list_profiles(self) -> list[dict[str, Any]]:
@@ -208,7 +280,7 @@ class WorldProfileManager:
         if clean not in self._profiles:
             return False
         self._profiles.pop(clean, None)
-        self._branding_cache.pop(clean, None)
+        self._branding_stores.pop(clean, None)
         self._save()
         pdir = self._safe_profile_dir(clean)
         if pdir is not None and pdir.exists():
@@ -216,35 +288,51 @@ class WorldProfileManager:
         return True
 
     def save_branding_bytes(self, slug: str, jpeg_bytes: bytes) -> str:
-        clean = validate_profile_slug(slug)
-        if clean not in self._profiles:
-            raise ProfileError(f"World profile '{clean}' not found.", status_code=404)
-        pdir = self._safe_profile_dir(clean)
-        if pdir is None:
-            raise ProfileError("Invalid profile path.", status_code=400)
-        pdir.mkdir(parents=True, exist_ok=True)
-        target = pdir / "idle-branding.jpg"
-        fd, tmp_name = tempfile.mkstemp(dir=str(pdir), prefix=".tmp-pbrand-", suffix=".jpg")
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(jpeg_bytes)
-            os.replace(tmp_name, target)
-        except Exception:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
-            raise
-        self._branding_cache.pop(clean, None)
-        _, ver = self.get_branding_info(clean)
-        return ver
+        return self._require_branding_store(slug).save_single_image(jpeg_bytes)
 
-    def delete_branding(self, slug: str) -> None:
-        clean = validate_profile_slug(slug)
-        if clean not in self._profiles:
-            raise ProfileError(f"World profile '{clean}' not found.", status_code=404)
-        path = self.get_branding_path(clean)
-        if path is not None:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
-        self._branding_cache.pop(clean, None)
+    def save_branding_atlas(
+        self,
+        slug: str,
+        *,
+        slot_updates: dict[str, bytes | str | None] | None = None,
+        clear_slots: list[str] | tuple[str, ...] | set[str] | None = None,
+        venue_mode: str | None = None,
+        brand_color_a: str | None = None,
+        brand_color_b: str | None = None,
+        event_title: str | None = None,
+        event_ticker: str | None = None,
+        ffmpeg_path: str | None = "auto",
+    ) -> dict[str, Any]:
+        return self._require_branding_store(slug).save_atlas(
+            slot_updates=slot_updates,
+            clear_slots=clear_slots,
+            venue_mode=venue_mode,
+            brand_color_a=brand_color_a,
+            brand_color_b=brand_color_b,
+            event_title=event_title,
+            event_ticker=event_ticker,
+            ffmpeg_path=ffmpeg_path,
+        )
+
+    def save_branding_meta(
+        self,
+        slug: str,
+        *,
+        venue_mode: str | None = None,
+        brand_color_a: str | None = None,
+        brand_color_b: str | None = None,
+        event_title: str | None = None,
+        event_ticker: str | None = None,
+        ffmpeg_path: str | None = "auto",
+    ) -> dict[str, Any]:
+        return self._require_branding_store(slug).save_meta(
+            venue_mode=venue_mode,
+            brand_color_a=brand_color_a,
+            brand_color_b=brand_color_b,
+            event_title=event_title,
+            event_ticker=event_ticker,
+            ffmpeg_path=ffmpeg_path,
+        )
+
+    def delete_branding(self, slug: str) -> dict[str, Any]:
+        return self._require_branding_store(slug).clear_all(keep_theme=False)

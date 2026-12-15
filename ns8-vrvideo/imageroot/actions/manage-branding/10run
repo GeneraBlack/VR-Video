@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import urllib.error
 import urllib.request
@@ -12,6 +13,7 @@ from pathlib import Path
 STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
 TOKEN_FILE = STATE_DATA_DIR / ".internal-token"
 BRANDING_FILE = STATE_DATA_DIR / "idle-branding.jpg"
+BRANDING_DIR = STATE_DATA_DIR / "branding"
 
 
 def _emit(payload: dict) -> None:
@@ -95,12 +97,37 @@ def _call_internal_api(
         return False, None, "Invalid JSON response from VR-Video backend.", False
 
 
-def _clear_local_branding_file() -> None:
+def _clear_local_branding_files() -> None:
     try:
         if BRANDING_FILE.exists():
             BRANDING_FILE.unlink()
     except OSError:
         pass
+    try:
+        if BRANDING_DIR.exists():
+            shutil.rmtree(BRANDING_DIR, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def _build_branding_body(data: dict, *, include_slots: bool) -> dict:
+    body: dict = {}
+    if include_slots:
+        for slot_key in ("logoBase64", "posterBase64", "bannerBase64"):
+            val = data.get(slot_key)
+            if isinstance(val, str) and val.strip():
+                body[slot_key] = val.strip()
+        clear_slots = data.get("clearSlots")
+        if isinstance(clear_slots, list):
+            body["clearSlots"] = [
+                str(item or "").strip().lower()
+                for item in clear_slots
+                if str(item or "").strip()
+            ]
+    for field in ("venueMode", "brandColorA", "brandColorB", "eventTitle", "eventTicker"):
+        if field in data and data[field] is not None:
+            body[field] = str(data[field])
+    return body
 
 
 def main() -> int:
@@ -113,8 +140,8 @@ def main() -> int:
     if not isinstance(data, dict):
         data = {}
 
-    action = str(data.get("action", "") or "").strip().lower()
-    if action not in ("upload", "clear"):
+    action = str(data.get("action", "get") or "get").strip().lower()
+    if action not in ("get", "save-studio", "save-meta", "upload", "clear"):
         _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "error": f"Unsupported manage-branding action: {action}"})
         return 0
 
@@ -138,15 +165,9 @@ def main() -> int:
             if not offline:
                 _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "error": err})
                 return 0
-        # Backend offline or not started yet: clean local file directly
-        _clear_local_branding_file()
+        # Backend offline or not started yet: clean local branding files directly
+        _clear_local_branding_files()
         _emit({"ok": True, "hasIdleBranding": BRANDING_FILE.exists(), "offlineFallback": True})
-        return 0
-
-    # action == "upload"
-    image_b64 = str(data.get("imageBase64", "") or "").strip()
-    if not image_b64:
-        _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "error": "Missing imageBase64 payload."})
         return 0
 
     if not port:
@@ -154,6 +175,59 @@ def main() -> int:
         return 0
     if not token:
         _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "offline": True, "error": "Internal API token not found (backend not started yet)."})
+        return 0
+
+    if action == "get":
+        ok, payload, err, offline = _call_internal_api(
+            "GET",
+            f"http://127.0.0.1:{port}/api/v1/internal/branding",
+            token,
+            timeout=10,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    if action == "save-studio":
+        ok, payload, err, offline = _call_internal_api(
+            "POST",
+            f"http://127.0.0.1:{port}/api/v1/internal/branding/atlas",
+            token,
+            body_dict=_build_branding_body(data, include_slots=True),
+            timeout=30,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    if action == "save-meta":
+        ok, payload, err, offline = _call_internal_api(
+            "POST",
+            f"http://127.0.0.1:{port}/api/v1/internal/branding/meta",
+            token,
+            body_dict=_build_branding_body(data, include_slots=False),
+            timeout=20,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    # action == "upload"
+    image_b64 = str(data.get("imageBase64", "") or "").strip()
+    if not image_b64:
+        _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "error": "Missing imageBase64 payload."})
         return 0
 
     ok, payload, err, offline = _call_internal_api(

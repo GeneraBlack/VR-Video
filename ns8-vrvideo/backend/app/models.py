@@ -22,6 +22,7 @@ RoomBrandingMode = Literal["global", "custom", "none"]
 BrandingLayout = Literal["single", "atlas2048"]
 BrandingSlotName = Literal["logo", "poster", "banner"]
 VenueMode = Literal["default", "club", "bar", "cinema", "karaoke", "panel", "expo"]
+ProfileVenueMode = Literal["", "default", "club", "bar", "cinema", "karaoke", "panel", "expo"]
 AutoDjMode = Literal["global", "custom", "off"]
 ErrorCode = Literal[
     "INVALID_URL",
@@ -83,6 +84,12 @@ class RemoteConfigPayload(BaseModel):
     preferredAudioLang: PreferredAudioLang = "auto"
     hasIdleBranding: bool = False
     idleBrandingVersion: str = ""
+    idleBrandingLayout: BrandingLayout = "single"
+    defaultVenueMode: VenueMode = "default"
+    defaultBrandColorA: str = ""
+    defaultBrandColorB: str = ""
+    defaultEventTitle: str = Field(default="", max_length=80)
+    defaultEventTicker: str = Field(default="", max_length=160)
     roomBrandingEnabled: bool = True
     roomBrandingRequirePin: bool = False
     radioDirectoryEnabled: bool = True
@@ -457,3 +464,23 @@ class CommunitySubmitRequest(BaseModel):
     mediaType: Literal["auto", "video", "audio", "live"] = "auto"
     submittedBy: str = Field(default="", max_length=40)
     passcode: str = Field(default="", max_length=128)
+
+
+class DefaultBrandingAtlasRequest(BaseModel):
+    logoBase64: str | None = None
+    posterBase64: str | None = None
+    bannerBase64: str | None = None
+    clearSlots: list[str] = Field(default_factory=list, max_length=3)
+    venueMode: ProfileVenueMode | None = None
+    brandColorA: str | None = Field(default=None, max_length=7)
+    brandColorB: str | None = Field(default=None, max_length=7)
+    eventTitle: str | None = Field(default=None, max_length=80)
+    eventTicker: str | None = Field(default=None, max_length=160)
+
+
+class DefaultBrandingMetaRequest(BaseModel):
+    venueMode: ProfileVenueMode | None = None
+    brandColorA: str | None = Field(default=None, max_length=7)
+    brandColorB: str | None = Field(default=None, max_length=7)
+    eventTitle: str | None = Field(default=None, max_length=80)
+    eventTicker: str | None = Field(default=None, max_length=160)

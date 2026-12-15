@@ -341,7 +341,7 @@ namespace VRVideoCore.Tests
                 "public Text statusSummaryText;",
                 "public Color defaultColorA = new Color(0.0f, 0.90f, 1.0f, 1.0f);",
                 "public Color defaultColorB = new Color(1.0f, 0.12f, 0.68f, 1.0f);",
-                "public string defaultEventTitle = \"VR-Video v2.6.0 Live Showcase\";",
+                "public string defaultEventTitle = \"VR-Video v2.7.0 Live Showcase\";",
                 "public string defaultEventTicker = \"Scan Web Remote QR to upload Logo, Poster, Banner, Colors & Venue Mode live in 60s!\";",
                 "public bool syncLightshowColors = true;",
                 "public bool syncLightshowPreset = true;",
@@ -406,6 +406,174 @@ namespace VRVideoCore.Tests
                     "Duplicate GUID " + guid + " found in " + meta + " (already used by " + (seenGuids.ContainsKey(guid) ? seenGuids[guid] : "") + ")");
                 seenGuids[guid] = meta;
             }
+        }
+
+        [Fact]
+        public void V270RemoteConfigDefaultBrandingAndThemeContracts()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string remotePath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoRemoteClient.cs");
+            string remoteSrc = File.ReadAllText(remotePath);
+
+            string[] requiredFields = new string[]
+            {
+                "[HideInInspector] public int remoteIdleBrandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;",
+                "[HideInInspector] public int remoteDefaultVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;",
+                "[HideInInspector] public string remoteDefaultBrandColorA = \"\";",
+                "[HideInInspector] public string remoteDefaultBrandColorB = \"\";",
+                "[HideInInspector] public string remoteDefaultEventTitle = \"\";",
+                "[HideInInspector] public string remoteDefaultEventTicker = \"\";"
+            };
+            foreach (string field in requiredFields)
+            {
+                Assert.Contains(field, remoteSrc);
+            }
+
+            int parseIdx = remoteSrc.IndexOf("private void ParseConfigJson(string json)", StringComparison.Ordinal);
+            Assert.True(parseIdx >= 0, "ParseConfigJson not found");
+            int nextParserIdx = remoteSrc.IndexOf("private void ParseCatalogJson(string json)", parseIdx, StringComparison.Ordinal);
+            Assert.True(nextParserIdx > parseIdx, "ParseCatalogJson not found after ParseConfigJson");
+            string parseBody = remoteSrc.Substring(parseIdx, nextParserIdx - parseIdx);
+
+            string[] requiredParseSnippets = new string[]
+            {
+                "ReadString(root, \"idleBrandingLayout\", \"single\")",
+                "ReadString(root, \"defaultVenueMode\", \"default\")",
+                "ReadString(root, \"defaultBrandColorA\", \"\")",
+                "ReadString(root, \"defaultBrandColorB\", \"\")",
+                "ReadString(root, \"defaultEventTitle\", \"\")",
+                "ReadString(root, \"defaultEventTicker\", \"\")",
+                "ReadString(feats, \"idleBrandingLayout\", null)",
+                "ReadString(feats, \"defaultVenueMode\", null)",
+                "ReadString(feats, \"defaultBrandColorA\", null)",
+                "ReadString(feats, \"defaultBrandColorB\", null)",
+                "ReadString(feats, \"defaultEventTitle\", null)",
+                "ReadString(feats, \"defaultEventTicker\", null)",
+                "VRVideoRules.ParseBrandingLayout(",
+                "VRVideoRules.ParseVenueMode(",
+                "VRVideoRules.TrimSyncedTitle(",
+                "NormalizeHexColor6(",
+                "core.HandleRemoteConfigUpdated();"
+            };
+            foreach (string snippet in requiredParseSnippets)
+            {
+                Assert.Contains(snippet, parseBody);
+            }
+            Assert.Contains("VRVideoRules.TryParseHexColor6(", remoteSrc);
+        }
+
+        [Fact]
+        public void V270PlayerCoreGlobalToRoomInheritanceAndWorldPinIsolationContracts()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string corePath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core", "VRVideoPlayerCore.cs");
+            string coreSrc = File.ReadAllText(corePath);
+
+            // 1. GetRoomBrandingLayout resolves Room NONE -> SINGLE, Room CUSTOM -> _syncedRoomBrandingLayout, else -> remoteIdleBrandingLayout when loaded
+            int layoutGetterIdx = coreSrc.IndexOf("public int GetRoomBrandingLayout()", StringComparison.Ordinal);
+            int venueGetterIdx = coreSrc.IndexOf("public int GetVenueMode()", StringComparison.Ordinal);
+            Assert.True(layoutGetterIdx >= 0 && venueGetterIdx > layoutGetterIdx);
+            string layoutGetterBody = coreSrc.Substring(layoutGetterIdx, venueGetterIdx - layoutGetterIdx);
+            Assert.Contains("_syncedRemoteRoom >= 0 && _syncedRoomBrandingMode == VRVideoRules.BRANDING_NONE", layoutGetterBody);
+            Assert.Contains("_syncedRemoteRoom >= 0 && _syncedRoomBrandingMode == VRVideoRules.BRANDING_CUSTOM", layoutGetterBody);
+            Assert.Contains("remoteClient != null && remoteClient.remoteConfigLoaded", layoutGetterBody);
+            Assert.Contains("remoteClient.remoteIdleBrandingLayout", layoutGetterBody);
+
+            // 2. Theme getters resolve Room Override -> remoteClient.remoteDefault* -> Safe Default
+            int texGetterIdx = coreSrc.IndexOf("public Texture2D GetCurrentIdleBrandingTexture()", StringComparison.Ordinal);
+            Assert.True(texGetterIdx > venueGetterIdx);
+            string themeGettersBody = coreSrc.Substring(venueGetterIdx, texGetterIdx - venueGetterIdx);
+            Assert.Contains("remoteClient.remoteDefaultVenueMode", themeGettersBody);
+            Assert.Contains("remoteClient.remoteDefaultBrandColorA", themeGettersBody);
+            Assert.Contains("remoteClient.remoteDefaultBrandColorB", themeGettersBody);
+            Assert.Contains("remoteClient.remoteDefaultEventTitle", themeGettersBody);
+            Assert.Contains("remoteClient.remoteDefaultEventTicker", themeGettersBody);
+
+            // 3. HandleRemoteRoomStateUpdated evaluates WorldPIN purely on raw roomState* fields and does not force SINGLE in BRANDING_GLOBAL
+            int roomUpdateIdx = coreSrc.IndexOf("public void HandleRemoteRoomStateUpdated()", StringComparison.Ordinal);
+            int nextHelperIdx = coreSrc.IndexOf("private bool HasUnprocessedRoomSeq(", roomUpdateIdx, StringComparison.Ordinal);
+            Assert.True(roomUpdateIdx >= 0 && nextHelperIdx > roomUpdateIdx);
+            string roomUpdateBody = coreSrc.Substring(roomUpdateIdx, nextHelperIdx - roomUpdateIdx);
+
+            int nextBrandingModeIdx = roomUpdateBody.IndexOf("int nextBrandingMode =", StringComparison.Ordinal);
+            int hasCustomIdx = roomUpdateBody.IndexOf("bool hasCustomTheme =", StringComparison.Ordinal);
+            int pinCheckIdx = hasCustomIdx >= 0
+                ? roomUpdateBody.IndexOf("_syncedWorldPinEnabled", hasCustomIdx, StringComparison.Ordinal)
+                : -1;
+            Assert.True(nextBrandingModeIdx >= 0 && hasCustomIdx > nextBrandingModeIdx && pinCheckIdx > hasCustomIdx);
+
+            string prePinSegment = roomUpdateBody.Substring(nextBrandingModeIdx, pinCheckIdx - nextBrandingModeIdx);
+            Assert.DoesNotContain("remoteDefault", prePinSegment);
+            Assert.Contains("remoteClient.roomStateVenueMode", prePinSegment);
+            Assert.Contains("remoteClient.roomStateBrandColorA", prePinSegment);
+            Assert.Contains("remoteClient.roomStateBrandColorB", prePinSegment);
+            Assert.Contains("remoteClient.roomStateEventTitle", prePinSegment);
+            Assert.Contains("remoteClient.roomStateEventTicker", prePinSegment);
+            Assert.Contains("remoteClient.remoteIdleBrandingLayout", prePinSegment);
+
+            // 4. OnRemoteIdleBrandingUpdated, ApplyIdleBrandingLocally, DispatchVenueThemeChangedIfNeeded use resolved getters
+            int onBrandIdx = coreSrc.IndexOf("public void OnRemoteIdleBrandingUpdated(Texture tex)", StringComparison.Ordinal);
+            Assert.True(onBrandIdx >= 0 && roomUpdateIdx > onBrandIdx);
+            string onBrandBody = coreSrc.Substring(onBrandIdx, roomUpdateIdx - onBrandIdx);
+            Assert.Contains("screenManager.SetIdleBrandingLayout(GetRoomBrandingLayout());", onBrandBody);
+
+            int applyIdx = coreSrc.IndexOf("private void ApplyIdleBrandingLocally()", StringComparison.Ordinal);
+            int dispatchIdx = coreSrc.IndexOf("private void DispatchVenueThemeChangedIfNeeded()", StringComparison.Ordinal);
+            int pollIdx = coreSrc.IndexOf("private void EnsureRoomPollScheduled()", StringComparison.Ordinal);
+            Assert.True(applyIdx >= 0 && dispatchIdx > applyIdx && pollIdx > dispatchIdx);
+
+            string applyBody = coreSrc.Substring(applyIdx, dispatchIdx - applyIdx);
+            Assert.Contains("screenManager.SetIdleBrandingLayout(GetRoomBrandingLayout());", applyBody);
+
+            string dispatchBody = coreSrc.Substring(dispatchIdx, pollIdx - dispatchIdx);
+            Assert.Contains("GetRoomBrandingLayout()", dispatchBody);
+            Assert.Contains("GetVenueMode()", dispatchBody);
+            Assert.Contains("GetBrandColorAHex()", dispatchBody);
+            Assert.Contains("GetBrandColorBHex()", dispatchBody);
+            Assert.Contains("GetEventTitle()", dispatchBody);
+            Assert.Contains("GetEventTicker()", dispatchBody);
+        }
+
+        [Fact]
+        public void V270VenueThemeDriverGlobalLayoutAndFallbackContracts()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string driverPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Visualizer", "VRVideoVenueThemeDriver.cs");
+            string driverSrc = File.ReadAllText(driverPath);
+
+            int applyIdx = driverSrc.IndexOf("private void ApplyThemeAndBranding(bool allowLightshowPresetSync)", StringComparison.Ordinal);
+            Assert.True(applyIdx >= 0);
+            string applyBody = driverSrc.Substring(applyIdx, Math.Min(2600, driverSrc.Length - applyIdx));
+
+            Assert.DoesNotContain("brandingMode == VRVideoRules.BRANDING_CUSTOM)\n", applyBody);
+            Assert.DoesNotContain("brandingMode == VRVideoRules.BRANDING_CUSTOM)", applyBody);
+            Assert.Contains("core.GetRoomBrandingLayout()", applyBody);
+            Assert.Contains("remoteClient.remoteIdleBrandingLayout", applyBody);
+            Assert.Contains("brandingMode != VRVideoRules.BRANDING_NONE", applyBody);
+        }
+
+        [Fact]
+        public void V270ConfigDefaultsParsingAndWorldPinIsolationRulesBehavior()
+        {
+            // Layout & venue defaults parse safely
+            Assert.Equal(VRVideoRules.BRANDING_LAYOUT_ATLAS_2048, VRVideoRules.ParseBrandingLayout("atlas2048"));
+            Assert.Equal(VRVideoRules.BRANDING_LAYOUT_SINGLE, VRVideoRules.ParseBrandingLayout("single"));
+            Assert.Equal(VRVideoRules.VENUE_MODE_EXPO, VRVideoRules.ParseVenueMode("EXPO"));
+            Assert.Equal(VRVideoRules.VENUE_MODE_DEFAULT, VRVideoRules.ParseVenueMode(""));
+
+            // Title (max 80) and Ticker (max 160) trimming behavior
+            string longTitle = new string('A', 95);
+            string longTicker = new string('B', 180);
+            Assert.Equal(80, VRVideoRules.TrimSyncedTitle("  " + longTitle + "  ", 80).Length);
+            Assert.Equal(160, VRVideoRules.TrimSyncedTitle("  " + longTicker + "  ", 160).Length);
+
+            // WorldPIN tag isolation: valid tag matches exact room + seq + pin; invalid/empty fails
+            string validTag = VRVideoRules.ComputeRoomPinTag(2, 7, "1234");
+            Assert.False(string.IsNullOrEmpty(validTag));
+            Assert.Equal(validTag, VRVideoRules.ComputeRoomPinTag(2, 7, "1234"));
+            Assert.NotEqual(validTag, VRVideoRules.ComputeRoomPinTag(2, 8, "1234"));
+            Assert.NotEqual(validTag, VRVideoRules.ComputeRoomPinTag(3, 7, "1234"));
+            Assert.NotEqual(validTag, VRVideoRules.ComputeRoomPinTag(2, 7, "9999"));
         }
     }
 }

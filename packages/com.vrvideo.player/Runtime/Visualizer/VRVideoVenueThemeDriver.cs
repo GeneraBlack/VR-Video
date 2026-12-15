@@ -6,7 +6,7 @@ using VRC.SDKBase;
 namespace VRVideo
 {
     /// <summary>
-    /// Quest-safe live room branding atlas and venue theme router (v2.6.0).
+    /// Quest-safe live room branding atlas and venue theme router (v2.7.0).
     /// Subscribes to VRVideoPlayerCore.creatorEventListeners[] (zero network overhead)
     /// to route the 2048x2048 Logo/Poster/Banner atlas, dual brand colors, event title/ticker,
     /// and 6 venue modes (Club, Bar, Cinema, Karaoke, Panel, Expo) onto world signage,
@@ -48,7 +48,7 @@ namespace VRVideo
         [Header("Default Venue Theme")]
         public Color defaultColorA = new Color(0.0f, 0.90f, 1.0f, 1.0f);
         public Color defaultColorB = new Color(1.0f, 0.12f, 0.68f, 1.0f);
-        public string defaultEventTitle = "VR-Video v2.6.0 Live Showcase";
+        public string defaultEventTitle = "VR-Video v2.7.0 Live Showcase";
         public string defaultEventTicker = "Scan Web Remote QR to upload Logo, Poster, Banner, Colors & Venue Mode live in 60s!";
 
         [Header("Lighting Synchronization")]
@@ -255,9 +255,11 @@ namespace VRVideo
             EnsureInitialized();
 
             int brandingMode = core != null ? core.GetRoomBrandingMode() : VRVideoRules.BRANDING_GLOBAL;
-            int layout = (core != null && brandingMode == VRVideoRules.BRANDING_CUSTOM)
+            int layout = core != null
                 ? core.GetRoomBrandingLayout()
-                : VRVideoRules.BRANDING_LAYOUT_SINGLE;
+                : (remoteClient != null && brandingMode != VRVideoRules.BRANDING_NONE
+                    ? remoteClient.remoteIdleBrandingLayout
+                    : VRVideoRules.BRANDING_LAYOUT_SINGLE);
 
             Texture liveTex = null;
             if (brandingMode != VRVideoRules.BRANDING_NONE)
@@ -274,7 +276,9 @@ namespace VRVideo
 
             int venueMode = _localDemoActive
                 ? VRVideoRules.ClampVenueMode(_localDemoVenueMode)
-                : (core != null ? core.GetVenueMode() : VRVideoRules.VENUE_MODE_DEFAULT);
+                : (core != null
+                    ? core.GetVenueMode()
+                    : (remoteClient != null ? VRVideoRules.ClampVenueMode(remoteClient.remoteDefaultVenueMode) : VRVideoRules.VENUE_MODE_DEFAULT));
 
             Color colA = defaultColorA;
             Color colB = defaultColorB;
@@ -282,23 +286,38 @@ namespace VRVideo
             {
                 ResolveDemoPalette(venueMode, out colA, out colB);
             }
-            else if (core != null)
+            else if (core != null || remoteClient != null)
             {
                 float r;
                 float g;
                 float b;
-                if (VRVideoRules.TryParseHexColor6(core.GetBrandColorAHex(), out r, out g, out b))
+                string hexA = core != null ? core.GetBrandColorAHex() : remoteClient.remoteDefaultBrandColorA;
+                string hexB = core != null ? core.GetBrandColorBHex() : remoteClient.remoteDefaultBrandColorB;
+                if (VRVideoRules.TryParseHexColor6(hexA, out r, out g, out b))
                 {
                     colA = new Color(r, g, b, 1.0f);
                 }
-                if (VRVideoRules.TryParseHexColor6(core.GetBrandColorBHex(), out r, out g, out b))
+                if (VRVideoRules.TryParseHexColor6(hexB, out r, out g, out b))
                 {
                     colB = new Color(r, g, b, 1.0f);
                 }
             }
 
-            string syncedTitle = (!_localDemoActive && core != null) ? core.GetEventTitle() : "";
-            string syncedTicker = (!_localDemoActive && core != null) ? core.GetEventTicker() : "";
+            string syncedTitle = "";
+            string syncedTicker = "";
+            if (!_localDemoActive)
+            {
+                if (core != null)
+                {
+                    syncedTitle = core.GetEventTitle();
+                    syncedTicker = core.GetEventTicker();
+                }
+                else if (remoteClient != null)
+                {
+                    syncedTitle = remoteClient.remoteDefaultEventTitle != null ? remoteClient.remoteDefaultEventTitle : "";
+                    syncedTicker = remoteClient.remoteDefaultEventTicker != null ? remoteClient.remoteDefaultEventTicker : "";
+                }
+            }
 
             string title;
             if (!string.IsNullOrEmpty(syncedTitle))

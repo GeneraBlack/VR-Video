@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Return current module configuration and playlist list for NS8 Cockpit UI."""
+import hashlib
 import json
 import os
+import re
 import sys
 
 from pathlib import Path
@@ -64,6 +66,81 @@ try:
 except OSError:
     has_ytdlp_cookies = False
 
+_HEX6_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_VALID_VENUES = ("default", "club", "bar", "cinema", "karaoke", "panel", "expo")
+
+
+def _read_global_branding_summary() -> dict:
+    img_path = Path(STATE_DATA_DIR / "idle-branding.jpg")
+    meta_path = Path(STATE_DATA_DIR / "branding" / "meta.json")
+    slots_dir = Path(STATE_DATA_DIR / "branding" / "slots")
+
+    has_image = False
+    image_version = ""
+    try:
+        if img_path.is_file() and img_path.stat().st_size > 0:
+            has_image = True
+            image_version = hashlib.sha256(img_path.read_bytes()).hexdigest()[:16]
+    except OSError:
+        has_image = False
+        image_version = ""
+
+    raw_meta = {}
+    if meta_path.is_file():
+        try:
+            loaded = json.loads(meta_path.read_text(encoding="utf-8-sig"))
+            if isinstance(loaded, dict):
+                raw_meta = loaded
+        except (OSError, ValueError):
+            raw_meta = {}
+
+    raw_layout = str(raw_meta.get("brandingLayout", "single") or "single").strip()
+    layout = "atlas2048" if (has_image and raw_layout == "atlas2048") else "single"
+    raw_venue = str(raw_meta.get("venueMode", "default") or "default").strip().lower()
+    venue_mode = raw_venue if raw_venue in _VALID_VENUES else "default"
+    raw_a = str(raw_meta.get("brandColorA", "") or "").strip()
+    raw_b = str(raw_meta.get("brandColorB", "") or "").strip()
+    color_a = raw_a.upper() if _HEX6_RE.match(raw_a) else ""
+    color_b = raw_b.upper() if _HEX6_RE.match(raw_b) else ""
+    event_title = str(raw_meta.get("eventTitle", "") or "").strip()[:80]
+    event_ticker = str(raw_meta.get("eventTicker", "") or "").strip()[:160]
+
+    raw_versions = raw_meta.get("slotVersions")
+    meta_versions = raw_versions if isinstance(raw_versions, dict) else {}
+    slots = []
+    slot_versions = {}
+    for slot_key in ("logo", "poster", "banner"):
+        for ext in (".png", ".jpg"):
+            candidate = slots_dir / f"{slot_key}{ext}"
+            if candidate.is_file():
+                try:
+                    if candidate.stat().st_size > 0:
+                        slots.append(slot_key)
+                        v = meta_versions.get(slot_key)
+                        if isinstance(v, str) and v.strip():
+                            slot_versions[slot_key] = v.strip()[:32]
+                        else:
+                            slot_versions[slot_key] = hashlib.sha256(candidate.read_bytes()).hexdigest()[:16]
+                        break
+                except OSError:
+                    pass
+
+    return {
+        "hasIdleBranding": has_image,
+        "idleBrandingVersion": image_version,
+        "brandingLayout": layout,
+        "venueMode": venue_mode,
+        "brandColorA": color_a,
+        "brandColorB": color_b,
+        "eventTitle": event_title,
+        "eventTicker": event_ticker,
+        "slots": slots,
+        "slotVersions": slot_versions,
+    }
+
+
+global_branding = _read_global_branding_summary()
+
 config = {
     "host": host,
     "lets_encrypt": os.environ.get("TRAEFIK_LETS_ENCRYPT", "False").lower() == "true",
@@ -120,7 +197,8 @@ config = {
     "discordNotifyCommunity": bool(settings.get("discordNotifyCommunity", False)),
     "discordNotifyAlerts": bool(settings.get("discordNotifyAlerts", True)),
     "hasYtdlpCookies": has_ytdlp_cookies,
-    "hasIdleBranding": bool(Path(STATE_DATA_DIR / "idle-branding.jpg").exists()),
+    "hasIdleBranding": global_branding["hasIdleBranding"],
+    "globalBranding": global_branding,
     "playlists": playlists,
     "serverLists": server_lists,
     "communityTotalEntries": len(community_entries),

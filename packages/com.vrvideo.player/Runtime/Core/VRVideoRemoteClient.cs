@@ -127,6 +127,12 @@ namespace VRVideo
         [HideInInspector] public string remotePreferredAudioLang = "auto";
         [HideInInspector] public bool remoteHasIdleBranding = false;
         [HideInInspector] public string remoteIdleBrandingVersion = "";
+        [HideInInspector] public int remoteIdleBrandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
+        [HideInInspector] public int remoteDefaultVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;
+        [HideInInspector] public string remoteDefaultBrandColorA = "";
+        [HideInInspector] public string remoteDefaultBrandColorB = "";
+        [HideInInspector] public string remoteDefaultEventTitle = "";
+        [HideInInspector] public string remoteDefaultEventTicker = "";
 
         // Additive remote feature flags (v2.0.0)
         [HideInInspector] public bool remoteLiveIngestEnabled = false;
@@ -1783,6 +1789,12 @@ namespace VRVideo
             remotePreferredAudioLang = ReadString(root, "preferredAudioLang", remotePreferredAudioLang);
             remoteHasIdleBranding = ReadBool(root, "hasIdleBranding", false);
             remoteIdleBrandingVersion = ReadString(root, "idleBrandingVersion", "");
+            remoteIdleBrandingLayout = VRVideoRules.ParseBrandingLayout(ReadString(root, "idleBrandingLayout", "single"));
+            remoteDefaultVenueMode = VRVideoRules.ParseVenueMode(ReadString(root, "defaultVenueMode", "default"));
+            remoteDefaultBrandColorA = NormalizeHexColor6(ReadString(root, "defaultBrandColorA", ""));
+            remoteDefaultBrandColorB = NormalizeHexColor6(ReadString(root, "defaultBrandColorB", ""));
+            remoteDefaultEventTitle = VRVideoRules.TrimSyncedTitle(ReadString(root, "defaultEventTitle", ""), 80);
+            remoteDefaultEventTicker = VRVideoRules.TrimSyncedTitle(ReadString(root, "defaultEventTicker", ""), 160);
             remoteLiveIngestEnabled = ReadBool(root, "liveIngestEnabled", remoteLiveIngestEnabled);
             remoteAudioDspEnabled = ReadBool(root, "audioDspEnabled", remoteAudioDspEnabled);
             remoteWorldProfileSlug = ReadString(root, "worldProfileSlug", "");
@@ -1801,6 +1813,36 @@ namespace VRVideo
                 remotePreferredAudioLang = ReadString(feats, "preferredAudioLang", remotePreferredAudioLang);
                 remoteHasIdleBranding = ReadBool(feats, "hasIdleBranding", remoteHasIdleBranding);
                 remoteIdleBrandingVersion = ReadString(feats, "idleBrandingVersion", remoteIdleBrandingVersion);
+                string featIdleLayout = ReadString(feats, "idleBrandingLayout", null);
+                if (featIdleLayout != null)
+                {
+                    remoteIdleBrandingLayout = VRVideoRules.ParseBrandingLayout(featIdleLayout);
+                }
+                string featVenueMode = ReadString(feats, "defaultVenueMode", null);
+                if (featVenueMode != null)
+                {
+                    remoteDefaultVenueMode = VRVideoRules.ParseVenueMode(featVenueMode);
+                }
+                string featColorA = ReadString(feats, "defaultBrandColorA", null);
+                if (featColorA != null)
+                {
+                    remoteDefaultBrandColorA = NormalizeHexColor6(featColorA);
+                }
+                string featColorB = ReadString(feats, "defaultBrandColorB", null);
+                if (featColorB != null)
+                {
+                    remoteDefaultBrandColorB = NormalizeHexColor6(featColorB);
+                }
+                string featTitle = ReadString(feats, "defaultEventTitle", null);
+                if (featTitle != null)
+                {
+                    remoteDefaultEventTitle = VRVideoRules.TrimSyncedTitle(featTitle, 80);
+                }
+                string featTicker = ReadString(feats, "defaultEventTicker", null);
+                if (featTicker != null)
+                {
+                    remoteDefaultEventTicker = VRVideoRules.TrimSyncedTitle(featTicker, 160);
+                }
                 remoteLiveIngestEnabled = ReadBool(feats, "liveIngestEnabled", remoteLiveIngestEnabled);
                 remoteAudioDspEnabled = ReadBool(feats, "audioDspEnabled", remoteAudioDspEnabled);
                 remoteWorldProfileSlug = ReadString(feats, "worldProfileSlug", remoteWorldProfileSlug);
@@ -2461,30 +2503,10 @@ namespace VRVideo
             string brandingPinTag = ReadString(root, "brandingPinTag", "");
             int brandingLayout = VRVideoRules.ParseBrandingLayout(ReadString(root, "brandingLayout", "single"));
             int venueMode = VRVideoRules.ParseVenueMode(ReadString(root, "venueMode", "default"));
-            string brandColorA = ReadString(root, "brandColorA", "");
-            string brandColorB = ReadString(root, "brandColorB", "");
+            string brandColorA = NormalizeHexColor6(ReadString(root, "brandColorA", ""));
+            string brandColorB = NormalizeHexColor6(ReadString(root, "brandColorB", ""));
             string eventTitle = VRVideoRules.TrimSyncedTitle(ReadString(root, "eventTitle", ""), 80);
             string eventTicker = VRVideoRules.TrimSyncedTitle(ReadString(root, "eventTicker", ""), 160);
-
-            float tmpR;
-            float tmpG;
-            float tmpB;
-            if (!VRVideoRules.TryParseHexColor6(brandColorA, out tmpR, out tmpG, out tmpB))
-            {
-                brandColorA = "";
-            }
-            else
-            {
-                brandColorA = brandColorA.Trim();
-            }
-            if (!VRVideoRules.TryParseHexColor6(brandColorB, out tmpR, out tmpG, out tmpB))
-            {
-                brandColorB = "";
-            }
-            else
-            {
-                brandColorB = brandColorB.Trim();
-            }
 
             DataToken itemsTok;
             if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
@@ -2665,6 +2687,18 @@ namespace VRVideo
                 }
             }
             return true;
+        }
+
+        private static string NormalizeHexColor6(string raw)
+        {
+            float tmpR;
+            float tmpG;
+            float tmpB;
+            if (!VRVideoRules.TryParseHexColor6(raw, out tmpR, out tmpG, out tmpB))
+            {
+                return "";
+            }
+            return raw.Trim();
         }
 
         private static string ReadString(DataDictionary dict, string key, string fallback)

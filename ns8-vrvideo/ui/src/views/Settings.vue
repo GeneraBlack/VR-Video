@@ -1393,84 +1393,21 @@
     <cv-row class="mg-top">
       <cv-column>
         <cv-tile light>
-          <div class="branding-header">
-            <div>
-              <h4>{{ $t("settings.branding_title") }}</h4>
-              <p class="hint-text mg-bottom-sm">
-                {{ $t("settings.branding_desc") }}
-              </p>
-            </div>
-            <span class="branding-badge" :class="{ active: hasIdleBranding }">
-              {{
-                hasIdleBranding
-                  ? $t("settings.branding_status_active")
-                  : $t("settings.branding_status_default")
-              }}
-            </span>
-          </div>
-
-          <NsInlineNotification
-            v-if="error.manageBranding"
-            kind="error"
-            :title="$t('action.manage-branding')"
-            :description="error.manageBranding"
-            :showCloseButton="true"
-            @close="error.manageBranding = ''"
-            class="mg-bottom"
+          <BrandingStudioCard
+            ref="globalBrandingStudio"
+            mode="global"
+            :branding-state="globalBranding"
+            :public-origin="publicOrigin"
+            :loading="loading.manageBranding"
+            :error-msg="error.manageBranding"
+            :success-msg="brandingSuccessMsg"
+            @save-studio="saveGlobalStudio"
+            @save-meta="saveGlobalMeta"
+            @upload-legacy="uploadGlobalLegacyBranding"
+            @clear="clearIdleBranding"
+            @clear-error="error.manageBranding = ''"
+            @clear-success="brandingSuccessMsg = ''"
           />
-          <NsInlineNotification
-            v-if="brandingSuccessMsg"
-            kind="success"
-            :title="brandingSuccessMsg"
-            :showCloseButton="true"
-            @close="brandingSuccessMsg = ''"
-            class="mg-bottom"
-          />
-
-          <div class="branding-upload-row mg-bottom">
-            <label for="brandingFileInput" class="branding-file-label">
-              {{ $t("settings.branding_file_label") }}
-            </label>
-            <input
-              id="brandingFileInput"
-              ref="brandingFileInput"
-              type="file"
-              accept="image/png,image/jpeg"
-              class="branding-file-input"
-              :disabled="loading.manageBranding"
-              @change="onBrandingFileSelected"
-            />
-          </div>
-
-          <div v-if="brandingPreviewUrl" class="branding-preview-wrap mg-bottom">
-            <img
-              :src="brandingPreviewUrl"
-              alt=""
-              class="branding-preview"
-            />
-          </div>
-
-          <div class="branding-actions mg-bottom">
-            <NsButton
-              kind="primary"
-              type="button"
-              :icon="Upload20"
-              :loading="loading.manageBranding"
-              :disabled="!brandingBase64 || loading.manageBranding"
-              @click="uploadIdleBranding"
-            >
-              {{ $t("settings.branding_upload_btn") }}
-            </NsButton>
-            <NsButton
-              kind="danger--tertiary"
-              type="button"
-              :icon="Reset20"
-              :disabled="!hasIdleBranding || loading.manageBranding"
-              @click="clearIdleBranding"
-            >
-              {{ $t("settings.branding_reset_btn") }}
-            </NsButton>
-          </div>
 
           <div class="subform-box">
             <h5 class="mg-bottom-sm">
@@ -1577,13 +1514,43 @@
                   <span class="meta-chip">{{ prof.slug }}</span>
                   <span
                     class="status-pill"
-                    :class="prof.hasIdleBranding ? 'pill-ok' : 'pill-offline'"
+                    :class="
+                      prof.hasIdleBranding
+                        ? 'pill-ok'
+                        : profileHasThemeOverride(prof)
+                          ? 'pill-accent'
+                          : 'pill-offline'
+                    "
                   >
                     {{
                       prof.hasIdleBranding
-                        ? $t("settings.profile_branding_active")
-                        : $t("settings.profile_branding_default")
+                        ? prof.idleBrandingLayout === "atlas2048"
+                          ? $t("settings.studio_layout_atlas")
+                          : $t("settings.profile_branding_active")
+                        : profileHasThemeOverride(prof)
+                          ? $t("settings.profile_branding_theme_only")
+                          : $t("settings.profile_branding_default")
                     }}
+                  </span>
+                  <span v-if="prof.venueMode" class="meta-chip">
+                    {{ $t("settings.venue_mode_" + prof.venueMode) }}
+                  </span>
+                  <span
+                    v-if="prof.brandColorA || prof.brandColorB"
+                    class="profile-color-dots"
+                  >
+                    <span
+                      v-if="prof.brandColorA"
+                      class="profile-color-dot"
+                      :style="{ backgroundColor: prof.brandColorA }"
+                      :title="prof.brandColorA"
+                    ></span>
+                    <span
+                      v-if="prof.brandColorB"
+                      class="profile-color-dot"
+                      :style="{ backgroundColor: prof.brandColorB }"
+                      :title="prof.brandColorB"
+                    ></span>
                   </span>
                   <span v-if="prof.defaultServerListId" class="meta-chip">
                     list: {{ prof.defaultServerListId }}
@@ -1599,18 +1566,6 @@
                 <div class="item-row-meta">
                   <strong>idle.jpg:</strong>
                   <code>{{ profileBrandingUrl(prof.slug) }}</code>
-                </div>
-                <div class="profile-branding-bar">
-                  <label class="branding-file-label">
-                    {{ $t("settings.profile_branding_upload_label") }}:
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg"
-                      class="branding-file-input"
-                      :disabled="loading.manageProfiles"
-                      @change="onProfileBrandingFileSelected(prof.slug, $event)"
-                    />
-                  </label>
                 </div>
               </div>
               <div class="item-row-actions">
@@ -1643,15 +1598,18 @@
                   idle.jpg
                 </NsButton>
                 <NsButton
-                  v-if="prof.hasIdleBranding"
-                  kind="secondary"
+                  :kind="
+                    selectedBrandingProfileSlug === prof.slug
+                      ? 'secondary'
+                      : 'ghost'
+                  "
                   size="small"
                   type="button"
-                  :icon="Reset20"
+                  :icon="ColorPalette20"
                   :disabled="loading.manageProfiles"
-                  @click="clearProfileBranding(prof.slug)"
+                  @click="toggleProfileStudio(prof.slug)"
                 >
-                  {{ $t("settings.profile_clear_branding") }}
+                  {{ $t("settings.profile_studio_btn") }}
                 </NsButton>
                 <NsButton
                   kind="ghost"
@@ -1679,6 +1637,26 @@
           <p v-else class="hint-text mg-bottom">
             {{ $t("settings.profiles_empty") }}
           </p>
+
+          <BrandingStudioCard
+            v-if="selectedBrandingProfile"
+            ref="profileBrandingStudio"
+            mode="profile"
+            :profile-slug="selectedBrandingProfile.slug"
+            :profile-name="selectedBrandingProfile.name"
+            :branding-state="selectedProfileBrandingState"
+            :public-origin="publicOrigin"
+            :loading="loading.manageProfiles"
+            :error-msg="error.manageProfiles"
+            :success-msg="profilesSuccessMsg"
+            @save-studio="saveProfileStudio"
+            @save-meta="saveProfileMeta"
+            @upload-legacy="uploadProfileLegacyBranding"
+            @clear="clearProfileBranding(selectedBrandingProfile.slug)"
+            @close="selectedBrandingProfileSlug = ''"
+            @clear-error="error.manageProfiles = ''"
+            @clear-success="profilesSuccessMsg = ''"
+          />
 
           <div class="subform-box">
             <h5 class="mg-bottom-sm">
@@ -1769,6 +1747,8 @@ import Copy20 from "@carbon/icons-vue/es/copy/20";
 import Play20 from "@carbon/icons-vue/es/play/20";
 import Edit20 from "@carbon/icons-vue/es/edit/20";
 import Send20 from "@carbon/icons-vue/es/send/20";
+import ColorPalette20 from "@carbon/icons-vue/es/color-palette/20";
+import BrandingStudioCard from "../components/BrandingStudioCard.vue";
 
 const BUILTIN_AUTO_DJ_RADIO_PRESETS = [
   {
@@ -1895,8 +1875,68 @@ function emptyProfileDraft() {
   };
 }
 
+function emptyBrandingState(mode = "global") {
+  return {
+    hasIdleBranding: false,
+    idleBrandingVersion: "",
+    brandingLayout: "single",
+    venueMode: mode === "profile" ? "" : "default",
+    brandColorA: "",
+    brandColorB: "",
+    eventTitle: "",
+    eventTicker: "",
+    slots: { logo: false, poster: false, banner: false },
+    slotVersions: { logo: "", poster: "", banner: "" },
+  };
+}
+
+function normalizeBrandingState(raw, mode = "global") {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const rawSlots = src.slots !== undefined ? src.slots : src.brandingSlots;
+  const rawVersions = src.slotVersions || {};
+  const hasSlot = (key) => {
+    if (Array.isArray(rawSlots)) {
+      return rawSlots.indexOf(key) >= 0;
+    }
+    if (rawSlots && typeof rawSlots === "object") {
+      return Boolean(rawSlots[key]);
+    }
+    return false;
+  };
+  const rawVm =
+    src.venueMode !== undefined && src.venueMode !== null
+      ? String(src.venueMode).trim().toLowerCase()
+      : "";
+  return {
+    hasIdleBranding: Boolean(src.hasIdleBranding),
+    idleBrandingVersion: String(src.idleBrandingVersion || ""),
+    brandingLayout:
+      String(
+        src.brandingLayout || src.idleBrandingLayout || "single"
+      ).toLowerCase() === "atlas2048"
+        ? "atlas2048"
+        : "single",
+    venueMode: mode === "profile" ? rawVm : rawVm || "default",
+    brandColorA: String(src.brandColorA || ""),
+    brandColorB: String(src.brandColorB || ""),
+    eventTitle: String(src.eventTitle || ""),
+    eventTicker: String(src.eventTicker || ""),
+    slots: {
+      logo: hasSlot("logo"),
+      poster: hasSlot("poster"),
+      banner: hasSlot("banner"),
+    },
+    slotVersions: {
+      logo: String(rawVersions.logo || ""),
+      poster: String(rawVersions.poster || ""),
+      banner: String(rawVersions.banner || ""),
+    },
+  };
+}
+
 export default {
   name: "Settings",
+  components: { BrandingStudioCard },
   mixins: [TaskService, QueryParamService, UtilService, PageTitleService],
   pageTitle() {
     return this.$t("settings.title") + " - " + this.appName;
@@ -1905,6 +1945,20 @@ export default {
     ...mapState(["instanceName", "core", "appName"]),
     publicOrigin() {
       return this.host ? `https://${this.host}` : "";
+    },
+    selectedBrandingProfile() {
+      if (!this.selectedBrandingProfileSlug) return null;
+      return (
+        this.worldProfiles.find(
+          (p) => p.slug === this.selectedBrandingProfileSlug
+        ) || null
+      );
+    },
+    selectedProfileBrandingState() {
+      if (!this.selectedBrandingProfile) {
+        return emptyBrandingState("profile");
+      }
+      return normalizeBrandingState(this.selectedBrandingProfile, "profile");
     },
   },
   data() {
@@ -1923,6 +1977,7 @@ export default {
       Play20,
       Edit20,
       Send20,
+      ColorPalette20,
       savedSuccess: false,
       copiedToast: "",
       host: "",
@@ -1987,10 +2042,10 @@ export default {
       schedulesSuccessMsg: "",
       worldProfiles: [],
       profileDraft: emptyProfileDraft(),
+      selectedBrandingProfileSlug: "",
       profilesSuccessMsg: "",
       hasIdleBranding: false,
-      brandingBase64: "",
-      brandingPreviewUrl: "",
+      globalBranding: emptyBrandingState("global"),
       brandingSuccessMsg: "",
       notice: "",
       playlistsJson: "[]",
@@ -2032,6 +2087,7 @@ export default {
   },
   created() {
     this.getConfiguration();
+    this.loadGlobalBranding();
     this.loadLiveChannels();
     this.loadSchedules();
     this.loadWorldProfiles();
@@ -2245,7 +2301,16 @@ export default {
         cfg.discordNotifyAlerts !== undefined
           ? Boolean(cfg.discordNotifyAlerts)
           : true;
-      this.hasIdleBranding = Boolean(cfg.hasIdleBranding);
+      if (cfg.globalBranding && typeof cfg.globalBranding === "object") {
+        this.globalBranding = normalizeBrandingState(cfg.globalBranding, "global");
+        this.hasIdleBranding = Boolean(this.globalBranding.hasIdleBranding);
+      } else {
+        this.hasIdleBranding = Boolean(cfg.hasIdleBranding);
+        this.globalBranding = {
+          ...this.globalBranding,
+          hasIdleBranding: Boolean(cfg.hasIdleBranding),
+        };
+      }
       this.notice = cfg.notice || "";
       this.playlistsJson = JSON.stringify(cfg.playlists || [], null, 2);
       this.loading.getConfiguration = false;
@@ -2848,47 +2913,47 @@ export default {
         autoDjUrl: prof.autoDjUrl || "",
       };
     },
-    onProfileBrandingFileSelected(slug, event) {
+    profileHasThemeOverride(prof) {
+      if (!prof) return false;
+      return Boolean(
+        String(prof.venueMode || "").trim() ||
+          String(prof.brandColorA || "").trim() ||
+          String(prof.brandColorB || "").trim() ||
+          String(prof.eventTitle || "").trim() ||
+          String(prof.eventTicker || "").trim()
+      );
+    },
+    toggleProfileStudio(slug) {
       this.error.manageProfiles = "";
       this.profilesSuccessMsg = "";
-      const files = event && event.target && event.target.files;
-      const file = files && files[0];
-      if (!file) return;
-      const mime = String(file.type || "").toLowerCase();
-      const name = String(file.name || "").toLowerCase();
-      const validType =
-        mime === "image/png" ||
-        mime === "image/jpeg" ||
-        name.endsWith(".png") ||
-        name.endsWith(".jpg") ||
-        name.endsWith(".jpeg");
-      if (!validType) {
-        this.error.manageProfiles = this.$t("settings.branding_err_type");
+      this.selectedBrandingProfileSlug =
+        this.selectedBrandingProfileSlug === slug ? "" : slug;
+    },
+    saveProfileStudio(payload) {
+      if (!this.selectedBrandingProfileSlug) return;
+      this.runManageProfiles({
+        action: "save-branding-studio",
+        slug: this.selectedBrandingProfileSlug,
+        ...payload,
+      });
+    },
+    saveProfileMeta(payload) {
+      if (!this.selectedBrandingProfileSlug) return;
+      this.runManageProfiles({
+        action: "save-branding-meta",
+        slug: this.selectedBrandingProfileSlug,
+        ...payload,
+      });
+    },
+    uploadProfileLegacyBranding(payload) {
+      if (!this.selectedBrandingProfileSlug || !payload || !payload.imageBase64) {
         return;
       }
-      if (file.size > 2 * 1024 * 1024) {
-        this.error.manageProfiles = this.$t("settings.branding_err_size");
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = String(reader.result || "");
-        const idx = result.indexOf(",");
-        const b64 = idx >= 0 ? result.slice(idx + 1).trim() : result.trim();
-        if (!b64) {
-          this.error.manageProfiles = this.$t("settings.branding_err_read");
-          return;
-        }
-        this.runManageProfiles({
-          action: "upload-branding",
-          slug,
-          imageBase64: b64,
-        });
-      };
-      reader.onerror = () => {
-        this.error.manageProfiles = this.$t("settings.branding_err_read");
-      };
-      reader.readAsDataURL(file);
+      this.runManageProfiles({
+        action: "upload-branding",
+        slug: this.selectedBrandingProfileSlug,
+        imageBase64: payload.imageBase64,
+      });
     },
     async runManageProfiles(data, silent = false) {
       this.loading.manageProfiles = true;
@@ -2920,14 +2985,32 @@ export default {
           this.profilesSuccessMsg = this.$t("settings.profile_saved_ok");
           if (!Array.isArray(out.profiles)) this.loadWorldProfiles();
         } else if (data.action === "delete") {
+          if (data.slug === this.selectedBrandingProfileSlug) {
+            this.selectedBrandingProfileSlug = "";
+          }
           this.profilesSuccessMsg = this.$t("settings.profile_deleted_ok");
           this.loadWorldProfiles();
+        } else if (data.action === "save-branding-studio") {
+          if (this.$refs.profileBrandingStudio) {
+            this.$refs.profileBrandingStudio.resetPendingUploads();
+          }
+          this.profilesSuccessMsg = this.$t("settings.studio_atlas_saved_ok");
+          this.loadWorldProfiles();
+        } else if (data.action === "save-branding-meta") {
+          this.profilesSuccessMsg = this.$t("settings.studio_meta_saved_ok");
+          this.loadWorldProfiles();
         } else if (data.action === "upload-branding") {
+          if (this.$refs.profileBrandingStudio) {
+            this.$refs.profileBrandingStudio.resetPendingUploads();
+          }
           this.profilesSuccessMsg = this.$t(
             "settings.profile_branding_uploaded_ok"
           );
           this.loadWorldProfiles();
         } else if (data.action === "clear-branding") {
+          if (this.$refs.profileBrandingStudio) {
+            this.$refs.profileBrandingStudio.resetPendingUploads();
+          }
           this.profilesSuccessMsg = this.$t(
             "settings.profile_branding_cleared_ok"
           );
@@ -2976,64 +3059,36 @@ export default {
       this.runManageProfiles({ action: "clear-branding", slug });
     },
 
-    // ---- Global Idle Branding (manage-branding) ----
-    onBrandingFileSelected(event) {
-      this.error.manageBranding = "";
-      this.brandingSuccessMsg = "";
-      this.brandingBase64 = "";
-      this.brandingPreviewUrl = "";
-      const files = event && event.target && event.target.files;
-      const file = files && files[0];
-      if (!file) return;
-
-      const mime = String(file.type || "").toLowerCase();
-      const name = String(file.name || "").toLowerCase();
-      const validType =
-        mime === "image/png" ||
-        mime === "image/jpeg" ||
-        name.endsWith(".png") ||
-        name.endsWith(".jpg") ||
-        name.endsWith(".jpeg");
-      if (!validType) {
-        this.error.manageBranding = this.$t("settings.branding_err_type");
-        return;
-      }
-      if (file.size > 2 * 1024 * 1024) {
-        this.error.manageBranding = this.$t("settings.branding_err_size");
-        return;
-      }
-
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = String(reader.result || "");
-        const idx = result.indexOf(",");
-        const b64 = idx >= 0 ? result.slice(idx + 1).trim() : result.trim();
-        if (!b64) {
-          this.error.manageBranding = this.$t("settings.branding_err_read");
-          return;
-        }
-        this.brandingBase64 = b64;
-        this.brandingPreviewUrl = result;
-      };
-      reader.onerror = () => {
-        this.error.manageBranding = this.$t("settings.branding_err_read");
-      };
-      reader.readAsDataURL(file);
+    // ---- Global Idle Branding Studio (manage-branding) ----
+    loadGlobalBranding() {
+      this.runManageBranding({ action: "get" }, true);
     },
-    async uploadIdleBranding() {
-      if (!this.brandingBase64) return;
-      await this.runManageBranding({
+    saveGlobalStudio(payload) {
+      this.runManageBranding({
+        action: "save-studio",
+        ...payload,
+      });
+    },
+    saveGlobalMeta(payload) {
+      this.runManageBranding({
+        action: "save-meta",
+        ...payload,
+      });
+    },
+    uploadGlobalLegacyBranding(payload) {
+      if (!payload || !payload.imageBase64) return;
+      this.runManageBranding({
         action: "upload",
-        imageBase64: this.brandingBase64,
+        imageBase64: payload.imageBase64,
       });
     },
     async clearIdleBranding() {
       await this.runManageBranding({ action: "clear" });
     },
-    async runManageBranding(data) {
+    async runManageBranding(data, silent = false) {
       this.loading.manageBranding = true;
       this.error.manageBranding = "";
-      this.brandingSuccessMsg = "";
+      if (!silent) this.brandingSuccessMsg = "";
       const taskAction = "manage-branding";
       const eventId = this.getUuid();
 
@@ -3044,7 +3099,7 @@ export default {
       this.core.$root.$once(
         `${taskAction}-completed-${eventId}`,
         (_ctx, taskResult) =>
-          this.manageBrandingCompleted(data.action, taskResult)
+          this.manageBrandingCompleted(data.action, taskResult, silent)
       );
 
       const res = await to(
@@ -3054,6 +3109,7 @@ export default {
           extra: {
             title: this.$t("action." + taskAction),
             description: this.$t("common.processing"),
+            isNotificationHidden: silent,
             eventId,
           },
         })
@@ -3061,7 +3117,9 @@ export default {
       const err = res[0];
       if (err) {
         console.error(`error creating task ${taskAction}`, err);
-        this.error.manageBranding = this.getErrorMessage(err);
+        if (!silent) {
+          this.error.manageBranding = this.getErrorMessage(err);
+        }
         this.loading.manageBranding = false;
       }
     },
@@ -3070,22 +3128,52 @@ export default {
       this.error.manageBranding = this.$t("error.generic_error");
       this.loading.manageBranding = false;
     },
-    manageBrandingCompleted(action, taskResult) {
+    manageBrandingCompleted(action, taskResult, silent = false) {
       this.loading.manageBranding = false;
       const out = (taskResult && taskResult.output) || {};
       if (out.ok === false) {
-        this.error.manageBranding = out.error || this.$t("error.generic_error");
+        if (!silent || !out.offline) {
+          this.error.manageBranding =
+            out.error || this.$t("error.generic_error");
+        }
         return;
       }
-      this.hasIdleBranding = Boolean(out.hasIdleBranding);
       if (action === "upload") {
-        this.brandingBase64 = "";
-        this.brandingPreviewUrl = "";
-        if (this.$refs.brandingFileInput) {
-          this.$refs.brandingFileInput.value = "";
+        this.globalBranding = {
+          ...this.globalBranding,
+          hasIdleBranding: Boolean(out.hasIdleBranding),
+          idleBrandingVersion: String(out.idleBrandingVersion || ""),
+          brandingLayout:
+            String(out.brandingLayout || "single").toLowerCase() === "atlas2048"
+              ? "atlas2048"
+              : "single",
+          slots: { logo: false, poster: false, banner: false },
+          slotVersions: { logo: "", poster: "", banner: "" },
+        };
+        this.hasIdleBranding = Boolean(this.globalBranding.hasIdleBranding);
+        if (this.$refs.globalBrandingStudio) {
+          this.$refs.globalBrandingStudio.resetPendingUploads();
         }
         this.brandingSuccessMsg = this.$t("settings.branding_uploaded_ok");
-      } else {
+        this.getConfiguration();
+        return;
+      }
+      this.globalBranding = normalizeBrandingState(out, "global");
+      this.hasIdleBranding = Boolean(this.globalBranding.hasIdleBranding);
+      if (action === "get") {
+        return;
+      }
+      if (action === "save-studio") {
+        if (this.$refs.globalBrandingStudio) {
+          this.$refs.globalBrandingStudio.resetPendingUploads();
+        }
+        this.brandingSuccessMsg = this.$t("settings.studio_atlas_saved_ok");
+      } else if (action === "save-meta") {
+        this.brandingSuccessMsg = this.$t("settings.studio_meta_saved_ok");
+      } else if (action === "clear") {
+        if (this.$refs.globalBrandingStudio) {
+          this.$refs.globalBrandingStudio.resetPendingUploads();
+        }
         this.brandingSuccessMsg = this.$t("settings.branding_cleared_ok");
       }
       this.getConfiguration();
@@ -3333,34 +3421,17 @@ export default {
   word-break: break-word;
 }
 
-.profile-branding-bar {
-  margin-top: $spacing-03;
+.profile-color-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
-.branding-upload-row {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-02;
-}
-
-.branding-file-label {
-  font-size: 0.82rem;
-  color: #c6c6c6;
-}
-
-.branding-file-input {
-  color: #f4f4f4;
-  font-size: 0.875rem;
-}
-
-.branding-preview-wrap {
-  max-width: 320px;
-}
-
-.branding-preview {
-  width: 100%;
-  height: auto;
-  border: 1px solid #525252;
-  display: block;
+.profile-color-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  display: inline-block;
 }
 </style>

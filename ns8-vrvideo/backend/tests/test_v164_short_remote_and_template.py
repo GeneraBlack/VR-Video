@@ -45,20 +45,20 @@ def _build_app(tmp_path: Path):
 
 
 def test_server_version_is_1_7_1(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.6.0"
+    assert SERVER_VERSION == "2.7.0"
     assert PROTOCOL_VERSION == 1
 
     app = _build_app(tmp_path)
     with TestClient(app) as client:
         health = client.get("/api/v1/health")
         assert health.status_code == 200
-        assert health.json()["serverVersion"] == "2.6.0"
+        assert health.json()["serverVersion"] == "2.7.0"
 
         cfg = client.get("/api/v1/config.json")
         assert cfg.status_code == 200
         cfg_json = cfg.json()
         _validator("config").validate(cfg_json)
-        assert cfg_json["serverVersion"] == "2.6.0"
+        assert cfg_json["serverVersion"] == "2.7.0"
 
 
 def test_short_remote_routes_r_0_to_512_and_out_of_range_404(tmp_path: Path) -> None:

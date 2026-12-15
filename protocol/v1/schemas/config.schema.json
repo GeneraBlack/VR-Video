@@ -144,6 +144,32 @@
     "idleBrandingVersion": {
       "type": "string"
     },
+    "idleBrandingLayout": {
+      "type": "string",
+      "enum": ["single", "atlas2048"]
+    },
+    "defaultVenueMode": {
+      "type": "string",
+      "enum": ["default", "club", "bar", "cinema", "karaoke", "panel", "expo"]
+    },
+    "defaultBrandColorA": {
+      "type": "string",
+      "pattern": "^(|#[0-9A-Fa-f]{6})$",
+      "maxLength": 7
+    },
+    "defaultBrandColorB": {
+      "type": "string",
+      "pattern": "^(|#[0-9A-Fa-f]{6})$",
+      "maxLength": 7
+    },
+    "defaultEventTitle": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "defaultEventTicker": {
+      "type": "string",
+      "maxLength": 160
+    },
     "roomBrandingEnabled": {
       "type": "boolean"
     },

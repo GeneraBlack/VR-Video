@@ -81,7 +81,7 @@ def load_existing_index(existing_index_path: str | Path | None) -> dict[str, Any
                 raw_source,
                 headers={
                     "Accept": "application/json",
-                    "User-Agent": "VR-Video-VPM-Builder/2.6",
+                    "User-Agent": "VR-Video-VPM-Builder/2.7",
                 },
             )
             with urllib.request.urlopen(req, timeout=10) as resp:
@@ -760,6 +760,7 @@ def render_vpm_index_html(
           <span class="badge badge-green">Latest v{esc_latest}</span>
           <span class="badge badge-accent">Unity {esc_unity}</span>
           <span class="badge badge-accent">16 3D Creator Prefabs</span>
+          <span class="badge badge-green">Default Branding Studio</span>
           <span class="badge badge-green">Live Room Branding Atlas</span>
           <span class="badge badge-green">Club &amp; Disco Lightshow Suite</span>
           <span class="badge badge-muted">MIT License</span>
@@ -808,12 +809,13 @@ def render_vpm_index_html(
         <h2>v{esc_latest} &mdash; 16 Production-Grade 3D Creator Prefabs</h2>
         <div class="badges">
           <span class="badge badge-accent">26 Blender 5.3 PBR .fbx Models</span>
+          <span class="badge badge-green">Default Branding Studio</span>
           <span class="badge badge-green">Live Room Branding Atlas</span>
           <span class="badge badge-green">Club &amp; Disco Lightshow Suite</span>
         </div>
       </div>
       <p class="section-intro">
-        Sculpted in Blender 5.3 with clean beveled edges, lightmap UVs, 9 shared Unity built-in <code>Standard</code> PBR materials, <code>VRVideoBrandingSurface.shader</code> (<code>VRVideo/BrandingSurface</code>), and 4 Quest-safe Single-Pass Stereo GPU lightshow shaders &mdash; 100% MIT-licensed and Quest-safe. All <strong>4 Complete All-In-One Rigs</strong> ship <strong>pre-baked with the free public community relay (<code>https://vrvideo.bls-isp.net</code>)</strong> so QR Web Remote, 60-Second Event Studio, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code> work immediately on drag-and-drop &mdash; or override with your own self-hosted NethServer 8 <code>v2.6.0</code> URL (100% Protocol <code>v1</code> compatible) or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode in <code>VRVideoSetupWindow</code> (with <strong>1-Click Auto-Attach</strong>).
+        Sculpted in Blender 5.3 with clean beveled edges, lightmap UVs, 9 shared Unity built-in <code>Standard</code> PBR materials, <code>VRVideoBrandingSurface.shader</code> (<code>VRVideo/BrandingSurface</code>), and 4 Quest-safe Single-Pass Stereo GPU lightshow shaders &mdash; 100% MIT-licensed and Quest-safe. All <strong>4 Complete All-In-One Rigs</strong> ship <strong>pre-baked with the free public community relay (<code>https://vrvideo.bls-isp.net</code>)</strong> so QR Web Remote, 60-Second Event Studio, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code> work immediately on drag-and-drop &mdash; or override with your own self-hosted NethServer 8 <code>v2.7.0</code> URL (100% Protocol <code>v1</code> compatible) or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode in <code>VRVideoSetupWindow</code> (with <strong>1-Click Auto-Attach</strong>).
       </p>
       <div class="prefab-grid">
         <div class="feature-box">
@@ -835,7 +837,7 @@ def render_vpm_index_html(
           </ul>
         </div>
         <div class="feature-box">
-          <div class="feature-title">3 Live Branding &amp; Venue Theme Prefabs (New in v2.6.0 &mdash; 1-Click Auto-Attach)</div>
+          <div class="feature-title">3 Live Branding &amp; Venue Theme Prefabs (v2.6.0 &mdash; 1-Click Auto-Attach)</div>
           <ul class="prefab-list">
             <li><code>VRVideo_EventBrand_WallSign</code> (<code>VRV_Brand_WallSign.fbx</code>) &mdash; Framed 1:1 Event Poster Sign (<code>VRVideo/BrandingSurface</code>) with brand-color neon rails &amp; live Event Title / Ticker display.</li>
             <li><code>VRVideo_EventBrand_StageBanner</code> (<code>VRV_Brand_StageBanner.fbx</code>) &mdash; Rigged 2:1 Overhead Stage/DJ Banner with flanking 1:1 Logo Badges, brand-color LEDs &amp; wide Banner surface.</li>
@@ -859,7 +861,11 @@ def render_vpm_index_html(
       <h2>Highlights &amp; Quick Setup</h2>
       <div class="grid-2" style="margin-bottom: 18px;">
         <div class="feature-box feature-box-wide">
-          <div class="feature-title">Live Room Branding Atlas (2048x2048) &amp; Venue Theme Engine (New in v2.6.0)</div>
+          <div class="feature-title">Global &amp; World Profile Default Branding Studio (New in v2.7.0)</div>
+          <p class="feature-desc">Configure server-wide and per-World-Profile default branding directly in the <strong>NS8 Cockpit Global &amp; World Profile Default Branding Studio</strong> (<code>Settings &rarr; Global Default Branding Studio</code> &amp; per-Profile Studio Overrides): upload independent <strong>Logo + Poster + 2:1 Stage Banner</strong> slots into a persistent <code>2048x2048</code> atlas, set <strong>2 Brand Colors</strong>, <strong>Event Title &amp; Live Ticker</strong>, and a <strong>Default Venue Mode</strong> with automatic <strong>Global &rarr; Profile inheritance</strong> and Restic backup protection. Exposes strictly additive Protocol <code>v1</code> <code>config.json</code> defaults (<code>idleBrandingLayout</code>, <code>defaultVenueMode</code>, <code>defaultBrandColorA</code>, <code>defaultBrandColorB</code>, <code>defaultEventTitle</code>, <code>defaultEventTicker</code>) plus public slot previews (<code>/api/v1/branding/slot/{{slot}}</code> &amp; <code>/api/v1/profiles/{{slug}}/branding/slot/{{slot}}</code>), so rooms using <code>Global</code> branding launch straight into your branded theme with clean <code>Room &rarr; Profile/Global &rarr; Default</code> fallback.</p>
+        </div>
+        <div class="feature-box feature-box-wide">
+          <div class="feature-title">Live Room Branding Atlas (2048x2048) &amp; Venue Theme Engine (v2.6.0)</div>
           <p class="feature-desc">Transform any VRChat world live from the Smartphone PWA <strong>60-Second Event Studio</strong>: upload independent <strong>Logo + Poster + 2:1 Stage Banner</strong> images into a single <code>2048x2048</code> atlas, pick <strong>2 Brand Colors</strong> (<code>brandColorA</code> / <code>brandColorB</code>), set an <strong>Event Title &amp; Live Ticker</strong>, and switch across <strong>6 Venue Modes</strong> (<code>Club / Bar / Cinema / Karaoke / Panel / Expo</code> + <code>Default</code>) over backwards-compatible Protocol <code>v1</code> <code>state.json</code> fields. Powered by Quest-safe Single-Pass Stereo <code>VRVideoBrandingSurface.shader</code> (<code>VRVideo/BrandingSurface</code>), <code>_IdleBrandingST</code> Poster crop on <code>VRVideoScreenVisualizer</code>, and <code>VRVideoVenueThemeDriver.cs</code> syncing neon rails, TMP displays, Ambilight &amp; <code>VRVideoClubLightshowDriver</code> presets.</p>
         </div>
         <div class="feature-box feature-box-wide">
@@ -868,11 +874,11 @@ def render_vpm_index_html(
         </div>
         <div class="feature-box">
           <div class="feature-title">Fast Multiplayer Sync (&lt; 1&ndash;2s) &amp; Zero-Starvation Startup</div>
-          <p class="feature-desc">Zero-starvation <code>VRCStringDownloader</code> bootstrap &amp; fair-yield scheduler loads Server Lists &amp; Web Radio in ~15s on join alongside ~90% smaller compact dynamic <code>[UdonSynced]</code> payloads, Owner Ready-Anchor, 1.2s post-start fast-converge, +0.25s AVPro seek compensation, instant zero-cooldown <code>ResyncNow()</code>, 5.5s room polling, and NethServer 8 <code>v2.6.0</code> Cross-Platform Cache Pre-Warming (&lt; 10 ms PC+Quest cache hits).</p>
+          <p class="feature-desc">Zero-starvation <code>VRCStringDownloader</code> bootstrap &amp; fair-yield scheduler loads Server Lists &amp; Web Radio in ~15s on join alongside ~90% smaller compact dynamic <code>[UdonSynced]</code> payloads, Owner Ready-Anchor, 1.2s post-start fast-converge, +0.25s AVPro seek compensation, instant zero-cooldown <code>ResyncNow()</code>, 5.5s room polling, and NethServer 8 <code>v2.7.0</code> Cross-Platform Cache Pre-Warming (&lt; 10 ms PC+Quest cache hits).</p>
         </div>
         <div class="feature-box">
           <div class="feature-title">Zero-Config Community Relay, Protocol v1 &amp; World Profiles</div>
-          <p class="feature-desc">All 4 All-In-One Prefabs ship pre-baked with the free public community relay (<code>https://vrvideo.bls-isp.net</code>) for instant zero-server drag-and-drop, or override with your self-hosted NethServer 8 <code>v2.6.0</code> relay (100% Protocol <code>v1</code> compatible) or click <strong>Clear NS8 Endpoints</strong> for standalone Direct-First mode. Live <code>yt-dlp</code> updates, faster <code>2.0s</code>/<code>1.0s</code> sync defaults, auto-published <code>Web Radio (24/7)</code> catalog, playlists, <code>2048x2048</code> Per-Room Atlas Branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
+          <p class="feature-desc">All 4 All-In-One Prefabs ship pre-baked with the free public community relay (<code>https://vrvideo.bls-isp.net</code>) for instant zero-server drag-and-drop, or override with your self-hosted NethServer 8 <code>v2.7.0</code> relay (100% Protocol <code>v1</code> compatible) or click <strong>Clear NS8 Endpoints</strong> for standalone Direct-First mode. Live <code>yt-dlp</code> updates, faster <code>2.0s</code>/<code>1.0s</code> sync defaults, auto-published <code>Web Radio (24/7)</code> catalog, playlists, Cockpit <strong>Global &amp; World Profile Default Branding Studio</strong>, <code>2048x2048</code> Per-Room Atlas Branding, and Multi-Tenant World Profiles roll out centrally without world re-uploads.</p>
         </div>
         <div class="feature-box">
           <div class="feature-title">Self-Hosted DJ Live-HLS Push &amp; 512 Rooms</div>
@@ -895,7 +901,7 @@ def render_vpm_index_html(
       <ol class="steps">
         <li>Click <strong>Add to VRChat Creator Companion (VCC)</strong> above, or copy the <code>index.json</code> URL into VCC under <strong>Settings &rarr; Packages &rarr; Add Repository</strong>.</li>
         <li>Open your VRChat Worlds project in VCC and add <strong>{esc_display_name}</strong> (<code>{esc_pkg_name}</code>).</li>
-        <li>Drag any of the 4 All-In-One Prefabs directly into your scene (pre-baked with <code>https://vrvideo.bls-isp.net</code> for instant QR Web Remote, 60-Second Event Studio, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code>!), or open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> (<code>VRVideoSetupWindow</code>) to spawn rigs, 1-Click Auto-Attach the 4 Modular Add-Ons, 5 Club &amp; Disco Lightshow Prefabs, and 3 Live Branding &amp; Venue Theme Prefabs, override with your own NethServer 8 <code>v2.6.0</code> URL / World Profile slug, or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode.</li>
+        <li>Drag any of the 4 All-In-One Prefabs directly into your scene (pre-baked with <code>https://vrvideo.bls-isp.net</code> for instant QR Web Remote, 60-Second Event Studio, 24/7 Web Radio, Karaoke &amp; zero-reupload <code>yt-dlp</code>!), or open <code>Tools &rarr; VR-Video &rarr; Player Setup &amp; NS8 Baker</code> (<code>VRVideoSetupWindow</code>) to spawn rigs, 1-Click Auto-Attach the 4 Modular Add-Ons, 5 Club &amp; Disco Lightshow Prefabs, and 3 Live Branding &amp; Venue Theme Prefabs, override with your own NethServer 8 <code>v2.7.0</code> URL / World Profile slug, or click <strong>Clear NS8 Endpoints</strong> for standalone-only mode.</li>
       </ol>
 
       <div class="feature-box" style="margin-top: 16px;">

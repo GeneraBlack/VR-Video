@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sys
 import urllib.error
 import urllib.parse
@@ -98,6 +99,26 @@ def _call_internal_api(
         return False, None, "Invalid JSON response from VR-Video backend.", False
 
 
+def _build_branding_body(data: dict, *, include_slots: bool) -> dict:
+    body: dict = {}
+    if include_slots:
+        for slot_key in ("logoBase64", "posterBase64", "bannerBase64"):
+            val = data.get(slot_key)
+            if isinstance(val, str) and val.strip():
+                body[slot_key] = val.strip()
+        clear_slots = data.get("clearSlots")
+        if isinstance(clear_slots, list):
+            body["clearSlots"] = [
+                str(item or "").strip().lower()
+                for item in clear_slots
+                if str(item or "").strip()
+            ]
+    for field in ("venueMode", "brandColorA", "brandColorB", "eventTitle", "eventTicker"):
+        if field in data and data[field] is not None:
+            body[field] = str(data[field])
+    return body
+
+
 def main() -> int:
     raw_in = sys.stdin.read().strip()
     try:
@@ -109,7 +130,15 @@ def main() -> int:
         data = {}
 
     action = str(data.get("action", "list") or "list").strip().lower()
-    if action not in ("list", "save", "delete", "upload-branding", "clear-branding"):
+    if action not in (
+        "list",
+        "save",
+        "delete",
+        "upload-branding",
+        "save-branding-studio",
+        "save-branding-meta",
+        "clear-branding",
+    ):
         _emit({"ok": False, "profiles": [], "error": f"Unsupported manage-profiles action: {action}"})
         return 0
 
@@ -165,11 +194,17 @@ def main() -> int:
             if not offline:
                 _emit({"ok": False, "slug": slug, "error": err})
                 return 0
-        # Offline fallback: clean local profile branding image safely
+        # Offline fallback: clean local profile branding image and studio directory safely
         local_img = PROFILES_DIR / slug / "idle-branding.jpg"
+        local_branding_dir = PROFILES_DIR / slug / "branding"
         try:
             if local_img.exists():
                 local_img.unlink()
+        except OSError:
+            pass
+        try:
+            if local_branding_dir.exists():
+                shutil.rmtree(local_branding_dir, ignore_errors=True)
         except OSError:
             pass
         _emit({"ok": True, "slug": slug, "hasIdleBranding": False, "offlineFallback": True})
@@ -203,6 +238,38 @@ def main() -> int:
         ok, payload, err, offline = _call_internal_api("DELETE", f"{base}/{quoted_slug}", token, timeout=15)
         if not ok or payload is None:
             _emit({"ok": False, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    if action == "save-branding-studio":
+        ok, payload, err, offline = _call_internal_api(
+            "POST",
+            f"{base}/{quoted_slug}/branding/atlas",
+            token,
+            body_dict=_build_branding_body(data, include_slots=True),
+            timeout=30,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "slug": slug, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    if action == "save-branding-meta":
+        ok, payload, err, offline = _call_internal_api(
+            "POST",
+            f"{base}/{quoted_slug}/branding/meta",
+            token,
+            body_dict=_build_branding_body(data, include_slots=False),
+            timeout=20,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "slug": slug, "offline": offline, "error": err})
             return 0
         result = dict(payload)
         result.setdefault("ok", True)

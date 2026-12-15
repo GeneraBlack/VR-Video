@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.0] — 2026-12-15
+- **Global & World Profile Default Branding Studio (`NS8 v2.7.0` + Unity SDK Inheritance):**
+  - Added full **Default Branding Studio** support across both **Server-Wide Global Branding** (`Card 7`) and **Per-World-Profile Branding** (`Card 8`) inside the **NethServer 8 Cockpit (`BrandingStudioCard.vue`)** (`ns8-vrvideo` `v2.7.0`): upload independent `Logo` + `Event Poster` + `2:1 Stage Banner` tiles into a `2048x2048` JPEG atlas (with live preview and per-slot clear), choose **Venue Mode** (`Default` / `Club` / `Bar` / `Cinema` / `Karaoke` / `Panel` / `Expo`, plus `Inherit Global` on World Profiles), pick dual **Brand Colors** (`brandColorA` / `brandColorB` + 5 quick palettes), and set **Event Title & Live Ticker** with zero world re-upload.
+  - Extended Protocol `v1` `config.schema.json` and `/api/v1/config.json` (+ `/api/v1/profiles/{slug}/config.json`) with optional additive fields (`idleBrandingLayout`, `defaultVenueMode`, `defaultBrandColorA`, `defaultBrandColorB`, `defaultEventTitle`, `defaultEventTicker`) — 100% backwards-compatible with all `v1.6–v2.6` worlds.
+  - Updated `VRVideoRemoteClient.cs`, `VRVideoPlayerCore.cs`, and `VRVideoVenueThemeDriver.cs` for clean 3-tier inheritance (`Room Override -> World Profile / Global Default -> Safe Local Default`) across `GetRoomBrandingLayout()`, `GetVenueMode()`, `GetBrandColorAHex()`, `GetBrandColorBHex()`, `GetEventTitle()`, and `GetEventTicker()`, while preserving strict `WorldPIN` isolation on raw `roomState*` fields so PIN-locked rooms still inherit Global/Profile defaults cleanly.
+  - Regenerated all **16 VPM Creator Prefabs** (`VRVideoSetupWindow.GenerateCreatorPrefabs`), updated `VRVideoVenueThemeDriver.defaultEventTitle` & prefab builders to `"VR-Video v2.7.0 Live Showcase"`, and rebuilt/baked the **4-Zone Showcase World (`test-world/`)** for `v2.7.0`.
+
 ## [2.6.0] — 2026-12-15
 - **Live Room Branding Atlas (`2048x2048`) & Venue Theme Engine (3 New Drop-In Prefabs — 16 VPM Creator Prefabs Total):**
   - `VRVideo_EventBrand_WallSign.prefab` (`VRV_Brand_WallSign.fbx`) — Framed `1:1` Event Poster Sign (`VRVideo/BrandingSurface`) with brand-color (`brandColorA` / `brandColorB`) perimeter neon rails and live Event Title / Ticker TMP display.

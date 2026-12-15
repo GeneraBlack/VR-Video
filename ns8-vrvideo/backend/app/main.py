@@ -55,6 +55,7 @@ from .branding_atlas import (
     compose_branding_atlas,
     normalize_atlas_slot_image,
 )
+from .branding_store import DiskBrandingStore
 from .catalog import CatalogManager
 from .community import (
     build_community_playlist_source,
@@ -84,6 +85,8 @@ from .live_ingest import (
 from .models import (
     CommunitySubmission,
     CommunitySubmitRequest,
+    DefaultBrandingAtlasRequest,
+    DefaultBrandingMetaRequest,
     ErrorCode,
     ErrorDetail,
     ErrorEnvelope,
@@ -224,8 +227,8 @@ class WebhookTestRequest(BaseModel):
     webhookUrl: str = Field(default="", max_length=2048)
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.6.0 Offline Shell Service Worker */
-const CACHE_NAME = 'vrvideo-shell-v260';
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.7.0 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v270';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -594,6 +597,49 @@ def _verify_internal_token(request: Request, runtime: AppRuntime) -> bool:
     return bool(expected and provided and hmac.compare_digest(provided, expected))
 
 
+def _serve_branding_bytes(
+    request: Request,
+    *,
+    data: bytes | None = None,
+    file_path: Path | None = None,
+    version: str,
+    media_type: str,
+    cache_control: str = "public, max-age=300",
+    not_found_detail: str = "Branding image unavailable.",
+) -> Response:
+    etag = f'"{version}"'
+    headers = {
+        "ETag": etag,
+        "Cache-Control": cache_control,
+        "X-Content-Type-Options": "nosniff",
+    }
+    inm = (request.headers.get("if-none-match") or "").strip()
+    if inm and (inm == etag or inm == f"W/{etag}"):
+        return Response(status_code=304, headers=headers)
+    if file_path is not None:
+        try:
+            if request.method == "HEAD":
+                size = file_path.stat().st_size
+                return Response(
+                    status_code=200,
+                    media_type=media_type,
+                    headers={**headers, "Content-Length": str(size)},
+                )
+            raw = file_path.read_bytes()
+        except OSError:
+            return _error_response(404, "SLOT_NOT_FOUND", not_found_detail)
+        return Response(content=raw, media_type=media_type, headers=headers)
+    if data is None:
+        return _error_response(404, "SLOT_NOT_FOUND", not_found_detail)
+    if request.method == "HEAD":
+        return Response(
+            status_code=200,
+            media_type=media_type,
+            headers={**headers, "Content-Length": str(len(data))},
+        )
+    return Response(content=data, media_type=media_type, headers=headers)
+
+
 def _sanitize_proxy_content_type(raw_ct: str | None, fallback: str) -> str:
     ct = (raw_ct or "").split(";", 1)[0].strip().lower()
     if any(ct.startswith(prefix) for prefix in SAFE_PROXY_CONTENT_TYPES):
@@ -730,9 +776,12 @@ class AppRuntime:
         self.profile_manager = profile_manager or WorldProfileManager(self.store.data_dir)
         self.internal_token: str = ""
         self._client_key_salt: str = secrets.token_hex(16)
-        self.idle_branding_path: Path = self.store.data_dir / "idle-branding.jpg"
-        self._branding_cache_sig: tuple[int, int] | None = None
-        self._branding_cache_ver: str = ""
+        self.global_branding = DiskBrandingStore(
+            self.store.data_dir / "branding",
+            image_path=self.store.data_dir / "idle-branding.jpg",
+            allow_inherit_venue=False,
+        )
+        self.idle_branding_path: Path = self.global_branding.image_path
         self._playlist_cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
         self._community_playcount_dirty: bool = False
         self._last_playcount_flush_mono: float = time.monotonic()
@@ -920,48 +969,15 @@ class AppRuntime:
 
     def get_idle_branding_info(self) -> tuple[bool, str]:
         """Return (hasIdleBranding, shortVersionHash) for data_dir/idle-branding.jpg."""
-        try:
-            st = self.idle_branding_path.stat()
-            if not self.idle_branding_path.is_file() or st.st_size <= 0:
-                self._branding_cache_sig = None
-                self._branding_cache_ver = ""
-                return False, ""
-            sig = (st.st_mtime_ns, st.st_size)
-            if self._branding_cache_sig == sig and self._branding_cache_ver:
-                return True, self._branding_cache_ver
-            data = self.idle_branding_path.read_bytes()
-            ver = hashlib.sha256(data).hexdigest()[:16]
-            self._branding_cache_sig = sig
-            self._branding_cache_ver = ver
-            return True, ver
-        except OSError:
-            self._branding_cache_sig = None
-            self._branding_cache_ver = ""
-            return False, ""
+        return self.global_branding.get_info()
 
     def save_idle_branding_bytes(self, jpeg_bytes: bytes) -> str:
-        """Atomically persist idle-branding.jpg and return its short version hash."""
+        """Atomically persist idle-branding.jpg as single 16:9 poster and return its short version hash."""
         self.store.ensure_dir()
-        fd, tmp_name = tempfile.mkstemp(dir=str(self.store.data_dir), prefix=".tmp-brand-", suffix=".jpg")
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(jpeg_bytes)
-            os.replace(tmp_name, self.idle_branding_path)
-        except Exception:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
-            raise
-        self._branding_cache_sig = None
-        _, ver = self.get_idle_branding_info()
-        return ver
+        return self.global_branding.save_single_image(jpeg_bytes)
 
     def delete_idle_branding(self) -> None:
-        try:
-            self.idle_branding_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        self._branding_cache_sig = None
-        self._branding_cache_ver = ""
+        self.global_branding.clear_all(keep_theme=False)
 
     def save_ytdlp_cookies(self, raw_text: str) -> tuple[int, int]:
         """Validate and atomically persist Netscape yt-dlp cookies with 0600 permissions."""
@@ -2177,13 +2193,28 @@ def create_app(
         notice_override: str = "",
         world_profile_slug: str = "",
         profile_default_server_list_id: str = "",
-        branding_override: tuple[bool, str] | None = None,
+        branding_bundle: dict[str, Any] | None = None,
     ) -> RemoteConfigPayload:
         rooms_on = runtime.settings.enableWebRemoteRooms
-        if branding_override is not None and branding_override[0]:
-            has_branding, branding_version = branding_override
+        if branding_bundle is not None:
+            has_branding = bool(branding_bundle["hasIdleBranding"])
+            branding_version = str(branding_bundle["idleBrandingVersion"])
+            branding_layout = branding_bundle["idleBrandingLayout"]
+            default_venue_mode = branding_bundle["defaultVenueMode"]
+            default_color_a = branding_bundle["defaultBrandColorA"]
+            default_color_b = branding_bundle["defaultBrandColorB"]
+            default_event_title = branding_bundle["defaultEventTitle"]
+            default_event_ticker = branding_bundle["defaultEventTicker"]
         else:
-            has_branding, branding_version = runtime.get_idle_branding_info()
+            g_state = runtime.global_branding.get_state()
+            has_branding = bool(g_state["hasIdleBranding"])
+            branding_version = str(g_state["idleBrandingVersion"])
+            branding_layout = g_state["brandingLayout"]
+            default_venue_mode = g_state["venueMode"] or "default"
+            default_color_a = g_state["brandColorA"]
+            default_color_b = g_state["brandColorB"]
+            default_event_title = g_state["eventTitle"]
+            default_event_ticker = g_state["eventTicker"]
         effective_notice = (notice_override or runtime.settings.notice)[:240]
         return RemoteConfigPayload(
             serverVersion=SERVER_VERSION,
@@ -2202,6 +2233,12 @@ def create_app(
             preferredAudioLang=runtime.settings.preferredAudioLang,
             hasIdleBranding=has_branding,
             idleBrandingVersion=branding_version,
+            idleBrandingLayout=branding_layout,
+            defaultVenueMode=default_venue_mode,
+            defaultBrandColorA=default_color_a,
+            defaultBrandColorB=default_color_b,
+            defaultEventTitle=default_event_title,
+            defaultEventTicker=default_event_ticker,
             roomBrandingEnabled=runtime.settings.enableRoomBranding,
             roomBrandingRequirePin=runtime.settings.roomBrandingRequirePin,
             radioDirectoryEnabled=runtime.settings.enableRadioDirectory,
@@ -3671,22 +3708,95 @@ def create_app(
         has_branding, version = runtime.get_idle_branding_info()
         if not has_branding:
             return _error_response(404, "SLOT_NOT_FOUND", "No custom idle branding image configured.")
-        etag = f'"{version}"'
-        headers = {
-            "ETag": etag,
-            "Cache-Control": "public, max-age=300",
-            "X-Content-Type-Options": "nosniff",
-        }
-        inm = (request.headers.get("if-none-match") or "").strip()
-        if inm and inm == etag:
-            return Response(status_code=304, headers=headers)
-        if request.method == "HEAD":
-            return Response(status_code=200, media_type="image/jpeg", headers=headers)
+        return _serve_branding_bytes(
+            request,
+            file_path=runtime.idle_branding_path,
+            version=version,
+            media_type="image/jpeg",
+            cache_control="public, max-age=300",
+            not_found_detail="Idle branding image is no longer available.",
+        )
+
+    @app.api_route("/api/v1/branding/slot/{slot}", methods=["GET", "HEAD"])
+    async def get_global_branding_slot(slot: str, request: Request) -> Response:
         try:
-            data = runtime.idle_branding_path.read_bytes()
-        except OSError:
-            return _error_response(404, "SLOT_NOT_FOUND", "Idle branding image is no longer available.")
-        return Response(content=data, media_type="image/jpeg", headers=headers)
+            found = runtime.global_branding.get_slot(slot)
+        except BrandingAtlasError as exc:
+            return _error_response(exc.status_code, "SLOT_NOT_FOUND", str(exc))
+        if found is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"No global branding slot '{slot}' configured.")
+        slot_bytes, version, media_type = found
+        return _serve_branding_bytes(
+            request,
+            data=slot_bytes,
+            version=version,
+            media_type=media_type,
+            cache_control="no-cache",
+            not_found_detail="Global branding slot unavailable.",
+        )
+
+    @app.get("/api/v1/internal/branding")
+    async def internal_get_branding_state(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        return JSONResponse(
+            content={"ok": True, **runtime.global_branding.get_state()},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/branding/atlas")
+    async def internal_save_global_branding_atlas(
+        body: DefaultBrandingAtlasRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            state = await asyncio.to_thread(
+                runtime.global_branding.save_atlas,
+                slot_updates={
+                    "logo": body.logoBase64,
+                    "poster": body.posterBase64,
+                    "banner": body.bannerBase64,
+                },
+                clear_slots=body.clearSlots,
+                venue_mode=body.venueMode,
+                brand_color_a=body.brandColorA,
+                brand_color_b=body.brandColorB,
+                event_title=body.eventTitle,
+                event_ticker=body.eventTicker,
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except BrandingAtlasError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={"ok": True, **state},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/branding/meta")
+    async def internal_save_global_branding_meta(
+        body: DefaultBrandingMetaRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            state = await asyncio.to_thread(
+                runtime.global_branding.save_meta,
+                venue_mode=body.venueMode,
+                brand_color_a=body.brandColorA,
+                brand_color_b=body.brandColorB,
+                event_title=body.eventTitle,
+                event_ticker=body.eventTicker,
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except BrandingAtlasError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={"ok": True, **state},
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.post("/api/v1/internal/branding/idle")
     async def internal_upload_idle_branding(body: BrandingUploadRequest, request: Request) -> JSONResponse:
@@ -3719,6 +3829,7 @@ def create_app(
                 "ok": True,
                 "hasIdleBranding": True,
                 "idleBrandingVersion": version,
+                "brandingLayout": "single",
                 "sizeBytes": len(jpeg_bytes),
             },
             headers={"Cache-Control": "no-store"},
@@ -4631,12 +4742,15 @@ def create_app(
         profile = runtime.profile_manager.get_profile(slug)
         if profile is None:
             return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
-        prof_branding = runtime.profile_manager.get_branding_info(profile.slug)
+        bundle = runtime.profile_manager.get_effective_branding_bundle(
+            profile.slug,
+            runtime.global_branding,
+        )
         payload = _build_remote_config_payload(
             notice_override=profile.notice,
             world_profile_slug=profile.slug,
             profile_default_server_list_id=profile.defaultServerListId,
-            branding_override=prof_branding,
+            branding_bundle=bundle,
         )
         rooms_on = runtime.settings.enableWebRemoteRooms
         return JSONResponse(
@@ -4649,37 +4763,55 @@ def create_app(
         profile = runtime.profile_manager.get_profile(slug)
         if profile is None:
             return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
+        bundle = runtime.profile_manager.get_effective_branding_bundle(
+            profile.slug,
+            runtime.global_branding,
+        )
+        img_path = bundle["imagePath"]
+        if not bundle["hasIdleBranding"] or img_path is None:
+            return _error_response(404, "SLOT_NOT_FOUND", "No idle branding image configured for this profile.")
+        return _serve_branding_bytes(
+            request,
+            file_path=img_path,
+            version=bundle["idleBrandingVersion"],
+            media_type="image/jpeg",
+            cache_control="public, max-age=300",
+            not_found_detail="Idle branding image is no longer available.",
+        )
 
-        has_prof, prof_ver = runtime.profile_manager.get_branding_info(profile.slug)
-        if has_prof:
-            img_path = runtime.profile_manager.get_branding_path(profile.slug)
-            version = prof_ver
-        else:
-            has_global, global_ver = runtime.get_idle_branding_info()
-            if not has_global:
-                return _error_response(404, "SLOT_NOT_FOUND", "No idle branding image configured for this profile.")
-            img_path = runtime.idle_branding_path
-            version = global_ver
-
-        if img_path is None:
-            return _error_response(404, "SLOT_NOT_FOUND", "Idle branding image unavailable.")
-
-        etag = f'"{version}"'
-        headers = {
-            "ETag": etag,
-            "Cache-Control": "public, max-age=300",
-            "X-Content-Type-Options": "nosniff",
-        }
-        inm = (request.headers.get("if-none-match") or "").strip()
-        if inm and inm == etag:
-            return Response(status_code=304, headers=headers)
-        if request.method == "HEAD":
-            return Response(status_code=200, media_type="image/jpeg", headers=headers)
+    @app.api_route("/api/v1/profiles/{slug}/branding/slot/{slot}", methods=["GET", "HEAD"])
+    async def get_world_profile_branding_slot(
+        slug: str,
+        slot: str,
+        request: Request,
+        own: bool = False,
+    ) -> Response:
+        profile = runtime.profile_manager.get_profile(slug)
+        if profile is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
         try:
-            data = img_path.read_bytes()
-        except OSError:
-            return _error_response(404, "SLOT_NOT_FOUND", "Idle branding image is no longer available.")
-        return Response(content=data, media_type="image/jpeg", headers=headers)
+            found = runtime.profile_manager.get_branding_slot(profile.slug, slot)
+            if found is None and not own:
+                prof_state = runtime.profile_manager.get_branding_state(profile.slug)
+                if not prof_state["hasIdleBranding"]:
+                    found = runtime.global_branding.get_slot(slot)
+        except (ProfileError, BrandingAtlasError) as exc:
+            return _error_response(exc.status_code, "SLOT_NOT_FOUND", str(exc))
+        if found is None:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"No branding slot '{slot}' configured for profile '{profile.slug}'.",
+            )
+        slot_bytes, version, media_type = found
+        return _serve_branding_bytes(
+            request,
+            data=slot_bytes,
+            version=version,
+            media_type=media_type,
+            cache_control="no-cache",
+            not_found_detail="Profile branding slot unavailable.",
+        )
 
     @app.get("/api/v1/internal/profiles")
     async def internal_list_world_profiles(request: Request) -> JSONResponse:
@@ -4739,6 +4871,76 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.post("/api/v1/internal/profiles/{slug}/branding/atlas")
+    async def internal_save_profile_branding_atlas(
+        slug: str,
+        body: DefaultBrandingAtlasRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        profile = runtime.profile_manager.get_profile(slug)
+        if profile is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
+        try:
+            state = await asyncio.to_thread(
+                runtime.profile_manager.save_branding_atlas,
+                profile.slug,
+                slot_updates={
+                    "logo": body.logoBase64,
+                    "poster": body.posterBase64,
+                    "banner": body.bannerBase64,
+                },
+                clear_slots=body.clearSlots,
+                venue_mode=body.venueMode,
+                brand_color_a=body.brandColorA,
+                brand_color_b=body.brandColorB,
+                event_title=body.eventTitle,
+                event_ticker=body.eventTicker,
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except ProfileError as exc:
+            code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, code, str(exc))
+        except BrandingAtlasError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={"ok": True, "slug": profile.slug, **state},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/profiles/{slug}/branding/meta")
+    async def internal_save_profile_branding_meta(
+        slug: str,
+        body: DefaultBrandingMetaRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        profile = runtime.profile_manager.get_profile(slug)
+        if profile is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
+        try:
+            state = await asyncio.to_thread(
+                runtime.profile_manager.save_branding_meta,
+                profile.slug,
+                venue_mode=body.venueMode,
+                brand_color_a=body.brandColorA,
+                brand_color_b=body.brandColorB,
+                event_title=body.eventTitle,
+                event_ticker=body.eventTicker,
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except ProfileError as exc:
+            code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, code, str(exc))
+        except BrandingAtlasError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={"ok": True, "slug": profile.slug, **state},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.post("/api/v1/internal/profiles/{slug}/branding")
     async def internal_upload_profile_branding(
         slug: str,
@@ -4771,6 +4973,7 @@ def create_app(
                 "slug": slug.strip().lower(),
                 "hasIdleBranding": True,
                 "idleBrandingVersion": version,
+                "brandingLayout": "single",
                 "sizeBytes": len(jpeg_bytes),
             },
             headers={"Cache-Control": "no-store"},
