@@ -237,6 +237,13 @@ namespace VRVideo
         [HideInInspector] public string roomStateBrandColorB = "";
         [HideInInspector] public string roomStateEventTitle = "";
         [HideInInspector] public string roomStateEventTicker = "";
+        [HideInInspector] public int roomStateDisplaySeq = 0;
+        [HideInInspector] public string roomStateDisplayPinTag = "";
+        [HideInInspector] public int roomStateVisualizerMode = -1;
+        [HideInInspector] public int roomStateLightshowPreset = -1;
+        [HideInInspector] public int roomStateStereoMode = -1;
+        [HideInInspector] public int roomStateAspectMode = -1;
+        [HideInInspector] public int roomStateAmbilightPreset = -1;
         [HideInInspector] public int roomStateItemCount = 0;
         [HideInInspector] public int[] roomStateItemSlots = new int[0];
         [HideInInspector] public int[] roomStateItemDynSlots = new int[0];
@@ -912,6 +919,54 @@ namespace VRVideo
             if (stateUrl == null || string.IsNullOrEmpty(stateUrl.Get())) return;
 
             EnqueueStringRequest(stateUrl, STR_KIND_ROOM_STATE, STR_PRIO_INTERACTIVE, roomId, false, 0, true);
+        }
+
+        public void ClearRoomState()
+        {
+            roomStateId = -1;
+            roomStateRevision = -1;
+            roomStatePinProtected = false;
+            roomStateWorldConnected = false;
+            roomStateLabel = "";
+            roomStateHostOnlyControl = false;
+            roomStateEventSyncEnabled = false;
+            roomStateUpvoteQueueEnabled = false;
+            roomStateEventStartedAtUnix = 0.0;
+            roomStateServerNowUnix = 0.0;
+            roomStatePollLocalTime = 0f;
+            roomStateBrandingMode = VRVideoRules.BRANDING_GLOBAL;
+            roomStateBrandingVersion = "";
+            roomStateBrandingSeq = 0;
+            roomStateBrandingPinTag = "";
+            roomStateBrandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
+            roomStateVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;
+            roomStateBrandColorA = "";
+            roomStateBrandColorB = "";
+            roomStateEventTitle = "";
+            roomStateEventTicker = "";
+            roomStateDisplaySeq = 0;
+            roomStateDisplayPinTag = "";
+            roomStateVisualizerMode = -1;
+            roomStateLightshowPreset = -1;
+            roomStateStereoMode = -1;
+            roomStateAspectMode = -1;
+            roomStateAmbilightPreset = -1;
+            roomStateItemCount = 0;
+            roomStateItemSlots = new int[0];
+            roomStateItemDynSlots = new int[0];
+            roomStateItemSeqs = new int[0];
+            roomStateItemTitles = new string[0];
+            roomStateItemMediaTypes = new int[0];
+            roomStateItemPreferredBackends = new int[0];
+            roomStateItemHasThumbnails = new bool[0];
+            roomStateItemHasSubtitles = new bool[0];
+            roomStateItemSubmitters = new string[0];
+            roomStateItemPlayNow = new bool[0];
+            roomStateItemPinTags = new string[0];
+            roomStateItemPitchSemitones = new int[0];
+            roomStateItemPlaybackSpeeds = new float[0];
+            roomStateItemVocalReduces = new bool[0];
+            roomStateItemVotes = new int[0];
         }
 
         // ---- Public Image-Download Request APIs (Routed Through 5.2s Image Queue) ----
@@ -2516,6 +2571,13 @@ namespace VRVideo
             string brandColorB = NormalizeHexColor6(ReadString(root, "brandColorB", ""));
             string eventTitle = VRVideoRules.TrimSyncedTitle(ReadString(root, "eventTitle", ""), 80);
             string eventTicker = VRVideoRules.TrimSyncedTitle(ReadString(root, "eventTicker", ""), 160);
+            int displaySeq = ReadInt(root, "displaySeq", 0, 0, 2000000000);
+            string displayPinTag = ReadString(root, "displayPinTag", "");
+            int visualizerMode = VRVideoRules.ParseRemoteVisualizerMode(ReadString(root, "visualizerMode", "inherit"));
+            int lightshowPreset = VRVideoRules.ParseRemoteLightshowPreset(ReadString(root, "lightshowPreset", "inherit"));
+            int stereoMode = VRVideoRules.ParseRemoteStereoMode(ReadString(root, "stereoMode", "inherit"));
+            int aspectMode = VRVideoRules.ParseRemoteAspectMode(ReadString(root, "aspectMode", "inherit"));
+            int ambilightPreset = VRVideoRules.ParseRemoteAmbilightPreset(ReadString(root, "ambilightPreset", "inherit"));
 
             DataToken itemsTok;
             if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
@@ -2591,6 +2653,13 @@ namespace VRVideo
             roomStateBrandColorB = brandColorB;
             roomStateEventTitle = eventTitle;
             roomStateEventTicker = eventTicker;
+            roomStateDisplaySeq = displaySeq;
+            roomStateDisplayPinTag = displayPinTag;
+            roomStateVisualizerMode = visualizerMode;
+            roomStateLightshowPreset = lightshowPreset;
+            roomStateStereoMode = stereoMode;
+            roomStateAspectMode = aspectMode;
+            roomStateAmbilightPreset = ambilightPreset;
             roomStateItemCount = cursor;
             roomStateItemSlots = slots;
             roomStateItemDynSlots = dynSlots;

@@ -23,6 +23,11 @@ from .models import (
     BrandingLayout,
     MediaType,
     PreferredBackend,
+    RemoteAmbilightPreset,
+    RemoteAspectMode,
+    RemoteLightshowPreset,
+    RemoteStereoMode,
+    RemoteVisualizerMode,
     RoomBrandingMode,
     VenueMode,
     utc_now_iso,
@@ -51,6 +56,55 @@ VALID_VENUE_MODES: tuple[str, ...] = (
     "panel",
     "expo",
 )
+VALID_VISUALIZER_MODES: tuple[str, ...] = (
+    "inherit",
+    "spectrum",
+    "radial",
+    "wave",
+    "synthwave",
+    "plasma",
+)
+VALID_LIGHTSHOW_PRESETS: tuple[str, ...] = (
+    "inherit",
+    "auto",
+    "rave",
+    "laser",
+    "chill",
+    "strobe",
+    "off",
+)
+VALID_STEREO_MODES: tuple[str, ...] = (
+    "inherit",
+    "2d",
+    "sbs",
+    "over_under",
+)
+VALID_ASPECT_MODES: tuple[str, ...] = (
+    "inherit",
+    "auto",
+    "16:9",
+    "21:9",
+    "4:3",
+    "9:16",
+    "fill",
+)
+VALID_AMBILIGHT_PRESETS: tuple[str, ...] = (
+    "inherit",
+    "off",
+    "subtle",
+    "vivid",
+)
+_STEREO_ALIASES: dict[str, RemoteStereoMode] = {
+    "ou": "over_under",
+    "over-under": "over_under",
+    "overunder": "over_under",
+}
+_ASPECT_ALIASES: dict[str, RemoteAspectMode] = {
+    "16_9": "16:9",
+    "21_9": "21:9",
+    "4_3": "4:3",
+    "9_16": "9:16",
+}
 
 
 def normalize_hex_color(value: str | None) -> str:
@@ -72,6 +126,63 @@ def normalize_venue_mode(value: str | None) -> VenueMode:
     if clean not in VALID_VENUE_MODES:
         raise RoomError(
             "venueMode must be one of default, club, bar, cinema, karaoke, panel, expo.",
+            status_code=400,
+        )
+    return clean  # type: ignore[return-value]
+
+
+def normalize_visualizer_mode(value: str | None) -> RemoteVisualizerMode:
+    """Validate and normalize a visualizerMode enum string."""
+    clean = (value or "inherit").strip().lower() or "inherit"
+    if clean not in VALID_VISUALIZER_MODES:
+        raise RoomError(
+            "visualizerMode must be one of inherit, spectrum, radial, wave, synthwave, plasma.",
+            status_code=400,
+        )
+    return clean  # type: ignore[return-value]
+
+
+def normalize_lightshow_preset(value: str | None) -> RemoteLightshowPreset:
+    """Validate and normalize a lightshowPreset enum string."""
+    clean = (value or "inherit").strip().lower() or "inherit"
+    if clean not in VALID_LIGHTSHOW_PRESETS:
+        raise RoomError(
+            "lightshowPreset must be one of inherit, auto, rave, laser, chill, strobe, off.",
+            status_code=400,
+        )
+    return clean  # type: ignore[return-value]
+
+
+def normalize_stereo_mode(value: str | None) -> RemoteStereoMode:
+    """Validate and normalize a stereoMode enum string (accepting ou/over-under aliases)."""
+    clean = (value or "inherit").strip().lower() or "inherit"
+    clean = _STEREO_ALIASES.get(clean, clean)
+    if clean not in VALID_STEREO_MODES:
+        raise RoomError(
+            "stereoMode must be one of inherit, 2d, sbs, over_under.",
+            status_code=400,
+        )
+    return clean  # type: ignore[return-value]
+
+
+def normalize_aspect_mode(value: str | None) -> RemoteAspectMode:
+    """Validate and normalize an aspectMode enum string (accepting underscore aliases)."""
+    clean = (value or "inherit").strip().lower() or "inherit"
+    clean = _ASPECT_ALIASES.get(clean, clean)
+    if clean not in VALID_ASPECT_MODES:
+        raise RoomError(
+            "aspectMode must be one of inherit, auto, 16:9, 21:9, 4:3, 9:16, fill.",
+            status_code=400,
+        )
+    return clean  # type: ignore[return-value]
+
+
+def normalize_ambilight_preset(value: str | None) -> RemoteAmbilightPreset:
+    """Validate and normalize an ambilightPreset enum string."""
+    clean = (value or "inherit").strip().lower() or "inherit"
+    if clean not in VALID_AMBILIGHT_PRESETS:
+        raise RoomError(
+            "ambilightPreset must be one of inherit, off, subtle, vivid.",
             status_code=400,
         )
     return clean  # type: ignore[return-value]
@@ -181,6 +292,11 @@ class RoomMetaRequest(BaseModel):
     brandColorB: str | None = Field(default=None, max_length=7)
     eventTitle: str | None = Field(default=None, max_length=80)
     eventTicker: str | None = Field(default=None, max_length=160)
+    visualizerMode: str | None = Field(default=None, max_length=24)
+    lightshowPreset: str | None = Field(default=None, max_length=24)
+    stereoMode: str | None = Field(default=None, max_length=24)
+    aspectMode: str | None = Field(default=None, max_length=24)
+    ambilightPreset: str | None = Field(default=None, max_length=24)
     pin: str = Field(default="", max_length=16)
 
 
@@ -283,6 +399,13 @@ class _RoomChannel:
     brand_color_b: str = ""
     event_title: str = ""
     event_ticker: str = ""
+    visualizer_mode: RemoteVisualizerMode = "inherit"
+    lightshow_preset: RemoteLightshowPreset = "inherit"
+    stereo_mode: RemoteStereoMode = "inherit"
+    aspect_mode: RemoteAspectMode = "inherit"
+    ambilight_preset: RemoteAmbilightPreset = "inherit"
+    display_seq: int = 0
+    display_pin_tag: str = ""
 
 
 def generate_room_qr_png(url: str, *, scale: int = 8, border: int = 2) -> bytes:
@@ -508,6 +631,11 @@ class RoomManager:
             or room.brand_color_b
             or room.event_title
             or room.event_ticker
+            or room.visualizer_mode != "inherit"
+            or room.lightshow_preset != "inherit"
+            or room.stereo_mode != "inherit"
+            or room.aspect_mode != "inherit"
+            or room.ambilight_preset != "inherit"
         )
 
     def _evict_room_branding_cache(self, room_id: int) -> None:
@@ -572,6 +700,13 @@ class RoomManager:
         room.auto_dj_mode = "global"
         room.auto_dj_url = ""
         room.auto_dj_title = ""
+        room.visualizer_mode = "inherit"
+        room.lightshow_preset = "inherit"
+        room.stereo_mode = "inherit"
+        room.aspect_mode = "inherit"
+        room.ambilight_preset = "inherit"
+        room.display_seq = 0
+        room.display_pin_tag = ""
         self._reset_room_branding(room, reset_seq_and_pin=True)
 
     def _check_expiry(self, room: _RoomChannel) -> bool:
@@ -588,6 +723,11 @@ class RoomManager:
             or room.event_title
             or room.event_ticker
             or room.auto_dj_mode != "global"
+            or room.visualizer_mode != "inherit"
+            or room.lightshow_preset != "inherit"
+            or room.stereo_mode != "inherit"
+            or room.aspect_mode != "inherit"
+            or room.ambilight_preset != "inherit"
         )
         if room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS:
             if has_state:
@@ -1038,6 +1178,8 @@ class RoomManager:
         room.pin = cleaned
         if not room.pin:
             room.host_only_control = False
+        if room.display_seq > 0:
+            room.display_pin_tag = compute_room_pin_tag(rid, room.display_seq, room.pin)
         now = self._clock()
         room.last_activity_mono = now
         room.has_activity = self._compute_has_activity(room)
@@ -1171,6 +1313,84 @@ class RoomManager:
             "autoDjTitle": room.auto_dj_title,
             "autoDjActive": auto_dj_active,
             "autoDjEffectiveTitle": auto_dj_eff_title,
+        }
+
+    def set_room_display_controls(
+        self,
+        room_id: int,
+        *,
+        visualizer_mode: str | None = None,
+        lightshow_preset: str | None = None,
+        stereo_mode: str | None = None,
+        aspect_mode: str | None = None,
+        ambilight_preset: str | None = None,
+        pin: str = "",
+    ) -> dict[str, Any]:
+        """Update synced display/show controls on a room and bump `displaySeq` when changed."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
+            raise RoomPinError("Invalid room PIN.", status_code=403)
+
+        next_vis = (
+            normalize_visualizer_mode(visualizer_mode)
+            if visualizer_mode is not None
+            else room.visualizer_mode
+        )
+        next_light = (
+            normalize_lightshow_preset(lightshow_preset)
+            if lightshow_preset is not None
+            else room.lightshow_preset
+        )
+        next_stereo = (
+            normalize_stereo_mode(stereo_mode)
+            if stereo_mode is not None
+            else room.stereo_mode
+        )
+        next_aspect = (
+            normalize_aspect_mode(aspect_mode)
+            if aspect_mode is not None
+            else room.aspect_mode
+        )
+        next_ambi = (
+            normalize_ambilight_preset(ambilight_preset)
+            if ambilight_preset is not None
+            else room.ambilight_preset
+        )
+
+        changed = (
+            next_vis != room.visualizer_mode
+            or next_light != room.lightshow_preset
+            or next_stereo != room.stereo_mode
+            or next_aspect != room.aspect_mode
+            or next_ambi != room.ambilight_preset
+        )
+
+        room.visualizer_mode = next_vis
+        room.lightshow_preset = next_light
+        room.stereo_mode = next_stereo
+        room.aspect_mode = next_aspect
+        room.ambilight_preset = next_ambi
+
+        if changed:
+            room.display_seq += 1
+            room.display_pin_tag = compute_room_pin_tag(rid, room.display_seq, room.pin)
+            room.revision += 1
+            room.updated_at = utc_now_iso()
+
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "visualizerMode": room.visualizer_mode,
+            "lightshowPreset": room.lightshow_preset,
+            "stereoMode": room.stereo_mode,
+            "aspectMode": room.aspect_mode,
+            "ambilightPreset": room.ambilight_preset,
+            "displaySeq": room.display_seq,
+            "displayPinTag": room.display_pin_tag,
+            "revision": room.revision,
         }
 
     def toggle_item_vote(
@@ -1702,6 +1922,13 @@ class RoomManager:
             "brandColorB": room.brand_color_b,
             "eventTitle": room.event_title,
             "eventTicker": room.event_ticker,
+            "visualizerMode": room.visualizer_mode,
+            "lightshowPreset": room.lightshow_preset,
+            "stereoMode": room.stereo_mode,
+            "aspectMode": room.aspect_mode,
+            "ambilightPreset": room.ambilight_preset,
+            "displaySeq": room.display_seq,
+            "displayPinTag": room.display_pin_tag,
             "eventStartedAt": event_started_iso,
             "eventStartedAtUnix": event_started_unix,
             "serverNow": server_now_iso,

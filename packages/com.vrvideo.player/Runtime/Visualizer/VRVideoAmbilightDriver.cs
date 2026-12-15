@@ -21,7 +21,10 @@ namespace VRVideo
         [Tooltip("Room walls, stage trims, or glow frames using the VRVideo/Ambilight shader.")]
         public Renderer[] ambilightRenderers;
 
-        [Header("Local Per-Player Presets (0=Off, 1=Subtle, 2=Vivid)")]
+        [Tooltip("Optional VRVideoPlayerCore when subscribed via creatorEventListeners[].")]
+        public VRVideoPlayerCore core;
+
+        [Header("Ambilight Presets (0=Off, 1=Subtle, 2=Vivid)")]
         [Range(0, 2)]
         public int defaultPreset = PRESET_SUBTLE;
 
@@ -57,6 +60,10 @@ namespace VRVideo
         private void Start()
         {
             EnsureInitialized();
+            if (core != null)
+            {
+                SetAmbilightPreset(core.GetAmbilightPreset());
+            }
             ApplyToRenderers();
             _dirty = false;
         }
@@ -85,13 +92,24 @@ namespace VRVideo
             }
         }
 
+        public void OnVRVideoAmbilightPresetChanged()
+        {
+            if (core != null)
+            {
+                SetAmbilightPreset(core.GetAmbilightPreset());
+            }
+        }
+
         public void SetAmbilightPreset(int preset)
         {
             EnsureInitialized();
-            if (preset < PRESET_OFF) preset = PRESET_OFF;
-            if (preset >= PRESET_COUNT) preset = PRESET_COUNT - 1;
+            int clamped = VRVideoRules.ClampAmbilightPreset(preset);
+            if (_preset == clamped)
+            {
+                return;
+            }
 
-            _preset = preset;
+            _preset = clamped;
             _targetIntensity = GetIntensityForPreset(_preset);
             _dirty = true;
         }
@@ -105,15 +123,13 @@ namespace VRVideo
         public void CycleAmbilightPreset()
         {
             EnsureInitialized();
-            SetAmbilightPreset((_preset + 1) % PRESET_COUNT);
+            SetAmbilightPreset(VRVideoRules.CycleAmbilightPreset(_preset));
         }
 
         public string GetAmbilightPresetLabel()
         {
             EnsureInitialized();
-            if (_preset == PRESET_OFF) return "Off";
-            if (_preset == PRESET_VIVID) return "Vivid";
-            return "Subtle";
+            return VRVideoRules.GetAmbilightPresetLabel(_preset);
         }
 
         public void UpdateFromScreenState(

@@ -108,6 +108,34 @@
       "type": "string",
       "maxLength": 160
     },
+    "visualizerMode": {
+      "type": "string",
+      "enum": ["inherit", "spectrum", "radial", "wave", "synthwave", "plasma"]
+    },
+    "lightshowPreset": {
+      "type": "string",
+      "enum": ["inherit", "auto", "rave", "laser", "chill", "strobe", "off"]
+    },
+    "stereoMode": {
+      "type": "string",
+      "enum": ["inherit", "2d", "sbs", "over_under"]
+    },
+    "aspectMode": {
+      "type": "string",
+      "enum": ["inherit", "auto", "16:9", "21:9", "4:3", "9:16", "fill"]
+    },
+    "ambilightPreset": {
+      "type": "string",
+      "enum": ["inherit", "off", "subtle", "vivid"]
+    },
+    "displaySeq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "displayPinTag": {
+      "type": "string",
+      "maxLength": 32
+    },
     "items": {
       "type": "array",
       "maxItems": 16,

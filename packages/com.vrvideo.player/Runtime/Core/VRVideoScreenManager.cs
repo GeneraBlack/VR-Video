@@ -372,6 +372,31 @@ namespace VRVideo
             SetVisualizerMode((_visualizerMode + 1) % VIS_MODE_COUNT);
         }
 
+        public void SetAmbilightPreset(int preset)
+        {
+            if (ambilightDriver != null)
+            {
+                ambilightDriver.SetAmbilightPreset(preset);
+            }
+        }
+
+        public int GetAmbilightPreset()
+        {
+            if (ambilightDriver != null)
+            {
+                return ambilightDriver.GetAmbilightPreset();
+            }
+            return VRVideoRules.AMBILIGHT_SUBTLE;
+        }
+
+        public void CycleAmbilightPreset()
+        {
+            if (ambilightDriver != null)
+            {
+                ambilightDriver.CycleAmbilightPreset();
+            }
+        }
+
         public Texture GetActiveVideoTexture()
         {
             EnsureInitialized();

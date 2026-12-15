@@ -3164,6 +3164,13 @@ def create_app(
                 or body.eventTitle is not None
                 or body.eventTicker is not None
             )
+            has_display_fields = (
+                body.visualizerMode is not None
+                or body.lightshowPreset is not None
+                or body.stereoMode is not None
+                or body.aspectMode is not None
+                or body.ambilightPreset is not None
+            )
             if body.brandingMode is not None or has_theme_fields:
                 runtime.room_manager.check_branding_pin(
                     room,
@@ -3206,11 +3213,22 @@ def create_app(
                     require_pin=runtime.settings.roomBrandingRequirePin,
                     bump_branding_seq=(body.brandingMode is None),
                 )
+            if has_display_fields:
+                runtime.room_manager.set_room_display_controls(
+                    room,
+                    visualizer_mode=body.visualizerMode,
+                    lightshow_preset=body.lightshowPreset,
+                    stereo_mode=body.stereoMode,
+                    aspect_mode=body.aspectMode,
+                    ambilight_preset=body.ambilightPreset,
+                    pin=body.pin,
+                )
             if (
                 not has_policy_fields
                 and body.label is None
                 and body.brandingMode is None
                 and not has_theme_fields
+                and not has_display_fields
             ):
                 # Validate room ID and PIN even on empty meta payload
                 runtime.room_manager.configure_room_policy(room, pin=body.pin)
@@ -3255,34 +3273,47 @@ def create_app(
                 fields=[{"name": "Room", "value": f"#{room + 1}", "inline": True}],
                 color=0x5865F2,
             )
+        response_content: dict[str, Any] = {
+            "ok": True,
+            "room": room,
+            "roomLabel": state["roomLabel"],
+            "hostOnlyControl": state["hostOnlyControl"],
+            "guestMaxItems": state["guestMaxItems"],
+            "eventSyncEnabled": state["eventSyncEnabled"],
+            "upvoteQueueEnabled": state["upvoteQueueEnabled"],
+            "autoDjMode": state["autoDjMode"],
+            "autoDjUrl": state["autoDjUrl"],
+            "autoDjTitle": state["autoDjTitle"],
+            "autoDjActive": state["autoDjActive"],
+            "autoDjEffectiveTitle": state["autoDjEffectiveTitle"],
+            "autoDjStartedNow": auto_dj_started_now,
+            "brandingMode": state["brandingMode"],
+            "brandingLayout": state["brandingLayout"],
+            "brandingVersion": state["brandingVersion"],
+            "brandingSeq": state["brandingSeq"],
+            "brandingPinTag": state["brandingPinTag"],
+            "hasRoomBranding": state["hasRoomBranding"],
+            "venueMode": state["venueMode"],
+            "brandColorA": state["brandColorA"],
+            "brandColorB": state["brandColorB"],
+            "eventTitle": state["eventTitle"],
+            "eventTicker": state["eventTicker"],
+        }
+        if has_display_fields or state["displaySeq"] > 0:
+            response_content.update(
+                {
+                    "visualizerMode": state["visualizerMode"],
+                    "lightshowPreset": state["lightshowPreset"],
+                    "stereoMode": state["stereoMode"],
+                    "aspectMode": state["aspectMode"],
+                    "ambilightPreset": state["ambilightPreset"],
+                    "displaySeq": state["displaySeq"],
+                    "displayPinTag": state["displayPinTag"],
+                }
+            )
+        response_content["state"] = state
         return JSONResponse(
-            content={
-                "ok": True,
-                "room": room,
-                "roomLabel": state["roomLabel"],
-                "hostOnlyControl": state["hostOnlyControl"],
-                "guestMaxItems": state["guestMaxItems"],
-                "eventSyncEnabled": state["eventSyncEnabled"],
-                "upvoteQueueEnabled": state["upvoteQueueEnabled"],
-                "autoDjMode": state["autoDjMode"],
-                "autoDjUrl": state["autoDjUrl"],
-                "autoDjTitle": state["autoDjTitle"],
-                "autoDjActive": state["autoDjActive"],
-                "autoDjEffectiveTitle": state["autoDjEffectiveTitle"],
-                "autoDjStartedNow": auto_dj_started_now,
-                "brandingMode": state["brandingMode"],
-                "brandingLayout": state["brandingLayout"],
-                "brandingVersion": state["brandingVersion"],
-                "brandingSeq": state["brandingSeq"],
-                "brandingPinTag": state["brandingPinTag"],
-                "hasRoomBranding": state["hasRoomBranding"],
-                "venueMode": state["venueMode"],
-                "brandColorA": state["brandColorA"],
-                "brandColorB": state["brandColorB"],
-                "eventTitle": state["eventTitle"],
-                "eventTicker": state["eventTicker"],
-                "state": state,
-            },
+            content=response_content,
             headers={"Cache-Control": "no-store"},
         )
 

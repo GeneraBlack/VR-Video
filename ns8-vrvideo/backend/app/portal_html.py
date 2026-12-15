@@ -2489,6 +2489,73 @@ PORTAL_HTML = r"""<!doctype html>
               </div>
             </details>
 
+            <details id="roomDisplayStudioWrap" class="host-controls">
+              <summary>
+                <span data-i18n="roomDisplayHeading">Room Display &amp; Show Controls</span>
+                <span id="roomDisplaySeqBadge" class="pill studio-layout-pill hidden"></span>
+              </summary>
+              <div class="host-controls-body">
+                <div>
+                  <span class="studio-subhead" data-i18n="displayVisLabel">Visualizer Style</span>
+                  <div id="displayVisChips" class="studio-chips" role="group" aria-label="Visualizer Style" data-i18n-aria="displayVisLabel">
+                    <button type="button" class="chip studio-venue-chip active" data-display-field="visualizerMode" data-display-val="inherit" aria-pressed="true" data-i18n="displayOptInherit">Keep In-World</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="visualizerMode" data-display-val="spectrum" aria-pressed="false" data-i18n="displayVisSpectrum">Spectrum</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="visualizerMode" data-display-val="radial" aria-pressed="false" data-i18n="displayVisRadial">Radial</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="visualizerMode" data-display-val="wave" aria-pressed="false" data-i18n="displayVisWave">Wave</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="visualizerMode" data-display-val="synthwave" aria-pressed="false" data-i18n="displayVisSynthwave">Synthwave</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="visualizerMode" data-display-val="plasma" aria-pressed="false" data-i18n="displayVisPlasma">Plasma</button>
+                  </div>
+                </div>
+                <div>
+                  <span class="studio-subhead" data-i18n="displayLightshowLabel">Club Lightshow DMX</span>
+                  <div id="displayLightshowChips" class="studio-chips" role="group" aria-label="Club Lightshow DMX" data-i18n-aria="displayLightshowLabel">
+                    <button type="button" class="chip studio-venue-chip active" data-display-field="lightshowPreset" data-display-val="inherit" aria-pressed="true" data-i18n="displayOptInherit">Keep In-World</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="auto" aria-pressed="false" data-i18n="displayLightAuto">Auto</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="rave" aria-pressed="false" data-i18n="displayLightRave">Rave</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="laser" aria-pressed="false" data-i18n="displayLightLaser">Laser</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="chill" aria-pressed="false" data-i18n="displayLightChill">Chill</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="strobe" aria-pressed="false" data-i18n="displayLightStrobe">Strobe</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="off" aria-pressed="false" data-i18n="displayLightOff">Off</button>
+                  </div>
+                </div>
+                <div>
+                  <span class="studio-subhead" data-i18n="displayAmbilightLabel">Screen Ambilight</span>
+                  <div id="displayAmbilightChips" class="studio-chips" role="group" aria-label="Screen Ambilight" data-i18n-aria="displayAmbilightLabel">
+                    <button type="button" class="chip studio-venue-chip active" data-display-field="ambilightPreset" data-display-val="inherit" aria-pressed="true" data-i18n="displayOptInherit">Keep In-World</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="ambilightPreset" data-display-val="off" aria-pressed="false" data-i18n="displayAmbiOff">Off</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="ambilightPreset" data-display-val="subtle" aria-pressed="false" data-i18n="displayAmbiSubtle">Subtle</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="ambilightPreset" data-display-val="vivid" aria-pressed="false" data-i18n="displayAmbiVivid">Vivid</button>
+                  </div>
+                </div>
+                <div>
+                  <span class="studio-subhead" data-i18n="displayStereoLabel">3D Stereo Mode</span>
+                  <div id="displayStereoChips" class="studio-chips" role="group" aria-label="3D Stereo Mode" data-i18n-aria="displayStereoLabel">
+                    <button type="button" class="chip studio-venue-chip active" data-display-field="stereoMode" data-display-val="inherit" aria-pressed="true" data-i18n="displayOptInherit">Keep In-World</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="stereoMode" data-display-val="2d" aria-pressed="false" data-i18n="displayStereo2d">2D</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="stereoMode" data-display-val="sbs" aria-pressed="false" data-i18n="displayStereoSbs">SBS</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="stereoMode" data-display-val="over_under" aria-pressed="false" data-i18n="displayStereoOu">Over-Under</button>
+                  </div>
+                </div>
+                <div>
+                  <span class="studio-subhead" data-i18n="displayAspectLabel">Aspect Ratio</span>
+                  <div id="displayAspectChips" class="studio-chips" role="group" aria-label="Aspect Ratio" data-i18n-aria="displayAspectLabel">
+                    <button type="button" class="chip studio-venue-chip active" data-display-field="aspectMode" data-display-val="inherit" aria-pressed="true" data-i18n="displayOptInherit">Keep In-World</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="auto" aria-pressed="false" data-i18n="displayAspectAuto">Auto</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="16:9" aria-pressed="false">16:9</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="21:9" aria-pressed="false">21:9</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="4:3" aria-pressed="false">4:3</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="9:16" aria-pressed="false">9:16</button>
+                    <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="fill" aria-pressed="false" data-i18n="displayAspectFill">Fill</button>
+                  </div>
+                </div>
+                <div class="studio-reset-row">
+                  <button id="roomDisplayResetBtn" type="button" class="sec sm studio-reset-btn" data-i18n="roomDisplayResetBtn">Reset All to In-World</button>
+                </div>
+                <div id="roomDisplayPinNote" class="pin-note hidden"></div>
+                <div id="roomDisplayMsg" class="msg hidden" aria-live="polite"></div>
+              </div>
+            </details>
+
             <div class="room-queue">
               <div class="room-queue-head">
                 <span id="roomStatusText">Checking room status&hellip;</span>
@@ -3216,7 +3283,41 @@ PORTAL_HTML = r"""<!doctype html>
           msgAutoDjTurnedOff: "24/7 Auto-DJ turned off for {room} \u2713",
           errAutoDjUrlRequired: "Please choose a radio preset or enter a valid http:// or https:// stream URL.",
           errAutoDjSaveFallback: "Could not update Auto-DJ for {room} (HTTP {status}).",
-          errAutoDjNetwork: "Network error while updating room Auto-DJ."
+          errAutoDjNetwork: "Network error while updating room Auto-DJ.",
+          roomDisplayHeading: "Room Display & Show Controls",
+          roomDisplaySeqBadge: "Live #{seq}",
+          displayVisLabel: "Visualizer Style",
+          displayLightshowLabel: "Club Lightshow DMX",
+          displayAmbilightLabel: "Screen Ambilight",
+          displayStereoLabel: "3D Stereo Mode",
+          displayAspectLabel: "Aspect Ratio",
+          displayOptInherit: "Keep In-World",
+          displayVisSpectrum: "Spectrum",
+          displayVisRadial: "Radial",
+          displayVisWave: "Wave",
+          displayVisSynthwave: "Synthwave",
+          displayVisPlasma: "Plasma",
+          displayLightAuto: "Auto",
+          displayLightRave: "Rave",
+          displayLightLaser: "Laser",
+          displayLightChill: "Chill",
+          displayLightStrobe: "Strobe",
+          displayLightOff: "Off",
+          displayAmbiOff: "Off",
+          displayAmbiSubtle: "Subtle",
+          displayAmbiVivid: "Vivid",
+          displayStereo2d: "2D",
+          displayStereoSbs: "SBS",
+          displayStereoOu: "Over-Under",
+          displayAspectAuto: "Auto",
+          displayAspectFill: "Fill",
+          roomDisplayResetBtn: "Reset All to In-World",
+          roomDisplayPinNotice: "Enter the 4-digit Room PIN above to change display & show controls.",
+          roomDisplaySaving: "Updating display controls for {room}\u2026",
+          roomDisplaySavedOk: "Room display & show controls updated \u2713",
+          roomDisplayResetOk: "Display controls reset to In-World \u2713",
+          errDisplaySaveFallback: "Could not update display controls for {room} (HTTP {status}).",
+          errDisplayNetwork: "Network error while updating display controls."
         },
         de: {
           pageTitle: "VR-Video — Globaler Katalog & Web-Remote",
@@ -3635,7 +3736,41 @@ PORTAL_HTML = r"""<!doctype html>
           msgAutoDjTurnedOff: "24/7 Auto-DJ für {room} ausgeschaltet \u2713",
           errAutoDjUrlRequired: "Bitte ein Radio-Preset wählen oder eine gültige http://- oder https://-Stream-URL eingeben.",
           errAutoDjSaveFallback: "Auto-DJ konnte für {room} nicht aktualisiert werden (HTTP {status}).",
-          errAutoDjNetwork: "Netzwerkfehler beim Aktualisieren des Raum-Auto-DJ."
+          errAutoDjNetwork: "Netzwerkfehler beim Aktualisieren des Raum-Auto-DJ.",
+          roomDisplayHeading: "Raum-Display & Show-Steuerung",
+          roomDisplaySeqBadge: "Live #{seq}",
+          displayVisLabel: "Visualizer-Stil",
+          displayLightshowLabel: "Club-Lightshow DMX",
+          displayAmbilightLabel: "Screen-Ambilight",
+          displayStereoLabel: "3D-Stereo-Modus",
+          displayAspectLabel: "Seitenverhältnis",
+          displayOptInherit: "In-World beibehalten",
+          displayVisSpectrum: "Spektrum",
+          displayVisRadial: "Radial",
+          displayVisWave: "Welle",
+          displayVisSynthwave: "Synthwave",
+          displayVisPlasma: "Plasma",
+          displayLightAuto: "Auto",
+          displayLightRave: "Rave",
+          displayLightLaser: "Laser",
+          displayLightChill: "Chill",
+          displayLightStrobe: "Strobe",
+          displayLightOff: "Aus",
+          displayAmbiOff: "Aus",
+          displayAmbiSubtle: "Dezent",
+          displayAmbiVivid: "Intensiv",
+          displayStereo2d: "2D",
+          displayStereoSbs: "SBS",
+          displayStereoOu: "Over-Under",
+          displayAspectAuto: "Auto",
+          displayAspectFill: "Füllen",
+          roomDisplayResetBtn: "Alles auf In-World zurücksetzen",
+          roomDisplayPinNotice: "Gib oben die 4-stellige Raum-PIN ein, um Display- & Show-Steuerung zu ändern.",
+          roomDisplaySaving: "Aktualisiere Display-Steuerung für {room}\u2026",
+          roomDisplaySavedOk: "Raum-Display & Show-Steuerung aktualisiert \u2713",
+          roomDisplayResetOk: "Display-Steuerung auf In-World zurückgesetzt \u2713",
+          errDisplaySaveFallback: "Display-Steuerung konnte für {room} nicht aktualisiert werden (HTTP {status}).",
+          errDisplayNetwork: "Netzwerkfehler beim Aktualisieren der Display-Steuerung."
         },
         ja: {
           pageTitle: "VR-Video — グローバルカタログ＆Webリモート",
@@ -4054,7 +4189,41 @@ PORTAL_HTML = r"""<!doctype html>
           msgAutoDjTurnedOff: "{room} の24/7 Auto-DJをオフにしました \u2713",
           errAutoDjUrlRequired: "ラジオプリセットを選ぶか、有効な http:// または https:// ストリームURLを入力してください。",
           errAutoDjSaveFallback: "{room} のAuto-DJを更新できませんでした（HTTP {status}）。",
-          errAutoDjNetwork: "ルームAuto-DJの更新中にネットワークエラーが発生しました。"
+          errAutoDjNetwork: "ルームAuto-DJの更新中にネットワークエラーが発生しました。",
+          roomDisplayHeading: "ルーム表示・ショー制御",
+          roomDisplaySeqBadge: "Live #{seq}",
+          displayVisLabel: "ビジュアライザー",
+          displayLightshowLabel: "クラブライトショー DMX",
+          displayAmbilightLabel: "スクリーンアンビライト",
+          displayStereoLabel: "3Dステレオモード",
+          displayAspectLabel: "アスペクト比",
+          displayOptInherit: "ワールド側を維持",
+          displayVisSpectrum: "スペクトラム",
+          displayVisRadial: "ラジアル",
+          displayVisWave: "ウェーブ",
+          displayVisSynthwave: "シンセウェーブ",
+          displayVisPlasma: "プラズマ",
+          displayLightAuto: "自動",
+          displayLightRave: "レイブ",
+          displayLightLaser: "レーザー",
+          displayLightChill: "チル",
+          displayLightStrobe: "ストロボ",
+          displayLightOff: "オフ",
+          displayAmbiOff: "オフ",
+          displayAmbiSubtle: "控えめ",
+          displayAmbiVivid: "鮮やか",
+          displayStereo2d: "2D",
+          displayStereoSbs: "SBS",
+          displayStereoOu: "上下 (OU)",
+          displayAspectAuto: "自動",
+          displayAspectFill: "画面いっぱい",
+          roomDisplayResetBtn: "すべてワールド設定に戻す",
+          roomDisplayPinNotice: "表示・ショー設定を変更するには上の4桁ルームPINを入力してください。",
+          roomDisplaySaving: "{room} の表示設定を更新中\u2026",
+          roomDisplaySavedOk: "ルーム表示・ショー設定を更新しました \u2713",
+          roomDisplayResetOk: "表示設定をワールド設定に戻しました \u2713",
+          errDisplaySaveFallback: "{room} の表示設定を更新できませんでした（HTTP {status}）。",
+          errDisplayNetwork: "表示設定の更新中にネットワークエラーが発生しました。"
         },
         fr: {
           pageTitle: "VR-Video — Catalogue mondial & Télécommande Web",
@@ -4473,7 +4642,41 @@ PORTAL_HTML = r"""<!doctype html>
           msgAutoDjTurnedOff: "Auto-DJ 24/7 désactivé pour {room} \u2713",
           errAutoDjUrlRequired: "Veuillez choisir un préréglage radio ou saisir une URL http:// ou https:// valide.",
           errAutoDjSaveFallback: "Impossible de mettre à jour l'Auto-DJ pour {room} (HTTP {status}).",
-          errAutoDjNetwork: "Erreur réseau lors de la mise à jour de l'Auto-DJ."
+          errAutoDjNetwork: "Erreur réseau lors de la mise à jour de l'Auto-DJ.",
+          roomDisplayHeading: "Affichage & Contrôles Show",
+          roomDisplaySeqBadge: "Live #{seq}",
+          displayVisLabel: "Style du visualiseur",
+          displayLightshowLabel: "Jeu de lumières Club DMX",
+          displayAmbilightLabel: "Ambilight écran",
+          displayStereoLabel: "Mode Stéréo 3D",
+          displayAspectLabel: "Format d'image",
+          displayOptInherit: "Garder en monde",
+          displayVisSpectrum: "Spectre",
+          displayVisRadial: "Radial",
+          displayVisWave: "Onde",
+          displayVisSynthwave: "Synthwave",
+          displayVisPlasma: "Plasma",
+          displayLightAuto: "Auto",
+          displayLightRave: "Rave",
+          displayLightLaser: "Laser",
+          displayLightChill: "Chill",
+          displayLightStrobe: "Strobe",
+          displayLightOff: "Désactivé",
+          displayAmbiOff: "Désactivé",
+          displayAmbiSubtle: "Subtil",
+          displayAmbiVivid: "Vif",
+          displayStereo2d: "2D",
+          displayStereoSbs: "SBS",
+          displayStereoOu: "Dessus-Dessous",
+          displayAspectAuto: "Auto",
+          displayAspectFill: "Remplir",
+          roomDisplayResetBtn: "Tout remettre sur En monde",
+          roomDisplayPinNotice: "Saisissez le PIN à 4 chiffres ci-dessus pour modifier l'affichage du salon.",
+          roomDisplaySaving: "Mise à jour de l'affichage pour {room}\u2026",
+          roomDisplaySavedOk: "Affichage & contrôles show mis à jour \u2713",
+          roomDisplayResetOk: "Contrôles d'affichage réinitialisés \u2713",
+          errDisplaySaveFallback: "Impossible de mettre à jour l'affichage pour {room} (HTTP {status}).",
+          errDisplayNetwork: "Erreur réseau lors de la mise à jour de l'affichage."
         },
         es: {
           pageTitle: "VR-Video — Catálogo global y control remoto web",
@@ -4892,7 +5095,41 @@ PORTAL_HTML = r"""<!doctype html>
           msgAutoDjTurnedOff: "Auto-DJ 24/7 desactivado para {room} \u2713",
           errAutoDjUrlRequired: "Elige un preajuste de radio o introduce una URL http:// o https:// válida.",
           errAutoDjSaveFallback: "No se pudo actualizar Auto-DJ para {room} (HTTP {status}).",
-          errAutoDjNetwork: "Error de red al actualizar el Auto-DJ de la sala."
+          errAutoDjNetwork: "Error de red al actualizar el Auto-DJ de la sala.",
+          roomDisplayHeading: "Pantalla de Sala y Show",
+          roomDisplaySeqBadge: "Live #{seq}",
+          displayVisLabel: "Estilo de visualizador",
+          displayLightshowLabel: "Espectáculo de Luces DMX",
+          displayAmbilightLabel: "Ambilight de pantalla",
+          displayStereoLabel: "Modo Estéreo 3D",
+          displayAspectLabel: "Relación de aspecto",
+          displayOptInherit: "Mantener en mundo",
+          displayVisSpectrum: "Espectro",
+          displayVisRadial: "Radial",
+          displayVisWave: "Onda",
+          displayVisSynthwave: "Synthwave",
+          displayVisPlasma: "Plasma",
+          displayLightAuto: "Auto",
+          displayLightRave: "Rave",
+          displayLightLaser: "Láser",
+          displayLightChill: "Chill",
+          displayLightStrobe: "Estrobo",
+          displayLightOff: "Apagado",
+          displayAmbiOff: "Apagado",
+          displayAmbiSubtle: "Sutil",
+          displayAmbiVivid: "Vívido",
+          displayStereo2d: "2D",
+          displayStereoSbs: "SBS",
+          displayStereoOu: "Arriba-Abajo",
+          displayAspectAuto: "Auto",
+          displayAspectFill: "Rellenar",
+          roomDisplayResetBtn: "Restablecer todo a En mundo",
+          roomDisplayPinNotice: "Introduce el PIN de 4 dígitos arriba para cambiar pantalla y show.",
+          roomDisplaySaving: "Actualizando pantalla y show para {room}\u2026",
+          roomDisplaySavedOk: "Controles de pantalla y show actualizados \u2713",
+          roomDisplayResetOk: "Controles de pantalla restablecidos \u2713",
+          errDisplaySaveFallback: "No se pudo actualizar la pantalla para {room} (HTTP {status}).",
+          errDisplayNetwork: "Error de red al actualizar los controles de pantalla."
         }
       };
 
@@ -5297,6 +5534,16 @@ PORTAL_HTML = r"""<!doctype html>
       var roomBrandingResetBtn = document.getElementById("roomBrandingResetBtn");
       var roomBrandingPinNote = document.getElementById("roomBrandingPinNote");
       var roomBrandingMsg = document.getElementById("roomBrandingMsg");
+      var roomDisplayStudioWrap = document.getElementById("roomDisplayStudioWrap");
+      var roomDisplaySeqBadge = document.getElementById("roomDisplaySeqBadge");
+      var displayVisChips = document.getElementById("displayVisChips");
+      var displayLightshowChips = document.getElementById("displayLightshowChips");
+      var displayAmbilightChips = document.getElementById("displayAmbilightChips");
+      var displayStereoChips = document.getElementById("displayStereoChips");
+      var displayAspectChips = document.getElementById("displayAspectChips");
+      var roomDisplayResetBtn = document.getElementById("roomDisplayResetBtn");
+      var roomDisplayPinNote = document.getElementById("roomDisplayPinNote");
+      var roomDisplayMsg = document.getElementById("roomDisplayMsg");
       var singerNameInput = document.getElementById("singerNameInput");
       var clearRoomBtn = document.getElementById("clearRoomBtn");
       var pinActionMsg = document.getElementById("pinActionMsg");
@@ -5402,6 +5649,15 @@ PORTAL_HTML = r"""<!doctype html>
       var studioPendingDataUrls = { logo: "", poster: "", banner: "" };
       var studioClearedSlots = { logo: false, poster: false, banner: false };
       var studioSlotBroken = { logo: false, poster: false, banner: false };
+      var roomDisplayState = {
+        visualizerMode: "inherit",
+        lightshowPreset: "inherit",
+        stereoMode: "inherit",
+        aspectMode: "inherit",
+        ambilightPreset: "inherit"
+      };
+      var roomDisplaySeq = 0;
+      var roomDisplayBusy = false;
       var communityPasscodeRequired = false;
       var activeRoomPin = "";
       var activeRoomLabel = "";
@@ -5756,6 +6012,7 @@ PORTAL_HTML = r"""<!doctype html>
         var cleaned = getCleanPin();
         if (roomPin.value !== cleaned) roomPin.value = cleaned;
         updateQueueActionLockState();
+        renderRoomDisplayControls();
       });
 
       function parseRoomNumberParam(rawVal) {
@@ -7906,6 +8163,188 @@ PORTAL_HTML = r"""<!doctype html>
           }
         });
       }
+
+      function normalizeDisplayEnum(field, raw) {
+        var clean = String(raw || "").trim().toLowerCase();
+        if (field === "visualizerMode") {
+          if (clean === "spectrum" || clean === "radial" || clean === "wave" || clean === "synthwave" || clean === "plasma") return clean;
+          return "inherit";
+        }
+        if (field === "lightshowPreset") {
+          if (clean === "auto" || clean === "rave" || clean === "laser" || clean === "chill" || clean === "strobe" || clean === "off") return clean;
+          return "inherit";
+        }
+        if (field === "stereoMode") {
+          if (clean === "ou" || clean === "over-under" || clean === "overunder") clean = "over_under";
+          if (clean === "2d" || clean === "sbs" || clean === "over_under") return clean;
+          return "inherit";
+        }
+        if (field === "aspectMode") {
+          if (clean === "16_9") clean = "16:9";
+          else if (clean === "21_9") clean = "21:9";
+          else if (clean === "4_3") clean = "4:3";
+          else if (clean === "9_16") clean = "9:16";
+          if (clean === "auto" || clean === "16:9" || clean === "21:9" || clean === "4:3" || clean === "9:16" || clean === "fill") return clean;
+          return "inherit";
+        }
+        if (field === "ambilightPreset") {
+          if (clean === "off" || clean === "subtle" || clean === "vivid") return clean;
+          return "inherit";
+        }
+        return "inherit";
+      }
+
+      function setRoomDisplayMessage(kind, text) {
+        if (!roomDisplayMsg) return;
+        if (!text) {
+          roomDisplayMsg.className = "msg hidden";
+          roomDisplayMsg.textContent = "";
+          return;
+        }
+        roomDisplayMsg.className = "msg " + kind;
+        roomDisplayMsg.textContent = text;
+      }
+
+      function isDisplayControlLockedByPin() {
+        return Boolean((roomPinProtected || roomHostOnlyControl) && getCleanPin().length !== 4);
+      }
+
+      function renderDisplayChipGroup(groupEl, field, activeVal, locked) {
+        if (!groupEl || !groupEl.children) return;
+        for (var i = 0; i < groupEl.children.length; i++) {
+          var btn = groupEl.children[i];
+          if (!btn || !btn.getAttribute) continue;
+          var v = btn.getAttribute("data-display-val");
+          if (!v) continue;
+          var isAct = v === activeVal;
+          btn.classList.toggle("active", isAct);
+          btn.setAttribute("aria-pressed", isAct ? "true" : "false");
+          btn.disabled = !roomsEnabled || roomDisplayBusy || locked;
+        }
+      }
+
+      function renderRoomDisplayControls() {
+        if (roomDisplayStudioWrap) {
+          roomDisplayStudioWrap.classList.toggle("hidden", !roomsEnabled);
+        }
+        var locked = isDisplayControlLockedByPin();
+        if (roomDisplayPinNote) {
+          roomDisplayPinNote.classList.toggle("hidden", !locked);
+          roomDisplayPinNote.textContent = locked ? t("roomDisplayPinNotice") : "";
+        }
+        var hasCustomDisplay = roomDisplayState.visualizerMode !== "inherit"
+          || roomDisplayState.lightshowPreset !== "inherit"
+          || roomDisplayState.stereoMode !== "inherit"
+          || roomDisplayState.aspectMode !== "inherit"
+          || roomDisplayState.ambilightPreset !== "inherit";
+        if (roomDisplaySeqBadge) {
+          if (roomDisplaySeq > 0 && hasCustomDisplay) {
+            roomDisplaySeqBadge.classList.remove("hidden");
+            roomDisplaySeqBadge.textContent = t("roomDisplaySeqBadge", { seq: roomDisplaySeq });
+          } else {
+            roomDisplaySeqBadge.classList.add("hidden");
+            roomDisplaySeqBadge.textContent = "";
+          }
+        }
+        renderDisplayChipGroup(displayVisChips, "visualizerMode", roomDisplayState.visualizerMode, locked);
+        renderDisplayChipGroup(displayLightshowChips, "lightshowPreset", roomDisplayState.lightshowPreset, locked);
+        renderDisplayChipGroup(displayAmbilightChips, "ambilightPreset", roomDisplayState.ambilightPreset, locked);
+        renderDisplayChipGroup(displayStereoChips, "stereoMode", roomDisplayState.stereoMode, locked);
+        renderDisplayChipGroup(displayAspectChips, "aspectMode", roomDisplayState.aspectMode, locked);
+        if (roomDisplayResetBtn) {
+          roomDisplayResetBtn.disabled = !roomsEnabled || roomDisplayBusy || locked || !hasCustomDisplay;
+          roomDisplayResetBtn.textContent = t("roomDisplayResetBtn");
+        }
+      }
+
+      function submitRoomDisplayUpdate(patchObj, isReset) {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          setRoomDisplayMessage("err", t("errRoomsDisabled"));
+          renderRoomDisplayControls();
+          return;
+        }
+        if (isDisplayControlLockedByPin()) {
+          setRoomDisplayMessage("err", t("roomDisplayPinNotice"));
+          renderRoomDisplayControls();
+          return;
+        }
+        var payload = { pin: getCleanPin() };
+        var keys = ["visualizerMode", "lightshowPreset", "stereoMode", "aspectMode", "ambilightPreset"];
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          if (Object.prototype.hasOwnProperty.call(patchObj, k)) {
+            payload[k] = normalizeDisplayEnum(k, patchObj[k]);
+          }
+        }
+        roomDisplayBusy = true;
+        renderRoomDisplayControls();
+        setRoomDisplayMessage("info", t("roomDisplaySaving", { room: rLabel }));
+
+        fetch("/api/v1/rooms/" + roomId + "/meta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            roomDisplayBusy = false;
+            if (res.status >= 200 && res.status < 300) {
+              setRoomDisplayMessage("ok", isReset ? t("roomDisplayResetOk") : t("roomDisplaySavedOk"));
+              if (res.body && res.body.state) {
+                renderRoomQueue(res.body.state);
+              } else {
+                loadRoomState();
+              }
+            } else {
+              renderRoomDisplayControls();
+              setRoomDisplayMessage(
+                "err",
+                extractErrorMsg(res.body, t("errDisplaySaveFallback", { room: rLabel, status: res.status }))
+              );
+            }
+          })
+          .catch(function () {
+            roomDisplayBusy = false;
+            renderRoomDisplayControls();
+            setRoomDisplayMessage("err", t("errDisplayNetwork"));
+          });
+      }
+
+      function bindDisplayChipGroup(groupEl) {
+        if (!groupEl) return;
+        groupEl.addEventListener("click", function (ev) {
+          var btn = ev && ev.target;
+          while (btn && btn !== groupEl && (!btn.getAttribute || !btn.getAttribute("data-display-val"))) {
+            btn = btn.parentNode;
+          }
+          if (!btn || btn === groupEl || !btn.getAttribute) return;
+          var field = btn.getAttribute("data-display-field");
+          var val = btn.getAttribute("data-display-val");
+          if (!field || !val) return;
+          var patch = {};
+          patch[field] = val;
+          submitRoomDisplayUpdate(patch, false);
+        });
+      }
+
+      bindDisplayChipGroup(displayVisChips);
+      bindDisplayChipGroup(displayLightshowChips);
+      bindDisplayChipGroup(displayAmbilightChips);
+      bindDisplayChipGroup(displayStereoChips);
+      bindDisplayChipGroup(displayAspectChips);
+      if (roomDisplayResetBtn) {
+        roomDisplayResetBtn.addEventListener("click", function () {
+          submitRoomDisplayUpdate({
+            visualizerMode: "inherit",
+            lightshowPreset: "inherit",
+            stereoMode: "inherit",
+            aspectMode: "inherit",
+            ambilightPreset: "inherit"
+          }, true);
+        });
+      }
       if (studioVenueChips) {
         studioVenueChips.addEventListener("click", function (ev) {
           var btn = ev && ev.target;
@@ -8039,10 +8478,19 @@ PORTAL_HTML = r"""<!doctype html>
         roomAutoDjTitle = String((data && data.autoDjTitle) || "").trim();
         roomAutoDjActive = Boolean(data && data.autoDjActive);
         roomAutoDjEffectiveTitle = String((data && data.autoDjEffectiveTitle) || "").trim();
+        roomDisplayState.visualizerMode = normalizeDisplayEnum("visualizerMode", data && data.visualizerMode);
+        roomDisplayState.lightshowPreset = normalizeDisplayEnum("lightshowPreset", data && data.lightshowPreset);
+        roomDisplayState.stereoMode = normalizeDisplayEnum("stereoMode", data && data.stereoMode);
+        roomDisplayState.aspectMode = normalizeDisplayEnum("aspectMode", data && data.aspectMode);
+        roomDisplayState.ambilightPreset = normalizeDisplayEnum("ambilightPreset", data && data.ambilightPreset);
+        roomDisplaySeq = (data && typeof data.displaySeq === "number" && isFinite(data.displaySeq))
+          ? Math.max(0, Math.floor(data.displaySeq))
+          : 0;
         updateRoomLabels();
         renderRoomLivePill(data);
         renderRoomAutoDjState();
         renderRoomBrandingState();
+        renderRoomDisplayControls();
         if (clearRoomBtn) {
           clearRoomBtn.disabled = !roomsEnabled || !items.length;
         }
@@ -8185,6 +8633,7 @@ PORTAL_HTML = r"""<!doctype html>
           renderRoomLivePill(null);
           renderRoomAutoDjState();
           renderRoomBrandingState();
+          renderRoomDisplayControls();
           if (lastRoomStateStatus === "loading") {
             roomStatusText.textContent = t("roomStatusLoading", { room: rLabel });
           } else if (lastRoomStateStatus === "disabled") {
@@ -8216,6 +8665,7 @@ PORTAL_HTML = r"""<!doctype html>
               renderRoomLivePill(null);
               renderRoomAutoDjState();
               renderRoomBrandingState();
+              renderRoomDisplayControls();
               if (clearRoomBtn) clearRoomBtn.disabled = true;
               clearNode(roomQueueItems);
               return;
@@ -8294,15 +8744,25 @@ PORTAL_HTML = r"""<!doctype html>
         roomAutoDjTitle = "";
         roomAutoDjActive = false;
         roomAutoDjEffectiveTitle = "";
+        roomDisplayState = {
+          visualizerMode: "inherit",
+          lightshowPreset: "inherit",
+          stereoMode: "inherit",
+          aspectMode: "inherit",
+          ambilightPreset: "inherit"
+        };
+        roomDisplaySeq = 0;
         if (roomLabelInput) roomLabelInput.value = "";
         clearRoomBrandingFileInput();
         setRoomBrandingMessage("", "");
+        setRoomDisplayMessage("", "");
         setRoomAutoDjMessage("", "");
         pinActionMsg.className = "msg hidden";
         pinActionMsg.textContent = "";
         updateRoomLabels();
         renderRoomAutoDjState();
         renderRoomBrandingState();
+        renderRoomDisplayControls();
         roomBadge.classList.remove("hidden");
         loadRoomState();
         syncCardRoomTitles();
@@ -8373,6 +8833,7 @@ PORTAL_HTML = r"""<!doctype html>
                 : t("pinRemoved");
               pinRequiredNote.classList.toggle("hidden", !isActive);
               renderRoomBrandingState();
+              renderRoomDisplayControls();
               loadRoomState();
             } else {
               pinActionMsg.className = "msg err";

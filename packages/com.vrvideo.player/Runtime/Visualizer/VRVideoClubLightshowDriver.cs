@@ -80,6 +80,8 @@ namespace VRVideo
         private bool _shaderDirty = true;
         private bool _headsParked = false;
         private bool _isActive = false;
+        private bool _pendingOwnershipSerialization = false;
+        private bool _pendingRetryScheduled = false;
 
         private int _propClubIntensity;
         private int _propClubMode;
@@ -165,11 +167,65 @@ namespace VRVideo
         public override void OnDeserialization()
         {
             EnsureInitialized();
+            if (!Networking.IsOwner(gameObject))
+            {
+                _pendingOwnershipSerialization = false;
+            }
             _syncedPreset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
             RefreshLighting();
         }
 
+        public override void OnOwnershipTransferred(VRCPlayerApi player)
+        {
+            if (!Networking.IsOwner(gameObject))
+            {
+                _pendingOwnershipSerialization = false;
+                return;
+            }
+
+            if (_pendingOwnershipSerialization)
+            {
+                _pendingOwnershipSerialization = false;
+                RequestSerialization();
+            }
+        }
+
+        public void _RetryPendingOwnershipSerialization()
+        {
+            _pendingRetryScheduled = false;
+            if (!_pendingOwnershipSerialization)
+            {
+                return;
+            }
+
+            if (Networking.IsOwner(gameObject))
+            {
+                _pendingOwnershipSerialization = false;
+                RequestSerialization();
+            }
+            else
+            {
+                _pendingOwnershipSerialization = false;
+            }
+        }
+
         // ---- Creator Event-API Callbacks ----
+
+        public void OnVRVideoWebRemoteLightshowChanged()
+        {
+            if (core == null || !Networking.IsOwner(core.gameObject))
+            {
+                return;
+            }
+
+            int nextPreset = core.GetPendingWebRemoteLightshowPreset();
+            if (nextPreset < 0)
+            {
+                return;
+            }
+
+            ApplyAndSyncPresetInternal(nextPreset);
+        }
 
         public void OnVRVideoTrackStarted()
         {
@@ -296,12 +352,34 @@ namespace VRVideo
                 return;
             }
 
+            ApplyAndSyncPresetInternal(preset);
+        }
+
+        private void ApplyAndSyncPresetInternal(int preset)
+        {
+            EnsureInitialized();
+            bool tookOwnership = false;
             if (Networking.LocalPlayer != null && !Networking.IsOwner(gameObject))
             {
                 Networking.SetOwner(Networking.LocalPlayer, gameObject);
+                tookOwnership = true;
             }
 
             _syncedPreset = VRVideoRules.ClampLightshowPreset(preset);
+            if (tookOwnership || !Networking.IsOwner(gameObject))
+            {
+                _pendingOwnershipSerialization = true;
+                if (!_pendingRetryScheduled)
+                {
+                    _pendingRetryScheduled = true;
+                    SendCustomEventDelayedSeconds(nameof(_RetryPendingOwnershipSerialization), 0.35f);
+                }
+            }
+            else
+            {
+                _pendingOwnershipSerialization = false;
+            }
+
             RequestSerialization();
             RefreshLighting();
         }

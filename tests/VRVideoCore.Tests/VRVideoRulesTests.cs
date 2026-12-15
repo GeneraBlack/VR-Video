@@ -2710,5 +2710,200 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(uiCtrl, @"[^\x00-\x7F]"), "VRVideoUIController.cs must remain pure ASCII");
             Assert.False(Regex.IsMatch(testsSrc, @"[^\x00-\x7F]"), "VRVideoRulesTests.cs must remain pure ASCII");
         }
+
+        [Fact]
+        public void AmbilightPresetClampCycleAndLabelsWork()
+        {
+            Assert.Equal(3, VRVideoRules.AMBILIGHT_PRESET_COUNT);
+            Assert.Equal(VRVideoRules.AMBILIGHT_OFF, VRVideoRules.ClampAmbilightPreset(-5));
+            Assert.Equal(VRVideoRules.AMBILIGHT_SUBTLE, VRVideoRules.ClampAmbilightPreset(VRVideoRules.AMBILIGHT_SUBTLE));
+            Assert.Equal(VRVideoRules.AMBILIGHT_VIVID, VRVideoRules.ClampAmbilightPreset(99));
+
+            Assert.Equal(VRVideoRules.AMBILIGHT_SUBTLE, VRVideoRules.CycleAmbilightPreset(VRVideoRules.AMBILIGHT_OFF));
+            Assert.Equal(VRVideoRules.AMBILIGHT_VIVID, VRVideoRules.CycleAmbilightPreset(VRVideoRules.AMBILIGHT_SUBTLE));
+            Assert.Equal(VRVideoRules.AMBILIGHT_OFF, VRVideoRules.CycleAmbilightPreset(VRVideoRules.AMBILIGHT_VIVID));
+            Assert.Equal(VRVideoRules.AMBILIGHT_SUBTLE, VRVideoRules.CycleAmbilightPreset(-1));
+
+            Assert.Equal("Off", VRVideoRules.GetAmbilightPresetLabel(VRVideoRules.AMBILIGHT_OFF));
+            Assert.Equal("Subtle", VRVideoRules.GetAmbilightPresetLabel(VRVideoRules.AMBILIGHT_SUBTLE));
+            Assert.Equal("Vivid", VRVideoRules.GetAmbilightPresetLabel(VRVideoRules.AMBILIGHT_VIVID));
+            Assert.Equal("Off", VRVideoRules.GetAmbilightPresetLabel(-10));
+            Assert.Equal("Vivid", VRVideoRules.GetAmbilightPresetLabel(100));
+        }
+
+        [Theory]
+        [InlineData("spectrum", VRVideoRules.VIS_MODE_SPECTRUM)]
+        [InlineData("RADIAL", VRVideoRules.VIS_MODE_RADIAL)]
+        [InlineData(" wave ", VRVideoRules.VIS_MODE_WAVE)]
+        [InlineData("synthwave", VRVideoRules.VIS_MODE_SYNTHWAVE)]
+        [InlineData("plasma", VRVideoRules.VIS_MODE_PLASMA)]
+        [InlineData("inherit", -1)]
+        [InlineData("", -1)]
+        [InlineData(null, -1)]
+        [InlineData("unknown", -1)]
+        public void ParsesRemoteVisualizerModesSafely(string raw, int expected)
+        {
+            Assert.Equal(expected, VRVideoRules.ParseRemoteVisualizerMode(raw));
+        }
+
+        [Theory]
+        [InlineData("auto", VRVideoRules.LIGHTSHOW_AUTO)]
+        [InlineData("RAVE", VRVideoRules.LIGHTSHOW_RAVE)]
+        [InlineData(" laser ", VRVideoRules.LIGHTSHOW_LASER)]
+        [InlineData("chill", VRVideoRules.LIGHTSHOW_CHILL)]
+        [InlineData("strobe", VRVideoRules.LIGHTSHOW_STROBE)]
+        [InlineData("off", VRVideoRules.LIGHTSHOW_OFF)]
+        [InlineData("inherit", -1)]
+        [InlineData("", -1)]
+        [InlineData(null, -1)]
+        [InlineData("disco", -1)]
+        public void ParsesRemoteLightshowPresetsSafely(string raw, int expected)
+        {
+            Assert.Equal(expected, VRVideoRules.ParseRemoteLightshowPreset(raw));
+        }
+
+        [Theory]
+        [InlineData("2d", VRVideoRules.STEREO_2D)]
+        [InlineData("SBS", VRVideoRules.STEREO_SBS)]
+        [InlineData("ou", VRVideoRules.STEREO_OU)]
+        [InlineData("over_under", VRVideoRules.STEREO_OU)]
+        [InlineData(" over-under ", VRVideoRules.STEREO_OU)]
+        [InlineData("inherit", -1)]
+        [InlineData("", -1)]
+        [InlineData(null, -1)]
+        [InlineData("vr180", -1)]
+        public void ParsesRemoteStereoModesSafely(string raw, int expected)
+        {
+            Assert.Equal(expected, VRVideoRules.ParseRemoteStereoMode(raw));
+        }
+
+        [Theory]
+        [InlineData("auto", VRVideoRules.ASPECT_AUTO)]
+        [InlineData("16:9", VRVideoRules.ASPECT_16_9)]
+        [InlineData("16_9", VRVideoRules.ASPECT_16_9)]
+        [InlineData("21:9", VRVideoRules.ASPECT_21_9)]
+        [InlineData("21_9", VRVideoRules.ASPECT_21_9)]
+        [InlineData("4:3", VRVideoRules.ASPECT_4_3)]
+        [InlineData("4_3", VRVideoRules.ASPECT_4_3)]
+        [InlineData("9:16", VRVideoRules.ASPECT_9_16)]
+        [InlineData("9_16", VRVideoRules.ASPECT_9_16)]
+        [InlineData("FILL", VRVideoRules.ASPECT_FILL)]
+        [InlineData("inherit", -1)]
+        [InlineData("", -1)]
+        [InlineData(null, -1)]
+        [InlineData("3:2", -1)]
+        public void ParsesRemoteAspectModesSafely(string raw, int expected)
+        {
+            Assert.Equal(expected, VRVideoRules.ParseRemoteAspectMode(raw));
+        }
+
+        [Theory]
+        [InlineData("off", VRVideoRules.AMBILIGHT_OFF)]
+        [InlineData("SUBTLE", VRVideoRules.AMBILIGHT_SUBTLE)]
+        [InlineData(" vivid ", VRVideoRules.AMBILIGHT_VIVID)]
+        [InlineData("inherit", -1)]
+        [InlineData("", -1)]
+        [InlineData(null, -1)]
+        [InlineData("ultra", -1)]
+        public void ParsesRemoteAmbilightPresetsSafely(string raw, int expected)
+        {
+            Assert.Equal(expected, VRVideoRules.ParseRemoteAmbilightPreset(raw));
+        }
+
+        [Fact]
+        public void ComputeDisplayPinTagMatchesRoomPinTagContract()
+        {
+            Assert.Equal("", VRVideoRules.ComputeDisplayPinTag(12, 4, ""));
+            Assert.Equal("", VRVideoRules.ComputeDisplayPinTag(12, 4, "   "));
+
+            string tagA = VRVideoRules.ComputeDisplayPinTag(12, 4, "4829");
+            string tagB = VRVideoRules.ComputeRoomPinTag(12, 4, "4829");
+            Assert.Equal(8, tagA.Length);
+            Assert.Equal(tagB, tagA);
+
+            Assert.NotEqual(tagA, VRVideoRules.ComputeDisplayPinTag(12, 5, "4829"));
+            Assert.NotEqual(tagA, VRVideoRules.ComputeDisplayPinTag(13, 4, "4829"));
+            Assert.NotEqual(tagA, VRVideoRules.ComputeDisplayPinTag(12, 4, "9999"));
+        }
+
+        [Fact]
+        public void OwnershipTransferRetryAmbilightSyncAndRemoteDisplayRoutingContractsHold()
+        {
+            string repoRoot = FindRepoRoot();
+            string pkgDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player");
+            string rulesPath = Path.Combine(pkgDir, "Runtime", "Core", "VRVideoRules.cs");
+            string remoteClientPath = Path.Combine(pkgDir, "Runtime", "Core", "VRVideoRemoteClient.cs");
+            string playerCorePath = Path.Combine(pkgDir, "Runtime", "Core", "VRVideoPlayerCore.cs");
+            string screenMgrPath = Path.Combine(pkgDir, "Runtime", "Core", "VRVideoScreenManager.cs");
+            string ambilightPath = Path.Combine(pkgDir, "Runtime", "Visualizer", "VRVideoAmbilightDriver.cs");
+            string lightshowPath = Path.Combine(pkgDir, "Runtime", "Visualizer", "VRVideoClubLightshowDriver.cs");
+            string uiCtrlPath = Path.Combine(pkgDir, "Runtime", "UI", "VRVideoUIController.cs");
+            string testsPath = Path.Combine(repoRoot, "tests", "VRVideoCore.Tests", "VRVideoRulesTests.cs");
+
+            string rules = File.ReadAllText(rulesPath);
+            string remoteClient = File.ReadAllText(remoteClientPath);
+            string playerCore = File.ReadAllText(playerCorePath);
+            string screenMgr = File.ReadAllText(screenMgrPath);
+            string ambilight = File.ReadAllText(ambilightPath);
+            string lightshow = File.ReadAllText(lightshowPath);
+            string uiCtrl = File.ReadAllText(uiCtrlPath);
+            string testsSrc = File.ReadAllText(testsPath);
+
+            // 1. Non-owner Manual sync ownership-transfer retry on VRVideoPlayerCore
+            Assert.Contains("_wasOwnerBeforeMutate", playerCore);
+            Assert.Contains("_pendingOwnershipSerialization", playerCore);
+            Assert.Contains("SendCustomEventDelayedSeconds(nameof(_VerifyPendingOwnershipSerialization), 0.35f);", playerCore);
+            Assert.Contains("public void _VerifyPendingOwnershipSerialization()", playerCore);
+            Assert.Matches(@"public override void OnOwnershipTransferred\(VRCPlayerApi player\)[\s\S]*?_pendingOwnershipSerialization[\s\S]*?RequestCompactSerialization\(\);", playerCore);
+
+            // 2. Non-owner Manual sync ownership-transfer retry + Web-Remote lightshow callback on VRVideoClubLightshowDriver
+            Assert.Contains("_pendingOwnershipSerialization", lightshow);
+            Assert.Contains("SendCustomEventDelayedSeconds(nameof(_RetryPendingOwnershipSerialization), 0.35f);", lightshow);
+            Assert.Contains("public void _RetryPendingOwnershipSerialization()", lightshow);
+            Assert.Matches(@"public override void OnOwnershipTransferred\(VRCPlayerApi player\)[\s\S]*?_pendingOwnershipSerialization[\s\S]*?RequestSerialization\(\);", lightshow);
+            Assert.Contains("public void OnVRVideoWebRemoteLightshowChanged()", lightshow);
+            Assert.Contains("core.GetPendingWebRemoteLightshowPreset()", lightshow);
+
+            // 3. Synced Ambilight preset on Core, ScreenManager, AmbilightDriver, and UIController
+            Assert.Contains("[UdonSynced] private int _syncedAmbilightPreset = -1;", playerCore);
+            Assert.Contains("public int GetAmbilightPreset()", playerCore);
+            Assert.Contains("public void SetAmbilightPreset(int preset)", playerCore);
+            Assert.Contains("public void CycleAmbilightPreset()", playerCore);
+            Assert.Contains("private void ApplyAmbilightPresetToDrivers()", playerCore);
+            Assert.Contains("NotifyCreatorEvent(\"OnVRVideoAmbilightPresetChanged\")", playerCore);
+            Assert.Contains("public void SetAmbilightPreset(int preset)", screenMgr);
+            Assert.Matches(@"public void SetAmbilightPreset\(int preset\)[\s\S]*?if \(_preset == clamped\)[\s\S]*?return;", ambilight);
+            Assert.Matches(@"public void OnCycleAmbilightPressed\(\)[\s\S]*?core\.CycleAmbilightPreset\(\);", uiCtrl);
+
+            // 4. Web-Remote Room Display polling & PIN validation
+            Assert.Contains("public int roomStateDisplaySeq = 0;", remoteClient);
+            Assert.Contains("public string roomStateDisplayPinTag = \"\";", remoteClient);
+            Assert.Contains("public int roomStateVisualizerMode = -1;", remoteClient);
+            Assert.Contains("public int roomStateLightshowPreset = -1;", remoteClient);
+            Assert.Contains("public int roomStateStereoMode = -1;", remoteClient);
+            Assert.Contains("public int roomStateAspectMode = -1;", remoteClient);
+            Assert.Contains("public int roomStateAmbilightPreset = -1;", remoteClient);
+            Assert.Contains("VRVideoRules.ParseRemoteVisualizerMode(", remoteClient);
+            Assert.Contains("VRVideoRules.ParseRemoteLightshowPreset(", remoteClient);
+            Assert.Contains("VRVideoRules.ParseRemoteStereoMode(", remoteClient);
+            Assert.Contains("VRVideoRules.ParseRemoteAspectMode(", remoteClient);
+            Assert.Contains("VRVideoRules.ParseRemoteAmbilightPreset(", remoteClient);
+            Assert.Contains("public void ClearRoomState()", remoteClient);
+
+            Assert.Contains("[UdonSynced] private int _syncedRoomProcessedDisplaySeq = -1;", playerCore);
+            Assert.Contains("VRVideoRules.ComputeDisplayPinTag(_syncedRemoteRoom, remoteDisplaySeq, _syncedWorldPin)", playerCore);
+            Assert.Contains("NotifyCreatorEvent(\"OnVRVideoWebRemoteLightshowChanged\")", playerCore);
+            Assert.Contains("public int GetPendingWebRemoteLightshowPreset()", playerCore);
+
+            // 5. Strict pure-ASCII guard on all 8 owned C# files
+            Assert.False(Regex.IsMatch(rules, @"[^\x00-\x7F]"), "VRVideoRules.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(remoteClient, @"[^\x00-\x7F]"), "VRVideoRemoteClient.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(playerCore, @"[^\x00-\x7F]"), "VRVideoPlayerCore.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(screenMgr, @"[^\x00-\x7F]"), "VRVideoScreenManager.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(ambilight, @"[^\x00-\x7F]"), "VRVideoAmbilightDriver.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(lightshow, @"[^\x00-\x7F]"), "VRVideoClubLightshowDriver.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(uiCtrl, @"[^\x00-\x7F]"), "VRVideoUIController.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(testsSrc, @"[^\x00-\x7F]"), "VRVideoRulesTests.cs must remain pure ASCII");
+        }
     }
 }

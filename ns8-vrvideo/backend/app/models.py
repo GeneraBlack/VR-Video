@@ -24,6 +24,11 @@ BrandingSlotName = Literal["logo", "poster", "banner"]
 VenueMode = Literal["default", "club", "bar", "cinema", "karaoke", "panel", "expo"]
 ProfileVenueMode = Literal["", "default", "club", "bar", "cinema", "karaoke", "panel", "expo"]
 AutoDjMode = Literal["global", "custom", "off"]
+RemoteVisualizerMode = Literal["inherit", "spectrum", "radial", "wave", "synthwave", "plasma"]
+RemoteLightshowPreset = Literal["inherit", "auto", "rave", "laser", "chill", "strobe", "off"]
+RemoteStereoMode = Literal["inherit", "2d", "sbs", "over_under"]
+RemoteAspectMode = Literal["inherit", "auto", "16:9", "21:9", "4:3", "9:16", "fill"]
+RemoteAmbilightPreset = Literal["inherit", "off", "subtle", "vivid"]
 ErrorCode = Literal[
     "INVALID_URL",
     "SLOT_NOT_FOUND",

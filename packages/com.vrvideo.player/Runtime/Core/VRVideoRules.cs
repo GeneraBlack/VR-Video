@@ -99,6 +99,12 @@ namespace VRVideo
         public const int LIGHTSHOW_OFF = 5;
         public const int LIGHTSHOW_PRESET_COUNT = 6;
 
+        // ---- v2.7.2 Synced Ambilight Preset Constants ----
+        public const int AMBILIGHT_OFF = 0;
+        public const int AMBILIGHT_SUBTLE = 1;
+        public const int AMBILIGHT_VIVID = 2;
+        public const int AMBILIGHT_PRESET_COUNT = 3;
+
         public static string[] GetDefaultAudioExtensions()
         {
             return new string[]
@@ -2388,6 +2394,124 @@ namespace VRVideo
             if (venueMode == VENUE_MODE_PANEL) return LIGHTSHOW_OFF;
             if (venueMode == VENUE_MODE_EXPO) return LIGHTSHOW_CHILL;
             return LIGHTSHOW_AUTO;
+        }
+
+        // ---- v2.7.2 Synced Ambilight & Web-Remote Display Control Helpers ----
+
+        /// <summary>
+        /// Clamps an Ambilight preset strictly into [AMBILIGHT_OFF..AMBILIGHT_VIVID] (0..2).
+        /// </summary>
+        public static int ClampAmbilightPreset(int preset)
+        {
+            if (preset < AMBILIGHT_OFF) return AMBILIGHT_OFF;
+            if (preset >= AMBILIGHT_PRESET_COUNT) return AMBILIGHT_PRESET_COUNT - 1;
+            return preset;
+        }
+
+        /// <summary>
+        /// Cycles Ambilight preset cleanly through [0..AMBILIGHT_PRESET_COUNT - 1].
+        /// </summary>
+        public static int CycleAmbilightPreset(int preset)
+        {
+            return (ClampAmbilightPreset(preset) + 1) % AMBILIGHT_PRESET_COUNT;
+        }
+
+        /// <summary>
+        /// Returns the pure-ASCII display label for an Ambilight preset.
+        /// </summary>
+        public static string GetAmbilightPresetLabel(int preset)
+        {
+            int p = ClampAmbilightPreset(preset);
+            if (p == AMBILIGHT_OFF) return "Off";
+            if (p == AMBILIGHT_VIVID) return "Vivid";
+            return "Subtle";
+        }
+
+        /// <summary>
+        /// Parses a Web-Remote state.json visualizerMode string into [0..VIS_MODE_COUNT - 1],
+        /// or -1 when set to "inherit", blank, or unknown.
+        /// </summary>
+        public static int ParseRemoteVisualizerMode(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return -1;
+            string lower = raw.Trim().ToLower();
+            if (lower == "spectrum") return VIS_MODE_SPECTRUM;
+            if (lower == "radial") return VIS_MODE_RADIAL;
+            if (lower == "wave") return VIS_MODE_WAVE;
+            if (lower == "synthwave") return VIS_MODE_SYNTHWAVE;
+            if (lower == "plasma") return VIS_MODE_PLASMA;
+            return -1;
+        }
+
+        /// <summary>
+        /// Parses a Web-Remote state.json lightshowPreset string into [0..LIGHTSHOW_PRESET_COUNT - 1],
+        /// or -1 when set to "inherit", blank, or unknown.
+        /// </summary>
+        public static int ParseRemoteLightshowPreset(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return -1;
+            string lower = raw.Trim().ToLower();
+            if (lower == "auto") return LIGHTSHOW_AUTO;
+            if (lower == "rave") return LIGHTSHOW_RAVE;
+            if (lower == "laser") return LIGHTSHOW_LASER;
+            if (lower == "chill") return LIGHTSHOW_CHILL;
+            if (lower == "strobe") return LIGHTSHOW_STROBE;
+            if (lower == "off") return LIGHTSHOW_OFF;
+            return -1;
+        }
+
+        /// <summary>
+        /// Parses a Web-Remote state.json stereoMode string ("2d", "sbs", "over_under", "ou")
+        /// into [0..STEREO_MODE_COUNT - 1], or -1 when set to "inherit", blank, or unknown.
+        /// </summary>
+        public static int ParseRemoteStereoMode(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return -1;
+            string lower = raw.Trim().ToLower();
+            if (lower == "2d") return STEREO_2D;
+            if (lower == "sbs") return STEREO_SBS;
+            if (lower == "ou" || lower == "over_under" || lower == "over-under") return STEREO_OU;
+            return -1;
+        }
+
+        /// <summary>
+        /// Parses a Web-Remote state.json aspectMode string ("auto", "16:9", "16_9", etc.)
+        /// into [0..ASPECT_MODE_COUNT - 1], or -1 when set to "inherit", blank, or unknown.
+        /// </summary>
+        public static int ParseRemoteAspectMode(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return -1;
+            string lower = raw.Trim().ToLower();
+            if (lower == "auto") return ASPECT_AUTO;
+            if (lower == "16_9" || lower == "16:9") return ASPECT_16_9;
+            if (lower == "21_9" || lower == "21:9") return ASPECT_21_9;
+            if (lower == "4_3" || lower == "4:3") return ASPECT_4_3;
+            if (lower == "9_16" || lower == "9:16") return ASPECT_9_16;
+            if (lower == "fill") return ASPECT_FILL;
+            return -1;
+        }
+
+        /// <summary>
+        /// Parses a Web-Remote state.json ambilightPreset string ("off", "subtle", "vivid")
+        /// into [0..AMBILIGHT_PRESET_COUNT - 1], or -1 when set to "inherit", blank, or unknown.
+        /// </summary>
+        public static int ParseRemoteAmbilightPreset(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return -1;
+            string lower = raw.Trim().ToLower();
+            if (lower == "off") return AMBILIGHT_OFF;
+            if (lower == "subtle") return AMBILIGHT_SUBTLE;
+            if (lower == "vivid") return AMBILIGHT_VIVID;
+            return -1;
+        }
+
+        /// <summary>
+        /// Computes the non-reversible 8-char hex room PIN verification tag for Web-Remote
+        /// display/stage updates (matches NS8 backend compute_room_pin_tag bit-for-bit).
+        /// </summary>
+        public static string ComputeDisplayPinTag(int roomId, int displaySeq, string pin)
+        {
+            return ComputeRoomPinTag(roomId, displaySeq, pin);
         }
     }
 }

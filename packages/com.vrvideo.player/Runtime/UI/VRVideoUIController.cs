@@ -473,9 +473,16 @@ namespace VRVideo
 
         public void OnCycleAmbilightPressed()
         {
-            VRVideoAmbilightDriver drv = ResolveAmbilightDriver();
-            if (drv == null) return;
-            drv.CycleAmbilightPreset();
+            if (core != null)
+            {
+                core.CycleAmbilightPreset();
+            }
+            else
+            {
+                VRVideoAmbilightDriver drv = ResolveAmbilightDriver();
+                if (drv == null) return;
+                drv.CycleAmbilightPreset();
+            }
             RefreshDisplayAndRemoteUI();
         }
 
@@ -1139,10 +1146,17 @@ namespace VRVideo
 
             if (ambilightLabel != null)
             {
-                VRVideoAmbilightDriver drv = ResolveAmbilightDriver();
-                ambilightLabel.text = drv != null
-                    ? ("Ambilight: " + drv.GetAmbilightPresetLabel())
-                    : "Ambilight: Off";
+                if (core != null)
+                {
+                    ambilightLabel.text = "Ambilight: " + VRVideoRules.GetAmbilightPresetLabel(core.GetAmbilightPreset());
+                }
+                else
+                {
+                    VRVideoAmbilightDriver drv = ResolveAmbilightDriver();
+                    ambilightLabel.text = drv != null
+                        ? ("Ambilight: " + drv.GetAmbilightPresetLabel())
+                        : "Ambilight: Off";
+                }
             }
 
             if (spatialAudioLabel != null)
@@ -1374,6 +1388,19 @@ namespace VRVideo
                 if (screenManager.GetAspectMode() != targetAspect)
                 {
                     screenManager.SetAspectMode(targetAspect);
+                }
+            }
+
+            if (core != null)
+            {
+                VRVideoAmbilightDriver drv = ResolveAmbilightDriver();
+                if (drv != null)
+                {
+                    int targetAmbilight = core.GetAmbilightPreset();
+                    if (drv.GetAmbilightPreset() != targetAmbilight)
+                    {
+                        drv.SetAmbilightPreset(targetAmbilight);
+                    }
                 }
             }
         }

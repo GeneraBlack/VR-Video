@@ -26,6 +26,7 @@ namespace VRVideo
         public VRVideoScreenManager screenManager;
         public VRVideoAudioLinkBridge audioLinkBridge;
         public VRVideoSubtitleController subtitleController;
+        public VRVideoAmbilightDriver ambilightDriver;
 
         [Header("Editor-Baked Local Playlist (Works 100% Without Server)")]
         public VRCUrl[] localPlaylistUrls;
@@ -76,6 +77,7 @@ namespace VRVideo
         [UdonSynced] private int _syncedVisualizerMode = -1;
         [UdonSynced] private int _syncedStereoMode = -1;
         [UdonSynced] private int _syncedAspectMode = -1;
+        [UdonSynced] private int _syncedAmbilightPreset = -1;
         [UdonSynced] private int _syncedResolvedFallbackNonce = -1;
         [UdonSynced] private int _syncedResolvedFallbackSlot = -1;
         [UdonSynced] private bool _syncedResolvedFallbackIsServerList = false;
@@ -118,6 +120,7 @@ namespace VRVideo
         [UdonSynced] private int _syncedRemoteRoom = -1; // -1 = Off, 0..511 = Room 01..512
         [UdonSynced] private int _syncedRoomProcessedRevision = -1;
         [UdonSynced] private int _syncedRoomProcessedSeq = -1;
+        [UdonSynced] private int _syncedRoomProcessedDisplaySeq = -1;
         [UdonSynced] private int _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
         [UdonSynced] private string _syncedRoomBrandingVersion = "";
         [UdonSynced] private int _syncedRoomBrandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
@@ -151,6 +154,11 @@ namespace VRVideo
         private float _lastQuickResyncTime = -100f;
         private bool _pendingJoinSnapshot = false;
         private float _lastJoinSnapshotTime = -100f;
+        private bool _wasOwnerBeforeMutate = false;
+        private bool _pendingOwnershipSerialization = false;
+        private bool _pendingOwnershipVerifyScheduled = false;
+        private int _pendingWebRemoteLightshowPreset = -1;
+        private int _lastCreatorAmbilightPreset = -1;
         private int _activeBackend = VRVideoRules.BACKEND_AUTO;
         private BaseVRCVideoPlayer _activePlayer;
         private bool _isLoading = false;
@@ -209,6 +217,7 @@ namespace VRVideo
         private void Start()
         {
             EnsureQueueArrays();
+            _wasOwnerBeforeMutate = Networking.IsOwner(gameObject);
 
             if (!_hasDeserialized && Networking.IsOwner(gameObject))
             {
@@ -222,6 +231,11 @@ namespace VRVideo
                 _syncedAspectMode = screenManager != null
                     ? VRVideoRules.ClampAspectMode(screenManager.defaultAspectMode)
                     : VRVideoRules.ASPECT_AUTO;
+                _syncedAmbilightPreset = ambilightDriver != null
+                    ? VRVideoRules.ClampAmbilightPreset(ambilightDriver.defaultPreset)
+                    : ((screenManager != null && screenManager.ambilightDriver != null)
+                        ? VRVideoRules.ClampAmbilightPreset(screenManager.ambilightDriver.defaultPreset)
+                        : VRVideoRules.AMBILIGHT_SUBTLE);
 
                 if (_syncedRemoteRoom < 0 &&
                     autoActivateRemoteRoomOnStart &&
@@ -654,6 +668,46 @@ namespace VRVideo
             SetAspectMode(VRVideoRules.CycleAspectMode(GetAspectMode()));
         }
 
+        public int GetAmbilightPreset()
+        {
+            if (_syncedAmbilightPreset >= 0)
+            {
+                return VRVideoRules.ClampAmbilightPreset(_syncedAmbilightPreset);
+            }
+
+            if (ambilightDriver != null)
+            {
+                return VRVideoRules.ClampAmbilightPreset(ambilightDriver.defaultPreset);
+            }
+
+            if (screenManager != null && screenManager.ambilightDriver != null)
+            {
+                return VRVideoRules.ClampAmbilightPreset(screenManager.ambilightDriver.defaultPreset);
+            }
+
+            return VRVideoRules.AMBILIGHT_SUBTLE;
+        }
+
+        public void SetAmbilightPreset(int preset)
+        {
+            if (!CanLocalPlayerControl()) return;
+            TakeOwnership();
+            _syncedAmbilightPreset = VRVideoRules.ClampAmbilightPreset(preset);
+            RequestCompactSerialization();
+            ApplyAmbilightPresetToDrivers();
+            NotifyUiStateChanged();
+        }
+
+        public void CycleAmbilightPreset()
+        {
+            SetAmbilightPreset(VRVideoRules.CycleAmbilightPreset(GetAmbilightPreset()));
+        }
+
+        public int GetPendingWebRemoteLightshowPreset()
+        {
+            return _pendingWebRemoteLightshowPreset;
+        }
+
         public void MarkAbLoopPoint()
         {
             if (!CanLocalPlayerControl()) return;
@@ -992,6 +1046,8 @@ namespace VRVideo
             _syncedRemoteRoom = picked;
             _syncedRoomProcessedRevision = -1;
             _syncedRoomProcessedSeq = -1;
+            _syncedRoomProcessedDisplaySeq = -1;
+            _pendingWebRemoteLightshowPreset = -1;
             _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
             _syncedRoomBrandingVersion = "";
             _syncedRoomBrandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
@@ -1078,6 +1134,8 @@ namespace VRVideo
             _syncedRemoteRoom = roomId;
             _syncedRoomProcessedRevision = -1;
             _syncedRoomProcessedSeq = -1;
+            _syncedRoomProcessedDisplaySeq = -1;
+            _pendingWebRemoteLightshowPreset = -1;
             _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
             _syncedRoomBrandingVersion = "";
             _syncedRoomBrandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
@@ -1430,6 +1488,11 @@ namespace VRVideo
         public override void OnDeserialization()
         {
             _hasDeserialized = true;
+            if (!Networking.IsOwner(gameObject))
+            {
+                _pendingOwnershipSerialization = false;
+                _wasOwnerBeforeMutate = false;
+            }
             _pendingOwnerStartAnchor = false;
             _pendingOwnerStartAnchorNonce = -1;
             if (_syncedRemoteRoom >= 0)
@@ -1514,7 +1577,19 @@ namespace VRVideo
 
         public override void OnOwnershipTransferred(VRCPlayerApi player)
         {
-            if (!Networking.IsOwner(gameObject)) return;
+            if (!Networking.IsOwner(gameObject))
+            {
+                _pendingOwnershipSerialization = false;
+                _wasOwnerBeforeMutate = false;
+                return;
+            }
+
+            _wasOwnerBeforeMutate = true;
+            if (_pendingOwnershipSerialization)
+            {
+                _pendingOwnershipSerialization = false;
+                RequestCompactSerialization();
+            }
 
             if (_syncedRemoteRoom >= 0 && remoteClient != null && remoteClient.enableRemoteService)
             {
@@ -1525,6 +1600,24 @@ namespace VRVideo
             if (_skipVoterCount > 0)
             {
                 EvaluateSkipQuorumAsOwner();
+            }
+        }
+
+        public void _VerifyPendingOwnershipSerialization()
+        {
+            _pendingOwnershipVerifyScheduled = false;
+            if (!_pendingOwnershipSerialization) return;
+
+            if (Networking.IsOwner(gameObject))
+            {
+                _pendingOwnershipSerialization = false;
+                _wasOwnerBeforeMutate = true;
+                RequestCompactSerialization();
+            }
+            else
+            {
+                _pendingOwnershipSerialization = false;
+                _wasOwnerBeforeMutate = false;
             }
         }
 
@@ -1825,6 +1918,90 @@ namespace VRVideo
                         _syncedBrandColorBHex = nextColorB;
                         _syncedEventTitle = nextTitle;
                         _syncedEventTicker = nextTicker;
+                        RequestCompactSerialization();
+                    }
+                }
+
+                // Sync Web-Remote room display & show controls (v2.7.2), enforcing In-World PIN Lock
+                int remoteDisplaySeq = remoteClient.roomStateDisplaySeq;
+                if (remoteDisplaySeq != _syncedRoomProcessedDisplaySeq)
+                {
+                    bool hasDisplayOverride = remoteClient.roomStateVisualizerMode >= 0 ||
+                                              remoteClient.roomStateLightshowPreset >= 0 ||
+                                              remoteClient.roomStateStereoMode >= 0 ||
+                                              remoteClient.roomStateAspectMode >= 0 ||
+                                              remoteClient.roomStateAmbilightPreset >= 0;
+
+                    bool displayAllowed = true;
+                    if (_syncedWorldPinEnabled && !string.IsNullOrEmpty(_syncedWorldPin) &&
+                        (remoteDisplaySeq > 0 || hasDisplayOverride))
+                    {
+                        string expectedDisplayTag = VRVideoRules.ComputeDisplayPinTag(_syncedRemoteRoom, remoteDisplaySeq, _syncedWorldPin);
+                        string actualDisplayTag = remoteClient.roomStateDisplayPinTag != null ? remoteClient.roomStateDisplayPinTag : "";
+                        if (string.IsNullOrEmpty(actualDisplayTag) || actualDisplayTag != expectedDisplayTag)
+                        {
+                            displayAllowed = false;
+                        }
+                    }
+
+                    _syncedRoomProcessedDisplaySeq = remoteDisplaySeq;
+                    bool displayChanged = false;
+
+                    if (displayAllowed)
+                    {
+                        if (remoteClient.roomStateVisualizerMode >= 0)
+                        {
+                            int nextVis = VRVideoRules.ClampVisualizerMode(remoteClient.roomStateVisualizerMode);
+                            if (_syncedVisualizerMode != nextVis)
+                            {
+                                _syncedVisualizerMode = nextVis;
+                                displayChanged = true;
+                            }
+                        }
+
+                        if (remoteClient.roomStateStereoMode >= 0)
+                        {
+                            int nextStereo = VRVideoRules.ClampStereoMode(remoteClient.roomStateStereoMode);
+                            if (_syncedStereoMode != nextStereo)
+                            {
+                                _syncedStereoMode = nextStereo;
+                                displayChanged = true;
+                            }
+                        }
+
+                        if (remoteClient.roomStateAspectMode >= 0)
+                        {
+                            int nextAspect = VRVideoRules.ClampAspectMode(remoteClient.roomStateAspectMode);
+                            if (_syncedAspectMode != nextAspect)
+                            {
+                                _syncedAspectMode = nextAspect;
+                                displayChanged = true;
+                            }
+                        }
+
+                        if (remoteClient.roomStateAmbilightPreset >= 0)
+                        {
+                            int nextAmbilight = VRVideoRules.ClampAmbilightPreset(remoteClient.roomStateAmbilightPreset);
+                            if (_syncedAmbilightPreset != nextAmbilight)
+                            {
+                                _syncedAmbilightPreset = nextAmbilight;
+                                displayChanged = true;
+                            }
+                        }
+
+                        if (remoteClient.roomStateLightshowPreset >= 0)
+                        {
+                            _pendingWebRemoteLightshowPreset = VRVideoRules.ClampLightshowPreset(remoteClient.roomStateLightshowPreset);
+                            NotifyCreatorEvent("OnVRVideoWebRemoteLightshowChanged");
+                        }
+                    }
+
+                    if (displayChanged)
+                    {
+                        ApplyDisplayModesLocally();
+                    }
+                    if (displayChanged || remoteDisplaySeq > 0)
+                    {
                         RequestCompactSerialization();
                     }
                 }
@@ -2624,6 +2801,20 @@ namespace VRVideo
         private void RequestCompactSerialization()
         {
             CompactSyncedArrays();
+            if (!_wasOwnerBeforeMutate || !Networking.IsOwner(gameObject))
+            {
+                _pendingOwnershipSerialization = true;
+                if (!_pendingOwnershipVerifyScheduled)
+                {
+                    _pendingOwnershipVerifyScheduled = true;
+                    SendCustomEventDelayedSeconds(nameof(_VerifyPendingOwnershipSerialization), 0.35f);
+                }
+            }
+            else
+            {
+                _pendingOwnershipSerialization = false;
+            }
+            _wasOwnerBeforeMutate = Networking.IsOwner(gameObject);
             RequestSerialization();
         }
 
@@ -3308,9 +3499,28 @@ namespace VRVideo
             }
         }
 
+        private void ApplyAmbilightPresetToDrivers()
+        {
+            int targetPreset = GetAmbilightPreset();
+            if (ambilightDriver != null)
+            {
+                ambilightDriver.SetAmbilightPreset(targetPreset);
+            }
+            if (screenManager != null)
+            {
+                screenManager.SetAmbilightPreset(targetPreset);
+            }
+            if (targetPreset != _lastCreatorAmbilightPreset)
+            {
+                _lastCreatorAmbilightPreset = targetPreset;
+                NotifyCreatorEvent("OnVRVideoAmbilightPresetChanged");
+            }
+        }
+
         private void ApplyDisplayModesLocally()
         {
             ApplyVisualizerModeLocally();
+            ApplyAmbilightPresetToDrivers();
             if (screenManager == null) return;
             int targetStereo = GetStereoMode();
             if (screenManager.GetStereoMode() != targetStereo)
@@ -3329,6 +3539,11 @@ namespace VRVideo
             if (_syncedRemoteRoom != _localRemoteRoom)
             {
                 _localRemoteRoom = _syncedRemoteRoom;
+
+                if (remoteClient != null && (_syncedRemoteRoom < 0 || remoteClient.roomStateId != _syncedRemoteRoom))
+                {
+                    remoteClient.ClearRoomState();
+                }
 
                 if (remoteClient != null && remoteClient.enableRemoteService)
                 {
@@ -3597,7 +3812,12 @@ namespace VRVideo
         {
             if (Networking.LocalPlayer != null && !Networking.IsOwner(gameObject))
             {
+                _wasOwnerBeforeMutate = false;
                 Networking.SetOwner(Networking.LocalPlayer, gameObject);
+            }
+            else
+            {
+                _wasOwnerBeforeMutate = Networking.IsOwner(gameObject);
             }
         }
 
