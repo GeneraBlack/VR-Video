@@ -3448,8 +3448,8 @@ namespace VRVideo.Editor
             wristVisual.transform.localPosition = new Vector3(0.0f, -20.0f, 0.0f);
 
             const int cuffSides = 8;
-            const float cuffRadius = 0.052f;
-            const float ringRadius = 0.0545f;
+            const float cuffRadius = 0.041f;
+            const float ringRadius = 0.0435f;
             for (int s = 0; s < cuffSides; s++)
             {
                 float angDeg = s * (360.0f / cuffSides);
@@ -3458,35 +3458,35 @@ namespace VRVideo.Editor
                 float cy = Mathf.Cos(rad) * cuffRadius;
                 Quaternion segRot = Quaternion.Euler(0.0f, 0.0f, -angDeg);
 
-                GameObject stave = AddModStyledBox(wristVisual.transform, "Cuff_Stave_" + s, new Vector3(cx, cy, 0.0f), new Vector3(0.044f, 0.009f, 0.056f), matChassis, false, false);
+                GameObject stave = AddModStyledBox(wristVisual.transform, "Cuff_Stave_" + s, new Vector3(cx, cy, 0.0f), new Vector3(0.035f, 0.008f, 0.048f), matChassis, false, false);
                 stave.transform.localRotation = segRot;
                 DisableShadows(stave);
 
                 float rx = Mathf.Sin(rad) * ringRadius;
                 float ry = Mathf.Cos(rad) * ringRadius;
-                GameObject ringB = AddModStyledBox(wristVisual.transform, "Cuff_BrassRingB_" + s, new Vector3(rx, ry, -0.025f), new Vector3(0.046f, 0.006f, 0.006f), matBrass, false, false);
+                GameObject ringB = AddModStyledBox(wristVisual.transform, "Cuff_BrassRingB_" + s, new Vector3(rx, ry, -0.021f), new Vector3(0.037f, 0.005f, 0.005f), matBrass, false, false);
                 ringB.transform.localRotation = segRot;
                 DisableShadows(ringB);
 
-                GameObject ringF = AddModStyledBox(wristVisual.transform, "Cuff_BrassRingF_" + s, new Vector3(rx, ry, 0.025f), new Vector3(0.046f, 0.006f, 0.006f), matBrass, false, false);
+                GameObject ringF = AddModStyledBox(wristVisual.transform, "Cuff_BrassRingF_" + s, new Vector3(rx, ry, 0.021f), new Vector3(0.037f, 0.005f, 0.005f), matBrass, false, false);
                 ringF.transform.localRotation = segRot;
                 DisableShadows(ringF);
             }
 
-            GameObject badgeRim = AddModStyledBox(wristVisual.transform, "Badge_BrassRim", new Vector3(0.0f, 0.056f, 0.0f), new Vector3(0.056f, 0.010f, 0.046f), matBrass, false, false);
+            GameObject badgeRim = AddModStyledBox(wristVisual.transform, "Badge_BrassRim", new Vector3(0.0f, 0.045f, 0.0f), new Vector3(0.048f, 0.009f, 0.040f), matBrass, false, false);
             DisableShadows(badgeRim);
-            GameObject badgeFace = AddModStyledBox(wristVisual.transform, "Badge_ChassisFace", new Vector3(0.0f, 0.060f, 0.0f), new Vector3(0.050f, 0.008f, 0.040f), matChassis, false, false);
+            GameObject badgeFace = AddModStyledBox(wristVisual.transform, "Badge_ChassisFace", new Vector3(0.0f, 0.049f, 0.0f), new Vector3(0.042f, 0.007f, 0.034f), matChassis, false, false);
             DisableShadows(badgeFace);
 
             // TMP front faces -Z; +90 deg X rotates -Z to +Y outward from forearm!
             CreateModWorldText(
                 wristVisual.transform,
                 "Badge_MOD_TMP",
-                new Vector3(0.0f, 0.068f, 0.004f),
+                new Vector3(0.0f, 0.056f, 0.004f),
                 Quaternion.Euler(90.0f, 0.0f, 0.0f),
-                new Vector2(0.044f, 0.024f),
+                new Vector2(0.038f, 0.020f),
                 "MOD",
-                0.15f,
+                0.13f,
                 TextAlignmentOptions.Center,
                 new Color(1.00f, 0.88f, 0.48f, 1.0f),
                 true,
@@ -3495,11 +3495,11 @@ namespace VRVideo.Editor
                 false,
                 TextOverflowModes.Ellipsis);
 
-            GameObject ledOpen = AddModStyledBox(wristVisual.transform, "WristLed_Open", new Vector3(0.0f, 0.066f, -0.013f), new Vector3(0.036f, 0.005f, 0.006f), matPrimary, false, false);
+            GameObject ledOpen = AddModStyledBox(wristVisual.transform, "WristLed_Open", new Vector3(0.0f, 0.054f, -0.011f), new Vector3(0.030f, 0.004f, 0.005f), matPrimary, false, false);
             DisableShadows(ledOpen);
             ledOpen.SetActive(false);
 
-            GameObject ledStowed = AddModStyledBox(wristVisual.transform, "WristLed_Stowed", new Vector3(0.0f, 0.066f, -0.013f), new Vector3(0.036f, 0.005f, 0.006f), matBrass, false, false);
+            GameObject ledStowed = AddModStyledBox(wristVisual.transform, "WristLed_Stowed", new Vector3(0.0f, 0.054f, -0.011f), new Vector3(0.030f, 0.004f, 0.005f), matBrass, false, false);
             DisableShadows(ledStowed);
             ledStowed.SetActive(true);
 
@@ -3507,8 +3507,8 @@ namespace VRVideo.Editor
             interactZone.transform.SetParent(wristVisual.transform, false);
             BoxCollider wristCol = interactZone.AddComponent<BoxCollider>();
             wristCol.isTrigger = true;
-            wristCol.center = new Vector3(0.0f, 0.055f, 0.0f);
-            wristCol.size = new Vector3(0.14f, 0.12f, 0.14f);
+            wristCol.center = new Vector3(0.0f, 0.046f, 0.0f);
+            wristCol.size = new Vector3(0.11f, 0.10f, 0.11f);
 
             VRVideoModerationActionButton wristBtn = interactZone.AddUdonSharpComponent<VRVideoModerationActionButton>();
             wristBtn.actionCode = VRVideoModerationManager.ACTION_TOGGLE_CLIPBOARD;

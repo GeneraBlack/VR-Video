@@ -216,6 +216,8 @@ namespace VRVideoCore.Tests
             string wristSrc = File.ReadAllText(Path.Combine(modDir, "VRVideoStaffWristbandTracker.cs"));
             Assert.Contains("[UdonBehaviourSyncMode(BehaviourSyncMode.None)]", wristSrc);
             Assert.Contains("private void LateUpdate()", wristSrc);
+            Assert.Contains("public override void PostLateUpdate()", wristSrc);
+            Assert.Contains("public override void OnAvatarChanged(VRCPlayerApi player)", wristSrc);
             Assert.Contains("Vector3.Lerp(handPos, armPos, 0.22f)", wristSrc);
             Assert.Contains("public KeyCode desktopToggleKey = KeyCode.M;", wristSrc);
             Assert.Contains("_nextHotkeyTime = Time.time + 0.35f;", wristSrc);

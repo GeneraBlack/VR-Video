@@ -10,11 +10,11 @@ namespace VRVideo
     ///
     /// Mounted on an active empty parent GameObject (Mod_StaffWristbandController, 0 idle tris)
     /// so Udon Start() always initializes reliably while child wristbandVisualRoot starts SetActive(false)
-    /// for all non-staff guests (instant fast-exit in LateUpdate -> 0 per-frame work for guests).
+    /// for all non-staff guests (instant fast-exit in Update/PostLateUpdate -> 0 per-frame work for guests).
     ///
     /// Local Axis Contract for Builder:
     ///   - Local +Z = forearm axis pointing from elbow toward LeftHand (cuff wraps around Z axis).
-    ///   - Local +Y = outward badge normal facing the player's eyes ("MOD" badge + LEDs sit at +Y).
+    ///   - Local +Y = outward badge normal facing outward/upward ("MOD" badge + LEDs sit at +Y).
     /// </summary>
     [AddComponentMenu("VR-Video/Moderation/VRVideo Staff Wristband Tracker")]
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
@@ -103,8 +103,42 @@ namespace VRVideo
                     moderationManager.TogglePortableClipboard();
                 }
             }
+        }
+
+        /// <summary>
+        /// VRChat runs Avatar IK and bone transforms after LateUpdate(), so bone tracking
+        /// must run inside PostLateUpdate() to lock cleanly onto the wrist with 0-frame lag.
+        /// </summary>
+        public override void PostLateUpdate()
+        {
+            if (!_isStaffActive)
+            {
+                return;
+            }
+
+            VRCPlayerApi localPlayer = Networking.LocalPlayer;
+            if (!Utilities.IsValid(localPlayer))
+            {
+                return;
+            }
 
             UpdateWristFollow(localPlayer);
+        }
+
+        public override void OnAvatarChanged(VRCPlayerApi player)
+        {
+            if (_isStaffActive && Utilities.IsValid(player) && player.isLocal)
+            {
+                UpdateWristFollow(player);
+            }
+        }
+
+        public override void OnAvatarEyeHeightChanged(VRCPlayerApi player, float prevEyeHeightAsMeters)
+        {
+            if (_isStaffActive && Utilities.IsValid(player) && player.isLocal)
+            {
+                UpdateWristFollow(player);
+            }
         }
 
         private void ApplyVisualAndLedState()
@@ -125,6 +159,28 @@ namespace VRVideo
             }
         }
 
+        private void ApplyTargetWorldScale(float targetWorldScale)
+        {
+            if (wristbandFollowTransform == null)
+            {
+                return;
+            }
+
+            Transform parentTf = wristbandFollowTransform.parent;
+            if (parentTf != null)
+            {
+                Vector3 ps = parentTf.lossyScale;
+                float sx = Mathf.Abs(ps.x) > 0.001f ? targetWorldScale / Mathf.Abs(ps.x) : targetWorldScale;
+                float sy = Mathf.Abs(ps.y) > 0.001f ? targetWorldScale / Mathf.Abs(ps.y) : targetWorldScale;
+                float sz = Mathf.Abs(ps.z) > 0.001f ? targetWorldScale / Mathf.Abs(ps.z) : targetWorldScale;
+                wristbandFollowTransform.localScale = new Vector3(sx, sy, sz);
+            }
+            else
+            {
+                wristbandFollowTransform.localScale = new Vector3(targetWorldScale, targetWorldScale, targetWorldScale);
+            }
+        }
+
         private void UpdateWristFollow(VRCPlayerApi localPlayer)
         {
             if (wristbandFollowTransform == null)
@@ -134,18 +190,77 @@ namespace VRVideo
 
             Vector3 handPos = localPlayer.GetBonePosition(HumanBodyBones.LeftHand);
             Vector3 armPos = localPlayer.GetBonePosition(HumanBodyBones.LeftLowerArm);
-            Vector3 forearmVec = handPos - armPos;
+            bool hasHand = handPos.sqrMagnitude > 0.0001f;
+            bool hasArm = armPos.sqrMagnitude > 0.0001f;
 
-            if (forearmVec.sqrMagnitude > 0.0004f)
+            // Partial-rig fallback: estimate lower-arm pivot from LeftUpperArm if LeftLowerArm is unmapped
+            if (hasHand && !hasArm)
             {
+                Vector3 upperArmPos = localPlayer.GetBonePosition(HumanBodyBones.LeftUpperArm);
+                if (upperArmPos.sqrMagnitude > 0.0001f)
+                {
+                    armPos = Vector3.Lerp(upperArmPos, handPos, 0.52f);
+                    hasArm = true;
+                }
+            }
+
+            Vector3 forearmVec = (hasHand && hasArm) ? (handPos - armPos) : Vector3.zero;
+            float forearmSqr = forearmVec.sqrMagnitude;
+
+            if (hasHand && hasArm && forearmSqr > 0.0016f && forearmSqr < 1.0f)
+            {
+                float forearmLen = Mathf.Sqrt(forearmSqr);
                 Vector3 wristPos = Vector3.Lerp(handPos, armPos, 0.22f);
-                Vector3 forearmDir = forearmVec.normalized;
+                Vector3 forearmDir = forearmVec / forearmLen;
 
-                Vector3 headPos = localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.Head).position;
+                VRCPlayerApi.TrackingData headData = localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
+                Vector3 headPos = headData.position;
+                Vector3 chestPos = localPlayer.GetBonePosition(HumanBodyBones.Chest);
+                if (chestPos.sqrMagnitude < 0.0001f)
+                {
+                    chestPos = localPlayer.GetBonePosition(HumanBodyBones.Spine);
+                }
+                if (chestPos.sqrMagnitude < 0.0001f)
+                {
+                    chestPos = headPos - Vector3.up * 0.35f;
+                }
+
+                // Outward-from-torso normal keeps badge facing away from the hip when arm hangs down
+                Vector3 awayFromTorso = wristPos - chestPos;
+                Vector3 torsoOut = awayFromTorso - forearmDir * Vector3.Dot(awayFromTorso, forearmDir);
+                bool hasTorsoOut = torsoOut.sqrMagnitude > 0.0004f;
+                if (hasTorsoOut)
+                {
+                    torsoOut.Normalize();
+                }
+
                 Vector3 toHead = headPos - wristPos;
-                Vector3 badgeUp = toHead - forearmDir * Vector3.Dot(toHead, forearmDir);
+                Vector3 eyePerp = toHead - forearmDir * Vector3.Dot(toHead, forearmDir);
+                bool hasEyePerp = eyePerp.sqrMagnitude > 0.01f;
+                if (hasEyePerp)
+                {
+                    eyePerp.Normalize();
+                }
 
-                if (badgeUp.sqrMagnitude < 0.0004f)
+                Vector3 badgeUp;
+                bool armRaised = wristPos.y > (chestPos.y - 0.12f);
+                if (armRaised && hasEyePerp && hasTorsoOut)
+                {
+                    badgeUp = (eyePerp * 0.72f + torsoOut * 0.28f);
+                    if (badgeUp.sqrMagnitude < 0.0004f)
+                    {
+                        badgeUp = eyePerp;
+                    }
+                }
+                else if (hasTorsoOut)
+                {
+                    badgeUp = torsoOut;
+                }
+                else if (hasEyePerp)
+                {
+                    badgeUp = eyePerp;
+                }
+                else
                 {
                     badgeUp = Vector3.up - forearmDir * Vector3.Dot(Vector3.up, forearmDir);
                     if (badgeUp.sqrMagnitude < 0.0004f)
@@ -158,13 +273,33 @@ namespace VRVideo
                 wristbandFollowTransform.SetPositionAndRotation(
                     wristPos,
                     Quaternion.LookRotation(forearmDir, badgeUp));
+                ApplyTargetWorldScale(Mathf.Clamp(forearmLen / 0.25f, 0.45f, 1.85f));
                 return;
             }
 
-            // Graceful fallback for non-humanoid avatars
-            VRCPlayerApi.TrackingData lh = localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.LeftHand);
-            Vector3 fallbackPos = lh.position - (lh.rotation * Vector3.forward) * 0.06f;
-            wristbandFollowTransform.SetPositionAndRotation(fallbackPos, lh.rotation);
+            // Graceful fallback when arm bones are temporarily unavailable (e.g. avatar swap / non-humanoid):
+            // Never use Desktop TrackingDataType.LeftHand (which VRChat anchors near the player's hip).
+            if (localPlayer.IsUserInVR())
+            {
+                VRCPlayerApi.TrackingData lh = localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.LeftHand);
+                Vector3 fallbackPos = lh.position - (lh.rotation * Vector3.forward) * 0.06f;
+                wristbandFollowTransform.SetPositionAndRotation(fallbackPos, lh.rotation);
+                ApplyTargetWorldScale(1.0f);
+                return;
+            }
+
+            VRCPlayerApi.TrackingData desktopHead = localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
+            Vector3 headFwd = desktopHead.rotation * Vector3.forward;
+            headFwd.y = 0.0f;
+            if (headFwd.sqrMagnitude < 0.0004f)
+            {
+                headFwd = Vector3.forward;
+            }
+            headFwd.Normalize();
+            Quaternion flatYaw = Quaternion.LookRotation(headFwd, Vector3.up);
+            Vector3 desktopPos = desktopHead.position + flatYaw * new Vector3(-0.24f, -0.32f, 0.14f);
+            wristbandFollowTransform.SetPositionAndRotation(desktopPos, flatYaw * Quaternion.Euler(90.0f, 0.0f, 0.0f));
+            ApplyTargetWorldScale(1.0f);
         }
     }
 }
