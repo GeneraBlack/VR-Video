@@ -413,12 +413,21 @@
                   </div>
                 </cv-structured-list-data>
                 <cv-structured-list-data>
-                  <span
-                    class="room-pill"
-                    :class="rm.worldConnected ? 'connected' : 'idle'"
-                  >
-                    {{ formatRoomConnection(rm) }}
-                  </span>
+                  <div class="room-status-stack">
+                    <span
+                      class="room-pill"
+                      :class="rm.worldConnected ? 'connected' : 'idle'"
+                    >
+                      {{ formatRoomConnection(rm) }}
+                    </span>
+                    <span
+                      v-if="formatRoomAutoClear(rm)"
+                      class="room-clear-meta"
+                      :class="{ imminent: isAutoClearImminent(rm) }"
+                    >
+                      {{ formatRoomAutoClear(rm) }}
+                    </span>
+                  </div>
                 </cv-structured-list-data>
                 <cv-structured-list-data class="break-word">
                   <div>
@@ -638,6 +647,9 @@ export default {
       backupRepositories: [],
       backups: [],
       activeRooms: [],
+      roomsFetchedAtMs: 0,
+      roomsNowMs: Date.now(),
+      roomsTickInterval: null,
       roomsMessage: "",
       roomsOfflineMessage: "",
       analyticsLoaded: false,
@@ -738,7 +750,11 @@ export default {
   },
   beforeRouteLeave(toRoute, from, next) {
     clearInterval(this.urlCheckInterval);
+    clearInterval(this.roomsTickInterval);
     next();
+  },
+  beforeDestroy() {
+    clearInterval(this.roomsTickInterval);
   },
   created() {
     this.getStatus();
@@ -746,6 +762,11 @@ export default {
     this.listBackupRepositories();
     this.getAnalytics();
     this.listActiveRooms();
+    this.roomsTickInterval = setInterval(() => {
+      if (this.activeRooms && this.activeRooms.length) {
+        this.roomsNowMs = Date.now();
+      }
+    }, 5000);
   },
   methods: {
     formatPercent(val) {
@@ -832,6 +853,38 @@ export default {
       const n = Math.max(1, Number(roomId || 0) + 1);
       return "Room " + (n < 10 ? "0" + n : String(n));
     },
+    formatDurationShort(totalSeconds) {
+      const secs = Math.max(0, Math.round(Number(totalSeconds) || 0));
+      if (secs < 60) {
+        return this.$t("status.time_seconds", { count: secs });
+      }
+      const totalMins = Math.floor(secs / 60);
+      if (totalMins < 60) {
+        return this.$t("status.time_minutes", { count: totalMins });
+      }
+      const hours = Math.floor(totalMins / 60);
+      const remMins = totalMins % 60;
+      return this.$t("status.time_hours_minutes", { hours, minutes: remMins });
+    },
+    getElapsedSinceRoomsFetchSeconds() {
+      if (!this.roomsFetchedAtMs) {
+        return 0;
+      }
+      return Math.max(0, Math.floor((this.roomsNowMs - this.roomsFetchedAtMs) / 1000));
+    },
+    getRemainingClearSeconds(rm) {
+      if (!rm || typeof rm.autoClearInSeconds !== "number" || !Number.isFinite(rm.autoClearInSeconds)) {
+        return null;
+      }
+      return Math.max(0, Math.round(rm.autoClearInSeconds) - this.getElapsedSinceRoomsFetchSeconds());
+    },
+    isAutoClearImminent(rm) {
+      if (!rm || rm.worldConnected) {
+        return false;
+      }
+      const rem = this.getRemainingClearSeconds(rm);
+      return rem !== null && rem <= 180;
+    },
     formatRoomConnection(rm) {
       if (rm && rm.worldConnected) {
         if (
@@ -844,7 +897,39 @@ export default {
         }
         return this.$t("status.room_connected");
       }
+      if (rm && (rm.autoClearReason === "web_only" || rm.everPolled === false)) {
+        return this.$t("status.room_web_only");
+      }
+      if (
+        rm &&
+        typeof rm.lastPollAgoSeconds === "number" &&
+        Number.isFinite(rm.lastPollAgoSeconds)
+      ) {
+        const agoSecs = Math.max(0, Math.round(rm.lastPollAgoSeconds) + this.getElapsedSinceRoomsFetchSeconds());
+        return this.$t("status.room_idle_ago", {
+          time: this.formatDurationShort(agoSecs),
+        });
+      }
       return this.$t("status.room_idle");
+    },
+    formatRoomAutoClear(rm) {
+      if (!rm) {
+        return "";
+      }
+      if (rm.worldConnected) {
+        const mins = Math.max(1, Math.round(Number(rm.abandonedClearMinutes || 15) || 15));
+        return this.$t("status.room_autoclear_after_leave", { minutes: mins });
+      }
+      const rem = this.getRemainingClearSeconds(rm);
+      if (rem === null) {
+        return "";
+      }
+      if (rem <= 0) {
+        return this.$t("status.room_autoclear_pending");
+      }
+      return this.$t("status.room_autoclear_in", {
+        time: this.formatDurationShort(rem),
+      });
     },
     async listActiveRooms() {
       this.loading.manageRooms = true;
@@ -899,6 +984,8 @@ export default {
         return;
       }
       this.activeRooms = Array.isArray(out.rooms) ? out.rooms : [];
+      this.roomsFetchedAtMs = Date.now();
+      this.roomsNowMs = this.roomsFetchedAtMs;
     },
     async clearActiveRoom(roomId) {
       this.loading.clearRoom = true;
@@ -1265,6 +1352,23 @@ export default {
   background: #393939;
   color: #c6c6c6;
   border: 1px solid #6f6f6f;
+}
+
+.room-status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.room-clear-meta {
+  font-size: 0.75rem;
+  color: #525252;
+}
+
+.room-clear-meta.imminent {
+  color: #8e6a00;
+  font-weight: 600;
 }
 
 .room-latest-title {

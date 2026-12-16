@@ -1545,6 +1545,23 @@ class RoomManager:
         room.last_activity_mono = self._clock()
         return cleared
 
+    @staticmethod
+    def _compute_clear_remaining_seconds(
+        room: _RoomChannel,
+        now: float,
+        *,
+        inactivity_ttl_seconds: float,
+        abandoned_clear_seconds: float,
+        world_connected: bool,
+    ) -> tuple[float, Literal["connected", "abandoned", "web_only"]]:
+        inactivity_remaining = max(0.0, inactivity_ttl_seconds - (now - room.last_activity_mono))
+        if world_connected:
+            return (inactivity_remaining, "connected")
+        if room.ever_polled:
+            abandoned_remaining = max(0.0, abandoned_clear_seconds - (now - room.last_poll_mono))
+            return (min(inactivity_remaining, abandoned_remaining), "abandoned")
+        return (inactivity_remaining, "web_only")
+
     def list_active_rooms_summary(
         self,
         *,
@@ -1563,6 +1580,13 @@ class RoomManager:
             if not (room.has_activity or world_connected):
                 continue
             last_poll_ago = int(max(0, round(now - room.last_poll_mono))) if room.ever_polled else None
+            remaining, clear_reason = self._compute_clear_remaining_seconds(
+                room,
+                now,
+                inactivity_ttl_seconds=self._inactivity_ttl_seconds,
+                abandoned_clear_seconds=self._abandoned_clear_seconds,
+                world_connected=world_connected,
+            )
             ordered = self._sync_ordered_seqs(room)
             latest_title = ordered[-1].title if ordered else ""
             auto_dj_active, _eff_url, auto_dj_eff_title = self._effective_auto_dj_for_room(
@@ -1577,7 +1601,11 @@ class RoomManager:
                     "displayNumber": rid + 1,
                     "roomLabel": room.room_label,
                     "worldConnected": world_connected,
+                    "everPolled": bool(room.ever_polled),
                     "lastPollAgoSeconds": last_poll_ago,
+                    "autoClearInSeconds": int(max(0, round(remaining))),
+                    "autoClearReason": clear_reason,
+                    "abandonedClearMinutes": int(round(self._abandoned_clear_seconds / 60.0)),
                     "queueCount": len(room.slots),
                     "pinProtected": bool(room.pin),
                     "hostOnlyControl": room.host_only_control,
@@ -1865,12 +1893,13 @@ class RoomManager:
         last_poll_ago = int(max(0, round(now - room.last_poll_mono))) if room.ever_polled else None
 
         ordered = self._sync_ordered_seqs(room)
-        inactivity_remaining = max(0.0, self._inactivity_ttl_seconds - (now - room.last_activity_mono))
-        if room.ever_polled and not world_connected:
-            abandoned_remaining = max(0.0, self._abandoned_clear_seconds - (now - room.last_poll_mono))
-            remaining = min(inactivity_remaining, abandoned_remaining)
-        else:
-            remaining = inactivity_remaining
+        remaining, _ = self._compute_clear_remaining_seconds(
+            room,
+            now,
+            inactivity_ttl_seconds=self._inactivity_ttl_seconds,
+            abandoned_clear_seconds=self._abandoned_clear_seconds,
+            world_connected=world_connected,
+        )
         expires_dt = datetime.now(timezone.utc) + timedelta(seconds=remaining)
         expires_iso = expires_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 

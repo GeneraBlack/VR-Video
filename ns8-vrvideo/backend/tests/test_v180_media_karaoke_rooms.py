@@ -234,6 +234,16 @@ def test_abandoned_room_auto_clear_keep_alive_and_web_only_edge_cases() -> None:
     assert st_grace["lastPollAgoSeconds"] == 120
     assert len(st_grace["items"]) == 1
 
+    # Admin summary exposes abandoned auto-clear remaining countdown (900 - 120 = 780s)
+    summary_grace = mgr.list_active_rooms_summary()
+    assert len(summary_grace) == 1
+    assert summary_grace[0]["room"] == 2
+    assert summary_grace[0]["worldConnected"] is False
+    assert summary_grace[0]["everPolled"] is True
+    assert summary_grace[0]["autoClearReason"] == "abandoned"
+    assert summary_grace[0]["autoClearInSeconds"] == 780
+    assert summary_grace[0]["abandonedClearMinutes"] == 15
+
     # After 15 minutes (900s total since last poll) -> auto-clears everything!
     now[0] += 780.0
     expired = mgr.cleanup_expired()
@@ -270,6 +280,10 @@ def test_abandoned_room_auto_clear_keep_alive_and_web_only_edge_cases() -> None:
     now[0] += 3600.0
     assert mgr.cleanup_expired() == []
     assert len(mgr.get_state(7, mark_polled=False)["items"]) == 1
+    web_summary = {entry["room"]: entry for entry in mgr.list_active_rooms_summary()}
+    assert web_summary[7]["everPolled"] is False
+    assert web_summary[7]["autoClearReason"] == "web_only"
+    assert web_summary[7]["autoClearInSeconds"] == (12 * 3600 - 3600)
 
 
 def test_room_meta_endpoint_and_zero_trust_internal_admin_api(tmp_path: Path) -> None:
@@ -368,6 +382,10 @@ def test_room_meta_endpoint_and_zero_trust_internal_admin_api(tmp_path: Path) ->
         assert rooms[0]["displayNumber"] == 6
         assert rooms[0]["roomLabel"] == "Host Lounge"
         assert rooms[0]["worldConnected"] is True
+        assert rooms[0]["everPolled"] is True
+        assert rooms[0]["autoClearReason"] == "connected"
+        assert rooms[0]["abandonedClearMinutes"] == 10
+        assert rooms[0]["autoClearInSeconds"] > 0
         assert rooms[0]["queueCount"] == 1
         assert rooms[0]["pinProtected"] is True
         assert "2468" not in r_list.text
