@@ -5160,7 +5160,7 @@ namespace VRVideo.TestWorld
                 expoEnvParent,
                 "ModerationShowcaseLeftPlaque",
                 new Vector3(-7.70f, 0.42f, -17.06f),
-                new Vector3(0f, 180f, 0f),
+                Vector3.zero,
                 new Vector2(1.26f, 0.32f),
                 new Color(0.20f, 0.84f, 0.98f, 1f),
                 "MODERATION PREFABS (v2.8.0)",
@@ -5174,7 +5174,7 @@ namespace VRVideo.TestWorld
             coreObj.name = "VRVideo_Moderation_Core";
             coreObj.transform.SetParent(modRoot.transform, false);
             coreObj.transform.localPosition = new Vector3(-4.60f, 0.0f, -16.80f);
-            coreObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            coreObj.transform.localRotation = Quaternion.identity;
 
             GameObject handheldPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_Mod_HandheldAndWristband.prefab");
             GameObject handheldObj = handheldPrefab != null
@@ -5183,7 +5183,7 @@ namespace VRVideo.TestWorld
             handheldObj.name = "VRVideo_Mod_HandheldAndWristband";
             handheldObj.transform.SetParent(modRoot.transform, false);
             handheldObj.transform.localPosition = new Vector3(-5.90f, 0.0f, -16.80f);
-            handheldObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            handheldObj.transform.localRotation = Quaternion.identity;
 
             GameObject deskPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_ModConsole_CheckInDesk.prefab");
             GameObject deskObj = deskPrefab != null
@@ -5192,7 +5192,7 @@ namespace VRVideo.TestWorld
             deskObj.name = "VRVideo_ModConsole_CheckInDesk";
             deskObj.transform.SetParent(modRoot.transform, false);
             deskObj.transform.localPosition = new Vector3(-7.70f, 0.80f, -16.80f);
-            deskObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            deskObj.transform.localRotation = Quaternion.identity;
 
             GameObject warnPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_Mod_ComicWarningRig.prefab");
             GameObject warnObj = warnPrefab != null
@@ -5201,7 +5201,7 @@ namespace VRVideo.TestWorld
             warnObj.name = "VRVideo_Mod_ComicWarningRig";
             warnObj.transform.SetParent(modRoot.transform, false);
             warnObj.transform.localPosition = new Vector3(-9.50f, 0.0f, -16.80f);
-            warnObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            warnObj.transform.localRotation = Quaternion.identity;
 
             // Right Front Expo Bay (Z = [-19.8, -16.0], X = [+4.95, +10.30], clear of Board_04 & CreatorOutputsLabPod)
             GameObject boothPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_ModConsole_ControlBooth.prefab");
@@ -5211,7 +5211,7 @@ namespace VRVideo.TestWorld
             boothObj.name = "VRVideo_ModConsole_ControlBooth";
             boothObj.transform.SetParent(modRoot.transform, false);
             boothObj.transform.localPosition = new Vector3(5.80f, 0.0f, -16.80f);
-            boothObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            boothObj.transform.localRotation = Quaternion.identity;
 
             GameObject barrierPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_Mod_StaffBarrier_And_Banner.prefab");
             GameObject barrierObj = barrierPrefab != null
@@ -5220,7 +5220,7 @@ namespace VRVideo.TestWorld
             barrierObj.name = "VRVideo_Mod_StaffBarrier_And_Banner";
             barrierObj.transform.SetParent(modRoot.transform, false);
             barrierObj.transform.localPosition = new Vector3(9.00f, 0.0f, -17.90f);
-            barrierObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            barrierObj.transform.localRotation = Quaternion.identity;
             barrierObj.transform.localScale = new Vector3(0.75f, 0.75f, 0.75f);
 
             // Disable standalone trigger eject zones on the public Showcase instance so guests can walk freely
@@ -5241,7 +5241,7 @@ namespace VRVideo.TestWorld
                 expoEnvParent,
                 "ModerationShowcaseRightPlaque",
                 new Vector3(9.00f, 0.28f, -20.05f),
-                new Vector3(18f, 180f, 0f),
+                new Vector3(18f, 0f, 0f),
                 new Vector2(2.30f, 0.32f),
                 new Color(0.98f, 0.68f, 0.22f, 1f),
                 "HOST CONTROL BOOTH & STAFF BARRIER (v2.8.0)",
