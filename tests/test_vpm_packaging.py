@@ -38,7 +38,7 @@ def _extract_inline_scripts(html_text: str) -> list[str]:
 def test_vpm_package_json_contains_required_vcc_fields() -> None:
     meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
     assert meta["name"] == "com.vrvideo.player"
-    assert meta["version"] == "2.7.2"
+    assert meta["version"] == "2.7.3"
     assert meta["unity"] == "2022.3"
     assert "com.vrchat.worlds" in meta["vpmDependencies"]
     assert "com.unity.textmeshpro" in meta["dependencies"]
@@ -76,7 +76,7 @@ def test_vpm_package_json_contains_required_vcc_fields() -> None:
     assert "26 Quest-safe Blender 5.3 PBR .fbx models" in meta["description"]
     assert "VRVideoBrandingSurface" in meta["description"]
     assert "NethServer 8 v2.4.0+ relay" in meta["description"]
-    assert "NS8 v2.7.2" in meta["description"]
+    assert "NS8 v2.7.3" in meta["description"]
 
     # Root MIT LICENSE file
     root_license = REPO_ROOT / "LICENSE"
@@ -515,9 +515,9 @@ def test_build_vpm_repo_packages_all_prefab_fbx_mat_and_meta_files(
             {
                 "name": "com.vrvideo.player",
                 "displayName": "VR-Video Player",
-                "version": "2.7.2",
+                "version": "2.7.3",
                 "unity": "2022.3",
-                "description": "VR-Video v2.7.2 synthetic packaging check",
+                "description": "VR-Video v2.7.3 synthetic packaging check",
             }
         ),
         encoding="utf-8",
@@ -570,7 +570,7 @@ def test_build_vpm_repo_packages_all_prefab_fbx_mat_and_meta_files(
     synth_out = tmp_path / "synth-out"
     build_vpm_repo(synth_out, "https://generablack.github.io/VR-Video")
 
-    with zipfile.ZipFile(synth_out / "com.vrvideo.player-2.7.2.zip", "r") as zf:
+    with zipfile.ZipFile(synth_out / "com.vrvideo.player-2.7.3.zip", "r") as zf:
         synth_names = set(zf.namelist())
         for rel_path in synth_files:
             assert rel_path in synth_names, f"Synthetic asset missing from zip: {rel_path}"
@@ -824,7 +824,7 @@ def test_publish_vpm_workflow_deploys_pages_from_main_and_releases_on_tags() -> 
 def test_v241_all_four_all_in_one_prefabs_prebake_community_relay_and_setup_clear(tmp_path: Path) -> None:
     meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
     ver = meta["version"]
-    assert ver == "2.7.2"
+    assert ver == "2.7.3"
 
     build_vpm_repo(tmp_path, "https://generablack.github.io/VR-Video")
     zip_path = tmp_path / f"com.vrvideo.player-{ver}.zip"
@@ -867,7 +867,7 @@ def test_v241_all_four_all_in_one_prefabs_prebake_community_relay_and_setup_clea
 def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_path: Path) -> None:
     meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
     ver = meta["version"]
-    assert ver == "2.7.2"
+    assert ver == "2.7.3"
 
     expected_prefabs = (
         # 4 Complete All-In-One Rigs
@@ -952,23 +952,23 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
     )
 
     build_vpm_repo(tmp_path, "https://generablack.github.io/VR-Video")
-    zip_path = tmp_path / "com.vrvideo.player-2.7.2.zip"
+    zip_path = tmp_path / "com.vrvideo.player-2.7.3.zip"
     assert zip_path.is_file()
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = set(zf.namelist())
         for rel_asset in (*expected_prefabs, *expected_fbx_models, *expected_v260_shaders_and_scripts):
-            assert (PACKAGE_DIR / rel_asset).is_file(), f"Missing v2.7.2 asset on disk: {rel_asset}"
+            assert (PACKAGE_DIR / rel_asset).is_file(), f"Missing v2.7.3 asset on disk: {rel_asset}"
             assert (PACKAGE_DIR / f"{rel_asset}.meta").is_file(), f"Missing .meta on disk: {rel_asset}.meta"
-            assert rel_asset in names, f"Missing v2.7.2 asset in zip: {rel_asset}"
-            assert f"{rel_asset}.meta" in names, f"Missing v2.7.2 .meta in zip: {rel_asset}.meta"
-            assert zf.getinfo(rel_asset).file_size > 0, f"Empty v2.7.2 asset in zip: {rel_asset}"
-            assert zf.getinfo(f"{rel_asset}.meta").file_size > 0, f"Empty v2.7.2 .meta in zip: {rel_asset}.meta"
+            assert rel_asset in names, f"Missing v2.7.3 asset in zip: {rel_asset}"
+            assert f"{rel_asset}.meta" in names, f"Missing v2.7.3 .meta in zip: {rel_asset}.meta"
+            assert zf.getinfo(rel_asset).file_size > 0, f"Empty v2.7.3 asset in zip: {rel_asset}"
+            assert zf.getinfo(f"{rel_asset}.meta").file_size > 0, f"Empty v2.7.3 .meta in zip: {rel_asset}.meta"
 
     # Verify index.html highlights Default Branding Studio, Live Room Branding Atlas, Club Lightshow Suite & 16 Creator Prefabs
     html_text = (tmp_path / "index.html").read_text(encoding="utf-8")
     for snippet in (
-        "Latest v2.7.2",
+        "Latest v2.7.3",
         "16 3D Creator Prefabs",
         "16 Production-Grade 3D Creator Prefabs",
         "26 Blender 5.3 PBR .fbx Models",
@@ -1004,7 +1004,7 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
     ):
         assert snippet in html_text, f"Missing v2.7.1 highlight in index.html: {snippet}"
 
-    # Verify 100% English docs & NS8 v2.7.2 across package, root, and showcase docs
+    # Verify 100% English docs & NS8 v2.7.3 across package, root, and showcase docs
     for rel_doc in (
         "README.md",
         "packages/com.vrvideo.player/README.md",
@@ -1012,7 +1012,7 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
         "test-world/README.md",
     ):
         doc_text = (REPO_ROOT / rel_doc).read_text(encoding="utf-8")
-        assert "2.7.2" in doc_text, f"Missing 2.7.2 mention in {rel_doc}"
+        assert "2.7.3" in doc_text, f"Missing 2.7.3 mention in {rel_doc}"
         assert "VRVideo_EventBrand_WallSign" in doc_text, f"Missing WallSign branding doc in {rel_doc}"
         assert "VRVideo_VenueTheme_Controller" in doc_text, f"Missing VenueTheme controller doc in {rel_doc}"
         assert "VRVideo_ClubLightshow_TrussRig" in doc_text, f"Missing truss rig doc in {rel_doc}"
@@ -1021,11 +1021,12 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
         assert "Update-stabiler" not in doc_text, f"Non-English wording found in {rel_doc}"
         _assert_no_private_vrchat_ids(rel_doc, doc_text, allow_public_showcase=True)
 
-    # Verify multi-version merge orders 2.7.2 ahead of 2.7.1 / 2.7.0 / 2.6.0 / 2.5.0 / 2.4.2 / 2.4.1 / 2.4.0
+    # Verify multi-version merge orders 2.7.3 ahead of 2.7.2 / 2.7.1 / 2.7.0 / 2.6.0 / 2.5.0 / 2.4.2 / 2.4.1 / 2.4.0
     existing = {
         "packages": {
             "com.vrvideo.player": {
                 "versions": {
+                    "2.7.2": {"name": "com.vrvideo.player", "version": "2.7.2", "zipSHA256": "a" * 64},
                     "2.7.1": {"name": "com.vrvideo.player", "version": "2.7.1", "zipSHA256": "8" * 64},
                     "2.7.0": {"name": "com.vrvideo.player", "version": "2.7.0", "zipSHA256": "7" * 64},
                     "2.6.0": {"name": "com.vrvideo.player", "version": "2.6.0", "zipSHA256": "6" * 64},
@@ -1040,7 +1041,7 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
     merged = _merge_packages(
         existing,
         "com.vrvideo.player",
-        "2.7.2",
-        {"name": "com.vrvideo.player", "version": "2.7.2", "zipSHA256": "9" * 64},
+        "2.7.3",
+        {"name": "com.vrvideo.player", "version": "2.7.3", "zipSHA256": "9" * 64},
     )
-    assert list(merged["com.vrvideo.player"]["versions"].keys()) == ["2.7.2", "2.7.1", "2.7.0", "2.6.0", "2.5.0", "2.4.2", "2.4.1", "2.4.0"]
+    assert list(merged["com.vrvideo.player"]["versions"].keys()) == ["2.7.3", "2.7.2", "2.7.1", "2.7.0", "2.6.0", "2.5.0", "2.4.2", "2.4.1", "2.4.0"]

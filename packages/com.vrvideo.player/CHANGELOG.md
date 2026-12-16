@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.7.3] — 2026-12-16
+- **NethServer 8 Cockpit Room Auto-Clear Countdown (`rooms.py`, `Status.vue`):**
+  - Added shared `_compute_clear_remaining_seconds()` computation to `RoomManager.list_active_rooms_summary()` exposing `everPolled`, `autoClearInSeconds`, `autoClearReason` (`connected | abandoned | web_only`), and `abandonedClearMinutes`.
+  - Updated the NS8 Cockpit Status view (`Status.vue`, DE & EN i18n) with live 5-second local countdowns (`Auto-Clear in …`, `Nur Web-Remote` / `Web-only`, and `Auto-Clear X Min. nach Verlassen` / `Auto-clears Xm after exit`).
+
 ## [2.7.2] — 2026-12-15
 - **Full Web-Remote Room Display Sync & Ownership-Transfer Serialization Fix (`VRVideoPlayerCore`, `VRVideoClubLightshowDriver`, `VRVideoRemoteClient`, `VRVideoRules`):**
   - Eliminated Non-Owner `BehaviourSyncMode.Manual` packet drops when guests toggle synced controls by persisting `_pendingOwnershipSerialization`, re-calling `RequestSerialization()` inside `OnOwnershipTransferred`, and running a `0.35s` delayed retry guard (`_VerifyPendingOwnershipSerialization` / `_RetryPendingOwnershipSerialization`).

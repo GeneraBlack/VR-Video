@@ -227,7 +227,7 @@ class WebhookTestRequest(BaseModel):
     webhookUrl: str = Field(default="", max_length=2048)
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.7.2 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.7.3 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v270';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 

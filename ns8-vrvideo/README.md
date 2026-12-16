@@ -1,4 +1,4 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.7.2`)
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.7.3`)
 
 Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
@@ -6,9 +6,9 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ---
 
-## Key Features (`v2.7.2`)
+## Key Features (`v2.7.3`)
 
-- **Global & World Profile Default Branding Studio (`v2.7.2`):**
+- **Global & World Profile Default Branding Studio (`v2.7.3`):**
   - **NS8 Cockpit Default Studio (`Settings -> Global Default Branding Studio` & per-World Profile Studio Overrides):** Upload independent **Logo** (`1:1`), **Poster** (`1:1`), and **Stage Banner** (`2:1`) atlas slots, configure **2 Brand Colors (`defaultBrandColorA` / `defaultBrandColorB`)**, **Event Title**, **Live Ticker**, and **Default Venue Mode** (`default`, `club`, `bar`, `cinema`, `karaoke`, `panel`, `expo`), persisted on disk (`state/data/branding/` and `state/data/profiles/<slug>/branding/`) and protected by Restic `state-include.conf`.
   - **Additive `config.json` Defaults & Inheritance:** Exposes `idleBrandingLayout`, `defaultVenueMode`, `defaultBrandColorA`, `defaultBrandColorB`, `defaultEventTitle`, and `defaultEventTicker` in `/api/v1/config.json` & `/api/v1/profiles/{slug}/config.json`, plus public slot preview endpoints (`GET|HEAD /api/v1/branding/slot/{slot}` & `/api/v1/profiles/{slug}/branding/slot/{slot}` with `?own=1` and `ETag` / `304`). World Profiles automatically inherit Global studio slots and theme defaults whenever unset and revert cleanly on profile branding clear.
 
@@ -63,7 +63,7 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
    ```
    Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
    ```bash
-   add-module ghcr.io/generablack/vrvideo:2.7.2 1
+   add-module ghcr.io/generablack/vrvideo:2.7.3 1
    ```
 3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
    - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
@@ -75,10 +75,10 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.7.2 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:2.7.2
-podman push ghcr.io/generablack/vrvideo:2.7.2
-add-module ghcr.io/generablack/vrvideo:2.7.2 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.7.3 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.7.3
+podman push ghcr.io/generablack/vrvideo:2.7.3
+add-module ghcr.io/generablack/vrvideo:2.7.3 1
 ```
 
 ## Updating Without VRChat World Re-Uploads
@@ -88,9 +88,9 @@ add-module ghcr.io/generablack/vrvideo:2.7.2 1
   api-cli run module/vrvideo1/update-ytdlp
   ```
 - **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
-- **Full NS8 Module Upgrade to `2.7.2`:**
+- **Full NS8 Module Upgrade to `2.7.3`:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.7.2","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.7.3","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Local Development & Testing (Windows / Linux Without NS8)

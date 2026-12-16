@@ -449,7 +449,7 @@ const fakeFetch = (url, init) => {
     return Promise.resolve({
       status: 200,
       json: () => Promise.resolve({
-        serverVersion: "2.7.2",
+        serverVersion: "2.7.3",
         enablePublicSearch: true,
         enableWebRemoteRooms: true,
         roomBrandingEnabled: true,
