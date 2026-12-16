@@ -5,7 +5,7 @@ using VRC.SDKBase;
 namespace VRVideo
 {
     /// <summary>
-    /// Drop-in zero-code Creator Event-API lighting & atmosphere controller (v2.0.0 / v2.7.3).
+    /// Drop-in zero-code Creator Event-API lighting & atmosphere controller (v2.0.0 / v2.8.0).
     /// Add this component to VRVideoPlayerCore.creatorEventListeners[] to smoothly dim
     /// house lights and emissive fixtures during cinema video playback, shift to club lighting during audio-only
     /// sessions, toggle mode-specific props/curtains/rings, and drive Animator bool parameters.

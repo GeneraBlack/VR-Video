@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Manage Global and World Profile remote moderation & emergency kill-switch via local internal API."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
+TOKEN_FILE = STATE_DATA_DIR / ".internal-token"
+GLOBAL_MOD_FILE = STATE_DATA_DIR / "moderation.json"
+PROFILES_DIR = STATE_DATA_DIR / "profiles"
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
+
+_LIST_ALIASES = (
+    ("leadStaff", "leadStaffNames"),
+    ("staff", "staffNames"),
+    ("vipAutoApprove", "vipNames"),
+    ("blockedUsers", "blockedNames"),
+)
+
+
+def _emit(payload: dict) -> None:
+    json.dump(payload, sys.stdout)
+    sys.stdout.write("\n")
+
+
+def _read_internal_token() -> str:
+    try:
+        if not TOKEN_FILE.is_file():
+            return ""
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _parse_tcp_port() -> int:
+    raw = str(os.environ.get("TCP_PORT", "")).strip()
+    if not raw:
+        return 0
+    try:
+        port = int(raw)
+        return port if 1 <= port <= 65535 else 0
+    except ValueError:
+        return 0
+
+
+def _call_internal_api(
+    method: str,
+    url: str,
+    token: str,
+    body_dict: dict | None = None,
+    timeout: int = 15,
+) -> tuple[bool, dict | None, str, bool]:
+    headers = {
+        "X-VRVideo-Internal-Token": token,
+        "Accept": "application/json",
+    }
+    raw_data = None
+    if body_dict is not None:
+        raw_data = json.dumps(body_dict).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif method in ("POST", "PUT"):
+        raw_data = b""
+
+    req = urllib.request.Request(
+        url,
+        data=raw_data,
+        method=method,
+        headers=headers,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            payload = json.loads(raw) if raw else {}
+            if not isinstance(payload, dict):
+                payload = {"data": payload}
+            return True, payload, "", False
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace").strip()
+        except OSError:
+            err_body = ""
+        detail = f"Backend returned HTTP {exc.code}."
+        if err_body:
+            try:
+                parsed = json.loads(err_body)
+                if isinstance(parsed, dict):
+                    err_obj = parsed.get("error")
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        detail = str(err_obj["message"])
+                    elif isinstance(parsed.get("detail"), str):
+                        detail = parsed["detail"]
+            except ValueError:
+                pass
+        return False, None, detail, False
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return False, None, f"VR-Video backend is offline or unreachable ({exc}).", True
+    except ValueError:
+        return False, None, "Invalid JSON response from VR-Video backend.", False
+
+
+def _build_moderation_body(data: dict) -> dict:
+    body: dict = {}
+    for key in ("inheritGlobal", "matchMode", "hashSalt", "policy", "worldShutdown", "shutdownMessage", "reason"):
+        if key in data:
+            body[key] = data[key]
+    for canonical, alias in _LIST_ALIASES:
+        if canonical in data:
+            body[canonical] = data[canonical]
+        elif alias in data:
+            body[canonical] = data[alias]
+    return body
+
+
+def main() -> int:
+    raw_in = sys.stdin.read().strip()
+    try:
+        data = json.loads(raw_in) if raw_in else {}
+    except ValueError:
+        _emit({"ok": False, "error": "Invalid JSON input."})
+        return 0
+    if not isinstance(data, dict):
+        data = {}
+
+    action = str(data.get("action", "get") or "get").strip().lower()
+    if action not in ("get", "save", "clear", "shutdown-profile", "reopen-profile"):
+        _emit({"ok": False, "error": f"Unsupported manage-moderation action: {action}"})
+        return 0
+
+    slug = str(data.get("slug", "") or "").strip().lower()
+    if slug and not SLUG_RE.match(slug):
+        _emit({"ok": False, "error": "Profile slug must match ^[a-z0-9][a-z0-9-]{1,31}$."})
+        return 0
+
+    port = _parse_tcp_port()
+    token = _read_internal_token()
+
+    if slug:
+        quoted_slug = urllib.parse.quote(slug, safe="")
+        endpoint = f"http://127.0.0.1:{port}/api/v1/internal/profiles/{quoted_slug}/moderation"
+    else:
+        endpoint = f"http://127.0.0.1:{port}/api/v1/internal/moderation"
+
+    if action == "clear":
+        if port and token:
+            ok, payload, err, offline = _call_internal_api("DELETE", endpoint, token, timeout=10)
+            if ok and payload is not None:
+                result = dict(payload)
+                result.setdefault("ok", True)
+                _emit(result)
+                return 0
+            if not offline:
+                _emit({"ok": False, "slug": slug, "error": err})
+                return 0
+        target_file = (PROFILES_DIR / slug / "moderation.json") if slug else GLOBAL_MOD_FILE
+        try:
+            if target_file.exists():
+                target_file.unlink()
+        except OSError:
+            pass
+        _emit({"ok": True, "slug": slug, "offlineFallback": True})
+        return 0
+
+    if not port:
+        _emit({"ok": False, "slug": slug, "offline": True, "error": "TCP_PORT is not configured."})
+        return 0
+    if not token:
+        _emit({"ok": False, "slug": slug, "offline": True, "error": "Internal API token not found (backend not started yet)."})
+        return 0
+
+    if action == "get":
+        ok, payload, err, offline = _call_internal_api("GET", endpoint, token, timeout=10)
+        if not ok or payload is None:
+            _emit({"ok": False, "slug": slug, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    if action == "shutdown-profile":
+        msg = str(data.get("shutdownMessage") or data.get("reason") or "")
+        body = {"worldShutdown": True, "shutdownMessage": msg}
+        ok, payload, err, offline = _call_internal_api("PUT", endpoint, token, body_dict=body, timeout=15)
+        if not ok or payload is None:
+            _emit({"ok": False, "slug": slug, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    if action == "reopen-profile":
+        body = {"worldShutdown": False, "shutdownMessage": ""}
+        ok, payload, err, offline = _call_internal_api("PUT", endpoint, token, body_dict=body, timeout=15)
+        if not ok or payload is None:
+            _emit({"ok": False, "slug": slug, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    # action == "save"
+    body = _build_moderation_body(data)
+    ok, payload, err, offline = _call_internal_api("PUT", endpoint, token, body_dict=body, timeout=15)
+    if not ok or payload is None:
+        _emit({"ok": False, "slug": slug, "offline": offline, "error": err})
+        return 0
+    result = dict(payload)
+    result.setdefault("ok", True)
+    _emit(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

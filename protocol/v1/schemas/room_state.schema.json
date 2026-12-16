@@ -136,6 +136,89 @@
       "type": "string",
       "maxLength": 32
     },
+    "moderationSeq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "moderationPinTag": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "moderationMatchMode": {
+      "type": "string",
+      "enum": ["hash", "plain"]
+    },
+    "moderationHashSalt": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "roomSpawnProtection": {
+      "type": "string",
+      "enum": ["inherit", "on", "off"]
+    },
+    "roomControlBoothLock": {
+      "type": "string",
+      "enum": ["inherit", "on", "off"]
+    },
+    "roomPanicLockdown": {
+      "type": "string",
+      "enum": ["inherit", "on", "off"]
+    },
+    "roomGroupControlMode": {
+      "type": "string",
+      "enum": ["inherit", "open", "staff_only", "lead_only"]
+    },
+    "roomStaff": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "roomVipAutoApprove": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "roomBlockedUsers": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "adminRoomStaff": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "roomBroadcastSeq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "roomBroadcastText": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "roomShutdown": {
+      "type": "boolean"
+    },
+    "roomShutdownReason": {
+      "type": "string",
+      "maxLength": 160
+    },
     "items": {
       "type": "array",
       "maxItems": 16,

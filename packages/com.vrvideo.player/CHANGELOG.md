@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.8.0] — 2026-12-16
+- **Remote Moderation Engine (Option C, 100% Additive Protocol `v1`, Zero New HTTP Polls):**
+  - **3-Tier Global -> World Profile -> Room PIN Moderation Inheritance:** Added `moderation_store.py` (`DiskModerationStore`), additive Protocol `v1` schemas (`config.schema.json` `moderation` block + `features.remoteModerationEnabled`; `room_state.schema.json` `moderationSeq`, `moderationPinTag`, `moderationMatchMode`, `moderationHashSalt`, `roomSpawnProtection`, `roomControlBoothLock`, `roomPanicLockdown`, `roomGroupControlMode`, `roomStaff[]`, `roomVipAutoApprove[]`, `roomBlockedUsers[]`, `adminRoomStaff[]`, `roomBroadcastSeq`, `roomBroadcastText`, `roomShutdown`, `roomShutdownReason`).
+  - **Privacy-by-Default Dual-FNV-1a-32 Identity Hashing (`compute_moderation_identity_hash` / `VRVideoRules.ComputeModerationIdentityHash`):** Identical bit-for-bit UTF-8 16-hex token matching across Python & UdonSharp (`matchMode: "hash"` default, optional `"plain"`).
+  - **Global Provider Staff Auto-Mod (`grantProviderStaffControl = true`):** Provider Lead Staff & Staff configured in NS8 Cockpit (`Card 7b`) automatically hold control & moderation authority across connected worlds and rooms (even under Master/PIN locks).
+- **Creator Self-Protection & Unbypassable Admin Lobby Kill-Switch (`Status.vue`, `ModerationRosterCard.vue`, `VRVideoPlayerCore`):**
+  - Added NS8 Admin per-lobby **Lock / Close Lobby** (`roomShutdown`, `roomShutdownReason`), **Reopen Lobby**, **Spontaneous Admin-Staff** (`adminRoomStaff[]` without Room PIN), Global/Profile **Emergency World Shutdown (`worldShutdown`)**, and **Creator Blacklist (`blockedUsers[]`)**.
+  - Authoritative shutdown state locks down `VRVideoPlayerCore` (`CanLocalPlayerControl() == false`, `Stop()`, blocks room switching), closes linked `VRVideoModerationManager` booth doors/barriers/pickups/QvPens & audio mutes, shows the red **CREATOR LOCKDOWN** alert, and blocks `/r/{room}` PWA write routes with `HTTP 403`.
+- **Self-Service Group Rights (5-Language Smartphone PWA `portal_html.py`) & 6 Drop-In Moderation Prefabs (`22` Creator Prefabs Total):**
+  - Added PIN-gated **Event Moderation & Group Rights** controls in `/r/{room}` (Group Control `Everyone / Staff Only / Lead Only`, Spawn Protection, Control Booth Lock, Panic Lockdown, self-managed Event-Mods/VIP/Blocklist, and 120-char Live World Broadcast).
+  - Ported the Quest-safe UdonSharp moderation suite (`VRVideoModerationManager`, `VRVideoModerationWarningAnimator`, `VRVideoModerationConsoleView`, `VRVideoStaffWristbandTracker`, `VRVideoModerationActionButton`), `PROP_Mod_ComicHammers.fbx` (`27` Blender `.fbx` models total, `+0` new materials), and 2 WAV SFX (`SFX_Mod_BonkWarn.wav`, `SFX_Mod_BanThreat.wav`) into **6 Drop-In Moderation Prefabs** (`VRVideo_Moderation_Core`, `VRVideo_ModConsole_CheckInDesk`, `VRVideo_ModConsole_ControlBooth`, `VRVideo_Mod_HandheldAndWristband`, `VRVideo_Mod_ComicWarningRig`, `VRVideo_Mod_StaffBarrier_And_Banner`) with **1-Click Auto-Attach** in `VRVideoSetupWindow` and **TestWorld Showcase** integration.
+
 ## [2.7.3] — 2026-12-16
 - **NethServer 8 Cockpit Room Auto-Clear Countdown (`rooms.py`, `Status.vue`):**
   - Added shared `_compute_clear_remaining_seconds()` computation to `RoomManager.list_active_rooms_summary()` exposing `everPolled`, `autoClearInSeconds`, `autoClearReason` (`connected | abandoned | web_only`), and `abandonedClearMinutes`.

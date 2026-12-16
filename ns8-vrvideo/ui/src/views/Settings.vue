@@ -1460,6 +1460,28 @@
       </cv-column>
     </cv-row>
 
+    <!-- Card 7b: Global Remote Moderation & Provider Staff Defaults -->
+    <cv-row class="mg-top">
+      <cv-column>
+        <cv-tile light>
+          <ModerationRosterCard
+            ref="globalModerationCard"
+            mode="global"
+            :moderation-state="globalModeration"
+            :loading="loading.manageModeration"
+            :error-msg="error.manageModeration"
+            :success-msg="globalModSuccessMsg"
+            @save="saveGlobalModeration"
+            @clear="clearGlobalModeration"
+            @shutdown="shutdownGlobalModeration"
+            @reopen="reopenGlobalModeration"
+            @clear-error="error.manageModeration = ''"
+            @clear-success="globalModSuccessMsg = ''"
+          />
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
     <!-- Card 8: Multi-Tenant World Profiles -->
     <cv-row class="mg-top">
       <cv-column>
@@ -1555,6 +1577,12 @@
                   <span v-if="prof.defaultServerListId" class="meta-chip">
                     list: {{ prof.defaultServerListId }}
                   </span>
+                  <span
+                    v-if="profileHasModerationShutdown(prof)"
+                    class="status-pill pill-live"
+                  >
+                    {{ $t("settings.mod_badge_shutdown") }}
+                  </span>
                 </div>
                 <div v-if="prof.notice" class="item-row-meta">
                   {{ prof.notice }}
@@ -1612,6 +1640,20 @@
                   {{ $t("settings.profile_studio_btn") }}
                 </NsButton>
                 <NsButton
+                  :kind="
+                    selectedModerationProfileSlug === prof.slug
+                      ? 'secondary'
+                      : 'ghost'
+                  "
+                  size="small"
+                  type="button"
+                  :icon="Security20"
+                  :disabled="loading.manageProfiles || loading.manageModeration"
+                  @click="toggleProfileModeration(prof.slug)"
+                >
+                  {{ $t("settings.profile_moderation_btn") }}
+                </NsButton>
+                <NsButton
                   kind="ghost"
                   size="small"
                   type="button"
@@ -1656,6 +1698,25 @@
             @close="selectedBrandingProfileSlug = ''"
             @clear-error="error.manageProfiles = ''"
             @clear-success="profilesSuccessMsg = ''"
+          />
+
+          <ModerationRosterCard
+            v-if="selectedModerationProfile"
+            ref="profileModerationCard"
+            mode="profile"
+            :profile-slug="selectedModerationProfile.slug"
+            :profile-name="selectedModerationProfile.name"
+            :moderation-state="selectedProfileModerationState"
+            :loading="loading.manageModeration"
+            :error-msg="error.manageModeration"
+            :success-msg="profileModSuccessMsg"
+            @save="saveProfileModeration"
+            @clear="clearProfileModeration"
+            @shutdown="shutdownProfileModeration"
+            @reopen="reopenProfileModeration"
+            @close="selectedModerationProfileSlug = ''"
+            @clear-error="error.manageModeration = ''"
+            @clear-success="profileModSuccessMsg = ''"
           />
 
           <div class="subform-box">
@@ -1748,7 +1809,9 @@ import Play20 from "@carbon/icons-vue/es/play/20";
 import Edit20 from "@carbon/icons-vue/es/edit/20";
 import Send20 from "@carbon/icons-vue/es/send/20";
 import ColorPalette20 from "@carbon/icons-vue/es/color-palette/20";
+import Security20 from "@carbon/icons-vue/es/security/20";
 import BrandingStudioCard from "../components/BrandingStudioCard.vue";
+import ModerationRosterCard from "../components/ModerationRosterCard.vue";
 
 const BUILTIN_AUTO_DJ_RADIO_PRESETS = [
   {
@@ -1934,9 +1997,67 @@ function normalizeBrandingState(raw, mode = "global") {
   };
 }
 
+function emptyModerationState(mode = "global") {
+  return {
+    inheritGlobal: mode === "profile",
+    matchMode: "hash",
+    hashSalt: "",
+    policy: {
+      spawnProtectionDefault: false,
+      controlBoothStaffOnlyDefault: true,
+      masterFallbackAllowed: true,
+      allowLocalPinUnlock: true,
+      worldShutdown: false,
+      shutdownMessage: "",
+    },
+    leadStaff: [],
+    staff: [],
+    vipAutoApprove: [],
+    blockedUsers: [],
+  };
+}
+
+function normalizeModerationState(raw, mode = "global") {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const pol = src.policy && typeof src.policy === "object" ? src.policy : {};
+  const pickList = (a, b) => (Array.isArray(a) ? a : Array.isArray(b) ? b : []);
+  return {
+    inheritGlobal:
+      src.inheritGlobal !== undefined
+        ? Boolean(src.inheritGlobal)
+        : mode === "profile",
+    matchMode:
+      String(src.matchMode || "hash").trim().toLowerCase() === "plain"
+        ? "plain"
+        : "hash",
+    hashSalt: String(src.hashSalt || ""),
+    policy: {
+      spawnProtectionDefault: Boolean(pol.spawnProtectionDefault),
+      controlBoothStaffOnlyDefault:
+        pol.controlBoothStaffOnlyDefault !== undefined
+          ? Boolean(pol.controlBoothStaffOnlyDefault)
+          : true,
+      masterFallbackAllowed:
+        pol.masterFallbackAllowed !== undefined
+          ? Boolean(pol.masterFallbackAllowed)
+          : true,
+      allowLocalPinUnlock:
+        pol.allowLocalPinUnlock !== undefined
+          ? Boolean(pol.allowLocalPinUnlock)
+          : true,
+      worldShutdown: Boolean(pol.worldShutdown),
+      shutdownMessage: String(pol.shutdownMessage || ""),
+    },
+    leadStaff: pickList(src.leadStaff, src.leadStaffNames),
+    staff: pickList(src.staff, src.staffNames),
+    vipAutoApprove: pickList(src.vipAutoApprove, src.vipNames),
+    blockedUsers: pickList(src.blockedUsers, src.blockedNames),
+  };
+}
+
 export default {
   name: "Settings",
-  components: { BrandingStudioCard },
+  components: { BrandingStudioCard, ModerationRosterCard },
   mixins: [TaskService, QueryParamService, UtilService, PageTitleService],
   pageTitle() {
     return this.$t("settings.title") + " - " + this.appName;
@@ -1960,6 +2081,27 @@ export default {
       }
       return normalizeBrandingState(this.selectedBrandingProfile, "profile");
     },
+    selectedModerationProfile() {
+      if (!this.selectedModerationProfileSlug) return null;
+      return (
+        this.worldProfiles.find(
+          (p) => p.slug === this.selectedModerationProfileSlug
+        ) || null
+      );
+    },
+    selectedProfileModerationState() {
+      if (!this.selectedModerationProfileSlug) {
+        return emptyModerationState("profile");
+      }
+      if (this.profileModerationCache[this.selectedModerationProfileSlug]) {
+        return this.profileModerationCache[this.selectedModerationProfileSlug];
+      }
+      const prof = this.selectedModerationProfile;
+      if (prof && prof.moderation && typeof prof.moderation === "object") {
+        return normalizeModerationState(prof.moderation, "profile");
+      }
+      return emptyModerationState("profile");
+    },
   },
   data() {
     return {
@@ -1978,6 +2120,7 @@ export default {
       Edit20,
       Send20,
       ColorPalette20,
+      Security20,
       savedSuccess: false,
       copiedToast: "",
       host: "",
@@ -2043,7 +2186,12 @@ export default {
       worldProfiles: [],
       profileDraft: emptyProfileDraft(),
       selectedBrandingProfileSlug: "",
+      selectedModerationProfileSlug: "",
+      profileModerationCache: {},
       profilesSuccessMsg: "",
+      globalModeration: emptyModerationState("global"),
+      globalModSuccessMsg: "",
+      profileModSuccessMsg: "",
       hasIdleBranding: false,
       globalBranding: emptyBrandingState("global"),
       brandingSuccessMsg: "",
@@ -2053,6 +2201,7 @@ export default {
         getConfiguration: false,
         configureModule: false,
         manageBranding: false,
+        manageModeration: false,
         manageLive: false,
         manageSchedules: false,
         manageYtdlpAuth: false,
@@ -2063,6 +2212,7 @@ export default {
         getConfiguration: "",
         configureModule: "",
         manageBranding: "",
+        manageModeration: "",
         manageLive: "",
         manageSchedules: "",
         manageYtdlpAuth: "",
@@ -2088,6 +2238,7 @@ export default {
   created() {
     this.getConfiguration();
     this.loadGlobalBranding();
+    this.loadGlobalModeration();
     this.loadLiveChannels();
     this.loadSchedules();
     this.loadWorldProfiles();
@@ -2988,6 +3139,9 @@ export default {
           if (data.slug === this.selectedBrandingProfileSlug) {
             this.selectedBrandingProfileSlug = "";
           }
+          if (data.slug === this.selectedModerationProfileSlug) {
+            this.selectedModerationProfileSlug = "";
+          }
           this.profilesSuccessMsg = this.$t("settings.profile_deleted_ok");
           this.loadWorldProfiles();
         } else if (data.action === "save-branding-studio") {
@@ -3177,6 +3331,161 @@ export default {
         this.brandingSuccessMsg = this.$t("settings.branding_cleared_ok");
       }
       this.getConfiguration();
+    },
+
+    // ---- Remote Moderation & Kill-Switch (manage-moderation) ----
+    profileHasModerationShutdown(prof) {
+      if (!prof || !prof.moderation || typeof prof.moderation !== "object") {
+        return false;
+      }
+      const pol = prof.moderation.policy;
+      if (pol && typeof pol === "object" && pol.worldShutdown !== undefined) {
+        return Boolean(pol.worldShutdown);
+      }
+      return Boolean(prof.moderation.worldShutdown);
+    },
+    loadGlobalModeration() {
+      this.runManageModeration({ action: "get", slug: "" }, true);
+    },
+    saveGlobalModeration(payload) {
+      this.runManageModeration({ action: "save", slug: "", ...payload });
+    },
+    clearGlobalModeration() {
+      this.runManageModeration({ action: "clear", slug: "" });
+    },
+    shutdownGlobalModeration(payload) {
+      const msg =
+        (payload && payload.policy && payload.policy.shutdownMessage) || "";
+      this.runManageModeration({
+        action: "shutdown-profile",
+        slug: "",
+        shutdownMessage: msg,
+        reason: msg,
+      });
+    },
+    reopenGlobalModeration() {
+      this.runManageModeration({ action: "reopen-profile", slug: "" });
+    },
+    toggleProfileModeration(slug) {
+      this.error.manageModeration = "";
+      this.profileModSuccessMsg = "";
+      if (this.selectedModerationProfileSlug === slug) {
+        this.selectedModerationProfileSlug = "";
+        return;
+      }
+      this.selectedModerationProfileSlug = slug;
+      this.runManageModeration({ action: "get", slug }, true);
+    },
+    saveProfileModeration(payload) {
+      if (!this.selectedModerationProfileSlug) return;
+      this.runManageModeration({
+        action: "save",
+        slug: this.selectedModerationProfileSlug,
+        ...payload,
+      });
+    },
+    clearProfileModeration() {
+      if (!this.selectedModerationProfileSlug) return;
+      this.runManageModeration({
+        action: "clear",
+        slug: this.selectedModerationProfileSlug,
+      });
+    },
+    shutdownProfileModeration(payload) {
+      if (!this.selectedModerationProfileSlug) return;
+      const msg =
+        (payload && payload.policy && payload.policy.shutdownMessage) || "";
+      this.runManageModeration({
+        action: "shutdown-profile",
+        slug: this.selectedModerationProfileSlug,
+        shutdownMessage: msg,
+        reason: msg,
+      });
+    },
+    reopenProfileModeration() {
+      if (!this.selectedModerationProfileSlug) return;
+      this.runManageModeration({
+        action: "reopen-profile",
+        slug: this.selectedModerationProfileSlug,
+      });
+    },
+    async runManageModeration(data, silent = false) {
+      const slug = String((data && data.slug) || "").trim().toLowerCase();
+      const isProfile = Boolean(slug);
+      this.loading.manageModeration = true;
+      this.error.manageModeration = "";
+      if (!silent) {
+        if (isProfile) {
+          this.profileModSuccessMsg = "";
+        } else {
+          this.globalModSuccessMsg = "";
+        }
+      }
+      const taskAction = "manage-moderation";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(`${taskAction}-aborted-${eventId}`, (res, ctx) => {
+        console.error(`${ctx.action} aborted`, res);
+        this.error.manageModeration = this.$t("error.generic_error");
+        this.loading.manageModeration = false;
+      });
+      this.core.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
+        this.loading.manageModeration = false;
+        const out = (res && res.output) || {};
+        if (out.ok === false) {
+          if (!silent || !out.offline) {
+            this.error.manageModeration =
+              out.error || this.$t("error.generic_error");
+          }
+          return;
+        }
+        const normalized = normalizeModerationState(
+          out,
+          isProfile ? "profile" : "global"
+        );
+        if (isProfile) {
+          this.$set(this.profileModerationCache, slug, normalized);
+        } else {
+          this.globalModeration = normalized;
+        }
+        if (data.action === "get") {
+          return;
+        }
+        let okKey = "settings.mod_saved_ok";
+        if (data.action === "clear") {
+          okKey = "settings.mod_cleared_ok";
+        } else if (data.action === "shutdown-profile") {
+          okKey = "settings.mod_shutdown_ok";
+        } else if (data.action === "reopen-profile") {
+          okKey = "settings.mod_reopened_ok";
+        }
+        if (isProfile) {
+          this.profileModSuccessMsg = this.$t(okKey);
+          this.loadWorldProfiles();
+        } else {
+          this.globalModSuccessMsg = this.$t(okKey);
+        }
+      });
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data,
+          extra: {
+            title: this.$t("action." + taskAction),
+            description: this.$t("common.processing"),
+            isNotificationHidden: silent,
+            eventId,
+          },
+        })
+      );
+      if (res[0]) {
+        console.error(`error creating task ${taskAction}`, res[0]);
+        if (!silent) {
+          this.error.manageModeration = this.getErrorMessage(res[0]);
+        }
+        this.loading.manageModeration = false;
+      }
     },
   },
 };

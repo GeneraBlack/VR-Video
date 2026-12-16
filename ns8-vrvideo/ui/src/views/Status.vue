@@ -381,6 +381,20 @@
                 <cv-structured-list-data>
                   <div class="room-cell-main">
                     <strong>{{ formatRoomDisplay(rm.room) }}</strong>
+                    <span
+                      v-if="rm.roomShutdown"
+                      class="room-pill room-shutdown"
+                      :title="rm.roomShutdownReason || ''"
+                    >{{ $t("status.room_shutdown_badge") }}</span>
+                    <span
+                      v-if="rm.adminRoomStaff && rm.adminRoomStaff.length"
+                      class="room-pill admin-staff"
+                      :title="rm.adminRoomStaff.join(', ')"
+                    >{{
+                      $t("status.room_admin_staff_badge", {
+                        count: rm.adminRoomStaff.length,
+                      })
+                    }}</span>
                     <span v-if="rm.roomLabel" class="room-pill label">{{
                       rm.roomLabel
                     }}</span>
@@ -410,6 +424,12 @@
                       v-else-if="rm.autoDjMode === 'off'"
                       class="room-pill autodj-off"
                     >{{ $t("status.room_autodj_off") }}</span>
+                    <span
+                      v-if="rm.roomShutdown && rm.roomShutdownReason"
+                      class="room-shutdown-reason"
+                    >
+                      {{ rm.roomShutdownReason }}
+                    </span>
                   </div>
                 </cv-structured-list-data>
                 <cv-structured-list-data>
@@ -438,19 +458,132 @@
                   </div>
                 </cv-structured-list-data>
                 <cv-structured-list-data>
-                  <NsButton
-                    kind="danger--ghost"
-                    size="small"
-                    :icon="TrashCan20"
-                    :disabled="loading.clearRoom"
-                    @click="clearActiveRoom(rm.room)"
-                  >
-                    {{ $t("status.clear_room") }}
-                  </NsButton>
+                  <div class="room-actions-cell">
+                    <NsButton
+                      v-if="!rm.roomShutdown"
+                      kind="danger--ghost"
+                      size="small"
+                      :icon="Locked20"
+                      :disabled="loading.roomAction || loading.clearRoom"
+                      @click="openRoomShutdownPanel(rm)"
+                    >
+                      {{ $t("status.shutdown_room") }}
+                    </NsButton>
+                    <NsButton
+                      v-else
+                      kind="secondary"
+                      size="small"
+                      :icon="Unlocked20"
+                      :disabled="loading.roomAction || loading.clearRoom"
+                      @click="reopenActiveRoom(rm.room)"
+                    >
+                      {{ $t("status.reopen_room") }}
+                    </NsButton>
+                    <NsButton
+                      kind="ghost"
+                      size="small"
+                      :icon="UserAdmin20"
+                      :disabled="loading.roomAction || loading.clearRoom"
+                      @click="openRoomStaffPanel(rm)"
+                    >
+                      {{ $t("status.admin_staff_btn") }}
+                    </NsButton>
+                    <NsButton
+                      kind="danger--ghost"
+                      size="small"
+                      :icon="TrashCan20"
+                      :disabled="loading.clearRoom || loading.roomAction"
+                      @click="clearActiveRoom(rm.room)"
+                    >
+                      {{ $t("status.clear_room") }}
+                    </NsButton>
+                  </div>
                 </cv-structured-list-data>
               </cv-structured-list-item>
             </template>
           </cv-structured-list>
+
+          <!-- Inline Action Panel for Room Shutdown / Admin-Staff -->
+          <div v-if="roomActionPanel" class="room-action-panel mg-top-sm">
+            <template v-if="roomActionPanel.mode === 'shutdown'">
+              <h5 class="mg-bottom-sm">
+                {{
+                  $t("status.shutdown_panel_title", {
+                    room: formatRoomDisplay(roomActionPanel.room),
+                  })
+                }}
+              </h5>
+              <p class="hint-text mg-bottom-sm">
+                {{ $t("status.shutdown_panel_desc") }}
+              </p>
+              <NsTextInput
+                :label="$t('status.shutdown_reason_label')"
+                :placeholder="$t('status.shutdown_reason_placeholder')"
+                v-model.trim="roomActionPanel.reason"
+                maxlength="160"
+                :disabled="loading.roomAction"
+              />
+              <div class="room-action-panel-btns mg-top-sm">
+                <NsButton
+                  kind="danger"
+                  size="small"
+                  :icon="Locked20"
+                  :loading="loading.roomAction"
+                  :disabled="loading.roomAction"
+                  @click="confirmRoomShutdown"
+                >
+                  {{ $t("status.shutdown_confirm_btn") }}
+                </NsButton>
+                <NsButton
+                  kind="ghost"
+                  size="small"
+                  :disabled="loading.roomAction"
+                  @click="roomActionPanel = null"
+                >
+                  {{ $t("settings.cancel") }}
+                </NsButton>
+              </div>
+            </template>
+            <template v-else-if="roomActionPanel.mode === 'staff'">
+              <h5 class="mg-bottom-sm">
+                {{
+                  $t("status.admin_staff_panel_title", {
+                    room: formatRoomDisplay(roomActionPanel.room),
+                  })
+                }}
+              </h5>
+              <p class="hint-text mg-bottom-sm">
+                {{ $t("status.admin_staff_panel_desc") }}
+              </p>
+              <cv-text-area
+                :label="$t('status.admin_staff_label')"
+                :placeholder="$t('settings.mod_names_placeholder')"
+                v-model="roomActionPanel.staffText"
+                :rows="4"
+                :disabled="loading.roomAction"
+              />
+              <div class="room-action-panel-btns mg-top-sm">
+                <NsButton
+                  kind="primary"
+                  size="small"
+                  :icon="UserAdmin20"
+                  :loading="loading.roomAction"
+                  :disabled="loading.roomAction"
+                  @click="confirmRoomAdminStaff"
+                >
+                  {{ $t("common.save") }}
+                </NsButton>
+                <NsButton
+                  kind="ghost"
+                  size="small"
+                  :disabled="loading.roomAction"
+                  @click="roomActionPanel = null"
+                >
+                  {{ $t("settings.cancel") }}
+                </NsButton>
+              </div>
+            </template>
+          </div>
         </cv-tile>
       </cv-column>
     </cv-row>
@@ -613,6 +746,9 @@ import Catalog32 from "@carbon/icons-vue/es/catalog/32";
 import Chip32 from "@carbon/icons-vue/es/chip/32";
 import Cube32 from "@carbon/icons-vue/es/cube/32";
 import TrashCan20 from "@carbon/icons-vue/es/trash-can/20";
+import Locked20 from "@carbon/icons-vue/es/locked/20";
+import Unlocked20 from "@carbon/icons-vue/es/unlocked/20";
+import UserAdmin20 from "@carbon/icons-vue/es/user--admin/20";
 
 export default {
   name: "Status",
@@ -635,6 +771,10 @@ export default {
       Chip32,
       Cube32,
       TrashCan20,
+      Locked20,
+      Unlocked20,
+      UserAdmin20,
+      roomActionPanel: null,
       status: {
         instance: "",
         node: null,
@@ -694,6 +834,7 @@ export default {
         updateYtdlp: false,
         manageRooms: false,
         clearRoom: false,
+        roomAction: false,
         getAnalytics: false,
       },
       error: {
@@ -1039,6 +1180,119 @@ export default {
       });
       this.listActiveRooms();
     },
+    openRoomShutdownPanel(rm) {
+      this.error.manageRooms = "";
+      this.roomsMessage = "";
+      this.roomActionPanel = {
+        mode: "shutdown",
+        room: Number(rm.room),
+        reason: String(rm.roomShutdownReason || ""),
+      };
+    },
+    openRoomStaffPanel(rm) {
+      this.error.manageRooms = "";
+      this.roomsMessage = "";
+      const list = Array.isArray(rm.adminRoomStaff) ? rm.adminRoomStaff : [];
+      this.roomActionPanel = {
+        mode: "staff",
+        room: Number(rm.room),
+        staffText: list.join("\n"),
+      };
+    },
+    async confirmRoomShutdown() {
+      if (!this.roomActionPanel || this.roomActionPanel.mode !== "shutdown") return;
+      const roomId = Number(this.roomActionPanel.room);
+      const reason = String(this.roomActionPanel.reason || "").trim().slice(0, 160);
+      await this.runRoomModAction(
+        { action: "shutdown", room: roomId, reason },
+        () => {
+          this.roomActionPanel = null;
+          this.roomsMessage = this.$t("status.room_shutdown_ok", {
+            room: this.formatRoomDisplay(roomId),
+          });
+        }
+      );
+    },
+    async reopenActiveRoom(roomId) {
+      const rid = Number(roomId);
+      await this.runRoomModAction(
+        { action: "reopen", room: rid },
+        () => {
+          if (this.roomActionPanel && Number(this.roomActionPanel.room) === rid) {
+            this.roomActionPanel = null;
+          }
+          this.roomsMessage = this.$t("status.room_reopened_ok", {
+            room: this.formatRoomDisplay(rid),
+          });
+        }
+      );
+    },
+    async confirmRoomAdminStaff() {
+      if (!this.roomActionPanel || this.roomActionPanel.mode !== "staff") return;
+      const roomId = Number(this.roomActionPanel.room);
+      const seen = new Set();
+      const staff = [];
+      for (const rawLine of String(this.roomActionPanel.staffText || "").split(/\r?\n/)) {
+        const cleaned = rawLine.trim().slice(0, 64);
+        if (!cleaned) continue;
+        const key = cleaned.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        staff.push(cleaned);
+        if (staff.length >= 32) break;
+      }
+      await this.runRoomModAction(
+        { action: "staff", room: roomId, staff },
+        () => {
+          this.roomActionPanel = null;
+          this.roomsMessage = this.$t("status.room_admin_staff_ok", {
+            room: this.formatRoomDisplay(roomId),
+            count: staff.length,
+          });
+        }
+      );
+    },
+    async runRoomModAction(data, onSuccess) {
+      this.loading.roomAction = true;
+      this.error.manageRooms = "";
+      this.roomsMessage = "";
+      const taskAction = "manage-rooms";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(`${taskAction}-aborted-${eventId}`, (taskResult, taskContext) => {
+        console.error(`${taskContext.action} aborted`, taskResult);
+        this.error.manageRooms = this.$t("error.generic_error");
+        this.loading.roomAction = false;
+      });
+      this.core.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, taskResult) => {
+        this.loading.roomAction = false;
+        const out = (taskResult && taskResult.output) || {};
+        if (out.ok === false) {
+          this.error.manageRooms = out.error || this.$t("error.generic_error");
+          return;
+        }
+        onSuccess(out);
+        this.listActiveRooms();
+      });
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data,
+          extra: {
+            title: this.$t("action." + taskAction),
+            description: this.$t("common.processing"),
+            eventId,
+          },
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.manageRooms = this.getErrorMessage(err);
+        this.loading.roomAction = false;
+      }
+    },
     openPublicPortal() {
       if (this.config && this.config.app_url) {
         window.open(this.config.app_url, "_blank", "noopener");
@@ -1352,6 +1606,55 @@ export default {
   background: #393939;
   color: #c6c6c6;
   border: 1px solid #6f6f6f;
+}
+
+.room-pill.room-shutdown {
+  background: #da1e28;
+  color: #ffffff;
+}
+
+.room-pill.admin-staff {
+  background: #0f62fe;
+  color: #ffffff;
+}
+
+.room-shutdown-reason {
+  display: block;
+  width: 100%;
+  font-size: 0.78rem;
+  color: #ff8389;
+  margin-top: 2px;
+}
+
+.room-actions-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-02;
+  align-items: center;
+}
+
+.room-action-panel {
+  margin-top: $spacing-04;
+  padding: $spacing-04;
+  border: 1px solid #525252;
+  background: #161616;
+}
+
+.room-action-panel-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-03;
+  align-items: center;
+}
+
+.hint-text {
+  color: #c6c6c6;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.mg-top-sm {
+  margin-top: $spacing-03;
 }
 
 .room-status-stack {

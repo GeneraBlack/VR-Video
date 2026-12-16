@@ -244,6 +244,88 @@
         "preferredAudioLang": {
           "type": "string",
           "pattern": "^(auto|[a-z]{2,3})$"
+        },
+        "remoteModerationEnabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "moderation": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matchMode": {
+          "type": "string",
+          "enum": ["hash", "plain"]
+        },
+        "hashSalt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "spawnProtectionDefault": {
+              "type": "boolean"
+            },
+            "controlBoothStaffOnlyDefault": {
+              "type": "boolean"
+            },
+            "masterFallbackAllowed": {
+              "type": "boolean"
+            },
+            "allowLocalPinUnlock": {
+              "type": "boolean"
+            },
+            "worldShutdown": {
+              "type": "boolean"
+            },
+            "shutdownMessage": {
+              "type": "string",
+              "maxLength": 160
+            }
+          }
+        },
+        "leadStaff": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "staff": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "vipAutoApprove": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "blockedUsers": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
         }
       }
     }

@@ -15,13 +15,14 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using VRC.SDK3.Components;
 using VRC.SDKBase;
+using VRC.Udon;
 using VRVideo;
 using VRVideo.Editor;
 
 namespace VRVideo.TestWorld
 {
     /// <summary>
-    /// Builds a complete, ready-to-upload English VRChat 4-Zone Architectural Showcase World (v2.7.3)
+    /// Builds a complete, ready-to-upload English VRChat 4-Zone Architectural Showcase World (v2.8.0)
     /// (PC, Quest/Android, iOS) powered by 1 synchronized Master VR-Video Player across 4 rooms:
     /// 1) CENTER HALL: Cozy Alpine Chalet Cabin Lounge (timber plank floor + normal map, stone hearth
     ///    with animated fireplace shader + flickering firelight, 6 night-forest panoramic windows,
@@ -38,8 +39,8 @@ namespace VRVideo.TestWorld
     ///    VRVideo_EventBrand_StageBanner over DJ stage, 8m x 8m Reactive Dancefloor, interactive DMX Console,
     ///    Elevated Neon Club Bar with 5 VRCStation Barstools, VIP Lounge VRCStation sofas, and Club Avatar Mirror Off/Low/High);
     /// 4) SOUTH REAR WING: Creator Expo & Feature Gallery (25.0m x 17.0m, 8 Feature Boards 01-08, Comparison Matrix,
-    ///    Creator Inputs & Outputs Interactive Labs, RearCenterBrandMedallion, and 3D Prefab Hardware Showroom with all 16 Prefabs & 26 FBX models).
-    /// Demonstrates all VR-Video v2.7.3 features: Global & World Profile Default Branding Studio (NS8 Cockpit v2.7.3), Live Room Branding Atlas (2048x2048 Logo/Poster/Banner),
+    ///    Creator Inputs & Outputs Interactive Labs, RearCenterBrandMedallion, 3D Prefab Hardware Showroom, and Remote Moderation Suite with all 22 Prefabs & 27 FBX models).
+    /// Demonstrates all VR-Video v2.8.0 features: Option C Remote Moderation Engine + 6 Drop-In Moderation Prefabs + Creator Kill-Switch, Global & World Profile Default Branding Studio (NS8 Cockpit v2.8.0), Live Room Branding Atlas (2048x2048 Logo/Poster/Banner),
     /// Swappable Idle Event Branding, Venue Theme Engine (6 Venue Modes + Dual Brand Colors + Live Ticker), Per-Room Idle Branding (Global / Custom / None),
     /// Fast Sync, 512 Rooms, 2,048-Item Search, Series -> Season -> Episode Grouping, Host Mode, Watch-Party Sync,
     /// Now-Playing Toast, AudioLink + Standalone Fallback, and VRVideoCinemaLightingHook.
@@ -145,7 +146,7 @@ namespace VRVideo.TestWorld
                     CaptureV250LightshowScreenshotsInternal();
                 }
                 CaptureV260BrandingScreenshotsInternal();
-                Debug.Log("[VRVideoTestWorld] v2.7.3 4-Zone batch build + 1920x1080 screenshots completed cleanly.");
+                Debug.Log("[VRVideoTestWorld] v2.8.0 4-Zone batch build + 1920x1080 screenshots completed cleanly.");
                 if (Application.isBatchMode)
                 {
                     EditorApplication.Exit(0);
@@ -153,7 +154,7 @@ namespace VRVideo.TestWorld
             }
             catch (Exception ex)
             {
-                Debug.LogError("[VRVideoTestWorld] v2.7.3 4-Zone batch build/capture FAILED: " + ex);
+                Debug.LogError("[VRVideoTestWorld] v2.8.0 4-Zone batch build/capture FAILED: " + ex);
                 if (Application.isBatchMode)
                 {
                     EditorApplication.Exit(1);
@@ -166,7 +167,7 @@ namespace VRVideo.TestWorld
             try
             {
                 CaptureV260BrandingScreenshotsInternal();
-                Debug.Log("[VRVideoTestWorld] v2.7.3 branding & venue theme screenshot capture completed cleanly.");
+                Debug.Log("[VRVideoTestWorld] v2.8.0 branding & venue theme screenshot capture completed cleanly.");
                 if (Application.isBatchMode)
                 {
                     EditorApplication.Exit(0);
@@ -174,7 +175,7 @@ namespace VRVideo.TestWorld
             }
             catch (Exception ex)
             {
-                Debug.LogError("[VRVideoTestWorld] v2.7.3 branding screenshot capture FAILED: " + ex);
+                Debug.LogError("[VRVideoTestWorld] v2.8.0 branding screenshot capture FAILED: " + ex);
                 if (Application.isBatchMode)
                 {
                     EditorApplication.Exit(1);
@@ -188,7 +189,7 @@ namespace VRVideo.TestWorld
             {
                 BuildTestWorldInternal();
                 CaptureV250LightshowScreenshotsInternal();
-                Debug.Log("[VRVideoTestWorld] v2.7.3 4-Zone batch build + 1920x1080 screenshots completed cleanly.");
+                Debug.Log("[VRVideoTestWorld] v2.8.0 4-Zone batch build + 1920x1080 screenshots completed cleanly.");
                 if (Application.isBatchMode)
                 {
                     EditorApplication.Exit(0);
@@ -196,7 +197,7 @@ namespace VRVideo.TestWorld
             }
             catch (Exception ex)
             {
-                Debug.LogError("[VRVideoTestWorld] v2.7.3 4-Zone batch build/capture FAILED: " + ex);
+                Debug.LogError("[VRVideoTestWorld] v2.8.0 4-Zone batch build/capture FAILED: " + ex);
                 if (Application.isBatchMode)
                 {
                     EditorApplication.Exit(1);
@@ -806,7 +807,7 @@ namespace VRVideo.TestWorld
                     VRVideoRules.BRANDING_LAYOUT_SINGLE,
                     defaultColA,
                     defaultColB,
-                    "VR-Video v2.7.3 Live Showcase",
+                    "VR-Video v2.8.0 Live Showcase",
                     "Scan Web Remote QR to upload Logo, Poster, Banner, Colors & Venue Mode live in 60s!",
                     "Venue: Default | Single");
 
@@ -870,7 +871,7 @@ namespace VRVideo.TestWorld
                     new Color(0.08f, 0.86f, 0.58f, 1.0f),
                     new Color(0.98f, 0.70f, 0.16f, 1.0f),
                     "CREATOR EXPO 2026 | LIVE THEME",
-                    "16 Prefabs + 26 FBX Models + 2048x2048 Branding Atlas Updated Live!",
+                    "22 Prefabs + 27 FBX Models + 2048x2048 Branding Atlas Updated Live!",
                     "Venue: Expo | Atlas 2048 [Local Demo]");
 
                 CaptureShotMultiDir(cam, rt, tex, outDirs, "03_expo_brand_showroom_updated.png",
@@ -1241,8 +1242,8 @@ namespace VRVideo.TestWorld
             EnsureTestWorldModelImportSettings();
             EnsureVRVideoProgramAssetsAndCompile();
 
-            // Ensure all 16 self-contained 3D VPM Creator Prefabs exist (regenerate when new v2.6.0 prefabs are absent)
-            if (AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_VenueTheme_Controller.prefab") == null)
+            // Ensure all 22 self-contained 3D VPM Creator Prefabs exist (regenerate when new v2.8.0 moderation prefabs are absent)
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_Moderation_Core.prefab") == null)
             {
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
                 VRVideoSetupWindow.GenerateCreatorPrefabs();
@@ -1517,6 +1518,9 @@ namespace VRVideo.TestWorld
             List<GameObject> showroomBrandingObjects;
             Renderer showroomWallTvRenderer = BuildPrefabShowroom(expoRoot.transform, rig.transform, mainScreenRenderer, mat, out showroomBrandingObjects);
 
+            // ---- Remote Moderation & Group Rights Prefab Showcase (v2.8.0: All 6 Moderation Prefabs in South Expo Front Bays) ----
+            VRVideoModerationManager modMgr = BuildModerationPrefabShowcase(expoRoot.transform, rig.transform, core, mat);
+
             // ---- Lounge Side Table + Grabbable VRVideo_PortableRemote (+ Magnetic Dock) & Live VRVideo_QRStand_Tabletop ----
             VRVideoQrStand loungeQrStand;
             VRVideoPortableRemote portableRemote = BuildPortableRemoteLoungeStation(env.transform, rig.transform, core, audioBridge, remote, mat, out loungeQrStand);
@@ -1709,6 +1713,7 @@ namespace VRVideo.TestWorld
                 List<UdonSharpBehaviour> creatorListeners = new List<UdonSharpBehaviour> { lightingHook };
                 if (clubLightshowDriver != null) creatorListeners.Add(clubLightshowDriver);
                 if (venueThemeDriver != null) creatorListeners.Add(venueThemeDriver);
+                if (modMgr != null) creatorListeners.Add(modMgr);
                 core.creatorEventListeners = creatorListeners.ToArray();
                 List<UdonSharpBehaviour> uiList = new List<UdonSharpBehaviour>();
                 if (uiCtrl != null) uiList.Add(uiCtrl);
@@ -1922,7 +1927,7 @@ namespace VRVideo.TestWorld
             };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[VRVideoTestWorld] Saved v2.7.3 4-Zone Architectural Showcase scene to " + ScenePath +
+            Debug.Log("[VRVideoTestWorld] Saved v2.8.0 4-Zone Architectural Showcase scene to " + ScenePath +
                 " (AudioLink linked: " + (audioLinkBehaviour != null) +
                 ", TMP labels: " + allTmp.Length +
                 ", font repairs: " + fixedFonts +
@@ -3686,7 +3691,7 @@ namespace VRVideo.TestWorld
                 new Vector2(7.60f, 0.62f),
                 goldColor,
                 "<- PRIVATE CINEMA   |   COZY CABIN   |   EDM SUPERCLUB ->   |   REAR: CREATOR EXPO",
-                "4 Architected Zones Powered By 1 Synchronized Master VR-Video v2.7.3 Player",
+                "4 Architected Zones Powered By 1 Synchronized Master VR-Video v2.8.0 Player",
                 mat);
         }
 
@@ -4213,7 +4218,7 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(7.4f, 0.68f),
                 cyan,
-                "VR-VIDEO v2.7.3  |  4-ZONE ARCHITECTURAL SHOWCASE WORLD",
+                "VR-VIDEO v2.8.0  |  4-ZONE ARCHITECTURAL SHOWCASE WORLD",
                 "Cozy Cabin Lounge  |  <- Private Cinema (9.6m)  |  EDM Superclub ->  |  Rear: Creator Expo",
                 mat);
 
@@ -4237,7 +4242,7 @@ namespace VRVideo.TestWorld
                 Vector3.zero,
                 new Vector2(1.24f, 0.30f),
                 emerald,
-                "VR-VIDEO v2.7.3  |  CONTROL DECK",
+                "VR-VIDEO v2.8.0  |  CONTROL DECK",
                 "Fast Sync 2s/1s  |  4-Zone Sync  |  512 Rooms",
                 mat);
 
@@ -4250,13 +4255,13 @@ namespace VRVideo.TestWorld
                 new Vector2(2.70f, 1.98f),
                 cyan,
                 "00 / WELCOME & 4-ZONE SHOWCASE MAP",
-                "VR-Video v2.7.3: Cabin + Cinema + Superclub + Creator Expo",
-                "<b>VR-Video v2.7.3</b> drives all <b>4 architectural zones</b> from <b>1 synchronized Master Player</b> across <b>PC, Quest/Android & iOS</b> (16 3D Creator Prefabs, 26 Blender PBR .fbx models + Global & Profile Default Branding Studio + Venue Theme Engine):\n\n" +
+                "VR-Video v2.8.0: Cabin + Cinema + Superclub + Creator Expo",
+                "<b>VR-Video v2.8.0</b> drives all <b>4 architectural zones</b> from <b>1 synchronized Master Player</b> across <b>PC, Quest/Android & iOS</b> (22 3D Creator Prefabs, 27 Blender PBR .fbx models + Remote Moderation & Kill-Switch + Default Branding Studio + Venue Theme Engine):\n\n" +
                 "  <color=#7DD3FC><b>- Center (Cozy Alpine Cabin):</b></color> Timber plank floor, stone hearth firelight, night-forest panoramic windows, 4-Tab Control Deck, Quick-Teleporter, Venue Theme Console + WallSign, Cabin Mirror & Portable Remote + QR.\n" +
                 "  <color=#7DD3FC><b>- Left Wing (<- Private Cinema):</b></color> 9.6m Screen + motorized crimson velvet curtains + GPU Ambilight, 24 clickable VIP recliners, ROW A/B/C markers & auto-dim house lights.\n" +
                 "  <color=#7DD3FC><b>- Right Wing (EDM Superclub ->):</b></color> 4-Corner Truss Mega-Rig, Mirrorball, Floor Haze, 10 Moving Heads, Dual Lasers, Wall VU Bars, 8m Dancefloor, Barstools, VIP & Club Mirror.\n" +
-                "  <color=#7DD3FC><b>- Rear Wing (Creator Expo):</b></color> Feature Boards 01-08, Comparison Matrix, Creator I/O Labs & 3D Prefab Showroom.",
-                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v2.7.3",
+                "  <color=#7DD3FC><b>- Rear Wing (Creator Expo):</b></color> Feature Boards 01-08, Comparison Matrix, Creator I/O Labs, Remote Moderation Suite & 3D Prefab Showroom.",
+                "Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player v2.8.0",
                 mat,
                 true,
                 mat.LedCyan);
@@ -4271,7 +4276,7 @@ namespace VRVideo.TestWorld
                 emerald,
                 "LIVE DEMO / TRY ALL 4 ZONES IN 60 SECONDS",
                 "Hands-On Tour Across Cabin, Cinema, Superclub & Creator Expo",
-                "Explore all 4 connected rooms powered simultaneously by the Master VR-Video v2.7.3 player:\n\n" +
+                "Explore all 4 connected rooms powered simultaneously by the Master VR-Video v2.8.0 player:\n\n" +
                 "  <color=#6EE7B7><b>[1] Cozy Cabin Lounge & Teleporter:</b></color> Start a <b>[VIDEO]</b> or <b>[AUDIO]</b> track, sit by the stone fireplace, lift <b>VRVideo_PortableRemote</b>, or use the <b>4-Room Teleporter</b> beside Spawn.\n" +
                 "  <color=#6EE7B7><b>[2] Walk Left (<- Private Cinema Theater):</b></color> Watch the crimson velvet curtains part automatically while <b>VRVideoCinemaLightingHook</b> smoothly dims CinemaHouseLight from your VIP recliner.\n" +
                 "  <color=#6EE7B7><b>[3] Walk Right (EDM Superclub ->):</b></color> Tap <b>Auto / Rave / Laser / Chill / Strobe / Off</b> at the DMX Console to drive the Mirrorball, Floor Haze, 10 Moving Heads, Dual Lasers & 8m Dancefloor!\n" +
@@ -4313,7 +4318,7 @@ namespace VRVideo.TestWorld
                 "Auto-Dim Lighting Hooks, Per-World Branding & Reactive Audio Shows",
                 "Turn every world into a responsive venue during cinema screenings, live DJ clubs, and idle lobby time:\n\n" +
                 "  <color=#D8B4FE><b>- Public Creator Event-API + Drop-In VRVideoCinemaLightingHook:</b></color> Subscribe via <b>creatorEventListeners[]</b> (<b>TrackStarted</b>, <b>PlaybackStateChanged</b>, <b>AudioModeChanged</b>, <b>EventSyncChanged</b>) to dim lights & drive Animators.\n" +
-                "  <color=#D8B4FE><b>- Global & World Profile Default Branding Studio (NS8 Cockpit v2.7.3) & Per-Room Posters:</b></color> Configure server-wide & per-World-Profile 2048px Atlas + Venue Mode + Colors + Ticker in NS8 Cockpit Default Studio (clean Room -> Profile/Global -> Default inheritance) plus live room overrides (PIN-locked, 0 re-upload).\n" +
+                "  <color=#D8B4FE><b>- Global & World Profile Default Branding Studio (NS8 Cockpit v2.8.0) & Per-Room Posters:</b></color> Configure server-wide & per-World-Profile 2048px Atlas + Venue Mode + Colors + Ticker in NS8 Cockpit Default Studio (clean Room -> Profile/Global -> Default inheritance) plus live room overrides (PIN-locked, 0 re-upload).\n" +
                 "  <color=#D8B4FE><b>- Multi-Zone Secondary Screens & 5 GPU Visualizer Themes:</b></color> Drive Bar/DJ monitors via <b>secondaryScreens[]</b> with independent aspect overrides plus <b>Spectrum</b>, <b>Radial</b>, <b>Wave</b>, <b>Synthwave</b> & <b>Plasma</b>.\n" +
                 "  <color=#D8B4FE><b>- Cover-Art Card, AudioLink DFT & Karaoke Stage Toast:</b></color> Rounded album art, native AudioLink + Udon FFT fallback, and 5s Now-Playing / Karaoke Pro Stage banners.",
                 "Shader: VRVideo/ScreenVisualizer  |  Single-Pass Instanced Stereo & Quest GLES3 Verified",
@@ -4409,10 +4414,10 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 rose,
-                "07 / COMPARISON MATRIX -- VR-VIDEO v2.7.3 VS. TRADITIONAL PLAYERS",
-                "10 Reasons World Creators Upgrade to VR-Video v2.7.3",
-                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v2.7.3</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
-                "<color=#FDA4AF><b>01. 3D Prefabs & Lights</b></color><pos=24%><color=#6EE7B7>16 PBR Prefabs + Club Lightshow Suite</color><pos=64%><color=#94A3B8>Bare grey quads & no light fixtures</color>\n" +
+                "07 / COMPARISON MATRIX -- VR-VIDEO v2.8.0 VS. TRADITIONAL PLAYERS",
+                "10 Reasons World Creators Upgrade to VR-Video v2.8.0",
+                "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v2.8.0</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
+                "<color=#FDA4AF><b>01. 3D Prefabs & Lights</b></color><pos=24%><color=#6EE7B7>22 PBR Prefabs + Club Lightshow + Mod Suite</color><pos=64%><color=#94A3B8>Bare grey quads & no light fixtures</color>\n" +
                 "<color=#FDA4AF><b>02. DMX & Strobe-Safe</b></color><pos=24%><color=#6EE7B7>6 Synced DMX Presets + Local Comfort</color><pos=64%><color=#94A3B8>Uncontrolled flashing or paid packs</color>\n" +
                 "<color=#FDA4AF><b>03. Live DJ & Auto-DJ</b></color><pos=24%><color=#6EE7B7>HTTPS Push-HLS + 24/7 Timetable</color><pos=64%><color=#94A3B8>External RTMP server + manual play</color>\n" +
                 "<color=#FDA4AF><b>04. Audio Polish</b></color><pos=24%><color=#6EE7B7>0.6s Fade + Zones + DSP Pitch/Norm</color><pos=64%><color=#94A3B8>Abrupt audio cuts & uneven volume</color>\n" +
@@ -4422,7 +4427,7 @@ namespace VRVideo.TestWorld
                 "<color=#FDA4AF><b>08. Library & Radio</b></color><pos=24%><color=#6EE7B7>Jellyfin/Plex/Subsonic + 40k Radio</color><pos=64%><color=#94A3B8>Manual single-URL pasting</color>\n" +
                 "<color=#FDA4AF><b>09. Karaoke & Visuals</b></color><pos=24%><color=#6EE7B7>3-Line Lyrics + AudioLink + Fallback</color><pos=64%><color=#94A3B8>Black screen; no karaoke or fallback</color>\n" +
                 "<color=#FDA4AF><b>10. Creator Event-API</b></color><pos=24%><color=#6EE7B7>Standard Events + Lighting & Theme Hooks</color><pos=64%><color=#94A3B8>Custom hacks or no lighting hooks</color>",
-                "Direct-First Offline Safety Combined With 16 Studio 3D Prefabs, Global & Profile Default Branding Studio, Venue Theme Engine & Lightshow Suite",
+                "Direct-First Offline Safety Combined With 22 Studio 3D Prefabs, Remote Moderation & Kill-Switch, Default Branding Studio, Venue Theme Engine & Lightshow Suite",
                 mat,
                 false,
                 null,
@@ -4436,11 +4441,11 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 cyan,
-                "08 / FOR WORLD CREATORS -- 16 DROP-IN 3D PREFABS & 1-CLICK AUTO-ATTACH",
-                "Install com.vrvideo.player v2.7.3 via VRChat Creator Companion",
-                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.7.3</b> (26 Blender PBR .fbx models + 5 Quest-safe shaders, paired with NS8 Cockpit v2.7.3 Global & World Profile Default Branding Studio) and drop in <b>16 self-contained 3D Prefabs</b> (all 4 All-In-One Rigs ship pre-baked with https://vrvideo.bls-isp.net!):\n\n" +
-                "  <color=#7DD3FC><b>4 Complete Rigs + 4 Add-Ons + 3 Live Branding Prefabs:</b></color> <b>ModernGlass</b>, <b>CinemaConsole</b>, <b>ClubDJDeck</b>, <b>WallMountTV</b> + <b>PortableRemote</b>, <b>SecondaryScreen_TV</b>, <b>SpeakerTower_AudioLink</b>, <b>QRStand_Tabletop</b> + <b>EventBrand_WallSign</b>, <b>EventBrand_StageBanner</b>, <b>VenueTheme_Controller</b>.\n" +
-                "  <color=#7DD3FC><b>5 Club & Disco Lightshow Prefabs (1-Click Auto-Attach):</b></color> <b>VRVideo_ClubLightshow_TrussRig</b> (6m Truss + 4 Moving Heads + Laser + 2 LED Bars + DMX Driver), <b>VRVideo_MovingHead_Beam</b>, <b>VRVideo_LaserArray_Bar</b>, <b>VRVideo_LED_StrobeBar</b>, <b>VRVideo_Dancefloor_Visualizer</b> (AudioLink + standalone fallback & Strobe-Safe comfort!).\n\n" +
+                "08 / FOR WORLD CREATORS -- 22 DROP-IN 3D PREFABS & 1-CLICK AUTO-ATTACH",
+                "Install com.vrvideo.player v2.8.0 via VRChat Creator Companion",
+                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.8.0</b> (27 Blender PBR .fbx models + 5 Quest-safe shaders, paired with NS8 Cockpit v2.8.0 Remote Moderation & Default Branding Studio) and drop in <b>22 self-contained 3D Prefabs</b> (all 4 All-In-One Rigs ship pre-baked with https://vrvideo.bls-isp.net!):\n\n" +
+                "  <color=#7DD3FC><b>4 Rigs + 4 Add-Ons + 3 Branding + 5 Lightshow + 6 Remote Moderation Prefabs:</b></color> <b>ModernGlass</b>, <b>CinemaConsole</b>, <b>ClubDJDeck</b>, <b>WallMountTV</b> + <b>PortableRemote</b>, <b>SecondaryScreen_TV</b>, <b>SpeakerTower_AudioLink</b>, <b>QRStand_Tabletop</b> + <b>EventBrand_WallSign</b>, <b>EventBrand_StageBanner</b>, <b>VenueTheme_Controller</b> + <b>Moderation_Core</b>, <b>ModConsole_CheckInDesk</b>, <b>ModConsole_ControlBooth</b>, <b>Mod_HandheldAndWristband</b>, <b>Mod_ComicWarningRig</b>, <b>Mod_StaffBarrier_And_Banner</b>.\n" +
+                "  <color=#7DD3FC><b>Club Lightshow & Remote Moderation (1-Click Auto-Attach):</b></color> <b>VRVideo_ClubLightshow_TrussRig</b> (6m Truss + 4 Moving Heads + Laser + 2 LED Bars + DMX Driver), <b>VRVideo_MovingHead_Beam</b>, <b>VRVideo_LaserArray_Bar</b>, <b>VRVideo_LED_StrobeBar</b>, <b>VRVideo_Dancefloor_Visualizer</b> + Option C <b>Global/Profile/Room Moderation</b>, <b>Dual-FNV-1a-32 Hash</b> & <b>Lobby Kill-Switch</b>!\n\n" +
                 "<color=#7DD3FC><b>Public World 1-Domain Setup:</b></color> Add ONE domain (<b>vrvideo.bls-isp.net</b> or your NS8 host) to <b>Video Player Allowed Domains</b> on <b>vrchat.com</b>.\n" +
                 "  1-Click VCC: <b>generablack.github.io/VR-Video</b>   |   GitHub: <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge: <b>github.com/BLS-ISP/ns8-nethforge</b>",
                 "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  PC, Quest & iOS Ready",
@@ -5132,11 +5137,135 @@ namespace VRVideo.TestWorld
                 new Vector3(22f, 180f, 0f),
                 new Vector2(4.80f, 0.56f),
                 new Color(0.20f, 0.84f, 0.62f, 1f),
-                "3D PREFAB HARDWARE SHOWROOM  |  v2.7.3",
-                "16 Creator Prefabs  |  26 Blender PBR Models  |  Live Branding, DJ Booth, Wall-Mount TV & Lightshow",
+                "3D PREFAB HARDWARE SHOWROOM  |  v2.8.0",
+                "22 Creator Prefabs  |  27 Blender PBR Models  |  Live Branding, DJ Booth, Wall-Mount TV, Lightshow & Moderation",
                 mat);
 
             return wallTvRenderer;
+        }
+
+        private static VRVideoModerationManager BuildModerationPrefabShowcase(
+            Transform expoEnvParent,
+            Transform rigParent,
+            VRVideoPlayerCore core,
+            MaterialPalette mat)
+        {
+            GameObject modRoot = new GameObject("ModerationPrefabShowcase");
+            modRoot.transform.SetParent(rigParent, false);
+
+            // Left Front Expo Bay (Z = -16.80, X = [-9.80, -4.40], facing -Z into the hall, completely clear of Board_01 & CreatorInputsLabPod)
+            CreateBox(expoEnvParent, "ModShowcaseDeskPedestal", new Vector3(-7.70f, 0.40f, -16.80f), new Vector3(1.42f, 0.80f, 0.48f), mat.WalnutTrim, Vector3.zero, true, true);
+            CreateBox(expoEnvParent, "ModShowcaseDeskLed", new Vector3(-7.70f, 0.785f, -17.045f), new Vector3(1.32f, 0.018f, 0.014f), mat.LedCyan, Vector3.zero, false, false);
+            CreateCompactBanner(
+                expoEnvParent,
+                "ModerationShowcaseLeftPlaque",
+                new Vector3(-7.70f, 0.42f, -17.06f),
+                new Vector3(0f, 180f, 0f),
+                new Vector2(1.26f, 0.32f),
+                new Color(0.20f, 0.84f, 0.98f, 1f),
+                "MODERATION PREFABS (v2.8.0)",
+                "Core + CheckInDesk + Clipboard + ComicWarningRig",
+                mat);
+
+            GameObject corePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_Moderation_Core.prefab");
+            GameObject coreObj = corePrefab != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(corePrefab)
+                : VRVideoSetupWindow.CreateModerationCorePrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            coreObj.name = "VRVideo_Moderation_Core";
+            coreObj.transform.SetParent(modRoot.transform, false);
+            coreObj.transform.localPosition = new Vector3(-4.60f, 0.0f, -16.80f);
+            coreObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+            GameObject handheldPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_Mod_HandheldAndWristband.prefab");
+            GameObject handheldObj = handheldPrefab != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(handheldPrefab)
+                : VRVideoSetupWindow.CreateModHandheldAndWristbandPrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            handheldObj.name = "VRVideo_Mod_HandheldAndWristband";
+            handheldObj.transform.SetParent(modRoot.transform, false);
+            handheldObj.transform.localPosition = new Vector3(-5.90f, 0.0f, -16.80f);
+            handheldObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+            GameObject deskPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_ModConsole_CheckInDesk.prefab");
+            GameObject deskObj = deskPrefab != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(deskPrefab)
+                : VRVideoSetupWindow.CreateModConsoleCheckInDeskPrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            deskObj.name = "VRVideo_ModConsole_CheckInDesk";
+            deskObj.transform.SetParent(modRoot.transform, false);
+            deskObj.transform.localPosition = new Vector3(-7.70f, 0.80f, -16.80f);
+            deskObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+            GameObject warnPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_Mod_ComicWarningRig.prefab");
+            GameObject warnObj = warnPrefab != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(warnPrefab)
+                : VRVideoSetupWindow.CreateModComicWarningRigPrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            warnObj.name = "VRVideo_Mod_ComicWarningRig";
+            warnObj.transform.SetParent(modRoot.transform, false);
+            warnObj.transform.localPosition = new Vector3(-9.50f, 0.0f, -16.80f);
+            warnObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+            // Right Front Expo Bay (Z = [-19.8, -16.0], X = [+4.95, +10.30], clear of Board_04 & CreatorOutputsLabPod)
+            GameObject boothPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_ModConsole_ControlBooth.prefab");
+            GameObject boothObj = boothPrefab != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(boothPrefab)
+                : VRVideoSetupWindow.CreateModConsoleControlBoothPrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            boothObj.name = "VRVideo_ModConsole_ControlBooth";
+            boothObj.transform.SetParent(modRoot.transform, false);
+            boothObj.transform.localPosition = new Vector3(5.80f, 0.0f, -16.80f);
+            boothObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+
+            GameObject barrierPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(VRVideoSetupWindow.PackagePrefabsDir + "/VRVideo_Mod_StaffBarrier_And_Banner.prefab");
+            GameObject barrierObj = barrierPrefab != null
+                ? (GameObject)PrefabUtility.InstantiatePrefab(barrierPrefab)
+                : VRVideoSetupWindow.CreateModStaffBarrierAndBannerPrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
+            barrierObj.name = "VRVideo_Mod_StaffBarrier_And_Banner";
+            barrierObj.transform.SetParent(modRoot.transform, false);
+            barrierObj.transform.localPosition = new Vector3(9.00f, 0.0f, -17.90f);
+            barrierObj.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            barrierObj.transform.localScale = new Vector3(0.75f, 0.75f, 0.75f);
+
+            // Disable standalone trigger eject zones on the public Showcase instance so guests can walk freely
+            Transform spawnZoneTf = barrierObj.transform.Find("SpawnSafeZone_Box");
+            if (spawnZoneTf != null)
+            {
+                BoxCollider bc = spawnZoneTf.GetComponent<BoxCollider>();
+                if (bc != null) bc.enabled = false;
+            }
+            Transform boothZoneTf = barrierObj.transform.Find("ControlBooth_Box");
+            if (boothZoneTf != null)
+            {
+                BoxCollider bc = boothZoneTf.GetComponent<BoxCollider>();
+                if (bc != null) bc.enabled = false;
+            }
+
+            CreateCompactBanner(
+                expoEnvParent,
+                "ModerationShowcaseRightPlaque",
+                new Vector3(9.00f, 0.28f, -20.05f),
+                new Vector3(18f, 180f, 0f),
+                new Vector2(2.30f, 0.32f),
+                new Color(0.98f, 0.68f, 0.22f, 1f),
+                "HOST CONTROL BOOTH & STAFF BARRIER (v2.8.0)",
+                "VRVideo_ModConsole_ControlBooth + VRVideo_Mod_StaffBarrier_And_Banner",
+                mat);
+
+            VRVideoModerationManager modMgr = coreObj.GetComponentInChildren<VRVideoModerationManager>(true);
+            if (modMgr != null)
+            {
+                VRVideoSetupWindow.AutoWireSceneModerationSubsystems(modMgr);
+                modMgr.vrVideoCore = core;
+                modMgr.spawnSafeZoneBox = null;
+                modMgr.controlBoothBox = null;
+                modMgr.controlBoothStaffOnly = false;
+                modMgr.spawnProtectionEnabled = false;
+                // Keep ControlPanelCanvas unlocked for Showcase visitors; core still enforces Kill-Switch & blockedUsers[]
+                modMgr.controlBoothGraphicRaycasters = new GraphicRaycaster[0];
+                modMgr.controlBoothColliders = new Collider[0];
+                modMgr.controlBoothUdonBehaviours = new UdonBehaviour[0];
+                UdonSharpEditorUtility.CopyProxyToUdon(modMgr);
+                EditorUtility.SetDirty(modMgr);
+            }
+
+            return modMgr;
         }
 
         private static void DisableDisplayBeamCones(GameObject fixtureRoot)
@@ -5809,7 +5938,7 @@ namespace VRVideo.TestWorld
                 new Vector2(1.18f, 0.56f),
                 posterGold,
                 "CINEMA QUICK-CONTROL POD",
-                "Synced with Master VR-Video v2.7.3 Player",
+                "Synced with Master VR-Video v2.8.0 Player",
                 uiCtrl,
                 new string[] { "Play / Pause", "Next Track", "Subtitles CC", "Ambilight", "3D SBS / OU", "Aspect Ratio" },
                 new string[] { "OnPlayPausePressed", "OnNextPressed", "OnToggleSubtitlesPressed", "OnCycleAmbilightPressed", "OnCycleStereoModePressed", "OnCycleAspectModePressed" },
@@ -5833,9 +5962,9 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(4.60f, 2.30f),
                 posterGold,
-                "PRIVATE CINEMA THEATER  |  VR-VIDEO v2.7.3",
+                "PRIVATE CINEMA THEATER  |  VR-VIDEO v2.8.0",
                 "Auto-Dim Lighting, Crimson Velvet Drapes & GPU Ambilight",
-                "Welcome to the dedicated <b>Private Cinema Theater</b> powered by the single Master VR-Video v2.7.3 rig:\n\n" +
+                "Welcome to the dedicated <b>Private Cinema Theater</b> powered by the single Master VR-Video v2.8.0 rig:\n\n" +
                 "  <color=#FCD34D><b>- Auto-Dimming Cinema Lighting:</b></color> <b>VRVideoCinemaLightingHook</b> smoothly dims <b>CinemaHouseLight</b> (3.20 -> 0.02) plus overhead coves, starlights & wall sconces whenever movies start.\n" +
                 "  <color=#FCD34D><b>- 9.6m x 5.4m Screen + 9-Tap GPU Ambilight:</b></color> Driven via <b>screenRenderers[]</b> & <b>ambilightRenderers[]</b> behind crimson velvet curtains with zero extra cameras (Quest & iOS safe).\n" +
                 "  <color=#FCD34D><b>- 24 VIP Recliners & In-Cinema Control Pod:</b></color> Use the podium ahead to toggle <b>Subtitles CC</b>, <b>3D SBS / OU</b>, <b>Ambilight</b> & <b>Aspect Ratio</b>.",
@@ -6201,7 +6330,7 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(4.80f, 2.20f),
                 new Color(0.18f, 0.86f, 1.00f, 1f),
-                "NIGHTCLUB & DISCO ARENA  |  VR-VIDEO v2.7.3 LIGHTSHOW SUITE",
+                "NIGHTCLUB & DISCO ARENA  |  VR-VIDEO v2.8.0 LIGHTSHOW SUITE",
                 "4-Corner Box-Truss Mega-Rig, 8m x 8m Dancefloor & AudioLink",
                 "Powered by <b>VRVideoClubLightshowDriver</b> + 4 Quest-safe Single-Pass Stereo shaders:\n\n" +
                 "  <color=#7DD3FC><b>- 4-Corner Superclub Truss Mega-Rig:</b></color> 10 Moving Heads + 2 Opposing 6-Aperture Laser Fans + 6 Overhead & 4 Wall VU LED Bars + Octagonal Halo.\n" +
@@ -6943,7 +7072,7 @@ namespace VRVideo.TestWorld
             CreateBoardText(
                 canvasObj.transform,
                 "Header",
-                "CLUB LIGHTSHOW DMX CONSOLE  |  v2.7.3",
+                "CLUB LIGHTSHOW DMX CONSOLE  |  v2.8.0",
                 new Vector2(0f, 1f),
                 new Vector2(1f, 1f),
                 new Vector2(24f, -68f),
@@ -7227,6 +7356,11 @@ namespace VRVideo.TestWorld
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoSubtitleController.cs",
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoPortableRemote.cs",
                 "Packages/com.vrvideo.player/Runtime/UI/VRVideoQrStand.cs",
+                "Packages/com.vrvideo.player/Runtime/Moderation/VRVideoModerationManager.cs",
+                "Packages/com.vrvideo.player/Runtime/Moderation/VRVideoModerationWarningAnimator.cs",
+                "Packages/com.vrvideo.player/Runtime/Moderation/VRVideoModerationConsoleView.cs",
+                "Packages/com.vrvideo.player/Runtime/Moderation/VRVideoStaffWristbandTracker.cs",
+                "Packages/com.vrvideo.player/Runtime/Moderation/VRVideoModerationActionButton.cs",
                 "Assets/VRVideoTestWorld/Scripts/VRVideoSeatStation.cs",
                 "Assets/VRVideoTestWorld/Scripts/VRVideoTestWorldDirector.cs"
             };
@@ -7855,7 +7989,7 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 180f, 0f),
                 new Vector2(8.80f, 0.58f),
                 new Color(0.20f, 0.84f, 0.62f, 1f),
-                "CREATOR EXPO & FEATURE GALLERY  |  VR-VIDEO v2.7.3",
+                "CREATOR EXPO & FEATURE GALLERY  |  VR-VIDEO v2.8.0",
                 "Boards 01-08  |  Comparison Matrix  |  Creator I/O Labs  |  3D Prefab Hardware Showroom",
                 mat);
 

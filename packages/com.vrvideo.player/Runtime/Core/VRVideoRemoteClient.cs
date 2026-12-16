@@ -143,6 +143,23 @@ namespace VRVideo
         [HideInInspector] public bool remoteRoomBrandingEnabled = true;
         [HideInInspector] public bool remoteRoomBrandingRequirePin = false;
 
+        // Additive remote moderation state (v2.8.0, Protocol v1)
+        [HideInInspector] public bool remoteModerationEnabled = false;
+        [HideInInspector] public bool remoteModerationLoaded = false;
+        [HideInInspector] public int remoteModerationRevision = -1;
+        [HideInInspector] public bool remoteModerationHashMode = true;
+        [HideInInspector] public string remoteModerationHashSalt = "";
+        [HideInInspector] public bool remotePolicySpawnProtectionDefault = false;
+        [HideInInspector] public bool remotePolicyControlBoothStaffOnly = true;
+        [HideInInspector] public bool remotePolicyMasterFallbackAllowed = true;
+        [HideInInspector] public bool remotePolicyAllowLocalPinUnlock = true;
+        [HideInInspector] public bool remotePolicyWorldShutdown = false;
+        [HideInInspector] public string remoteShutdownMessage = "";
+        [HideInInspector] public string[] remoteLeadStaffTokens = new string[0];
+        [HideInInspector] public string[] remoteStaffTokens = new string[0];
+        [HideInInspector] public string[] remoteVipTokens = new string[0];
+        [HideInInspector] public string[] remoteBlockedUsers = new string[0];
+
         // Flattened live catalog state (zero-GC Udon-friendly arrays)
         [HideInInspector] public int catalogRevision = -1;
         [HideInInspector] public string catalogUpdatedAt = "";
@@ -260,6 +277,24 @@ namespace VRVideo
         [HideInInspector] public float[] roomStateItemPlaybackSpeeds = new float[0];
         [HideInInspector] public bool[] roomStateItemVocalReduces = new bool[0];
         [HideInInspector] public int[] roomStateItemVotes = new int[0];
+
+        // Active Room Moderation, Group Control & Kill-Switch State (v2.8.0, Protocol v1)
+        [HideInInspector] public int roomModerationSeq = 0;
+        [HideInInspector] public string roomModerationPinTag = "";
+        [HideInInspector] public bool roomModerationHashMode = true;
+        [HideInInspector] public string roomModerationHashSalt = "";
+        [HideInInspector] public int roomSpawnProtectionOverride = VRVideoRules.MOD_TOGGLE_INHERIT;
+        [HideInInspector] public int roomControlBoothLockOverride = VRVideoRules.MOD_TOGGLE_INHERIT;
+        [HideInInspector] public int roomPanicLockdownOverride = VRVideoRules.MOD_TOGGLE_INHERIT;
+        [HideInInspector] public int roomGroupControlMode = VRVideoRules.GROUP_CONTROL_INHERIT;
+        [HideInInspector] public string[] roomStaffTokens = new string[0];
+        [HideInInspector] public string[] roomVipTokens = new string[0];
+        [HideInInspector] public string[] roomBlockedUsers = new string[0];
+        [HideInInspector] public string[] roomAdminStaffTokens = new string[0];
+        [HideInInspector] public int roomBroadcastSeq = 0;
+        [HideInInspector] public string roomBroadcastText = "";
+        [HideInInspector] public bool roomShutdown = false;
+        [HideInInspector] public string roomShutdownReason = "";
 
         // Active track subtitle cues (parsed from /api/v1/subs/{slot}.json, /api/v1/server-lists/subs/{slot}.json, or /api/v1/dyn/subs/{slot}.json)
         [HideInInspector] public string activeSubLang = "";
@@ -967,6 +1002,22 @@ namespace VRVideo
             roomStateItemPlaybackSpeeds = new float[0];
             roomStateItemVocalReduces = new bool[0];
             roomStateItemVotes = new int[0];
+            roomModerationSeq = 0;
+            roomModerationPinTag = "";
+            roomModerationHashMode = true;
+            roomModerationHashSalt = "";
+            roomSpawnProtectionOverride = VRVideoRules.MOD_TOGGLE_INHERIT;
+            roomControlBoothLockOverride = VRVideoRules.MOD_TOGGLE_INHERIT;
+            roomPanicLockdownOverride = VRVideoRules.MOD_TOGGLE_INHERIT;
+            roomGroupControlMode = VRVideoRules.GROUP_CONTROL_INHERIT;
+            roomStaffTokens = new string[0];
+            roomVipTokens = new string[0];
+            roomBlockedUsers = new string[0];
+            roomAdminStaffTokens = new string[0];
+            roomBroadcastSeq = 0;
+            roomBroadcastText = "";
+            roomShutdown = false;
+            roomShutdownReason = "";
         }
 
         // ---- Public Image-Download Request APIs (Routed Through 5.2s Image Queue) ----
@@ -1864,6 +1915,7 @@ namespace VRVideo
             remoteWorldProfileSlug = ReadString(root, "worldProfileSlug", "");
             remoteRoomBrandingEnabled = ReadBool(root, "roomBrandingEnabled", true);
             remoteRoomBrandingRequirePin = ReadBool(root, "roomBrandingRequirePin", false);
+            remoteModerationEnabled = ReadBool(root, "remoteModerationEnabled", remoteModerationEnabled);
 
             DataToken featToken;
             if (root.TryGetValue("features", out featToken) && featToken.TokenType == TokenType.DataDictionary)
@@ -1912,6 +1964,7 @@ namespace VRVideo
                 remoteWorldProfileSlug = ReadString(feats, "worldProfileSlug", remoteWorldProfileSlug);
                 remoteRoomBrandingEnabled = ReadBool(feats, "roomBrandingEnabled", remoteRoomBrandingEnabled);
                 remoteRoomBrandingRequirePin = ReadBool(feats, "roomBrandingRequirePin", remoteRoomBrandingRequirePin);
+                remoteModerationEnabled = ReadBool(feats, "remoteModerationEnabled", remoteModerationEnabled);
             }
 
             DataToken freeRoomsToken;
@@ -2010,6 +2063,60 @@ namespace VRVideo
                 }
                 domainOverrideKeys = trimmedKeys;
                 domainOverrideBackends = trimmedBackends;
+            }
+
+            DataToken modToken;
+            if (root.TryGetValue("moderation", out modToken) && modToken.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary mod = modToken.DataDictionary;
+                remoteModerationLoaded = true;
+                remoteModerationRevision = ReadInt(mod, "revision", 0, 0, 2000000000);
+                string modMatchMode = ReadString(mod, "matchMode", "hash");
+                remoteModerationHashMode = modMatchMode.Trim().ToLower() != "plain";
+                remoteModerationHashSalt = ReadString(mod, "hashSalt", "").Trim();
+
+                DataToken polToken;
+                if (mod.TryGetValue("policy", out polToken) && polToken.TokenType == TokenType.DataDictionary)
+                {
+                    DataDictionary pol = polToken.DataDictionary;
+                    remotePolicySpawnProtectionDefault = ReadBool(pol, "spawnProtectionDefault", false);
+                    remotePolicyControlBoothStaffOnly = ReadBool(pol, "controlBoothStaffOnlyDefault", true);
+                    remotePolicyMasterFallbackAllowed = ReadBool(pol, "masterFallbackAllowed", true);
+                    remotePolicyAllowLocalPinUnlock = ReadBool(pol, "allowLocalPinUnlock", true);
+                    remotePolicyWorldShutdown = ReadBool(pol, "worldShutdown", false);
+                    remoteShutdownMessage = VRVideoRules.TrimSyncedTitle(ReadString(pol, "shutdownMessage", ""), 160);
+                }
+                else
+                {
+                    remotePolicySpawnProtectionDefault = false;
+                    remotePolicyControlBoothStaffOnly = true;
+                    remotePolicyMasterFallbackAllowed = true;
+                    remotePolicyAllowLocalPinUnlock = true;
+                    remotePolicyWorldShutdown = false;
+                    remoteShutdownMessage = "";
+                }
+
+                remoteLeadStaffTokens = ReadStringArray(mod, "leadStaff", 32);
+                remoteStaffTokens = ReadStringArray(mod, "staff", 64);
+                remoteVipTokens = ReadStringArray(mod, "vipAutoApprove", 64);
+                remoteBlockedUsers = ReadStringArray(mod, "blockedUsers", 128);
+            }
+            else
+            {
+                remoteModerationLoaded = false;
+                remoteModerationRevision = -1;
+                remoteModerationHashMode = true;
+                remoteModerationHashSalt = "";
+                remotePolicySpawnProtectionDefault = false;
+                remotePolicyControlBoothStaffOnly = true;
+                remotePolicyMasterFallbackAllowed = true;
+                remotePolicyAllowLocalPinUnlock = true;
+                remotePolicyWorldShutdown = false;
+                remoteShutdownMessage = "";
+                remoteLeadStaffTokens = new string[0];
+                remoteStaffTokens = new string[0];
+                remoteVipTokens = new string[0];
+                remoteBlockedUsers = new string[0];
             }
 
             remoteConfigLoaded = true;
@@ -2578,6 +2685,23 @@ namespace VRVideo
             int stereoMode = VRVideoRules.ParseRemoteStereoMode(ReadString(root, "stereoMode", "inherit"));
             int aspectMode = VRVideoRules.ParseRemoteAspectMode(ReadString(root, "aspectMode", "inherit"));
             int ambilightPreset = VRVideoRules.ParseRemoteAmbilightPreset(ReadString(root, "ambilightPreset", "inherit"));
+            int modSeq = ReadInt(root, "moderationSeq", 0, 0, 2000000000);
+            string modPinTag = ReadString(root, "moderationPinTag", "");
+            string modMatchMode = ReadString(root, "moderationMatchMode", "hash");
+            bool modHashMode = modMatchMode.Trim().ToLower() != "plain";
+            string modHashSalt = ReadString(root, "moderationHashSalt", "").Trim();
+            int spawnProt = VRVideoRules.ParseModerationToggle(ReadString(root, "roomSpawnProtection", "inherit"));
+            int boothLock = VRVideoRules.ParseModerationToggle(ReadString(root, "roomControlBoothLock", "inherit"));
+            int panicLock = VRVideoRules.ParseModerationToggle(ReadString(root, "roomPanicLockdown", "inherit"));
+            int groupCtrlMode = VRVideoRules.ParseGroupControlMode(ReadString(root, "roomGroupControlMode", "inherit"));
+            string[] rStaff = ReadStringArray(root, "roomStaff", 32);
+            string[] rVip = ReadStringArray(root, "roomVipAutoApprove", 64);
+            string[] rBlocked = ReadStringArray(root, "roomBlockedUsers", 128);
+            string[] rAdminStaff = ReadStringArray(root, "adminRoomStaff", 32);
+            int broadcastSeq = ReadInt(root, "roomBroadcastSeq", 0, 0, 2000000000);
+            string broadcastText = VRVideoRules.TrimSyncedTitle(ReadString(root, "roomBroadcastText", ""), 120);
+            bool rShutdown = ReadBool(root, "roomShutdown", false);
+            string rShutdownReason = VRVideoRules.TrimSyncedTitle(ReadString(root, "roomShutdownReason", ""), 160);
 
             DataToken itemsTok;
             if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
@@ -2676,6 +2800,22 @@ namespace VRVideo
             roomStateItemPlaybackSpeeds = playbackSpeeds;
             roomStateItemVocalReduces = vocalReduces;
             roomStateItemVotes = votes;
+            roomModerationSeq = modSeq;
+            roomModerationPinTag = modPinTag;
+            roomModerationHashMode = modHashMode;
+            roomModerationHashSalt = modHashSalt;
+            roomSpawnProtectionOverride = spawnProt;
+            roomControlBoothLockOverride = boothLock;
+            roomPanicLockdownOverride = panicLock;
+            roomGroupControlMode = groupCtrlMode;
+            roomStaffTokens = rStaff;
+            roomVipTokens = rVip;
+            roomBlockedUsers = rBlocked;
+            roomAdminStaffTokens = rAdminStaff;
+            roomBroadcastSeq = broadcastSeq;
+            roomBroadcastText = broadcastText;
+            roomShutdown = rShutdown;
+            roomShutdownReason = rShutdownReason;
 
             if (core != null)
             {
@@ -2837,6 +2977,54 @@ namespace VRVideo
                 return tok.Boolean;
             }
             return fallback;
+        }
+
+        private static string[] ReadStringArray(DataDictionary dict, string key, int maxItems)
+        {
+            DataToken tok;
+            if (!dict.TryGetValue(key, out tok) || tok.TokenType != TokenType.DataList)
+            {
+                return new string[0];
+            }
+
+            DataList list = tok.DataList;
+            int rawCount = list.Count;
+            if (maxItems > 0 && rawCount > maxItems)
+            {
+                rawCount = maxItems;
+            }
+            if (rawCount <= 0)
+            {
+                return new string[0];
+            }
+
+            string[] temp = new string[rawCount];
+            int valid = 0;
+            for (int i = 0; i < rawCount; i++)
+            {
+                DataToken item = list[i];
+                if (item.TokenType == TokenType.String && !string.IsNullOrEmpty(item.String))
+                {
+                    string trimmed = item.String.Trim();
+                    if (trimmed.Length > 0)
+                    {
+                        temp[valid] = trimmed;
+                        valid++;
+                    }
+                }
+            }
+
+            if (valid == rawCount)
+            {
+                return temp;
+            }
+
+            string[] result = new string[valid];
+            for (int i = 0; i < valid; i++)
+            {
+                result[i] = temp[i];
+            }
+            return result;
         }
     }
 }

@@ -569,7 +569,8 @@ PORTAL_HTML = r"""<!doctype html>
     input[type="number"],
     input[type="search"],
     input[type="password"],
-    select {
+    select,
+    textarea {
       width: 100%;
       padding: 10px 12px;
       border-radius: var(--radius-sm);
@@ -578,14 +579,23 @@ PORTAL_HTML = r"""<!doctype html>
       color: var(--text);
       font-size: 0.94rem;
       min-height: 44px;
+      font-family: inherit;
       transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
     }
-    input::placeholder { color: var(--subtle); }
+    textarea {
+      resize: vertical;
+      line-height: 1.4;
+      font-size: 0.84rem;
+      padding: 8px 10px;
+    }
+    input::placeholder,
+    textarea::placeholder { color: var(--subtle); }
     input:hover:not(:focus):not(:disabled),
-    select:hover:not(:focus):not(:disabled) {
+    select:hover:not(:focus):not(:disabled),
+    textarea:hover:not(:focus):not(:disabled) {
       border-color: rgba(148, 163, 184, 0.42);
     }
-    input:focus, select:focus {
+    input:focus, select:focus, textarea:focus {
       outline: none;
       border-color: var(--accent);
       box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.22);
@@ -1287,6 +1297,66 @@ PORTAL_HTML = r"""<!doctype html>
       border-radius: 8px;
       background: rgba(251, 191, 36, 0.10);
       border: 1px solid rgba(251, 191, 36, 0.28);
+    }
+    .shutdown-banner {
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, rgba(225, 29, 72, 0.28), rgba(127, 29, 29, 0.24));
+      border: 1px solid rgba(251, 113, 133, 0.72);
+      color: #ffe4e6;
+    }
+    .shutdown-banner-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: #ffffff;
+      margin-bottom: 4px;
+    }
+    .shutdown-banner-reason {
+      font-size: 0.82rem;
+      color: #fecdd3;
+      word-break: break-word;
+    }
+    .room-label-tag.room-shutdown-badge {
+      background: rgba(225, 29, 72, 0.32);
+      border-color: rgba(251, 113, 133, 0.75);
+      color: #ffe4e6;
+    }
+    .room-label-tag.room-panic-badge {
+      background: rgba(245, 158, 11, 0.26);
+      border-color: rgba(251, 191, 36, 0.65);
+      color: #fef3c7;
+    }
+    .mod-meta-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .mod-toggles-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .mod-toggles-grid select,
+    #modGroupControlSelect {
+      min-height: 38px;
+      padding: 7px 10px;
+      font-size: 0.84rem;
+    }
+    .mod-broadcast-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mod-last-broadcast {
+      font-size: 0.78rem;
+      color: var(--accent-text);
+      background: rgba(14, 165, 233, 0.10);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      border-radius: 6px;
+      padding: 6px 8px;
+      word-break: break-word;
     }
 
     /* ---- Buttons ---- */
@@ -2239,9 +2309,15 @@ PORTAL_HTML = r"""<!doctype html>
         <aside class="remote-room-col">
           <div class="card">
             <div id="roomsDisabledNotice" class="msg err hidden" data-i18n="roomsDisabledNotice">Web Remote rooms are currently disabled by the administrator.</div>
+            <div id="roomShutdownBanner" class="shutdown-banner hidden" role="alert">
+              <div class="shutdown-banner-title" data-i18n="roomShutdownTitle">Creator Lockdown Active</div>
+              <div id="roomShutdownReasonText" class="shutdown-banner-reason"></div>
+            </div>
 
             <div class="room-status-strip">
               <span id="roomLivePill" class="live-pill offline">No world connected</span>
+              <span id="roomShutdownBadge" class="room-label-tag room-shutdown-badge hidden" data-i18n="roomShutdownBadge">LOCKDOWN</span>
+              <span id="roomPanicBadge" class="room-label-tag room-panic-badge hidden" data-i18n="roomPanicBadge">Panic Lockdown</span>
               <span id="roomLabelTag" class="room-label-tag hidden"></span>
               <span id="roomHostBadge" class="room-label-tag room-host-badge hidden" data-i18n="roomHostModeBadge">Host Mode</span>
               <span id="roomEventSyncBadge" class="room-label-tag room-sync-badge hidden" data-i18n="roomEventSyncBadge">Event-Sync</span>
@@ -2553,6 +2629,80 @@ PORTAL_HTML = r"""<!doctype html>
                 </div>
                 <div id="roomDisplayPinNote" class="pin-note hidden"></div>
                 <div id="roomDisplayMsg" class="msg hidden" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <details id="roomModerationWrap" class="host-controls">
+              <summary>
+                <span data-i18n="roomModHeading">Event Moderation &amp; Group Rights</span>
+                <span id="roomModSeqBadge" class="pill studio-layout-pill hidden"></span>
+              </summary>
+              <div class="host-controls-body">
+                <div class="mod-meta-strip">
+                  <span id="roomModMatchBadge" class="pill">Hash</span>
+                  <span id="roomModRosterCountBadge" class="pill hidden"></span>
+                </div>
+                <div>
+                  <label for="modGroupControlSelect" data-i18n="modGroupControlLabel">Group Control Rights</label>
+                  <select id="modGroupControlSelect" aria-label="Group Control Rights" data-i18n-aria="modGroupControlLabel">
+                    <option value="inherit" data-i18n="modOptInherit">Inherit</option>
+                    <option value="open" data-i18n="modGroupOpen">Everyone</option>
+                    <option value="staff_only" data-i18n="modGroupStaffOnly">Staff Only</option>
+                    <option value="lead_only" data-i18n="modGroupLeadOnly">Lead Staff Only</option>
+                  </select>
+                </div>
+                <div class="mod-toggles-grid">
+                  <div>
+                    <label for="modSpawnProtectionSelect" data-i18n="modSpawnProtectionLabel">Spawn Protection</label>
+                    <select id="modSpawnProtectionSelect" aria-label="Spawn Protection" data-i18n-aria="modSpawnProtectionLabel">
+                      <option value="inherit" data-i18n="modOptInherit">Inherit</option>
+                      <option value="on" data-i18n="modOptOn">ON</option>
+                      <option value="off" data-i18n="modOptOff">OFF</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="modControlBoothSelect" data-i18n="modControlBoothLabel">Control Booth Lock</label>
+                    <select id="modControlBoothSelect" aria-label="Control Booth Lock" data-i18n-aria="modControlBoothLabel">
+                      <option value="inherit" data-i18n="modOptInherit">Inherit</option>
+                      <option value="on" data-i18n="modOptOn">ON</option>
+                      <option value="off" data-i18n="modOptOff">OFF</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="modPanicLockdownSelect" data-i18n="modPanicLockdownLabel">Panic Lockdown</label>
+                    <select id="modPanicLockdownSelect" aria-label="Panic Lockdown" data-i18n-aria="modPanicLockdownLabel">
+                      <option value="inherit" data-i18n="modOptInherit">Inherit</option>
+                      <option value="on" data-i18n="modOptOn">ON</option>
+                      <option value="off" data-i18n="modOptOff">OFF</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label for="modStaffInput" data-i18n="modStaffListLabel">Event Staff / Mods (1 DisplayName per line)</label>
+                  <textarea id="modStaffInput" rows="3" maxlength="2048" placeholder="One VRChat DisplayName per line" data-i18n-placeholder="modNamesPlaceholder" autocomplete="off"></textarea>
+                </div>
+                <div>
+                  <label for="modVipInput" data-i18n="modVipListLabel">VIP / DJ Guest List (1 DisplayName per line)</label>
+                  <textarea id="modVipInput" rows="3" maxlength="2048" placeholder="One VRChat DisplayName per line" data-i18n-placeholder="modNamesPlaceholder" autocomplete="off"></textarea>
+                </div>
+                <div>
+                  <label for="modBlockedInput" data-i18n="modBlockedListLabel">Room Blocklist (1 DisplayName per line)</label>
+                  <textarea id="modBlockedInput" rows="3" maxlength="2048" placeholder="One VRChat DisplayName per line" data-i18n-placeholder="modNamesPlaceholder" autocomplete="off"></textarea>
+                </div>
+                <div class="mod-broadcast-wrap">
+                  <label for="modBroadcastInput" data-i18n="modBroadcastLabel">Live World Broadcast (max 120 chars)</label>
+                  <div class="label-group">
+                    <input id="modBroadcastInput" type="text" maxlength="120" placeholder="e.g. DJ Set starts in 5 minutes!" data-i18n-placeholder="modBroadcastPlaceholder" autocomplete="off" />
+                    <button id="modBroadcastBtn" type="button" class="primary sm" data-i18n="modBroadcastBtn">Send</button>
+                  </div>
+                  <div id="modLastBroadcastBar" class="mod-last-broadcast hidden"></div>
+                </div>
+                <div class="studio-actions-grid">
+                  <button id="modSaveBtn" type="button" class="primary sm" data-i18n="modSaveBtn">Save Moderation</button>
+                  <button id="modResetBtn" type="button" class="sec danger sm" data-i18n="modResetBtn">Reset Moderation</button>
+                </div>
+                <div id="modPinNote" class="pin-note hidden"></div>
+                <div id="modMsg" class="msg hidden" aria-live="polite"></div>
               </div>
             </details>
 
@@ -3317,7 +3467,49 @@ PORTAL_HTML = r"""<!doctype html>
           roomDisplaySavedOk: "Room display & show controls updated \u2713",
           roomDisplayResetOk: "Display controls reset to In-World \u2713",
           errDisplaySaveFallback: "Could not update display controls for {room} (HTTP {status}).",
-          errDisplayNetwork: "Network error while updating display controls."
+          errDisplayNetwork: "Network error while updating display controls.",
+          roomShutdownBadge: "LOCKDOWN",
+          roomShutdownTitle: "Creator Lockdown Active",
+          roomShutdownDefaultReason: "This lobby has been locked by the creator or administrator.",
+          errRoomShutdown: "This room is locked by the creator (Lockdown active).",
+          roomPanicBadge: "Panic Lockdown",
+          roomModHeading: "Event Moderation & Group Rights",
+          roomModSeqBadge: "Mod #{seq}",
+          roomModMatchHash: "Privacy Hash",
+          roomModMatchPlain: "Plaintext",
+          roomModRosterCounts: "Staff {staff} \u00b7 VIP {vip} \u00b7 Blocked {blocked}",
+          modGroupControlLabel: "Group Control Rights",
+          modOptInherit: "Inherit",
+          modOptOn: "ON",
+          modOptOff: "OFF",
+          modGroupOpen: "Everyone",
+          modGroupStaffOnly: "Staff Only",
+          modGroupLeadOnly: "Lead Staff Only",
+          modSpawnProtectionLabel: "Spawn Protection",
+          modControlBoothLabel: "Control Booth Lock",
+          modPanicLockdownLabel: "Panic Lockdown",
+          modStaffListLabel: "Event Staff / Mods (1 DisplayName per line)",
+          modVipListLabel: "VIP / DJ Guest List (1 DisplayName per line)",
+          modBlockedListLabel: "Room Blocklist (1 DisplayName per line)",
+          modNamesPlaceholder: "One VRChat DisplayName per line",
+          modBroadcastLabel: "Live World Broadcast (max 120 chars)",
+          modBroadcastPlaceholder: "e.g. DJ Set starts in 5 minutes!",
+          modBroadcastBtn: "Send to World",
+          modLastBroadcastPrefix: "Last broadcast: {text}",
+          modSaveBtn: "Save Moderation",
+          modResetBtn: "Reset Moderation",
+          modPinNotice: "Enter the 4-digit Room PIN above to change event moderation & group rights.",
+          modSaving: "Saving moderation settings for {room}\u2026",
+          modSavedOk: "Event moderation & group rights saved \u2713",
+          modBroadcastSending: "Sending live broadcast to {room}\u2026",
+          modBroadcastSentOk: "Live broadcast sent to world \u2713",
+          errModBroadcastEmpty: "Please enter a broadcast message first.",
+          modResetting: "Resetting moderation for {room}\u2026",
+          modResetOk: "Event moderation reset \u2713",
+          errModSaveFallback: "Could not save moderation for {room} (HTTP {status}).",
+          errModNetwork: "Network error while saving moderation settings.",
+          errModResetFallback: "Could not reset moderation for {room} (HTTP {status}).",
+          errModResetNetwork: "Network error while resetting moderation."
         },
         de: {
           pageTitle: "VR-Video — Globaler Katalog & Web-Remote",
@@ -3770,7 +3962,49 @@ PORTAL_HTML = r"""<!doctype html>
           roomDisplaySavedOk: "Raum-Display & Show-Steuerung aktualisiert \u2713",
           roomDisplayResetOk: "Display-Steuerung auf In-World zurückgesetzt \u2713",
           errDisplaySaveFallback: "Display-Steuerung konnte für {room} nicht aktualisiert werden (HTTP {status}).",
-          errDisplayNetwork: "Netzwerkfehler beim Aktualisieren der Display-Steuerung."
+          errDisplayNetwork: "Netzwerkfehler beim Aktualisieren der Display-Steuerung.",
+          roomShutdownBadge: "GESPERRT",
+          roomShutdownTitle: "Creator-Lockdown aktiv",
+          roomShutdownDefaultReason: "Diese Lobby wurde durch den Creator oder Administrator gesperrt.",
+          errRoomShutdown: "Dieser Raum wurde durch den Creator gesperrt (Lockdown aktiv).",
+          roomPanicBadge: "Panic-Lockdown",
+          roomModHeading: "Event-Moderation & Gruppen-Rechte",
+          roomModSeqBadge: "Mod #{seq}",
+          roomModMatchHash: "Privacy-Hash",
+          roomModMatchPlain: "Klartext",
+          roomModRosterCounts: "Staff {staff} \u00b7 VIP {vip} \u00b7 Gesperrt {blocked}",
+          modGroupControlLabel: "Gruppen-Steuerungsrechte",
+          modOptInherit: "Erben (Inherit)",
+          modOptOn: "EIN",
+          modOptOff: "AUS",
+          modGroupOpen: "Alle",
+          modGroupStaffOnly: "Nur Staff",
+          modGroupLeadOnly: "Nur Lead Staff",
+          modSpawnProtectionLabel: "Spawn-Schutz (Gate)",
+          modControlBoothLabel: "Control-Booth-Sperre",
+          modPanicLockdownLabel: "Panic-Lockdown",
+          modStaffListLabel: "Event-Staff / Mods (1 DisplayName pro Zeile)",
+          modVipListLabel: "VIP / DJ Gästeliste (1 DisplayName pro Zeile)",
+          modBlockedListLabel: "Raum-Sperrliste (1 DisplayName pro Zeile)",
+          modNamesPlaceholder: "Ein VRChat-DisplayName pro Zeile",
+          modBroadcastLabel: "Live-Welt-Broadcast (max. 120 Zeichen)",
+          modBroadcastPlaceholder: "z. B. DJ-Set startet in 5 Minuten!",
+          modBroadcastBtn: "An Welt senden",
+          modLastBroadcastPrefix: "Letzter Broadcast: {text}",
+          modSaveBtn: "Moderation speichern",
+          modResetBtn: "Moderation zurücksetzen",
+          modPinNotice: "Gib oben die 4-stellige Raum-PIN ein, um Event-Moderation & Gruppen-Rechte zu ändern.",
+          modSaving: "Speichere Moderation für {room}\u2026",
+          modSavedOk: "Event-Moderation & Gruppen-Rechte gespeichert \u2713",
+          modBroadcastSending: "Sende Live-Broadcast an {room}\u2026",
+          modBroadcastSentOk: "Live-Broadcast an Welt gesendet \u2713",
+          errModBroadcastEmpty: "Bitte zuerst eine Broadcast-Nachricht eingeben.",
+          modResetting: "Setze Moderation für {room} zurück\u2026",
+          modResetOk: "Event-Moderation zurückgesetzt \u2713",
+          errModSaveFallback: "Moderation konnte für {room} nicht gespeichert werden (HTTP {status}).",
+          errModNetwork: "Netzwerkfehler beim Speichern der Moderation.",
+          errModResetFallback: "Moderation konnte für {room} nicht zurückgesetzt werden (HTTP {status}).",
+          errModResetNetwork: "Netzwerkfehler beim Zurücksetzen der Moderation."
         },
         ja: {
           pageTitle: "VR-Video — グローバルカタログ＆Webリモート",
@@ -4223,7 +4457,49 @@ PORTAL_HTML = r"""<!doctype html>
           roomDisplaySavedOk: "ルーム表示・ショー設定を更新しました \u2713",
           roomDisplayResetOk: "表示設定をワールド設定に戻しました \u2713",
           errDisplaySaveFallback: "{room} の表示設定を更新できませんでした（HTTP {status}）。",
-          errDisplayNetwork: "表示設定の更新中にネットワークエラーが発生しました。"
+          errDisplayNetwork: "表示設定の更新中にネットワークエラーが発生しました。",
+          roomShutdownBadge: "ロックダウン",
+          roomShutdownTitle: "クリエイターロックダウン中",
+          roomShutdownDefaultReason: "このロビーは作成者または管理者によってロックされています。",
+          errRoomShutdown: "このルームは作成者によりロックされています（ロックダウン中）。",
+          roomPanicBadge: "緊急ロック",
+          roomModHeading: "イベント管理＆グループ権限",
+          roomModSeqBadge: "管理 #{seq}",
+          roomModMatchHash: "プライバシーハッシュ",
+          roomModMatchPlain: "平文",
+          roomModRosterCounts: "スタッフ {staff} \u00b7 VIP {vip} \u00b7 ブロック {blocked}",
+          modGroupControlLabel: "グループ操作権限",
+          modOptInherit: "継承",
+          modOptOn: "オン",
+          modOptOff: "オフ",
+          modGroupOpen: "全員",
+          modGroupStaffOnly: "スタッフのみ",
+          modGroupLeadOnly: "リードスタッフのみ",
+          modSpawnProtectionLabel: "スポーン保護ゲート",
+          modControlBoothLabel: "操作ブースロック",
+          modPanicLockdownLabel: "パニックロックダウン",
+          modStaffListLabel: "イベントスタッフ (1行に1DisplayName)",
+          modVipListLabel: "VIP / DJゲストリスト (1行に1DisplayName)",
+          modBlockedListLabel: "ルームブロックリスト (1行に1DisplayName)",
+          modNamesPlaceholder: "1行に1つのVRChat表示名",
+          modBroadcastLabel: "ワールド配信メッセージ (最大120文字)",
+          modBroadcastPlaceholder: "例: 5分後にDJセットが始まります！",
+          modBroadcastBtn: "ワールドへ送信",
+          modLastBroadcastPrefix: "最新の通知: {text}",
+          modSaveBtn: "管理設定を保存",
+          modResetBtn: "管理設定をリセット",
+          modPinNotice: "イベント管理・グループ権限を変更するには上の4桁ルームPINを入力してください。",
+          modSaving: "{room} の管理設定を保存中\u2026",
+          modSavedOk: "イベント管理＆グループ権限を保存しました \u2713",
+          modBroadcastSending: "{room} へライブ通知を送信中\u2026",
+          modBroadcastSentOk: "ライブ通知をワールドへ送信しました \u2713",
+          errModBroadcastEmpty: "先に配信メッセージを入力してください。",
+          modResetting: "{room} の管理設定をリセット中\u2026",
+          modResetOk: "イベント管理設定をリセットしました \u2713",
+          errModSaveFallback: "{room} の管理設定を保存できませんでした（HTTP {status}）。",
+          errModNetwork: "管理設定の保存中にネットワークエラーが発生しました。",
+          errModResetFallback: "{room} の管理設定をリセットできませんでした（HTTP {status}）。",
+          errModResetNetwork: "管理設定のリセット中にネットワークエラーが発生しました。"
         },
         fr: {
           pageTitle: "VR-Video — Catalogue mondial & Télécommande Web",
@@ -4676,7 +4952,49 @@ PORTAL_HTML = r"""<!doctype html>
           roomDisplaySavedOk: "Affichage & contrôles show mis à jour \u2713",
           roomDisplayResetOk: "Contrôles d'affichage réinitialisés \u2713",
           errDisplaySaveFallback: "Impossible de mettre à jour l'affichage pour {room} (HTTP {status}).",
-          errDisplayNetwork: "Erreur réseau lors de la mise à jour de l'affichage."
+          errDisplayNetwork: "Erreur réseau lors de la mise à jour de l'affichage.",
+          roomShutdownBadge: "VERROUILLÉ",
+          roomShutdownTitle: "Verrouillage créateur actif",
+          roomShutdownDefaultReason: "Ce salon a été verrouillé par le créateur ou l'administrateur.",
+          errRoomShutdown: "Ce salon est verrouillé par le créateur (verrouillage actif).",
+          roomPanicBadge: "Verrou d'urgence",
+          roomModHeading: "Modération d'événement & droits de groupe",
+          roomModSeqBadge: "Mod #{seq}",
+          roomModMatchHash: "Hachage privé",
+          roomModMatchPlain: "Texte brut",
+          roomModRosterCounts: "Staff {staff} \u00b7 VIP {vip} \u00b7 Bloqués {blocked}",
+          modGroupControlLabel: "Droits de contrôle du groupe",
+          modOptInherit: "Hériter",
+          modOptOn: "ACTIVÉ",
+          modOptOff: "DÉSACTIVÉ",
+          modGroupOpen: "Tout le monde",
+          modGroupStaffOnly: "Staff uniquement",
+          modGroupLeadOnly: "Lead Staff uniquement",
+          modSpawnProtectionLabel: "Protection d'apparition",
+          modControlBoothLabel: "Verrouillage cabine",
+          modPanicLockdownLabel: "Verrouillage panique",
+          modStaffListLabel: "Staff / Modos événement (1 pseudo par ligne)",
+          modVipListLabel: "Liste VIP / DJ (1 pseudo par ligne)",
+          modBlockedListLabel: "Liste noire du salon (1 pseudo par ligne)",
+          modNamesPlaceholder: "Un pseudo VRChat par ligne",
+          modBroadcastLabel: "Annonce en direct dans le monde (max 120 car.)",
+          modBroadcastPlaceholder: "ex. Le DJ set commence dans 5 minutes !",
+          modBroadcastBtn: "Envoyer au monde",
+          modLastBroadcastPrefix: "Dernière annonce : {text}",
+          modSaveBtn: "Enregistrer la modération",
+          modResetBtn: "Réinitialiser la modération",
+          modPinNotice: "Saisissez le PIN à 4 chiffres ci-dessus pour modifier la modération et les droits.",
+          modSaving: "Enregistrement de la modération pour {room}\u2026",
+          modSavedOk: "Modération et droits de groupe enregistrés \u2713",
+          modBroadcastSending: "Envoi de l'annonce à {room}\u2026",
+          modBroadcastSentOk: "Annonce en direct envoyée au monde \u2713",
+          errModBroadcastEmpty: "Veuillez d'abord saisir un message d'annonce.",
+          modResetting: "Réinitialisation de la modération pour {room}\u2026",
+          modResetOk: "Modération d'événement réinitialisée \u2713",
+          errModSaveFallback: "Impossible d'enregistrer la modération pour {room} (HTTP {status}).",
+          errModNetwork: "Erreur réseau lors de l'enregistrement de la modération.",
+          errModResetFallback: "Impossible de réinitialiser la modération pour {room} (HTTP {status}).",
+          errModResetNetwork: "Erreur réseau lors de la réinitialisation de la modération."
         },
         es: {
           pageTitle: "VR-Video — Catálogo global y control remoto web",
@@ -5129,7 +5447,49 @@ PORTAL_HTML = r"""<!doctype html>
           roomDisplaySavedOk: "Controles de pantalla y show actualizados \u2713",
           roomDisplayResetOk: "Controles de pantalla restablecidos \u2713",
           errDisplaySaveFallback: "No se pudo actualizar la pantalla para {room} (HTTP {status}).",
-          errDisplayNetwork: "Error de red al actualizar los controles de pantalla."
+          errDisplayNetwork: "Error de red al actualizar los controles de pantalla.",
+          roomShutdownBadge: "BLOQUEADO",
+          roomShutdownTitle: "Bloqueo del creador activo",
+          roomShutdownDefaultReason: "Esta sala ha sido cerrada temporalmente por el creador o administrador.",
+          errRoomShutdown: "Esta sala está bloqueada por el creador (bloqueo activo).",
+          roomPanicBadge: "Bloqueo de pánico",
+          roomModHeading: "Moderación del evento y derechos de grupo",
+          roomModSeqBadge: "Mod #{seq}",
+          roomModMatchHash: "Hash privado",
+          roomModMatchPlain: "Texto plano",
+          roomModRosterCounts: "Staff {staff} \u00b7 VIP {vip} \u00b7 Bloqueados {blocked}",
+          modGroupControlLabel: "Control de grupo",
+          modOptInherit: "Heredar",
+          modOptOn: "ACTIVADO",
+          modOptOff: "DESACTIVADO",
+          modGroupOpen: "Todos",
+          modGroupStaffOnly: "Solo Staff",
+          modGroupLeadOnly: "Solo Lead Staff",
+          modSpawnProtectionLabel: "Protección de spawn",
+          modControlBoothLabel: "Bloqueo de cabina",
+          modPanicLockdownLabel: "Bloqueo de pánico",
+          modStaffListLabel: "Staff / Moderadores del evento (1 nombre por línea)",
+          modVipListLabel: "Lista VIP / DJ (1 nombre por línea)",
+          modBlockedListLabel: "Lista de bloqueo de sala (1 nombre por línea)",
+          modNamesPlaceholder: "Un nombre de VRChat por línea",
+          modBroadcastLabel: "Aviso en vivo al mundo (máx. 120 car.)",
+          modBroadcastPlaceholder: "ej. ¡El set de DJ empieza en 5 minutos!",
+          modBroadcastBtn: "Enviar al mundo",
+          modLastBroadcastPrefix: "Último aviso: {text}",
+          modSaveBtn: "Guardar moderación",
+          modResetBtn: "Restablecer moderación",
+          modPinNotice: "Introduce el PIN de 4 dígitos arriba para cambiar la moderación y los derechos.",
+          modSaving: "Guardando moderación para {room}\u2026",
+          modSavedOk: "Moderación del evento y derechos guardados \u2713",
+          modBroadcastSending: "Enviando aviso en vivo a {room}\u2026",
+          modBroadcastSentOk: "Aviso en vivo enviado al mundo \u2713",
+          errModBroadcastEmpty: "Introduce primero un mensaje de aviso.",
+          modResetting: "Restableciendo moderación para {room}\u2026",
+          modResetOk: "Moderación del evento restablecida \u2713",
+          errModSaveFallback: "No se pudo guardar la moderación para {room} (HTTP {status}).",
+          errModNetwork: "Error de red al guardar la moderación.",
+          errModResetFallback: "No se pudo restablecer la moderación para {room} (HTTP {status}).",
+          errModResetNetwork: "Error de red al restablecer la moderación."
         }
       };
 
@@ -5544,6 +5904,28 @@ PORTAL_HTML = r"""<!doctype html>
       var roomDisplayResetBtn = document.getElementById("roomDisplayResetBtn");
       var roomDisplayPinNote = document.getElementById("roomDisplayPinNote");
       var roomDisplayMsg = document.getElementById("roomDisplayMsg");
+      var roomShutdownBanner = document.getElementById("roomShutdownBanner");
+      var roomShutdownReasonText = document.getElementById("roomShutdownReasonText");
+      var roomShutdownBadge = document.getElementById("roomShutdownBadge");
+      var roomPanicBadge = document.getElementById("roomPanicBadge");
+      var roomModerationWrap = document.getElementById("roomModerationWrap");
+      var roomModSeqBadge = document.getElementById("roomModSeqBadge");
+      var roomModMatchBadge = document.getElementById("roomModMatchBadge");
+      var roomModRosterCountBadge = document.getElementById("roomModRosterCountBadge");
+      var modGroupControlSelect = document.getElementById("modGroupControlSelect");
+      var modSpawnProtectionSelect = document.getElementById("modSpawnProtectionSelect");
+      var modControlBoothSelect = document.getElementById("modControlBoothSelect");
+      var modPanicLockdownSelect = document.getElementById("modPanicLockdownSelect");
+      var modStaffInput = document.getElementById("modStaffInput");
+      var modVipInput = document.getElementById("modVipInput");
+      var modBlockedInput = document.getElementById("modBlockedInput");
+      var modBroadcastInput = document.getElementById("modBroadcastInput");
+      var modBroadcastBtn = document.getElementById("modBroadcastBtn");
+      var modLastBroadcastBar = document.getElementById("modLastBroadcastBar");
+      var modSaveBtn = document.getElementById("modSaveBtn");
+      var modResetBtn = document.getElementById("modResetBtn");
+      var modPinNote = document.getElementById("modPinNote");
+      var modMsg = document.getElementById("modMsg");
       var singerNameInput = document.getElementById("singerNameInput");
       var clearRoomBtn = document.getElementById("clearRoomBtn");
       var pinActionMsg = document.getElementById("pinActionMsg");
@@ -5658,6 +6040,21 @@ PORTAL_HTML = r"""<!doctype html>
       };
       var roomDisplaySeq = 0;
       var roomDisplayBusy = false;
+      var roomShutdown = false;
+      var roomShutdownReason = "";
+      var roomModerationSeq = 0;
+      var roomModMatchMode = "hash";
+      var roomGroupControlMode = "inherit";
+      var roomSpawnProtection = "inherit";
+      var roomControlBoothLock = "inherit";
+      var roomPanicLockdown = "inherit";
+      var roomStaffCount = 0;
+      var roomVipCount = 0;
+      var roomBlockedCount = 0;
+      var roomBroadcastSeq = 0;
+      var roomBroadcastText = "";
+      var roomModBusy = false;
+      var modListTouched = { staff: false, vip: false, blocked: false };
       var communityPasscodeRequired = false;
       var activeRoomPin = "";
       var activeRoomLabel = "";
@@ -5894,6 +6291,7 @@ PORTAL_HTML = r"""<!doctype html>
             pBtn.className = "play-now sm";
             pBtn.textContent = t("btnPlayNow");
             pBtn.title = t("titlePlayNowInRoom", { room: rLabel });
+            pBtn.disabled = !roomsEnabled || roomShutdown;
             pBtn.addEventListener("click", function () {
               sendToRoom(it, pBtn, remoteMsg, true);
             });
@@ -5904,6 +6302,7 @@ PORTAL_HTML = r"""<!doctype html>
             qBtn.className = "primary sm";
             qBtn.textContent = t("btnQueue");
             qBtn.title = t("titleQueueInRoom", { room: rLabel });
+            qBtn.disabled = !roomsEnabled || roomShutdown;
             qBtn.addEventListener("click", function () {
               sendToRoom(it, qBtn, remoteMsg, false);
             });
@@ -6000,11 +6399,15 @@ PORTAL_HTML = r"""<!doctype html>
         return String(roomPin.value || "").replace(/\D+/g, "").slice(0, 4);
       }
 
+      function isRoomControlBlocked() {
+        return !roomsEnabled || roomShutdown;
+      }
+
       function updateQueueActionLockState() {
         var lockedByHostMode = roomHostOnlyControl && getCleanPin().length !== 4;
         for (var i = 0; i < activeQueueActionBtns.length; i++) {
           var rec = activeQueueActionBtns[i];
-          rec.btn.disabled = !roomsEnabled || rec.seq < 0 || lockedByHostMode;
+          rec.btn.disabled = isRoomControlBlocked() || rec.seq < 0 || lockedByHostMode;
         }
       }
 
@@ -6013,6 +6416,7 @@ PORTAL_HTML = r"""<!doctype html>
         if (roomPin.value !== cleaned) roomPin.value = cleaned;
         updateQueueActionLockState();
         renderRoomDisplayControls();
+        renderRoomModerationControls();
       });
 
       function parseRoomNumberParam(rawVal) {
@@ -6303,7 +6707,7 @@ PORTAL_HTML = r"""<!doctype html>
             sendLiveBtn.className = (isLive ? "play-now" : "sec") + " sm";
             sendLiveBtn.setAttribute("data-role", "live-send-room");
             sendLiveBtn.textContent = t("btnSendLiveToRoom", { room: rLabel });
-            sendLiveBtn.disabled = !roomsEnabled || !fullPlaybackUrl;
+            sendLiveBtn.disabled = isRoomControlBlocked() || !fullPlaybackUrl;
             sendLiveBtn.addEventListener("click", function () {
               if (!fullPlaybackUrl) return;
               sendToRoom(
@@ -6377,6 +6781,11 @@ PORTAL_HTML = r"""<!doctype html>
           pinActionMsg.textContent = t("errRoomsDisabled");
           return;
         }
+        if (roomShutdown) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomShutdown");
+          return;
+        }
         if (triggerBtn) triggerBtn.disabled = true;
         fetch("/api/v1/rooms/" + roomId + "/items/" + encodeURIComponent(String(seqNum)) + "/move", {
           method: "POST",
@@ -6412,6 +6821,11 @@ PORTAL_HTML = r"""<!doctype html>
           pinActionMsg.textContent = t("errRoomsDisabled");
           return;
         }
+        if (roomShutdown) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomShutdown");
+          return;
+        }
         if (triggerBtn) triggerBtn.disabled = true;
         var pinVal = getCleanPin();
         var url = "/api/v1/rooms/" + roomId + "/items/" + encodeURIComponent(String(seqNum))
@@ -6444,6 +6858,11 @@ PORTAL_HTML = r"""<!doctype html>
         if (!roomsEnabled) {
           pinActionMsg.className = "msg err";
           pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (roomShutdown) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomShutdown");
           return;
         }
         var roomMap = votedSeqsByRoom[roomId] || {};
@@ -6493,6 +6912,11 @@ PORTAL_HTML = r"""<!doctype html>
         if (!roomsEnabled) {
           pinActionMsg.className = "msg err";
           pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (roomShutdown) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomShutdown");
           return;
         }
         var rawLimit = parseInt((guestMaxInput && guestMaxInput.value) || "2", 10);
@@ -6643,35 +7067,36 @@ PORTAL_HTML = r"""<!doctype html>
         if (roomAutoDjWrap) {
           roomAutoDjWrap.classList.toggle("hidden", !roomsEnabled);
         }
+        var blocked = isRoomControlBlocked();
         if (roomAutoDjModeSelect && (!document.activeElement || document.activeElement !== roomAutoDjModeSelect)) {
           roomAutoDjModeSelect.value = mode;
         }
         if (roomAutoDjModeSelect) {
-          roomAutoDjModeSelect.disabled = !roomsEnabled || roomAutoDjBusy;
+          roomAutoDjModeSelect.disabled = blocked || roomAutoDjBusy;
         }
         if (roomAutoDjPresetSelect) {
-          roomAutoDjPresetSelect.disabled = !roomsEnabled || roomAutoDjBusy;
+          roomAutoDjPresetSelect.disabled = blocked || roomAutoDjBusy;
         }
         if (roomAutoDjUrlInput && (!document.activeElement || document.activeElement !== roomAutoDjUrlInput)) {
           roomAutoDjUrlInput.value = roomAutoDjUrl;
         }
         if (roomAutoDjUrlInput) {
-          roomAutoDjUrlInput.disabled = !roomsEnabled || roomAutoDjBusy;
+          roomAutoDjUrlInput.disabled = blocked || roomAutoDjBusy;
         }
         if (roomAutoDjTitleInput && (!document.activeElement || document.activeElement !== roomAutoDjTitleInput)) {
           roomAutoDjTitleInput.value = roomAutoDjTitle;
         }
         if (roomAutoDjTitleInput) {
-          roomAutoDjTitleInput.disabled = !roomsEnabled || roomAutoDjBusy;
+          roomAutoDjTitleInput.disabled = blocked || roomAutoDjBusy;
         }
         if (roomAutoDjSaveBtn) {
-          roomAutoDjSaveBtn.disabled = !roomsEnabled || roomAutoDjBusy;
+          roomAutoDjSaveBtn.disabled = blocked || roomAutoDjBusy;
           if (!roomAutoDjBusy) {
             roomAutoDjSaveBtn.textContent = t("roomAutoDjSaveBtn");
           }
         }
         if (roomAutoDjOffBtn) {
-          roomAutoDjOffBtn.disabled = !roomsEnabled || roomAutoDjBusy || mode === "off";
+          roomAutoDjOffBtn.disabled = blocked || roomAutoDjBusy || mode === "off";
           if (!roomAutoDjBusy) {
             roomAutoDjOffBtn.textContent = t("roomAutoDjOffBtn");
           }
@@ -6700,6 +7125,10 @@ PORTAL_HTML = r"""<!doctype html>
 
         if (!roomsEnabled) {
           showFeedback("err", t("errRoomsDisabled"));
+          return;
+        }
+        if (roomShutdown) {
+          showFeedback("err", t("errRoomShutdown"));
           return;
         }
         if (nextMode === "custom") {
@@ -6992,7 +7421,7 @@ PORTAL_HTML = r"""<!doctype html>
         playBtn.setAttribute("data-role", "radio-play-now");
         playBtn.textContent = "\u25b6 " + t("btnPlayNow");
         playBtn.title = t("titlePlayNowInRoom", { room: rLabel });
-        playBtn.disabled = !stUrl;
+        playBtn.disabled = !stUrl || isRoomControlBlocked();
         playBtn.addEventListener("click", function () {
           sendToRoom(radioEntry, playBtn, radioMsg, true);
         });
@@ -7004,7 +7433,7 @@ PORTAL_HTML = r"""<!doctype html>
         queueBtn.setAttribute("data-role", "radio-queue");
         queueBtn.textContent = t("btnQueue");
         queueBtn.title = t("titleQueueInRoom", { room: rLabel });
-        queueBtn.disabled = !stUrl;
+        queueBtn.disabled = !stUrl || isRoomControlBlocked();
         queueBtn.addEventListener("click", function () {
           sendToRoom(radioEntry, queueBtn, radioMsg, false);
         });
@@ -7016,7 +7445,7 @@ PORTAL_HTML = r"""<!doctype html>
         autoDjBtn.setAttribute("data-role", "radio-set-autodj");
         autoDjBtn.textContent = t("btnSetAutoDj");
         autoDjBtn.title = t("titleSetAutoDjInRoom", { room: rLabel });
-        autoDjBtn.disabled = !stUrl;
+        autoDjBtn.disabled = !stUrl || isRoomControlBlocked();
         autoDjBtn.addEventListener("click", function () {
           applyAutoDjMetaUpdate({
             mode: "custom",
@@ -7488,7 +7917,7 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function renderRoomBrandingState() {
-        var enabled = roomsEnabled && roomBrandingEnabled;
+        var enabled = roomsEnabled && !roomShutdown && roomBrandingEnabled;
         if (roomBrandingWrap) {
           roomBrandingWrap.classList.toggle("hidden", !roomBrandingEnabled);
         }
@@ -7714,6 +8143,11 @@ PORTAL_HTML = r"""<!doctype html>
           renderRoomBrandingState();
           return;
         }
+        if (roomShutdown) {
+          setRoomBrandingMessage("err", t("errRoomShutdown"));
+          renderRoomBrandingState();
+          return;
+        }
         if (!roomBrandingEnabled) {
           setRoomBrandingMessage("err", t("errRoomBrandingDisabled"));
           renderRoomBrandingState();
@@ -7774,6 +8208,10 @@ PORTAL_HTML = r"""<!doctype html>
         var rLabel = formatRoomLabel(roomId);
         if (!roomsEnabled) {
           setRoomBrandingMessage("err", t("errRoomsDisabled"));
+          return;
+        }
+        if (roomShutdown) {
+          setRoomBrandingMessage("err", t("errRoomShutdown"));
           return;
         }
         if (!roomBrandingEnabled) {
@@ -7855,6 +8293,10 @@ PORTAL_HTML = r"""<!doctype html>
           setRoomBrandingMessage("err", t("errRoomsDisabled"));
           return;
         }
+        if (roomShutdown) {
+          setRoomBrandingMessage("err", t("errRoomShutdown"));
+          return;
+        }
         if (!roomBrandingEnabled) {
           setRoomBrandingMessage("err", t("errRoomBrandingDisabled"));
           return;
@@ -7908,6 +8350,10 @@ PORTAL_HTML = r"""<!doctype html>
         var rLabel = formatRoomLabel(roomId);
         if (!roomsEnabled) {
           setRoomBrandingMessage("err", t("errRoomsDisabled"));
+          return;
+        }
+        if (roomShutdown) {
+          setRoomBrandingMessage("err", t("errRoomShutdown"));
           return;
         }
         if (!roomBrandingEnabled) {
@@ -8027,6 +8473,10 @@ PORTAL_HTML = r"""<!doctype html>
         var rLabel = formatRoomLabel(roomId);
         if (!roomsEnabled) {
           setRoomBrandingMessage("err", t("errRoomsDisabled"));
+          return;
+        }
+        if (roomShutdown) {
+          setRoomBrandingMessage("err", t("errRoomShutdown"));
           return;
         }
         if (!roomBrandingEnabled) {
@@ -8219,7 +8669,7 @@ PORTAL_HTML = r"""<!doctype html>
           var isAct = v === activeVal;
           btn.classList.toggle("active", isAct);
           btn.setAttribute("aria-pressed", isAct ? "true" : "false");
-          btn.disabled = !roomsEnabled || roomDisplayBusy || locked;
+          btn.disabled = isRoomControlBlocked() || roomDisplayBusy || locked;
         }
       }
 
@@ -8229,8 +8679,8 @@ PORTAL_HTML = r"""<!doctype html>
         }
         var locked = isDisplayControlLockedByPin();
         if (roomDisplayPinNote) {
-          roomDisplayPinNote.classList.toggle("hidden", !locked);
-          roomDisplayPinNote.textContent = locked ? t("roomDisplayPinNotice") : "";
+          roomDisplayPinNote.classList.toggle("hidden", !locked || roomShutdown);
+          roomDisplayPinNote.textContent = (locked && !roomShutdown) ? t("roomDisplayPinNotice") : "";
         }
         var hasCustomDisplay = roomDisplayState.visualizerMode !== "inherit"
           || roomDisplayState.lightshowPreset !== "inherit"
@@ -8252,7 +8702,7 @@ PORTAL_HTML = r"""<!doctype html>
         renderDisplayChipGroup(displayStereoChips, "stereoMode", roomDisplayState.stereoMode, locked);
         renderDisplayChipGroup(displayAspectChips, "aspectMode", roomDisplayState.aspectMode, locked);
         if (roomDisplayResetBtn) {
-          roomDisplayResetBtn.disabled = !roomsEnabled || roomDisplayBusy || locked || !hasCustomDisplay;
+          roomDisplayResetBtn.disabled = isRoomControlBlocked() || roomDisplayBusy || locked || !hasCustomDisplay;
           roomDisplayResetBtn.textContent = t("roomDisplayResetBtn");
         }
       }
@@ -8262,6 +8712,11 @@ PORTAL_HTML = r"""<!doctype html>
         var rLabel = formatRoomLabel(roomId);
         if (!roomsEnabled) {
           setRoomDisplayMessage("err", t("errRoomsDisabled"));
+          renderRoomDisplayControls();
+          return;
+        }
+        if (roomShutdown) {
+          setRoomDisplayMessage("err", t("errRoomShutdown"));
           renderRoomDisplayControls();
           return;
         }
@@ -8413,6 +8868,340 @@ PORTAL_HTML = r"""<!doctype html>
         });
       }
 
+      // ---- Creator Lockdown & Event Moderation / Group Rights ----
+      function normalizeModToggle(raw) {
+        var s = String(raw || "").toLowerCase().trim();
+        if (s === "on" || s === "true" || s === "1") return "on";
+        if (s === "off" || s === "false" || s === "0") return "off";
+        return "inherit";
+      }
+
+      function normalizeGroupControlMode(raw) {
+        var s = String(raw || "").toLowerCase().trim();
+        if (s === "open" || s === "staff_only" || s === "lead_only") return s;
+        return "inherit";
+      }
+
+      function parseModNameLines(rawText, maxCount) {
+        var seen = {};
+        var out = [];
+        var lines = String(rawText || "").split(/\r?\n/);
+        for (var i = 0; i < lines.length; i++) {
+          var cleaned = String(lines[i] || "").trim().slice(0, 64);
+          if (!cleaned) continue;
+          var key = cleaned.toLowerCase();
+          if (Object.prototype.hasOwnProperty.call(seen, key)) continue;
+          seen[key] = true;
+          out.push(cleaned);
+          if (out.length >= maxCount) break;
+        }
+        return out;
+      }
+
+      function setModMessage(kind, text) {
+        if (!modMsg) return;
+        if (!text) {
+          modMsg.className = "msg hidden";
+          modMsg.textContent = "";
+          return;
+        }
+        modMsg.className = "msg " + (kind || "info");
+        modMsg.textContent = text;
+      }
+
+      function isModerationLockedByPin() {
+        return Boolean((roomPinProtected || roomHostOnlyControl) && getCleanPin().length !== 4);
+      }
+
+      function renderRoomShutdownState() {
+        if (roomShutdownBanner) {
+          roomShutdownBanner.classList.toggle("hidden", !roomShutdown);
+        }
+        if (roomShutdownBadge) {
+          roomShutdownBadge.classList.toggle("hidden", !roomShutdown);
+        }
+        if (roomShutdownReasonText) {
+          roomShutdownReasonText.textContent = roomShutdown
+            ? (roomShutdownReason || t("roomShutdownDefaultReason"))
+            : "";
+        }
+        var blocked = isRoomControlBlocked();
+        if (setPinBtn) setPinBtn.disabled = blocked;
+        if (roomLabelInput) roomLabelInput.disabled = blocked;
+        if (saveRoomLabelBtn) saveRoomLabelBtn.disabled = blocked;
+        if (hostOnlyToggle) hostOnlyToggle.disabled = blocked;
+        if (guestMaxInput) guestMaxInput.disabled = blocked;
+        if (eventSyncToggle) eventSyncToggle.disabled = blocked;
+        if (upvoteQueueToggle) upvoteQueueToggle.disabled = blocked;
+        if (saveHostPolicyBtn) saveHostPolicyBtn.disabled = blocked;
+        if (directPlayNowBtn) directPlayNowBtn.disabled = blocked;
+        if (directSendRoomBtn) directSendRoomBtn.disabled = blocked;
+        if (sharedPlayNowBtn) sharedPlayNowBtn.disabled = blocked;
+        if (sharedQueueBtn) sharedQueueBtn.disabled = blocked;
+        if (clearRoomBtn) {
+          var curCount = Array.isArray(lastRoomStateData && lastRoomStateData.items) ? lastRoomStateData.items.length : 0;
+          clearRoomBtn.disabled = blocked || !curCount;
+        }
+        updateQueueActionLockState();
+      }
+
+      function renderRoomModerationControls() {
+        if (roomModerationWrap) {
+          roomModerationWrap.classList.toggle("hidden", !roomsEnabled);
+        }
+        if (roomPanicBadge) {
+          roomPanicBadge.classList.toggle("hidden", roomPanicLockdown !== "on");
+        }
+        var locked = isModerationLockedByPin();
+        if (modPinNote) {
+          modPinNote.classList.toggle("hidden", !locked || roomShutdown);
+          modPinNote.textContent = (locked && !roomShutdown) ? t("modPinNotice") : "";
+        }
+        if (roomModMatchBadge) {
+          var isPlain = roomModMatchMode === "plain";
+          roomModMatchBadge.textContent = isPlain ? t("roomModMatchPlain") : t("roomModMatchHash");
+        }
+        var totalRoster = roomStaffCount + roomVipCount + roomBlockedCount;
+        if (roomModRosterCountBadge) {
+          if (totalRoster > 0) {
+            roomModRosterCountBadge.classList.remove("hidden");
+            roomModRosterCountBadge.textContent = t("roomModRosterCounts", {
+              staff: roomStaffCount,
+              vip: roomVipCount,
+              blocked: roomBlockedCount
+            });
+          } else {
+            roomModRosterCountBadge.classList.add("hidden");
+            roomModRosterCountBadge.textContent = "";
+          }
+        }
+        var hasCustomMod = roomGroupControlMode !== "inherit"
+          || roomSpawnProtection !== "inherit"
+          || roomControlBoothLock !== "inherit"
+          || roomPanicLockdown !== "inherit"
+          || totalRoster > 0;
+        if (roomModSeqBadge) {
+          if (roomModerationSeq > 0 && hasCustomMod) {
+            roomModSeqBadge.classList.remove("hidden");
+            roomModSeqBadge.textContent = t("roomModSeqBadge", { seq: roomModerationSeq });
+          } else {
+            roomModSeqBadge.classList.add("hidden");
+            roomModSeqBadge.textContent = "";
+          }
+        }
+        if (modLastBroadcastBar) {
+          if (roomBroadcastSeq > 0 && roomBroadcastText) {
+            modLastBroadcastBar.classList.remove("hidden");
+            modLastBroadcastBar.textContent = t("modLastBroadcastPrefix", { text: roomBroadcastText });
+          } else {
+            modLastBroadcastBar.classList.add("hidden");
+            modLastBroadcastBar.textContent = "";
+          }
+        }
+        if (modGroupControlSelect && (!document.activeElement || document.activeElement !== modGroupControlSelect)) {
+          modGroupControlSelect.value = roomGroupControlMode;
+        }
+        if (modSpawnProtectionSelect && (!document.activeElement || document.activeElement !== modSpawnProtectionSelect)) {
+          modSpawnProtectionSelect.value = roomSpawnProtection;
+        }
+        if (modControlBoothSelect && (!document.activeElement || document.activeElement !== modControlBoothSelect)) {
+          modControlBoothSelect.value = roomControlBoothLock;
+        }
+        if (modPanicLockdownSelect && (!document.activeElement || document.activeElement !== modPanicLockdownSelect)) {
+          modPanicLockdownSelect.value = roomPanicLockdown;
+        }
+        var ctrlDisabled = isRoomControlBlocked() || roomModBusy || locked;
+        if (modGroupControlSelect) modGroupControlSelect.disabled = ctrlDisabled;
+        if (modSpawnProtectionSelect) modSpawnProtectionSelect.disabled = ctrlDisabled;
+        if (modControlBoothSelect) modControlBoothSelect.disabled = ctrlDisabled;
+        if (modPanicLockdownSelect) modPanicLockdownSelect.disabled = ctrlDisabled;
+        if (modStaffInput) modStaffInput.disabled = ctrlDisabled;
+        if (modVipInput) modVipInput.disabled = ctrlDisabled;
+        if (modBlockedInput) modBlockedInput.disabled = ctrlDisabled;
+        if (modBroadcastInput) modBroadcastInput.disabled = ctrlDisabled;
+        if (modBroadcastBtn) {
+          modBroadcastBtn.disabled = ctrlDisabled;
+          if (!roomModBusy) modBroadcastBtn.textContent = t("modBroadcastBtn");
+        }
+        if (modSaveBtn) {
+          modSaveBtn.disabled = ctrlDisabled;
+          if (!roomModBusy) modSaveBtn.textContent = t("modSaveBtn");
+        }
+        if (modResetBtn) {
+          modResetBtn.disabled = ctrlDisabled;
+          if (!roomModBusy) modResetBtn.textContent = t("modResetBtn");
+        }
+      }
+
+      function submitRoomModeration(broadcastOnly) {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          setModMessage("err", t("errRoomsDisabled"));
+          renderRoomModerationControls();
+          return;
+        }
+        if (roomShutdown) {
+          setModMessage("err", t("errRoomShutdown"));
+          renderRoomModerationControls();
+          return;
+        }
+        if (isModerationLockedByPin()) {
+          setModMessage("err", t("modPinNotice"));
+          renderRoomModerationControls();
+          return;
+        }
+        var bText = modBroadcastInput ? String(modBroadcastInput.value || "").trim().slice(0, 120) : "";
+        if (broadcastOnly && !bText) {
+          setModMessage("err", t("errModBroadcastEmpty"));
+          return;
+        }
+        var payload = { pin: getCleanPin() };
+        if (broadcastOnly) {
+          payload.broadcastText = bText;
+        } else {
+          payload.roomGroupControlMode = normalizeGroupControlMode(modGroupControlSelect ? modGroupControlSelect.value : "inherit");
+          payload.roomSpawnProtection = normalizeModToggle(modSpawnProtectionSelect ? modSpawnProtectionSelect.value : "inherit");
+          payload.roomControlBoothLock = normalizeModToggle(modControlBoothSelect ? modControlBoothSelect.value : "inherit");
+          payload.roomPanicLockdown = normalizeModToggle(modPanicLockdownSelect ? modPanicLockdownSelect.value : "inherit");
+          var staffVal = modStaffInput ? modStaffInput.value : "";
+          var vipVal = modVipInput ? modVipInput.value : "";
+          var blockedVal = modBlockedInput ? modBlockedInput.value : "";
+          if (roomModMatchMode === "plain" || modListTouched.staff || String(staffVal || "").trim()) {
+            payload.roomStaff = parseModNameLines(staffVal, 32);
+          }
+          if (roomModMatchMode === "plain" || modListTouched.vip || String(vipVal || "").trim()) {
+            payload.roomVipAutoApprove = parseModNameLines(vipVal, 64);
+          }
+          if (roomModMatchMode === "plain" || modListTouched.blocked || String(blockedVal || "").trim()) {
+            payload.roomBlockedUsers = parseModNameLines(blockedVal, 128);
+          }
+          if (bText) {
+            payload.broadcastText = bText;
+          }
+        }
+        roomModBusy = true;
+        renderRoomModerationControls();
+        if (broadcastOnly && modBroadcastBtn) {
+          modBroadcastBtn.textContent = t("btnSending");
+        } else if (!broadcastOnly && modSaveBtn) {
+          modSaveBtn.textContent = t("btnSaving");
+        }
+        setModMessage("info", broadcastOnly ? t("modBroadcastSending", { room: rLabel }) : t("modSaving", { room: rLabel }));
+
+        fetch("/api/v1/rooms/" + roomId + "/moderation", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            roomModBusy = false;
+            if (res.status >= 200 && res.status < 300) {
+              if (!broadcastOnly) {
+                modListTouched = { staff: false, vip: false, blocked: false };
+              }
+              if (bText && modBroadcastInput) {
+                modBroadcastInput.value = "";
+              }
+              setModMessage("ok", broadcastOnly ? t("modBroadcastSentOk") : t("modSavedOk"));
+              if (res.body && res.body.state) {
+                renderRoomQueue(res.body.state);
+              } else {
+                loadRoomState();
+              }
+            } else {
+              renderRoomModerationControls();
+              setModMessage(
+                "err",
+                extractErrorMsg(res.body, t("errModSaveFallback", { room: rLabel, status: res.status }))
+              );
+            }
+          })
+          .catch(function () {
+            roomModBusy = false;
+            renderRoomModerationControls();
+            setModMessage("err", t("errModNetwork"));
+          });
+      }
+
+      function resetRoomModeration() {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          setModMessage("err", t("errRoomsDisabled"));
+          renderRoomModerationControls();
+          return;
+        }
+        if (roomShutdown) {
+          setModMessage("err", t("errRoomShutdown"));
+          renderRoomModerationControls();
+          return;
+        }
+        if (isModerationLockedByPin()) {
+          setModMessage("err", t("modPinNotice"));
+          renderRoomModerationControls();
+          return;
+        }
+        roomModBusy = true;
+        renderRoomModerationControls();
+        if (modResetBtn) modResetBtn.textContent = t("roomBrandingResetting");
+        setModMessage("info", t("modResetting", { room: rLabel }));
+
+        fetch("/api/v1/rooms/" + roomId + "/moderation/clear", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin: getCleanPin() })
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            roomModBusy = false;
+            if (res.status >= 200 && res.status < 300) {
+              if (modStaffInput) modStaffInput.value = "";
+              if (modVipInput) modVipInput.value = "";
+              if (modBlockedInput) modBlockedInput.value = "";
+              if (modBroadcastInput) modBroadcastInput.value = "";
+              modListTouched = { staff: false, vip: false, blocked: false };
+              setModMessage("ok", t("modResetOk"));
+              if (res.body && res.body.state) {
+                renderRoomQueue(res.body.state);
+              } else {
+                loadRoomState();
+              }
+            } else {
+              renderRoomModerationControls();
+              setModMessage(
+                "err",
+                extractErrorMsg(res.body, t("errModResetFallback", { room: rLabel, status: res.status }))
+              );
+            }
+          })
+          .catch(function () {
+            roomModBusy = false;
+            renderRoomModerationControls();
+            setModMessage("err", t("errModResetNetwork"));
+          });
+      }
+
+      if (modStaffInput) {
+        modStaffInput.addEventListener("input", function () { modListTouched.staff = true; });
+      }
+      if (modVipInput) {
+        modVipInput.addEventListener("input", function () { modListTouched.vip = true; });
+      }
+      if (modBlockedInput) {
+        modBlockedInput.addEventListener("input", function () { modListTouched.blocked = true; });
+      }
+      if (modSaveBtn) {
+        modSaveBtn.addEventListener("click", function () { submitRoomModeration(false); });
+      }
+      if (modBroadcastBtn) {
+        modBroadcastBtn.addEventListener("click", function () { submitRoomModeration(true); });
+      }
+      if (modResetBtn) {
+        modResetBtn.addEventListener("click", resetRoomModeration);
+      }
+
       function renderRoomQueue(data) {
         lastRoomStateData = data;
         lastRoomStateStatus = "loaded";
@@ -8486,13 +9275,53 @@ PORTAL_HTML = r"""<!doctype html>
         roomDisplaySeq = (data && typeof data.displaySeq === "number" && isFinite(data.displaySeq))
           ? Math.max(0, Math.floor(data.displaySeq))
           : 0;
+        var prevRoomShutdown = roomShutdown;
+        roomShutdown = Boolean(data && data.roomShutdown);
+        roomShutdownReason = String((data && data.roomShutdownReason) || "").trim().slice(0, 160);
+        roomModerationSeq = (data && typeof data.moderationSeq === "number" && isFinite(data.moderationSeq))
+          ? Math.max(0, Math.floor(data.moderationSeq))
+          : 0;
+        roomModMatchMode = String((data && data.moderationMatchMode) || "hash").trim().toLowerCase() === "plain" ? "plain" : "hash";
+        roomGroupControlMode = normalizeGroupControlMode(data && data.roomGroupControlMode);
+        roomSpawnProtection = normalizeModToggle(data && data.roomSpawnProtection);
+        roomControlBoothLock = normalizeModToggle(data && data.roomControlBoothLock);
+        roomPanicLockdown = normalizeModToggle(data && data.roomPanicLockdown);
+        var modStaffArr = Array.isArray(data && data.roomStaff) ? data.roomStaff : [];
+        var modVipArr = Array.isArray(data && data.roomVipAutoApprove) ? data.roomVipAutoApprove : [];
+        var modBlockedArr = Array.isArray(data && data.roomBlockedUsers) ? data.roomBlockedUsers : [];
+        roomStaffCount = modStaffArr.length;
+        roomVipCount = modVipArr.length;
+        roomBlockedCount = modBlockedArr.length;
+        if (roomModMatchMode === "plain") {
+          if (modStaffInput && !modListTouched.staff && (!document.activeElement || document.activeElement !== modStaffInput)) {
+            modStaffInput.value = modStaffArr.join("\n");
+          }
+          if (modVipInput && !modListTouched.vip && (!document.activeElement || document.activeElement !== modVipInput)) {
+            modVipInput.value = modVipArr.join("\n");
+          }
+          if (modBlockedInput && !modListTouched.blocked && (!document.activeElement || document.activeElement !== modBlockedInput)) {
+            modBlockedInput.value = modBlockedArr.join("\n");
+          }
+        }
+        roomBroadcastSeq = (data && typeof data.roomBroadcastSeq === "number" && isFinite(data.roomBroadcastSeq))
+          ? Math.max(0, Math.floor(data.roomBroadcastSeq))
+          : 0;
+        roomBroadcastText = String((data && data.roomBroadcastText) || "").trim().slice(0, 120);
         updateRoomLabels();
         renderRoomLivePill(data);
+        renderRoomShutdownState();
         renderRoomAutoDjState();
         renderRoomBrandingState();
         renderRoomDisplayControls();
+        renderRoomModerationControls();
+        if (roomShutdown !== prevRoomShutdown) {
+          reRenderSearchState();
+          if (radioTabLoaded) renderRadioStations();
+          renderPersonalLibrary();
+          renderItems();
+        }
         if (clearRoomBtn) {
-          clearRoomBtn.disabled = !roomsEnabled || !items.length;
+          clearRoomBtn.disabled = isRoomControlBlocked() || !items.length;
         }
 
         var displayRoom = activeRoomLabel ? (rLabel + " (" + activeRoomLabel + ")") : rLabel;
@@ -8586,7 +9415,7 @@ PORTAL_HTML = r"""<!doctype html>
           voteBtn.title = voteTitle;
           voteBtn.setAttribute("aria-label", voteTitle);
           voteBtn.setAttribute("aria-pressed", isVoted ? "true" : "false");
-          voteBtn.disabled = !roomsEnabled || itemSeq < 0;
+          voteBtn.disabled = isRoomControlBlocked() || itemSeq < 0;
           voteBtn.addEventListener("click", function () {
             if (itemSeq >= 0) toggleItemVote(itemSeq, voteBtn);
           });
@@ -8599,7 +9428,7 @@ PORTAL_HTML = r"""<!doctype html>
           moveBtn.textContent = "\u2191";
           moveBtn.title = t("btnPlayNextTitle");
           moveBtn.setAttribute("aria-label", t("btnPlayNextTitle"));
-          moveBtn.disabled = !roomsEnabled || itemSeq < 0 || lockedByHostMode;
+          moveBtn.disabled = isRoomControlBlocked() || itemSeq < 0 || lockedByHostMode;
           moveBtn.addEventListener("click", function () {
             if (itemSeq >= 0) moveRoomItem(itemSeq, "next", moveBtn);
           });
@@ -8613,7 +9442,7 @@ PORTAL_HTML = r"""<!doctype html>
           remBtn.textContent = "\u2715";
           remBtn.title = t("btnRemoveItemTitle");
           remBtn.setAttribute("aria-label", t("btnRemoveItemTitle"));
-          remBtn.disabled = !roomsEnabled || itemSeq < 0 || lockedByHostMode;
+          remBtn.disabled = isRoomControlBlocked() || itemSeq < 0 || lockedByHostMode;
           remBtn.addEventListener("click", function () {
             if (itemSeq >= 0) removeRoomItem(itemSeq, remBtn);
           });
@@ -8631,9 +9460,11 @@ PORTAL_HTML = r"""<!doctype html>
           renderRoomQueue(lastRoomStateData);
         } else {
           renderRoomLivePill(null);
+          renderRoomShutdownState();
           renderRoomAutoDjState();
           renderRoomBrandingState();
           renderRoomDisplayControls();
+          renderRoomModerationControls();
           if (lastRoomStateStatus === "loading") {
             roomStatusText.textContent = t("roomStatusLoading", { room: rLabel });
           } else if (lastRoomStateStatus === "disabled") {
@@ -8658,14 +9489,18 @@ PORTAL_HTML = r"""<!doctype html>
           .then(function (res) {
             if (res.status === 403) {
               roomsEnabled = false;
+              roomShutdown = false;
+              roomShutdownReason = "";
               lastRoomStateData = null;
               lastRoomStateStatus = "disabled";
               roomsDisabledNotice.classList.remove("hidden");
               roomStatusText.textContent = t("roomStatusDisabled", { room: rLabel });
               renderRoomLivePill(null);
+              renderRoomShutdownState();
               renderRoomAutoDjState();
               renderRoomBrandingState();
               renderRoomDisplayControls();
+              renderRoomModerationControls();
               if (clearRoomBtn) clearRoomBtn.disabled = true;
               clearNode(roomQueueItems);
               return;
@@ -8752,17 +9587,38 @@ PORTAL_HTML = r"""<!doctype html>
           ambilightPreset: "inherit"
         };
         roomDisplaySeq = 0;
+        roomShutdown = false;
+        roomShutdownReason = "";
+        roomModerationSeq = 0;
+        roomModMatchMode = "hash";
+        roomGroupControlMode = "inherit";
+        roomSpawnProtection = "inherit";
+        roomControlBoothLock = "inherit";
+        roomPanicLockdown = "inherit";
+        roomStaffCount = 0;
+        roomVipCount = 0;
+        roomBlockedCount = 0;
+        roomBroadcastSeq = 0;
+        roomBroadcastText = "";
+        modListTouched = { staff: false, vip: false, blocked: false };
+        if (modStaffInput) modStaffInput.value = "";
+        if (modVipInput) modVipInput.value = "";
+        if (modBlockedInput) modBlockedInput.value = "";
+        if (modBroadcastInput) modBroadcastInput.value = "";
         if (roomLabelInput) roomLabelInput.value = "";
         clearRoomBrandingFileInput();
         setRoomBrandingMessage("", "");
         setRoomDisplayMessage("", "");
         setRoomAutoDjMessage("", "");
+        setModMessage("", "");
         pinActionMsg.className = "msg hidden";
         pinActionMsg.textContent = "";
         updateRoomLabels();
+        renderRoomShutdownState();
         renderRoomAutoDjState();
         renderRoomBrandingState();
         renderRoomDisplayControls();
+        renderRoomModerationControls();
         roomBadge.classList.remove("hidden");
         loadRoomState();
         syncCardRoomTitles();
@@ -8796,6 +9652,11 @@ PORTAL_HTML = r"""<!doctype html>
         if (!roomsEnabled) {
           pinActionMsg.className = "msg err";
           pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (roomShutdown) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomShutdown");
           return;
         }
         var desiredPin = getCleanPin();
@@ -8834,6 +9695,7 @@ PORTAL_HTML = r"""<!doctype html>
               pinRequiredNote.classList.toggle("hidden", !isActive);
               renderRoomBrandingState();
               renderRoomDisplayControls();
+              renderRoomModerationControls();
               loadRoomState();
             } else {
               pinActionMsg.className = "msg err";
@@ -8857,6 +9719,11 @@ PORTAL_HTML = r"""<!doctype html>
         if (!roomsEnabled) {
           pinActionMsg.className = "msg err";
           pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (roomShutdown) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomShutdown");
           return;
         }
         var desiredLabel = ((roomLabelInput && roomLabelInput.value) || "").trim().slice(0, 60);
@@ -8914,6 +9781,11 @@ PORTAL_HTML = r"""<!doctype html>
         if (!roomsEnabled) {
           pinActionMsg.className = "msg err";
           pinActionMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (roomShutdown) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = t("errRoomShutdown");
           return;
         }
         if (typeof window !== "undefined" && typeof window.confirm === "function") {
@@ -9016,6 +9888,11 @@ PORTAL_HTML = r"""<!doctype html>
         if (!roomsEnabled) {
           outEl.className = "msg err";
           outEl.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (roomShutdown) {
+          outEl.className = "msg err";
+          outEl.textContent = t("errRoomShutdown");
           return;
         }
         var targetUrl = String(entry.url || "").trim();
@@ -9313,6 +10190,7 @@ PORTAL_HTML = r"""<!doctype html>
         playBtn.setAttribute("data-role", "play-now-room");
         playBtn.textContent = t("btnPlayNow");
         playBtn.title = t("titlePlayNowInRoom", { room: rLabel });
+        playBtn.disabled = isRoomControlBlocked();
         playBtn.addEventListener("click", function () {
           sendToRoom(epEntry, playBtn, remoteMsg, true);
         });
@@ -9324,6 +10202,7 @@ PORTAL_HTML = r"""<!doctype html>
         queueBtn.setAttribute("data-role", "send-room");
         queueBtn.textContent = t("btnQueue");
         queueBtn.title = t("titleQueueInRoom", { room: rLabel });
+        queueBtn.disabled = isRoomControlBlocked();
         queueBtn.addEventListener("click", function () {
           sendToRoom(epEntry, queueBtn, remoteMsg, false);
         });
@@ -9695,6 +10574,7 @@ PORTAL_HTML = r"""<!doctype html>
         playNowBtn.setAttribute("data-role", "play-now-room");
         playNowBtn.textContent = t("btnPlayNow");
         playNowBtn.title = t("titlePlayNowInRoom", { room: rLabel });
+        playNowBtn.disabled = isRoomControlBlocked();
         playNowBtn.addEventListener("click", function () {
           sendToRoom(entryObj, playNowBtn, remoteMsg, true);
         });
@@ -9706,6 +10586,7 @@ PORTAL_HTML = r"""<!doctype html>
         sendBtn.setAttribute("data-role", "send-room");
         sendBtn.textContent = t("btnQueue");
         sendBtn.title = t("titleQueueInRoom", { room: rLabel });
+        sendBtn.disabled = isRoomControlBlocked();
         sendBtn.addEventListener("click", function () {
           sendToRoom(entryObj, sendBtn, remoteMsg, false);
         });
@@ -9835,6 +10716,11 @@ PORTAL_HTML = r"""<!doctype html>
         if (!roomsEnabled) {
           remoteMsg.className = "msg err";
           remoteMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (roomShutdown) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = t("errRoomShutdown");
           return;
         }
         var playable = [];
@@ -9996,6 +10882,7 @@ PORTAL_HTML = r"""<!doctype html>
           queueAllBtn.className = "play-now sm";
           queueAllBtn.setAttribute("data-role", "spotify-queue-all");
           queueAllBtn.textContent = t("btnQueueAllInRoom", { room: rLabel });
+          queueAllBtn.disabled = isRoomControlBlocked();
           queueAllBtn.addEventListener("click", function () {
             queueAllSpotifyTracks(tracks, queueAllBtn);
           });
@@ -10118,7 +11005,7 @@ PORTAL_HTML = r"""<!doctype html>
             playBtn.setAttribute("data-role", "play-now-room");
             playBtn.textContent = t("btnPlayNow");
             playBtn.title = t("titlePlayNowInRoom", { room: rLabel });
-            playBtn.disabled = !fallbackUrl;
+            playBtn.disabled = !fallbackUrl || isRoomControlBlocked();
             playBtn.addEventListener("click", function () {
               sendToRoom(entryObj, playBtn, remoteMsg, true);
             });
@@ -10130,7 +11017,7 @@ PORTAL_HTML = r"""<!doctype html>
             qBtn.setAttribute("data-role", "send-room");
             qBtn.textContent = t("btnQueue");
             qBtn.title = t("titleQueueInRoom", { room: rLabel });
-            qBtn.disabled = !fallbackUrl;
+            qBtn.disabled = !fallbackUrl || isRoomControlBlocked();
             qBtn.addEventListener("click", function () {
               sendToRoom(entryObj, qBtn, remoteMsg, false);
             });
@@ -10164,6 +11051,11 @@ PORTAL_HTML = r"""<!doctype html>
         if (!roomsEnabled) {
           remoteMsg.className = "msg err";
           remoteMsg.textContent = t("errRoomsDisabled");
+          return;
+        }
+        if (roomShutdown) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = t("errRoomShutdown");
           return;
         }
         var playable = [];
@@ -10318,6 +11210,7 @@ PORTAL_HTML = r"""<!doctype html>
           queueAllBtn.className = "play-now sm";
           queueAllBtn.setAttribute("data-role", "playlist-queue-all");
           queueAllBtn.textContent = t("btnQueueAllInRoom", { room: rLabel });
+          queueAllBtn.disabled = isRoomControlBlocked();
           queueAllBtn.addEventListener("click", function () {
             queueAllPlaylistTracks(tracks, queueAllBtn);
           });
@@ -10940,6 +11833,7 @@ PORTAL_HTML = r"""<!doctype html>
           playNowCatBtn.className = "play-now sm";
           playNowCatBtn.setAttribute("data-role", "catalog-play-now");
           playNowCatBtn.textContent = t("btnPlayNowRoomShort", { room: rLabel });
+          playNowCatBtn.disabled = isRoomControlBlocked();
           playNowCatBtn.addEventListener("click", function () {
             sendToRoom(catalogEntryObj, playNowCatBtn, subMsg, true);
           });
@@ -10949,6 +11843,7 @@ PORTAL_HTML = r"""<!doctype html>
           roomBtn.type = "button";
           roomBtn.className = "primary sm";
           roomBtn.textContent = t("btnQueue");
+          roomBtn.disabled = isRoomControlBlocked();
           roomBtn.addEventListener("click", function () {
             sendToRoom(catalogEntryObj, roomBtn, subMsg, false);
           });
@@ -11244,8 +12139,11 @@ PORTAL_HTML = r"""<!doctype html>
       applyTranslations();
       initRouteBinding();
       renderRadioInWorldBadge();
+      renderRoomShutdownState();
       renderRoomAutoDjState();
       renderRoomBrandingState();
+      renderRoomDisplayControls();
+      renderRoomModerationControls();
       renderSearchResults([], "");
       renderPersonalLibrary();
       renderHealthFooter();

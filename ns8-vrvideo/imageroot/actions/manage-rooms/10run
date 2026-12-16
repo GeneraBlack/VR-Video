@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect active VRChat Web-Remote rooms or clear a room via the local backend internal API."""
+"""Inspect active VRChat Web-Remote rooms, clear, shut down/reopen, or set admin staff via local internal API."""
 from __future__ import annotations
 
 import json
@@ -38,15 +38,28 @@ def _parse_tcp_port() -> int:
         return 0
 
 
-def _call_internal_api(method: str, url: str, token: str) -> tuple[bool, dict | None, str]:
+def _call_internal_api(
+    method: str,
+    url: str,
+    token: str,
+    body_dict: dict | None = None,
+) -> tuple[bool, dict | None, str]:
+    headers = {
+        "X-VRVideo-Internal-Token": token,
+        "Accept": "application/json",
+    }
+    raw_data = None
+    if body_dict is not None:
+        raw_data = json.dumps(body_dict).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif method == "POST":
+        raw_data = b""
+
     req = urllib.request.Request(
         url,
-        data=(b"" if method == "POST" else None),
+        data=raw_data,
         method=method,
-        headers={
-            "X-VRVideo-Internal-Token": token,
-            "Accept": "application/json",
-        },
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(req, timeout=8) as resp:
@@ -91,12 +104,12 @@ def main() -> int:
         data = {}
 
     action = str(data.get("action", "list") or "list").strip().lower()
-    if action not in ("list", "clear"):
+    if action not in ("list", "clear", "shutdown", "reopen", "staff"):
         _emit({"ok": False, "rooms": [], "error": f"Unsupported manage-rooms action: {action}"})
         return 0
 
     room_id = -1
-    if action == "clear":
+    if action in ("clear", "shutdown", "reopen", "staff"):
         raw_room = data.get("room")
         if isinstance(raw_room, bool) or raw_room is None:
             _emit({"ok": False, "cleared": 0, "error": "Missing or invalid room number."})
@@ -141,14 +154,64 @@ def main() -> int:
         _emit(result)
         return 0
 
-    ok, payload, err = _call_internal_api("POST", f"{base_url}/api/v1/internal/rooms/{room_id}/clear", token)
+    if action == "clear":
+        ok, payload, err = _call_internal_api("POST", f"{base_url}/api/v1/internal/rooms/{room_id}/clear", token)
+        if not ok or payload is None:
+            _emit({"ok": False, "room": room_id, "cleared": 0, "offline": True, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        result.setdefault("room", room_id)
+        result.setdefault("cleared", 0)
+        _emit(result)
+        return 0
+
+    if action == "shutdown":
+        reason = str(data.get("reason") or data.get("shutdownMessage") or "")
+        ok, payload, err = _call_internal_api(
+            "POST",
+            f"{base_url}/api/v1/internal/rooms/{room_id}/shutdown",
+            token,
+            body_dict={"reason": reason},
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "room": room_id, "offline": True, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        result.setdefault("room", room_id)
+        _emit(result)
+        return 0
+
+    if action == "reopen":
+        ok, payload, err = _call_internal_api(
+            "POST",
+            f"{base_url}/api/v1/internal/rooms/{room_id}/reopen",
+            token,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "room": room_id, "offline": True, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        result.setdefault("room", room_id)
+        _emit(result)
+        return 0
+
+    # action == "staff"
+    staff_val = data.get("staff") if "staff" in data else data.get("adminRoomStaff", [])
+    ok, payload, err = _call_internal_api(
+        "POST",
+        f"{base_url}/api/v1/internal/rooms/{room_id}/staff",
+        token,
+        body_dict={"staff": staff_val if staff_val is not None else []},
+    )
     if not ok or payload is None:
-        _emit({"ok": False, "room": room_id, "cleared": 0, "offline": True, "error": err})
+        _emit({"ok": False, "room": room_id, "offline": True, "error": err})
         return 0
     result = dict(payload)
     result.setdefault("ok", True)
     result.setdefault("room", room_id)
-    result.setdefault("cleared", 0)
     _emit(result)
     return 0
 

@@ -5,6 +5,7 @@ import hmac
 import io
 import random
 import re
+import secrets
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -22,6 +23,7 @@ from .models import (
     AutoDjMode,
     BrandingLayout,
     MediaType,
+    ModerationMatchMode,
     PreferredBackend,
     RemoteAmbilightPreset,
     RemoteAspectMode,
@@ -29,8 +31,20 @@ from .models import (
     RemoteStereoMode,
     RemoteVisualizerMode,
     RoomBrandingMode,
+    RoomGroupControlMode,
+    RoomModerationToggle,
     VenueMode,
     utc_now_iso,
+)
+from .moderation_store import (
+    MAX_ADMIN_ROOM_STAFF,
+    MAX_BLOCKED_USERS,
+    MAX_SHUTDOWN_MESSAGE_LEN,
+    MAX_VIP_AUTO_APPROVE,
+    ModerationError,
+    encode_moderation_tokens,
+    normalize_match_mode,
+    normalize_moderation_names,
 )
 from .search import redact_api_key
 
@@ -43,10 +57,14 @@ DEFAULT_ABANDONED_CLEAR_SECONDS = 15 * 60  # 15 minutes without VRChat poll
 DEFAULT_ACTIVE_POLL_WINDOW_SECONDS = 90.0
 MAX_ROOM_LABEL_LENGTH = 60
 MAX_QR_CACHE_ENTRIES = 128
+MAX_ROOM_STAFF = 32
+MAX_BROADCAST_TEXT_LEN = 120
 ALLOWED_PLAYBACK_SPEEDS: tuple[float, ...] = (0.75, 1.0, 1.25, 1.5)
 
 _PIN_PATTERN = re.compile(r"^\d{4}$")
 _HEX_COLOR_PATTERN = re.compile(r"^#[0-9A-Fa-f]{6}$")
+VALID_MOD_TOGGLES: tuple[str, ...] = ("inherit", "on", "off")
+VALID_GROUP_CONTROL_MODES: tuple[str, ...] = ("inherit", "open", "staff_only", "lead_only")
 VALID_VENUE_MODES: tuple[str, ...] = (
     "default",
     "club",
@@ -188,6 +206,28 @@ def normalize_ambilight_preset(value: str | None) -> RemoteAmbilightPreset:
     return clean  # type: ignore[return-value]
 
 
+def normalize_mod_toggle(value: str | None) -> RoomModerationToggle:
+    """Validate and normalize a tri-state room moderation toggle (inherit|on|off)."""
+    clean = (value or "inherit").strip().lower() or "inherit"
+    if clean not in VALID_MOD_TOGGLES:
+        raise RoomError(
+            "Moderation toggle must be one of inherit, on, off.",
+            status_code=400,
+        )
+    return clean  # type: ignore[return-value]
+
+
+def normalize_group_control_mode(value: str | None) -> RoomGroupControlMode:
+    """Validate and normalize roomGroupControlMode (inherit|open|staff_only|lead_only)."""
+    clean = (value or "inherit").strip().lower() or "inherit"
+    if clean not in VALID_GROUP_CONTROL_MODES:
+        raise RoomError(
+            "roomGroupControlMode must be one of inherit, open, staff_only, lead_only.",
+            status_code=400,
+        )
+    return clean  # type: ignore[return-value]
+
+
 def normalize_playback_speed(speed: float) -> float:
     """Validate and snap playbackSpeed against allowed discrete steps (0.75, 1.0, 1.25, 1.5)."""
     if isinstance(speed, bool) or not isinstance(speed, (int, float)):
@@ -309,6 +349,26 @@ class RoomVoteRequest(BaseModel):
     vote: Literal[0, 1]
 
 
+class RoomModerationRequest(BaseModel):
+    pin: str = Field(default="", max_length=16)
+    matchMode: ModerationMatchMode | None = None
+    roomSpawnProtection: str | None = Field(default=None, max_length=16)
+    roomControlBoothLock: str | None = Field(default=None, max_length=16)
+    roomPanicLockdown: str | None = Field(default=None, max_length=16)
+    roomGroupControlMode: str | None = Field(default=None, max_length=24)
+    roomStaff: list[str] | str | None = None
+    roomStaffNames: list[str] | str | None = None
+    roomVipAutoApprove: list[str] | str | None = None
+    roomVipNames: list[str] | str | None = None
+    roomBlockedUsers: list[str] | str | None = None
+    roomBlockedNames: list[str] | str | None = None
+    broadcastText: str | None = Field(default=None, max_length=200)
+
+
+class RoomModerationClearRequest(BaseModel):
+    pin: str = Field(default="", max_length=16)
+
+
 @dataclass
 class RoomMediaTarget:
     room: int
@@ -406,6 +466,22 @@ class _RoomChannel:
     ambilight_preset: RemoteAmbilightPreset = "inherit"
     display_seq: int = 0
     display_pin_tag: str = ""
+    moderation_seq: int = 0
+    moderation_pin_tag: str = ""
+    moderation_match_mode: ModerationMatchMode = "hash"
+    moderation_hash_salt: str = ""
+    room_spawn_protection: RoomModerationToggle = "inherit"
+    room_control_booth_lock: RoomModerationToggle = "inherit"
+    room_panic_lockdown: RoomModerationToggle = "inherit"
+    room_group_control_mode: RoomGroupControlMode = "inherit"
+    room_staff: list[str] = field(default_factory=list)
+    room_vip_auto_approve: list[str] = field(default_factory=list)
+    room_blocked_users: list[str] = field(default_factory=list)
+    admin_room_staff: list[str] = field(default_factory=list)
+    room_broadcast_seq: int = 0
+    room_broadcast_text: str = ""
+    room_shutdown: bool = False
+    room_shutdown_reason: str = ""
 
 
 def generate_room_qr_png(url: str, *, scale: int = 8, border: int = 2) -> bytes:
@@ -636,6 +712,16 @@ class RoomManager:
             or room.stereo_mode != "inherit"
             or room.aspect_mode != "inherit"
             or room.ambilight_preset != "inherit"
+            or room.room_spawn_protection != "inherit"
+            or room.room_control_booth_lock != "inherit"
+            or room.room_panic_lockdown != "inherit"
+            or room.room_group_control_mode != "inherit"
+            or room.room_staff
+            or room.room_vip_auto_approve
+            or room.room_blocked_users
+            or room.admin_room_staff
+            or room.room_broadcast_text
+            or room.room_shutdown
         )
 
     def _evict_room_branding_cache(self, room_id: int) -> None:
@@ -707,9 +793,39 @@ class RoomManager:
         room.ambilight_preset = "inherit"
         room.display_seq = 0
         room.display_pin_tag = ""
+        self._reset_room_moderation(room, keep_admin=False)
         self._reset_room_branding(room, reset_seq_and_pin=True)
 
+    @staticmethod
+    def _reset_room_moderation(room: _RoomChannel, *, keep_admin: bool = True) -> None:
+        room.room_spawn_protection = "inherit"
+        room.room_control_booth_lock = "inherit"
+        room.room_panic_lockdown = "inherit"
+        room.room_group_control_mode = "inherit"
+        room.room_staff.clear()
+        room.room_vip_auto_approve.clear()
+        room.room_blocked_users.clear()
+        room.room_broadcast_text = ""
+        if not keep_admin:
+            room.moderation_seq = 0
+            room.moderation_pin_tag = ""
+            room.moderation_match_mode = "hash"
+            room.moderation_hash_salt = ""
+            room.admin_room_staff.clear()
+            room.room_broadcast_seq = 0
+
+    @staticmethod
+    def _ensure_not_shutdown(room: _RoomChannel) -> None:
+        if room.room_shutdown:
+            reason = f" Reason: {room.room_shutdown_reason}" if room.room_shutdown_reason else ""
+            raise RoomError(
+                f"Room {room.room_id} is shut down by server administrator.{reason}",
+                status_code=403,
+            )
+
     def _check_expiry(self, room: _RoomChannel) -> bool:
+        if room.room_shutdown:
+            return False
         now = self._clock()
         has_state = bool(
             room.has_activity
@@ -728,6 +844,15 @@ class RoomManager:
             or room.stereo_mode != "inherit"
             or room.aspect_mode != "inherit"
             or room.ambilight_preset != "inherit"
+            or room.room_spawn_protection != "inherit"
+            or room.room_control_booth_lock != "inherit"
+            or room.room_panic_lockdown != "inherit"
+            or room.room_group_control_mode != "inherit"
+            or room.room_staff
+            or room.room_vip_auto_approve
+            or room.room_blocked_users
+            or room.admin_room_staff
+            or room.room_broadcast_text
         )
         if room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS:
             if has_state:
@@ -787,6 +912,12 @@ class RoomManager:
         candidate = (pin or "").strip()
         return hmac.compare_digest(candidate, room.pin)
 
+    def is_room_shutdown(self, room_id: int) -> tuple[bool, str]:
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        return (bool(room.room_shutdown), room.room_shutdown_reason)
+
     def has_pin(self, room_id: int) -> bool:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
@@ -821,6 +952,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         self._check_branding_pin(room, pin, require_pin)
 
         if not isinstance(jpeg_bytes, (bytes, bytearray)) or len(jpeg_bytes) == 0:
@@ -874,6 +1006,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         self._check_branding_pin(room, pin, require_pin)
 
         clean_clear: set[str] = set()
@@ -1036,6 +1169,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         self._check_branding_pin(room, pin, require_pin)
 
         next_venue_mode = (
@@ -1111,6 +1245,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         self._check_branding_pin(room, pin, require_pin)
 
         if mode not in ("global", "custom", "none"):
@@ -1167,6 +1302,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
 
         if room.pin and not hmac.compare_digest((current_pin or "").strip(), room.pin):
             raise RoomPinError("Invalid current room PIN.", status_code=403)
@@ -1180,6 +1316,8 @@ class RoomManager:
             room.host_only_control = False
         if room.display_seq > 0:
             room.display_pin_tag = compute_room_pin_tag(rid, room.display_seq, room.pin)
+        if room.moderation_seq > 0:
+            room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
         now = self._clock()
         room.last_activity_mono = now
         room.has_activity = self._compute_has_activity(room)
@@ -1192,6 +1330,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
             raise RoomPinError("Invalid room PIN.", status_code=403)
         clean_label = sanitize_text(label, MAX_ROOM_LABEL_LENGTH)
@@ -1220,6 +1359,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
             raise RoomPinError("Invalid room PIN.", status_code=403)
 
@@ -1330,6 +1470,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
             raise RoomPinError("Invalid room PIN.", status_code=403)
 
@@ -1404,6 +1545,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         if isinstance(vote, bool) or vote not in (0, 1):
             raise RoomError("Vote must be 1 (upvote) or 0 (remove vote).", status_code=400)
 
@@ -1443,6 +1585,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
             raise RoomPinError("Invalid room PIN.", status_code=403)
 
@@ -1482,6 +1625,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
             raise RoomPinError("Invalid room PIN.", status_code=403)
         if direction not in ("up", "down", "next"):
@@ -1514,10 +1658,213 @@ class RoomManager:
         room.last_activity_mono = self._clock()
         return True
 
+    def set_room_moderation(
+        self,
+        room_id: int,
+        *,
+        match_mode: ModerationMatchMode | None = None,
+        room_spawn_protection: str | None = None,
+        room_control_booth_lock: str | None = None,
+        room_panic_lockdown: str | None = None,
+        room_group_control_mode: str | None = None,
+        room_staff: Any = None,
+        room_vip_auto_approve: Any = None,
+        room_blocked_users: Any = None,
+        broadcast_text: str | None = None,
+        pin: str = "",
+    ) -> dict[str, Any]:
+        """Update PIN-protected live room moderation, group control, rosters, and custom broadcast."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
+            raise RoomPinError("Invalid room PIN.", status_code=403)
+
+        try:
+            next_mode = (
+                normalize_match_mode(match_mode, default=room.moderation_match_mode)
+                if match_mode is not None
+                else room.moderation_match_mode
+            )
+            next_spawn = (
+                normalize_mod_toggle(room_spawn_protection)
+                if room_spawn_protection is not None
+                else room.room_spawn_protection
+            )
+            next_booth = (
+                normalize_mod_toggle(room_control_booth_lock)
+                if room_control_booth_lock is not None
+                else room.room_control_booth_lock
+            )
+            next_panic = (
+                normalize_mod_toggle(room_panic_lockdown)
+                if room_panic_lockdown is not None
+                else room.room_panic_lockdown
+            )
+            next_group = (
+                normalize_group_control_mode(room_group_control_mode)
+                if room_group_control_mode is not None
+                else room.room_group_control_mode
+            )
+            next_staff = (
+                normalize_moderation_names(room_staff, max_items=MAX_ROOM_STAFF)
+                if room_staff is not None
+                else list(room.room_staff)
+            )
+            next_vip = (
+                normalize_moderation_names(room_vip_auto_approve, max_items=MAX_VIP_AUTO_APPROVE)
+                if room_vip_auto_approve is not None
+                else list(room.room_vip_auto_approve)
+            )
+            next_blocked = (
+                normalize_moderation_names(room_blocked_users, max_items=MAX_BLOCKED_USERS)
+                if room_blocked_users is not None
+                else list(room.room_blocked_users)
+            )
+        except ModerationError as exc:
+            raise RoomError(str(exc), status_code=exc.status_code) from exc
+
+        room.moderation_match_mode = next_mode
+        room.room_spawn_protection = next_spawn
+        room.room_control_booth_lock = next_booth
+        room.room_panic_lockdown = next_panic
+        room.room_group_control_mode = next_group
+        room.room_staff = next_staff
+        room.room_vip_auto_approve = next_vip
+        room.room_blocked_users = next_blocked
+
+        has_any_names = bool(next_staff or next_vip or next_blocked or room.admin_room_staff)
+        if next_mode == "hash" and has_any_names and not room.moderation_hash_salt:
+            room.moderation_hash_salt = f"room{rid}_{secrets.token_hex(4)}"
+
+        if broadcast_text is not None:
+            clean_bc = sanitize_text(broadcast_text, MAX_BROADCAST_TEXT_LEN)
+            room.room_broadcast_text = clean_bc
+            if clean_bc:
+                room.room_broadcast_seq += 1
+
+        room.moderation_seq += 1
+        room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "moderationSeq": room.moderation_seq,
+            "moderationPinTag": room.moderation_pin_tag,
+            "moderationMatchMode": room.moderation_match_mode,
+            "moderationHashSalt": room.moderation_hash_salt if room.moderation_match_mode == "hash" else "",
+            "roomSpawnProtection": room.room_spawn_protection,
+            "roomControlBoothLock": room.room_control_booth_lock,
+            "roomPanicLockdown": room.room_panic_lockdown,
+            "roomGroupControlMode": room.room_group_control_mode,
+            "roomStaffNames": list(room.room_staff),
+            "roomVipNames": list(room.room_vip_auto_approve),
+            "roomBlockedNames": list(room.room_blocked_users),
+            "roomBroadcastSeq": room.room_broadcast_seq,
+            "roomBroadcastText": room.room_broadcast_text,
+            "revision": room.revision,
+        }
+
+    def clear_room_moderation(self, room_id: int, *, pin: str = "") -> dict[str, Any]:
+        """Clear temporary event moderation overrides (PIN-checked). Cannot lift admin roomShutdown."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
+            raise RoomPinError("Invalid room PIN.", status_code=403)
+
+        self._reset_room_moderation(room, keep_admin=True)
+        room.moderation_seq += 1
+        room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "moderationSeq": room.moderation_seq,
+            "moderationPinTag": room.moderation_pin_tag,
+            "revision": room.revision,
+        }
+
+    def admin_shutdown_room(self, room_id: int, *, reason: str = "") -> dict[str, Any]:
+        """Authoritatively shut down a room (Creator/Admin kill-switch, cannot be bypassed by PIN)."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        room.room_shutdown = True
+        room.room_shutdown_reason = sanitize_text(reason, MAX_SHUTDOWN_MESSAGE_LEN)
+        room.moderation_seq += 1
+        room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "roomShutdown": True,
+            "roomShutdownReason": room.room_shutdown_reason,
+            "revision": room.revision,
+        }
+
+    def admin_reopen_room(self, room_id: int) -> dict[str, Any]:
+        """Lift an administrative room shutdown."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        now = self._clock()
+        room.room_shutdown = False
+        room.room_shutdown_reason = ""
+        if room.ever_polled and (now - room.last_poll_mono) >= self._abandoned_clear_seconds:
+            room.ever_polled = False
+            room.last_poll_mono = -1e9
+        room.moderation_seq += 1
+        room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = now
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "roomShutdown": False,
+            "roomShutdownReason": "",
+            "revision": room.revision,
+        }
+
+    def admin_set_room_staff(self, room_id: int, staff_names: Any) -> dict[str, Any]:
+        """Assign server-authoritative adminRoomStaff for a specific lobby without needing Room PIN."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        try:
+            names = normalize_moderation_names(staff_names, max_items=MAX_ADMIN_ROOM_STAFF)
+        except ModerationError as exc:
+            raise RoomError(str(exc), status_code=exc.status_code) from exc
+
+        room.admin_room_staff = names
+        if names and room.moderation_match_mode == "hash" and not room.moderation_hash_salt:
+            room.moderation_hash_salt = f"room{rid}_{secrets.token_hex(4)}"
+        room.moderation_seq += 1
+        room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "adminRoomStaff": list(room.admin_room_staff),
+            "revision": room.revision,
+        }
+
     def clear_room(self, room_id: int, *, pin: str = "") -> int:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
             raise RoomPinError("Invalid room PIN.", status_code=403)
         cleared = len(room.slots)
@@ -1525,7 +1872,7 @@ class RoomManager:
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
-        room.has_activity = bool(room.pin or room.room_label)
+        room.has_activity = self._compute_has_activity(room)
         return cleared
 
     def admin_clear_room(self, room_id: int) -> int:
@@ -1537,12 +1884,12 @@ class RoomManager:
         self._reset_room_policy_and_queue(room, reset_guest_limit=True)
         room.pin = ""
         room.room_label = ""
-        room.has_activity = False
         room.ever_polled = False
         room.last_poll_mono = -1e9
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
         return cleared
 
     @staticmethod
@@ -1620,6 +1967,16 @@ class RoomManager:
                     "venueMode": room.venue_mode,
                     "eventTitle": room.event_title,
                     "latestTitle": latest_title,
+                    "roomShutdown": room.room_shutdown,
+                    "roomShutdownReason": room.room_shutdown_reason,
+                    "adminRoomStaff": list(room.admin_room_staff),
+                    "roomGroupControlMode": room.room_group_control_mode,
+                    "roomSpawnProtection": room.room_spawn_protection,
+                    "roomControlBoothLock": room.room_control_booth_lock,
+                    "roomPanicLockdown": room.room_panic_lockdown,
+                    "moderationSeq": room.moderation_seq,
+                    "roomBroadcastSeq": room.room_broadcast_seq,
+                    "roomBroadcastText": room.room_broadcast_text,
                     "updatedAt": room.updated_at,
                     "revision": room.revision,
                 }
@@ -1653,6 +2010,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
 
         clean_by = sanitize_text(submitted_by, 40)
         clean_client_key = (client_key or "").strip()[:32]
@@ -1813,6 +2171,7 @@ class RoomManager:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
+        self._ensure_not_shutdown(room)
         if enable_event_sync:
             room.event_sync_enabled = True
         target = self.enqueue(
@@ -1919,6 +2278,9 @@ class RoomManager:
             global_auto_dj_title=global_auto_dj_title,
         )
 
+        mod_mode: ModerationMatchMode = room.moderation_match_mode
+        mod_salt = room.moderation_hash_salt if mod_mode == "hash" else ""
+
         return {
             "protocolVersion": 1,
             "room": rid,
@@ -1958,6 +2320,42 @@ class RoomManager:
             "ambilightPreset": room.ambilight_preset,
             "displaySeq": room.display_seq,
             "displayPinTag": room.display_pin_tag,
+            "moderationSeq": room.moderation_seq,
+            "moderationPinTag": room.moderation_pin_tag,
+            "moderationMatchMode": mod_mode,
+            "moderationHashSalt": mod_salt,
+            "roomSpawnProtection": room.room_spawn_protection,
+            "roomControlBoothLock": room.room_control_booth_lock,
+            "roomPanicLockdown": room.room_panic_lockdown,
+            "roomGroupControlMode": room.room_group_control_mode,
+            "roomStaff": encode_moderation_tokens(
+                room.room_staff,
+                match_mode=mod_mode,
+                hash_salt=mod_salt,
+                max_items=MAX_ROOM_STAFF,
+            ),
+            "roomVipAutoApprove": encode_moderation_tokens(
+                room.room_vip_auto_approve,
+                match_mode=mod_mode,
+                hash_salt=mod_salt,
+                max_items=MAX_VIP_AUTO_APPROVE,
+            ),
+            "roomBlockedUsers": encode_moderation_tokens(
+                room.room_blocked_users,
+                match_mode=mod_mode,
+                hash_salt=mod_salt,
+                max_items=MAX_BLOCKED_USERS,
+            ),
+            "adminRoomStaff": encode_moderation_tokens(
+                room.admin_room_staff,
+                match_mode=mod_mode,
+                hash_salt=mod_salt,
+                max_items=MAX_ADMIN_ROOM_STAFF,
+            ),
+            "roomBroadcastSeq": room.room_broadcast_seq,
+            "roomBroadcastText": room.room_broadcast_text,
+            "roomShutdown": room.room_shutdown,
+            "roomShutdownReason": room.room_shutdown_reason,
             "eventStartedAt": event_started_iso,
             "eventStartedAtUnix": event_started_unix,
             "serverNow": server_now_iso,

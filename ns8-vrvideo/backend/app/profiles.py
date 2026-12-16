@@ -14,6 +14,12 @@ from . import MAX_WORLD_PROFILES
 from .branding_store import DiskBrandingStore
 from .community import sanitize_text
 from .models import utc_now_iso
+from .moderation_store import (
+    _UNSET,
+    DiskModerationStore,
+    ModerationError,
+    resolve_effective_moderation,
+)
 
 PROFILE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
 
@@ -94,6 +100,7 @@ class WorldProfileManager:
         self.max_profiles = max(1, min(int(max_profiles), MAX_WORLD_PROFILES))
         self._profiles: dict[str, WorldProfile] = {}
         self._branding_stores: dict[str, DiskBrandingStore] = {}
+        self._moderation_stores: dict[str, DiskModerationStore] = {}
         self.load()
 
     def load(self) -> None:
@@ -167,6 +174,72 @@ class WorldProfileManager:
             raise ProfileError("Invalid profile path.", status_code=400)
         return store
 
+    def _get_or_create_moderation_store(self, clean_slug: str) -> DiskModerationStore | None:
+        pdir = self._safe_profile_dir(clean_slug)
+        if pdir is None:
+            return None
+        store = self._moderation_stores.get(clean_slug)
+        if store is None:
+            store = DiskModerationStore(
+                pdir / "moderation.json",
+                is_profile=True,
+                default_salt_prefix=f"vrv_{clean_slug[:8]}",
+            )
+            self._moderation_stores[clean_slug] = store
+        return store
+
+    def _require_moderation_store(self, slug: str) -> DiskModerationStore:
+        clean = validate_profile_slug(slug)
+        if clean not in self._profiles:
+            raise ProfileError(f"World profile '{clean}' not found.", status_code=404)
+        store = self._get_or_create_moderation_store(clean)
+        if store is None:
+            raise ProfileError("Invalid profile path.", status_code=400)
+        return store
+
+    def get_moderation_state(self, slug: str) -> dict[str, Any]:
+        return self._require_moderation_store(slug).get_admin_state()
+
+    def save_moderation(
+        self,
+        slug: str,
+        *,
+        inherit_global: bool | None = None,
+        match_mode: Any = _UNSET,
+        hash_salt: Any = _UNSET,
+        policy: dict[str, Any] | None = None,
+        lead_staff: Any = _UNSET,
+        staff: Any = _UNSET,
+        vip_auto_approve: Any = _UNSET,
+        blocked_users: Any = _UNSET,
+    ) -> dict[str, Any]:
+        store = self._require_moderation_store(slug)
+        try:
+            return store.save(
+                inherit_global=inherit_global,
+                match_mode=match_mode,
+                hash_salt=hash_salt,
+                policy=policy,
+                lead_staff=lead_staff,
+                staff=staff,
+                vip_auto_approve=vip_auto_approve,
+                blocked_users=blocked_users,
+            )
+        except ModerationError as exc:
+            raise ProfileError(str(exc), status_code=exc.status_code) from exc
+
+    def clear_moderation(self, slug: str) -> dict[str, Any]:
+        return self._require_moderation_store(slug).clear()
+
+    def get_effective_moderation_bundle(
+        self,
+        slug: str,
+        global_store: DiskModerationStore,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        clean = validate_profile_slug(slug)
+        store = self._require_moderation_store(clean)
+        return resolve_effective_moderation(global_store, store, profile_slug=clean)
+
     def get_branding_path(self, slug: str) -> Path | None:
         clean = (slug or "").strip().lower()
         pdir = self._safe_profile_dir(clean)
@@ -238,6 +311,8 @@ class WorldProfileManager:
                 "slots": [],
                 "slotVersions": {},
             }
+        mod_store = self._get_or_create_moderation_store(prof.slug)
+        mod_state = mod_store.get_admin_state() if mod_store is not None else None
         return {
             **prof.model_dump(mode="json"),
             "hasIdleBranding": state["hasIdleBranding"],
@@ -250,6 +325,7 @@ class WorldProfileManager:
             "eventTicker": state["eventTicker"],
             "brandingSlots": state["slots"],
             "slotVersions": state["slotVersions"],
+            "moderation": mod_state,
         }
 
     def list_profiles(self) -> list[dict[str, Any]]:
@@ -281,6 +357,7 @@ class WorldProfileManager:
             return False
         self._profiles.pop(clean, None)
         self._branding_stores.pop(clean, None)
+        self._moderation_stores.pop(clean, None)
         self._save()
         pdir = self._safe_profile_dir(clean)
         if pdir is not None and pdir.exists():

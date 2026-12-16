@@ -91,6 +91,7 @@ from .models import (
     ErrorDetail,
     ErrorEnvelope,
     MediaType,
+    ModerationConfigPayload,
     Platform,
     PreferredBackend,
     RemoteConfigPayload,
@@ -99,6 +100,12 @@ from .models import (
     ServerSettings,
     VenueMode,
     utc_now_iso,
+)
+from .moderation_store import (
+    _UNSET,
+    DiskModerationStore,
+    ModerationError,
+    resolve_effective_moderation,
 )
 from .portal_html import PORTAL_HTML
 from .profiles import ProfileError, WorldProfile, WorldProfileManager
@@ -121,6 +128,8 @@ from .rooms import (
     RoomError,
     RoomManager,
     RoomMetaRequest,
+    RoomModerationClearRequest,
+    RoomModerationRequest,
     RoomMoveItemRequest,
     RoomNotFoundError,
     RoomPinError,
@@ -227,7 +236,34 @@ class WebhookTestRequest(BaseModel):
     webhookUrl: str = Field(default="", max_length=2048)
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.7.3 Offline Shell Service Worker */
+class RoomShutdownRequest(BaseModel):
+    reason: str = Field(default="", max_length=160)
+
+
+class RoomAdminStaffRequest(BaseModel):
+    staff: list[str] | str | None = None
+    adminRoomStaff: list[str] | str | None = None
+
+
+class ModerationUpdateRequest(BaseModel):
+    inheritGlobal: bool | None = None
+    matchMode: str | None = None
+    hashSalt: str | None = None
+    policy: dict[str, Any] | None = None
+    leadStaff: list[str] | str | None = None
+    leadStaffNames: list[str] | str | None = None
+    staff: list[str] | str | None = None
+    staffNames: list[str] | str | None = None
+    vipAutoApprove: list[str] | str | None = None
+    vipNames: list[str] | str | None = None
+    blockedUsers: list[str] | str | None = None
+    blockedNames: list[str] | str | None = None
+    worldShutdown: bool | None = None
+    shutdownMessage: str | None = None
+    reason: str | None = None
+
+
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.8.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v270';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -780,6 +816,11 @@ class AppRuntime:
             self.store.data_dir / "branding",
             image_path=self.store.data_dir / "idle-branding.jpg",
             allow_inherit_venue=False,
+        )
+        self.global_moderation = DiskModerationStore(
+            self.store.data_dir / "moderation.json",
+            is_profile=False,
+            default_salt_prefix="vrv",
         )
         self.idle_branding_path: Path = self.global_branding.image_path
         self._playlist_cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
@@ -2194,6 +2235,7 @@ def create_app(
         world_profile_slug: str = "",
         profile_default_server_list_id: str = "",
         branding_bundle: dict[str, Any] | None = None,
+        moderation_bundle: dict[str, Any] | None = None,
     ) -> RemoteConfigPayload:
         rooms_on = runtime.settings.enableWebRemoteRooms
         if branding_bundle is not None:
@@ -2215,6 +2257,8 @@ def create_app(
             default_color_b = g_state["brandColorB"]
             default_event_title = g_state["eventTitle"]
             default_event_ticker = g_state["eventTicker"]
+        if moderation_bundle is None:
+            _, moderation_bundle = resolve_effective_moderation(runtime.global_moderation)
         effective_notice = (notice_override or runtime.settings.notice)[:240]
         return RemoteConfigPayload(
             serverVersion=SERVER_VERSION,
@@ -2253,15 +2297,18 @@ def create_app(
             crossPlatformPrewarmEnabled=runtime.settings.enableCrossPlatformPrewarm,
             worldProfileSlug=world_profile_slug,
             profileDefaultServerListId=profile_default_server_list_id,
+            features={"remoteModerationEnabled": True},
+            moderation=ModerationConfigPayload.model_validate(moderation_bundle),
         )
 
     @app.get("/api/v1/config.json")
     async def get_config() -> JSONResponse:
         rooms_on = runtime.settings.enableWebRemoteRooms
         payload = _build_remote_config_payload()
+        no_store = rooms_on or payload.moderation.policy.worldShutdown
         return JSONResponse(
             content=payload.model_dump(mode="json"),
-            headers={"Cache-Control": "no-store" if rooms_on else "public, max-age=30"},
+            headers={"Cache-Control": "no-store" if no_store else "public, max-age=30"},
         )
 
     @app.get("/api/v1/catalog.json")
@@ -2771,6 +2818,23 @@ def create_app(
     # Web-Remote Rooms (v1.4/v1.7): 512 isolated channels + 512 shared dynamic slots + QR codes
     # ------------------------------------------------------------------
 
+    def _room_shutdown_error_response(room: int) -> JSONResponse | None:
+        try:
+            is_shut, reason = runtime.room_manager.is_room_shutdown(room)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        if not is_shut:
+            return None
+        msg = f"Room {room} is shut down by server administrator."
+        if reason:
+            msg = f"{msg} Reason: {reason}"
+        return _error_response(
+            403,
+            "INVALID_URL",
+            msg,
+            details={"roomShutdown": True, "roomShutdownReason": reason},
+        )
+
     @app.get("/api/v1/rooms/{room}/state.json")
     async def get_room_state(
         room: int,
@@ -2816,6 +2880,10 @@ def create_app(
             runtime.room_manager.validate_room_id(room)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
 
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
@@ -3014,6 +3082,9 @@ def create_app(
     ) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
         client_ip = _get_client_ip(request)
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
@@ -3046,6 +3117,9 @@ def create_app(
     ) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
         client_ip = _get_client_ip(request)
         if not runtime.room_enqueue_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Room queue rate limit exceeded. Please retry shortly.")
@@ -3083,6 +3157,9 @@ def create_app(
     ) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
         client_ip = _get_client_ip(request)
         if not runtime.room_enqueue_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Room vote rate limit exceeded. Please retry shortly.")
@@ -3117,6 +3194,9 @@ def create_app(
     async def set_room_meta(room: int, body: RoomMetaRequest, request: Request) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
         client_ip = _get_client_ip(request)
         if not runtime.room_enqueue_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Room metadata rate limit exceeded. Please retry shortly.")
@@ -3317,6 +3397,106 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.post("/api/v1/rooms/{room}/moderation")
+    async def set_room_moderation(
+        room: int,
+        body: RoomModerationRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room moderation rate limit exceeded. Please retry shortly.")
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+
+        staff_arg = body.roomStaff if body.roomStaff is not None else body.roomStaffNames
+        vip_arg = body.roomVipAutoApprove if body.roomVipAutoApprove is not None else body.roomVipNames
+        blocked_arg = body.roomBlockedUsers if body.roomBlockedUsers is not None else body.roomBlockedNames
+
+        try:
+            res = runtime.room_manager.set_room_moderation(
+                room,
+                match_mode=body.matchMode,
+                room_spawn_protection=body.roomSpawnProtection,
+                room_control_booth_lock=body.roomControlBoothLock,
+                room_panic_lockdown=body.roomPanicLockdown,
+                room_group_control_mode=body.roomGroupControlMode,
+                room_staff=staff_arg,
+                room_vip_auto_approve=vip_arg,
+                room_blocked_users=blocked_arg,
+                broadcast_text=body.broadcastText,
+                pin=body.pin,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        runtime.sync_room_auto_dj_defaults()
+        state = runtime.room_manager.get_state(room, mark_polled=False)
+        return JSONResponse(
+            content={"ok": True, **res, "state": state},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/moderation/clear")
+    async def clear_room_moderation(
+        room: int,
+        request: Request,
+        pin: str = Query(default="", max_length=16),
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+
+        eff_pin = (pin or "").strip() or (request.headers.get("x-room-pin") or "").strip()
+        raw_body = await request.body()
+        if raw_body and raw_body.strip():
+            try:
+                parsed = json.loads(raw_body)
+            except ValueError:
+                return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+            if not isinstance(parsed, dict):
+                return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+            body_pin = parsed.get("pin")
+            if body_pin is not None:
+                if not isinstance(body_pin, str) or len(body_pin) > 16:
+                    return _error_response(400, "INVALID_URL", "Invalid room PIN parameter.")
+                if not eff_pin:
+                    eff_pin = body_pin.strip()
+
+        try:
+            res = runtime.room_manager.clear_room_moderation(room, pin=eff_pin)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        runtime.sync_room_auto_dj_defaults()
+        state = runtime.room_manager.get_state(room, mark_polled=False)
+        return JSONResponse(
+            content={"ok": True, **res, "state": state},
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.api_route("/api/v1/rooms/{room}/branding/idle.jpg", methods=["GET", "HEAD"])
     @app.api_route("/api/v1/rooms/{room}/branding/atlas.jpg", methods=["GET", "HEAD"])
     async def get_room_idle_branding_image(room: int, request: Request) -> Response:
@@ -3392,6 +3572,9 @@ def create_app(
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
         if not runtime.settings.enableRoomBranding:
             return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
 
         client_ip = _get_client_ip(request)
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
@@ -3509,6 +3692,9 @@ def create_app(
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
         if not runtime.settings.enableRoomBranding:
             return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
 
         client_ip = _get_client_ip(request)
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
@@ -3587,6 +3773,9 @@ def create_app(
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
         if not runtime.settings.enableRoomBranding:
             return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
 
         client_ip = _get_client_ip(request)
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
@@ -3675,6 +3864,155 @@ def create_app(
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
         return JSONResponse(
             content={"ok": True, "room": room, "cleared": cleared},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/rooms/{room}/shutdown")
+    async def internal_shutdown_room(room: int, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        reason = ""
+        raw_body = await request.body()
+        if raw_body and raw_body.strip():
+            try:
+                parsed = json.loads(raw_body)
+            except ValueError:
+                return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+            if not isinstance(parsed, dict):
+                return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+            reason = str(parsed.get("reason") or parsed.get("shutdownMessage") or "")
+        try:
+            res = runtime.room_manager.admin_shutdown_room(room, reason=reason)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        state = runtime.room_manager.get_state(room, mark_polled=False)
+        return JSONResponse(
+            content={"ok": True, **res, "state": state},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/rooms/{room}/reopen")
+    async def internal_reopen_room(room: int, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            res = runtime.room_manager.admin_reopen_room(room)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        state = runtime.room_manager.get_state(room, mark_polled=False)
+        return JSONResponse(
+            content={"ok": True, **res, "state": state},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/rooms/{room}/staff")
+    async def internal_set_room_admin_staff(
+        room: int,
+        body: RoomAdminStaffRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        staff_arg = body.staff if body.staff is not None else body.adminRoomStaff
+        if staff_arg is None:
+            staff_arg = []
+        try:
+            res = runtime.room_manager.admin_set_room_staff(room, staff_arg)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        state = runtime.room_manager.get_state(room, mark_polled=False)
+        return JSONResponse(
+            content={"ok": True, **res, "state": state},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    def _build_moderation_save_kwargs(body: ModerationUpdateRequest) -> dict[str, Any]:
+        fields = body.model_fields_set
+        policy_patch: dict[str, Any] | None = dict(body.policy) if body.policy is not None else None
+        if body.worldShutdown is not None or body.shutdownMessage is not None or body.reason is not None:
+            if policy_patch is None:
+                policy_patch = {}
+            if body.worldShutdown is not None:
+                policy_patch["worldShutdown"] = body.worldShutdown
+            if body.shutdownMessage is not None:
+                policy_patch["shutdownMessage"] = body.shutdownMessage
+            elif body.reason is not None and "shutdownMessage" not in policy_patch:
+                policy_patch["shutdownMessage"] = body.reason
+
+        lead_arg: Any = _UNSET
+        if "leadStaff" in fields:
+            lead_arg = body.leadStaff
+        elif "leadStaffNames" in fields:
+            lead_arg = body.leadStaffNames
+
+        staff_arg: Any = _UNSET
+        if "staff" in fields:
+            staff_arg = body.staff
+        elif "staffNames" in fields:
+            staff_arg = body.staffNames
+
+        vip_arg: Any = _UNSET
+        if "vipAutoApprove" in fields:
+            vip_arg = body.vipAutoApprove
+        elif "vipNames" in fields:
+            vip_arg = body.vipNames
+
+        blocked_arg: Any = _UNSET
+        if "blockedUsers" in fields:
+            blocked_arg = body.blockedUsers
+        elif "blockedNames" in fields:
+            blocked_arg = body.blockedNames
+
+        return {
+            "inherit_global": body.inheritGlobal if "inheritGlobal" in fields else None,
+            "match_mode": body.matchMode if "matchMode" in fields else _UNSET,
+            "hash_salt": body.hashSalt if "hashSalt" in fields else _UNSET,
+            "policy": policy_patch,
+            "lead_staff": lead_arg,
+            "staff": staff_arg,
+            "vip_auto_approve": vip_arg,
+            "blocked_users": blocked_arg,
+        }
+
+    @app.get("/api/v1/internal/moderation")
+    async def internal_get_global_moderation(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        admin_state = runtime.global_moderation.get_admin_state()
+        _, eff_public = resolve_effective_moderation(runtime.global_moderation)
+        return JSONResponse(
+            content={"ok": True, "slug": "", **admin_state, "effective": eff_public},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/internal/moderation", methods=["PUT", "POST"])
+    async def internal_save_global_moderation(
+        body: ModerationUpdateRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            kwargs = _build_moderation_save_kwargs(body)
+            admin_state = runtime.global_moderation.save(**kwargs)
+        except ModerationError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        _, eff_public = resolve_effective_moderation(runtime.global_moderation)
+        return JSONResponse(
+            content={"ok": True, "slug": "", **admin_state, "effective": eff_public},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/internal/moderation")
+    async def internal_clear_global_moderation(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        admin_state = runtime.global_moderation.clear()
+        _, eff_public = resolve_effective_moderation(runtime.global_moderation)
+        return JSONResponse(
+            content={"ok": True, "slug": "", **admin_state, "effective": eff_public},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -3889,6 +4227,9 @@ def create_app(
     async def set_room_pin(room: int, body: RoomPinRequest, request: Request) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
         client_ip = _get_client_ip(request)
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
@@ -3900,6 +4241,8 @@ def create_app(
             if exc.status_code == 403:
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
         return JSONResponse(
             content={"ok": True, "room": room, "pinProtected": active},
             headers={"Cache-Control": "no-store"},
@@ -3909,6 +4252,9 @@ def create_app(
     async def clear_room(room: int, request: Request, pin: str = Query(default="", max_length=16)) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
         client_ip = _get_client_ip(request)
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
@@ -3919,6 +4265,8 @@ def create_app(
         except RoomPinError as exc:
             if exc.status_code == 403:
                 runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         return JSONResponse(
             content={"ok": True, "room": room, "cleared": cleared},
@@ -4786,16 +5134,22 @@ def create_app(
             profile.slug,
             runtime.global_branding,
         )
+        _, mod_bundle = runtime.profile_manager.get_effective_moderation_bundle(
+            profile.slug,
+            runtime.global_moderation,
+        )
         payload = _build_remote_config_payload(
             notice_override=profile.notice,
             world_profile_slug=profile.slug,
             profile_default_server_list_id=profile.defaultServerListId,
             branding_bundle=bundle,
+            moderation_bundle=mod_bundle,
         )
         rooms_on = runtime.settings.enableWebRemoteRooms
+        no_store = rooms_on or payload.moderation.policy.worldShutdown
         return JSONResponse(
             content=payload.model_dump(mode="json"),
-            headers={"Cache-Control": "no-store" if rooms_on else "public, max-age=30"},
+            headers={"Cache-Control": "no-store" if no_store else "public, max-age=30"},
         )
 
     @app.api_route("/api/v1/profiles/{slug}/branding/idle.jpg", methods=["GET", "HEAD"])
@@ -5030,6 +5384,68 @@ def create_app(
             return _error_response(exc.status_code, code, str(exc))
         return JSONResponse(
             content={"ok": True, "slug": slug.strip().lower(), "hasIdleBranding": False},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/v1/internal/profiles/{slug}/moderation")
+    async def internal_get_profile_moderation(slug: str, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            clean_slug = slug.strip().lower()
+            admin_state = runtime.profile_manager.get_moderation_state(clean_slug)
+            _, eff_public = runtime.profile_manager.get_effective_moderation_bundle(
+                clean_slug,
+                runtime.global_moderation,
+            )
+        except ProfileError as exc:
+            code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, code, str(exc))
+        return JSONResponse(
+            content={"ok": True, "slug": clean_slug, **admin_state, "effective": eff_public},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/internal/profiles/{slug}/moderation", methods=["PUT", "POST"])
+    async def internal_save_profile_moderation(
+        slug: str,
+        body: ModerationUpdateRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            clean_slug = slug.strip().lower()
+            kwargs = _build_moderation_save_kwargs(body)
+            admin_state = runtime.profile_manager.save_moderation(clean_slug, **kwargs)
+            _, eff_public = runtime.profile_manager.get_effective_moderation_bundle(
+                clean_slug,
+                runtime.global_moderation,
+            )
+        except ProfileError as exc:
+            code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, code, str(exc))
+        return JSONResponse(
+            content={"ok": True, "slug": clean_slug, **admin_state, "effective": eff_public},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/internal/profiles/{slug}/moderation")
+    async def internal_clear_profile_moderation(slug: str, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            clean_slug = slug.strip().lower()
+            admin_state = runtime.profile_manager.clear_moderation(clean_slug)
+            _, eff_public = runtime.profile_manager.get_effective_moderation_bundle(
+                clean_slug,
+                runtime.global_moderation,
+            )
+        except ProfileError as exc:
+            code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, code, str(exc))
+        return JSONResponse(
+            content={"ok": True, "slug": clean_slug, **admin_state, "effective": eff_public},
             headers={"Cache-Control": "no-store"},
         )
 

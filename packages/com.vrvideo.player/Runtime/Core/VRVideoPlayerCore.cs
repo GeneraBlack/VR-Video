@@ -47,6 +47,10 @@ namespace VRVideo
         [Header("Creator Event-API Listeners (v2.0.0: TrackStarted / PlaybackState / AudioMode / EventSync)")]
         public UdonSharpBehaviour[] creatorEventListeners;
 
+        [Header("Moderation")]
+        public bool grantProviderStaffControl = true;
+        public UdonSharpBehaviour moderationManager;
+
         [Header("Defaults (Overridable From NS8 config.json Without World Re-Upload)")]
         public int defaultLockMode = VRVideoRules.LOCK_EVERYONE;
         public float defaultSyncInterval = VRVideoRules.DEFAULT_SYNC_INTERVAL_SECONDS;
@@ -133,6 +137,24 @@ namespace VRVideo
         [UdonSynced] private string _syncedWorldPin = "";
         [UdonSynced] private bool _syncedAutoSkipSponsors = false;
 
+        // Synced Web-Remote Room Moderation, Group Control & Lobby Kill-Switch (v2.8.0)
+        [UdonSynced] private int _syncedRoomProcessedModSeq = -1;
+        [UdonSynced] private bool _syncedRoomModPinValid = false;
+        [UdonSynced] private bool _syncedRoomModHashMode = true;
+        [UdonSynced] private string _syncedRoomModHashSalt = "";
+        [UdonSynced] private int _syncedRoomSpawnProtection = VRVideoRules.MOD_TOGGLE_INHERIT;
+        [UdonSynced] private int _syncedRoomControlBoothLock = VRVideoRules.MOD_TOGGLE_INHERIT;
+        [UdonSynced] private int _syncedRoomPanicLockdown = VRVideoRules.MOD_TOGGLE_INHERIT;
+        [UdonSynced] private int _syncedRoomGroupControlMode = VRVideoRules.GROUP_CONTROL_INHERIT;
+        [UdonSynced] private string _syncedRoomStaffPacked = "";
+        [UdonSynced] private string _syncedRoomVipPacked = "";
+        [UdonSynced] private string _syncedRoomBlockedPacked = "";
+        [UdonSynced] private string _syncedRoomAdminStaffPacked = "";
+        [UdonSynced] private int _syncedRoomBroadcastSeq = 0;
+        [UdonSynced] private string _syncedRoomBroadcastText = "";
+        [UdonSynced] private bool _syncedRoomShutdown = false;
+        [UdonSynced] private string _syncedRoomShutdownReason = "";
+
         // ---- Local Runtime State ----
         private int _localNonce = -1;
         private int _localSeekNonce = -1;
@@ -209,6 +231,23 @@ namespace VRVideo
         private string _lastVenueThemeColorB = "";
         private string _lastVenueThemeTitle = "";
         private string _lastVenueThemeTicker = "";
+        private bool _lastHandledConfigModLoaded = false;
+        private int _lastHandledConfigModRevision = -1;
+        private int _lastCreatorModRoomId = -2;
+        private int _lastCreatorModSeq = -1;
+        private bool _lastCreatorModPinValid = false;
+        private int _lastCreatorModSpawnProt = VRVideoRules.MOD_TOGGLE_INHERIT;
+        private int _lastCreatorModBoothLock = VRVideoRules.MOD_TOGGLE_INHERIT;
+        private int _lastCreatorModPanicLock = VRVideoRules.MOD_TOGGLE_INHERIT;
+        private int _lastCreatorModGroupMode = VRVideoRules.GROUP_CONTROL_INHERIT;
+        private string _lastCreatorModAdminStaff = "";
+        private string _lastCreatorModRoomStaff = "";
+        private string _lastCreatorModRoomVip = "";
+        private string _lastCreatorModRoomBlocked = "";
+        private int _lastCreatorRoomBroadcastSeq = 0;
+        private string _lastCreatorRoomBroadcastText = "";
+        private bool _lastCreatorLobbyShutdown = false;
+        private string _lastCreatorLobbyShutdownReason = "";
 
         // Preallocated buffers for zero-GC active voter counting
         private VRCPlayerApi[] _playerCache;
@@ -257,6 +296,7 @@ namespace VRVideo
 
             if (Networking.IsOwner(gameObject) &&
                 autoPlayFirstLocalItem &&
+                !IsLobbyShutdownActive() &&
                 localPlaylistUrls != null &&
                 localPlaylistUrls.Length > 0 &&
                 localPlaylistUrls[0] != null &&
@@ -279,6 +319,7 @@ namespace VRVideo
                 ApplyDisplayModesLocally();
                 ApplyRemoteRoomLocally();
                 ApplyIdleBrandingLocally();
+                EvaluateLobbyShutdownAndModerationEvents(false);
                 NotifyUiStateChanged();
             }
         }
@@ -343,32 +384,310 @@ namespace VRVideo
 
         public bool CanLocalPlayerControl()
         {
+            if (IsLobbyShutdownActive()) return false;
             VRCPlayerApi local = Networking.LocalPlayer;
             if (local == null) return true;
-            return VRVideoRules.CanControl(_syncedLockMode, local.isMaster, local.isInstanceOwner);
+            string localName = local.displayName;
+            if (IsRemoteUserBlocked(localName)) return false;
+            if (grantProviderStaffControl && IsRemoteProviderStaff(localName)) return true;
+
+            bool effectiveMaster = local.isMaster && GetEffectiveMasterFallbackAllowed(true);
+            bool isLead = local.isInstanceOwner || effectiveMaster || IsRemoteLeadStaff(localName);
+            int groupMode = GetEffectiveGroupControlMode();
+            if (groupMode == VRVideoRules.GROUP_CONTROL_LEAD_ONLY)
+            {
+                return isLead;
+            }
+            if (groupMode == VRVideoRules.GROUP_CONTROL_STAFF_ONLY)
+            {
+                return isLead || IsRemoteStaff(localName) || IsLinkedModerationStaff();
+            }
+
+            if (grantProviderStaffControl && IsRemoteStaff(localName)) return true;
+            if (moderationManager != null && !IsLinkedModerationBoothUnlocked()) return false;
+            if (groupMode == VRVideoRules.GROUP_CONTROL_OPEN) return true;
+            return VRVideoRules.CanControl(_syncedLockMode, effectiveMaster, local.isInstanceOwner);
         }
 
         public bool CanLocalPlayerModerate()
         {
+            if (IsLobbyShutdownActive()) return false;
             VRCPlayerApi local = Networking.LocalPlayer;
             if (local == null) return true;
-            return local.isMaster || local.isInstanceOwner;
+            string localName = local.displayName;
+            if (IsRemoteUserBlocked(localName)) return false;
+            if (grantProviderStaffControl && IsRemoteProviderStaff(localName)) return true;
+
+            bool effectiveMaster = local.isMaster && GetEffectiveMasterFallbackAllowed(true);
+            if (local.isInstanceOwner || effectiveMaster || IsRemoteLeadStaff(localName)) return true;
+            if (GetEffectiveGroupControlMode() == VRVideoRules.GROUP_CONTROL_LEAD_ONLY) return false;
+            if (grantProviderStaffControl && IsRemoteStaff(localName)) return true;
+            if (IsLinkedModerationStaff()) return true;
+            return false;
         }
 
         public bool CanLocalPlayerSubmit()
         {
-            if (CanLocalPlayerControl()) return true;
+            if (IsLobbyShutdownActive()) return false;
             VRCPlayerApi local = Networking.LocalPlayer;
             if (local == null) return true;
-            return VRVideoRules.CanSubmitPending(_syncedLockMode, local.isMaster, local.isInstanceOwner);
+            if (IsRemoteUserBlocked(local.displayName)) return false;
+            if (CanLocalPlayerControl()) return true;
+            bool effectiveMaster = local.isMaster && GetEffectiveMasterFallbackAllowed(true);
+            return VRVideoRules.CanSubmitPending(_syncedLockMode, effectiveMaster, local.isInstanceOwner);
         }
 
         private bool ShouldRouteToApprovalQueue()
         {
-            if (CanLocalPlayerControl()) return false;
+            if (IsLobbyShutdownActive()) return false;
             VRCPlayerApi local = Networking.LocalPlayer;
             if (local == null) return false;
-            return VRVideoRules.CanSubmitPending(_syncedLockMode, local.isMaster, local.isInstanceOwner);
+            if (IsRemoteUserBlocked(local.displayName)) return false;
+            if (CanLocalPlayerControl()) return false;
+            bool effectiveMaster = local.isMaster && GetEffectiveMasterFallbackAllowed(true);
+            return VRVideoRules.CanSubmitPending(_syncedLockMode, effectiveMaster, local.isInstanceOwner);
+        }
+
+        // ---- Public Option C Remote Moderation, Group Control & Lobby Kill-Switch API (v2.8.0) ----
+
+        public bool IsRemoteLeadStaff(string displayName)
+        {
+            if (string.IsNullOrEmpty(displayName) || remoteClient == null || !remoteClient.remoteModerationLoaded)
+            {
+                return false;
+            }
+            return VRVideoRules.MatchesIdentityTokenList(
+                displayName,
+                remoteClient.remoteLeadStaffTokens,
+                remoteClient.remoteModerationHashMode,
+                remoteClient.remoteModerationHashSalt);
+        }
+
+        private bool IsRemoteProviderStaff(string displayName)
+        {
+            if (string.IsNullOrEmpty(displayName)) return false;
+            if (IsRemoteLeadStaff(displayName)) return true;
+            if (remoteClient != null && remoteClient.remoteModerationLoaded &&
+                VRVideoRules.MatchesIdentityTokenList(
+                    displayName,
+                    remoteClient.remoteStaffTokens,
+                    remoteClient.remoteModerationHashMode,
+                    remoteClient.remoteModerationHashSalt))
+            {
+                return true;
+            }
+            return MatchesRoomAdminStaff(displayName);
+        }
+
+        public bool IsRemoteStaff(string displayName)
+        {
+            if (string.IsNullOrEmpty(displayName)) return false;
+            if (IsRemoteProviderStaff(displayName)) return true;
+            return MatchesRoomVerifiedStaff(displayName);
+        }
+
+        public bool IsRemoteVipAutoApprove(string displayName)
+        {
+            if (string.IsNullOrEmpty(displayName)) return false;
+            if (remoteClient != null && remoteClient.remoteModerationLoaded &&
+                VRVideoRules.MatchesIdentityTokenList(
+                    displayName,
+                    remoteClient.remoteVipTokens,
+                    remoteClient.remoteModerationHashMode,
+                    remoteClient.remoteModerationHashSalt))
+            {
+                return true;
+            }
+            return MatchesRoomVerifiedVip(displayName);
+        }
+
+        public bool IsRemoteUserBlocked(string displayName)
+        {
+            if (string.IsNullOrEmpty(displayName)) return false;
+            if (remoteClient != null && remoteClient.remoteModerationLoaded &&
+                VRVideoRules.MatchesIdentityTokenList(
+                    displayName,
+                    remoteClient.remoteBlockedUsers,
+                    remoteClient.remoteModerationHashMode,
+                    remoteClient.remoteModerationHashSalt))
+            {
+                return true;
+            }
+            return MatchesRoomVerifiedBlocked(displayName);
+        }
+
+        public int GetVerifiedRoomSpawnProtectionOverride()
+        {
+            if (_syncedRemoteRoom < 0) return VRVideoRules.MOD_TOGGLE_INHERIT;
+            if (HasLiveRoomStateForActiveRoom())
+            {
+                return IsRoomModerationPinValid()
+                    ? remoteClient.roomSpawnProtectionOverride
+                    : VRVideoRules.MOD_TOGGLE_INHERIT;
+            }
+            return _syncedRoomModPinValid ? _syncedRoomSpawnProtection : VRVideoRules.MOD_TOGGLE_INHERIT;
+        }
+
+        public int GetVerifiedRoomControlBoothLockOverride()
+        {
+            if (_syncedRemoteRoom < 0) return VRVideoRules.MOD_TOGGLE_INHERIT;
+            if (HasLiveRoomStateForActiveRoom())
+            {
+                return IsRoomModerationPinValid()
+                    ? remoteClient.roomControlBoothLockOverride
+                    : VRVideoRules.MOD_TOGGLE_INHERIT;
+            }
+            return _syncedRoomModPinValid ? _syncedRoomControlBoothLock : VRVideoRules.MOD_TOGGLE_INHERIT;
+        }
+
+        public int GetVerifiedRoomPanicLockdownOverride()
+        {
+            if (_syncedRemoteRoom < 0) return VRVideoRules.MOD_TOGGLE_INHERIT;
+            if (HasLiveRoomStateForActiveRoom())
+            {
+                return IsRoomModerationPinValid()
+                    ? remoteClient.roomPanicLockdownOverride
+                    : VRVideoRules.MOD_TOGGLE_INHERIT;
+            }
+            return _syncedRoomModPinValid ? _syncedRoomPanicLockdown : VRVideoRules.MOD_TOGGLE_INHERIT;
+        }
+
+        public bool GetEffectiveSpawnProtectionDefault(bool localFallback)
+        {
+            bool configLoaded = remoteClient != null && remoteClient.remoteModerationLoaded;
+            bool configVal = configLoaded ? remoteClient.remotePolicySpawnProtectionDefault : localFallback;
+            return VRVideoRules.ResolveEffectivePolicyBool(
+                GetVerifiedRoomSpawnProtectionOverride(),
+                configLoaded,
+                configVal,
+                localFallback);
+        }
+
+        public bool GetEffectiveControlBoothStaffOnly(bool localFallback)
+        {
+            bool configLoaded = remoteClient != null && remoteClient.remoteModerationLoaded;
+            bool configVal = configLoaded ? remoteClient.remotePolicyControlBoothStaffOnly : localFallback;
+            return VRVideoRules.ResolveEffectivePolicyBool(
+                GetVerifiedRoomControlBoothLockOverride(),
+                configLoaded,
+                configVal,
+                localFallback);
+        }
+
+        public bool GetEffectiveSpawnProtection(bool localFallback)
+        {
+            return GetEffectiveSpawnProtectionDefault(localFallback);
+        }
+
+        public bool GetEffectiveControlBoothLock(bool localFallback)
+        {
+            return GetEffectiveControlBoothStaffOnly(localFallback);
+        }
+
+        public bool GetEffectivePanicLockdown(bool localFallback)
+        {
+            int ov = GetVerifiedRoomPanicLockdownOverride();
+            if (ov == VRVideoRules.MOD_TOGGLE_ON) return true;
+            if (ov == VRVideoRules.MOD_TOGGLE_OFF) return false;
+            return localFallback;
+        }
+
+        public bool GetEffectiveMasterFallbackAllowed(bool localFallback)
+        {
+            if (remoteClient != null && remoteClient.remoteModerationLoaded)
+            {
+                return remoteClient.remotePolicyMasterFallbackAllowed;
+            }
+            return localFallback;
+        }
+
+        public bool GetEffectiveAllowLocalPinUnlock(bool localFallback)
+        {
+            if (remoteClient != null && remoteClient.remoteModerationLoaded)
+            {
+                return remoteClient.remotePolicyAllowLocalPinUnlock;
+            }
+            return localFallback;
+        }
+
+        public int GetEffectiveGroupControlMode()
+        {
+            if (_syncedRemoteRoom < 0) return VRVideoRules.GROUP_CONTROL_INHERIT;
+            if (HasLiveRoomStateForActiveRoom())
+            {
+                return IsRoomModerationPinValid()
+                    ? remoteClient.roomGroupControlMode
+                    : VRVideoRules.GROUP_CONTROL_INHERIT;
+            }
+            return _syncedRoomModPinValid ? _syncedRoomGroupControlMode : VRVideoRules.GROUP_CONTROL_INHERIT;
+        }
+
+        public int GetVerifiedRoomBroadcastSeq()
+        {
+            if (_syncedRemoteRoom < 0) return 0;
+            if (HasLiveRoomStateForActiveRoom())
+            {
+                return IsRoomModerationPinValid() ? remoteClient.roomBroadcastSeq : 0;
+            }
+            return _syncedRoomModPinValid ? _syncedRoomBroadcastSeq : 0;
+        }
+
+        public string GetVerifiedRoomBroadcastText()
+        {
+            if (_syncedRemoteRoom < 0) return "";
+            if (HasLiveRoomStateForActiveRoom())
+            {
+                return (IsRoomModerationPinValid() && remoteClient.roomBroadcastText != null)
+                    ? remoteClient.roomBroadcastText
+                    : "";
+            }
+            return (_syncedRoomModPinValid && _syncedRoomBroadcastText != null) ? _syncedRoomBroadcastText : "";
+        }
+
+        public bool IsLobbyShutdownActive()
+        {
+            if (remoteClient != null && remoteClient.remoteModerationLoaded && remoteClient.remotePolicyWorldShutdown)
+            {
+                return true;
+            }
+            if (_syncedRemoteRoom >= 0)
+            {
+                if (HasLiveRoomStateForActiveRoom())
+                {
+                    if (remoteClient.roomShutdown) return true;
+                }
+                else if (_syncedRoomShutdown)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public string GetLobbyShutdownReason()
+        {
+            if (_syncedRemoteRoom >= 0)
+            {
+                if (HasLiveRoomStateForActiveRoom() && remoteClient.roomShutdown)
+                {
+                    return !string.IsNullOrEmpty(remoteClient.roomShutdownReason)
+                        ? remoteClient.roomShutdownReason
+                        : "Lobby closed by world creator.";
+                }
+                if (!HasLiveRoomStateForActiveRoom() && _syncedRoomShutdown)
+                {
+                    return !string.IsNullOrEmpty(_syncedRoomShutdownReason)
+                        ? _syncedRoomShutdownReason
+                        : "Lobby closed by world creator.";
+                }
+            }
+            if (remoteClient != null && remoteClient.remoteModerationLoaded && remoteClient.remotePolicyWorldShutdown)
+            {
+                return !string.IsNullOrEmpty(remoteClient.remoteShutdownMessage)
+                    ? remoteClient.remoteShutdownMessage
+                    : "World moderation lockdown active.";
+            }
+            return "";
         }
 
         public void PlayDirectUrl(VRCUrl url)
@@ -874,9 +1193,11 @@ namespace VRVideo
 
         public void VoteSkip()
         {
+            if (IsLobbyShutdownActive()) return;
             if (IsIdleForAutoStart()) return;
             VRCPlayerApi local = Networking.LocalPlayer;
             if (local == null) return;
+            if (IsRemoteUserBlocked(local.displayName)) return;
             EnsureQueueArrays();
 
             int pid = local.playerId;
@@ -1056,6 +1377,7 @@ namespace VRVideo
             _syncedBrandColorBHex = "";
             _syncedEventTitle = "";
             _syncedEventTicker = "";
+            ResetSyncedRoomModerationState();
             RequestCompactSerialization();
             ApplyRemoteRoomLocally();
             NotifyUiStateChanged();
@@ -1072,6 +1394,7 @@ namespace VRVideo
 
         public void AssignNewFreeRemoteRoom()
         {
+            if (IsLobbyShutdownActive()) return;
             if (!CanLocalPlayerControl() || remoteClient == null) return;
             int maxRooms = GetAvailableRemoteRoomCount();
             if (maxRooms <= 0) return;
@@ -1121,6 +1444,7 @@ namespace VRVideo
 
         public void SetRemoteRoom(int roomId)
         {
+            if (IsLobbyShutdownActive()) return;
             if (!CanLocalPlayerControl()) return;
             int maxRooms = GetAvailableRemoteRoomCount();
 
@@ -1144,6 +1468,7 @@ namespace VRVideo
             _syncedBrandColorBHex = "";
             _syncedEventTitle = "";
             _syncedEventTicker = "";
+            ResetSyncedRoomModerationState();
             RequestCompactSerialization();
             ApplyRemoteRoomLocally();
             NotifyUiStateChanged();
@@ -1241,6 +1566,7 @@ namespace VRVideo
 
         public void CycleRemoteRoom()
         {
+            if (IsLobbyShutdownActive()) return;
             if (!CanLocalPlayerControl()) return;
             int maxRooms = GetAvailableRemoteRoomCount();
             if (maxRooms <= 0)
@@ -1543,6 +1869,7 @@ namespace VRVideo
             ApplyDisplayModesLocally();
             ApplyRemoteRoomLocally();
             ApplyIdleBrandingLocally();
+            EvaluateLobbyShutdownAndModerationEvents(false);
             NotifyUiStateChanged();
         }
 
@@ -1627,12 +1954,14 @@ namespace VRVideo
             {
                 screenManager.SetAudioVisualizerEnabled(remoteClient.remoteAudioVisualizerEnabled);
             }
-            if (_waitingForFreeRoomFromConfig && _syncedRemoteRoom < 0 && Networking.IsOwner(gameObject))
+            if (_waitingForFreeRoomFromConfig && _syncedRemoteRoom < 0 && Networking.IsOwner(gameObject) && !IsLobbyShutdownActive())
             {
                 _waitingForFreeRoomFromConfig = false;
                 AssignFreeRemoteRoomAsOwner();
             }
             ApplyIdleBrandingLocally();
+            EvaluateConfigModerationUpdatedEvent();
+            EvaluateLobbyShutdownAndModerationEvents(true);
             NotifyUiStateChanged();
         }
 
@@ -1705,6 +2034,9 @@ namespace VRVideo
 
             if (Networking.IsOwner(gameObject))
             {
+                bool modSyncedChanged = SyncRoomModerationStateAsOwner();
+                bool shutdownBlocked = IsLobbyShutdownActive();
+
                 int rev = remoteClient.roomStateRevision;
                 int itemCount = remoteClient.roomStateItemCount;
 
@@ -1735,7 +2067,8 @@ namespace VRVideo
                     _syncedRoomProcessedSeq = maxSeq;
 
                     bool joinedActiveEvent = false;
-                    if (remoteClient.roomStateEventSyncEnabled &&
+                    if (!shutdownBlocked &&
+                        remoteClient.roomStateEventSyncEnabled &&
                         remoteClient.roomStateEventStartedAtUnix > 0.0 &&
                         itemCount > 0 &&
                         IsIdleForAutoStart())
@@ -1781,7 +2114,7 @@ namespace VRVideo
                         RequestCompactSerialization();
                     }
                 }
-                else if (rev > _syncedRoomProcessedRevision || HasUnprocessedRoomSeq(itemCount))
+                else if (!shutdownBlocked && (rev > _syncedRoomProcessedRevision || HasUnprocessedRoomSeq(itemCount)))
                 {
                     _syncedRoomProcessedRevision = rev;
                     bool enqueuedAny = false;
@@ -1849,6 +2182,10 @@ namespace VRVideo
                     {
                         RequestCompactSerialization();
                     }
+                }
+                else if (modSyncedChanged)
+                {
+                    RequestCompactSerialization();
                 }
 
                 // Sync per-room idle branding mode, layout, version & venue theme (v2.1.0 / v2.6.0), enforcing In-World PIN Lock
@@ -2006,10 +2343,14 @@ namespace VRVideo
                     }
                 }
 
-                TryAlignEventSyncAsOwner(false);
+                if (!IsLobbyShutdownActive())
+                {
+                    TryAlignEventSyncAsOwner(false);
+                }
             }
 
             ApplyIdleBrandingLocally();
+            EvaluateLobbyShutdownAndModerationEvents(true);
             NotifyUiStateChanged();
         }
 
@@ -3883,6 +4224,23 @@ namespace VRVideo
                 remoteClient.ClearActiveSubtitles();
             }
 
+            if (IsLobbyShutdownActive())
+            {
+                _statusMessage = "LOCKDOWN";
+                _errorMessage = GetLobbyShutdownReason();
+                ClearCoverEverywhere();
+                if (subtitleController != null)
+                {
+                    subtitleController.ShowNowPlayingToast("LOCKDOWN", _errorMessage);
+                }
+                if (screenManager != null)
+                {
+                    screenManager.SetPlaybackVisualState(_activeBackend, false, false, 0f);
+                }
+                EvaluateAndDispatchCreatorStateEvents();
+                return;
+            }
+
             if (_syncedResolvedFallbackNonce == _syncedPlaybackNonce && _syncedResolvedFallbackSlot >= 0)
             {
                 _activeFallbackSlot = _syncedResolvedFallbackSlot;
@@ -4262,6 +4620,380 @@ namespace VRVideo
                 {
                     creatorEventListeners[i].SendCustomEvent(eventName);
                 }
+            }
+        }
+
+        // ---- Internal Option C Moderation, Sync & Lockdown Helpers (v2.8.0) ----
+
+        private bool IsLinkedModerationBoothUnlocked()
+        {
+            if (moderationManager == null)
+            {
+                return true;
+            }
+            object unlockedObj = moderationManager.GetProgramVariable("coreCachedControlBoothUnlocked");
+            if (unlockedObj != null)
+            {
+                return (bool)unlockedObj;
+            }
+            object boothLockObj = moderationManager.GetProgramVariable("controlBoothStaffOnly");
+            if (boothLockObj != null && (bool)boothLockObj)
+            {
+                return IsLinkedModerationStaff();
+            }
+            return true;
+        }
+
+        private bool IsLinkedModerationStaff()
+        {
+            if (moderationManager == null)
+            {
+                return false;
+            }
+            object staffObj = moderationManager.GetProgramVariable("coreCachedLocalIsStaff");
+            if (staffObj != null)
+            {
+                return (bool)staffObj;
+            }
+            return false;
+        }
+
+        private bool HasLiveRoomStateForActiveRoom()
+        {
+            return remoteClient != null &&
+                _syncedRemoteRoom >= 0 &&
+                remoteClient.roomStateId == _syncedRemoteRoom;
+        }
+
+        private bool IsRoomModerationPinValid()
+        {
+            if (!HasLiveRoomStateForActiveRoom())
+            {
+                return false;
+            }
+            if (!_syncedWorldPinEnabled || string.IsNullOrEmpty(_syncedWorldPin))
+            {
+                return true;
+            }
+            string actualTag = remoteClient.roomModerationPinTag != null ? remoteClient.roomModerationPinTag : "";
+            if (string.IsNullOrEmpty(actualTag))
+            {
+                return false;
+            }
+            string expectedTag = VRVideoRules.ComputeModerationPinTag(
+                _syncedRemoteRoom,
+                remoteClient.roomModerationSeq,
+                _syncedWorldPin);
+            return actualTag == expectedTag;
+        }
+
+        private bool MatchesRoomAdminStaff(string displayName)
+        {
+            if (_syncedRemoteRoom < 0 || string.IsNullOrEmpty(displayName)) return false;
+            if (HasLiveRoomStateForActiveRoom())
+            {
+                return VRVideoRules.MatchesIdentityTokenList(
+                    displayName,
+                    remoteClient.roomAdminStaffTokens,
+                    remoteClient.roomModerationHashMode,
+                    remoteClient.roomModerationHashSalt);
+            }
+            return VRVideoRules.MatchesPackedIdentityTokens(
+                displayName,
+                _syncedRoomAdminStaffPacked,
+                _syncedRoomModHashMode,
+                _syncedRoomModHashSalt);
+        }
+
+        private bool MatchesRoomVerifiedStaff(string displayName)
+        {
+            if (_syncedRemoteRoom < 0 || string.IsNullOrEmpty(displayName)) return false;
+            if (HasLiveRoomStateForActiveRoom())
+            {
+                if (!IsRoomModerationPinValid()) return false;
+                return VRVideoRules.MatchesIdentityTokenList(
+                    displayName,
+                    remoteClient.roomStaffTokens,
+                    remoteClient.roomModerationHashMode,
+                    remoteClient.roomModerationHashSalt);
+            }
+            if (!_syncedRoomModPinValid) return false;
+            return VRVideoRules.MatchesPackedIdentityTokens(
+                displayName,
+                _syncedRoomStaffPacked,
+                _syncedRoomModHashMode,
+                _syncedRoomModHashSalt);
+        }
+
+        private bool MatchesRoomVerifiedVip(string displayName)
+        {
+            if (_syncedRemoteRoom < 0 || string.IsNullOrEmpty(displayName)) return false;
+            if (HasLiveRoomStateForActiveRoom())
+            {
+                if (!IsRoomModerationPinValid()) return false;
+                return VRVideoRules.MatchesIdentityTokenList(
+                    displayName,
+                    remoteClient.roomVipTokens,
+                    remoteClient.roomModerationHashMode,
+                    remoteClient.roomModerationHashSalt);
+            }
+            if (!_syncedRoomModPinValid) return false;
+            return VRVideoRules.MatchesPackedIdentityTokens(
+                displayName,
+                _syncedRoomVipPacked,
+                _syncedRoomModHashMode,
+                _syncedRoomModHashSalt);
+        }
+
+        private bool MatchesRoomVerifiedBlocked(string displayName)
+        {
+            if (_syncedRemoteRoom < 0 || string.IsNullOrEmpty(displayName)) return false;
+            if (HasLiveRoomStateForActiveRoom())
+            {
+                if (!IsRoomModerationPinValid()) return false;
+                return VRVideoRules.MatchesIdentityTokenList(
+                    displayName,
+                    remoteClient.roomBlockedUsers,
+                    remoteClient.roomModerationHashMode,
+                    remoteClient.roomModerationHashSalt);
+            }
+            if (!_syncedRoomModPinValid) return false;
+            return VRVideoRules.MatchesPackedIdentityTokens(
+                displayName,
+                _syncedRoomBlockedPacked,
+                _syncedRoomModHashMode,
+                _syncedRoomModHashSalt);
+        }
+
+        private void ResetSyncedRoomModerationState()
+        {
+            _syncedRoomProcessedModSeq = -1;
+            _syncedRoomModPinValid = false;
+            _syncedRoomModHashMode = true;
+            _syncedRoomModHashSalt = "";
+            _syncedRoomSpawnProtection = VRVideoRules.MOD_TOGGLE_INHERIT;
+            _syncedRoomControlBoothLock = VRVideoRules.MOD_TOGGLE_INHERIT;
+            _syncedRoomPanicLockdown = VRVideoRules.MOD_TOGGLE_INHERIT;
+            _syncedRoomGroupControlMode = VRVideoRules.GROUP_CONTROL_INHERIT;
+            _syncedRoomStaffPacked = "";
+            _syncedRoomVipPacked = "";
+            _syncedRoomBlockedPacked = "";
+            _syncedRoomAdminStaffPacked = "";
+            _syncedRoomBroadcastSeq = 0;
+            _syncedRoomBroadcastText = "";
+            _syncedRoomShutdown = false;
+            _syncedRoomShutdownReason = "";
+        }
+
+        private bool SyncRoomModerationStateAsOwner()
+        {
+            if (remoteClient == null || !Networking.IsOwner(gameObject)) return false;
+
+            bool modPinValid = IsRoomModerationPinValid();
+            int nextModSeq = remoteClient.roomModerationSeq;
+            bool nextHashMode = remoteClient.roomModerationHashMode;
+            string nextHashSalt = remoteClient.roomModerationHashSalt != null ? remoteClient.roomModerationHashSalt : "";
+            int nextSpawnProt = modPinValid ? remoteClient.roomSpawnProtectionOverride : VRVideoRules.MOD_TOGGLE_INHERIT;
+            int nextBoothLock = modPinValid ? remoteClient.roomControlBoothLockOverride : VRVideoRules.MOD_TOGGLE_INHERIT;
+            int nextPanicLock = modPinValid ? remoteClient.roomPanicLockdownOverride : VRVideoRules.MOD_TOGGLE_INHERIT;
+            int nextGroupMode = modPinValid ? remoteClient.roomGroupControlMode : VRVideoRules.GROUP_CONTROL_INHERIT;
+            string nextStaff = modPinValid ? VRVideoRules.PackIdentityTokens(remoteClient.roomStaffTokens) : "";
+            string nextVip = modPinValid ? VRVideoRules.PackIdentityTokens(remoteClient.roomVipTokens) : "";
+            string nextBlocked = modPinValid ? VRVideoRules.PackIdentityTokens(remoteClient.roomBlockedUsers) : "";
+            string nextAdminStaff = VRVideoRules.PackIdentityTokens(remoteClient.roomAdminStaffTokens);
+            int nextBroadcastSeq = modPinValid ? remoteClient.roomBroadcastSeq : 0;
+            string nextBroadcastText = (modPinValid && remoteClient.roomBroadcastText != null) ? remoteClient.roomBroadcastText : "";
+            bool nextShutdown = remoteClient.roomShutdown;
+            string nextShutdownReason = (nextShutdown && remoteClient.roomShutdownReason != null) ? remoteClient.roomShutdownReason : "";
+
+            string curSalt = _syncedRoomModHashSalt != null ? _syncedRoomModHashSalt : "";
+            string curStaff = _syncedRoomStaffPacked != null ? _syncedRoomStaffPacked : "";
+            string curVip = _syncedRoomVipPacked != null ? _syncedRoomVipPacked : "";
+            string curBlocked = _syncedRoomBlockedPacked != null ? _syncedRoomBlockedPacked : "";
+            string curAdmin = _syncedRoomAdminStaffPacked != null ? _syncedRoomAdminStaffPacked : "";
+            string curBroadcast = _syncedRoomBroadcastText != null ? _syncedRoomBroadcastText : "";
+            string curReason = _syncedRoomShutdownReason != null ? _syncedRoomShutdownReason : "";
+
+            if (nextModSeq == _syncedRoomProcessedModSeq &&
+                modPinValid == _syncedRoomModPinValid &&
+                nextHashMode == _syncedRoomModHashMode &&
+                nextHashSalt == curSalt &&
+                nextSpawnProt == _syncedRoomSpawnProtection &&
+                nextBoothLock == _syncedRoomControlBoothLock &&
+                nextPanicLock == _syncedRoomPanicLockdown &&
+                nextGroupMode == _syncedRoomGroupControlMode &&
+                nextStaff == curStaff &&
+                nextVip == curVip &&
+                nextBlocked == curBlocked &&
+                nextAdminStaff == curAdmin &&
+                nextBroadcastSeq == _syncedRoomBroadcastSeq &&
+                nextBroadcastText == curBroadcast &&
+                nextShutdown == _syncedRoomShutdown &&
+                nextShutdownReason == curReason)
+            {
+                return false;
+            }
+
+            _syncedRoomProcessedModSeq = nextModSeq;
+            _syncedRoomModPinValid = modPinValid;
+            _syncedRoomModHashMode = nextHashMode;
+            _syncedRoomModHashSalt = nextHashSalt;
+            _syncedRoomSpawnProtection = nextSpawnProt;
+            _syncedRoomControlBoothLock = nextBoothLock;
+            _syncedRoomPanicLockdown = nextPanicLock;
+            _syncedRoomGroupControlMode = nextGroupMode;
+            _syncedRoomStaffPacked = nextStaff;
+            _syncedRoomVipPacked = nextVip;
+            _syncedRoomBlockedPacked = nextBlocked;
+            _syncedRoomAdminStaffPacked = nextAdminStaff;
+            _syncedRoomBroadcastSeq = nextBroadcastSeq;
+            _syncedRoomBroadcastText = nextBroadcastText;
+            _syncedRoomShutdown = nextShutdown;
+            _syncedRoomShutdownReason = nextShutdownReason;
+            return true;
+        }
+
+        private void EvaluateConfigModerationUpdatedEvent()
+        {
+            if (remoteClient == null) return;
+            bool loadedNow = remoteClient.remoteModerationLoaded;
+            int revNow = remoteClient.remoteModerationRevision;
+            if (loadedNow != _lastHandledConfigModLoaded || (loadedNow && revNow != _lastHandledConfigModRevision))
+            {
+                _lastHandledConfigModLoaded = loadedNow;
+                _lastHandledConfigModRevision = revNow;
+                NotifyCreatorEvent("OnVRVideoModerationConfigUpdated");
+            }
+        }
+
+        private void EnforceLobbyShutdownVisuals(bool shutdownNow, string reasonNow)
+        {
+            if (shutdownNow)
+            {
+                bool hadSyncedTrack = _syncedSlotIndex >= 0 ||
+                    _syncedServerListSlot >= 0 ||
+                    _syncedDynamicSlot >= 0 ||
+                    (_syncedRoomId >= 0 && _syncedRoomSlot >= 0) ||
+                    (_syncedUrl != null && !string.IsNullOrEmpty(_syncedUrl.Get())) ||
+                    !_syncedPaused;
+
+                StopAllBackends();
+                if (Networking.IsOwner(gameObject) && hadSyncedTrack)
+                {
+                    StopPlaybackInternal();
+                }
+
+                _statusMessage = "LOCKDOWN";
+                _errorMessage = reasonNow;
+                ClearCoverEverywhere();
+                if (screenManager != null)
+                {
+                    screenManager.SetPlaybackVisualState(_activeBackend, false, false, 0f);
+                    screenManager.ClearCoverTexture();
+                }
+                if (subtitleController != null)
+                {
+                    subtitleController.ShowNowPlayingToast("LOCKDOWN", reasonNow);
+                }
+            }
+            else if (_statusMessage == "LOCKDOWN")
+            {
+                _statusMessage = "Idle";
+                _errorMessage = "";
+                if (subtitleController != null)
+                {
+                    subtitleController.HideNowPlayingToast();
+                }
+            }
+        }
+
+        private void EvaluateLobbyShutdownAndModerationEvents(bool fireRoomEvents)
+        {
+            bool shutdownNow = IsLobbyShutdownActive();
+            string reasonNow = shutdownNow ? GetLobbyShutdownReason() : "";
+            if (shutdownNow)
+            {
+                EnforceLobbyShutdownVisuals(true, reasonNow);
+            }
+            else if (_lastCreatorLobbyShutdown)
+            {
+                EnforceLobbyShutdownVisuals(false, "");
+            }
+
+            if (shutdownNow != _lastCreatorLobbyShutdown || (shutdownNow && reasonNow != _lastCreatorLobbyShutdownReason))
+            {
+                _lastCreatorLobbyShutdown = shutdownNow;
+                _lastCreatorLobbyShutdownReason = reasonNow;
+                NotifyCreatorEvent("OnVRVideoLobbyShutdown");
+            }
+
+            if (!fireRoomEvents || _syncedRemoteRoom < 0)
+            {
+                return;
+            }
+
+            bool live = HasLiveRoomStateForActiveRoom();
+            bool pinValid = live ? IsRoomModerationPinValid() : _syncedRoomModPinValid;
+            int modSeq = live ? remoteClient.roomModerationSeq : _syncedRoomProcessedModSeq;
+            int spawnProt = GetVerifiedRoomSpawnProtectionOverride();
+            int boothLock = GetVerifiedRoomControlBoothLockOverride();
+            int panicLock = GetVerifiedRoomPanicLockdownOverride();
+            int groupMode = GetEffectiveGroupControlMode();
+            string adminPacked = live ? VRVideoRules.PackIdentityTokens(remoteClient.roomAdminStaffTokens) : (_syncedRoomAdminStaffPacked != null ? _syncedRoomAdminStaffPacked : "");
+            string staffPacked = live ? (pinValid ? VRVideoRules.PackIdentityTokens(remoteClient.roomStaffTokens) : "") : (_syncedRoomStaffPacked != null ? _syncedRoomStaffPacked : "");
+            string vipPacked = live ? (pinValid ? VRVideoRules.PackIdentityTokens(remoteClient.roomVipTokens) : "") : (_syncedRoomVipPacked != null ? _syncedRoomVipPacked : "");
+            string blockedPacked = live ? (pinValid ? VRVideoRules.PackIdentityTokens(remoteClient.roomBlockedUsers) : "") : (_syncedRoomBlockedPacked != null ? _syncedRoomBlockedPacked : "");
+
+            if (_syncedRemoteRoom != _lastCreatorModRoomId ||
+                modSeq != _lastCreatorModSeq ||
+                pinValid != _lastCreatorModPinValid ||
+                spawnProt != _lastCreatorModSpawnProt ||
+                boothLock != _lastCreatorModBoothLock ||
+                panicLock != _lastCreatorModPanicLock ||
+                groupMode != _lastCreatorModGroupMode ||
+                adminPacked != _lastCreatorModAdminStaff ||
+                staffPacked != _lastCreatorModRoomStaff ||
+                vipPacked != _lastCreatorModRoomVip ||
+                blockedPacked != _lastCreatorModRoomBlocked)
+            {
+                _lastCreatorModRoomId = _syncedRemoteRoom;
+                _lastCreatorModSeq = modSeq;
+                _lastCreatorModPinValid = pinValid;
+                _lastCreatorModSpawnProt = spawnProt;
+                _lastCreatorModBoothLock = boothLock;
+                _lastCreatorModPanicLock = panicLock;
+                _lastCreatorModGroupMode = groupMode;
+                _lastCreatorModAdminStaff = adminPacked;
+                _lastCreatorModRoomStaff = staffPacked;
+                _lastCreatorModRoomVip = vipPacked;
+                _lastCreatorModRoomBlocked = blockedPacked;
+
+                if (modSeq > 0 ||
+                    spawnProt != VRVideoRules.MOD_TOGGLE_INHERIT ||
+                    boothLock != VRVideoRules.MOD_TOGGLE_INHERIT ||
+                    panicLock != VRVideoRules.MOD_TOGGLE_INHERIT ||
+                    groupMode != VRVideoRules.GROUP_CONTROL_INHERIT ||
+                    !string.IsNullOrEmpty(adminPacked) ||
+                    !string.IsNullOrEmpty(staffPacked) ||
+                    !string.IsNullOrEmpty(vipPacked) ||
+                    !string.IsNullOrEmpty(blockedPacked))
+                {
+                    NotifyCreatorEvent("OnVRVideoRoomModerationUpdated");
+                }
+            }
+
+            int bSeq = GetVerifiedRoomBroadcastSeq();
+            string bText = GetVerifiedRoomBroadcastText();
+            if (bSeq > 0 && bSeq != _lastCreatorRoomBroadcastSeq && !string.IsNullOrEmpty(bText))
+            {
+                _lastCreatorRoomBroadcastSeq = bSeq;
+                _lastCreatorRoomBroadcastText = bText;
+                NotifyCreatorEvent("OnVRVideoRoomBroadcastReceived");
+            }
+            else if (bSeq == 0)
+            {
+                _lastCreatorRoomBroadcastSeq = 0;
+                _lastCreatorRoomBroadcastText = "";
             }
         }
     }

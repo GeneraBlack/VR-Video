@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 using TMPro;
 using UdonSharp;
+using UdonSharp.Compiler;
 using UdonSharpEditor;
 using UnityEditor;
 using UnityEditor.Events;
@@ -16,12 +17,13 @@ using VRC.SDK3.Components;
 using VRC.SDK3.Video.Components;
 using VRC.SDK3.Video.Components.AVPro;
 using VRC.SDKBase;
+using VRC.Udon;
 using Debug = UnityEngine.Debug;
 
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v2.7.3):
+    /// 1-click VRChat World Creator Setup Window (v2.8.0):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
     ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 26 Quest-safe Blender .fbx
     ///   hardware models and shared Built-In Standard PBR + GPU Club Lightshow + BrandingSurface materials -- pre-baked out of the box with
@@ -54,6 +56,8 @@ namespace VRVideo.Editor
         public const string PackagePrefabsDir = "Packages/com.vrvideo.player/Runtime/Prefabs";
         public const string PackagePrefabAssetsDir = "Packages/com.vrvideo.player/Runtime/Prefabs/Assets";
         public const string PackagePrefabModelsDir = "Packages/com.vrvideo.player/Runtime/Prefabs/Models";
+        public const string PackageModerationModelsDir = "Packages/com.vrvideo.player/Runtime/Moderation/Models";
+        public const string PackageModerationAudioDir = "Packages/com.vrvideo.player/Runtime/Moderation/Audio";
 
         private static readonly string[] SkinDisplayNames = new string[]
         {
@@ -88,15 +92,15 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v2.7.3 -- Production 3D VRChat World Player, Lightshow & Branding Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v2.8.0 -- Production 3D VRChat World Player, Lightshow, Branding & Moderation Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke, Zero-Reupload yt-dlp & Live Room Branding Atlas + Venue Theme Engine (with NS8 v2.7.3 Global & World Profile Default Branding Studio inheritance) work immediately out of the box alongside Fast Multiplayer Sync, zero-starvation startup loading, and 16 sculpted 3D Quest-safe Creator Prefabs (4 Rigs + 4 Modular Add-Ons + 5 Club & Disco Lightshow + 3 Live Branding & Venue Theme Prefabs with 1-Click Auto-Attach). " +
+                "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke, Zero-Reupload yt-dlp, Live Room Branding Atlas + Venue Theme Engine, and Remote Moderation + Creator Kill-Switch work immediately out of the box alongside Fast Multiplayer Sync, zero-starvation startup loading, and 22 sculpted 3D Quest-safe Creator Prefabs (4 Rigs + 4 Modular Add-Ons + 5 Club & Disco Lightshow + 3 Live Branding & Venue Theme + 6 Drop-In Moderation Prefabs with 1-Click Auto-Attach). " +
                 "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.\n" +
                 "Public World Tip (1-Domain Setup): Add ONE domain (vrvideo.bls-isp.net or your NS8 host) to 'Video Player Allowed Domains' on vrchat.com so all 40,000+ radios, media servers, YouTube & Twitch work cleanly for visitors.",
                 MessageType.Info);
 
             EditorGUILayout.Space(8);
-            EditorGUILayout.LabelField("1. Drop-In 3D Scene Rig & 16 VPM Creator Prefabs", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("1. Drop-In 3D Scene Rig & 22 VPM Creator Prefabs", EditorStyles.boldLabel);
             _selectedSkinIndex = EditorGUILayout.Popup("Creator Skin", _selectedSkinIndex, SkinDisplayNames);
 
             if (GUILayout.Button("Create Complete 3D VR-Video Player Rig in Scene", GUILayout.Height(32)))
@@ -109,10 +113,10 @@ namespace VRVideo.Editor
             {
                 WireAmbilightAndSubtitlesInScene();
             }
-            if (GUILayout.Button("Generate All 16 VPM Creator Prefabs", GUILayout.Height(24)))
+            if (GUILayout.Button("Generate All 22 VPM Creator Prefabs", GUILayout.Height(24)))
             {
                 GenerateCreatorPrefabs();
-                _lastStatus = "Generated all 16 self-contained 3D Creator Prefabs (4 Rigs + 4 Add-Ons + 5 Club Lightshow + 3 Branding & Venue Theme) & shared assets in " + PackagePrefabsDir + ".";
+                _lastStatus = "Generated all 22 self-contained 3D Creator Prefabs (4 Rigs + 4 Add-Ons + 5 Club Lightshow + 3 Branding & Venue Theme + 6 Moderation Prefabs) & shared assets in " + PackagePrefabsDir + ".";
             }
             EditorGUILayout.EndHorizontal();
 
@@ -182,6 +186,47 @@ namespace VRVideo.Editor
                 CreateEventBrandStageBannerInScene();
             }
             EditorGUILayout.EndHorizontal();
+
+            EditorGUILayout.Space(8);
+            EditorGUILayout.LabelField("Moderation & Kill-Switch Prefabs (1-Click Auto-Attach)", EditorStyles.boldLabel);
+            if (GUILayout.Button("+ Spawn Complete 6-Piece Moderation Suite & Auto-Attach All", GUILayout.Height(28)))
+            {
+                CreateCompleteModerationSuiteInScene();
+            }
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("+ Moderation Core", GUILayout.Height(25)))
+            {
+                CreateModerationCoreInScene();
+            }
+            if (GUILayout.Button("+ Check-In Desk Console", GUILayout.Height(25)))
+            {
+                CreateModConsoleCheckInDeskInScene();
+            }
+            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("+ Control Booth Console", GUILayout.Height(25)))
+            {
+                CreateModConsoleControlBoothInScene();
+            }
+            if (GUILayout.Button("+ Clipboard & Wristband", GUILayout.Height(25)))
+            {
+                CreateModHandheldAndWristbandInScene();
+            }
+            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("+ Comic Bonk/Ban Rig", GUILayout.Height(25)))
+            {
+                CreateModComicWarningRigInScene();
+            }
+            if (GUILayout.Button("+ Staff Barrier & Banner", GUILayout.Height(25)))
+            {
+                CreateModStaffBarrierAndBannerInScene();
+            }
+            EditorGUILayout.EndHorizontal();
+            if (GUILayout.Button("1-Click Auto-Attach Scene Moderation to Player & Layer-2 Lockout", GUILayout.Height(24)))
+            {
+                AutoAttachSceneModerationButtonClicked();
+            }
 
             EditorGUILayout.Space(8);
             _targetCore = (VRVideoPlayerCore)EditorGUILayout.ObjectField("Player Core", _targetCore, typeof(VRVideoPlayerCore), true);
@@ -2268,7 +2313,7 @@ namespace VRVideo.Editor
             CreateBrandingLegacyText(
                 canvasObj.transform,
                 "EventTitleText",
-                "VR-Video v2.7.3 Live Showcase",
+                "VR-Video v2.8.0 Live Showcase",
                 new Vector2(0f, 38f),
                 new Vector2(1260f, 60f),
                 Color.white,
@@ -2420,7 +2465,7 @@ namespace VRVideo.Editor
             Text titleTxt = CreateBrandingLegacyText(
                 canvasObj.transform,
                 "EventTitleText",
-                "VR-Video v2.7.3 Live Showcase",
+                "VR-Video v2.8.0 Live Showcase",
                 new Vector2(0f, 82f),
                 new Vector2(704f, 32f),
                 Color.white,
@@ -2674,8 +2719,111 @@ namespace VRVideo.Editor
             EditorUtility.SetDirty(driver);
         }
 
+        private static void EnsurePackageUdonProgramAssetsAndCompile()
+        {
+            string[] scriptPaths = new string[]
+            {
+                "Packages/com.vrvideo.player/Runtime/Core/VRVideoPlayerCore.cs",
+                "Packages/com.vrvideo.player/Runtime/Core/VRVideoRemoteClient.cs",
+                "Packages/com.vrvideo.player/Runtime/Core/VRVideoScreenManager.cs",
+                "Packages/com.vrvideo.player/Runtime/Core/VRVideoAudioLinkBridge.cs",
+                "Packages/com.vrvideo.player/Runtime/Core/VRVideoBackendBridge.cs",
+                "Packages/com.vrvideo.player/Runtime/Core/VRVideoCinemaLightingHook.cs",
+                "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoVisualizerDriver.cs",
+                "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoAmbilightDriver.cs",
+                "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoClubLightshowDriver.cs",
+                "Packages/com.vrvideo.player/Runtime/Visualizer/VRVideoVenueThemeDriver.cs",
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoUIController.cs",
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoSubtitleController.cs",
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoPortableRemote.cs",
+                "Packages/com.vrvideo.player/Runtime/UI/VRVideoQrStand.cs",
+                "Packages/com.vrvideo.player/Runtime/Moderation/VRVideoModerationManager.cs",
+                "Packages/com.vrvideo.player/Runtime/Moderation/VRVideoModerationWarningAnimator.cs",
+                "Packages/com.vrvideo.player/Runtime/Moderation/VRVideoModerationConsoleView.cs",
+                "Packages/com.vrvideo.player/Runtime/Moderation/VRVideoStaffWristbandTracker.cs",
+                "Packages/com.vrvideo.player/Runtime/Moderation/VRVideoModerationActionButton.cs"
+            };
+
+            bool createdAny = false;
+            int targetScriptVersion = (int)UdonSharpProgramVersion.CurrentVersion;
+            for (int i = 0; i < scriptPaths.Length; i++)
+            {
+                string csPath = scriptPaths[i];
+                string assetPath = csPath.Substring(0, csPath.Length - 3) + ".asset";
+                UnityEngine.Object existing = AssetDatabase.LoadMainAssetAtPath(assetPath);
+                if (existing != null)
+                {
+                    SerializedObject exSo = new SerializedObject(existing);
+                    SerializedProperty exVer = exSo.FindProperty("scriptVersion");
+                    if (exVer != null && exVer.intValue < targetScriptVersion)
+                    {
+                        exVer.intValue = targetScriptVersion;
+                        exSo.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(existing);
+                        createdAny = true;
+                    }
+                    continue;
+                }
+
+                MonoScript monoScript = AssetDatabase.LoadAssetAtPath<MonoScript>(csPath);
+                if (monoScript == null)
+                {
+                    throw new InvalidOperationException("Could not load MonoScript at " + csPath);
+                }
+
+                ScriptableObject prog = ScriptableObject.CreateInstance("UdonSharpProgramAsset");
+                if (prog == null)
+                {
+                    throw new InvalidOperationException("Could not instantiate UdonSharpProgramAsset");
+                }
+                SerializedObject so = new SerializedObject(prog);
+                SerializedProperty srcProp = so.FindProperty("sourceCsScript");
+                if (srcProp != null) srcProp.objectReferenceValue = monoScript;
+                SerializedProperty verProp = so.FindProperty("scriptVersion");
+                if (verProp != null) verProp.intValue = targetScriptVersion;
+                so.ApplyModifiedPropertiesWithoutUndo();
+
+                string tempPath = "Assets/pkgUdon_" + Guid.NewGuid().ToString("N") + ".asset";
+                AssetDatabase.CreateAsset(prog, tempPath);
+                string moveErr = AssetDatabase.MoveAsset(tempPath, assetPath);
+                if (!string.IsNullOrEmpty(moveErr))
+                {
+                    AssetDatabase.DeleteAsset(tempPath);
+                    throw new InvalidOperationException("Failed to move UdonSharpProgramAsset to " + assetPath + ": " + moveErr);
+                }
+                createdAny = true;
+            }
+
+            if (createdAny)
+            {
+                AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            }
+
+            UdonSharpCompilerV1.CompileSync();
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            for (int i = 0; i < scriptPaths.Length; i++)
+            {
+                string assetPath = scriptPaths[i].Substring(0, scriptPaths[i].Length - 3) + ".asset";
+                UnityEngine.Object prog = AssetDatabase.LoadMainAssetAtPath(assetPath);
+                if (prog == null)
+                {
+                    throw new InvalidOperationException("Missing compiled UdonSharpProgramAsset at " + assetPath);
+                }
+                SerializedObject progSo = new SerializedObject(prog);
+                SerializedProperty errProp = progSo.FindProperty("assemblyError");
+                if (errProp != null && !string.IsNullOrEmpty(errProp.stringValue))
+                {
+                    throw new InvalidOperationException("UdonSharp compile error in " + assetPath + ": " + errProp.stringValue);
+                }
+            }
+        }
+
         public static void GenerateCreatorPrefabs()
         {
+            EnsurePackageUdonProgramAssetsAndCompile();
             EnsureAssetFolder(PackagePrefabsDir);
             EnsureAssetFolder(PackagePrefabAssetsDir);
             EnsureSharedPbrMaterials(PackagePrefabAssetsDir);
@@ -2725,8 +2873,1724 @@ namespace VRVideo.Editor
             SaveStandaloneAddonPrefab("VRVideo_EventBrand_StageBanner", () => CreateEventBrandStageBannerPrefabObject(PackagePrefabAssetsDir, false));
             SaveStandaloneAddonPrefab("VRVideo_VenueTheme_Controller", () => CreateVenueThemeControllerPrefabObject(PackagePrefabAssetsDir, false));
 
+            // 6 Drop-In Moderation & Kill-Switch Prefabs (v2.8.0)
+            SaveStandaloneAddonPrefab("VRVideo_Moderation_Core", () => CreateModerationCorePrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_ModConsole_CheckInDesk", () => CreateModConsoleCheckInDeskPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_ModConsole_ControlBooth", () => CreateModConsoleControlBoothPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_Mod_HandheldAndWristband", () => CreateModHandheldAndWristbandPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_Mod_ComicWarningRig", () => CreateModComicWarningRigPrefabObject(PackagePrefabAssetsDir, false));
+            SaveStandaloneAddonPrefab("VRVideo_Mod_StaffBarrier_And_Banner", () => CreateModStaffBarrierAndBannerPrefabObject(PackagePrefabAssetsDir, false));
+
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        // ---- v2.8.0 Moderation & Kill-Switch 6 Prefab Builders + 1-Click Auto-Attach ----
+
+        public static GameObject CreateModerationCorePrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
+
+            GameObject root = new GameObject("VRVideo_Moderation_Core");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Moderation Core");
+            }
+
+            VRVideoModerationManager modMgr = root.AddUdonSharpComponent<VRVideoModerationManager>();
+            modMgr.spawnProtectionEnabled = false;
+            modMgr.controlBoothStaffOnly = true;
+            modMgr.masterFallbackAllowed = true;
+            modMgr.allowLocalPinUnlock = true;
+
+            AudioSource feedbackAudio = root.AddComponent<AudioSource>();
+            feedbackAudio.playOnAwake = false;
+            feedbackAudio.loop = false;
+            feedbackAudio.spatialBlend = 0.0f;
+            feedbackAudio.volume = 0.45f;
+            modMgr.feedbackAudio = feedbackAudio;
+
+            // Sleek compact Moderation Security Hub housing (+0 new materials)
+            AddModStyledBox(root.transform, "CoreHub_Plinth", new Vector3(0.0f, 0.03f, 0.0f), new Vector3(0.46f, 0.06f, 0.36f), pbrMats["VRV_Mat_AnodizedDark"], true, false);
+            AddModStyledBox(root.transform, "CoreHub_Body", new Vector3(0.0f, 0.54f, 0.0f), new Vector3(0.38f, 0.96f, 0.28f), pbrMats["VRV_Mat_MatteChassis"], false, false);
+            AddModStyledBox(root.transform, "CoreHub_BrassTrim", new Vector3(0.0f, 1.03f, 0.0f), new Vector3(0.40f, 0.03f, 0.30f), pbrMats["VRV_Mat_SatinBrass"], false, false);
+            AddModStyledBox(root.transform, "CoreHub_StatusBar", new Vector3(0.0f, 0.88f, -0.145f), new Vector3(0.30f, 0.025f, 0.014f), pbrMats["VRV_Mat_EmissiveCyan"], false, false);
+
+            CreateModWorldText(
+                root.transform,
+                "CoreHub_Title_TMP",
+                new Vector3(0.0f, 0.72f, -0.146f),
+                Quaternion.identity,
+                new Vector2(0.34f, 0.16f),
+                "VR-VIDEO\nMODERATION CORE",
+                0.28f,
+                TextAlignmentOptions.Center,
+                new Color(0.96f, 0.90f, 0.64f, 1.0f),
+                true,
+                0.14f,
+                FontStyles.Bold,
+                true,
+                TextOverflowModes.Ellipsis);
+
+            GameObject spawnHoldReturn = new GameObject("SpawnHoldReturnPoint");
+            spawnHoldReturn.transform.SetParent(root.transform, false);
+            spawnHoldReturn.transform.localPosition = new Vector3(0.0f, 0.0f, -1.6f);
+            spawnHoldReturn.transform.localRotation = Quaternion.identity;
+            modMgr.spawnHoldReturnPoint = spawnHoldReturn.transform;
+
+            GameObject boothEjectPoint = new GameObject("ControlBoothEjectPoint");
+            boothEjectPoint.transform.SetParent(root.transform, false);
+            boothEjectPoint.transform.localPosition = new Vector3(0.0f, 0.0f, -3.2f);
+            boothEjectPoint.transform.localRotation = Quaternion.identity;
+            modMgr.controlBoothEjectPoint = boothEjectPoint.transform;
+
+            SyncAllUdonProxies(root);
+            return root;
+        }
+
+        public static GameObject CreateModConsoleCheckInDeskPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
+            Material matWood = pbrMats["VRV_Mat_WalnutWood"];
+            Material matDark = pbrMats["VRV_Mat_AnodizedDark"];
+            Material matChassis = pbrMats["VRV_Mat_MatteChassis"];
+            Material matSlate = pbrMats["VRV_Mat_AcousticGrille"];
+            Material matBrass = pbrMats["VRV_Mat_SatinBrass"];
+            Material matPrimary = pbrMats["VRV_Mat_EmissiveCyan"];
+            Material matSecondary = pbrMats["VRV_Mat_EmissiveMagenta"];
+
+            GameObject root = new GameObject("VRVideo_ModConsole_CheckInDesk");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Check-In Desk Console");
+            }
+
+            AddModStyledBox(root.transform, "DeskTerm_Base", new Vector3(0.0f, 0.020f, 0.000f), new Vector3(1.16f, 0.040f, 0.16f), matDark, true, false);
+            AddModStyledBox(root.transform, "DeskTerm_BrassTrim", new Vector3(0.0f, 0.450f, 0.010f), new Vector3(1.16f, 0.840f, 0.042f), matBrass, false, false);
+            AddModStyledBox(root.transform, "DeskTerm_Backplate", new Vector3(0.0f, 0.450f, 0.022f), new Vector3(1.18f, 0.860f, 0.040f), matWood, false, false);
+            AddModStyledBox(root.transform, "DeskTerm_Face", new Vector3(0.0f, 0.450f, 0.000f), new Vector3(1.12f, 0.800f, 0.044f), matChassis, false, false);
+            AddModStyledBox(root.transform, "DeskTerm_DividerBar", new Vector3(0.0f, 0.268f, -0.023f), new Vector3(1.08f, 0.012f, 0.010f), matBrass, false, false);
+
+            CreateModWorldText(
+                root.transform,
+                "ArrivalMod_Title_TMP",
+                new Vector3(0.0f, 0.812f, -0.034f),
+                Quaternion.identity,
+                new Vector2(1.06f, 0.056f),
+                "CHECK-IN & STAFF PIN",
+                0.30f,
+                TextAlignmentOptions.Center,
+                new Color(0.99f, 0.87f, 0.56f, 1.0f),
+                true,
+                0.16f,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            TMP_Text headerStatus = CreateModWorldText(
+                root.transform,
+                "ArrivalMod_Status_TMP",
+                new Vector3(0.0f, 0.752f, -0.034f),
+                Quaternion.identity,
+                new Vector2(1.06f, 0.050f),
+                "Guest Check-In | Spawn Protection: OFF",
+                0.24f,
+                TextAlignmentOptions.Center,
+                new Color(0.84f, 0.96f, 1.0f, 1.0f),
+                true,
+                0.13f,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            GameObject guestPinRoot = new GameObject("GuestPinUnlock_Panel");
+            guestPinRoot.transform.SetParent(root.transform, false);
+
+            TMP_Text pinDisplay = CreateModWorldText(
+                guestPinRoot.transform,
+                "ArrivalMod_PinDisplay_TMP",
+                new Vector3(0.0f, 0.220f, -0.034f),
+                Quaternion.identity,
+                new Vector2(1.06f, 0.050f),
+                "STAFF PIN: [0] [0] [0] [0] - Tap D1+..D4+ then UNLOCK",
+                0.22f,
+                TextAlignmentOptions.Center,
+                new Color(0.98f, 0.92f, 0.72f, 1.0f),
+                true,
+                0.11f,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            string[] pinNames = new string[] { "PinBtn_D1", "PinBtn_D2", "PinBtn_D3", "PinBtn_D4", "PinBtn_Clear", "PinBtn_Unlock" };
+            string[] pinLabels = new string[] { "D1+", "D2+", "D3+", "D4+", "CLR", "UNLOCK" };
+            string[] pinPrompts = new string[] { "Increment PIN Digit 1", "Increment PIN Digit 2", "Increment PIN Digit 3", "Increment PIN Digit 4", "Clear PIN Entry", "Unlock Staff Access" };
+            int[] pinCodes = new int[] { 26, 26, 26, 26, 22, 23 };
+            int[] pinArgs = new int[] { 0, 1, 2, 3, 0, 0 };
+
+            for (int i = 0; i < pinNames.Length; i++)
+            {
+                float x = -0.435f + i * 0.174f;
+                TMP_Text unusedTmp;
+                Renderer unusedRend;
+                GameObject unusedOn;
+                GameObject unusedOff;
+                CreateModActionButton(
+                    guestPinRoot.transform,
+                    pinNames[i],
+                    new Vector3(x, 0.125f, -0.036f),
+                    new Vector3(0.160f, 0.072f, 0.028f),
+                    pinLabels[i],
+                    pinPrompts[i],
+                    pinCodes[i],
+                    pinArgs[i],
+                    null,
+                    i == 5 ? matPrimary : matSlate,
+                    matBrass,
+                    out unusedTmp,
+                    out unusedRend,
+                    false,
+                    null,
+                    null,
+                    false,
+                    out unusedOn,
+                    out unusedOff);
+            }
+
+            GameObject staffRoot = new GameObject("StaffOnlyControls_Arrival");
+            staffRoot.transform.SetParent(root.transform, false);
+
+            TMP_Text[] rowLabels = new TMP_Text[6];
+            Renderer[] rowHighlights = new Renderer[6];
+
+            for (int r = 0; r < 6; r++)
+            {
+                float ry = 0.675f - r * 0.058f;
+                GameObject unusedOn;
+                GameObject unusedOff;
+                CreateModActionButton(
+                    staffRoot.transform,
+                    "ArrivalRow_" + r,
+                    new Vector3(-0.275f, ry, -0.036f),
+                    new Vector3(0.490f, 0.050f, 0.024f),
+                    "-",
+                    "Select Player Row " + (r + 1),
+                    VRVideoModerationManager.ACTION_SELECT_ROW,
+                    r,
+                    null,
+                    matSlate,
+                    matBrass,
+                    out rowLabels[r],
+                    out rowHighlights[r],
+                    false,
+                    null,
+                    null,
+                    false,
+                    out unusedOn,
+                    out unusedOff);
+            }
+
+            TMP_Text unusedT;
+            Renderer unusedR;
+            GameObject uOn;
+            GameObject uOff;
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_PrevPage", new Vector3(-0.400f, 0.320f, -0.036f), new Vector3(0.235f, 0.052f, 0.024f), "Prev", "Previous Player Page", VRVideoModerationManager.ACTION_PAGE_PREV, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_NextPage", new Vector3(-0.150f, 0.320f, -0.036f), new Vector3(0.235f, 0.052f, 0.024f), "Next", "Next Player Page", VRVideoModerationManager.ACTION_PAGE_NEXT, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+
+            GameObject spawnIndOn;
+            GameObject spawnIndOff;
+            GameObject panicIndOn;
+            GameObject panicIndOff;
+
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_Approve", new Vector3(0.155f, 0.678f, -0.036f), new Vector3(0.245f, 0.056f, 0.028f), "Approve", "Approve Selected Guest", VRVideoModerationManager.ACTION_APPROVE_SELECTED, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_ApproveAll", new Vector3(0.415f, 0.678f, -0.036f), new Vector3(0.245f, 0.056f, 0.028f), "Appr All", "Approve All Waiting Guests", VRVideoModerationManager.ACTION_APPROVE_ALL_WAITING, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_ReturnSpawn", new Vector3(0.155f, 0.610f, -0.036f), new Vector3(0.245f, 0.056f, 0.028f), "To Spawn", "Return Selected To Spawn", VRVideoModerationManager.ACTION_RETURN_SELECTED_TO_SPAWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_StaffToggle", new Vector3(0.415f, 0.610f, -0.036f), new Vector3(0.245f, 0.056f, 0.028f), "Staff +/-", "Promote or Revoke Staff", VRVideoModerationManager.ACTION_PROMOTE_OR_REVOKE_SELECTED, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_SpawnProt", new Vector3(0.155f, 0.542f, -0.036f), new Vector3(0.245f, 0.056f, 0.028f), "Spawn Prot", "Toggle Spawn Protection", VRVideoModerationManager.ACTION_TOGGLE_SPAWN_PROTECTION, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matPrimary, false, out spawnIndOn, out spawnIndOff);
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_Panic", new Vector3(0.415f, 0.542f, -0.036f), new Vector3(0.245f, 0.056f, 0.028f), "Panic Lock", "Trigger Panic Lockdown", VRVideoModerationManager.ACTION_TRIGGER_PANIC_LOCKDOWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, false, out panicIndOn, out panicIndOff);
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_Release", new Vector3(0.155f, 0.474f, -0.036f), new Vector3(0.245f, 0.056f, 0.028f), "Release", "Release Panic Lockdown", VRVideoModerationManager.ACTION_RELEASE_PANIC_LOCKDOWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_Clipboard", new Vector3(0.415f, 0.474f, -0.036f), new Vector3(0.245f, 0.056f, 0.028f), "Clipboard", "Toggle Mod Clipboard", VRVideoModerationManager.ACTION_SUMMON_CLIPBOARD, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_BonkWarn", new Vector3(0.155f, 0.406f, -0.036f), new Vector3(0.245f, 0.056f, 0.028f), "Bonk Warn", "Comic BONK Warning (Selected Player)", VRVideoModerationManager.ACTION_WARN_BONK, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "ArrivalBtn_BanThreat", new Vector3(0.415f, 0.406f, -0.036f), new Vector3(0.245f, 0.056f, 0.028f), "Ban Threat", "Comic BAN THREAT Animation (Selected Player)", VRVideoModerationManager.ACTION_WARN_BAN_THREAT, 0, null, matSecondary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+
+            TMP_Text modeSummary = CreateModWorldText(
+                staffRoot.transform,
+                "ArrivalMod_ModeSummary_TMP",
+                new Vector3(0.285f, 0.322f, -0.034f),
+                Quaternion.identity,
+                new Vector2(0.50f, 0.055f),
+                "Booth: STAFF ONLY | Pens: OPEN | Pickups: OPEN",
+                0.20f,
+                TextAlignmentOptions.Center,
+                new Color(0.84f, 0.96f, 1.0f, 1.0f),
+                true,
+                0.10f,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            staffRoot.SetActive(false);
+
+            VRVideoModerationConsoleView view = root.AddUdonSharpComponent<VRVideoModerationConsoleView>();
+            view.headerStatusText = headerStatus;
+            view.rowLabels = rowLabels;
+            view.rowHighlightRenderers = rowHighlights;
+            view.pinDisplayText = pinDisplay;
+            view.modeSummaryText = modeSummary;
+            view.staffOnlyControlsRoot = staffRoot;
+            view.guestPinPanelRoot = guestPinRoot;
+            view.hideGuestPinWhenStaff = false;
+            view.spawnProtIndOn = spawnIndOn;
+            view.spawnProtIndOff = spawnIndOff;
+            view.panicIndOn = panicIndOn;
+            view.panicIndOff = panicIndOff;
+
+            SyncAllUdonProxies(root);
+            return root;
+        }
+
+        public static GameObject CreateModConsoleControlBoothPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
+            Material matWood = pbrMats["VRV_Mat_WalnutWood"];
+            Material matDark = pbrMats["VRV_Mat_AnodizedDark"];
+            Material matChassis = pbrMats["VRV_Mat_MatteChassis"];
+            Material matSlate = pbrMats["VRV_Mat_AcousticGrille"];
+            Material matBrass = pbrMats["VRV_Mat_SatinBrass"];
+            Material matPrimary = pbrMats["VRV_Mat_EmissiveCyan"];
+            Material matSecondary = pbrMats["VRV_Mat_EmissiveMagenta"];
+
+            GameObject root = new GameObject("VRVideo_ModConsole_ControlBooth");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Control Booth Console");
+            }
+
+            BuildModKioskFrame(root.transform, 1.66f, 1.66f, 1.44f, 2.04f, matWood, matDark, matChassis, matBrass, matPrimary);
+
+            CreateModWorldText(
+                root.transform,
+                "BoothMod_Title_TMP",
+                new Vector3(0.0f, 2.15f, -0.052f),
+                Quaternion.identity,
+                new Vector2(1.56f, 0.11f),
+                "HOST CONTROL BOOTH - SECURITY & MODERATION",
+                0.50f,
+                TextAlignmentOptions.Center,
+                new Color(0.99f, 0.87f, 0.56f, 1.0f),
+                true,
+                0.24f,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            TMP_Text headerStatus = CreateModWorldText(
+                root.transform,
+                "BoothMod_Status_TMP",
+                new Vector3(0.0f, 2.02f, -0.052f),
+                Quaternion.identity,
+                new Vector2(1.56f, 0.08f),
+                "Staff Console | Control Booth: STAFF ONLY",
+                0.34f,
+                TextAlignmentOptions.Center,
+                new Color(0.84f, 0.96f, 1.0f, 1.0f),
+                true,
+                0.16f,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            TMP_Text modeSummary = CreateModWorldText(
+                root.transform,
+                "BoothMod_ModeSummary_TMP",
+                new Vector3(0.0f, 1.92f, -0.052f),
+                Quaternion.identity,
+                new Vector2(1.56f, 0.07f),
+                "Spawn Prot: OFF | Pens: OPEN | Pickups: OPEN | Duck: OFF",
+                0.28f,
+                TextAlignmentOptions.Center,
+                new Color(0.96f, 0.92f, 0.78f, 1.0f),
+                true,
+                0.14f,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            GameObject staffRoot = new GameObject("StaffOnlyControls_ControlBooth");
+            staffRoot.transform.SetParent(root.transform, false);
+
+            TMP_Text[] rowLabels = new TMP_Text[6];
+            Renderer[] rowHighlights = new Renderer[6];
+            TMP_Text unusedT;
+            Renderer unusedR;
+            GameObject uOn;
+            GameObject uOff;
+
+            for (int r = 0; r < 6; r++)
+            {
+                float ry = 1.79f - r * 0.106f;
+                CreateModActionButton(
+                    staffRoot.transform,
+                    "BoothRow_" + r,
+                    new Vector3(-0.415f, ry, -0.060f),
+                    new Vector3(0.73f, 0.090f, 0.036f),
+                    "-",
+                    "Select Player Row " + (r + 1),
+                    VRVideoModerationManager.ACTION_SELECT_ROW,
+                    r,
+                    null,
+                    matSlate,
+                    matBrass,
+                    out rowLabels[r],
+                    out rowHighlights[r],
+                    false,
+                    null,
+                    null,
+                    false,
+                    out uOn,
+                    out uOff);
+            }
+
+            CreateModActionButton(staffRoot.transform, "BoothBtn_PrevPage", new Vector3(-0.600f, 1.145f, -0.060f), new Vector3(0.355f, 0.092f, 0.036f), "Prev Page", "Previous Player Page", VRVideoModerationManager.ACTION_PAGE_PREV, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_NextPage", new Vector3(-0.230f, 1.145f, -0.060f), new Vector3(0.355f, 0.092f, 0.036f), "Next Page", "Next Player Page", VRVideoModerationManager.ACTION_PAGE_NEXT, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+
+            TMP_Text pinDisplay = CreateModWorldText(
+                staffRoot.transform,
+                "BoothMod_PinDisplay_TMP",
+                new Vector3(-0.415f, 1.025f, -0.052f),
+                Quaternion.identity,
+                new Vector2(0.74f, 0.068f),
+                "STAFF PIN: [0][0][0][0] (Not Set)",
+                0.28f,
+                TextAlignmentOptions.Center,
+                new Color(0.98f, 0.90f, 0.64f, 1.0f),
+                true,
+                0.14f,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            for (int d = 0; d < 4; d++)
+            {
+                float dx = -0.690f + d * 0.183f;
+                CreateModActionButton(staffRoot.transform, "BoothPin_D" + (d + 1), new Vector3(dx, 0.915f, -0.060f), new Vector3(0.172f, 0.088f, 0.036f), "D" + (d + 1) + "+", "Increment PIN Digit " + (d + 1), VRVideoModerationManager.ACTION_PIN_INCREMENT_SLOT, d, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            }
+
+            CreateModActionButton(staffRoot.transform, "BoothPin_Set", new Vector3(-0.660f, 0.790f, -0.060f), new Vector3(0.235f, 0.092f, 0.036f), "Set PIN", "Save 4-Digit Staff PIN (Lead Staff)", VRVideoModerationManager.ACTION_PIN_SET, 0, null, matPrimary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothPin_Clear", new Vector3(-0.415f, 0.790f, -0.060f), new Vector3(0.235f, 0.092f, 0.036f), "Clear PIN", "Clear Saved Staff PIN (Lead Staff)", VRVideoModerationManager.ACTION_PIN_CLEAR_SAVED, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_Clip", new Vector3(-0.170f, 0.790f, -0.060f), new Vector3(0.235f, 0.092f, 0.036f), "Clipboard", "Toggle Mod Clipboard", VRVideoModerationManager.ACTION_SUMMON_CLIPBOARD, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+
+            GameObject spawnIndOn, spawnIndOff, boothIndOn, boothIndOff, pensIndOn, pensIndOff, pickupsIndOn, pickupsIndOff, duckIndOn, duckIndOff, panicIndOn, panicIndOff;
+
+            CreateModActionButton(staffRoot.transform, "BoothBtn_Approve", new Vector3(0.215f, 1.785f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Approve", "Approve Selected Guest", VRVideoModerationManager.ACTION_APPROVE_SELECTED, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_ApproveAll", new Vector3(0.605f, 1.785f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Approve All", "Approve All Waiting Guests", VRVideoModerationManager.ACTION_APPROVE_ALL_WAITING, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_ReturnSpawn", new Vector3(0.215f, 1.644f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Return Spawn", "Return Selected Guest To Spawn", VRVideoModerationManager.ACTION_RETURN_SELECTED_TO_SPAWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_StaffToggle", new Vector3(0.605f, 1.644f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Staff +/-", "Promote or Revoke Staff (Lead)", VRVideoModerationManager.ACTION_PROMOTE_OR_REVOKE_SELECTED, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_SpawnProt", new Vector3(0.215f, 1.503f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Spawn Prot", "Toggle Arrival Spawn Protection", VRVideoModerationManager.ACTION_TOGGLE_SPAWN_PROTECTION, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matPrimary, false, out spawnIndOn, out spawnIndOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_BoothLock", new Vector3(0.605f, 1.503f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Booth Lock", "Toggle Control Booth Staff-Only", VRVideoModerationManager.ACTION_TOGGLE_BOOTH_STAFF_ONLY, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, true, out boothIndOn, out boothIndOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_LockPens", new Vector3(0.215f, 1.362f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Lock QvPens", "Lock or Unlock All QvPens", VRVideoModerationManager.ACTION_TOGGLE_PENS_LOCK, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, false, out pensIndOn, out pensIndOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_LockPickups", new Vector3(0.605f, 1.362f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Lock Pickups", "Lock or Unlock World Pickups", VRVideoModerationManager.ACTION_TOGGLE_PICKUPS_LOCK, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, false, out pickupsIndOn, out pickupsIndOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_ResetAll", new Vector3(0.215f, 1.221f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Reset Pickups", "Global Reset All Pickups", VRVideoModerationManager.ACTION_GLOBAL_RESET_PICKUPS, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_CrowdDuck", new Vector3(0.605f, 1.221f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Crowd Duck", "Toggle Crowd Voice Ducking", VRVideoModerationManager.ACTION_TOGGLE_CROWD_DUCKING, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matPrimary, false, out duckIndOn, out duckIndOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_CycleNotice", new Vector3(0.215f, 1.080f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Cycle Notice", "Cycle Mod Broadcast Message", VRVideoModerationManager.ACTION_CYCLE_BROADCAST, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_SendNotice", new Vector3(0.605f, 1.080f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Send Notice", "Broadcast Selected Mod Notice", VRVideoModerationManager.ACTION_SEND_BROADCAST, 0, null, matPrimary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_PanicLock", new Vector3(0.215f, 0.939f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Panic Lock", "1-Click Panic Lockdown", VRVideoModerationManager.ACTION_TRIGGER_PANIC_LOCKDOWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, false, out panicIndOn, out panicIndOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_ReleaseLock", new Vector3(0.605f, 0.939f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Release Lock", "Release Panic Lockdown", VRVideoModerationManager.ACTION_RELEASE_PANIC_LOCKDOWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_BonkWarn", new Vector3(0.215f, 0.798f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Bonk Warn", "Comic BONK Warning (Selected Player)", VRVideoModerationManager.ACTION_WARN_BONK, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(staffRoot.transform, "BoothBtn_BanThreat", new Vector3(0.605f, 0.798f, -0.060f), new Vector3(0.37f, 0.108f, 0.036f), "Ban Threat", "Comic BAN THREAT Animation (Selected Player)", VRVideoModerationManager.ACTION_WARN_BAN_THREAT, 0, null, matSecondary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+
+            VRVideoModerationConsoleView view = root.AddUdonSharpComponent<VRVideoModerationConsoleView>();
+            view.headerStatusText = headerStatus;
+            view.rowLabels = rowLabels;
+            view.rowHighlightRenderers = rowHighlights;
+            view.pinDisplayText = pinDisplay;
+            view.modeSummaryText = modeSummary;
+            view.staffOnlyControlsRoot = staffRoot;
+            view.spawnProtIndOn = spawnIndOn;
+            view.spawnProtIndOff = spawnIndOff;
+            view.boothLockIndOn = boothIndOn;
+            view.boothLockIndOff = boothIndOff;
+            view.pensLockIndOn = pensIndOn;
+            view.pensLockIndOff = pensIndOff;
+            view.pickupsLockIndOn = pickupsIndOn;
+            view.pickupsLockIndOff = pickupsIndOff;
+            view.duckIndOn = duckIndOn;
+            view.duckIndOff = duckIndOff;
+            view.panicIndOn = panicIndOn;
+            view.panicIndOff = panicIndOff;
+
+            SyncAllUdonProxies(root);
+            return root;
+        }
+
+        public static GameObject CreateModHandheldAndWristbandPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
+            Material matWood = pbrMats["VRV_Mat_WalnutWood"];
+            Material matDark = pbrMats["VRV_Mat_AnodizedDark"];
+            Material matChassis = pbrMats["VRV_Mat_MatteChassis"];
+            Material matSlate = pbrMats["VRV_Mat_AcousticGrille"];
+            Material matBrass = pbrMats["VRV_Mat_SatinBrass"];
+            Material matPrimary = pbrMats["VRV_Mat_EmissiveCyan"];
+            Material matSecondary = pbrMats["VRV_Mat_EmissiveMagenta"];
+
+            GameObject root = new GameObject("VRVideo_Mod_HandheldAndWristband");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Handheld Clipboard & Wristband");
+            }
+
+            // 1. Grounded Clipboard Cradle Stand with non-solid toggle trigger
+            GameObject cradle = new GameObject("Mod_ClipboardCradle");
+            cradle.transform.SetParent(root.transform, false);
+            AddModStyledBox(cradle.transform, "Cradle_Plinth", new Vector3(0.0f, 0.030f, 0.0f), new Vector3(0.42f, 0.060f, 0.34f), matDark, true, false);
+            AddModStyledBox(cradle.transform, "Cradle_Post", new Vector3(0.0f, 0.500f, 0.02f), new Vector3(0.09f, 0.880f, 0.09f), matDark, false, false);
+            AddModStyledBox(cradle.transform, "Cradle_Collar", new Vector3(0.0f, 0.080f, 0.02f), new Vector3(0.13f, 0.040f, 0.13f), matBrass, false, false);
+            AddModStyledBox(cradle.transform, "Cradle_Shelf", new Vector3(0.0f, 0.945f, 0.0f), new Vector3(0.46f, 0.030f, 0.24f), matWood, false, false);
+            AddModStyledBox(cradle.transform, "Cradle_BrassLip", new Vector3(0.0f, 0.968f, -0.105f), new Vector3(0.44f, 0.024f, 0.020f), matBrass, false, false);
+
+            GameObject anchorGo = new GameObject("PortableClipboardHomeAnchor");
+            anchorGo.transform.SetParent(cradle.transform, false);
+            anchorGo.transform.localPosition = new Vector3(0.0f, 1.220f, -0.015f);
+            anchorGo.transform.localRotation = Quaternion.Euler(-16.0f, 0.0f, 0.0f);
+
+            GameObject cradleTriggerGo = new GameObject("Cradle_ToggleTrigger");
+            cradleTriggerGo.transform.SetParent(cradle.transform, false);
+            cradleTriggerGo.transform.localPosition = new Vector3(0.0f, 1.150f, 0.0f);
+            BoxCollider cradleTriggerCol = cradleTriggerGo.AddComponent<BoxCollider>();
+            cradleTriggerCol.isTrigger = true;
+            cradleTriggerCol.center = Vector3.zero;
+            cradleTriggerCol.size = new Vector3(0.48f, 0.56f, 0.36f);
+            VRVideoModerationActionButton cradleBtn = cradleTriggerGo.AddUdonSharpComponent<VRVideoModerationActionButton>();
+            cradleBtn.actionCode = VRVideoModerationManager.ACTION_TOGGLE_CLIPBOARD;
+            cradleBtn.actionArg = 0;
+            cradleBtn.promptText = "Toggle Mod Clipboard";
+            cradleBtn.InteractionText = "Toggle Mod Clipboard";
+            UdonBehaviour cradleBacking = UdonSharpEditorUtility.GetBackingUdonBehaviour(cradleBtn);
+            if (cradleBacking != null)
+            {
+                cradleBacking.interactText = "Toggle Mod Clipboard";
+                cradleBacking.proximity = 2.5f;
+                EditorUtility.SetDirty(cradleBacking);
+            }
+
+            // 2. Local Non-Synced VRCPickup Portable Mod Clipboard (0 VRCObjectSync -> up to 16 simultaneous Mods!)
+            GameObject clipboardGo = new GameObject("Mod_PortableClipboard");
+            clipboardGo.transform.SetParent(root.transform, false);
+            clipboardGo.transform.position = anchorGo.transform.position;
+            clipboardGo.transform.rotation = anchorGo.transform.rotation;
+
+            Rigidbody rb = clipboardGo.AddComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.useGravity = false;
+
+            BoxCollider gripCol = clipboardGo.AddComponent<BoxCollider>();
+            gripCol.isTrigger = false;
+            gripCol.center = new Vector3(0.0f, 0.01f, 0.018f);
+            gripCol.size = new Vector3(0.40f, 0.50f, 0.022f);
+
+            VRCPickup clipboardPickup = clipboardGo.AddComponent<VRCPickup>();
+            clipboardPickup.pickupable = true;
+            clipboardPickup.AutoHold = VRC_Pickup.AutoHoldMode.Yes;
+            clipboardPickup.orientation = VRC_Pickup.PickupOrientation.Any;
+            clipboardPickup.InteractionText = "Pick Up Staff Mod Clipboard";
+
+            AddModStyledBox(clipboardGo.transform, "Board_Wood", new Vector3(0.0f, 0.0f, 0.012f), new Vector3(0.40f, 0.50f, 0.020f), matWood, false, false);
+            AddModStyledBox(clipboardGo.transform, "Board_Face", new Vector3(0.0f, -0.012f, 0.000f), new Vector3(0.37f, 0.44f, 0.014f), matChassis, false, false);
+            AddModStyledBox(clipboardGo.transform, "Board_BrassClip", new Vector3(0.0f, 0.232f, -0.004f), new Vector3(0.14f, 0.044f, 0.026f), matBrass, false, false);
+
+            CreateModWorldText(clipboardGo.transform, "Clip_Title_TMP", new Vector3(0.0f, 0.194f, -0.016f), Quaternion.identity, new Vector2(0.35f, 0.032f), "STAFF MOD CLIPBOARD", 0.15f, TextAlignmentOptions.Center, new Color(0.99f, 0.87f, 0.56f, 1.0f), true, 0.08f, FontStyles.Bold, false, TextOverflowModes.Ellipsis);
+            TMP_Text clipHeader = CreateModWorldText(clipboardGo.transform, "Clip_Status_TMP", new Vector3(0.0f, 0.154f, -0.016f), Quaternion.identity, new Vector2(0.35f, 0.036f), "Staff Mobile Control", 0.12f, TextAlignmentOptions.Center, new Color(0.84f, 0.96f, 1.0f, 1.0f), true, 0.07f, FontStyles.Bold, false, TextOverflowModes.Ellipsis);
+            TMP_Text clipPlayerList = CreateModWorldText(clipboardGo.transform, "Clip_Player_TMP", new Vector3(0.0f, 0.106f, -0.016f), Quaternion.identity, new Vector2(0.35f, 0.046f), "Selected: None", 0.12f, TextAlignmentOptions.Center, new Color(0.98f, 0.96f, 0.90f, 1.0f), true, 0.07f, FontStyles.Bold, true, TextOverflowModes.Ellipsis);
+            TMP_Text clipModeSummary = CreateModWorldText(clipboardGo.transform, "Clip_Summary_TMP", new Vector3(0.0f, 0.062f, -0.016f), Quaternion.identity, new Vector2(0.35f, 0.032f), "Spawn:OFF | Pens:OPEN | Duck:OFF", 0.10f, TextAlignmentOptions.Center, new Color(0.96f, 0.90f, 0.72f, 1.0f), true, 0.06f, FontStyles.Bold, false, TextOverflowModes.Ellipsis);
+
+            TMP_Text unusedT;
+            Renderer unusedR;
+            GameObject uOn, uOff, spawnIndOn, spawnIndOff, pensIndOn, pensIndOff, duckIndOn, duckIndOff, panicIndOn, panicIndOff;
+
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_PrevPlr", new Vector3(-0.092f, 0.018f, -0.018f), new Vector3(0.170f, 0.044f, 0.018f), "Prev Plr", "Previous Player", VRVideoModerationManager.ACTION_SELECT_PREV_PLAYER, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_NextPlr", new Vector3(0.092f, 0.018f, -0.018f), new Vector3(0.170f, 0.044f, 0.018f), "Next Plr", "Next Player", VRVideoModerationManager.ACTION_SELECT_NEXT_PLAYER, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_Approve", new Vector3(-0.092f, -0.036f, -0.018f), new Vector3(0.170f, 0.044f, 0.018f), "Approve", "Approve Selected Guest", VRVideoModerationManager.ACTION_APPROVE_SELECTED, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_ToSpawn", new Vector3(0.092f, -0.036f, -0.018f), new Vector3(0.170f, 0.044f, 0.018f), "To Spawn", "Return Guest To Spawn", VRVideoModerationManager.ACTION_RETURN_SELECTED_TO_SPAWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_SpawnProt", new Vector3(-0.092f, -0.090f, -0.018f), new Vector3(0.170f, 0.044f, 0.018f), "Spawn Prot", "Toggle Spawn Protection", VRVideoModerationManager.ACTION_TOGGLE_SPAWN_PROTECTION, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matPrimary, false, out spawnIndOn, out spawnIndOff);
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_LockPens", new Vector3(0.092f, -0.090f, -0.018f), new Vector3(0.170f, 0.044f, 0.018f), "Lock Pens", "Toggle QvPens Lock", VRVideoModerationManager.ACTION_TOGGLE_PENS_LOCK, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, false, out pensIndOn, out pensIndOff);
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_CrowdDuck", new Vector3(-0.092f, -0.144f, -0.018f), new Vector3(0.170f, 0.044f, 0.018f), "Crowd Duck", "Toggle Crowd Ducking", VRVideoModerationManager.ACTION_TOGGLE_CROWD_DUCKING, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matPrimary, false, out duckIndOn, out duckIndOff);
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_Panic", new Vector3(0.092f, -0.144f, -0.018f), new Vector3(0.170f, 0.044f, 0.018f), "Panic Lock", "Trigger Panic Lockdown", VRVideoModerationManager.ACTION_TRIGGER_PANIC_LOCKDOWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, false, out panicIndOn, out panicIndOff);
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_BonkWarn", new Vector3(-0.092f, -0.198f, -0.018f), new Vector3(0.170f, 0.044f, 0.018f), "Bonk Warn", "Comic BONK Warning (Selected Player)", VRVideoModerationManager.ACTION_WARN_BONK, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_BanThreat", new Vector3(0.092f, -0.198f, -0.018f), new Vector3(0.170f, 0.044f, 0.018f), "Ban Threat", "Comic BAN THREAT Animation (Selected Player)", VRVideoModerationManager.ACTION_WARN_BAN_THREAT, 0, null, matSecondary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            CreateModActionButton(clipboardGo.transform, "ClipBtn_Hide", new Vector3(0.132f, 0.230f, -0.008f), new Vector3(0.088f, 0.024f, 0.018f), "Hide", "Stow / Hide Mod Clipboard", VRVideoModerationManager.ACTION_STOW_CLIPBOARD, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+
+            VRVideoModerationConsoleView clipView = clipboardGo.AddUdonSharpComponent<VRVideoModerationConsoleView>();
+            clipView.headerStatusText = clipHeader;
+            clipView.playerListText = clipPlayerList;
+            clipView.modeSummaryText = clipModeSummary;
+            clipView.spawnProtIndOn = spawnIndOn;
+            clipView.spawnProtIndOff = spawnIndOff;
+            clipView.pensLockIndOn = pensIndOn;
+            clipView.pensLockIndOff = pensIndOff;
+            clipView.duckIndOn = duckIndOn;
+            clipView.duckIndOff = duckIndOff;
+            clipView.panicIndOn = panicIndOn;
+            clipView.panicIndOff = panicIndOff;
+
+            clipboardGo.SetActive(false);
+
+            // 3. Active-Controller / Inactive-Visual Staff Wristband (Post-IK LateUpdate + KeyCode.M)
+            GameObject wristCtrlGo = new GameObject("Mod_StaffWristbandController");
+            wristCtrlGo.transform.SetParent(root.transform, false);
+
+            GameObject wristVisual = new GameObject("Mod_StaffWristband_Visual");
+            wristVisual.transform.SetParent(wristCtrlGo.transform, false);
+            wristVisual.transform.localPosition = new Vector3(0.0f, -20.0f, 0.0f);
+
+            const int cuffSides = 8;
+            const float cuffRadius = 0.052f;
+            const float ringRadius = 0.0545f;
+            for (int s = 0; s < cuffSides; s++)
+            {
+                float angDeg = s * (360.0f / cuffSides);
+                float rad = angDeg * Mathf.Deg2Rad;
+                float cx = Mathf.Sin(rad) * cuffRadius;
+                float cy = Mathf.Cos(rad) * cuffRadius;
+                Quaternion segRot = Quaternion.Euler(0.0f, 0.0f, -angDeg);
+
+                GameObject stave = AddModStyledBox(wristVisual.transform, "Cuff_Stave_" + s, new Vector3(cx, cy, 0.0f), new Vector3(0.044f, 0.009f, 0.056f), matChassis, false, false);
+                stave.transform.localRotation = segRot;
+                DisableShadows(stave);
+
+                float rx = Mathf.Sin(rad) * ringRadius;
+                float ry = Mathf.Cos(rad) * ringRadius;
+                GameObject ringB = AddModStyledBox(wristVisual.transform, "Cuff_BrassRingB_" + s, new Vector3(rx, ry, -0.025f), new Vector3(0.046f, 0.006f, 0.006f), matBrass, false, false);
+                ringB.transform.localRotation = segRot;
+                DisableShadows(ringB);
+
+                GameObject ringF = AddModStyledBox(wristVisual.transform, "Cuff_BrassRingF_" + s, new Vector3(rx, ry, 0.025f), new Vector3(0.046f, 0.006f, 0.006f), matBrass, false, false);
+                ringF.transform.localRotation = segRot;
+                DisableShadows(ringF);
+            }
+
+            GameObject badgeRim = AddModStyledBox(wristVisual.transform, "Badge_BrassRim", new Vector3(0.0f, 0.056f, 0.0f), new Vector3(0.056f, 0.010f, 0.046f), matBrass, false, false);
+            DisableShadows(badgeRim);
+            GameObject badgeFace = AddModStyledBox(wristVisual.transform, "Badge_ChassisFace", new Vector3(0.0f, 0.060f, 0.0f), new Vector3(0.050f, 0.008f, 0.040f), matChassis, false, false);
+            DisableShadows(badgeFace);
+
+            // TMP front faces -Z; +90 deg X rotates -Z to +Y outward from forearm!
+            CreateModWorldText(
+                wristVisual.transform,
+                "Badge_MOD_TMP",
+                new Vector3(0.0f, 0.068f, 0.004f),
+                Quaternion.Euler(90.0f, 0.0f, 0.0f),
+                new Vector2(0.044f, 0.024f),
+                "MOD",
+                0.15f,
+                TextAlignmentOptions.Center,
+                new Color(1.00f, 0.88f, 0.48f, 1.0f),
+                true,
+                0.06f,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            GameObject ledOpen = AddModStyledBox(wristVisual.transform, "WristLed_Open", new Vector3(0.0f, 0.066f, -0.013f), new Vector3(0.036f, 0.005f, 0.006f), matPrimary, false, false);
+            DisableShadows(ledOpen);
+            ledOpen.SetActive(false);
+
+            GameObject ledStowed = AddModStyledBox(wristVisual.transform, "WristLed_Stowed", new Vector3(0.0f, 0.066f, -0.013f), new Vector3(0.036f, 0.005f, 0.006f), matBrass, false, false);
+            DisableShadows(ledStowed);
+            ledStowed.SetActive(true);
+
+            GameObject interactZone = new GameObject("Wristband_InteractZone");
+            interactZone.transform.SetParent(wristVisual.transform, false);
+            BoxCollider wristCol = interactZone.AddComponent<BoxCollider>();
+            wristCol.isTrigger = true;
+            wristCol.center = new Vector3(0.0f, 0.055f, 0.0f);
+            wristCol.size = new Vector3(0.14f, 0.12f, 0.14f);
+
+            VRVideoModerationActionButton wristBtn = interactZone.AddUdonSharpComponent<VRVideoModerationActionButton>();
+            wristBtn.actionCode = VRVideoModerationManager.ACTION_TOGGLE_CLIPBOARD;
+            wristBtn.actionArg = 0;
+            wristBtn.promptText = "Toggle Mod Clipboard (Wristband)";
+            wristBtn.InteractionText = "Toggle Mod Clipboard (Wristband)";
+            UdonBehaviour wristBacking = UdonSharpEditorUtility.GetBackingUdonBehaviour(wristBtn);
+            if (wristBacking != null)
+            {
+                wristBacking.interactText = "Toggle Mod Clipboard (Wristband)";
+                wristBacking.proximity = 1.6f;
+                EditorUtility.SetDirty(wristBacking);
+            }
+
+            wristVisual.SetActive(false);
+
+            VRVideoStaffWristbandTracker tracker = wristCtrlGo.AddUdonSharpComponent<VRVideoStaffWristbandTracker>();
+            tracker.wristbandVisualRoot = wristVisual;
+            tracker.wristbandFollowTransform = wristVisual.transform;
+            tracker.ledOpenIndicator = ledOpen;
+            tracker.ledStowedIndicator = ledStowed;
+            tracker.desktopToggleKey = KeyCode.M;
+
+            SyncAllUdonProxies(root);
+            return root;
+        }
+
+        public static GameObject CreateModComicWarningRigPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
+            ClubLightshowAssetBundle lightAssets = EnsureClubLightshowAssets(dir);
+
+            Material matDark = pbrMats["VRV_Mat_AnodizedDark"];
+            Material matChassis = pbrMats["VRV_Mat_MatteChassis"];
+            Material matBrass = pbrMats["VRV_Mat_SatinBrass"];
+            Material matFx = AssetDatabase.GetBuiltinExtraResource<Material>("Default-ParticleSystem.mat");
+            if (matFx == null) matFx = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Particle.mat");
+            if (matFx == null) matFx = pbrMats["VRV_Mat_EmissiveCyan"];
+
+            GameObject fbxPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PackageModerationModelsDir + "/PROP_Mod_ComicHammers.fbx");
+            AudioClip bonkClip = AssetDatabase.LoadAssetAtPath<AudioClip>(PackageModerationAudioDir + "/SFX_Mod_BonkWarn.wav");
+            AudioClip banClip = AssetDatabase.LoadAssetAtPath<AudioClip>(PackageModerationAudioDir + "/SFX_Mod_BanThreat.wav");
+
+            GameObject root = new GameObject("VRVideo_Mod_ComicWarningRig");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Comic Warning Rig");
+            }
+
+            // Active empty parent so Udon Start() runs cleanly while visual child starts inactive (0 idle tris!)
+            GameObject controllerGo = new GameObject("Mod_WarningController");
+            controllerGo.transform.SetParent(root.transform, false);
+
+            GameObject rigGo = new GameObject("Mod_WarningRig");
+            rigGo.transform.SetParent(controllerGo.transform, false);
+            rigGo.transform.position = new Vector3(0.0f, -20.0f, 0.0f);
+
+            List<Renderer> crimsonPulse = new List<Renderer>(4);
+
+            // Tier 1: BONK WARN (BonkMalletPivot at Z=-0.42f so +28 deg X-pitch strikes head center!)
+            GameObject tier1Root = new GameObject("Tier1_BonkRoot");
+            tier1Root.transform.SetParent(rigGo.transform, false);
+
+            GameObject bonkPivot = new GameObject("BonkMalletPivot");
+            bonkPivot.transform.SetParent(tier1Root.transform, false);
+            bonkPivot.transform.localPosition = new Vector3(0.0f, 0.25f, -0.42f);
+            MountModComicSubmesh(fbxPrefab, bonkPivot.transform, "Comic_BonkMallet", pbrMats);
+
+            GameObject starCrownPivot = new GameObject("StarCrownPivot");
+            starCrownPivot.transform.SetParent(tier1Root.transform, false);
+            starCrownPivot.transform.localPosition = new Vector3(0.0f, 0.08f, 0.0f);
+            MountModComicSubmesh(fbxPrefab, starCrownPivot.transform, "Comic_StarCrown", pbrMats);
+
+            ParticleSystem bonkStars = CreateModBurstVfx(
+                tier1Root.transform,
+                "Particles_BonkStars",
+                new Vector3(0.0f, 0.14f, 0.0f),
+                24,
+                18,
+                new Color(1.00f, 0.86f, 0.26f, 0.95f),
+                new Color(1.00f, 0.96f, 0.62f, 1.00f),
+                1.4f,
+                2.8f,
+                0.10f,
+                0.22f,
+                matFx);
+
+            // Tier 2: BAN THREAT (BanHammerPivot at Z=-0.56f so +32 deg X-pitch slams head center!)
+            GameObject tier2Root = new GameObject("Tier2_BanRoot");
+            tier2Root.transform.SetParent(rigGo.transform, false);
+
+            GameObject banHammerPivot = new GameObject("BanHammerPivot");
+            banHammerPivot.transform.SetParent(tier2Root.transform, false);
+            banHammerPivot.transform.localPosition = new Vector3(0.0f, 0.32f, -0.56f);
+            Renderer banHammerRend = MountModComicSubmesh(fbxPrefab, banHammerPivot.transform, "Comic_BanHammer", pbrMats);
+            if (banHammerRend != null) crimsonPulse.Add(banHammerRend);
+
+            GameObject alarmHaloPivot = new GameObject("AlarmHaloPivot");
+            alarmHaloPivot.transform.SetParent(tier2Root.transform, false);
+            alarmHaloPivot.transform.localPosition = new Vector3(0.0f, 0.12f, 0.0f);
+            Renderer alarmHaloRend = MountModComicSubmesh(fbxPrefab, alarmHaloPivot.transform, "Comic_AlarmHalo", pbrMats);
+            if (alarmHaloRend != null) crimsonPulse.Add(alarmHaloRend);
+
+            // Unlit Crimson Spotlight Cone reusing VRV_Light_VolumetricCone.fbx + VRV_Mat_ClubLightBeam.mat (+0 mats!)
+            Dictionary<string, Material> coneOverrides = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            coneOverrides["VRV_Mat_EmissiveCyan"] = lightAssets.BeamMat;
+            GameObject banBeamGo = InstantiateModelWithSharedPbr(
+                "VRV_Light_VolumetricCone",
+                tier2Root.transform,
+                new Vector3(0.0f, 1.35f, 0.0f),
+                new Vector3(-90.0f, 0.0f, 0.0f),
+                dir,
+                false,
+                coneOverrides);
+            banBeamGo.name = "BanBeamCone";
+            banBeamGo.transform.localScale = new Vector3(0.55f, 0.55f, 0.85f);
+            Renderer[] coneRends = banBeamGo.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < coneRends.Length; i++)
+            {
+                coneRends[i].shadowCastingMode = ShadowCastingMode.Off;
+                coneRends[i].receiveShadows = false;
+                crimsonPulse.Add(coneRends[i]);
+            }
+
+            ParticleSystem banSparks = CreateModBurstVfx(
+                tier2Root.transform,
+                "Particles_BanSparks",
+                new Vector3(0.0f, 0.18f, 0.0f),
+                28,
+                24,
+                new Color(1.00f, 0.16f, 0.12f, 0.95f),
+                new Color(1.00f, 0.72f, 0.18f, 1.00f),
+                1.8f,
+                3.6f,
+                0.10f,
+                0.24f,
+                matFx);
+
+            // Billboard Plaque (front TMP faces local -Z)
+            GameObject plaqueRoot = new GameObject("BillboardPlaqueRoot");
+            plaqueRoot.transform.SetParent(rigGo.transform, false);
+            plaqueRoot.transform.localPosition = new Vector3(0.0f, 1.92f, 0.0f);
+
+            GameObject rimGo = AddModStyledBox(plaqueRoot.transform, "Plaque_GlowRim", new Vector3(0.0f, 0.0f, 0.008f), new Vector3(1.34f, 0.44f, 0.028f), pbrMats["VRV_Mat_EmissiveCyan"], false, false);
+            DisableShadows(rimGo);
+            Renderer plaqueFrameRend = rimGo != null ? rimGo.GetComponent<Renderer>() : null;
+            AddModStyledBox(plaqueRoot.transform, "Plaque_Back", new Vector3(0.0f, 0.0f, 0.016f), new Vector3(1.30f, 0.40f, 0.024f), matDark, false, false);
+            AddModStyledBox(plaqueRoot.transform, "Plaque_Face", new Vector3(0.0f, 0.0f, 0.000f), new Vector3(1.26f, 0.36f, 0.036f), matChassis, false, false);
+
+            TMP_Text plaqueTitle = CreateModWorldText(plaqueRoot.transform, "Plaque_Title_TMP", new Vector3(0.0f, 0.075f, -0.024f), Quaternion.identity, new Vector2(1.18f, 0.15f), "BONK! - STAFF WARNING", 0.76f, TextAlignmentOptions.Center, new Color(1.00f, 0.86f, 0.26f, 1.0f), true, 0.26f, FontStyles.Bold, false, TextOverflowModes.Ellipsis);
+            TMP_Text plaqueSub = CreateModWorldText(plaqueRoot.transform, "Plaque_Sub_TMP", new Vector3(0.0f, -0.072f, -0.024f), Quaternion.identity, new Vector2(1.18f, 0.14f), "Please Follow World Rules!", 0.56f, TextAlignmentOptions.Center, new Color(0.98f, 0.96f, 0.92f, 1.0f), true, 0.20f, FontStyles.Bold, false, TextOverflowModes.Ellipsis);
+
+            GameObject audioGo = new GameObject("WarningAudio3D");
+            audioGo.transform.SetParent(rigGo.transform, false);
+            AudioSource warningAudio = audioGo.AddComponent<AudioSource>();
+            warningAudio.playOnAwake = false;
+            warningAudio.loop = false;
+            warningAudio.spatialBlend = 1.0f;
+            warningAudio.minDistance = 4.0f;
+            warningAudio.maxDistance = 28.0f;
+            warningAudio.rolloffMode = AudioRolloffMode.Logarithmic;
+            warningAudio.volume = 0.85f;
+            if (bonkClip != null) warningAudio.clip = bonkClip;
+
+            rigGo.SetActive(false);
+
+            VRVideoModerationWarningAnimator anim = controllerGo.AddUdonSharpComponent<VRVideoModerationWarningAnimator>();
+            anim.warningRigRoot = rigGo;
+            anim.tier1BonkRoot = tier1Root;
+            anim.bonkMalletPivot = bonkPivot.transform;
+            anim.starCrownPivot = starCrownPivot.transform;
+            anim.bonkStarsVfx = bonkStars;
+            anim.tier2BanRoot = tier2Root;
+            anim.banHammerPivot = banHammerPivot.transform;
+            anim.alarmHaloPivot = alarmHaloPivot.transform;
+            anim.banBeamCone = banBeamGo.transform;
+            anim.banSparksVfx = banSparks;
+            anim.crimsonPulseRenderers = crimsonPulse.ToArray();
+            anim.billboardPlaqueRoot = plaqueRoot.transform;
+            anim.plaqueTitleText = plaqueTitle;
+            anim.plaqueSubText = plaqueSub;
+            anim.plaqueFrameRenderer = plaqueFrameRend;
+            anim.warningAudio3D = warningAudio;
+            anim.bonkSfxClip = bonkClip;
+            anim.banThreatSfxClip = banClip;
+
+            SyncAllUdonProxies(root);
+            return root;
+        }
+
+        public static GameObject CreateModStaffBarrierAndBannerPrefabObject(string assetsDir, bool registerUndo = false)
+        {
+            string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
+            Dictionary<string, Material> pbrMats = EnsureSharedPbrMaterials(dir);
+            Material matDark = pbrMats["VRV_Mat_AnodizedDark"];
+            Material matChassis = pbrMats["VRV_Mat_MatteChassis"];
+            Material matBrass = pbrMats["VRV_Mat_SatinBrass"];
+            Material matGlass = pbrMats["VRV_Mat_DarkGlass"];
+
+            GameObject root = new GameObject("VRVideo_Mod_StaffBarrier_And_Banner");
+            if (registerUndo)
+            {
+                Undo.RegisterCreatedObjectUndo(root, "Create VR-Video Staff Barrier & Broadcast Banner");
+            }
+
+            // 1. Retractable Spawn Gate Barrier (starts SetActive(false)!)
+            GameObject spawnGate = BuildModBarrierDoor(root.transform, "SpawnGate_Barrier", new Vector3(0.0f, 0.0f, -2.5f), 3.20f, 2.80f, "CHECK-IN REQUIRED", matDark, matChassis, matBrass, matGlass);
+            spawnGate.SetActive(false);
+
+            // 2. Host Control Booth Staff Barrier Door
+            BuildModBarrierDoor(root.transform, "ControlBooth_StaffBarrier", new Vector3(0.0f, 0.0f, 2.5f), 3.20f, 2.80f, "STAFF ONLY - HOST CONTROL BOOTH", matDark, matChassis, matBrass, matGlass);
+
+            // 3. Scalable Trigger Bounds Volumes (Gizmo-resizable in Scene!)
+            GameObject spawnBoxGo = new GameObject("SpawnSafeZone_Box");
+            spawnBoxGo.transform.SetParent(root.transform, false);
+            spawnBoxGo.transform.localPosition = new Vector3(0.0f, 0.0f, -5.0f);
+            BoxCollider spawnBox = spawnBoxGo.AddComponent<BoxCollider>();
+            spawnBox.isTrigger = true;
+            spawnBox.center = new Vector3(0.0f, 2.0f, 0.0f);
+            spawnBox.size = new Vector3(10.0f, 4.0f, 6.0f);
+
+            GameObject boothBoxGo = new GameObject("ControlBooth_Box");
+            boothBoxGo.transform.SetParent(root.transform, false);
+            boothBoxGo.transform.localPosition = new Vector3(0.0f, 0.0f, 5.5f);
+            BoxCollider boothBox = boothBoxGo.AddComponent<BoxCollider>();
+            boothBox.isTrigger = true;
+            boothBox.center = new Vector3(0.0f, 2.0f, 0.0f);
+            boothBox.size = new Vector3(6.0f, 4.0f, 5.5f);
+
+            // 4. Overhead Broadcast / Creator Lockdown Banner (starts SetActive(false) -> 0 idle tris!)
+            GameObject banner = new GameObject("Mod_BroadcastBanner");
+            banner.transform.SetParent(root.transform, false);
+            banner.transform.localPosition = new Vector3(0.0f, 3.20f, 0.0f);
+            AddModStyledBox(banner.transform, "Banner_Housing", new Vector3(0.0f, 0.0f, 0.025f), new Vector3(3.54f, 0.74f, 0.050f), matDark, false, false);
+            AddModStyledBox(banner.transform, "Banner_BrassRim", new Vector3(0.0f, 0.0f, 0.010f), new Vector3(3.46f, 0.67f, 0.036f), matBrass, false, false);
+            AddModStyledBox(banner.transform, "Banner_Face", new Vector3(0.0f, 0.0f, 0.002f), new Vector3(3.40f, 0.62f, 0.032f), matChassis, false, false);
+
+            CreateModWorldText(
+                banner.transform,
+                "ModBanner_TMP",
+                new Vector3(0.0f, 0.0f, -0.026f),
+                Quaternion.identity,
+                new Vector2(3.22f, 0.50f),
+                "VR-VIDEO - STAFF NOTICE",
+                0.78f,
+                TextAlignmentOptions.Center,
+                new Color(1.0f, 0.90f, 0.56f, 1.0f),
+                true,
+                0.28f,
+                FontStyles.Bold,
+                true,
+                TextOverflowModes.Ellipsis);
+
+            banner.SetActive(false);
+
+            return root;
+        }
+
+        // ---- 1-Click Auto-Attach Scene Wiring for Moderation Suite ----
+
+        private void CreateCompleteModerationSuiteInScene()
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            VRVideoModerationManager modMgr = EnsureSceneModerationManager(_targetCore);
+
+            GameObject desk = InstantiatePackagePrefabOrFallback("VRVideo_ModConsole_CheckInDesk", () => CreateModConsoleCheckInDeskPrefabObject(GeneratedAssetsDir, false));
+            Undo.RegisterCreatedObjectUndo(desk, "Create Check-In Desk Console");
+            desk.transform.position = new Vector3(-2.6f, 0.0f, -2.0f);
+
+            GameObject booth = InstantiatePackagePrefabOrFallback("VRVideo_ModConsole_ControlBooth", () => CreateModConsoleControlBoothPrefabObject(GeneratedAssetsDir, false));
+            Undo.RegisterCreatedObjectUndo(booth, "Create Control Booth Console");
+            booth.transform.position = new Vector3(2.8f, 0.0f, 1.8f);
+
+            GameObject handheld = InstantiatePackagePrefabOrFallback("VRVideo_Mod_HandheldAndWristband", () => CreateModHandheldAndWristbandPrefabObject(GeneratedAssetsDir, false));
+            Undo.RegisterCreatedObjectUndo(handheld, "Create Handheld Clipboard & Wristband");
+            handheld.transform.position = new Vector3(-3.8f, 0.0f, -2.0f);
+
+            GameObject warnRig = InstantiatePackagePrefabOrFallback("VRVideo_Mod_ComicWarningRig", () => CreateModComicWarningRigPrefabObject(GeneratedAssetsDir, false));
+            Undo.RegisterCreatedObjectUndo(warnRig, "Create Comic Warning Rig");
+            warnRig.transform.position = Vector3.zero;
+
+            GameObject barrier = InstantiatePackagePrefabOrFallback("VRVideo_Mod_StaffBarrier_And_Banner", () => CreateModStaffBarrierAndBannerPrefabObject(GeneratedAssetsDir, false));
+            Undo.RegisterCreatedObjectUndo(barrier, "Create Staff Barrier & Banner");
+            barrier.transform.position = new Vector3(0.0f, 0.0f, 3.0f);
+
+            AutoWireSceneModerationSubsystems(modMgr);
+            if (_targetCore != null)
+            {
+                AttachModerationManagerToCore(modMgr, _targetCore);
+            }
+
+            Selection.activeGameObject = modMgr.gameObject;
+            _lastStatus = "Spawned complete 6-piece Moderation Suite and 1-Click Auto-Attached to " +
+                (_targetCore != null ? _targetCore.gameObject.name : "scene") + ".";
+        }
+
+        private void CreateModerationCoreInScene()
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            GameObject obj = InstantiatePackagePrefabOrFallback("VRVideo_Moderation_Core", () => CreateModerationCorePrefabObject(GeneratedAssetsDir, false));
+            Undo.RegisterCreatedObjectUndo(obj, "Create Moderation Core");
+            obj.transform.position = new Vector3(-3.0f, 0.0f, 0.0f);
+            VRVideoModerationManager modMgr = obj.GetComponentInChildren<VRVideoModerationManager>(true);
+            if (modMgr != null)
+            {
+                AutoWireSceneModerationSubsystems(modMgr);
+                if (_targetCore != null) AttachModerationManagerToCore(modMgr, _targetCore);
+            }
+            Selection.activeGameObject = obj;
+            _lastStatus = "Created VRVideo_Moderation_Core and auto-attached to scene.";
+        }
+
+        private void CreateModConsoleCheckInDeskInScene()
+        {
+            SpawnAndAttachModerationAddonInScene("VRVideo_ModConsole_CheckInDesk", () => CreateModConsoleCheckInDeskPrefabObject(GeneratedAssetsDir, false), new Vector3(-2.4f, 0.0f, -1.8f));
+        }
+
+        private void CreateModConsoleControlBoothInScene()
+        {
+            SpawnAndAttachModerationAddonInScene("VRVideo_ModConsole_ControlBooth", () => CreateModConsoleControlBoothPrefabObject(GeneratedAssetsDir, false), new Vector3(2.8f, 0.0f, 1.8f));
+        }
+
+        private void CreateModHandheldAndWristbandInScene()
+        {
+            SpawnAndAttachModerationAddonInScene("VRVideo_Mod_HandheldAndWristband", () => CreateModHandheldAndWristbandPrefabObject(GeneratedAssetsDir, false), new Vector3(-3.6f, 0.0f, -1.8f));
+        }
+
+        private void CreateModComicWarningRigInScene()
+        {
+            SpawnAndAttachModerationAddonInScene("VRVideo_Mod_ComicWarningRig", () => CreateModComicWarningRigPrefabObject(GeneratedAssetsDir, false), Vector3.zero);
+        }
+
+        private void CreateModStaffBarrierAndBannerInScene()
+        {
+            SpawnAndAttachModerationAddonInScene("VRVideo_Mod_StaffBarrier_And_Banner", () => CreateModStaffBarrierAndBannerPrefabObject(GeneratedAssetsDir, false), new Vector3(0.0f, 0.0f, 3.0f));
+        }
+
+        private void SpawnAndAttachModerationAddonInScene(string prefabName, Func<GameObject> fallbackFactory, Vector3 spawnPos)
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            GameObject addon = InstantiatePackagePrefabOrFallback(prefabName, fallbackFactory);
+            Undo.RegisterCreatedObjectUndo(addon, "Create " + prefabName);
+            addon.transform.position = spawnPos;
+
+            VRVideoModerationManager modMgr = EnsureSceneModerationManager(_targetCore);
+            AutoWireSceneModerationSubsystems(modMgr);
+            if (_targetCore != null)
+            {
+                AttachModerationManagerToCore(modMgr, _targetCore);
+            }
+
+            Selection.activeGameObject = addon;
+            _lastStatus = "Created " + prefabName + " and auto-attached to " + modMgr.gameObject.name +
+                (_targetCore != null ? (" -> " + _targetCore.gameObject.name + ".") : ".");
+        }
+
+        private void AutoAttachSceneModerationButtonClicked()
+        {
+            if (_targetCore == null) AutoDetectAndLinkAudioLink();
+            VRVideoModerationManager modMgr = FindObjectOfType<VRVideoModerationManager>(true);
+            if (modMgr == null)
+            {
+                modMgr = EnsureSceneModerationManager(_targetCore);
+            }
+
+            AutoWireSceneModerationSubsystems(modMgr);
+            if (_targetCore != null)
+            {
+                AttachModerationManagerToCore(modMgr, _targetCore);
+            }
+            _lastStatus = "Auto-attached " + modMgr.gameObject.name + " to " +
+                (_targetCore != null ? _targetCore.gameObject.name : "scene") + " (creatorEventListeners[], Layer-2 ControlPanelCanvas/VenueTheme lockout, muteAudioSources[]).";
+        }
+
+        public static VRVideoModerationManager EnsureSceneModerationManager(VRVideoPlayerCore core)
+        {
+            VRVideoModerationManager existing = FindObjectOfType<VRVideoModerationManager>(true);
+            if (existing != null)
+            {
+                if (core != null) AttachModerationManagerToCore(existing, core);
+                return existing;
+            }
+
+            GameObject mgrObj = InstantiatePackagePrefabOrFallback("VRVideo_Moderation_Core", () => CreateModerationCorePrefabObject(GeneratedAssetsDir, false));
+            Undo.RegisterCreatedObjectUndo(mgrObj, "Create VRVideo_Moderation_Core");
+            mgrObj.transform.position = new Vector3(-3.0f, 0.0f, 0.0f);
+            VRVideoModerationManager modMgr = mgrObj.GetComponentInChildren<VRVideoModerationManager>(true);
+            if (modMgr != null && core != null)
+            {
+                AttachModerationManagerToCore(modMgr, core);
+            }
+            return modMgr;
+        }
+
+        public static void AttachModerationManagerToCore(VRVideoModerationManager modMgr, VRVideoPlayerCore core)
+        {
+            if (modMgr == null || core == null) return;
+            Undo.RecordObject(modMgr, "Attach Moderation Manager to Core");
+            Undo.RecordObject(core, "Register Moderation Manager on Core");
+
+            modMgr.vrVideoCore = core;
+            core.moderationManager = modMgr;
+
+            List<UdonSharpBehaviour> eventListeners = new List<UdonSharpBehaviour>();
+            if (core.creatorEventListeners != null)
+            {
+                for (int i = 0; i < core.creatorEventListeners.Length; i++)
+                {
+                    if (core.creatorEventListeners[i] != null && !eventListeners.Contains(core.creatorEventListeners[i]))
+                    {
+                        eventListeners.Add(core.creatorEventListeners[i]);
+                    }
+                }
+            }
+            if (!eventListeners.Contains(modMgr))
+            {
+                eventListeners.Add(modMgr);
+            }
+            core.creatorEventListeners = eventListeners.ToArray();
+
+            CollectControlBoothLockoutTargets(modMgr, core);
+
+            UdonSharpEditorUtility.CopyProxyToUdon(modMgr);
+            UdonSharpEditorUtility.CopyProxyToUdon(core);
+            EditorUtility.SetDirty(modMgr);
+            EditorUtility.SetDirty(core);
+        }
+
+        public static void CollectControlBoothLockoutTargets(VRVideoModerationManager modMgr, VRVideoPlayerCore core)
+        {
+            if (modMgr == null) return;
+
+            List<GraphicRaycaster> raycasters = new List<GraphicRaycaster>();
+            List<Collider> colliders = new List<Collider>();
+            List<UdonBehaviour> udons = new List<UdonBehaviour>();
+            List<AudioSource> muteSources = new List<AudioSource>();
+
+            if (modMgr.controlBoothGraphicRaycasters != null) raycasters.AddRange(modMgr.controlBoothGraphicRaycasters);
+            if (modMgr.controlBoothColliders != null) colliders.AddRange(modMgr.controlBoothColliders);
+            if (modMgr.controlBoothUdonBehaviours != null) udons.AddRange(modMgr.controlBoothUdonBehaviours);
+            if (modMgr.muteAudioSources != null) muteSources.AddRange(modMgr.muteAudioSources);
+
+            UdonBehaviour modMgrBacking = UdonSharpEditorUtility.GetBackingUdonBehaviour(modMgr);
+
+            List<Transform> scanRoots = new List<Transform>();
+            if (core != null)
+            {
+                Transform ctrlCanvas = FindDescendantTransform(core.transform, "ControlPanelCanvas");
+                if (ctrlCanvas != null) scanRoots.Add(ctrlCanvas);
+                Transform ctrlDeck = FindDescendantTransform(core.transform, "VRVideo_ControlDeck");
+                if (ctrlDeck != null) scanRoots.Add(ctrlDeck);
+
+                AudioSource[] coreAudios = core.GetComponentsInChildren<AudioSource>(true);
+                for (int i = 0; i < coreAudios.Length; i++)
+                {
+                    if (coreAudios[i] != null && !muteSources.Contains(coreAudios[i]))
+                    {
+                        muteSources.Add(coreAudios[i]);
+                    }
+                }
+            }
+
+            VRVideoVenueThemeDriver[] themeDrivers = FindObjectsOfType<VRVideoVenueThemeDriver>(true);
+            for (int i = 0; i < themeDrivers.Length; i++)
+            {
+                if (themeDrivers[i] != null && !scanRoots.Contains(themeDrivers[i].transform))
+                {
+                    scanRoots.Add(themeDrivers[i].transform);
+                }
+            }
+
+            VRVideoPortableRemote[] portables = FindObjectsOfType<VRVideoPortableRemote>(true);
+            for (int i = 0; i < portables.Length; i++)
+            {
+                if (portables[i] != null && !scanRoots.Contains(portables[i].transform))
+                {
+                    scanRoots.Add(portables[i].transform);
+                }
+            }
+
+            VRVideoModerationConsoleView[] views = FindObjectsOfType<VRVideoModerationConsoleView>(true);
+            for (int i = 0; i < views.Length; i++)
+            {
+                if (views[i] != null && views[i].gameObject.name.IndexOf("ControlBooth", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (!scanRoots.Contains(views[i].transform))
+                    {
+                        scanRoots.Add(views[i].transform);
+                    }
+                }
+            }
+
+            for (int r = 0; r < scanRoots.Count; r++)
+            {
+                Transform target = scanRoots[r];
+                if (target == null) continue;
+
+                GraphicRaycaster[] rcs = target.GetComponentsInChildren<GraphicRaycaster>(true);
+                for (int i = 0; i < rcs.Length; i++)
+                {
+                    if (rcs[i] != null && !raycasters.Contains(rcs[i])) raycasters.Add(rcs[i]);
+                }
+
+                Collider[] cols = target.GetComponentsInChildren<Collider>(true);
+                for (int i = 0; i < cols.Length; i++)
+                {
+                    Collider c = cols[i];
+                    if (c == null || colliders.Contains(c)) continue;
+                    string cname = c.gameObject.name;
+                    if (cname.IndexOf("Floor", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        cname.IndexOf("Wall", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        cname.IndexOf("Plinth", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        continue;
+                    }
+                    colliders.Add(c);
+                }
+
+                UdonBehaviour[] ubs = target.GetComponentsInChildren<UdonBehaviour>(true);
+                for (int i = 0; i < ubs.Length; i++)
+                {
+                    UdonBehaviour ub = ubs[i];
+                    if (ub != null && ub != modMgrBacking && !udons.Contains(ub))
+                    {
+                        udons.Add(ub);
+                    }
+                }
+            }
+
+            modMgr.controlBoothGraphicRaycasters = raycasters.ToArray();
+            modMgr.controlBoothColliders = colliders.ToArray();
+            modMgr.controlBoothUdonBehaviours = udons.ToArray();
+            modMgr.muteAudioSources = muteSources.ToArray();
+        }
+
+        public static void AutoWireSceneModerationSubsystems(VRVideoModerationManager modMgr)
+        {
+            if (modMgr == null) return;
+            Undo.RecordObject(modMgr, "Auto-Wire Moderation Subsystems");
+
+            VRVideoModerationWarningAnimator warnAnim = FindObjectOfType<VRVideoModerationWarningAnimator>(true);
+            if (warnAnim != null)
+            {
+                modMgr.warningAnimator = warnAnim;
+            }
+
+            VRVideoStaffWristbandTracker wristband = FindObjectOfType<VRVideoStaffWristbandTracker>(true);
+            if (wristband != null)
+            {
+                modMgr.staffWristband = wristband;
+                Undo.RecordObject(wristband, "Wire Wristband Manager");
+                wristband.moderationManager = modMgr;
+                UdonSharpEditorUtility.CopyProxyToUdon(wristband);
+                EditorUtility.SetDirty(wristband);
+            }
+
+            VRVideoModerationConsoleView[] views = FindObjectsOfType<VRVideoModerationConsoleView>(true);
+            if (views != null && views.Length > 0)
+            {
+                modMgr.consoleViews = views;
+            }
+
+            VRVideoModerationActionButton[] buttons = FindObjectsOfType<VRVideoModerationActionButton>(true);
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                if (buttons[i] != null)
+                {
+                    Undo.RecordObject(buttons[i], "Wire Moderation Action Button");
+                    buttons[i].manager = modMgr;
+                    UdonSharpEditorUtility.CopyProxyToUdon(buttons[i]);
+                    EditorUtility.SetDirty(buttons[i]);
+                }
+            }
+
+            GameObject clipGo = GameObject.Find("Mod_PortableClipboard");
+            if (clipGo == null)
+            {
+                VRVideoModerationConsoleView[] allViews = FindObjectsOfType<VRVideoModerationConsoleView>(true);
+                for (int i = 0; i < allViews.Length; i++)
+                {
+                    if (allViews[i] != null && allViews[i].gameObject.name == "Mod_PortableClipboard")
+                    {
+                        clipGo = allViews[i].gameObject;
+                        break;
+                    }
+                }
+            }
+            if (clipGo != null)
+            {
+                modMgr.portableClipboardPickup = clipGo.GetComponent<VRCPickup>();
+                modMgr.staffOnlyObjects = new GameObject[] { clipGo };
+                if (clipGo.transform.parent != null)
+                {
+                    Transform anchor = FindDescendantTransform(clipGo.transform.parent, "PortableClipboardHomeAnchor");
+                    if (anchor != null) modMgr.portableClipboardHomeAnchor = anchor;
+                }
+            }
+
+            Transform[] allTransforms = FindObjectsOfType<Transform>(true);
+            List<GameObject> boothBarriers = new List<GameObject>();
+            List<GameObject> bannerRoots = new List<GameObject>();
+            List<TMP_Text> bannerTexts = new List<TMP_Text>();
+            List<Renderer> bannerRenderers = new List<Renderer>();
+
+            for (int i = 0; i < allTransforms.Length; i++)
+            {
+                Transform tf = allTransforms[i];
+                if (tf == null) continue;
+                string n = tf.name;
+
+                if (n == "SpawnGate_Barrier")
+                {
+                    modMgr.spawnGateBarrier = tf.gameObject;
+                }
+                else if (n == "ControlBooth_StaffBarrier" && !boothBarriers.Contains(tf.gameObject))
+                {
+                    boothBarriers.Add(tf.gameObject);
+                }
+                else if (n == "SpawnSafeZone_Box")
+                {
+                    BoxCollider bc = tf.GetComponent<BoxCollider>();
+                    if (bc != null) modMgr.spawnSafeZoneBox = bc;
+                }
+                else if (n == "ControlBooth_Box")
+                {
+                    BoxCollider bc = tf.GetComponent<BoxCollider>();
+                    if (bc != null) modMgr.controlBoothBox = bc;
+                }
+                else if (n == "Mod_BroadcastBanner" && !bannerRoots.Contains(tf.gameObject))
+                {
+                    bannerRoots.Add(tf.gameObject);
+                    TMP_Text tmp = tf.GetComponentInChildren<TMP_Text>(true);
+                    if (tmp != null) bannerTexts.Add(tmp);
+                    Transform faceTf = tf.Find("Banner_Face");
+                    Renderer faceR = faceTf != null ? faceTf.GetComponent<Renderer>() : null;
+                    if (faceR != null) bannerRenderers.Add(faceR);
+                }
+            }
+
+            if (boothBarriers.Count > 0) modMgr.controlBoothBarrierObjects = boothBarriers.ToArray();
+            if (bannerRoots.Count > 0)
+            {
+                modMgr.broadcastBannerRoots = bannerRoots.ToArray();
+                modMgr.broadcastBannerTexts = bannerTexts.ToArray();
+                modMgr.broadcastBannerBgRenderers = bannerRenderers.ToArray();
+            }
+
+            UdonSharpEditorUtility.CopyProxyToUdon(modMgr);
+            EditorUtility.SetDirty(modMgr);
+        }
+
+        // ---- Moderation Prefab Geometry & Component Helpers ----
+
+        private static Transform FindDescendantTransform(Transform root, string targetName)
+        {
+            if (root == null) return null;
+            if (root.name == targetName) return root;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                Transform found = FindDescendantTransform(root.GetChild(i), targetName);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static void DisableShadows(GameObject go)
+        {
+            if (go == null) return;
+            Renderer r = go.GetComponent<Renderer>();
+            if (r != null)
+            {
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+        }
+
+        private static GameObject AddModStyledBox(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            Vector3 localScale,
+            Material material,
+            bool keepCollider,
+            bool isTriggerCollider)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = localScale;
+
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            if (mr != null && material != null)
+            {
+                mr.sharedMaterial = material;
+            }
+
+            Collider col = go.GetComponent<Collider>();
+            if (col != null)
+            {
+                if (!keepCollider)
+                {
+                    DestroyImmediate(col);
+                }
+                else
+                {
+                    col.isTrigger = isTriggerCollider;
+                }
+            }
+
+            return go;
+        }
+
+        private static TMP_Text CreateModWorldText(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            Quaternion localRot,
+            Vector2 rectSize,
+            string text,
+            float fontSize,
+            TextAlignmentOptions alignment,
+            Color color,
+            bool enableAutoSizing,
+            float fontSizeMin,
+            FontStyles fontStyle,
+            bool enableWordWrapping,
+            TextOverflowModes overflowMode)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = localRot;
+            go.transform.localScale = Vector3.one;
+
+            TextMeshPro tmp = go.AddComponent<TextMeshPro>();
+            TMP_FontAsset font = ResolveTmpFont();
+            if (font != null) tmp.font = font;
+            tmp.text = text;
+            tmp.fontSize = fontSize;
+            tmp.enableAutoSizing = enableAutoSizing;
+            tmp.fontSizeMin = Mathf.Min(fontSizeMin, fontSize);
+            tmp.fontSizeMax = fontSize;
+            tmp.fontStyle = fontStyle;
+            tmp.alignment = alignment;
+            tmp.color = color;
+            tmp.enableWordWrapping = enableWordWrapping;
+            tmp.overflowMode = overflowMode;
+            tmp.margin = new Vector4(0.012f, 0.005f, 0.012f, 0.005f);
+
+            RectTransform rt = tmp.rectTransform;
+            if (rt != null)
+            {
+                rt.sizeDelta = rectSize;
+            }
+
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+            }
+
+            return tmp;
+        }
+
+        private static GameObject CreateModActionButton(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            Vector3 buttonSize,
+            string labelText,
+            string promptText,
+            int actionCode,
+            int actionArg,
+            VRVideoModerationManager manager,
+            Material matFace,
+            Material matBrassRim,
+            out TMP_Text labelTmp,
+            out Renderer faceRenderer,
+            bool addStatusLed,
+            Material matLedOff,
+            Material matLedOn,
+            bool initialLedOn,
+            out GameObject ledOnObj,
+            out GameObject ledOffObj)
+        {
+            ledOnObj = null;
+            ledOffObj = null;
+
+            GameObject btnRoot = new GameObject(name);
+            btnRoot.transform.SetParent(parent, false);
+            btnRoot.transform.localPosition = localPos;
+            btnRoot.transform.localRotation = Quaternion.identity;
+            btnRoot.transform.localScale = Vector3.one;
+
+            BoxCollider col = btnRoot.AddComponent<BoxCollider>();
+            col.center = Vector3.zero;
+            col.size = buttonSize;
+            col.isTrigger = true;
+
+            float rimZ = buttonSize.z * 0.16f;
+            AddModStyledBox(
+                btnRoot.transform,
+                "Button_Rim",
+                new Vector3(0.0f, 0.0f, rimZ),
+                new Vector3(buttonSize.x + 0.016f, buttonSize.y + 0.016f, Mathf.Max(0.018f, buttonSize.z * 0.56f)),
+                matBrassRim,
+                false,
+                false);
+
+            GameObject face = AddModStyledBox(btnRoot.transform, "Button_Face", Vector3.zero, buttonSize, matFace, false, false);
+            faceRenderer = face.GetComponent<Renderer>();
+
+            float textOffsetX = 0.0f;
+            float textWidth = buttonSize.x - 0.025f;
+            if (addStatusLed && matLedOff != null && matLedOn != null)
+            {
+                float ledX = -buttonSize.x * 0.5f + 0.028f;
+                float ledH = Mathf.Min(buttonSize.y * 0.62f, 0.072f);
+                float ledW = Mathf.Min(buttonSize.x * 0.10f, 0.024f);
+                float frontZ = -buttonSize.z * 0.5f;
+                ledOffObj = AddModStyledBox(btnRoot.transform, name + "_LedOff", new Vector3(ledX, 0.0f, frontZ - 0.004f), new Vector3(ledW, ledH, 0.008f), matLedOff, false, false);
+                ledOnObj = AddModStyledBox(btnRoot.transform, name + "_LedOn", new Vector3(ledX, 0.0f, frontZ - 0.007f), new Vector3(ledW, ledH, 0.010f), matLedOn, false, false);
+                ledOnObj.SetActive(initialLedOn);
+                ledOffObj.SetActive(!initialLedOn);
+                textOffsetX = 0.018f;
+                textWidth = Mathf.Max(0.06f, buttonSize.x - 0.056f);
+            }
+
+            float textZ = -buttonSize.z * 0.5f - 0.012f;
+            float maxFont = Mathf.Clamp(buttonSize.y * 3.1f, 0.14f, 0.44f);
+            float minFont = Mathf.Clamp(buttonSize.y * 1.4f, 0.08f, 0.22f);
+            labelTmp = CreateModWorldText(
+                btnRoot.transform,
+                name + "_TMP",
+                new Vector3(textOffsetX, 0.0f, textZ),
+                Quaternion.identity,
+                new Vector2(textWidth, buttonSize.y * 0.80f),
+                labelText,
+                maxFont,
+                TextAlignmentOptions.Center,
+                new Color(0.98f, 0.96f, 0.90f, 1.0f),
+                true,
+                minFont,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            VRVideoModerationActionButton btnProxy = btnRoot.AddUdonSharpComponent<VRVideoModerationActionButton>();
+            btnProxy.manager = manager;
+            btnProxy.actionCode = actionCode;
+            btnProxy.actionArg = actionArg;
+            btnProxy.promptText = promptText;
+            btnProxy.InteractionText = promptText;
+
+            UdonBehaviour backing = UdonSharpEditorUtility.GetBackingUdonBehaviour(btnProxy);
+            if (backing != null)
+            {
+                backing.interactText = promptText;
+                backing.proximity = 2.5f;
+                EditorUtility.SetDirty(backing);
+            }
+
+            return btnRoot;
+        }
+
+        private static void BuildModKioskFrame(
+            Transform parent,
+            float panelW,
+            float panelH,
+            float panelCenterY,
+            float headerDividerY,
+            Material matWood,
+            Material matDark,
+            Material matChassis,
+            Material matBrass,
+            Material matAccent)
+        {
+            float postX = panelW * 0.5f + 0.055f;
+            float topY = panelCenterY + panelH * 0.5f;
+            float hoodBaseY = topY + 0.045f;
+
+            AddModStyledBox(parent, "Kiosk_Plinth", new Vector3(0.0f, 0.06f, 0.0f), new Vector3(panelW + 0.22f, 0.12f, 0.38f), matDark, true, false);
+            AddModStyledBox(parent, "Kiosk_Sill", new Vector3(0.0f, 0.145f, 0.0f), new Vector3(panelW + 0.16f, 0.05f, 0.30f), matDark, false, false);
+
+            float postH = Mathf.Max(0.50f, topY - 0.12f);
+            float postCenterY = 0.12f + postH * 0.5f;
+            AddModStyledBox(parent, "Kiosk_PostL", new Vector3(-postX, postCenterY, 0.0f), new Vector3(0.095f, postH, 0.105f), matDark, false, false);
+            AddModStyledBox(parent, "Kiosk_PostR", new Vector3(postX, postCenterY, 0.0f), new Vector3(0.095f, postH, 0.105f), matDark, false, false);
+            AddModStyledBox(parent, "Kiosk_CollarLowL", new Vector3(-postX, 0.21f, 0.0f), new Vector3(0.115f, 0.045f, 0.125f), matBrass, false, false);
+            AddModStyledBox(parent, "Kiosk_CollarLowR", new Vector3(postX, 0.21f, 0.0f), new Vector3(0.115f, 0.045f, 0.125f), matBrass, false, false);
+            AddModStyledBox(parent, "Kiosk_CollarHighL", new Vector3(-postX, topY - 0.05f, 0.0f), new Vector3(0.115f, 0.045f, 0.125f), matBrass, false, false);
+            AddModStyledBox(parent, "Kiosk_CollarHighR", new Vector3(postX, topY - 0.05f, 0.0f), new Vector3(0.115f, 0.045f, 0.125f), matBrass, false, false);
+
+            AddModStyledBox(parent, "Kiosk_HeaderBeam", new Vector3(0.0f, hoodBaseY, 0.0f), new Vector3(panelW + 0.24f, 0.075f, 0.16f), matWood, false, false);
+            AddModStyledBox(parent, "Kiosk_CorbelL", new Vector3(-(postX - 0.05f), topY - 0.08f, -0.085f), new Vector3(0.055f, 0.11f, 0.13f), matWood, false, false);
+            AddModStyledBox(parent, "Kiosk_CorbelR", new Vector3((postX - 0.05f), topY - 0.08f, -0.085f), new Vector3(0.055f, 0.11f, 0.13f), matWood, false, false);
+
+            GameObject roofFront = AddModStyledBox(parent, "Kiosk_RoofSlopeFront", new Vector3(0.0f, hoodBaseY + 0.092f, -0.105f), new Vector3(panelW + 0.30f, 0.042f, 0.23f), matDark, false, false);
+            roofFront.transform.localRotation = Quaternion.Euler(-16.0f, 0.0f, 0.0f);
+            GameObject roofBack = AddModStyledBox(parent, "Kiosk_RoofSlopeBack", new Vector3(0.0f, hoodBaseY + 0.092f, 0.105f), new Vector3(panelW + 0.30f, 0.042f, 0.23f), matDark, false, false);
+            roofBack.transform.localRotation = Quaternion.Euler(16.0f, 0.0f, 0.0f);
+            AddModStyledBox(parent, "Kiosk_RoofRidge", new Vector3(0.0f, hoodBaseY + 0.142f, 0.0f), new Vector3(panelW + 0.32f, 0.052f, 0.072f), matWood, false, false);
+            AddModStyledBox(parent, "Kiosk_AccentStrip", new Vector3(0.0f, hoodBaseY - 0.025f, -0.105f), new Vector3(panelW - 0.08f, 0.018f, 0.024f), matAccent, false, false);
+
+            AddModStyledBox(parent, "Kiosk_OuterFrame", new Vector3(0.0f, panelCenterY, 0.006f), new Vector3(panelW + 0.04f, panelH + 0.04f, 0.064f), matDark, false, false);
+            AddModStyledBox(parent, "Kiosk_BrassRim", new Vector3(0.0f, panelCenterY, -0.014f), new Vector3(panelW, panelH, 0.044f), matBrass, false, false);
+            AddModStyledBox(parent, "Kiosk_ChassisPlaque", new Vector3(0.0f, panelCenterY, -0.020f), new Vector3(panelW - 0.046f, panelH - 0.046f, 0.040f), matChassis, false, false);
+            AddModStyledBox(parent, "Kiosk_HeaderDivider", new Vector3(0.0f, headerDividerY, -0.044f), new Vector3(panelW - 0.14f, 0.010f, 0.008f), matBrass, false, false);
+        }
+
+        private static GameObject BuildModBarrierDoor(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            float width,
+            float height,
+            string signText,
+            Material matDark,
+            Material matChassis,
+            Material matBrass,
+            Material matGlass)
+        {
+            GameObject door = new GameObject(name);
+            door.transform.SetParent(parent, false);
+            door.transform.localPosition = localPos;
+            door.transform.localRotation = Quaternion.identity;
+
+            BoxCollider col = door.AddComponent<BoxCollider>();
+            col.isTrigger = false;
+            col.center = new Vector3(0.0f, height * 0.5f, 0.0f);
+            col.size = new Vector3(width + 0.04f, height, 0.14f);
+
+            float frameThick = 0.09f;
+            AddModStyledBox(door.transform, "Frame_Left", new Vector3(-width * 0.5f + frameThick * 0.5f, height * 0.5f, 0.0f), new Vector3(frameThick, height, 0.10f), matDark, false, false);
+            AddModStyledBox(door.transform, "Frame_Right", new Vector3(width * 0.5f - frameThick * 0.5f, height * 0.5f, 0.0f), new Vector3(frameThick, height, 0.10f), matDark, false, false);
+            AddModStyledBox(door.transform, "Frame_Top", new Vector3(0.0f, height - frameThick * 0.5f, 0.0f), new Vector3(width, frameThick, 0.10f), matDark, false, false);
+            AddModStyledBox(door.transform, "Frame_Bottom", new Vector3(0.0f, 0.045f, 0.0f), new Vector3(width, 0.09f, 0.10f), matDark, false, false);
+            AddModStyledBox(door.transform, "Glass_SecurityLeaf", new Vector3(0.0f, height * 0.5f, 0.0f), new Vector3(width - 0.16f, height - 0.16f, 0.03f), matGlass, false, false);
+            AddModStyledBox(door.transform, "Brass_CrossBar", new Vector3(0.0f, 1.18f, -0.055f), new Vector3(width - 0.24f, 0.06f, 0.03f), matBrass, false, false);
+
+            AddModStyledBox(door.transform, "Sign_BrassRim", new Vector3(0.0f, 1.85f, -0.056f), new Vector3(1.88f, 0.42f, 0.022f), matBrass, false, false);
+            AddModStyledBox(door.transform, "Sign_ChassisFace", new Vector3(0.0f, 1.85f, -0.062f), new Vector3(1.82f, 0.36f, 0.022f), matChassis, false, false);
+            CreateModWorldText(
+                door.transform,
+                "Sign_TMP",
+                new Vector3(0.0f, 1.85f, -0.085f),
+                Quaternion.identity,
+                new Vector2(1.74f, 0.30f),
+                signText,
+                0.56f,
+                TextAlignmentOptions.Center,
+                new Color(1.0f, 0.86f, 0.48f, 1.0f),
+                true,
+                0.24f,
+                FontStyles.Bold,
+                false,
+                TextOverflowModes.Ellipsis);
+
+            return door;
+        }
+
+        private static Renderer MountModComicSubmesh(
+            GameObject fbxPrefab,
+            Transform pivotParent,
+            string meshChildName,
+            Dictionary<string, Material> pbrMats)
+        {
+            if (fbxPrefab == null || pivotParent == null) return null;
+            Transform srcTr = FindDescendantTransform(fbxPrefab.transform, meshChildName);
+            if (srcTr == null) return null;
+
+            MeshFilter srcMf = srcTr.GetComponent<MeshFilter>();
+            MeshRenderer srcMr = srcTr.GetComponent<MeshRenderer>();
+            if (srcMf == null || srcMf.sharedMesh == null) return null;
+
+            GameObject visual = new GameObject(meshChildName);
+            visual.transform.SetParent(pivotParent, false);
+            visual.transform.localPosition = srcTr.localPosition;
+            visual.transform.localRotation = srcTr.localRotation;
+            visual.transform.localScale = srcTr.localScale;
+
+            MeshFilter mf = visual.AddComponent<MeshFilter>();
+            mf.sharedMesh = srcMf.sharedMesh;
+
+            MeshRenderer mr = visual.AddComponent<MeshRenderer>();
+            Material fallbackMat = pbrMats["VRV_Mat_SatinBrass"];
+            Material[] srcMats = srcMr != null ? srcMr.sharedMaterials : null;
+            if (srcMats != null && srcMats.Length > 0)
+            {
+                Material[] mapped = new Material[srcMats.Length];
+                for (int i = 0; i < srcMats.Length; i++)
+                {
+                    string rawName = srcMats[i] != null ? srcMats[i].name : "";
+                    string cleanName = rawName.Replace(" (Instance)", "").Trim();
+                    int dotIdx = cleanName.IndexOf('.');
+                    if (dotIdx > 0) cleanName = cleanName.Substring(0, dotIdx);
+
+                    if (cleanName.IndexOf("Cedar", StringComparison.OrdinalIgnoreCase) >= 0) mapped[i] = pbrMats["VRV_Mat_WalnutWood"];
+                    else if (cleanName.IndexOf("DarkTimber", StringComparison.OrdinalIgnoreCase) >= 0) mapped[i] = pbrMats["VRV_Mat_AnodizedDark"];
+                    else if (cleanName.IndexOf("Brass", StringComparison.OrdinalIgnoreCase) >= 0) mapped[i] = pbrMats["VRV_Mat_SatinBrass"];
+                    else if (cleanName.IndexOf("Basalt", StringComparison.OrdinalIgnoreCase) >= 0) mapped[i] = pbrMats["VRV_Mat_MatteChassis"];
+                    else if (cleanName.IndexOf("Lantern", StringComparison.OrdinalIgnoreCase) >= 0) mapped[i] = pbrMats["VRV_Mat_EmissiveCyan"];
+                    else if (cleanName.IndexOf("BrandSecondary", StringComparison.OrdinalIgnoreCase) >= 0) mapped[i] = pbrMats["VRV_Mat_EmissiveMagenta"];
+                    else mapped[i] = fallbackMat;
+                }
+                mr.sharedMaterials = mapped;
+            }
+            else
+            {
+                mr.sharedMaterial = fallbackMat;
+            }
+
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            return mr;
+        }
+
+        private static ParticleSystem CreateModBurstVfx(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            int maxParticles,
+            int burstCount,
+            Color colorMin,
+            Color colorMax,
+            float startSpeedMin,
+            float startSpeedMax,
+            float startSizeMin,
+            float startSizeMax,
+            Material sharedFxMat)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+
+            ParticleSystem ps = go.AddComponent<ParticleSystem>();
+            ParticleSystem.MainModule main = ps.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.duration = 0.90f;
+            main.maxParticles = Mathf.Clamp(maxParticles, 8, 32);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.45f, 0.85f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(startSpeedMin, startSpeedMax);
+            main.startSize = new ParticleSystem.MinMaxCurve(startSizeMin, startSizeMax);
+            main.startColor = new ParticleSystem.MinMaxGradient(colorMin, colorMax);
+            main.gravityModifier = 0.55f;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+
+            ParticleSystem.EmissionModule emission = ps.emission;
+            emission.enabled = true;
+            emission.rateOverTime = 0.0f;
+            emission.SetBursts(new ParticleSystem.Burst[] { new ParticleSystem.Burst(0.0f, (short)burstCount) });
+
+            ParticleSystem.ShapeModule shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = 0.22f;
+
+            ParticleSystem.CollisionModule col = ps.collision;
+            col.enabled = false;
+            ParticleSystem.SubEmittersModule sub = ps.subEmitters;
+            sub.enabled = false;
+            ParticleSystem.LightsModule lights = ps.lights;
+            lights.enabled = false;
+            ParticleSystem.TrailModule trails = ps.trails;
+            trails.enabled = false;
+
+            ParticleSystemRenderer psr = go.GetComponent<ParticleSystemRenderer>();
+            if (psr != null)
+            {
+                if (sharedFxMat != null) psr.sharedMaterial = sharedFxMat;
+                psr.shadowCastingMode = ShadowCastingMode.Off;
+                psr.receiveShadows = false;
+                psr.lightProbeUsage = LightProbeUsage.Off;
+                psr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            }
+
+            return ps;
         }
 
         private static void SaveStandaloneAddonPrefab(string prefabName, Func<GameObject> factory)

@@ -29,6 +29,9 @@ RemoteLightshowPreset = Literal["inherit", "auto", "rave", "laser", "chill", "st
 RemoteStereoMode = Literal["inherit", "2d", "sbs", "over_under"]
 RemoteAspectMode = Literal["inherit", "auto", "16:9", "21:9", "4:3", "9:16", "fill"]
 RemoteAmbilightPreset = Literal["inherit", "off", "subtle", "vivid"]
+ModerationMatchMode = Literal["hash", "plain"]
+RoomModerationToggle = Literal["inherit", "on", "off"]
+RoomGroupControlMode = Literal["inherit", "open", "staff_only", "lead_only"]
 ErrorCode = Literal[
     "INVALID_URL",
     "SLOT_NOT_FOUND",
@@ -67,6 +70,30 @@ class ClientDefaults(BaseModel):
     catalogRefreshSeconds: int = Field(default=300, ge=30, le=86400)
     audioVisualizerEnabled: bool = True
     audioExtensions: list[str] = Field(default_factory=lambda: list(DEFAULT_AUDIO_EXTENSIONS))
+
+
+class ModerationPolicyPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    spawnProtectionDefault: bool = False
+    controlBoothStaffOnlyDefault: bool = True
+    masterFallbackAllowed: bool = True
+    allowLocalPinUnlock: bool = True
+    worldShutdown: bool = False
+    shutdownMessage: str = Field(default="", max_length=160)
+
+
+class ModerationConfigPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    revision: int = Field(default=0, ge=0)
+    matchMode: ModerationMatchMode = "hash"
+    hashSalt: str = Field(default="", max_length=64)
+    policy: ModerationPolicyPayload = Field(default_factory=ModerationPolicyPayload)
+    leadStaff: list[str] = Field(default_factory=list)
+    staff: list[str] = Field(default_factory=list)
+    vipAutoApprove: list[str] = Field(default_factory=list)
+    blockedUsers: list[str] = Field(default_factory=list)
 
 
 class RemoteConfigPayload(BaseModel):
@@ -109,6 +136,8 @@ class RemoteConfigPayload(BaseModel):
     crossPlatformPrewarmEnabled: bool = True
     worldProfileSlug: str = ""
     profileDefaultServerListId: str = ""
+    features: dict[str, Any] = Field(default_factory=lambda: {"remoteModerationEnabled": True})
+    moderation: ModerationConfigPayload = Field(default_factory=ModerationConfigPayload)
 
 
 class ChapterItem(BaseModel):

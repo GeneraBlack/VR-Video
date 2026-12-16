@@ -1,0 +1,318 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.RegularExpressions;
+using VRVideo;
+using Xunit;
+
+namespace VRVideoCore.Tests
+{
+    public class VRVideoModerationTests
+    {
+        private static readonly string[] ModerationScriptNames = new string[]
+        {
+            "VRVideoModerationManager.cs",
+            "VRVideoModerationWarningAnimator.cs",
+            "VRVideoModerationConsoleView.cs",
+            "VRVideoStaffWristbandTracker.cs",
+            "VRVideoModerationActionButton.cs"
+        };
+
+        [Fact]
+        public void ModerationScriptsArePureAsciiAndUdonSharpSafe()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string modDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Moderation");
+            string setupWinPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Editor", "VRVideoSetupWindow.cs");
+
+            foreach (string scriptName in ModerationScriptNames)
+            {
+                string path = Path.Combine(modDir, scriptName);
+                Assert.True(File.Exists(path), "Missing ported moderation script: " + path);
+                Assert.True(File.Exists(path + ".meta"), "Missing .meta file: " + path + ".meta");
+
+                byte[] rawBytes = File.ReadAllBytes(path);
+                foreach (byte b in rawBytes)
+                {
+                    Assert.True(b <= 127, scriptName + " contains non-ASCII byte: " + b);
+                }
+
+                string src = File.ReadAllText(path);
+                Assert.Contains("namespace VRVideo", src);
+                Assert.DoesNotContain("FurWorld.Runtime", src);
+                Assert.DoesNotContain("ResortModerationManager", src);
+                Assert.DoesNotContain("PickupRespawnManager", src);
+                Assert.DoesNotContain("ArenaEventHostController", src);
+
+                Assert.False(Regex.IsMatch(src, @"\bforeach\s*\("), scriptName + " must not use foreach (Zero-GC UdonSharp)");
+                Assert.False(Regex.IsMatch(src, @"\bSystem\.Linq\b"), scriptName + " must not use LINQ");
+                Assert.False(Regex.IsMatch(src, @"\bList\s*<"), scriptName + " must not use List<T>");
+                Assert.False(Regex.IsMatch(src, @"\bToLowerInvariant\b"), scriptName + " must not use ToLowerInvariant");
+                Assert.False(Regex.IsMatch(src, @"\bStringComparison\."), scriptName + " must not use StringComparison");
+                Assert.False(Regex.IsMatch(src, @"\bArray\.Resize\b"), scriptName + " must not use Array.Resize");
+                Assert.False(Regex.IsMatch(src, @"\bout\s+_\b"), scriptName + " must not use out _ discards");
+                Assert.False(Regex.IsMatch(src, @"(?<![A-Za-z0-9_])Shader\.PropertyToID\("), scriptName + " must not use Shader.PropertyToID");
+            }
+
+            byte[] setupBytes = File.ReadAllBytes(setupWinPath);
+            foreach (byte b in setupBytes)
+            {
+                Assert.True(b <= 127, "VRVideoSetupWindow.cs contains non-ASCII byte: " + b);
+            }
+        }
+
+        [Fact]
+        public void ModerationAssetsAndUniqueMetaGuidsExist()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string pkgRoot = Path.Combine(repoRoot, "packages", "com.vrvideo.player");
+            string modDir = Path.Combine(pkgRoot, "Runtime", "Moderation");
+
+            string[] requiredAssets = new string[]
+            {
+                Path.Combine(modDir, "Models", "PROP_Mod_ComicHammers.fbx"),
+                Path.Combine(modDir, "Models", "PROP_Mod_ComicHammers.fbx.meta"),
+                Path.Combine(modDir, "Audio", "SFX_Mod_BonkWarn.wav"),
+                Path.Combine(modDir, "Audio", "SFX_Mod_BonkWarn.wav.meta"),
+                Path.Combine(modDir, "Audio", "SFX_Mod_BanThreat.wav"),
+                Path.Combine(modDir, "Audio", "SFX_Mod_BanThreat.wav.meta")
+            };
+
+            foreach (string assetPath in requiredAssets)
+            {
+                Assert.True(File.Exists(assetPath), "Missing moderation asset: " + assetPath);
+                Assert.True(new FileInfo(assetPath).Length > 0, "Empty moderation asset: " + assetPath);
+            }
+
+            var seenGuids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string metaPath in Directory.GetFiles(pkgRoot, "*.meta", SearchOption.AllDirectories))
+            {
+                string text = File.ReadAllText(metaPath);
+                Match m = Regex.Match(text, @"(?m)^guid:\s*([0-9a-fA-F]{32})\s*$");
+                Assert.True(m.Success, "Missing 32-hex GUID in " + metaPath);
+                string guid = m.Groups[1].Value.ToLowerInvariant();
+                Assert.False(seenGuids.ContainsKey(guid), "Duplicate GUID " + guid + " in " + metaPath);
+                seenGuids[guid] = metaPath;
+            }
+        }
+
+        [Fact]
+        public void ModerationManagerPreservesAll27ActionCodesAndSecurityUpgrades()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string mgrPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Moderation", "VRVideoModerationManager.cs");
+            string src = File.ReadAllText(mgrPath);
+
+            Assert.Contains("[UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]", src);
+
+            // All action constants preserved
+            string[] requiredConstants = new string[]
+            {
+                "public const int ACTION_PAGE_PREV = 1;",
+                "public const int ACTION_PAGE_NEXT = 2;",
+                "public const int ACTION_SELECT_ROW = 3;",
+                "public const int ACTION_SELECT_PREV_PLAYER = 4;",
+                "public const int ACTION_SELECT_NEXT_PLAYER = 5;",
+                "public const int ACTION_TOGGLE_SPAWN_PROTECTION = 10;",
+                "public const int ACTION_APPROVE_SELECTED = 11;",
+                "public const int ACTION_APPROVE_ALL_WAITING = 12;",
+                "public const int ACTION_RETURN_SELECTED_TO_SPAWN = 13;",
+                "public const int ACTION_PROMOTE_OR_REVOKE_SELECTED = 20;",
+                "public const int ACTION_PIN_DIGIT = 21;",
+                "public const int ACTION_PIN_CLEAR = 22;",
+                "public const int ACTION_PIN_UNLOCK_STAFF = 23;",
+                "public const int ACTION_PIN_SET = 24;",
+                "public const int ACTION_PIN_CLEAR_SAVED = 25;",
+                "public const int ACTION_PIN_INCREMENT_SLOT = 26;",
+                "public const int ACTION_TOGGLE_BOOTH_STAFF_ONLY = 30;",
+                "public const int ACTION_TOGGLE_PENS_LOCK = 40;",
+                "public const int ACTION_TOGGLE_PICKUPS_LOCK = 41;",
+                "public const int ACTION_GLOBAL_RESET_PICKUPS = 42;",
+                "public const int ACTION_TOGGLE_CROWD_DUCKING = 43;",
+                "public const int ACTION_CYCLE_BROADCAST = 44;",
+                "public const int ACTION_SEND_BROADCAST = 45;",
+                "public const int ACTION_TRIGGER_PANIC_LOCKDOWN = 46;",
+                "public const int ACTION_RELEASE_PANIC_LOCKDOWN = 47;",
+                "public const int ACTION_SUMMON_CLIPBOARD = 48;",
+                "public const int ACTION_TOGGLE_CLIPBOARD = 49;",
+                "public const int ACTION_WARN_BONK = 50;",
+                "public const int ACTION_WARN_BAN_THREAT = 51;",
+                "public const int ACTION_STOW_CLIPBOARD = 52;"
+            };
+            foreach (string c in requiredConstants)
+            {
+                Assert.Contains(c, src);
+            }
+
+            // Upgrade 1: Optional scalable BoxCollider trigger bounds with Vector3 fallback
+            Assert.Contains("public BoxCollider spawnSafeZoneBox;", src);
+            Assert.Contains("public BoxCollider controlBoothBox;", src);
+            Assert.Contains("box.transform.InverseTransformPoint(worldPos)", src);
+            Assert.Contains("IsPointInsideBounds(worldPos, controlBoothBoundsMin, controlBoothBoundsMax)", src);
+            Assert.Contains("IsPointInsideBounds(worldPos, spawnSafeBoundsMin, spawnSafeBoundsMax)", src);
+
+            // Upgrade 2: OnOwnershipRequest strictly rejects non-staff
+            Assert.Matches(
+                @"public override bool OnOwnershipRequest\(VRCPlayerApi requestingPlayer, VRCPlayerApi requestedOwner\)\s*\{\s*return IsPlayerStaff\(requestingPlayer\);\s*\}",
+                src);
+
+            // Upgrade 3: masterFallbackAllowed, allowLocalPinUnlock & 5-attempt 60s PIN lockout
+            Assert.Contains("public bool masterFallbackAllowed = true;", src);
+            Assert.Contains("public bool allowLocalPinUnlock = true;", src);
+            Assert.Contains("public const int MAX_FAILED_PIN_ATTEMPTS = 5;", src);
+            Assert.Contains("public const float PIN_LOCKOUT_SECONDS = 60.0f;", src);
+            Assert.Contains("GetEffectiveMasterFallbackAllowed()", src);
+            Assert.Contains("GetEffectiveAllowLocalPinUnlock()", src);
+            Assert.Contains("_pinLockoutUntilTime = Time.time + PIN_LOCKOUT_SECONDS;", src);
+
+            // Upgrade 4: VRVideoPlayerCore integration + Kill-Switch Lockdown
+            string[] coreIntegrationSnippets = new string[]
+            {
+                "public VRVideoPlayerCore vrVideoCore;",
+                "public GameObject[] lockdownDisableObjects;",
+                "public GameObject[] lockdownEnableObjects;",
+                "public AudioSource[] muteAudioSources;",
+                "public bool coreCachedControlBoothUnlocked = true;",
+                "public bool coreCachedLocalIsStaff = false;",
+                "public void OnVRVideoModerationConfigUpdated()",
+                "public void OnVRVideoRoomModerationUpdated()",
+                "public void OnVRVideoRoomBroadcastReceived()",
+                "public void OnVRVideoLobbyShutdown()",
+                "vrVideoCore.IsRemoteLeadStaff(",
+                "vrVideoCore.IsRemoteStaff(",
+                "vrVideoCore.IsRemoteVipAutoApprove(",
+                "vrVideoCore.IsRemoteUserBlocked(",
+                "vrVideoCore.GetEffectiveSpawnProtectionDefault(",
+                "vrVideoCore.GetEffectiveControlBoothStaffOnly(",
+                "vrVideoCore.GetEffectiveMasterFallbackAllowed(",
+                "vrVideoCore.GetEffectiveAllowLocalPinUnlock(",
+                "vrVideoCore.GetVerifiedRoomPanicLockdownOverride()",
+                "vrVideoCore.GetVerifiedRoomBroadcastSeq()",
+                "vrVideoCore.GetVerifiedRoomBroadcastText()",
+                "vrVideoCore.IsLobbyShutdownActive()",
+                "vrVideoCore.GetLobbyShutdownReason()",
+                "CREATOR LOCKDOWN"
+            };
+            foreach (string s in coreIntegrationSnippets)
+            {
+                Assert.Contains(s, src);
+            }
+        }
+
+        [Fact]
+        public void SupportingModerationScriptsPreserveKeyArchitectureInvariants()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string modDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Moderation");
+
+            string animSrc = File.ReadAllText(Path.Combine(modDir, "VRVideoModerationWarningAnimator.cs"));
+            Assert.Contains("[UdonBehaviourSyncMode(BehaviourSyncMode.None)]", animSrc);
+            Assert.Contains("public float tier1Duration = 8.8f;", animSrc);
+            Assert.Contains("public float tier2Duration = 9.5f;", animSrc);
+            Assert.Contains("new MaterialPropertyBlock()", animSrc);
+            Assert.Contains("warningRigRoot.SetActive(false)", animSrc);
+            Assert.Contains("_VRV_ColorA", animSrc);
+
+            string wristSrc = File.ReadAllText(Path.Combine(modDir, "VRVideoStaffWristbandTracker.cs"));
+            Assert.Contains("[UdonBehaviourSyncMode(BehaviourSyncMode.None)]", wristSrc);
+            Assert.Contains("private void LateUpdate()", wristSrc);
+            Assert.Contains("Vector3.Lerp(handPos, armPos, 0.22f)", wristSrc);
+            Assert.Contains("public KeyCode desktopToggleKey = KeyCode.M;", wristSrc);
+            Assert.Contains("_nextHotkeyTime = Time.time + 0.35f;", wristSrc);
+            Assert.Contains("if (!_isStaffActive)", wristSrc);
+
+            string viewSrc = File.ReadAllText(Path.Combine(modDir, "VRVideoModerationConsoleView.cs"));
+            Assert.Contains("[UdonBehaviourSyncMode(BehaviourSyncMode.None)]", viewSrc);
+            Assert.Contains("public void ApplyViewState(", viewSrc);
+            Assert.Contains("staffOnlyControlsRoot.SetActive(isLocalStaff);", viewSrc);
+            Assert.Contains("guestPinPanelRoot.SetActive(showPinPanel);", viewSrc);
+            Assert.Contains("new MaterialPropertyBlock()", viewSrc);
+
+            string btnSrc = File.ReadAllText(Path.Combine(modDir, "VRVideoModerationActionButton.cs"));
+            Assert.Contains("[UdonBehaviourSyncMode(BehaviourSyncMode.None)]", btnSrc);
+            Assert.Contains("manager.HandleButtonAction(actionCode, actionArg);", btnSrc);
+        }
+
+        [Fact]
+        public void SetupWindowIncludesAllSixModerationPrefabsAndOneClickAutoAttach()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string setupWinPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Editor", "VRVideoSetupWindow.cs");
+            string src = File.ReadAllText(setupWinPath);
+
+            string[] requiredPrefabs = new string[]
+            {
+                "VRVideo_Moderation_Core",
+                "VRVideo_ModConsole_CheckInDesk",
+                "VRVideo_ModConsole_ControlBooth",
+                "VRVideo_Mod_HandheldAndWristband",
+                "VRVideo_Mod_ComicWarningRig",
+                "VRVideo_Mod_StaffBarrier_And_Banner"
+            };
+            foreach (string prefabName in requiredPrefabs)
+            {
+                Assert.Contains("SaveStandaloneAddonPrefab(\"" + prefabName + "\"", src);
+            }
+
+            string[] requiredMethodsAndContracts = new string[]
+            {
+                "public static GameObject CreateModerationCorePrefabObject(",
+                "public static GameObject CreateModConsoleCheckInDeskPrefabObject(",
+                "public static GameObject CreateModConsoleControlBoothPrefabObject(",
+                "public static GameObject CreateModHandheldAndWristbandPrefabObject(",
+                "public static GameObject CreateModComicWarningRigPrefabObject(",
+                "public static GameObject CreateModStaffBarrierAndBannerPrefabObject(",
+                "public static VRVideoModerationManager EnsureSceneModerationManager(",
+                "public static void AttachModerationManagerToCore(",
+                "public static void CollectControlBoothLockoutTargets(",
+                "public static void AutoWireSceneModerationSubsystems(",
+                "core.moderationManager = modMgr;",
+                "modMgr.vrVideoCore = core;",
+                "core.creatorEventListeners = eventListeners.ToArray();",
+                "\"ControlPanelCanvas\"",
+                "FindObjectsOfType<VRVideoVenueThemeDriver>(true)",
+                "PROP_Mod_ComicHammers.fbx",
+                "SFX_Mod_BonkWarn.wav",
+                "SFX_Mod_BanThreat.wav",
+                "new Vector3(0.0f, 0.25f, -0.42f)",
+                "new Vector3(0.0f, 0.32f, -0.56f)",
+                "Quaternion.Euler(90.0f, 0.0f, 0.0f)",
+                "SpawnSafeZone_Box",
+                "ControlBooth_Box"
+            };
+            foreach (string item in requiredMethodsAndContracts)
+            {
+                Assert.Contains(item, src);
+            }
+
+            // Personal handheld clipboard must NOT attach VRCObjectSync
+            Assert.DoesNotContain("AddComponent<VRCObjectSync>", src);
+        }
+
+        [Fact]
+        public void ModerationHashAndThreeTierPolicyRulesEnforceIsolation()
+        {
+            // Master fallback policy resolution when remote config sets false
+            Assert.False(VRVideoRules.ResolveEffectivePolicyBool(
+                VRVideoRules.MOD_TOGGLE_INHERIT,
+                true,
+                false,
+                true));
+
+            // Room override beats config default when PIN-verified
+            Assert.True(VRVideoRules.ResolveEffectivePolicyBool(
+                VRVideoRules.MOD_TOGGLE_ON,
+                true,
+                false,
+                false));
+
+            // Identity hash normalization is trim + case-insensitive and salt-isolated
+            string h1 = VRVideoRules.ComputeModerationIdentityHash("HostUser", "saltA");
+            string h2 = VRVideoRules.ComputeModerationIdentityHash("  hostuser  ", "saltA");
+            string h3 = VRVideoRules.ComputeModerationIdentityHash("HostUser", "saltB");
+            Assert.Equal(16, h1.Length);
+            Assert.Equal(h1, h2);
+            Assert.NotEqual(h1, h3);
+        }
+    }
+}

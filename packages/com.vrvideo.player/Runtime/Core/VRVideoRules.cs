@@ -105,6 +105,16 @@ namespace VRVideo
         public const int AMBILIGHT_VIVID = 2;
         public const int AMBILIGHT_PRESET_COUNT = 3;
 
+        // ---- v2.8.0 Remote Moderation, Group Control & Lobby Kill-Switch Constants ----
+        public const int MOD_TOGGLE_INHERIT = -1;
+        public const int MOD_TOGGLE_OFF = 0;
+        public const int MOD_TOGGLE_ON = 1;
+
+        public const int GROUP_CONTROL_INHERIT = -1;
+        public const int GROUP_CONTROL_OPEN = 0;
+        public const int GROUP_CONTROL_STAFF_ONLY = 1;
+        public const int GROUP_CONTROL_LEAD_ONLY = 2;
+
         public static string[] GetDefaultAudioExtensions()
         {
             return new string[]
@@ -1230,13 +1240,12 @@ namespace VRVideo
         }
 
         /// <summary>
-        /// Computes a 32-bit FNV-1a hash over the UTF-8 byte sequence of text and returns
-        /// an 8-character lowercase hexadecimal string. Pure C# / UdonSharp 1.x compatible
-        /// (no System.Text.Encoding dependency; matches Python fnv1a_32 bit-for-bit).
+        /// Computes an unsigned 32-bit FNV-1a hash over the UTF-8 byte sequence of text
+        /// using the specified offset basis and prime. Pure C# / UdonSharp 1.x compatible.
         /// </summary>
-        public static string ComputeFnv1a32Hex8(string text)
+        private static uint ComputeFnv1a32Utf8(string text, uint offsetBasis, uint prime)
         {
-            uint h = 2166136261u;
+            uint h = offsetBasis;
             if (!string.IsNullOrEmpty(text))
             {
                 int len = text.Length;
@@ -1245,12 +1254,12 @@ namespace VRVideo
                     uint cp = (uint)text[i];
                     if (cp < 0x80u)
                     {
-                        h = (h ^ cp) * 16777619u;
+                        h = (h ^ cp) * prime;
                     }
                     else if (cp < 0x800u)
                     {
-                        h = (h ^ (0xC0u | (cp >> 6))) * 16777619u;
-                        h = (h ^ (0x80u | (cp & 0x3Fu))) * 16777619u;
+                        h = (h ^ (0xC0u | (cp >> 6))) * prime;
+                        h = (h ^ (0x80u | (cp & 0x3Fu))) * prime;
                     }
                     else if (cp >= 0xD800u && cp <= 0xDBFFu && i + 1 < len)
                     {
@@ -1259,35 +1268,72 @@ namespace VRVideo
                         {
                             cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
                             i++;
-                            h = (h ^ (0xF0u | (cp >> 18))) * 16777619u;
-                            h = (h ^ (0x80u | ((cp >> 12) & 0x3Fu))) * 16777619u;
-                            h = (h ^ (0x80u | ((cp >> 6) & 0x3Fu))) * 16777619u;
-                            h = (h ^ (0x80u | (cp & 0x3Fu))) * 16777619u;
+                            h = (h ^ (0xF0u | (cp >> 18))) * prime;
+                            h = (h ^ (0x80u | ((cp >> 12) & 0x3Fu))) * prime;
+                            h = (h ^ (0x80u | ((cp >> 6) & 0x3Fu))) * prime;
+                            h = (h ^ (0x80u | (cp & 0x3Fu))) * prime;
                         }
                         else
                         {
-                            h = (h ^ (0xE0u | (cp >> 12))) * 16777619u;
-                            h = (h ^ (0x80u | ((cp >> 6) & 0x3Fu))) * 16777619u;
-                            h = (h ^ (0x80u | (cp & 0x3Fu))) * 16777619u;
+                            h = (h ^ (0xE0u | (cp >> 12))) * prime;
+                            h = (h ^ (0x80u | ((cp >> 6) & 0x3Fu))) * prime;
+                            h = (h ^ (0x80u | (cp & 0x3Fu))) * prime;
                         }
                     }
                     else
                     {
-                        h = (h ^ (0xE0u | (cp >> 12))) * 16777619u;
-                        h = (h ^ (0x80u | ((cp >> 6) & 0x3Fu))) * 16777619u;
-                        h = (h ^ (0x80u | (cp & 0x3Fu))) * 16777619u;
+                        h = (h ^ (0xE0u | (cp >> 12))) * prime;
+                        h = (h ^ (0x80u | ((cp >> 6) & 0x3Fu))) * prime;
+                        h = (h ^ (0x80u | (cp & 0x3Fu))) * prime;
                     }
                 }
             }
+            return h;
+        }
 
+        private static string FormatUintHex8(uint value)
+        {
             const string hexDigits = "0123456789abcdef";
             string result = "";
             for (int shift = 28; shift >= 0; shift -= 4)
             {
-                int nibble = (int)((h >> shift) & 0xFu);
+                int nibble = (int)((value >> shift) & 0xFu);
                 result = result + hexDigits.Substring(nibble, 1);
             }
             return result;
+        }
+
+        /// <summary>
+        /// Computes a 32-bit FNV-1a hash over the UTF-8 byte sequence of text and returns
+        /// an 8-character lowercase hexadecimal string. Pure C# / UdonSharp 1.x compatible
+        /// (no System.Text.Encoding dependency; matches Python fnv1a_32 bit-for-bit).
+        /// </summary>
+        public static string ComputeFnv1a32Hex8(string text)
+        {
+            return FormatUintHex8(ComputeFnv1a32Utf8(text, 2166136261u, 16777619u));
+        }
+
+        /// <summary>
+        /// Computes the 16-char lowercase Dual-FNV-1a-32 moderation identity hash over UTF-8
+        /// bytes of (salt + ":" + norm) and (norm + "#" + salt), matching Python moderation_store.py bit-for-bit.
+        /// </summary>
+        public static string ComputeModerationIdentityHash(string displayName, string hashSalt)
+        {
+            if (string.IsNullOrEmpty(displayName))
+            {
+                return "";
+            }
+
+            string normalized = displayName.Trim().ToLower();
+            if (normalized.Length == 0)
+            {
+                return "";
+            }
+
+            string salt = string.IsNullOrEmpty(hashSalt) ? "" : hashSalt.Trim();
+            uint h1 = ComputeFnv1a32Utf8(salt + ":" + normalized, 2166136261u, 16777619u);
+            uint h2 = ComputeFnv1a32Utf8(normalized + "#" + salt, 3735928559u, 2654435761u);
+            return FormatUintHex8(h1) + FormatUintHex8(h2);
         }
 
         /// <summary>
@@ -2512,6 +2558,172 @@ namespace VRVideo
         public static string ComputeDisplayPinTag(int roomId, int displaySeq, string pin)
         {
             return ComputeRoomPinTag(roomId, displaySeq, pin);
+        }
+
+        // ---- v2.8.0 Remote Moderation, Group Control & Token Matching Helpers ----
+
+        /// <summary>
+        /// Computes the non-reversible 8-char hex room PIN verification tag for Web-Remote
+        /// room moderation updates (matches NS8 backend compute_room_pin_tag bit-for-bit).
+        /// </summary>
+        public static string ComputeModerationPinTag(int roomId, int moderationSeq, string pin)
+        {
+            return ComputeRoomPinTag(roomId, moderationSeq, pin);
+        }
+
+        /// <summary>
+        /// Parses a room moderation tri-state override ("inherit", "on", "off") into
+        /// MOD_TOGGLE_INHERIT (-1), MOD_TOGGLE_OFF (0), or MOD_TOGGLE_ON (1).
+        /// </summary>
+        public static int ParseModerationToggle(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return MOD_TOGGLE_INHERIT;
+            string lower = raw.Trim().ToLower();
+            if (lower == "on" || lower == "true" || lower == "1") return MOD_TOGGLE_ON;
+            if (lower == "off" || lower == "false" || lower == "0") return MOD_TOGGLE_OFF;
+            return MOD_TOGGLE_INHERIT;
+        }
+
+        /// <summary>
+        /// Parses roomGroupControlMode ("inherit", "open", "staff_only", "lead_only") into
+        /// GROUP_CONTROL_* constants.
+        /// </summary>
+        public static int ParseGroupControlMode(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return GROUP_CONTROL_INHERIT;
+            string lower = raw.Trim().ToLower();
+            if (lower == "open" || lower == "everyone") return GROUP_CONTROL_OPEN;
+            if (lower == "staff_only" || lower == "staff-only" || lower == "staffonly" || lower == "staff") return GROUP_CONTROL_STAFF_ONLY;
+            if (lower == "lead_only" || lower == "lead-only" || lower == "leadonly" || lower == "lead") return GROUP_CONTROL_LEAD_ONLY;
+            return GROUP_CONTROL_INHERIT;
+        }
+
+        /// <summary>
+        /// Resolves a 3-tier boolean moderation policy:
+        /// Room Override (when != INHERIT) -> Remote Config Policy (when loaded) -> Local Fallback.
+        /// </summary>
+        public static bool ResolveEffectivePolicyBool(
+            int roomOverrideToggle,
+            bool remoteConfigLoaded,
+            bool remotePolicyValue,
+            bool localFallback)
+        {
+            if (roomOverrideToggle == MOD_TOGGLE_ON) return true;
+            if (roomOverrideToggle == MOD_TOGGLE_OFF) return false;
+            return remoteConfigLoaded ? remotePolicyValue : localFallback;
+        }
+
+        /// <summary>
+        /// Returns true if displayName matches any entry in tokens under the specified
+        /// hashMode and hashSalt (case-insensitive, trimmed).
+        /// </summary>
+        public static bool MatchesIdentityTokenList(
+            string displayName,
+            string[] tokens,
+            bool hashMode,
+            string hashSalt)
+        {
+            if (string.IsNullOrEmpty(displayName) || tokens == null || tokens.Length == 0)
+            {
+                return false;
+            }
+
+            string target = hashMode
+                ? ComputeModerationIdentityHash(displayName, hashSalt)
+                : displayName.Trim().ToLower();
+            if (string.IsNullOrEmpty(target))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                string tok = tokens[i];
+                if (string.IsNullOrEmpty(tok))
+                {
+                    continue;
+                }
+                if (tok == target || tok.Trim().ToLower() == target)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Packs normalized moderation identity tokens into a newline-delimited string for
+        /// compact UdonSynced transport without array sync overhead.
+        /// </summary>
+        public static string PackIdentityTokens(string[] tokens)
+        {
+            if (tokens == null || tokens.Length == 0)
+            {
+                return "";
+            }
+
+            string packed = "";
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                string tok = tokens[i];
+                if (string.IsNullOrEmpty(tok))
+                {
+                    continue;
+                }
+                string clean = tok.Trim().ToLower();
+                if (clean.Length == 0)
+                {
+                    continue;
+                }
+                packed = packed.Length == 0 ? clean : (packed + "\n" + clean);
+            }
+            return packed;
+        }
+
+        /// <summary>
+        /// Matches displayName against a newline-packed token string with zero array allocations.
+        /// </summary>
+        public static bool MatchesPackedIdentityTokens(
+            string displayName,
+            string packedTokens,
+            bool hashMode,
+            string hashSalt)
+        {
+            if (string.IsNullOrEmpty(displayName) || string.IsNullOrEmpty(packedTokens))
+            {
+                return false;
+            }
+
+            string target = hashMode
+                ? ComputeModerationIdentityHash(displayName, hashSalt)
+                : displayName.Trim().ToLower();
+            if (string.IsNullOrEmpty(target))
+            {
+                return false;
+            }
+
+            int len = packedTokens.Length;
+            int start = 0;
+            while (start <= len)
+            {
+                int nl = packedTokens.IndexOf('\n', start);
+                int end = nl >= 0 ? nl : len;
+                int tokLen = end - start;
+                if (tokLen > 0)
+                {
+                    string tok = packedTokens.Substring(start, tokLen);
+                    if (tok == target || tok.Trim().ToLower() == target)
+                    {
+                        return true;
+                    }
+                }
+                if (nl < 0)
+                {
+                    break;
+                }
+                start = nl + 1;
+            }
+            return false;
         }
     }
 }
