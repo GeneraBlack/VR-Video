@@ -310,7 +310,8 @@ def test_ns8_imageroot_validation_and_ui_presets_match() -> None:
     assert re.search(r"https://raw\.githubusercontent\.com/Free-TV/IPTV/master/playlist\.m3u8", vue_src)
     assert re.search(r"https://video\.blender\.org/api/v1/video-channels/blender_open_movies/videos", vue_src)
     assert re.search(r"https://somafm\.com/channels\.json", vue_src)
-    assert re.search(r"https://kara\.moe/api/karas/search\?size=200&order=played", vue_src)
+    assert re.search(r"https://kara\.moe/api/karas/search\?size=1000&order=played", vue_src)
+    assert validate_schema["properties"]["serverLists"]["items"]["properties"]["maxItems"]["maximum"] == 10000
 
 
 def test_portal_html_server_lists_tab_vm_and_i18n(tmp_path) -> None:
@@ -512,23 +513,41 @@ const ctx = {
     if (String(url).includes("/api/v1/rooms/12/state.json")) {
       return jsonResp({ roomId: 12, queue: [] });
     }
-    if (String(url).includes("/api/v1/server-lists/index.json")) {
-      return jsonResp({
-        lists: [
-          { id: "karamoe-top", title: "Karaoke Mugen", kind: "json_catalog", itemCount: 2, startSlot: 0 },
-          { id: "somafm", title: "SomaFM", kind: "json_catalog", itemCount: 1, startSlot: 2 },
-        ],
-        totalItems: 3,
-        pageSize: 2,
-        totalPages: 2,
-      });
-    }
-    if (String(url).includes("/api/v1/server-lists/p/0.json")) {
+    if (String(url).includes("/api/v1/server-lists/catalog")) {
+      if (String(url).includes("q=cruel")) {
+        return jsonResp({
+          page: 0,
+          pageSize: 36,
+          totalItems: 0,
+          totalPages: 0,
+          totalCatalogItems: 5001,
+          lists: [
+            { id: "karamoe-top", title: "Karaoke Mugen", kind: "json_catalog", itemCount: 5000, inWorldCount: 1600, truncated: true },
+            { id: "somafm", title: "SomaFM", kind: "json_catalog", itemCount: 1, inWorldCount: 1, truncated: false },
+          ],
+          items: [],
+        });
+      }
       return jsonResp({
         page: 0,
+        pageSize: 36,
+        totalItems: 5001,
+        totalPages: 139,
+        totalCatalogItems: 5001,
+        lists: [
+          { id: "karamoe-top", title: "Karaoke Mugen", kind: "json_catalog", itemCount: 5000, inWorldCount: 1600, truncated: true },
+          { id: "somafm", title: "SomaFM", kind: "json_catalog", itemCount: 1, inWorldCount: 1, truncated: false },
+        ],
         items: [
-          { slot: 0, listId: "karamoe-top", title: "Bad Apple!!", subtitle: "Karaoke", sourceUrl: "https://kara.moe/hardsubs/badapple.mp4", duration: 219, mediaType: "video", hasThumbnail: true },
+          { slot: 0, listId: "karamoe-top", title: "Bad Apple!!", subtitle: "Karaoke", sourceUrl: "https://kara.moe/hardsubs/badapple.mp4", duration: 219, mediaType: "video", hasThumbnail: false },
           { slot: 1, listId: "karamoe-top", title: "Gurenge", subtitle: "Karaoke", sourceUrl: "https://kara.moe/hardsubs/gurenge.mp4", duration: 237, mediaType: "video", hasThumbnail: false },
+        ],
+      });
+    }
+    if (String(url).includes("/api/v1/search") && String(url).includes("source=karamoe")) {
+      return jsonResp({
+        results: [
+          { url: "https://kara.moe/hardsubs/cruel_angel.mp4", title: "A Cruel Angel's Thesis", subtitle: "Evangelion", mediaType: "video", duration: 245, source: "karaoke", sourceId: "karamoe-live", sourceName: "Karaoke Mugen", isKaraoke: true },
         ],
       });
     }
@@ -550,11 +569,8 @@ const tick = () => new Promise((r) => setTimeout(r, 25));
   if (getEl("tabLists").classList.contains("hidden")) {
     throw new Error("tabLists remained hidden after clicking tabBtnLists");
   }
-  if (!fetchedUrls.some((u) => u.includes("/api/v1/server-lists/index.json"))) {
-    throw new Error("index.json was not fetched");
-  }
-  if (!fetchedUrls.some((u) => u.includes("/api/v1/server-lists/p/0.json"))) {
-    throw new Error("p/0.json was not fetched");
+  if (!fetchedUrls.some((u) => u.includes("/api/v1/server-lists/catalog"))) {
+    throw new Error("catalog endpoint was not fetched");
   }
   const chipsCount = getEl("listsSourceChips").children.length;
   if (chipsCount !== 3) {
@@ -564,11 +580,21 @@ const tick = () => new Promise((r) => setTimeout(r, 25));
   if (resultsCount !== 2) {
     throw new Error("Expected 2 rendered cards in listsResults, got " + resultsCount);
   }
-  if (!getEl("listsCountBadge").textContent.includes("3")) {
+  if (!getEl("listsCountBadge").textContent.includes("5001")) {
     throw new Error("Unexpected listsCountBadge: " + getEl("listsCountBadge").textContent);
   }
   if (getEl("listsPager").classList.contains("hidden")) {
-    throw new Error("Expected listsPager visible when totalPages === 2");
+    throw new Error("Expected listsPager visible when totalPages === 139");
+  }
+
+  getEl("listsSearchInput").value = "cruel";
+  await getEl("listsSearchForm").trigger("submit");
+  await tick();
+  if (!fetchedUrls.some((u) => u.includes("/api/v1/search") && u.includes("source=karamoe"))) {
+    throw new Error("Expected live karamoe search fallback when catalog search returned < 12 hits");
+  }
+  if (getEl("listsResults").children.length !== 1) {
+    throw new Error("Expected 1 live karamoe fallback result, got " + getEl("listsResults").children.length);
   }
   console.log("PORTAL_SERVER_LISTS_VM_OK");
 })().catch((err) => {
@@ -809,3 +835,84 @@ function runWithHealth(donationUrl) {
     proc = subprocess.run([node_bin, str(harness_file), str(js_file)], capture_output=True, text=True, encoding="utf-8")
     assert proc.returncode == 0, f"Portal Donate VM test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "PORTAL_DONATE_VM_OK" in proc.stdout
+
+
+def test_karamoe_multipage_ingestion_and_full_web_catalog_endpoint(tmp_path: Path) -> None:
+    requested_offsets: list[int] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        assert "kara.moe/api/karas/search" in str(request.url)
+        offset = int(request.url.params.get("from", "0"))
+        size = int(request.url.params.get("size", "1000"))
+        requested_offsets.append(offset)
+        count = min(size, max(0, 2500 - offset))
+        rows = [
+            {
+                "kid": f"kid-{offset + idx}",
+                "titles": {"eng": f"Karaoke Song {offset + idx:04d}"},
+                "singers": [{"name": "Artist"}],
+                "duration": 180,
+                "hardsubbed_mediafile": f"song_{offset + idx:04d}.mp4",
+            }
+            for idx in range(count)
+        ]
+        return httpx.Response(
+            200,
+            json={"infos": {"count": 24623, "from": offset, "to": offset + count}, "content": rows},
+        )
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(_handler))
+    sources = [
+        ServerListSourceConfig(
+            id="karamoe-top",
+            title="Karaoke Mugen Top 2500",
+            kind="json_catalog",
+            sourceUrl="https://kara.moe/api/karas/search?size=1000&order=played",
+            maxItems=2500,
+        )
+    ]
+
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(ServerSettings(enablePublicSearch=True, enableWebRemoteRooms=True))
+    store.save_server_list_sources(sources)
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = MediaResolver(updater, dns_resolver=lambda _: ["93.184.216.34"])
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        enable_background_tasks=False,
+        http_client=mock_client,
+    )
+
+    with TestClient(app) as client:
+        # 1. VRChat index remains capped at 2,048 slots while preserving totalAvailableItems=2500
+        idx = client.get("/api/v1/server-lists/index.json").json()
+        assert idx["totalItems"] == 2048
+        assert idx["lists"][0]["itemCount"] == 2048
+        assert idx["lists"][0]["totalAvailableItems"] == 2500
+        assert idx["lists"][0]["truncated"] is True
+        assert requested_offsets == [0, 1000, 2000]
+
+        # 2. Web Remote /api/v1/server-lists/catalog exposes ALL 2,500 items beyond 2,048
+        cat_last = client.get("/api/v1/server-lists/catalog?listId=karamoe-top&page=69&limit=36")
+        assert cat_last.status_code == 200
+        cat_json = cat_last.json()
+        assert cat_json["totalItems"] == 2500
+        assert cat_json["totalCatalogItems"] == 2500
+        assert cat_json["totalPages"] == 70
+        assert cat_json["page"] == 69
+        assert len(cat_json["items"]) == 16
+        assert cat_json["items"][-1]["title"] == "Karaoke Song 2499"
+        assert cat_json["items"][-1]["slot"] == -1
+        assert cat_json["items"][-1]["url"] == "https://kara.moe/hardsubs/song_2499.mp4"
+
+        # 3. Query filtering reaches items > 2,048 directly
+        q_resp = client.get("/api/v1/server-lists/catalog?listId=karamoe-top&q=2499&limit=36")
+        assert q_resp.status_code == 200
+        q_json = q_resp.json()
+        assert q_json["totalItems"] == 1
+        assert q_json["items"][0]["title"] == "Karaoke Song 2499"

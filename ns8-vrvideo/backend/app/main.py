@@ -2450,6 +2450,23 @@ def create_app(
             headers={"Cache-Control": "public, max-age=30"},
         )
 
+    @app.get("/api/v1/server-lists/catalog")
+    async def get_server_lists_web_catalog(
+        listId: str = Query(default="all", max_length=64),
+        q: str = Query(default="", max_length=120),
+        page: int = Query(default=0, ge=0, le=500),
+        limit: int = Query(default=36, ge=1, le=100),
+    ) -> JSONResponse:
+        return JSONResponse(
+            content=runtime.server_list_manager.get_web_catalog_page(
+                list_id=listId,
+                query=q,
+                page=page,
+                page_size=limit,
+            ),
+            headers={"Cache-Control": "public, max-age=15"},
+        )
+
     @app.get("/api/v1/server-lists/p/{page}.json")
     async def get_server_lists_page(page: int) -> JSONResponse:
         if page < 0 or page >= MAX_SERVER_LIST_PAGES:

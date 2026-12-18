@@ -12692,11 +12692,19 @@ PORTAL_HTML = r"""<!doctype html>
       var listsLastItems = [];
       var listsLastSummaryKind = "none";
       var listsLastSummaryCount = 0;
+      var listsLastMatchedTotal = 0;
       var listsLastPageIndex = 1;
       var listsLastPageTotal = 1;
 
+      function getCatalogTotalCount() {
+        if (!listsIndexData) return 0;
+        if (typeof listsIndexData.totalCatalogItems === "number") return listsIndexData.totalCatalogItems;
+        if (typeof listsIndexData.totalItems === "number") return listsIndexData.totalItems;
+        return 0;
+      }
+
       function renderListsSummaryBadge() {
-        var total = listsIndexData && typeof listsIndexData.totalItems === "number" ? listsIndexData.totalItems : 0;
+        var total = getCatalogTotalCount();
         if (listsCountBadge) {
           listsCountBadge.textContent = t("listsCountBadge", { count: total });
         }
@@ -12705,7 +12713,7 @@ PORTAL_HTML = r"""<!doctype html>
       function renderListsSummaryMsg() {
         if (!listsMsg) return;
         if (listsLastSummaryKind === "page") {
-          var total = listsIndexData && typeof listsIndexData.totalItems === "number" ? listsIndexData.totalItems : 0;
+          var total = listsLastMatchedTotal || getCatalogTotalCount();
           listsMsg.className = "msg ok";
           listsMsg.textContent = t("listsSummaryPage", { count: listsLastSummaryCount, total: total });
         } else if (listsLastSummaryKind === "search") {
@@ -12724,27 +12732,20 @@ PORTAL_HTML = r"""<!doctype html>
         return null;
       }
 
-      function getServerListPageBounds() {
-        var totalPages = listsIndexData && typeof listsIndexData.totalPages === "number"
-          ? Math.max(0, listsIndexData.totalPages)
-          : 0;
-        var pageSize = listsIndexData && typeof listsIndexData.pageSize === "number" && listsIndexData.pageSize > 0
-          ? listsIndexData.pageSize
-          : 64;
-        var meta = getSelectedListMeta();
-        if (!meta || meta.itemCount <= 0 || totalPages <= 0) {
-          return { minPage: 0, maxPage: Math.max(0, totalPages - 1), totalPages: totalPages };
+      function hasKaramoeCatalog() {
+        if (!listsIndexData || !Array.isArray(listsIndexData.lists)) return false;
+        for (var i = 0; i < listsIndexData.lists.length; i++) {
+          var row = listsIndexData.lists[i];
+          if (row && row.id && String(row.id).indexOf("karamoe") === 0) return true;
         }
-        var minP = Math.max(0, Math.floor((meta.startSlot || 0) / pageSize));
-        var maxP = Math.min(totalPages - 1, Math.floor(((meta.startSlot || 0) + meta.itemCount - 1) / pageSize));
-        return { minPage: minP, maxPage: Math.max(minP, maxP), totalPages: (Math.max(minP, maxP) - minP) + 1 };
+        return false;
       }
 
       function renderListsChips() {
         if (!listsSourceChips) return;
         clearNode(listsSourceChips);
         var lists = (listsIndexData && Array.isArray(listsIndexData.lists)) ? listsIndexData.lists : [];
-        var total = listsIndexData && typeof listsIndexData.totalItems === "number" ? listsIndexData.totalItems : 0;
+        var total = getCatalogTotalCount();
 
         var allBtn = document.createElement("button");
         allBtn.type = "button";
@@ -12774,7 +12775,7 @@ PORTAL_HTML = r"""<!doctype html>
         if (!items.length) {
           var empty = document.createElement("p");
           empty.className = "empty-state";
-          var total = listsIndexData && typeof listsIndexData.totalItems === "number" ? listsIndexData.totalItems : 0;
+          var total = getCatalogTotalCount();
           empty.textContent = (total <= 0 && !isSearchMode) ? t("listsEmptyNoCatalogs") : t("listsEmptyFilter");
           listsResults.appendChild(empty);
           if (listsPager) listsPager.classList.add("hidden");
@@ -12789,8 +12790,9 @@ PORTAL_HTML = r"""<!doctype html>
         for (var j = 0; j < items.length; j++) {
           var it = items[j];
           if (!it) continue;
-          var lstMeta = metaMap[it.listId] || null;
+          var lstMeta = metaMap[it.listId || it.sourceId] || null;
           var isKm = (it.listId && String(it.listId).indexOf("karamoe") === 0)
+            || (it.sourceId && String(it.sourceId).indexOf("karamoe") === 0)
             || String(it.subtitle || "").toLowerCase().indexOf("karaoke") >= 0
             || Boolean(it.isKaraoke);
           var mapped = it.url
@@ -12805,13 +12807,13 @@ PORTAL_HTML = r"""<!doctype html>
               source: isKm ? "karaoke" : (lstMeta ? lstMeta.kind : "catalog"),
               sourceId: it.listId || "",
               sourceName: lstMeta ? lstMeta.title : (it.listId || "Catalog"),
-              thumbnailUrl: it.hasThumbnail ? ("/api/v1/server-lists/thumb/" + String(it.slot) + ".jpg") : "",
+              thumbnailUrl: it.thumbnailUrl || ((it.hasThumbnail && typeof it.slot === "number" && it.slot >= 0) ? ("/api/v1/server-lists/thumb/" + String(it.slot) + ".jpg") : ""),
               isKaraoke: isKm
             };
           listsResults.appendChild(buildFlatResultCardElement(mapped, rLabel, listsMsg));
         }
         if (listsPager) {
-          if (isSearchMode || listsLastPageTotal <= 1) {
+          if (listsLastPageTotal <= 1) {
             listsPager.classList.add("hidden");
           } else {
             listsPager.classList.remove("hidden");
@@ -12824,93 +12826,102 @@ PORTAL_HTML = r"""<!doctype html>
         }
       }
 
-      function loadServerListsContent() {
-        var q = (listsSearchInput && listsSearchInput.value || "").trim();
-        var seq = ++listsSearchSeq;
-        if (listsMsg) {
-          listsMsg.className = "msg info";
-          listsMsg.textContent = t("listsLoading");
+      function applyCatalogPayload(body, q, seq) {
+        if (seq !== listsSearchSeq) return;
+        listsTabLoaded = true;
+        listsIndexData = body;
+        if (activeListId !== "all" && !getSelectedListMeta()) {
+          activeListId = "all";
         }
-        if (q.length > 0) {
-          fetch("/api/v1/search?q=" + encodeURIComponent(q) + "&source=catalog&limit=36")
+        renderListsSummaryBadge();
+        renderListsChips();
+
+        var pageItems = Array.isArray(body && body.items) ? body.items : [];
+        var totalPages = typeof body.totalPages === "number" ? Math.max(0, body.totalPages) : 0;
+        var curPage = typeof body.page === "number" ? Math.max(0, body.page) : 0;
+        var matchedTotal = typeof body.totalItems === "number" ? Math.max(0, body.totalItems) : pageItems.length;
+        listsCurrentPage = curPage;
+        listsLastPageIndex = totalPages > 0 ? (curPage + 1) : 1;
+        listsLastPageTotal = Math.max(1, totalPages);
+        listsLastMatchedTotal = matchedTotal;
+
+        var finishRender = function (finalItems, isSearchMode) {
+          if (seq !== listsSearchSeq) return;
+          listsLastItems = finalItems;
+          listsLastSummaryKind = isSearchMode ? "search" : (finalItems.length > 0 ? "page" : "none");
+          listsLastSummaryCount = isSearchMode ? Math.max(matchedTotal, finalItems.length) : finalItems.length;
+          if (!finalItems.length && listsMsg) {
+            listsMsg.className = "msg";
+            listsMsg.textContent = "";
+          } else {
+            renderListsSummaryMsg();
+          }
+          renderListsResultsGrid(finalItems, isSearchMode);
+        };
+
+        // When searching inside Karaoke Mugen (or All when Karaoke Mugen is configured) and local
+        // cache has fewer than 12 hits, supplement from live kara.moe API (all 24k+ songs).
+        if (
+          q.length > 0
+          && pageItems.length < 12
+          && curPage === 0
+          && hasKaramoeCatalog()
+          && (activeListId === "all" || activeListId.indexOf("karamoe") === 0)
+        ) {
+          fetch("/api/v1/search?q=" + encodeURIComponent(q) + "&source=karamoe&limit=36")
             .then(readJsonSafe)
-            .then(function (res) {
+            .then(function (liveRes) {
               if (seq !== listsSearchSeq) return;
-              if (res.status >= 200 && res.status < 300 && res.body) {
-                var rawRes = Array.isArray(res.body.results) ? res.body.results : [];
-                var filtered = activeListId === "all"
-                  ? rawRes
-                  : rawRes.filter(function (x) { return x && x.sourceId === activeListId; });
-                listsLastItems = filtered;
-                listsLastSummaryKind = "search";
-                listsLastSummaryCount = filtered.length;
-                listsLastPageIndex = 1;
-                listsLastPageTotal = 1;
-                renderListsSummaryMsg();
-                renderListsResultsGrid(filtered, true);
-              } else {
-                listsLastSummaryKind = "none";
-                if (listsMsg) {
-                  listsMsg.className = "msg err";
-                  listsMsg.textContent = extractErrorMsg(res.body, t("errListsLoadFallback", { status: res.status }));
-                }
-                if (listsResults) clearNode(listsResults);
+              var merged = pageItems.slice();
+              var seen = {};
+              for (var s = 0; s < merged.length; s++) {
+                var u = merged[s] && (merged[s].url || merged[s].sourceUrl);
+                if (u) seen[u] = true;
               }
+              if (liveRes.status >= 200 && liveRes.status < 300 && liveRes.body && Array.isArray(liveRes.body.results)) {
+                var extra = liveRes.body.results;
+                for (var k = 0; k < extra.length; k++) {
+                  var row = extra[k];
+                  if (row && row.url && !seen[row.url]) {
+                    seen[row.url] = true;
+                    merged.push(row);
+                  }
+                }
+              }
+              finishRender(merged, true);
             })
             .catch(function () {
-              if (seq !== listsSearchSeq) return;
-              listsLastSummaryKind = "none";
-              if (listsMsg) {
-                listsMsg.className = "msg err";
-                listsMsg.textContent = t("errListsNetwork");
-              }
+              finishRender(pageItems, true);
             });
           return;
         }
 
-        var bounds = getServerListPageBounds();
-        var totalItems = listsIndexData && typeof listsIndexData.totalItems === "number" ? listsIndexData.totalItems : 0;
-        if (totalItems <= 0 || bounds.totalPages <= 0) {
-          listsLastItems = [];
-          listsLastSummaryKind = "none";
-          listsLastPageIndex = 1;
-          listsLastPageTotal = 1;
-          if (listsMsg) {
-            listsMsg.className = "msg";
-            listsMsg.textContent = "";
-          }
-          renderListsResultsGrid([], false);
+        finishRender(pageItems, q.length > 0);
+      }
+
+      function loadServerListsContent() {
+        var q = (listsSearchInput && listsSearchInput.value || "").trim();
+        var seq = ++listsSearchSeq;
+        var cacheKey = activeListId + "|" + q + "|" + String(listsCurrentPage);
+        if (listsMsg) {
+          listsMsg.className = "msg info";
+          listsMsg.textContent = t("listsLoading");
+        }
+        if (listsPageCache[cacheKey]) {
+          applyCatalogPayload(listsPageCache[cacheKey], q, seq);
           return;
         }
-        var targetPage = Math.max(bounds.minPage, Math.min(bounds.maxPage, listsCurrentPage));
-        listsCurrentPage = targetPage;
-        listsLastPageIndex = (targetPage - bounds.minPage) + 1;
-        listsLastPageTotal = bounds.totalPages;
-
-        function applyPagePayload(payload) {
-          var rawItems = Array.isArray(payload && payload.items) ? payload.items : [];
-          var pageItems = activeListId === "all"
-            ? rawItems
-            : rawItems.filter(function (it) { return it && it.listId === activeListId; });
-          listsLastItems = pageItems;
-          listsLastSummaryKind = "page";
-          listsLastSummaryCount = pageItems.length;
-          renderListsSummaryMsg();
-          renderListsResultsGrid(pageItems, false);
-        }
-
-        if (listsPageCache[targetPage]) {
-          applyPagePayload(listsPageCache[targetPage]);
-          return;
-        }
-
-        fetch("/api/v1/server-lists/p/" + String(targetPage) + ".json")
+        var url = "/api/v1/server-lists/catalog?listId=" + encodeURIComponent(activeListId)
+          + "&q=" + encodeURIComponent(q)
+          + "&page=" + String(Math.max(0, listsCurrentPage))
+          + "&limit=36";
+        fetch(url)
           .then(readJsonSafe)
           .then(function (res) {
             if (seq !== listsSearchSeq) return;
             if (res.status >= 200 && res.status < 300 && res.body) {
-              listsPageCache[targetPage] = res.body;
-              applyPagePayload(res.body);
+              listsPageCache[cacheKey] = res.body;
+              applyCatalogPayload(res.body, q, seq);
             } else {
               listsLastSummaryKind = "none";
               if (listsMsg) {
@@ -12934,42 +12945,8 @@ PORTAL_HTML = r"""<!doctype html>
         if (forceRefresh) {
           listsPageCache = {};
         }
-        var seq = ++listsSearchSeq;
-        if (listsMsg) {
-          listsMsg.className = "msg info";
-          listsMsg.textContent = t("listsLoading");
-        }
-        fetch("/api/v1/server-lists/index.json")
-          .then(readJsonSafe)
-          .then(function (res) {
-            if (seq !== listsSearchSeq) return;
-            if (res.status >= 200 && res.status < 300 && res.body) {
-              listsTabLoaded = true;
-              listsIndexData = res.body;
-              if (activeListId !== "all" && !getSelectedListMeta()) {
-                activeListId = "all";
-              }
-              var bounds = getServerListPageBounds();
-              listsCurrentPage = bounds.minPage;
-              renderListsSummaryBadge();
-              renderListsChips();
-              loadServerListsContent();
-            } else {
-              listsLastSummaryKind = "none";
-              if (listsMsg) {
-                listsMsg.className = "msg err";
-                listsMsg.textContent = extractErrorMsg(res.body, t("errListsLoadFallback", { status: res.status }));
-              }
-            }
-          })
-          .catch(function () {
-            if (seq !== listsSearchSeq) return;
-            listsLastSummaryKind = "none";
-            if (listsMsg) {
-              listsMsg.className = "msg err";
-              listsMsg.textContent = t("errListsNetwork");
-            }
-          });
+        listsCurrentPage = 0;
+        loadServerListsContent();
       }
 
       if (listsSourceChips) {
@@ -12979,8 +12956,7 @@ PORTAL_HTML = r"""<!doctype html>
           var lid = btn.getAttribute("data-server-list-id");
           if (!lid) return;
           activeListId = lid;
-          var bounds = getServerListPageBounds();
-          listsCurrentPage = bounds.minPage;
+          listsCurrentPage = 0;
           renderListsChips();
           loadServerListsContent();
         });
@@ -12988,6 +12964,7 @@ PORTAL_HTML = r"""<!doctype html>
       if (listsSearchForm) {
         listsSearchForm.addEventListener("submit", function (ev) {
           ev.preventDefault();
+          listsCurrentPage = 0;
           loadServerListsContent();
         });
       }
@@ -12998,8 +12975,7 @@ PORTAL_HTML = r"""<!doctype html>
       }
       if (listsPrevBtn) {
         listsPrevBtn.addEventListener("click", function () {
-          var bounds = getServerListPageBounds();
-          if (listsCurrentPage > bounds.minPage) {
+          if (listsCurrentPage > 0) {
             listsCurrentPage -= 1;
             loadServerListsContent();
           }
@@ -13007,8 +12983,7 @@ PORTAL_HTML = r"""<!doctype html>
       }
       if (listsNextBtn) {
         listsNextBtn.addEventListener("click", function () {
-          var bounds = getServerListPageBounds();
-          if (listsCurrentPage < bounds.maxPage) {
+          if (listsCurrentPage + 1 < listsLastPageTotal) {
             listsCurrentPage += 1;
             loadServerListsContent();
           }
