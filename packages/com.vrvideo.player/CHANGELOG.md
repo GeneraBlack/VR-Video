@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.11.0] - 2026-12-18
+- **Live Restreamer, M3U/IPTV, RTSP/RTMP, MPEG-TS & Webstream Support (`ns8-vrvideo` `v2.11.0`):**
+  - Added backend live HLS restreamer, M3U playlist/IPTV ingestion, RTSP/RTMP & MPEG-TS stream handling, and webstream peek routing (`resolver.py`, `transcoder.py`, `server_lists.py`, `live_ingest.py`, `security.py`) while remaining 100% Protocol `v1` compatible with Unity VPM `v2.11.0`.
+  - Added `enableLiveRestream` configuration and live `pullUrl` placeholders in NS8 Cockpit (`Settings.vue`, `configure-module`, `get-configuration`) plus M3U/RTSP/RTMP/TS & webstream routing and UI in the Web Remote PWA (`main.py`, `portal_html.py`).
+- **UdonSharp Compatibility & Showcase World Builder Stability (`VRVideoSubtitleController`, `VRVideoSetupWindow`, `VRVideoTestWorldBuilder`):**
+  - Fixed UdonSharp `enableWordWrapping` compatibility in `VRVideoSubtitleController.cs` and auto-reloaded the test scene after baking in `VRVideoSetupWindow.cs`.
+  - Preserved active `VRVideoTestWorld` target and `PipelineManager` world ID across sibling scene scans via `SerializedObject` + `PrefabUtility`, cleared stale shadowmask lightmaps, and fixed the `OpenScene` UdonSharp `delayCall` regression in `VRVideoTestWorldBuilder.cs`.
+
 ## [2.10.0] - 2026-12-18
 - **Global Maintenance Heartbeat, VR Head-HUD Popups & Alert Chimes (`VRVideoRemoteClient`, `VRVideoSubtitleController`, `VRVideoPlayerCore`, `VRVideoSetupWindow`):**
   - Added lightweight owner-driven `_ScheduledConfigHeartbeat()` polling (`20s` idle without an open Web Remote room, `12s` during active maintenance, `45s` when a room is open) so every running VRChat world detects global maintenance transitions and completion within seconds even without any Web Remote open.

@@ -34,7 +34,7 @@ namespace VRVideo
         public Image toastAccentImage;
         public float toastDurationSeconds = 5.0f;
 
-        [Header("Alert Styling & Local Player HUD Notification (v2.10.0)")]
+        [Header("Alert Styling & Local Player HUD Notification (v2.11.0)")]
         public GameObject hudNoticeRoot;
         public Image hudNoticeBackgroundImage;
         public Image hudNoticeAccentImage;
