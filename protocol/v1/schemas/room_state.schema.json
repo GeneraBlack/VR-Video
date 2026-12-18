@@ -219,6 +219,21 @@
       "type": "string",
       "maxLength": 160
     },
+    "maintenanceActive": {
+      "type": "boolean"
+    },
+    "maintenanceMessage": {
+      "type": "string",
+      "maxLength": 240
+    },
+    "maintenanceStartedAtUnix": {
+      "type": "number",
+      "minimum": 0
+    },
+    "maintenanceExpiresAtUnix": {
+      "type": "number",
+      "minimum": 0
+    },
     "items": {
       "type": "array",
       "maxItems": 16,

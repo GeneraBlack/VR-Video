@@ -2233,6 +2233,7 @@ class RoomManager:
         global_auto_dj_enabled: bool | None = None,
         global_auto_dj_url: str | None = None,
         global_auto_dj_title: str | None = None,
+        maintenance_state: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Return Protocol v1 `room_state.schema.json` payload for the given room."""
         rid = self.validate_room_id(room_id)
@@ -2280,6 +2281,24 @@ class RoomManager:
 
         mod_mode: ModerationMatchMode = room.moderation_match_mode
         mod_salt = room.moderation_hash_salt if mod_mode == "hash" else ""
+
+        maint = maintenance_state if isinstance(maintenance_state, dict) else {}
+        maint_active = bool(maint.get("active", maint.get("maintenanceActive", False)))
+        maint_message = (
+            str(maint.get("message", maint.get("maintenanceMessage", "")) or "").strip()[:240]
+            if maint_active
+            else ""
+        )
+        maint_started = (
+            max(0.0, float(maint.get("startedAtUnix", maint.get("maintenanceStartedAtUnix", 0.0)) or 0.0))
+            if maint_active
+            else 0.0
+        )
+        maint_expires = (
+            max(0.0, float(maint.get("expiresAtUnix", maint.get("maintenanceExpiresAtUnix", 0.0)) or 0.0))
+            if maint_active
+            else 0.0
+        )
 
         return {
             "protocolVersion": 1,
@@ -2356,6 +2375,10 @@ class RoomManager:
             "roomBroadcastText": room.room_broadcast_text,
             "roomShutdown": room.room_shutdown,
             "roomShutdownReason": room.room_shutdown_reason,
+            "maintenanceActive": maint_active,
+            "maintenanceMessage": maint_message,
+            "maintenanceStartedAtUnix": maint_started,
+            "maintenanceExpiresAtUnix": maint_expires,
             "eventStartedAt": event_started_iso,
             "eventStartedAtUnix": event_started_unix,
             "serverNow": server_now_iso,

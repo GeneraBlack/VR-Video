@@ -1298,6 +1298,48 @@ PORTAL_HTML = r"""<!doctype html>
       background: rgba(251, 191, 36, 0.10);
       border: 1px solid rgba(251, 191, 36, 0.28);
     }
+    .maintenance-banner {
+      padding: 11px 14px;
+      margin-bottom: 12px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(180, 83, 9, 0.18));
+      border: 1px solid rgba(251, 191, 36, 0.68);
+      color: #fef3c7;
+    }
+    .maintenance-banner-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #fffbeb;
+      margin-bottom: 4px;
+    }
+    .maintenance-banner-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      background: rgba(245, 158, 11, 0.30);
+      border: 1px solid rgba(251, 191, 36, 0.72);
+      color: #fef3c7;
+    }
+    .maintenance-banner-message {
+      font-size: 0.81rem;
+      color: #fde68a;
+      word-break: break-word;
+      line-height: 1.4;
+    }
+    .maintenance-banner-reconnect {
+      margin-top: 6px;
+      font-size: 0.77rem;
+      font-weight: 600;
+      color: #fef08a;
+    }
     .shutdown-banner {
       padding: 12px 14px;
       margin-bottom: 12px;
@@ -2307,6 +2349,14 @@ PORTAL_HTML = r"""<!doctype html>
 
       <div class="remote-workspace">
         <aside class="remote-room-col">
+          <div id="roomMaintenanceBanner" class="maintenance-banner hidden" role="status" aria-live="polite">
+            <div class="maintenance-banner-title">
+              <span class="maintenance-banner-badge" data-i18n="roomMaintenanceBadge">MAINTENANCE</span>
+              <span id="roomMaintenanceTitleText" data-i18n="roomMaintenanceTitle">Scheduled Maintenance</span>
+            </div>
+            <div id="roomMaintenanceMessageText" class="maintenance-banner-message"></div>
+            <div id="roomMaintenanceReconnectText" class="maintenance-banner-reconnect hidden"></div>
+          </div>
           <div class="card">
             <div id="roomsDisabledNotice" class="msg err hidden" data-i18n="roomsDisabledNotice">Web Remote rooms are currently disabled by the administrator.</div>
             <div id="roomShutdownBanner" class="shutdown-banner hidden" role="alert">
@@ -3470,6 +3520,8 @@ PORTAL_HTML = r"""<!doctype html>
           errDisplayNetwork: "Network error while updating display controls.",
           roomShutdownBadge: "LOCKDOWN",
           roomShutdownTitle: "Creator Lockdown Active",
+          roomMaintenanceBadge: "MAINTENANCE",
+          roomMaintenanceTitle: "Scheduled Maintenance",
           roomShutdownDefaultReason: "This lobby has been locked by the creator or administrator.",
           errRoomShutdown: "This room is locked by the creator (Lockdown active).",
           roomPanicBadge: "Panic Lockdown",
@@ -3965,6 +4017,8 @@ PORTAL_HTML = r"""<!doctype html>
           errDisplayNetwork: "Netzwerkfehler beim Aktualisieren der Display-Steuerung.",
           roomShutdownBadge: "GESPERRT",
           roomShutdownTitle: "Creator-Lockdown aktiv",
+          roomMaintenanceBadge: "WARTUNG",
+          roomMaintenanceTitle: "Geplante Wartung",
           roomShutdownDefaultReason: "Diese Lobby wurde durch den Creator oder Administrator gesperrt.",
           errRoomShutdown: "Dieser Raum wurde durch den Creator gesperrt (Lockdown aktiv).",
           roomPanicBadge: "Panic-Lockdown",
@@ -4460,6 +4514,8 @@ PORTAL_HTML = r"""<!doctype html>
           errDisplayNetwork: "表示設定の更新中にネットワークエラーが発生しました。",
           roomShutdownBadge: "ロックダウン",
           roomShutdownTitle: "クリエイターロックダウン中",
+          roomMaintenanceBadge: "メンテナンス",
+          roomMaintenanceTitle: "定期メンテナンス中",
           roomShutdownDefaultReason: "このロビーは作成者または管理者によってロックされています。",
           errRoomShutdown: "このルームは作成者によりロックされています（ロックダウン中）。",
           roomPanicBadge: "緊急ロック",
@@ -4955,6 +5011,8 @@ PORTAL_HTML = r"""<!doctype html>
           errDisplayNetwork: "Erreur réseau lors de la mise à jour de l'affichage.",
           roomShutdownBadge: "VERROUILLÉ",
           roomShutdownTitle: "Verrouillage créateur actif",
+          roomMaintenanceBadge: "MAINTENANCE",
+          roomMaintenanceTitle: "Maintenance planifiée",
           roomShutdownDefaultReason: "Ce salon a été verrouillé par le créateur ou l'administrateur.",
           errRoomShutdown: "Ce salon est verrouillé par le créateur (verrouillage actif).",
           roomPanicBadge: "Verrou d'urgence",
@@ -5450,6 +5508,8 @@ PORTAL_HTML = r"""<!doctype html>
           errDisplayNetwork: "Error de red al actualizar los controles de pantalla.",
           roomShutdownBadge: "BLOQUEADO",
           roomShutdownTitle: "Bloqueo del creador activo",
+          roomMaintenanceBadge: "MANTENIMIENTO",
+          roomMaintenanceTitle: "Mantenimiento programado",
           roomShutdownDefaultReason: "Esta sala ha sido cerrada temporalmente por el creador o administrador.",
           errRoomShutdown: "Esta sala está bloqueada por el creador (bloqueo activo).",
           roomPanicBadge: "Bloqueo de pánico",
@@ -5904,6 +5964,9 @@ PORTAL_HTML = r"""<!doctype html>
       var roomDisplayResetBtn = document.getElementById("roomDisplayResetBtn");
       var roomDisplayPinNote = document.getElementById("roomDisplayPinNote");
       var roomDisplayMsg = document.getElementById("roomDisplayMsg");
+      var roomMaintenanceBanner = document.getElementById("roomMaintenanceBanner");
+      var roomMaintenanceMessageText = document.getElementById("roomMaintenanceMessageText");
+      var roomMaintenanceReconnectText = document.getElementById("roomMaintenanceReconnectText");
       var roomShutdownBanner = document.getElementById("roomShutdownBanner");
       var roomShutdownReasonText = document.getElementById("roomShutdownReasonText");
       var roomShutdownBadge = document.getElementById("roomShutdownBadge");
@@ -6042,6 +6105,13 @@ PORTAL_HTML = r"""<!doctype html>
       var roomDisplayBusy = false;
       var roomShutdown = false;
       var roomShutdownReason = "";
+      var maintenanceActive = false;
+      var maintenanceMessage = "";
+      var maintenanceStartedAtUnix = 0;
+      var maintenanceExpiresAtUnix = 0;
+      var maintenanceReconnecting = false;
+      var DEFAULT_MAINTENANCE_MESSAGE = "Scheduled maintenance: VR-Video backend is updating (~2-5 min brief interruption). Currently playing videos continue; new links will work again shortly.";
+      var MAINTENANCE_RECONNECT_TEXT = "Backend is restarting during scheduled maintenance \u2014 reconnecting automatically\u2026";
       var roomModerationSeq = 0;
       var roomModMatchMode = "hash";
       var roomGroupControlMode = "inherit";
@@ -8934,6 +9004,43 @@ PORTAL_HTML = r"""<!doctype html>
         return Boolean((roomPinProtected || roomHostOnlyControl) && getCleanPin().length !== 4);
       }
 
+      function applyMaintenanceFromPayload(data) {
+        if (!data || typeof data !== "object") return;
+        if (!Object.prototype.hasOwnProperty.call(data, "maintenanceActive")) return;
+        maintenanceActive = Boolean(data.maintenanceActive);
+        if (maintenanceActive) {
+          var rawMsg = String(data.maintenanceMessage || "").trim().slice(0, 240);
+          maintenanceMessage = rawMsg || DEFAULT_MAINTENANCE_MESSAGE;
+          maintenanceStartedAtUnix = (typeof data.maintenanceStartedAtUnix === "number" && isFinite(data.maintenanceStartedAtUnix))
+            ? Math.max(0, data.maintenanceStartedAtUnix)
+            : 0;
+          maintenanceExpiresAtUnix = (typeof data.maintenanceExpiresAtUnix === "number" && isFinite(data.maintenanceExpiresAtUnix))
+            ? Math.max(0, data.maintenanceExpiresAtUnix)
+            : 0;
+        } else {
+          maintenanceMessage = "";
+          maintenanceStartedAtUnix = 0;
+          maintenanceExpiresAtUnix = 0;
+        }
+      }
+
+      function renderMaintenanceBanner() {
+        var show = Boolean(maintenanceActive || maintenanceReconnecting);
+        if (roomMaintenanceBanner) {
+          roomMaintenanceBanner.classList.toggle("hidden", !show);
+        }
+        if (roomMaintenanceMessageText) {
+          roomMaintenanceMessageText.textContent = maintenanceActive
+            ? (maintenanceMessage || DEFAULT_MAINTENANCE_MESSAGE)
+            : "";
+        }
+        if (roomMaintenanceReconnectText) {
+          var showReconnect = Boolean(maintenanceReconnecting);
+          roomMaintenanceReconnectText.classList.toggle("hidden", !showReconnect);
+          roomMaintenanceReconnectText.textContent = showReconnect ? MAINTENANCE_RECONNECT_TEXT : "";
+        }
+      }
+
       function renderRoomShutdownState() {
         if (roomShutdownBanner) {
           roomShutdownBanner.classList.toggle("hidden", !roomShutdown);
@@ -9251,6 +9358,8 @@ PORTAL_HTML = r"""<!doctype html>
           bt: data.roomBroadcastText || "",
           sd: Boolean(data.roomShutdown),
           sdr: data.roomShutdownReason || "",
+          ma: Boolean(data.maintenanceActive),
+          mm: data.maintenanceMessage || "",
           pr: Boolean(data.pinProtected || data.pinRequired),
           rl: data.roomLabel || "",
           ho: Boolean(data.hostOnlyControl),
@@ -9399,6 +9508,8 @@ PORTAL_HTML = r"""<!doctype html>
         roomBroadcastText = String((data && data.roomBroadcastText) || "").trim().slice(0, 120);
         updateRoomLabels();
         renderRoomLivePill(data);
+        applyMaintenanceFromPayload(data);
+        renderMaintenanceBanner();
         renderRoomShutdownState();
         renderRoomAutoDjState();
         renderRoomBrandingState();
@@ -9550,6 +9661,7 @@ PORTAL_HTML = r"""<!doctype html>
           renderRoomQueue(lastRoomStateData);
         } else {
           renderRoomLivePill(null);
+          renderMaintenanceBanner();
           renderRoomShutdownState();
           renderRoomAutoDjState();
           renderRoomBrandingState();
@@ -9612,6 +9724,9 @@ PORTAL_HTML = r"""<!doctype html>
             if (res.status >= 200 && res.status < 300) {
               roomsEnabled = true;
               roomsDisabledNotice.classList.add("hidden");
+              maintenanceReconnecting = false;
+              applyMaintenanceFromPayload(res.body);
+              renderMaintenanceBanner();
               var nextFp = buildRoomStateFingerprint(res.body);
               if (silent && lastRoomStateStatus === "loaded" && nextFp === lastRoomStateFingerprint) {
                 lastRoomStateData = res.body;
@@ -9619,6 +9734,10 @@ PORTAL_HTML = r"""<!doctype html>
                 return;
               }
               renderRoomQueue(res.body, { silent: silent });
+            } else if ((res.status === 502 || res.status === 503) && maintenanceActive) {
+              maintenanceReconnecting = true;
+              renderMaintenanceBanner();
+              if (lastRoomStateStatus === "loaded") return;
             } else if (!silent || lastRoomStateStatus !== "loaded") {
               lastRoomStateData = null;
               lastRoomStateFingerprint = "";
@@ -9632,6 +9751,11 @@ PORTAL_HTML = r"""<!doctype html>
           .catch(function () {
             roomPollInFlight = false;
             if (roomId !== getSelectedRoom()) return;
+            if (maintenanceActive) {
+              maintenanceReconnecting = true;
+              renderMaintenanceBanner();
+              if (lastRoomStateStatus === "loaded") return;
+            }
             if (silent && lastRoomStateStatus === "loaded") return;
             lastRoomStateData = null;
             lastRoomStateFingerprint = "";
@@ -12192,10 +12316,18 @@ PORTAL_HTML = r"""<!doctype html>
 
       function loadHealth() {
         fetch("/api/v1/health")
-          .then(function (r) { return r.json(); })
+          .then(function (r) {
+            if (r && (r.ok === false || (typeof r.status === "number" && r.status >= 400))) {
+              throw new Error("HTTP " + r.status);
+            }
+            return r.json();
+          })
           .then(function (h) {
             lastHealthData = h;
             lastHealthFailed = false;
+            maintenanceReconnecting = false;
+            applyMaintenanceFromPayload(h);
+            renderMaintenanceBanner();
             renderHealthFooter();
             verEl.textContent = "v" + (h.serverVersion || "1");
             if (h.enablePublicSearch === false) {
@@ -12243,6 +12375,10 @@ PORTAL_HTML = r"""<!doctype html>
           .catch(function () {
             lastHealthData = null;
             lastHealthFailed = true;
+            if (maintenanceActive) {
+              maintenanceReconnecting = true;
+              renderMaintenanceBanner();
+            }
             renderHealthFooter();
           });
       }
@@ -12283,6 +12419,7 @@ PORTAL_HTML = r"""<!doctype html>
       applyTranslations();
       initRouteBinding();
       renderRadioInWorldBadge();
+      renderMaintenanceBanner();
       renderRoomShutdownState();
       renderRoomAutoDjState();
       renderRoomBrandingState();

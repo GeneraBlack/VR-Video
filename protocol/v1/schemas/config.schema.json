@@ -250,6 +250,30 @@
         }
       }
     },
+    "maintenance": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "startedAtUnix": {
+          "type": "number",
+          "minimum": 0
+        },
+        "expiresAtUnix": {
+          "type": "number",
+          "minimum": 0
+        },
+        "autoClearOnUpdate": {
+          "type": "boolean"
+        }
+      }
+    },
     "moderation": {
       "type": "object",
       "additionalProperties": true,

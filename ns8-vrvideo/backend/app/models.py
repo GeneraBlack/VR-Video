@@ -42,6 +42,11 @@ ErrorCode = Literal[
     "INTERNAL_ERROR",
 ]
 
+DEFAULT_MAINTENANCE_MESSAGE = (
+    "Scheduled maintenance: VR-Video backend is updating (~2-5 min brief interruption). "
+    "Currently playing videos continue; new links will work again shortly."
+)
+
 DEFAULT_AUDIO_EXTENSIONS: list[str] = [
     ".mp3",
     ".ogg",
@@ -96,6 +101,25 @@ class ModerationConfigPayload(BaseModel):
     blockedUsers: list[str] = Field(default_factory=list)
 
 
+class MaintenanceConfigPayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    active: bool = False
+    message: str = Field(default="", max_length=240)
+    startedAtUnix: float = Field(default=0.0, ge=0.0)
+    expiresAtUnix: float = Field(default=0.0, ge=0.0)
+    autoClearOnUpdate: bool = True
+
+
+class InternalMaintenanceRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    action: Literal["start", "stop", "update"]
+    message: str | None = Field(default=None, max_length=240)
+    autoClearOnUpdate: bool | None = None
+    autoExpireMinutes: int | None = Field(default=None, ge=0, le=240)
+
+
 class RemoteConfigPayload(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -137,6 +161,7 @@ class RemoteConfigPayload(BaseModel):
     worldProfileSlug: str = ""
     profileDefaultServerListId: str = ""
     features: dict[str, Any] = Field(default_factory=lambda: {"remoteModerationEnabled": True})
+    maintenance: MaintenanceConfigPayload = Field(default_factory=MaintenanceConfigPayload)
     moderation: ModerationConfigPayload = Field(default_factory=ModerationConfigPayload)
 
 
@@ -260,6 +285,12 @@ class CustomRadioStation(BaseModel):
 
 class ServerSettings(BaseModel):
     notice: str = Field(default="", max_length=240)
+    maintenanceActive: bool = False
+    maintenanceMessage: str = Field(default=DEFAULT_MAINTENANCE_MESSAGE, max_length=240)
+    maintenanceStartedAtUnix: float = Field(default=0.0, ge=0.0)
+    maintenanceExpiresAtUnix: float = Field(default=0.0, ge=0.0)
+    maintenanceAutoClearOnUpdate: bool = True
+    maintenanceAutoExpireMinutes: int = Field(default=30, ge=0, le=240)
     relayEnabled: bool = True
     proxyMode: bool = False
     enableCrossPlatformPrewarm: bool = True

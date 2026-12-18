@@ -83,6 +83,7 @@ from .live_ingest import (
     live_content_type_for_filename,
 )
 from .models import (
+    DEFAULT_MAINTENANCE_MESSAGE,
     CommunitySubmission,
     CommunitySubmitRequest,
     DefaultBrandingAtlasRequest,
@@ -90,6 +91,8 @@ from .models import (
     ErrorCode,
     ErrorDetail,
     ErrorEnvelope,
+    InternalMaintenanceRequest,
+    MaintenanceConfigPayload,
     MediaType,
     ModerationConfigPayload,
     Platform,
@@ -860,6 +863,109 @@ class AppRuntime:
             enabled=self.settings.enableAutoDj,
             default_url=self.settings.autoDjDefaultUrl,
             default_title=self.settings.autoDjDefaultTitle,
+        )
+
+    def _persist_settings_sync(self) -> None:
+        self.store.save_settings(self.settings)
+        try:
+            self.store._last_mtimes[self.store.settings_path] = (
+                self.store.settings_path.stat().st_mtime
+                if self.store.settings_path.exists()
+                else 0.0
+            )
+        except OSError:
+            pass
+
+    def get_effective_maintenance(self) -> dict[str, Any]:
+        active = bool(self.settings.maintenanceActive)
+        started_at = max(0.0, float(self.settings.maintenanceStartedAtUnix or 0.0))
+        expires_at = max(0.0, float(self.settings.maintenanceExpiresAtUnix or 0.0))
+        if active and expires_at > 0.0 and time.time() >= expires_at:
+            self.settings.maintenanceActive = False
+            self.settings.maintenanceStartedAtUnix = 0.0
+            self.settings.maintenanceExpiresAtUnix = 0.0
+            try:
+                self._persist_settings_sync()
+            except OSError as exc:
+                logger.warning("Failed to persist auto-expired maintenance reset: %s", exc)
+            active = False
+            started_at = 0.0
+            expires_at = 0.0
+        msg = ""
+        if active:
+            msg = sanitize_text(self.settings.maintenanceMessage, 240) or DEFAULT_MAINTENANCE_MESSAGE
+        return {
+            "active": active,
+            "message": msg,
+            "startedAtUnix": started_at if active else 0.0,
+            "expiresAtUnix": expires_at if active else 0.0,
+            "autoClearOnUpdate": bool(self.settings.maintenanceAutoClearOnUpdate),
+        }
+
+    def get_internal_maintenance_state(self) -> dict[str, Any]:
+        maint = self.get_effective_maintenance()
+        configured_msg = sanitize_text(self.settings.maintenanceMessage, 240) or DEFAULT_MAINTENANCE_MESSAGE
+        effective_msg = maint["message"] if maint["active"] else configured_msg
+        return {
+            "ok": True,
+            "active": maint["active"],
+            "message": effective_msg,
+            "startedAtUnix": maint["startedAtUnix"],
+            "expiresAtUnix": maint["expiresAtUnix"],
+            "autoClearOnUpdate": bool(self.settings.maintenanceAutoClearOnUpdate),
+            "autoExpireMinutes": int(self.settings.maintenanceAutoExpireMinutes),
+            "maintenanceActive": maint["active"],
+            "maintenanceMessage": effective_msg,
+            "maintenanceStartedAtUnix": maint["startedAtUnix"],
+            "maintenanceExpiresAtUnix": maint["expiresAtUnix"],
+            "maintenanceAutoClearOnUpdate": bool(self.settings.maintenanceAutoClearOnUpdate),
+            "maintenanceAutoExpireMinutes": int(self.settings.maintenanceAutoExpireMinutes),
+        }
+
+    def apply_maintenance_action(
+        self,
+        action: Literal["start", "stop", "update"],
+        *,
+        message: str | None = None,
+        auto_clear_on_update: bool | None = None,
+        auto_expire_minutes: int | None = None,
+    ) -> dict[str, Any]:
+        self.get_effective_maintenance()
+        if message is not None:
+            clean_msg = sanitize_text(message, 240)
+            self.settings.maintenanceMessage = clean_msg or DEFAULT_MAINTENANCE_MESSAGE
+        elif not sanitize_text(self.settings.maintenanceMessage, 240):
+            self.settings.maintenanceMessage = DEFAULT_MAINTENANCE_MESSAGE
+
+        if auto_clear_on_update is not None:
+            self.settings.maintenanceAutoClearOnUpdate = bool(auto_clear_on_update)
+        if auto_expire_minutes is not None:
+            self.settings.maintenanceAutoExpireMinutes = max(0, min(240, int(auto_expire_minutes)))
+
+        now = round(time.time(), 3)
+        expire_mins = max(0, min(240, int(self.settings.maintenanceAutoExpireMinutes)))
+        if action == "start":
+            self.settings.maintenanceActive = True
+            self.settings.maintenanceStartedAtUnix = now
+            self.settings.maintenanceExpiresAtUnix = round(now + expire_mins * 60.0, 3) if expire_mins > 0 else 0.0
+        elif action == "stop":
+            self.settings.maintenanceActive = False
+            self.settings.maintenanceStartedAtUnix = 0.0
+            self.settings.maintenanceExpiresAtUnix = 0.0
+        elif action == "update":
+            if self.settings.maintenanceActive and auto_expire_minutes is not None:
+                self.settings.maintenanceExpiresAtUnix = (
+                    round(now + expire_mins * 60.0, 3) if expire_mins > 0 else 0.0
+                )
+
+        self._persist_settings_sync()
+        return self.get_internal_maintenance_state()
+
+    def get_room_state(self, room_id: int, *, mark_polled: bool = True) -> dict[str, Any]:
+        return self.room_manager.get_state(
+            room_id,
+            mark_polled=mark_polled,
+            maintenance_state=self.get_effective_maintenance(),
         )
 
     def get_radio_catalog_count(self) -> int:
@@ -2183,6 +2289,7 @@ def create_app(
     @app.get("/api/v1/health")
     async def get_health() -> dict[str, object]:
         has_branding, _ = runtime.get_idle_branding_info()
+        maint = runtime.get_effective_maintenance()
         return {
             "status": "ok",
             "protocolVersion": PROTOCOL_VERSION,
@@ -2227,6 +2334,10 @@ def create_app(
             "autoDjDefaultTitle": sanitize_text(runtime.settings.autoDjDefaultTitle, 160) or "24/7 Auto-DJ",
             "hasYtdlpCookies": runtime.resolver.has_valid_cookies(),
             "hasDiscordWebhook": bool(runtime.settings.discordWebhookUrl.strip()),
+            "maintenanceActive": maint["active"],
+            "maintenanceMessage": maint["message"],
+            "maintenanceStartedAtUnix": maint["startedAtUnix"],
+            "maintenanceExpiresAtUnix": maint["expiresAtUnix"],
         }
 
     def _build_remote_config_payload(
@@ -2259,7 +2370,11 @@ def create_app(
             default_event_ticker = g_state["eventTicker"]
         if moderation_bundle is None:
             _, moderation_bundle = resolve_effective_moderation(runtime.global_moderation)
-        effective_notice = (notice_override or runtime.settings.notice)[:240]
+        maint = runtime.get_effective_maintenance()
+        if maint["active"]:
+            effective_notice = (notice_override or maint["message"] or runtime.settings.notice)[:240]
+        else:
+            effective_notice = (notice_override or runtime.settings.notice)[:240]
         return RemoteConfigPayload(
             serverVersion=SERVER_VERSION,
             ytdlpVersion=runtime.updater.detect_version_sync(),
@@ -2298,6 +2413,7 @@ def create_app(
             worldProfileSlug=world_profile_slug,
             profileDefaultServerListId=profile_default_server_list_id,
             features={"remoteModerationEnabled": True},
+            maintenance=MaintenanceConfigPayload.model_validate(maint),
             moderation=ModerationConfigPayload.model_validate(moderation_bundle),
         )
 
@@ -2305,7 +2421,7 @@ def create_app(
     async def get_config() -> JSONResponse:
         rooms_on = runtime.settings.enableWebRemoteRooms
         payload = _build_remote_config_payload()
-        no_store = rooms_on or payload.moderation.policy.worldShutdown
+        no_store = rooms_on or payload.moderation.policy.worldShutdown or payload.maintenance.active
         return JSONResponse(
             content=payload.model_dump(mode="json"),
             headers={"Cache-Control": "no-store" if no_store else "public, max-age=30"},
@@ -2844,7 +2960,7 @@ def create_app(
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
         runtime.sync_room_auto_dj_defaults()
         try:
-            state = runtime.room_manager.get_state(room, mark_polled=not peek)
+            state = runtime.get_room_state(room, mark_polled=not peek)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
         return JSONResponse(content=state, headers={"Cache-Control": "no-store"})
@@ -3057,7 +3173,7 @@ def create_app(
             media_type_hint=detected_type,
         )
 
-        state = runtime.room_manager.get_state(room, mark_polled=False)
+        state = runtime.get_room_state(room, mark_polled=False)
         return JSONResponse(
             status_code=201,
             content={
@@ -3142,7 +3258,7 @@ def create_app(
                 f"Queue item seq {seq} not found in room {room}.",
                 details={"room": room, "seq": seq},
             )
-        state = runtime.room_manager.get_state(room, mark_polled=False)
+        state = runtime.get_room_state(room, mark_polled=False)
         return JSONResponse(
             content={"ok": True, "room": room, "seq": seq, "revision": state["revision"]},
             headers={"Cache-Control": "no-store"},
@@ -3222,7 +3338,7 @@ def create_app(
         runtime.sync_room_auto_dj_defaults()
         prev_event_sync = False
         try:
-            prev_state = runtime.room_manager.get_state(room, mark_polled=False)
+            prev_state = runtime.get_room_state(room, mark_polled=False)
             prev_event_sync = bool(prev_state.get("eventSyncEnabled"))
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
@@ -3342,7 +3458,7 @@ def create_app(
                     media_type_hint=triggered.get("mediaType"),
                 )
 
-        state = runtime.room_manager.get_state(room, mark_polled=False)
+        state = runtime.get_room_state(room, mark_polled=False)
         if not prev_event_sync and state.get("eventSyncEnabled"):
             room_name = state.get("roomLabel") or f"Room {room + 1}"
             runtime.webhook_dispatcher.notify_background(
@@ -3442,7 +3558,7 @@ def create_app(
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         runtime.sync_room_auto_dj_defaults()
-        state = runtime.room_manager.get_state(room, mark_polled=False)
+        state = runtime.get_room_state(room, mark_polled=False)
         return JSONResponse(
             content={"ok": True, **res, "state": state},
             headers={"Cache-Control": "no-store"},
@@ -3491,7 +3607,7 @@ def create_app(
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         runtime.sync_room_auto_dj_defaults()
-        state = runtime.room_manager.get_state(room, mark_polled=False)
+        state = runtime.get_room_state(room, mark_polled=False)
         return JSONResponse(
             content={"ok": True, **res, "state": state},
             headers={"Cache-Control": "no-store"},
@@ -3677,7 +3793,7 @@ def create_app(
                 "brandingSeq": res["brandingSeq"],
                 "sizeBytes": res["sizeBytes"],
                 "brandingUrl": f"/api/v1/rooms/{room}/branding/idle.jpg",
-                "state": runtime.room_manager.get_state(room, mark_polled=False),
+                "state": runtime.get_room_state(room, mark_polled=False),
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -3756,7 +3872,7 @@ def create_app(
                 "brandingSeq": res["brandingSeq"],
                 "sizeBytes": len(jpeg_bytes),
                 "brandingUrl": f"/api/v1/rooms/{room}/branding/idle.jpg",
-                "state": runtime.room_manager.get_state(room, mark_polled=False),
+                "state": runtime.get_room_state(room, mark_polled=False),
             },
             headers={"Cache-Control": "no-store"},
         )
@@ -3841,10 +3957,41 @@ def create_app(
                 "brandingLayout": res["brandingLayout"],
                 "brandingVersion": "",
                 "brandingSeq": res["brandingSeq"],
-                "state": runtime.room_manager.get_state(room, mark_polled=False),
+                "state": runtime.get_room_state(room, mark_polled=False),
             },
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.get("/api/v1/internal/maintenance")
+    async def internal_get_maintenance(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        return JSONResponse(
+            content=runtime.get_internal_maintenance_state(),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/internal/maintenance", methods=["POST", "PUT"])
+    async def internal_update_maintenance(
+        body: InternalMaintenanceRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        state = runtime.apply_maintenance_action(
+            body.action,
+            message=body.message,
+            auto_clear_on_update=body.autoClearOnUpdate,
+            auto_expire_minutes=body.autoExpireMinutes,
+        )
+        return JSONResponse(content=state, headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/v1/internal/maintenance")
+    async def internal_delete_maintenance(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        state = runtime.apply_maintenance_action("stop")
+        return JSONResponse(content=state, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/internal/rooms")
     async def internal_list_active_rooms(request: Request) -> JSONResponse:
@@ -3885,7 +4032,7 @@ def create_app(
             res = runtime.room_manager.admin_shutdown_room(room, reason=reason)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        state = runtime.room_manager.get_state(room, mark_polled=False)
+        state = runtime.get_room_state(room, mark_polled=False)
         return JSONResponse(
             content={"ok": True, **res, "state": state},
             headers={"Cache-Control": "no-store"},
@@ -3899,7 +4046,7 @@ def create_app(
             res = runtime.room_manager.admin_reopen_room(room)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        state = runtime.room_manager.get_state(room, mark_polled=False)
+        state = runtime.get_room_state(room, mark_polled=False)
         return JSONResponse(
             content={"ok": True, **res, "state": state},
             headers={"Cache-Control": "no-store"},
@@ -3922,7 +4069,7 @@ def create_app(
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
         except RoomError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        state = runtime.room_manager.get_state(room, mark_polled=False)
+        state = runtime.get_room_state(room, mark_polled=False)
         return JSONResponse(
             content={"ok": True, **res, "state": state},
             headers={"Cache-Control": "no-store"},
@@ -5146,7 +5293,7 @@ def create_app(
             moderation_bundle=mod_bundle,
         )
         rooms_on = runtime.settings.enableWebRemoteRooms
-        no_store = rooms_on or payload.moderation.policy.worldShutdown
+        no_store = rooms_on or payload.moderation.policy.worldShutdown or payload.maintenance.active
         return JSONResponse(
             content=payload.model_dump(mode="json"),
             headers={"Cache-Control": "no-store" if no_store else "public, max-age=30"},
