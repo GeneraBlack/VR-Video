@@ -17,6 +17,15 @@ PBKDF2_ITERATIONS = 210_000
 
 DEFAULT_SETTINGS = {
     "notice": "",
+    "maintenanceActive": False,
+    "maintenanceMessage": (
+        "Scheduled maintenance: VR-Video backend is updating (~2-5 min brief interruption). "
+        "Currently playing videos continue; new links will work again shortly."
+    ),
+    "maintenanceStartedAtUnix": 0.0,
+    "maintenanceExpiresAtUnix": 0.0,
+    "maintenanceAutoClearOnUpdate": True,
+    "maintenanceAutoExpireMinutes": 30,
     "relayEnabled": True,
     "proxyMode": False,
     "enableCrossPlatformPrewarm": True,
@@ -141,6 +150,29 @@ def write_settings(data: dict) -> None:
     merged = dict(DEFAULT_SETTINGS)
     merged.update(data)
     atomic_write_json(SETTINGS_FILE, merged)
+
+
+def clear_maintenance_on_update(settings_file: Path | None = None) -> bool:
+    """Clear active maintenance state on module update when auto-clear is enabled, preserving notice."""
+    target = settings_file if settings_file is not None else SETTINGS_FILE
+    if not target.exists():
+        return False
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(raw, dict):
+        return False
+    if not bool(raw.get("maintenanceActive", False)):
+        return False
+    if not bool(raw.get("maintenanceAutoClearOnUpdate", True)):
+        return False
+    updated = dict(raw)
+    updated["maintenanceActive"] = False
+    updated["maintenanceStartedAtUnix"] = 0.0
+    updated["maintenanceExpiresAtUnix"] = 0.0
+    atomic_write_json(target, updated)
+    return True
 
 
 def read_playlists() -> list:

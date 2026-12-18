@@ -1,7 +1,20 @@
 #!/usr/bin/env python3
-"""Reload systemd units and restart VR-Video service after module image update."""
+"""Auto-clear maintenance flag if configured, reload systemd units, and restart VR-Video service after update."""
 import subprocess
 import sys
+from pathlib import Path
+
+_PYPKG = Path(__file__).resolve().parents[1] / "pypkg"
+if _PYPKG.is_dir() and str(_PYPKG) not in sys.path:
+    sys.path.insert(0, str(_PYPKG))
+
+try:
+    from vrvideo_config import clear_maintenance_on_update
+
+    if clear_maintenance_on_update():
+        print("vrvideo: auto-cleared maintenanceActive flag after module update.", file=sys.stderr)
+except Exception as exc:
+    print(f"vrvideo: warning: failed to auto-clear maintenance flag on update: {exc}", file=sys.stderr)
 
 subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
 subprocess.run(["systemctl", "--user", "try-restart", "vrvideo.service"], check=True)

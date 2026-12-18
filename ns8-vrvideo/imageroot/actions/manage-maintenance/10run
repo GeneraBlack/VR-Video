@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Manage global maintenance announcement state via local internal API with offline SETTINGS_FILE fallback."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+_PYPKG = Path(__file__).resolve().parents[2] / "pypkg"
+if _PYPKG.is_dir() and str(_PYPKG) not in sys.path:
+    sys.path.insert(0, str(_PYPKG))
+
+from vrvideo_config import DEFAULT_SETTINGS, read_settings, write_settings
+
+STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
+TOKEN_FILE = STATE_DATA_DIR / ".internal-token"
+
+
+def _emit(payload: dict) -> None:
+    json.dump(payload, sys.stdout)
+    sys.stdout.write("\n")
+
+
+def _read_internal_token() -> str:
+    try:
+        if not TOKEN_FILE.is_file():
+            return ""
+        return TOKEN_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _parse_tcp_port() -> int:
+    raw = str(os.environ.get("TCP_PORT", "")).strip()
+    if not raw:
+        return 0
+    try:
+        port = int(raw)
+        return port if 1 <= port <= 65535 else 0
+    except ValueError:
+        return 0
+
+
+def _call_internal_api(
+    method: str,
+    url: str,
+    token: str,
+    body_dict: dict | None = None,
+    timeout: int = 8,
+) -> tuple[bool, dict | None, str, bool]:
+    headers = {
+        "X-VRVideo-Internal-Token": token,
+        "Accept": "application/json",
+    }
+    raw_data = None
+    if body_dict is not None:
+        raw_data = json.dumps(body_dict).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif method in ("POST", "PUT"):
+        raw_data = b""
+
+    req = urllib.request.Request(
+        url,
+        data=raw_data,
+        method=method,
+        headers=headers,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+            payload = json.loads(raw) if raw else {}
+            if not isinstance(payload, dict):
+                payload = {"data": payload}
+            return True, payload, "", False
+    except urllib.error.HTTPError as exc:
+        err_body = ""
+        try:
+            err_body = exc.read().decode("utf-8", errors="replace").strip()
+        except OSError:
+            err_body = ""
+        detail = f"Backend returned HTTP {exc.code}."
+        if err_body:
+            try:
+                parsed = json.loads(err_body)
+                if isinstance(parsed, dict):
+                    err_obj = parsed.get("error")
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        detail = str(err_obj["message"])
+                    elif isinstance(parsed.get("detail"), str):
+                        detail = parsed["detail"]
+            except ValueError:
+                pass
+        is_offline = exc.code in (502, 503, 504)
+        return False, None, detail, is_offline
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return False, None, f"VR-Video backend is offline or unreachable ({exc}).", True
+    except ValueError:
+        return False, None, "Invalid JSON response from VR-Video backend.", False
+
+
+def _format_settings_response(settings: dict, *, offline_fallback: bool = True) -> dict:
+    default_msg = str(DEFAULT_SETTINGS["maintenanceMessage"])
+    msg = str(settings.get("maintenanceMessage", default_msg) or "").strip()[:240] or default_msg
+    try:
+        started = max(0.0, float(settings.get("maintenanceStartedAtUnix", 0.0) or 0.0))
+    except (TypeError, ValueError):
+        started = 0.0
+    try:
+        expires = max(0.0, float(settings.get("maintenanceExpiresAtUnix", 0.0) or 0.0))
+    except (TypeError, ValueError):
+        expires = 0.0
+    try:
+        expire_mins = max(0, min(240, int(settings.get("maintenanceAutoExpireMinutes", 30))))
+    except (TypeError, ValueError):
+        expire_mins = 30
+    payload = {
+        "ok": True,
+        "maintenanceActive": bool(settings.get("maintenanceActive", False)),
+        "maintenanceMessage": msg,
+        "maintenanceStartedAtUnix": started,
+        "maintenanceExpiresAtUnix": expires,
+        "maintenanceAutoClearOnUpdate": bool(settings.get("maintenanceAutoClearOnUpdate", True)),
+        "maintenanceAutoExpireMinutes": expire_mins,
+    }
+    if offline_fallback:
+        payload["offlineFallback"] = True
+    return payload
+
+
+def _apply_offline_fallback(
+    action: str,
+    *,
+    message: str | None,
+    auto_clear_on_update: bool | None,
+    auto_expire_minutes: int | None,
+) -> dict:
+    settings = read_settings()
+    default_msg = str(DEFAULT_SETTINGS["maintenanceMessage"])
+    now = time.time()
+
+    # Auto-expire stale maintenance state when backend is offline
+    if bool(settings.get("maintenanceActive", False)):
+        try:
+            expires_at = float(settings.get("maintenanceExpiresAtUnix", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            expires_at = 0.0
+        if expires_at > 0.0 and now >= expires_at:
+            settings["maintenanceActive"] = False
+            settings["maintenanceStartedAtUnix"] = 0.0
+            settings["maintenanceExpiresAtUnix"] = 0.0
+            write_settings(settings)
+
+    if action == "get":
+        return _format_settings_response(settings, offline_fallback=True)
+
+    if auto_clear_on_update is not None:
+        settings["maintenanceAutoClearOnUpdate"] = bool(auto_clear_on_update)
+    if auto_expire_minutes is not None:
+        settings["maintenanceAutoExpireMinutes"] = max(0, min(240, int(auto_expire_minutes)))
+
+    try:
+        effective_expire_mins = max(0, min(240, int(settings.get("maintenanceAutoExpireMinutes", 30))))
+    except (TypeError, ValueError):
+        effective_expire_mins = 30
+    settings["maintenanceAutoExpireMinutes"] = effective_expire_mins
+
+    if message is not None:
+        cleaned_msg = message.strip()[:240]
+        if cleaned_msg:
+            settings["maintenanceMessage"] = cleaned_msg
+        elif action == "update":
+            settings["maintenanceMessage"] = default_msg
+    if not str(settings.get("maintenanceMessage", "") or "").strip():
+        settings["maintenanceMessage"] = default_msg
+
+    if action == "start":
+        settings["maintenanceActive"] = True
+        settings["maintenanceStartedAtUnix"] = now
+        settings["maintenanceExpiresAtUnix"] = (
+            (now + effective_expire_mins * 60.0) if effective_expire_mins > 0 else 0.0
+        )
+    elif action == "stop":
+        settings["maintenanceActive"] = False
+        settings["maintenanceStartedAtUnix"] = 0.0
+        settings["maintenanceExpiresAtUnix"] = 0.0
+    elif action == "update" and bool(settings.get("maintenanceActive", False)) and auto_expire_minutes is not None:
+        settings["maintenanceExpiresAtUnix"] = (
+            (now + effective_expire_mins * 60.0) if effective_expire_mins > 0 else 0.0
+        )
+
+    write_settings(settings)
+    return _format_settings_response(settings, offline_fallback=True)
+
+
+def main() -> int:
+    raw_in = sys.stdin.read().strip()
+    try:
+        data = json.loads(raw_in) if raw_in else {}
+    except ValueError:
+        _emit({"ok": False, "error": "Invalid JSON input."})
+        return 0
+    if not isinstance(data, dict):
+        data = {}
+
+    action = str(data.get("action", "get") or "get").strip().lower()
+    if action not in ("get", "start", "stop", "update"):
+        _emit({"ok": False, "error": f"Unsupported manage-maintenance action: {action}"})
+        return 0
+
+    message: str | None = None
+    if "message" in data and data["message"] is not None:
+        message = str(data["message"]).strip()[:240]
+
+    auto_clear_on_update: bool | None = None
+    if "autoClearOnUpdate" in data and data["autoClearOnUpdate"] is not None:
+        auto_clear_on_update = bool(data["autoClearOnUpdate"])
+
+    auto_expire_minutes: int | None = None
+    if "autoExpireMinutes" in data and data["autoExpireMinutes"] is not None:
+        raw_mins = data["autoExpireMinutes"]
+        if isinstance(raw_mins, bool):
+            _emit({"ok": False, "error": "Invalid autoExpireMinutes."})
+            return 0
+        try:
+            auto_expire_minutes = max(0, min(240, int(raw_mins)))
+        except (TypeError, ValueError):
+            _emit({"ok": False, "error": "Invalid autoExpireMinutes."})
+            return 0
+
+    port = _parse_tcp_port()
+    token = _read_internal_token()
+
+    if port and token:
+        endpoint = f"http://127.0.0.1:{port}/api/v1/internal/maintenance"
+        if action == "get":
+            ok, payload, err, offline = _call_internal_api("GET", endpoint, token, timeout=5)
+        else:
+            body: dict[str, object] = {"action": action}
+            if message is not None:
+                body["message"] = message
+            if auto_clear_on_update is not None:
+                body["autoClearOnUpdate"] = auto_clear_on_update
+            if auto_expire_minutes is not None:
+                body["autoExpireMinutes"] = auto_expire_minutes
+            ok, payload, err, offline = _call_internal_api("POST", endpoint, token, body_dict=body, timeout=5)
+
+        if ok and payload is not None:
+            result = dict(payload)
+            result.setdefault("ok", True)
+            _emit(result)
+            return 0
+        if not offline:
+            _emit({"ok": False, "offline": False, "error": err})
+            return 0
+
+    _emit(
+        _apply_offline_fallback(
+            action,
+            message=message,
+            auto_clear_on_update=auto_clear_on_update,
+            auto_expire_minutes=auto_expire_minutes,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

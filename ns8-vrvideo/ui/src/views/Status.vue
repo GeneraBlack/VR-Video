@@ -68,6 +68,208 @@
         />
       </cv-column>
     </cv-row>
+
+    <!-- 1-click maintenance announcement strip -->
+    <cv-row>
+      <cv-column>
+        <cv-tile
+          light
+          class="maint-card mg-bottom-sm"
+          :class="{ 'maint-card-active': maintenance.active }"
+        >
+          <NsInlineNotification
+            v-if="error.manageMaintenance"
+            kind="error"
+            :title="$t('action.manage-maintenance')"
+            :description="error.manageMaintenance"
+            :showCloseButton="true"
+            @close="error.manageMaintenance = ''"
+            class="mg-bottom-sm"
+          />
+          <NsInlineNotification
+            v-if="maintenanceFeedback"
+            kind="success"
+            :title="maintenanceFeedback"
+            :showCloseButton="true"
+            @close="maintenanceFeedback = ''"
+            class="mg-bottom-sm"
+          />
+          <div class="maint-strip-header">
+            <div class="maint-strip-meta">
+              <div class="maint-title-row">
+                <h4>{{ $t("status.maint_title") }}</h4>
+                <span
+                  class="room-pill"
+                  :class="maintenance.active ? 'maint-pill-active' : 'idle'"
+                >
+                  {{
+                    maintenance.active
+                      ? $t("status.maint_active_pill")
+                      : $t("status.maint_inactive_pill")
+                  }}
+                </span>
+                <span
+                  v-if="maintenance.active && maintenance.autoClearOnUpdate"
+                  class="room-pill maint-pill-autoclear"
+                >
+                  {{ $t("status.maint_autoclear_badge") }}
+                </span>
+              </div>
+              <p
+                v-if="!maintenance.active"
+                class="hint-text maint-subtitle"
+              >
+                {{ $t("status.maint_inactive_desc") }}
+              </p>
+              <template v-else>
+                <div class="maint-active-message">
+                  <strong>{{ $t("status.maint_active_message_label") }}</strong>
+                  {{ maintenance.message }}
+                </div>
+                <div class="maint-active-meta">
+                  <span class="maint-expire-text">
+                    {{ maintenanceRemainingLabel }}
+                  </span>
+                </div>
+                <p class="maint-propagation-hint">
+                  {{ $t("status.maint_propagation_hint") }}
+                </p>
+              </template>
+            </div>
+            <div class="maint-strip-actions">
+              <NsButton
+                v-if="!maintenance.active"
+                kind="primary"
+                :icon="Information20"
+                :loading="loading.manageMaintenance"
+                :disabled="loading.manageMaintenance"
+                @click="announceMaintenance"
+              >
+                {{ $t("status.maint_announce_btn") }}
+              </NsButton>
+              <NsButton
+                v-else
+                kind="primary"
+                :icon="CheckmarkOutline20"
+                :loading="loading.manageMaintenance"
+                :disabled="loading.manageMaintenance"
+                @click="endMaintenance"
+              >
+                {{ $t("status.maint_end_btn") }}
+              </NsButton>
+              <NsButton
+                kind="ghost"
+                size="small"
+                :icon="Edit20"
+                :disabled="loading.manageMaintenance"
+                @click="maintenanceEditorOpen = !maintenanceEditorOpen"
+              >
+                {{
+                  maintenanceEditorOpen
+                    ? $t("status.maint_hide_editor_btn")
+                    : $t("status.maint_customize_btn")
+                }}
+              </NsButton>
+            </div>
+          </div>
+
+          <div v-if="maintenanceEditorOpen" class="maint-editor">
+            <div class="maint-presets-row">
+              <span class="maint-presets-label">{{
+                $t("status.maint_presets_label")
+              }}</span>
+              <div class="maint-presets-btns">
+                <NsButton
+                  v-for="preset in maintenancePresets"
+                  :key="preset.id"
+                  kind="tertiary"
+                  size="small"
+                  :disabled="loading.manageMaintenance"
+                  @click="applyMaintenancePreset(preset)"
+                >
+                  {{ $t(preset.labelKey) }}
+                </NsButton>
+              </div>
+            </div>
+            <cv-text-area
+              :label="
+                $t('status.maint_message_label', {
+                  count: (maintenanceForm.message || '').length,
+                })
+              "
+              v-model="maintenanceForm.message"
+              :rows="2"
+              maxlength="240"
+              :disabled="loading.manageMaintenance"
+            />
+            <p class="hint-text maint-english-hint">
+              {{ $t("status.maint_english_hint") }}
+            </p>
+            <div class="maint-editor-controls">
+              <NsToggle
+                value="maintenanceAutoClearOnUpdate"
+                :label="$t('status.maint_autoclear_toggle')"
+                v-model="maintenanceForm.autoClearOnUpdate"
+                :disabled="loading.manageMaintenance"
+              >
+                <template slot="text-left">{{ $t("common.disabled") }}</template>
+                <template slot="text-right">{{ $t("common.enabled") }}</template>
+              </NsToggle>
+              <cv-select
+                :label="$t('status.maint_expire_label')"
+                v-model="maintenanceForm.autoExpireMinutes"
+                :disabled="loading.manageMaintenance"
+                class="maint-expire-select"
+              >
+                <cv-select-option value="15">{{
+                  $t("status.maint_expire_15m")
+                }}</cv-select-option>
+                <cv-select-option value="30">{{
+                  $t("status.maint_expire_30m")
+                }}</cv-select-option>
+                <cv-select-option value="60">{{
+                  $t("status.maint_expire_60m")
+                }}</cv-select-option>
+                <cv-select-option value="0">{{
+                  $t("status.maint_expire_manual")
+                }}</cv-select-option>
+                <cv-select-option
+                  v-if="customMaintenanceExpireOption"
+                  :value="customMaintenanceExpireOption"
+                >
+                  {{ customMaintenanceExpireOption }} min
+                </cv-select-option>
+              </cv-select>
+            </div>
+            <div class="maint-editor-actions">
+              <NsButton
+                kind="secondary"
+                size="small"
+                :icon="Save20"
+                :loading="loading.manageMaintenance"
+                :disabled="loading.manageMaintenance"
+                @click="updateMaintenanceSettings"
+              >
+                {{
+                  maintenance.active
+                    ? $t("status.maint_update_btn")
+                    : $t("status.maint_save_defaults_btn")
+                }}
+              </NsButton>
+              <NsButton
+                kind="ghost"
+                size="small"
+                :disabled="loading.manageMaintenance"
+                @click="resetMaintenancePresetDefault"
+              >
+                {{ $t("status.maint_reset_text_btn") }}
+              </NsButton>
+            </div>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
     <cv-row>
       <cv-column :md="4" :max="4">
         <NsInfoCard
@@ -749,6 +951,13 @@ import TrashCan20 from "@carbon/icons-vue/es/trash-can/20";
 import Locked20 from "@carbon/icons-vue/es/locked/20";
 import Unlocked20 from "@carbon/icons-vue/es/unlocked/20";
 import UserAdmin20 from "@carbon/icons-vue/es/user--admin/20";
+import Information20 from "@carbon/icons-vue/es/information/20";
+import Edit20 from "@carbon/icons-vue/es/edit/20";
+import Save20 from "@carbon/icons-vue/es/save/20";
+import CheckmarkOutline20 from "@carbon/icons-vue/es/checkmark--outline/20";
+
+const DEFAULT_MAINTENANCE_MESSAGE =
+  "Scheduled maintenance: VR-Video backend is updating (~2-5 min brief interruption). Currently playing videos continue; new links will work again shortly.";
 
 export default {
   name: "Status",
@@ -774,7 +983,51 @@ export default {
       Locked20,
       Unlocked20,
       UserAdmin20,
+      Information20,
+      Edit20,
+      Save20,
+      CheckmarkOutline20,
       roomActionPanel: null,
+      maintenanceEditorOpen: false,
+      maintenanceFeedback: "",
+      maintenance: {
+        active: false,
+        message: DEFAULT_MAINTENANCE_MESSAGE,
+        startedAtUnix: 0,
+        expiresAtUnix: 0,
+        autoClearOnUpdate: true,
+        autoExpireMinutes: 30,
+      },
+      maintenanceForm: {
+        message: DEFAULT_MAINTENANCE_MESSAGE,
+        autoClearOnUpdate: true,
+        autoExpireMinutes: "30",
+      },
+      maintenancePresets: [
+        {
+          id: "ns8_update",
+          labelKey: "status.maint_preset_ns8_update",
+          message: DEFAULT_MAINTENANCE_MESSAGE,
+        },
+        {
+          id: "quick_restart",
+          labelKey: "status.maint_preset_quick_restart",
+          message:
+            "Brief server restart in progress (~1 min). Playback continues; please retry new links in a moment.",
+        },
+        {
+          id: "extended",
+          labelKey: "status.maint_preset_extended",
+          message:
+            "Extended backend maintenance in progress. Existing queues stay saved; new stream resolves may pause briefly.",
+        },
+        {
+          id: "ytdlp",
+          labelKey: "status.maint_preset_ytdlp",
+          message:
+            "Updating media extractors in the background. New YouTube/stream links may briefly retry.",
+        },
+      ],
       status: {
         instance: "",
         node: null,
@@ -836,6 +1089,7 @@ export default {
         clearRoom: false,
         roomAction: false,
         getAnalytics: false,
+        manageMaintenance: false,
       },
       error: {
         getStatus: "",
@@ -845,6 +1099,7 @@ export default {
         updateYtdlp: "",
         manageRooms: "",
         getAnalytics: "",
+        manageMaintenance: "",
       },
     };
   },
@@ -882,6 +1137,29 @@ export default {
         count: Math.max(0, Number(src[item.name] || 0) || 0),
       }));
     },
+    customMaintenanceExpireOption() {
+      const val = String(this.maintenanceForm.autoExpireMinutes || "30");
+      if (["0", "15", "30", "60"].includes(val)) {
+        return "";
+      }
+      return val;
+    },
+    maintenanceRemainingLabel() {
+      if (!this.maintenance || !this.maintenance.active) {
+        return "";
+      }
+      const exp = Number(this.maintenance.expiresAtUnix || 0);
+      if (!Number.isFinite(exp) || exp <= 0) {
+        return this.$t("status.maint_manual_only_active");
+      }
+      const rem = Math.max(0, Math.round(exp - this.roomsNowMs / 1000));
+      if (rem <= 0) {
+        return this.$t("status.maint_expiring_soon");
+      }
+      return this.$t("status.maint_expires_in", {
+        time: this.formatDurationShort(rem),
+      });
+    },
   },
   beforeRouteEnter(toRoute, from, next) {
     next((vm) => {
@@ -900,16 +1178,168 @@ export default {
   created() {
     this.getStatus();
     this.getConfiguration();
+    this.getMaintenance();
     this.listBackupRepositories();
     this.getAnalytics();
     this.listActiveRooms();
     this.roomsTickInterval = setInterval(() => {
-      if (this.activeRooms && this.activeRooms.length) {
+      if (
+        (this.activeRooms && this.activeRooms.length) ||
+        (this.maintenance && this.maintenance.active)
+      ) {
         this.roomsNowMs = Date.now();
       }
     }, 5000);
   },
   methods: {
+    applyMaintenancePreset(preset) {
+      if (preset && preset.message) {
+        this.maintenanceForm.message = String(preset.message).slice(0, 240);
+      }
+    },
+    resetMaintenancePresetDefault() {
+      this.maintenanceForm.message = DEFAULT_MAINTENANCE_MESSAGE;
+    },
+    applyMaintenancePayload(out, syncForm = true) {
+      const msg =
+        String(out.maintenanceMessage || "").trim().slice(0, 240) ||
+        DEFAULT_MAINTENANCE_MESSAGE;
+      const rawExpire = Number(out.maintenanceAutoExpireMinutes);
+      const expireMins =
+        Number.isFinite(rawExpire) && rawExpire >= 0
+          ? Math.min(240, Math.round(rawExpire))
+          : 30;
+      const autoClear =
+        out.maintenanceAutoClearOnUpdate === undefined
+          ? true
+          : Boolean(out.maintenanceAutoClearOnUpdate);
+      this.maintenance = {
+        active: Boolean(out.maintenanceActive),
+        message: msg,
+        startedAtUnix: Number(out.maintenanceStartedAtUnix || 0) || 0,
+        expiresAtUnix: Number(out.maintenanceExpiresAtUnix || 0) || 0,
+        autoClearOnUpdate: autoClear,
+        autoExpireMinutes: expireMins,
+      };
+      this.roomsNowMs = Date.now();
+      if (syncForm) {
+        this.maintenanceForm = {
+          message: msg,
+          autoClearOnUpdate: autoClear,
+          autoExpireMinutes: String(expireMins),
+        };
+      }
+    },
+    async getMaintenance() {
+      await this.runMaintenanceAction({ action: "get" }, { silent: true });
+    },
+    async announceMaintenance() {
+      const msg =
+        String(this.maintenanceForm.message || "").trim().slice(0, 240) ||
+        DEFAULT_MAINTENANCE_MESSAGE;
+      const rawExpire = Number(this.maintenanceForm.autoExpireMinutes);
+      const autoExpireMinutes =
+        Number.isFinite(rawExpire) && rawExpire >= 0
+          ? Math.min(240, Math.round(rawExpire))
+          : 30;
+      await this.runMaintenanceAction(
+        {
+          action: "start",
+          message: msg,
+          autoClearOnUpdate: Boolean(this.maintenanceForm.autoClearOnUpdate),
+          autoExpireMinutes,
+        },
+        { feedbackKey: "status.maint_started_ok" }
+      );
+    },
+    async endMaintenance() {
+      await this.runMaintenanceAction(
+        { action: "stop" },
+        { feedbackKey: "status.maint_ended_ok" }
+      );
+    },
+    async updateMaintenanceSettings() {
+      const msg =
+        String(this.maintenanceForm.message || "").trim().slice(0, 240) ||
+        DEFAULT_MAINTENANCE_MESSAGE;
+      const rawExpire = Number(this.maintenanceForm.autoExpireMinutes);
+      const autoExpireMinutes =
+        Number.isFinite(rawExpire) && rawExpire >= 0
+          ? Math.min(240, Math.round(rawExpire))
+          : 30;
+      await this.runMaintenanceAction(
+        {
+          action: "update",
+          message: msg,
+          autoClearOnUpdate: Boolean(this.maintenanceForm.autoClearOnUpdate),
+          autoExpireMinutes,
+        },
+        { feedbackKey: "status.maint_updated_ok" }
+      );
+    },
+    async runMaintenanceAction(payload, options = {}) {
+      const silent = Boolean(options.silent);
+      const feedbackKey = options.feedbackKey || "";
+      this.loading.manageMaintenance = true;
+      this.error.manageMaintenance = "";
+      if (!silent) {
+        this.maintenanceFeedback = "";
+      }
+      const taskAction = "manage-maintenance";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        (taskResult, taskContext) => {
+          console.error(`${taskContext.action} aborted`, taskResult);
+          this.error.manageMaintenance = this.$t("error.generic_error");
+          this.loading.manageMaintenance = false;
+        }
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        (_ctx, taskResult) => {
+          this.loading.manageMaintenance = false;
+          const out = (taskResult && taskResult.output) || {};
+          if (out.ok === false) {
+            this.error.manageMaintenance =
+              out.error || this.$t("error.generic_error");
+            return;
+          }
+          this.applyMaintenancePayload(
+            out,
+            silent ? !this.maintenanceEditorOpen : true
+          );
+          if (feedbackKey) {
+            this.maintenanceFeedback = this.$t(feedbackKey);
+          }
+        }
+      );
+
+      const extra = {
+        title: this.$t("action." + taskAction),
+        eventId,
+      };
+      if (silent) {
+        extra.isNotificationHidden = true;
+      } else {
+        extra.description = this.$t("common.processing");
+      }
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data: payload,
+          extra,
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.manageMaintenance = this.getErrorMessage(err);
+        this.loading.manageMaintenance = false;
+      }
+    },
     formatPercent(val) {
       const num = Number(val || 0);
       return Number.isFinite(num) ? `${num.toFixed(1)}%` : "0.0%";
@@ -1743,5 +2173,138 @@ export default {
   font-size: 0.78rem;
   color: #a8a8a8;
   margin-top: $spacing-02;
+}
+
+.maint-card {
+  border-left: 4px solid #525252;
+}
+
+.maint-card-active {
+  border-left: 4px solid #f1c21b;
+  background: rgba(241, 194, 27, 0.06);
+}
+
+.maint-strip-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: $spacing-04;
+  flex-wrap: wrap;
+}
+
+.maint-strip-meta {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.maint-title-row {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+  margin-bottom: $spacing-02;
+}
+
+.maint-pill-active {
+  background: #f1c21b;
+  color: #161616;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.maint-pill-autoclear {
+  background: #007d79;
+  color: #ffffff;
+}
+
+.maint-subtitle {
+  margin: 0;
+}
+
+.maint-active-message {
+  color: #f4f4f4;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  margin-top: $spacing-02;
+  padding: $spacing-02 $spacing-03;
+  background: #161616;
+  border-left: 3px solid #f1c21b;
+  word-break: break-word;
+}
+
+.maint-active-meta {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+  margin-top: $spacing-02;
+}
+
+.maint-expire-text {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #f1c21b;
+}
+
+.maint-propagation-hint {
+  margin-top: $spacing-02;
+  margin-bottom: 0;
+  font-size: 0.8rem;
+  color: #c6c6c6;
+}
+
+.maint-strip-actions {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+}
+
+.maint-editor {
+  margin-top: $spacing-04;
+  padding-top: $spacing-04;
+  border-top: 1px solid #393939;
+}
+
+.maint-presets-row {
+  margin-bottom: $spacing-03;
+}
+
+.maint-presets-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #c6c6c6;
+  margin-bottom: $spacing-02;
+}
+
+.maint-presets-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-02;
+}
+
+.maint-english-hint {
+  margin-top: $spacing-02;
+  margin-bottom: $spacing-03;
+}
+
+.maint-editor-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: $spacing-04;
+  align-items: end;
+  margin-bottom: $spacing-03;
+}
+
+.maint-expire-select {
+  max-width: 280px;
+}
+
+.maint-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-03;
+  align-items: center;
 }
 </style>
