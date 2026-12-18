@@ -1926,7 +1926,13 @@ namespace VRVideo.TestWorld
                 new EditorBuildSettingsScene(ScenePath, true)
             };
             AssetDatabase.SaveAssets();
-            AssetDatabase.Refresh();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            if (!Application.isBatchMode)
+            {
+                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+                Canvas.ForceUpdateCanvases();
+                SceneView.RepaintAll();
+            }
             Debug.Log("[VRVideoTestWorld] Saved v2.10.0 4-Zone Architectural Showcase scene to " + ScenePath +
                 " (AudioLink linked: " + (audioLinkBehaviour != null) +
                 ", TMP labels: " + allTmp.Length +

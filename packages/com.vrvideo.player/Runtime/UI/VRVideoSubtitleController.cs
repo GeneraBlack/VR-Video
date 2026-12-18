@@ -144,7 +144,7 @@ namespace VRVideo
                 return;
             }
 
-            ApplyScreenToastStyling(_defaultToastAccentColor, _defaultToastBgColor, false);
+            ApplyScreenToastStyling(_defaultToastAccentColor, _defaultToastBgColor);
             if (toastText != null)
             {
                 toastText.text = formatted;
@@ -180,7 +180,7 @@ namespace VRVideo
                 return;
             }
 
-            ApplyScreenToastStyling(_defaultToastAccentColor, _defaultToastBgColor, false);
+            ApplyScreenToastStyling(_defaultToastAccentColor, _defaultToastBgColor);
             if (toastText != null)
             {
                 toastText.text = formatted;
@@ -210,7 +210,7 @@ namespace VRVideo
                 return;
             }
 
-            ApplyScreenToastStyling(accentColor, bgColor, true);
+            ApplyScreenToastStyling(accentColor, bgColor);
             if (toastText != null)
             {
                 toastText.text = "[" + cleanBadge + "] " + cleanMsg;
@@ -365,7 +365,7 @@ namespace VRVideo
                 RenderPersistentScreenAlert();
                 return;
             }
-            ApplyScreenToastStyling(_defaultToastAccentColor, _defaultToastBgColor, false);
+            ApplyScreenToastStyling(_defaultToastAccentColor, _defaultToastBgColor);
             if (toastText != null)
             {
                 toastText.text = "";
@@ -385,7 +385,7 @@ namespace VRVideo
                 RenderPersistentScreenAlert();
                 return;
             }
-            ApplyScreenToastStyling(_defaultToastAccentColor, _defaultToastBgColor, false);
+            ApplyScreenToastStyling(_defaultToastAccentColor, _defaultToastBgColor);
             if (toastText != null)
             {
                 toastText.text = "";
@@ -399,7 +399,7 @@ namespace VRVideo
         private void RenderPersistentScreenAlert()
         {
             if (!_persistentScreenActive) return;
-            ApplyScreenToastStyling(_persistentAccentColor, _persistentBgColor, true);
+            ApplyScreenToastStyling(_persistentAccentColor, _persistentBgColor);
             if (toastText != null)
             {
                 toastText.text = "[" + _persistentScreenBadge + "] " + _persistentScreenMessage;
@@ -410,7 +410,7 @@ namespace VRVideo
             }
         }
 
-        private void ApplyScreenToastStyling(Color accentColor, Color bgColor, bool allowWrap)
+        private void ApplyScreenToastStyling(Color accentColor, Color bgColor)
         {
             if (toastBackgroundImage != null)
             {
@@ -419,10 +419,6 @@ namespace VRVideo
             if (toastAccentImage != null)
             {
                 toastAccentImage.color = accentColor;
-            }
-            if (toastText != null)
-            {
-                toastText.enableWordWrapping = allowWrap;
             }
         }
 

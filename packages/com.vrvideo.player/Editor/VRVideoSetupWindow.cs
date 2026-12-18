@@ -5167,7 +5167,7 @@ namespace VRVideo.Editor
             tmp.fontSize = 26f;
             tmp.color = Color.white;
             tmp.alignment = TextAlignmentOptions.MidlineLeft;
-            tmp.enableWordWrapping = false;
+            tmp.enableWordWrapping = true;
             tmp.richText = false;
             tmp.overflowMode = TextOverflowModes.Ellipsis;
 
