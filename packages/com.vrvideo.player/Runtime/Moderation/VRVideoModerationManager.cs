@@ -39,6 +39,7 @@ namespace VRVideo
         public const int ACTION_APPROVE_SELECTED = 11;
         public const int ACTION_APPROVE_ALL_WAITING = 12;
         public const int ACTION_RETURN_SELECTED_TO_SPAWN = 13;
+        public const int ACTION_TELEPORT_TO_SELECTED = 14;
 
         public const int ACTION_PROMOTE_OR_REVOKE_SELECTED = 20;
         public const int ACTION_PIN_DIGIT = 21;
@@ -47,6 +48,7 @@ namespace VRVideo
         public const int ACTION_PIN_SET = 24;
         public const int ACTION_PIN_CLEAR_SAVED = 25;
         public const int ACTION_PIN_INCREMENT_SLOT = 26;
+        public const int ACTION_CYCLE_SELECTED_PERMISSION = 27;
 
         public const int ACTION_TOGGLE_BOOTH_STAFF_ONLY = 30;
 
@@ -90,6 +92,8 @@ namespace VRVideo
 
         [UdonSynced] private int[] _staffPlayerIds = new int[16];
         [UdonSynced] private int[] _approvedPlayerIds = new int[80];
+        [UdonSynced] private int[] _djPlayerIds = new int[32];
+        [UdonSynced] private int[] _blockedControlPlayerIds = new int[32];
         [UdonSynced] private int _staffPinHash = 0;
 
         [UdonSynced] private int _returnTargetPlayerId = 0;
@@ -123,9 +127,11 @@ namespace VRVideo
         [Tooltip("AudioSources muted locally while Creator Lobby Shutdown is active.")]
         public AudioSource[] muteAudioSources;
 
-        // Cached flags read by VRVideoPlayerCore.IsLinkedModerationBoothUnlocked / IsLinkedModerationStaff
+        // Cached flags read by VRVideoPlayerCore.IsLinkedModerationBoothUnlocked / IsLinkedModerationStaff / Media Permissions
         [HideInInspector] public bool coreCachedControlBoothUnlocked = true;
         [HideInInspector] public bool coreCachedLocalIsStaff = false;
+        [HideInInspector] public bool coreCachedLocalHasMediaGrant = false;
+        [HideInInspector] public bool coreCachedLocalMediaBlocked = false;
 
         // =====================================================================
         // Module 1: Optional Spawn Protection References
@@ -375,6 +381,16 @@ namespace VRVideo
                     if (ContainsPlayerId(_approvedPlayerIds, leftId))
                     {
                         RemovePlayerId(_approvedPlayerIds, leftId);
+                        changed = true;
+                    }
+                    if (ContainsPlayerId(_djPlayerIds, leftId))
+                    {
+                        RemovePlayerId(_djPlayerIds, leftId);
+                        changed = true;
+                    }
+                    if (ContainsPlayerId(_blockedControlPlayerIds, leftId))
+                    {
+                        RemovePlayerId(_blockedControlPlayerIds, leftId);
                         changed = true;
                     }
                     if (changed)
@@ -773,6 +789,11 @@ namespace VRVideo
                 PromoteOrRevokeSelectedPlayer();
                 return;
             }
+            if (actionCode == ACTION_CYCLE_SELECTED_PERMISSION)
+            {
+                CycleSelectedPlayerPermission();
+                return;
+            }
 
             // All remaining moderation & navigation controls strictly require verified Staff
             if (!IsLocalPlayerStaff())
@@ -824,6 +845,11 @@ namespace VRVideo
             if (actionCode == ACTION_RETURN_SELECTED_TO_SPAWN)
             {
                 ReturnSelectedPlayerToSpawn();
+                return;
+            }
+            if (actionCode == ACTION_TELEPORT_TO_SELECTED)
+            {
+                TeleportToSelectedPlayer();
                 return;
             }
             if (actionCode == ACTION_TOGGLE_PENS_LOCK)
@@ -1014,6 +1040,70 @@ namespace VRVideo
             SerializeIfInWorld();
         }
 
+        public void TeleportToSelectedPlayer()
+        {
+            if (!IsLocalPlayerStaff())
+            {
+                return;
+            }
+
+            RebuildPlayerCache();
+            if (_selectedPlayerId <= 0)
+            {
+                ShowLocalNotice("No Player Selected", 2.0f);
+                return;
+            }
+
+            VRCPlayerApi localPlayer = Networking.LocalPlayer;
+            if (!Utilities.IsValid(localPlayer))
+            {
+                ShowLocalNotice("Teleport Offline (Test Mode)", 2.0f);
+                return;
+            }
+
+            if (localPlayer.playerId == _selectedPlayerId)
+            {
+                ShowLocalNotice("Already At Target", 2.0f);
+                return;
+            }
+
+            VRCPlayerApi target = VRCPlayerApi.GetPlayerById(_selectedPlayerId);
+            if (!Utilities.IsValid(target))
+            {
+                ShowLocalNotice("Player Not In Instance", 2.0f);
+                return;
+            }
+
+            Vector3 targetPos = target.GetPosition();
+            Quaternion targetRot = target.GetRotation();
+            Vector3 forwardFlat = targetRot * Vector3.forward;
+            forwardFlat.y = 0.0f;
+            if (forwardFlat.sqrMagnitude < 0.001f)
+            {
+                forwardFlat = Vector3.forward;
+            }
+            else
+            {
+                forwardFlat.Normalize();
+            }
+
+            Vector3 destPos = targetPos + forwardFlat * 1.25f;
+            Vector3 chestStart = targetPos + Vector3.up * 0.65f;
+            Vector3 chestDest = destPos + Vector3.up * 0.65f;
+            if (Physics.Linecast(chestStart, chestDest, ~0, QueryTriggerInteraction.Ignore))
+            {
+                destPos = targetPos + Vector3.up * 0.05f;
+            }
+
+            Vector3 lookDir = targetPos - destPos;
+            lookDir.y = 0.0f;
+            Quaternion faceRot = lookDir.sqrMagnitude > 0.001f ? Quaternion.LookRotation(lookDir.normalized, Vector3.up) : targetRot;
+
+            localPlayer.TeleportTo(destPos, faceRot);
+            PlayFeedbackAudio();
+            ShowLocalNotice("Teleported To: " + GetCachedPlayerName(_selectedPlayerId), 2.5f);
+        }
+
         // =====================================================================
         // Module 2 Actions - Staff Promotion, 4-Digit PIN & Control Booth Lock
         // =====================================================================
@@ -1050,6 +1140,8 @@ namespace VRVideo
             {
                 if (AddPlayerId(_staffPlayerIds, _selectedPlayerId))
                 {
+                    RemovePlayerId(_djPlayerIds, _selectedPlayerId);
+                    RemovePlayerId(_blockedControlPlayerIds, _selectedPlayerId);
                     AddPlayerId(_approvedPlayerIds, _selectedPlayerId);
                     ShowLocalNotice("Promoted Staff: " + targetName, 2.5f);
                 }
@@ -1057,6 +1149,99 @@ namespace VRVideo
                 {
                     ShowLocalNotice("Staff Roster Full (Max 16)", 2.5f);
                 }
+            }
+
+            PlayFeedbackAudio();
+            RecomputeLocalAuthorityCache();
+            ApplyAllLocalSecurityAndState();
+            RefreshAllViews();
+            SerializeIfInWorld();
+        }
+
+        public void CycleSelectedPlayerPermission()
+        {
+            if (!IsLocalPlayerStaff())
+            {
+                ShowLocalNotice("Staff Access Required", 2.5f);
+                return;
+            }
+
+            RebuildPlayerCache();
+            if (_selectedPlayerId <= 0)
+            {
+                ShowLocalNotice("No Player Selected", 2.0f);
+                return;
+            }
+
+            VRCPlayerApi target = VRCPlayerApi.GetPlayerById(_selectedPlayerId);
+            if (Utilities.IsValid(target) && IsPlayerLeadStaff(target))
+            {
+                ShowLocalNotice("Lead Staff Permissions Fixed", 2.5f);
+                return;
+            }
+
+            bool isLead = IsLocalPlayerLeadStaff();
+            string targetName = GetCachedPlayerName(_selectedPlayerId);
+            bool currentlyStaff = ContainsPlayerId(_staffPlayerIds, _selectedPlayerId);
+            bool currentlyDj = ContainsPlayerId(_djPlayerIds, _selectedPlayerId);
+            bool currentlyBlocked = ContainsPlayerId(_blockedControlPlayerIds, _selectedPlayerId);
+
+            if (currentlyStaff && !isLead)
+            {
+                ShowLocalNotice("Lead Staff Only For Staff", 2.5f);
+                return;
+            }
+
+            TakeOwnershipIfNeeded();
+
+            // Cycle: PLAYER (Default) -> DJ (Media+) -> [STAFF (Lead only)] -> LOCK (No Media) -> PLAYER
+            if (!currentlyStaff && !currentlyDj && !currentlyBlocked)
+            {
+                if (AddPlayerId(_djPlayerIds, _selectedPlayerId))
+                {
+                    AddPlayerId(_approvedPlayerIds, _selectedPlayerId);
+                    ShowLocalNotice("Perm [DJ / Media+]: " + targetName, 2.5f);
+                }
+                else
+                {
+                    ShowLocalNotice("DJ Roster Full (Max 32)", 2.5f);
+                }
+            }
+            else if (currentlyDj)
+            {
+                RemovePlayerId(_djPlayerIds, _selectedPlayerId);
+                if (isLead && AddPlayerId(_staffPlayerIds, _selectedPlayerId))
+                {
+                    AddPlayerId(_approvedPlayerIds, _selectedPlayerId);
+                    ShowLocalNotice("Perm [STAFF]: " + targetName, 2.5f);
+                }
+                else if (AddPlayerId(_blockedControlPlayerIds, _selectedPlayerId))
+                {
+                    ShowLocalNotice("Perm [NO-MEDIA]: " + targetName, 2.5f);
+                }
+                else
+                {
+                    ShowLocalNotice("Perm [PLAYER]: " + targetName, 2.5f);
+                }
+            }
+            else if (currentlyStaff)
+            {
+                RemovePlayerId(_staffPlayerIds, _selectedPlayerId);
+                RemovePlayerId(_djPlayerIds, _selectedPlayerId);
+                if (AddPlayerId(_blockedControlPlayerIds, _selectedPlayerId))
+                {
+                    ShowLocalNotice("Perm [NO-MEDIA]: " + targetName, 2.5f);
+                }
+                else
+                {
+                    ShowLocalNotice("Perm [PLAYER]: " + targetName, 2.5f);
+                }
+            }
+            else
+            {
+                RemovePlayerId(_blockedControlPlayerIds, _selectedPlayerId);
+                RemovePlayerId(_djPlayerIds, _selectedPlayerId);
+                ShowLocalNotice("Perm [PLAYER]: " + targetName, 2.5f);
             }
 
             PlayFeedbackAudio();
@@ -1595,6 +1780,12 @@ namespace VRVideo
 
             coreCachedLocalIsStaff = isStaff;
             coreCachedControlBoothUnlocked = boothUnlocked;
+            VRCPlayerApi localAuthCheck = Networking.LocalPlayer;
+            int localAuthPid = Utilities.IsValid(localAuthCheck) ? localAuthCheck.playerId : 0;
+            coreCachedLocalHasMediaGrant = !shutdownActive && !_cachedLocalIsBlocked &&
+                (isStaff || ContainsPlayerId(_djPlayerIds, localAuthPid));
+            coreCachedLocalMediaBlocked = _cachedLocalIsBlocked ||
+                (!isStaff && ContainsPlayerId(_blockedControlPlayerIds, localAuthPid));
 
             // 1. Spawn Protection Arrival Gate Barrier (visible & solid for unapproved guests or during Shutdown)
             if (spawnGateBarrier != null)
@@ -1977,8 +2168,9 @@ namespace VRVideo
             }
             else
             {
-                headerText = headerText + "\nSelected: " +
-                    (_selectedPlayerId > 0 ? GetCachedPlayerName(_selectedPlayerId) : "None");
+                string selName = _selectedPlayerId > 0 ? GetCachedPlayerName(_selectedPlayerId) : "None";
+                string selPerm = _selectedPlayerId > 0 ? GetRoleTag(VRCPlayerApi.GetPlayerById(_selectedPlayerId), _selectedPlayerId) : "";
+                headerText = headerText + "\nSelected: " + selName + (string.IsNullOrEmpty(selPerm) ? "" : (" " + selPerm));
             }
 
             string pinText = BuildPinDisplayText();
@@ -2221,6 +2413,14 @@ namespace VRVideo
             {
                 _approvedPlayerIds = new int[80];
             }
+            if (_djPlayerIds == null || _djPlayerIds.Length != 32)
+            {
+                _djPlayerIds = new int[32];
+            }
+            if (_blockedControlPlayerIds == null || _blockedControlPlayerIds.Length != 32)
+            {
+                _blockedControlPlayerIds = new int[32];
+            }
             if (_playerBuffer == null || _playerBuffer.Length != 80)
             {
                 _playerBuffer = new VRCPlayerApi[80];
@@ -2257,6 +2457,11 @@ namespace VRVideo
             bool shutdownActive = IsLobbyShutdownActive();
             coreCachedLocalIsStaff = _cachedLocalIsStaff && !shutdownActive;
             coreCachedControlBoothUnlocked = !shutdownActive && (!controlBoothStaffOnly || coreCachedLocalIsStaff);
+            int localPid = Utilities.IsValid(localPlayer) ? localPlayer.playerId : 0;
+            coreCachedLocalHasMediaGrant = !shutdownActive && !_cachedLocalIsBlocked &&
+                (coreCachedLocalIsStaff || ContainsPlayerId(_djPlayerIds, localPid));
+            coreCachedLocalMediaBlocked = _cachedLocalIsBlocked ||
+                (!coreCachedLocalIsStaff && ContainsPlayerId(_blockedControlPlayerIds, localPid));
         }
 
         private void RebuildPlayerCache()
@@ -2345,6 +2550,14 @@ namespace VRVideo
                 {
                     return "[STAFF]";
                 }
+                if (ContainsPlayerId(_blockedControlPlayerIds, pid))
+                {
+                    return "[NO-MEDIA]";
+                }
+                if (ContainsPlayerId(_djPlayerIds, pid))
+                {
+                    return "[DJ]";
+                }
                 if (!spawnProtectionEnabled ||
                     ContainsPlayerId(_approvedPlayerIds, pid) ||
                     (vrVideoCore != null && vrVideoCore.IsRemoteVipAutoApprove(player.displayName)))
@@ -2357,6 +2570,14 @@ namespace VRVideo
             if (ContainsPlayerId(_staffPlayerIds, pid))
             {
                 return "[STAFF]";
+            }
+            if (ContainsPlayerId(_blockedControlPlayerIds, pid))
+            {
+                return "[NO-MEDIA]";
+            }
+            if (ContainsPlayerId(_djPlayerIds, pid))
+            {
+                return "[DJ]";
             }
             if (!spawnProtectionEnabled || ContainsPlayerId(_approvedPlayerIds, pid))
             {

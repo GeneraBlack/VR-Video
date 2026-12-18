@@ -412,6 +412,8 @@ namespace VRVideo
             }
 
             if (grantProviderStaffControl && IsRemoteStaff(localName)) return true;
+            if (!isLead && IsLinkedModerationMediaBlocked()) return false;
+            if (IsLinkedModerationMediaGranted()) return true;
             if (moderationManager != null && !IsLinkedModerationBoothUnlocked()) return false;
             if (groupMode == VRVideoRules.GROUP_CONTROL_OPEN) return true;
             return VRVideoRules.CanControl(_syncedLockMode, effectiveMaster, local.isInstanceOwner);
@@ -4745,6 +4747,34 @@ namespace VRVideo
             if (staffObj != null)
             {
                 return (bool)staffObj;
+            }
+            return false;
+        }
+
+        private bool IsLinkedModerationMediaGranted()
+        {
+            if (moderationManager == null)
+            {
+                return false;
+            }
+            object grantedObj = moderationManager.GetProgramVariable("coreCachedLocalHasMediaGrant");
+            if (grantedObj != null)
+            {
+                return (bool)grantedObj;
+            }
+            return false;
+        }
+
+        private bool IsLinkedModerationMediaBlocked()
+        {
+            if (moderationManager == null)
+            {
+                return false;
+            }
+            object blockedObj = moderationManager.GetProgramVariable("coreCachedLocalMediaBlocked");
+            if (blockedObj != null)
+            {
+                return (bool)blockedObj;
             }
             return false;
         }

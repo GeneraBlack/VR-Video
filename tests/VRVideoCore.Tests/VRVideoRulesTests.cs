@@ -3089,5 +3089,69 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(playerCore, @"[^\x00-\x7F]"), "VRVideoPlayerCore.cs must remain pure ASCII");
             Assert.False(Regex.IsMatch(testsSrc, @"[^\x00-\x7F]"), "VRVideoRulesTests.cs must remain pure ASCII");
         }
+
+        [Fact]
+        public void ModerationPanelIncludesSelectedPlayerPermissionAndTeleportControls()
+        {
+            string repoRoot = FindRepoRoot();
+            string pkgRoot = Path.Combine(repoRoot, "packages", "com.vrvideo.player");
+            string modManagerPath = Path.Combine(pkgRoot, "Runtime", "Moderation", "VRVideoModerationManager.cs");
+            string playerCorePath = Path.Combine(pkgRoot, "Runtime", "Core", "VRVideoPlayerCore.cs");
+            string setupWindowPath = Path.Combine(pkgRoot, "Editor", "VRVideoSetupWindow.cs");
+            string prefabsDir = Path.Combine(pkgRoot, "Runtime", "Prefabs");
+
+            string modManager = File.ReadAllText(modManagerPath);
+            string playerCore = File.ReadAllText(playerCorePath);
+            string setupWindow = File.ReadAllText(setupWindowPath);
+
+            // 1. Action codes, synced permission arrays, and methods in VRVideoModerationManager
+            Assert.Contains("public const int ACTION_TELEPORT_TO_SELECTED = 14;", modManager);
+            Assert.Contains("public const int ACTION_CYCLE_SELECTED_PERMISSION = 27;", modManager);
+            Assert.Contains("private int[] _djPlayerIds = new int[32];", modManager);
+            Assert.Contains("private int[] _blockedControlPlayerIds = new int[32];", modManager);
+            Assert.Contains("public bool coreCachedLocalHasMediaGrant = false;", modManager);
+            Assert.Contains("public bool coreCachedLocalMediaBlocked = false;", modManager);
+            Assert.Contains("public void TeleportToSelectedPlayer()", modManager);
+            Assert.Contains("public void CycleSelectedPlayerPermission()", modManager);
+            Assert.Matches(@"if \(actionCode == ACTION_TELEPORT_TO_SELECTED\)\s*\{\s*TeleportToSelectedPlayer\(\);", modManager);
+            Assert.Matches(@"if \(actionCode == ACTION_CYCLE_SELECTED_PERMISSION\)\s*\{\s*CycleSelectedPlayerPermission\(\);", modManager);
+
+            // 2. VRVideoPlayerCore enforces linked moderation media grant and block flags
+            Assert.Contains("private bool IsLinkedModerationMediaGranted()", playerCore);
+            Assert.Contains("private bool IsLinkedModerationMediaBlocked()", playerCore);
+            Assert.Contains("coreCachedLocalHasMediaGrant", playerCore);
+            Assert.Contains("coreCachedLocalMediaBlocked", playerCore);
+            Assert.Matches(@"public bool CanLocalPlayerControl\(\)[\s\S]*?if \(!isLead && IsLinkedModerationMediaBlocked\(\)\) return false;[\s\S]*?if \(IsLinkedModerationMediaGranted\(\)\) return true;", playerCore);
+
+            // 3. SetupWindow builder and regenerated .prefab files expose both buttons across all 3 consoles
+            string[] expectedButtons = new string[]
+            {
+                "ArrivalBtn_EditPerm",
+                "ArrivalBtn_TeleportTo",
+                "BoothBtn_EditPerm",
+                "BoothBtn_TeleportTo",
+                "ClipBtn_EditPerm",
+                "ClipBtn_TeleportTo"
+            };
+            foreach (string btn in expectedButtons)
+            {
+                Assert.Contains(btn, setupWindow);
+            }
+
+            string checkInPrefab = File.ReadAllText(Path.Combine(prefabsDir, "VRVideo_ModConsole_CheckInDesk.prefab"));
+            string boothPrefab = File.ReadAllText(Path.Combine(prefabsDir, "VRVideo_ModConsole_ControlBooth.prefab"));
+            string clipPrefab = File.ReadAllText(Path.Combine(prefabsDir, "VRVideo_Mod_HandheldAndWristband.prefab"));
+
+            Assert.Contains("m_Name: ArrivalBtn_EditPerm", checkInPrefab);
+            Assert.Contains("m_Name: ArrivalBtn_TeleportTo", checkInPrefab);
+            Assert.Contains("m_Name: BoothBtn_EditPerm", boothPrefab);
+            Assert.Contains("m_Name: BoothBtn_TeleportTo", boothPrefab);
+            Assert.Contains("m_Name: ClipBtn_EditPerm", clipPrefab);
+            Assert.Contains("m_Name: ClipBtn_TeleportTo", clipPrefab);
+
+            // 4. Pure-ASCII guard
+            Assert.False(Regex.IsMatch(modManager, @"[^\x00-\x7F]"), "VRVideoModerationManager.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(setupWindow, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
+        }
     }
 }
