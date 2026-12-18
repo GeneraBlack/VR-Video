@@ -19,13 +19,13 @@ from .models import CommunitySubmission, MediaType, ResolvedServerListTarget, Se
 from .radio import clear_radio_cache, search_radio_stations
 from .resolver import ytdlp_js_runtime_args
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
-from .server_lists import extract_series_episode_info
+from .server_lists import _extract_karamoe_fields, extract_series_episode_info
 from .transcoder import build_jellyfin_audio_stream_url
 from .updater import YtdlpUpdater
 
 logger = logging.getLogger(__name__)
 
-SearchSourceFilter = Literal["all", "jellyfin", "catalog", "youtube", "twitch", "soundcloud", "karaoke", "radio"]
+SearchSourceFilter = Literal["all", "jellyfin", "catalog", "youtube", "twitch", "soundcloud", "karaoke", "karamoe", "radio"]
 SearchMediaTypeFilter = Literal["all", "movie", "episode", "audio", "video"]
 
 DEFAULT_SEARCH_CACHE_TTL_SECONDS = 600.0  # 10 minutes
@@ -209,8 +209,10 @@ class LiveSearchService:
     @staticmethod
     def _normalize_source_filter(source: str) -> SearchSourceFilter:
         val = (source or "all").strip().lower()
-        if val in ("jellyfin", "youtube", "catalog", "twitch", "soundcloud", "karaoke", "radio", "all"):
+        if val in ("jellyfin", "youtube", "catalog", "twitch", "soundcloud", "karaoke", "karamoe", "radio", "all"):
             return val  # type: ignore[return-value]
+        if val in ("karaoke_mugen", "karaoke-mugen", "kara.moe"):
+            return "karamoe"
         if val in ("sc", "sound_cloud"):
             return "soundcloud"
         if val in ("lyrics", "sing"):
@@ -359,6 +361,36 @@ class LiveSearchService:
                         media_type=norm_media,
                         limit=min(capped_limit, DEFAULT_YOUTUBE_LIMIT),
                         is_karaoke=True,
+                    ),
+                )
+            )
+            if cached_list:
+                kara_cached = [
+                    e
+                    for e in cached_list
+                    if e.listId.startswith("karamoe")
+                    or "karaoke" in (e.title or "").lower()
+                    or "karaoke" in (e.subtitle or "").lower()
+                ]
+                if kara_cached:
+                    results.extend(
+                        self._search_cached_entries(
+                            clean_query,
+                            kara_cached,
+                            sources_list,
+                            media_type=norm_media,
+                            limit=capped_limit,
+                        )
+                    )
+        if norm_source == "karamoe":
+            tasks.append(
+                (
+                    "karamoe",
+                    self._search_kara_moe(
+                        clean_query,
+                        active_settings,
+                        media_type=norm_media,
+                        limit=min(capped_limit, DEFAULT_YOUTUBE_LIMIT),
                     ),
                 )
             )
@@ -939,6 +971,80 @@ class LiveSearchService:
                     isKaraoke=is_karaoke,
                 )
             )
+        return out
+
+    async def _search_kara_moe(
+        self,
+        query: str,
+        settings: ServerSettings,
+        *,
+        media_type: SearchMediaTypeFilter,
+        limit: int,
+    ) -> list[SearchResultItem]:
+        """Search the open Karaoke Mugen catalog (`kara.moe`, 24k+ hardsubbed karaoke tracks)."""
+        target_url = "https://kara.moe/api/karas/search"
+        try:
+            await validate_external_url_async(
+                target_url,
+                allowed_domains=settings.allowedDomains or None,
+                blocked_domains=settings.blockedDomains or None,
+                dns_resolver=self._dns_resolver,
+                resolve_dns=False,
+            )
+        except UnsafeUrlError:
+            return []
+
+        cap = max(1, min(int(limit), DEFAULT_YOUTUBE_LIMIT))
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(3.5, read=5.0))
+        try:
+            resp = await client.get(
+                target_url,
+                params={"filter": query, "size": cap, "order": "played"},
+                headers={"Accept": "application/json", "User-Agent": "VR-Video/2.9.0"},
+            )
+            if resp.status_code != 200:
+                return []
+            payload = resp.json()
+        finally:
+            if own_client:
+                await client.aclose()
+
+        raw_rows = payload.get("content") if isinstance(payload, dict) else None
+        if not isinstance(raw_rows, list):
+            return []
+
+        out: list[SearchResultItem] = []
+        for row in raw_rows:
+            if not isinstance(row, dict):
+                continue
+            parsed = _extract_karamoe_fields(row, "https://kara.moe", settings.defaults.audioExtensions)
+            if parsed is None:
+                continue
+            k_url, k_title, k_sub, k_type, k_dur = parsed
+            if media_type == "audio" and k_type != "audio":
+                continue
+            if media_type in ("movie", "video") and k_type != "video":
+                continue
+            kid = sanitize_text(str(row.get("kid") or ""), 64) or hashlib.sha256(k_url.encode("utf-8")).hexdigest()[:12]
+            out.append(
+                SearchResultItem(
+                    id=f"karamoe:{kid}"[:128],
+                    source="catalog",
+                    sourceId="karamoe",
+                    sourceName="Karaoke Mugen",
+                    title=k_title,
+                    subtitle=k_sub,
+                    duration=k_dur,
+                    mediaType=k_type,
+                    itemType="video" if k_type == "video" else "audio",
+                    url=k_url[:2048],
+                    hasThumbnail=False,
+                    isKaraoke=True,
+                )
+            )
+            if len(out) >= cap:
+                break
         return out
 
     async def _search_soundcloud(

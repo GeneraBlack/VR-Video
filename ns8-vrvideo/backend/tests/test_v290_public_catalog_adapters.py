@@ -110,6 +110,88 @@ def test_parse_json_adapters_for_peertube_somafm_and_iptv_streams() -> None:
     assert ip_entries[0].subtitle == "1080p"
     assert ip_entries[0].mediaType == "live"
 
+    karamoe_rows = [
+        {
+            "kid": "d0cbf006-717e-41c1-9343-54b060854350",
+            "songname": "JPN - [Oshi no Ko] - OP - Idol",
+            "hardsubbed_mediafile": "d0cbf006-717e-41c1-9343-54b060854350.24947616.be564095412942124246320bf213a510.mp4",
+            "mediafile": "d0cbf006-717e-41c1-9343-54b060854350.mp4",
+            "duration": 213,
+            "year": 2023,
+        },
+        {
+            "kid": "audio-only-1",
+            "titles": {"eng": "Instrumental Ballad"},
+            "titles_default_language": "eng",
+            "mediafile": "audio-only-1.mp3",
+            "duration": 180,
+        },
+    ]
+    km_entries = parse_cdnbean_or_generic_items(
+        karamoe_rows,
+        source_url="https://kara.moe/api/karas/search?size=200&order=played",
+    )
+    assert len(km_entries) == 2
+    assert km_entries[0].url == "https://kara.moe/hardsubs/d0cbf006-717e-41c1-9343-54b060854350.24947616.be564095412942124246320bf213a510.mp4"
+    assert km_entries[0].title == "JPN - [Oshi no Ko] - OP - Idol"
+    assert km_entries[0].mediaType == "video"
+    assert "Karaoke Mugen" in km_entries[0].subtitle
+    assert km_entries[1].url == "https://kara.moe/downloads/medias/audio-only-1.mp3"
+    assert km_entries[1].title == "Instrumental Ballad"
+    assert km_entries[1].mediaType == "audio"
+
+
+def test_karamoe_live_search_and_portal_filter(tmp_path: Path) -> None:
+    km_payload = json.dumps(
+        {
+            "infos": {"count": 1},
+            "content": [
+                {
+                    "kid": "bohemian-1",
+                    "songname": "ENG - Queen - MV - Bohemian Rhapsody",
+                    "hardsubbed_mediafile": "bohemian-1.123.abc.mp4",
+                    "duration": 355,
+                    "year": 1975,
+                }
+            ],
+        }
+    )
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "kara.moe"
+        assert request.url.path == "/api/karas/search"
+        assert request.url.params.get("filter") == "bohemian"
+        return httpx.Response(200, text=km_payload, headers={"Content-Type": "application/json"})
+
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(ServerSettings(enablePublicSearch=True, enableWebRemoteRooms=True))
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = MediaResolver(updater, dns_resolver=lambda _: ["93.184.216.34"])
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        enable_background_tasks=False,
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(_handler)),
+    )
+    with TestClient(app) as client:
+        res = client.get("/api/v1/search", params={"q": "bohemian", "source": "karamoe"})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["source"] == "karamoe"
+        assert len(body["results"]) == 1
+        assert body["results"][0]["isKaraoke"] is True
+        assert body["results"][0]["sourceName"] == "Karaoke Mugen"
+        assert body["results"][0]["url"] == "https://kara.moe/hardsubs/bohemian-1.123.abc.mp4"
+
+    from app.portal_html import PORTAL_HTML
+
+    assert 'data-filter="karamoe"' in PORTAL_HTML
+    assert "filterKaramoe:" in PORTAL_HTML
+
 
 def test_server_lists_m3u_and_json_presets_end_to_end_and_search(tmp_path: Path) -> None:
     m3u_body = (
@@ -228,3 +310,4 @@ def test_ns8_imageroot_validation_and_ui_presets_match() -> None:
     assert re.search(r"https://raw\.githubusercontent\.com/Free-TV/IPTV/master/playlist\.m3u8", vue_src)
     assert re.search(r"https://video\.blender\.org/api/v1/video-channels/blender_open_movies/videos", vue_src)
     assert re.search(r"https://somafm\.com/channels\.json", vue_src)
+    assert re.search(r"https://kara\.moe/api/karas/search\?size=200&order=played", vue_src)

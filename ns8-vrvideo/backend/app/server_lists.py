@@ -279,6 +279,51 @@ def _extract_somafm_entry_url(raw: dict[str, Any]) -> tuple[str, bool]:
     return pls_fallback, bool(pls_fallback)
 
 
+def _extract_karamoe_fields(
+    raw: dict[str, Any],
+    source_origin: str,
+    audio_extensions: list[str] | None,
+) -> tuple[str, str, str, MediaType, float] | None:
+    """Resolve direct playable hardsubbed MP4/media URL & metadata from a Karaoke Mugen API row."""
+    kid = str(raw.get("kid") or "").strip()
+    hmf = str(raw.get("hardsubbed_mediafile") or "").strip()
+    mf = str(raw.get("mediafile") or "").strip()
+    if not kid or (not hmf and not mf):
+        return None
+    origin = source_origin or "https://kara.moe"
+    if hmf:
+        url = f"{origin}/hardsubs/{quote(hmf, safe='')}"
+        media_type: MediaType = "video"
+    else:
+        url = f"{origin}/downloads/medias/{quote(mf, safe='')}"
+        media_type = detect_media_type_from_url(url, audio_extensions) or "video"
+
+    title = str(raw.get("songname") or "").strip()
+    if not title and isinstance(raw.get("titles"), dict):
+        titles = raw["titles"]
+        def_lang = str(raw.get("titles_default_language") or "").strip()
+        if def_lang and titles.get(def_lang):
+            title = str(titles[def_lang]).strip()
+        else:
+            for val in titles.values():
+                if str(val or "").strip():
+                    title = str(val).strip()
+                    break
+    if not title:
+        title = kid
+
+    dur_raw = raw.get("duration")
+    dur_seconds = float(dur_raw) if isinstance(dur_raw, (int, float)) and dur_raw > 0 else 0.0
+    parts: list[str] = ["Karaoke Mugen"]
+    year = raw.get("year")
+    if isinstance(year, int) and year > 1900:
+        parts.append(str(year))
+    dur_lbl = _format_duration_minutes(dur_seconds)
+    if dur_lbl:
+        parts.append(dur_lbl)
+    return url, title[:160], " · ".join(parts)[:160], media_type, dur_seconds
+
+
 def parse_cdnbean_or_generic_items(
     raw_items: list[Any],
     *,
@@ -291,6 +336,22 @@ def parse_cdnbean_or_generic_items(
     source_origin = _origin_from_url(source_url)
     for raw in raw_items:
         if not isinstance(raw, dict):
+            continue
+        karamoe = _extract_karamoe_fields(raw, source_origin, audio_extensions)
+        if karamoe is not None:
+            k_url, k_title, k_sub, k_type, k_dur = karamoe
+            out.append(
+                ServerListEntrySource(
+                    url=k_url,
+                    title=k_title,
+                    subtitle=k_sub,
+                    duration=k_dur,
+                    mediaType=default_media_type or k_type,
+                    preferredBackend="auto",
+                    thumbnailUrl="",
+                    hasSubtitles=False,
+                )
+            )
             continue
         url = str(
             raw.get("url")
@@ -1326,6 +1387,7 @@ class ServerListManager:
                 or raw.get("data")
                 or raw.get("channels")
                 or raw.get("streams")
+                or raw.get("content")
                 or []
             )
         else:

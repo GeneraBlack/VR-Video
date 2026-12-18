@@ -424,11 +424,27 @@ import TrashCan20 from "@carbon/icons-vue/es/trash-can/20";
 
 const PUBLIC_CDN_PRESETS = [
   {
+    id: "karamoe-top",
+    title: "Karaoke Mugen Top 200 (24k+ Hardsub MP4)",
+    kind: "json_catalog",
+    sourceUrl: "https://kara.moe/api/karas/search?size=200&order=played",
+    maxItems: 200,
+    recommended: true,
+  },
+  {
+    id: "karamoe-favorites",
+    title: "Karaoke Mugen Favorites (Hardsub MP4)",
+    kind: "json_catalog",
+    sourceUrl: "https://kara.moe/api/karas/search?size=200&order=favorited",
+    maxItems: 200,
+    recommended: false,
+  },
+  {
     id: "freetv-world",
     title: "Free-TV World (Curated HD)",
     kind: "m3u_catalog",
     sourceUrl: "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
-    maxItems: 500,
+    maxItems: 450,
     recommended: true,
   },
   {
@@ -444,7 +460,7 @@ const PUBLIC_CDN_PRESETS = [
     title: "iptv-org Movies (Free-to-Air)",
     kind: "m3u_catalog",
     sourceUrl: "https://iptv-org.github.io/iptv/categories/movies.m3u",
-    maxItems: 350,
+    maxItems: 300,
     recommended: true,
   },
   {

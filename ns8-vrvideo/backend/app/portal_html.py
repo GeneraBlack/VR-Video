@@ -2806,6 +2806,7 @@ PORTAL_HTML = r"""<!doctype html>
                 <button type="button" class="chip" data-filter="twitch" aria-pressed="false" data-i18n="filterTwitch">Twitch</button>
                 <button type="button" class="chip" data-filter="soundcloud" aria-pressed="false" data-i18n="filterSoundcloud">SoundCloud</button>
                 <button type="button" class="chip" data-filter="karaoke" aria-pressed="false" data-i18n="filterKaraoke">Karaoke</button>
+                <button type="button" class="chip" data-filter="karamoe" aria-pressed="false" data-i18n="filterKaramoe">Karaoke Catalog (24k+)</button>
                 <button type="button" class="chip" id="filterChipRadio" data-filter="radio" aria-pressed="false" data-i18n="filterRadio">Radio</button>
               </div>
             </form>
@@ -3136,6 +3137,7 @@ PORTAL_HTML = r"""<!doctype html>
           filterTwitch: "Twitch",
           filterSoundcloud: "SoundCloud",
           filterKaraoke: "Karaoke",
+          filterKaramoe: "Karaoke Catalog (24k+)",
           directUrlDetected: "Direct URL detected:",
           btnResolveSpotify: "Resolve / Import Spotify",
           btnResolving: "Resolving\u2026",
@@ -3633,6 +3635,7 @@ PORTAL_HTML = r"""<!doctype html>
           filterTwitch: "Twitch",
           filterSoundcloud: "SoundCloud",
           filterKaraoke: "Karaoke",
+          filterKaramoe: "Karaoke-Katalog (24k+)",
           directUrlDetected: "Direkte URL erkannt:",
           btnResolveSpotify: "Spotify laden / importieren",
           btnResolving: "Lade\u2026",
@@ -4130,6 +4133,7 @@ PORTAL_HTML = r"""<!doctype html>
           filterTwitch: "Twitch",
           filterSoundcloud: "SoundCloud",
           filterKaraoke: "カラオケ",
+          filterKaramoe: "カラオケカタログ (24k+)",
           directUrlDetected: "直接URLを検出：",
           btnResolveSpotify: "Spotify を解析 / インポート",
           btnResolving: "解析中\u2026",
@@ -4627,6 +4631,7 @@ PORTAL_HTML = r"""<!doctype html>
           filterTwitch: "Twitch",
           filterSoundcloud: "SoundCloud",
           filterKaraoke: "Karaoké",
+          filterKaramoe: "Catalogue Karaoké (24k+)",
           directUrlDetected: "URL directe détectée :",
           btnResolveSpotify: "Importer depuis Spotify",
           btnResolving: "Chargement\u2026",
@@ -5124,6 +5129,7 @@ PORTAL_HTML = r"""<!doctype html>
           filterTwitch: "Twitch",
           filterSoundcloud: "SoundCloud",
           filterKaraoke: "Karaoke",
+          filterKaramoe: "Catálogo Karaoke (24k+)",
           directUrlDetected: "URL directa detectada:",
           btnResolveSpotify: "Resolver / Importar Spotify",
           btnResolving: "Resolviendo\u2026",
@@ -10113,6 +10119,7 @@ PORTAL_HTML = r"""<!doctype html>
         if (filterName === "twitch") return { source: "twitch", mediaType: "all" };
         if (filterName === "soundcloud") return { source: "soundcloud", mediaType: "all" };
         if (filterName === "karaoke") return { source: "karaoke", mediaType: "all" };
+        if (filterName === "karamoe") return { source: "karamoe", mediaType: "all" };
         if (filterName === "radio") return { source: "radio", mediaType: "all" };
         return { source: "all", mediaType: "all" };
       }
@@ -10125,6 +10132,7 @@ PORTAL_HTML = r"""<!doctype html>
         return normalizedType === "audio"
           || Boolean(entry && entry.isKaraoke)
           || activeFilter === "karaoke"
+          || activeFilter === "karamoe"
           || activeFilter === "music"
           || activeFilter === "soundcloud";
       }
