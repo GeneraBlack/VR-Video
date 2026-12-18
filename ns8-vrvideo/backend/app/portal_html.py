@@ -9893,7 +9893,7 @@ PORTAL_HTML = r"""<!doctype html>
         for (var ppb = 0; ppb < pushPresetBtns.length; ppb++) {
           pushPresetBtns[ppb].addEventListener("click", function () {
             var idx = this.getAttribute("data-push-preset-idx");
-            var presetMsg = t("roomPushPreset" + idx);
+            var presetMsg = idx === "0" ? t("roomPushPreset0") : (idx === "1" ? t("roomPushPreset1") : t("roomPushPreset2"));
             if (roomPushInput) {
               roomPushInput.value = presetMsg;
               roomPushInput.focus();

@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.10.0] - 2026-12-18
+- **Global Maintenance Heartbeat, VR Head-HUD Popups & Alert Chimes (`VRVideoRemoteClient`, `VRVideoSubtitleController`, `VRVideoPlayerCore`, `VRVideoSetupWindow`):**
+  - Added lightweight owner-driven `_ScheduledConfigHeartbeat()` polling (`20s` idle without an open Web Remote room, `12s` during active maintenance, `45s` when a room is open) so every running VRChat world detects global maintenance transitions and completion within seconds even without any Web Remote open.
+  - Added head-tracked `HudNoticeCanvas` (`TrackingDataType.Head`), procedural stereo chimes (`SFX_Maintenance_Alert.wav`, `SFX_Push_Notify.wav`), persistent amber `[MAINTENANCE]` banner mode on `ScreenToastCanvas`, automatic green `SERVICE ONLINE` restoration toast, and unified `[MAINTENANCE]`/`[PUSH]` surfacing in `VRVideoUIController`, `VRVideoPortableRemote`, and `VRVideoModerationManager` across all 4 player prefabs and `VRVideoTestWorld`.
+- **Web Remote Lobby Push Notifications (`ns8-vrvideo` PWA `portal_html.py`, `VRVideoPlayerCore`):**
+  - Added a standalone **Lobby Push Notification** card (`#roomPushBox` with quick preset chips and live `#portalPushToast` delivery indicator in all 5 portal languages) directly in the open Room view; delivers PIN-verified pushes via `roomBroadcastSeq` to all players in the VRChat lobby (HUD + Screen + Panel + Remote + Chime) even in worlds without Moderation prefabs.
+- **Moderation Console Selected-Player Actions (`VRVideoModerationManager`, `VRVideoPlayerCore`, `VRVideoSetupWindow`):**
+  - Added `Edit Perm` (`ACTION_CYCLE_SELECTED_PERMISSION = 27`, cycling `Player -> DJ / Media+ -> Staff -> No-Media`) and `Teleport To` (`ACTION_TELEPORT_TO_SELECTED = 14`, with chest-height wall `Linecast` guard) across Check-In Desk, Control Booth, and Handheld Clipboard prefabs.
+
 ## [2.9.0] - 2026-12-18
 - **1-Click NS8 Maintenance Mode & Live In-World Display (`VRVideoRemoteClient`, `VRVideoPlayerCore`, `VRVideoUIController`, `ns8-vrvideo`):**
   - Added additive Protocol `v1` maintenance fields in `config.json` (`maintenance`) and `state.json` (`maintenanceActive`, `maintenanceMessage`, `maintenanceStartedAtUnix`, `maintenanceExpiresAtUnix`) with `Cache-Control: no-store` while active, `[UdonSynced]` banner state (`_syncedMaintenanceActive`, `_syncedMaintenanceMessage`) with `IsMaintenanceActive()` / `GetMaintenanceMessage()`, `[MAINTENANCE]` notice banner priority in `VRVideoUIController.RefreshNotice()`, and automatic `FetchConfig()` refresh when maintenance clears.

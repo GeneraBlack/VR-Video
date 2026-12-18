@@ -1,6 +1,6 @@
 """VR-Video NethServer 8 media relay backend."""
 
-SERVER_VERSION = "2.9.2"
+SERVER_VERSION = "2.10.0"
 PROTOCOL_VERSION = 1
 MAX_SLOTS = 256
 MAX_SERVER_LIST_SLOTS = 2048

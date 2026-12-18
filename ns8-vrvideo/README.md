@@ -1,4 +1,4 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.9.2`)
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.10.0`)
 
 Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
@@ -6,9 +6,9 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ---
 
-## Key Features (`v2.9.2`)
+## Key Features (`v2.10.0`)
 
-- **Public CDN & Karaoke Mugen (`24k+` Songs) Catalog Adapters, Web Remote Server Catalogs Tab, 50k Trigram/Disk Cache & Configurable PayPal Support (`v2.9.2`):**
+- **Public CDN & Karaoke Mugen (`24k+` Songs) Catalog Adapters, Web Remote Server Catalogs Tab, 50k Trigram/Disk Cache & Configurable PayPal Support (`v2.10.0`):**
   - **Public CDN & Karaoke Adapters (`m3u_catalog` & `json_catalog`, up to `50,000` entries per list):** Built-in parser adapters + **1-Click Recommended Bundle** presets in **NS8 Cockpit -> Server Lists** for `Free-TV` (`global` & `DE`), `iptv-org` (`Movies`, `Music`, `Documentary`, `Deutsch`), `Blender Open Movies` (`video.blender.org`), `SomaFM Radio` (`channels.json`), and **Karaoke Mugen (`kara.moe` — auto-paginated across all 24,600+ curated karaoke tracks with direct hardsubbed `.mp4` streams)**.
   - **Trigram Search Index, LRU Query Cache, Gzipped Disk Cache & 2-Hour Cockpit Auto-Refresh:** Pre-builds a fast O(1) per-list pager & inverted 3-char trigram search index (`GET /api/v1/server-lists/catalog` & `/api/v1/search`), persists `state/server-lists-cache.json.gz` for instant zero-network container restarts, and refreshes in the background on a configurable interval (**120 minutes / 2 hours default**, editable under **NS8 Cockpit -> Settings**).
   - **Web Remote Server Catalogs Tab (`#tabBtnLists`):** Browse, filter by catalog chip, search across all cached 24k+ entries, paginate, and 1-click queue/play directly from the smartphone Web Remote.
@@ -77,7 +77,7 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
    ```
    Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
    ```bash
-   add-module ghcr.io/generablack/vrvideo:2.9.2 1
+   add-module ghcr.io/generablack/vrvideo:2.10.0 1
    ```
 3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
    - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
@@ -89,10 +89,10 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.9.2 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:2.9.2
-podman push ghcr.io/generablack/vrvideo:2.9.2
-add-module ghcr.io/generablack/vrvideo:2.9.2 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.10.0 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.10.0
+podman push ghcr.io/generablack/vrvideo:2.10.0
+add-module ghcr.io/generablack/vrvideo:2.10.0 1
 ```
 
 ## Updating Without VRChat World Re-Uploads
@@ -102,9 +102,9 @@ add-module ghcr.io/generablack/vrvideo:2.9.2 1
   api-cli run module/vrvideo1/update-ytdlp
   ```
 - **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
-- **Full NS8 Module Upgrade to `2.9.2`:**
+- **Full NS8 Module Upgrade to `2.10.0`:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.9.2","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.10.0","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Local Development & Testing (Windows / Linux Without NS8)
