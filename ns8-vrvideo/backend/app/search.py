@@ -14,6 +14,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 import httpx
 from pydantic import BaseModel, Field
 
+from . import SERVER_VERSION
 from .community import sanitize_text
 from .models import CommunitySubmission, MediaType, ResolvedServerListTarget, ServerListSourceConfig, ServerSettings
 from .radio import clear_radio_cache, search_radio_stations
@@ -1001,7 +1002,7 @@ class LiveSearchService:
             resp = await client.get(
                 target_url,
                 params={"filter": query, "size": cap, "order": "played"},
-                headers={"Accept": "application/json", "User-Agent": "VR-Video/2.9.0"},
+                headers={"Accept": "application/json", "User-Agent": f"VR-Video/{SERVER_VERSION}"},
             )
             if resp.status_code != 200:
                 return []

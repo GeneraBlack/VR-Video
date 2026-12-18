@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
-from . import MAX_SERVER_LIST_PAGES, MAX_SERVER_LIST_SLOTS, SERVER_LIST_PAGE_SIZE
+from . import MAX_SERVER_LIST_PAGES, MAX_SERVER_LIST_SLOTS, SERVER_LIST_PAGE_SIZE, SERVER_VERSION
 from .models import (
     MediaType,
     ResolvedServerListTarget,
@@ -44,7 +44,7 @@ _SEASON_EPISODE_CODE_RE = re.compile(r"\bS(\d{1,2})E(\d{1,3})\b", re.IGNORECASE)
 _M3U_ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"')
 _SOMAFM_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 _CATALOG_FETCH_HEADERS: dict[str, str] = {
-    "User-Agent": "VR-Video/2.9.0",
+    "User-Agent": f"VR-Video/{SERVER_VERSION}",
 }
 _MEDIA_TYPE_TO_INT: dict[str, int] = {
     "video": 0,

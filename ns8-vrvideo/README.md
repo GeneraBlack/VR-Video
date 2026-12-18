@@ -1,4 +1,4 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.9.0`)
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.9.1`)
 
 Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
@@ -6,7 +6,12 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ---
 
-## Key Features (`v2.9.0`)
+## Key Features (`v2.9.1`)
+
+- **Public CDN & Karaoke Mugen (`24k+` Songs) Catalog Adapters, Web Remote Server Catalogs Tab & Configurable PayPal Support (`v2.9.1`):**
+  - **Public CDN & Karaoke Adapters (`m3u_catalog` & `json_catalog`):** Built-in parser adapters + **1-Click Recommended Bundle** presets in **NS8 Cockpit -> Server Lists** for `Free-TV` (`global` & `DE`), `iptv-org` (`Movies`, `Music`, `Documentary`, `Deutsch`), `Blender Open Movies` (`video.blender.org`), `SomaFM Radio` (`channels.json`), and **Karaoke Mugen (`kara.moe` — 24,000+ curated karaoke tracks with direct hardsubbed `.mp4` streams & live search filter)**.
+  - **Web Remote Server Catalogs Tab (`#tabBtnLists`):** Browse, filter by catalog chip, search, paginate, and 1-click queue/play all synced NS8 Server Lists directly from the smartphone Web Remote.
+  - **Configurable PayPal Donation Link:** Displays an optional PayPal support pill & footer link in the 5-language Web Remote (configurable under **NS8 Cockpit -> Settings**, or hidden when left empty).
 
 - **1-Click Maintenance Mode & Auto-Clear on Update (`v2.9.0`):**
   - **Cockpit Maintenance Strip (`Status.vue` + `manage-maintenance` action):** Announce planned NS8 maintenance in 1 click (`get` | `start` | `stop` | `update`) with 4 English presets or a custom message (max 240 chars), configurable auto-expiry (`15 / 30 / 60 min` or manual), live countdown, and offline `SETTINGS_FILE` fallback via `POST /api/v1/internal/maintenance` (`X-VRVideo-Internal-Token`).
@@ -71,7 +76,7 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
    ```
    Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
    ```bash
-   add-module ghcr.io/generablack/vrvideo:2.9.0 1
+   add-module ghcr.io/generablack/vrvideo:2.9.1 1
    ```
 3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
    - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
@@ -83,10 +88,10 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.9.0 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:2.9.0
-podman push ghcr.io/generablack/vrvideo:2.9.0
-add-module ghcr.io/generablack/vrvideo:2.9.0 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.9.1 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.9.1
+podman push ghcr.io/generablack/vrvideo:2.9.1
+add-module ghcr.io/generablack/vrvideo:2.9.1 1
 ```
 
 ## Updating Without VRChat World Re-Uploads
@@ -96,9 +101,9 @@ add-module ghcr.io/generablack/vrvideo:2.9.0 1
   api-cli run module/vrvideo1/update-ytdlp
   ```
 - **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
-- **Full NS8 Module Upgrade to `2.9.0`:**
+- **Full NS8 Module Upgrade to `2.9.1`:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.9.0","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.9.1","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Local Development & Testing (Windows / Linux Without NS8)
