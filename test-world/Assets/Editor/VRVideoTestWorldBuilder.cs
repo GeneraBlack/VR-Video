@@ -1931,6 +1931,7 @@ namespace VRVideo.TestWorld
                 new EditorBuildSettingsScene(targetScenePath, true)
             };
             AssetDatabase.SaveAssets();
+            SyncSiblingShowcaseScene(targetScenePath);
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
             Debug.Log("[VRVideoTestWorld] Saved v2.11.0 4-Zone Architectural Showcase scene to " + targetScenePath +
                 " (AudioLink linked: " + (audioLinkBehaviour != null) +
@@ -8611,27 +8612,25 @@ namespace VRVideo.TestWorld
 
         private static string CapturePipelineWorldId(string targetScenePath)
         {
-            if (Application.isBatchMode)
+            if (!Application.isBatchMode)
             {
-                return null;
-            }
-
-            Scene active = SceneManager.GetActiveScene();
-            if (active.IsValid())
-            {
-                GameObject[] roots = active.GetRootGameObjects();
-                for (int r = 0; r < roots.Length; r++)
+                Scene active = SceneManager.GetActiveScene();
+                if (active.IsValid())
                 {
-                    Component[] comps = roots[r].GetComponentsInChildren<Component>(true);
-                    for (int c = 0; c < comps.Length; c++)
+                    GameObject[] roots = active.GetRootGameObjects();
+                    for (int r = 0; r < roots.Length; r++)
                     {
-                        Component comp = comps[c];
-                        if (comp != null && comp.GetType().Name == "PipelineManager")
+                        Component[] comps = roots[r].GetComponentsInChildren<Component>(true);
+                        for (int c = 0; c < comps.Length; c++)
                         {
-                            string liveId = ExtractPipelineWorldIdFromComponent(comp);
-                            if (!string.IsNullOrEmpty(liveId))
+                            Component comp = comps[c];
+                            if (comp != null && comp.GetType().Name == "PipelineManager")
                             {
-                                return liveId;
+                                string liveId = ExtractPipelineWorldIdFromComponent(comp);
+                                if (!string.IsNullOrEmpty(liveId))
+                                {
+                                    return liveId;
+                                }
                             }
                         }
                     }
@@ -8641,8 +8640,8 @@ namespace VRVideo.TestWorld
             string[] candidates = new string[]
             {
                 targetScenePath,
-                "Assets/VRVideoTestWorld.unity",
-                ScenePath
+                ScenePath,
+                "Assets/VRVideoTestWorld.unity"
             };
             for (int i = 0; i < candidates.Length; i++)
             {
@@ -8653,6 +8652,30 @@ namespace VRVideo.TestWorld
                 }
             }
             return null;
+        }
+
+        private static void SyncSiblingShowcaseScene(string targetScenePath)
+        {
+            if (string.IsNullOrEmpty(targetScenePath) || !File.Exists(targetScenePath))
+            {
+                return;
+            }
+            string normalized = targetScenePath.Replace('\\', '/');
+            string siblingScenePath = null;
+            if (string.Equals(normalized, ScenePath, StringComparison.OrdinalIgnoreCase))
+            {
+                siblingScenePath = "Assets/VRVideoTestWorld.unity";
+            }
+            else if (string.Equals(normalized, "Assets/VRVideoTestWorld.unity", StringComparison.OrdinalIgnoreCase))
+            {
+                siblingScenePath = ScenePath;
+            }
+            if (string.IsNullOrEmpty(siblingScenePath) || !File.Exists(siblingScenePath))
+            {
+                return;
+            }
+            File.Copy(targetScenePath, siblingScenePath, true);
+            Debug.Log("[VRVideoTestWorld] Synced updated v2.11.0 showcase scene to sibling path: " + siblingScenePath);
         }
 
         private static void RestorePipelineWorldId(GameObject vrcWorldObj, string pipelineWorldId)
