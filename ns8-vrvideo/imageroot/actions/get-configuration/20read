@@ -168,6 +168,7 @@ config = {
     "enableSubtitles": bool(settings.get("enableSubtitles", True)),
     "enableSponsorBlock": bool(settings.get("enableSponsorBlock", False)),
     "enableMobileTranscode": bool(settings.get("enableMobileTranscode", False)),
+    "enableLiveRestream": bool(settings.get("enableLiveRestream", True)),
     "maxConcurrentTranscodes": max_concurrent_transcodes,
     "preferredAudioLang": preferred_audio_lang,
     "enablePublicSearch": bool(settings.get("enablePublicSearch", True)),

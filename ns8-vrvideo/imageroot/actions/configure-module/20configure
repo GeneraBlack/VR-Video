@@ -58,6 +58,7 @@ for bool_key in (
     "enableSubtitles",
     "enableSponsorBlock",
     "enableMobileTranscode",
+    "enableLiveRestream",
     "enablePublicSearch",
     "enableWebRemoteRooms",
     "enableRoomBranding",
@@ -133,6 +134,18 @@ if data.get("clearDiscordWebhook"):
     settings["discordWebhookUrl"] = ""
 elif "discordWebhookUrl" in data and str(data["discordWebhookUrl"] or "").strip():
     settings["discordWebhookUrl"] = str(data["discordWebhookUrl"]).strip()[:512]
+
+enable_live_restream = bool(
+    data["enableLiveRestream"]
+    if "enableLiveRestream" in data
+    else settings.get("enableLiveRestream", True)
+)
+settings["enableLiveRestream"] = enable_live_restream
+agent.set_env(
+    "VRVIDEO_ENABLE_LIVE_RESTREAM",
+    "true" if enable_live_restream else "false",
+)
+agent.dump_env()
 
 write_settings(settings)
 

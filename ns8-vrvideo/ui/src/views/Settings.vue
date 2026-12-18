@@ -243,6 +243,19 @@
               class="mg-bottom"
             />
             <NsToggle
+              value="enableLiveRestream"
+              :label="$t('settings.enable_live_restream')"
+              v-model="enableLiveRestream"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.enable_live_restream_hint") }}
+            </p>
+            <NsToggle
               value="enableVocalReduction"
               :label="$t('settings.enable_vocal_reduction')"
               v-model="enableVocalReduction"
@@ -273,6 +286,7 @@
                 loading.getConfiguration ||
                 loading.configureModule ||
                 (!enableMobileTranscode &&
+                  !enableLiveRestream &&
                   !enableVocalReduction &&
                   !enableAudioDsp &&
                   !enableAutoLoudnessNorm)
@@ -872,6 +886,7 @@
               <NsTextInput
                 :label="$t('settings.live_pull_url')"
                 :placeholder="$t('settings.live_pull_url_placeholder')"
+                :helper-text="$t('settings.live_pull_url_hint')"
                 v-model.trim="liveDraft.pullUrl"
                 maxlength="2048"
                 :disabled="loading.manageLive"
@@ -2159,6 +2174,7 @@ export default {
       enableSubtitles: true,
       enableSponsorBlock: false,
       enableMobileTranscode: false,
+      enableLiveRestream: true,
       maxConcurrentTranscodes: 2,
       preferredAudioLang: "auto",
       enablePublicSearch: true,
@@ -2390,6 +2406,10 @@ export default {
         cfg.enableSubtitles !== undefined ? Boolean(cfg.enableSubtitles) : true;
       this.enableSponsorBlock = Boolean(cfg.enableSponsorBlock);
       this.enableMobileTranscode = Boolean(cfg.enableMobileTranscode);
+      this.enableLiveRestream =
+        cfg.enableLiveRestream !== undefined
+          ? Boolean(cfg.enableLiveRestream)
+          : true;
       this.maxConcurrentTranscodes = Math.max(
         1,
         Math.min(4, Number(cfg.maxConcurrentTranscodes) || 2)
@@ -2669,6 +2689,7 @@ export default {
         enableSubtitles: Boolean(this.enableSubtitles),
         enableSponsorBlock: Boolean(this.enableSponsorBlock),
         enableMobileTranscode: Boolean(this.enableMobileTranscode),
+        enableLiveRestream: Boolean(this.enableLiveRestream),
         maxConcurrentTranscodes: Math.max(
           1,
           Math.min(4, Math.round(Number(this.maxConcurrentTranscodes) || 2))

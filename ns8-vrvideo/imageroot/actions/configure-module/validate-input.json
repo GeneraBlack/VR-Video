@@ -40,6 +40,7 @@
     "enableSubtitles": { "type": "boolean" },
     "enableSponsorBlock": { "type": "boolean" },
     "enableMobileTranscode": { "type": "boolean" },
+    "enableLiveRestream": { "type": "boolean" },
     "maxConcurrentTranscodes": { "type": "integer", "minimum": 1, "maximum": 4 },
     "preferredAudioLang": { "type": "string", "enum": ["auto", "deu", "eng"] },
     "enablePublicSearch": { "type": "boolean" },
