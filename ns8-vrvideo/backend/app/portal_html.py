@@ -2675,7 +2675,7 @@ PORTAL_HTML = r"""<!doctype html>
                     </select>
                   </div>
                   <div id="roomBrandingPreviewBox" class="room-branding-preview">
-                    <img id="roomBrandingPreviewImg" class="room-branding-preview-img hidden" alt="" loading="lazy" />
+                    <img id="roomBrandingPreviewImg" class="room-branding-preview-img hidden" alt="" />
                     <span id="roomBrandingPreviewEmpty" class="room-branding-preview-empty"></span>
                   </div>
                   <div id="studioLiveThemeBar" class="studio-live-bar hidden">
@@ -2694,7 +2694,7 @@ PORTAL_HTML = r"""<!doctype html>
                           <button id="studioClearLogoBtn" type="button" class="studio-tile-clear hidden" data-slot="logo" title="Clear image slot" data-i18n-title="studioClearSlotTitle" aria-label="Clear logo slot" data-i18n-aria="studioClearLogoAria">&times;</button>
                         </div>
                         <label for="studioFileLogo" class="studio-tile-drop">
-                          <img id="studioPreviewLogo" class="studio-tile-img hidden" alt="" loading="lazy" />
+                          <img id="studioPreviewLogo" class="studio-tile-img hidden" alt="" />
                           <span id="studioEmptyLogo" class="studio-tile-empty" data-i18n="studioSlotLogoHint">PNG / JPG</span>
                         </label>
                         <input id="studioFileLogo" type="file" accept="image/png,image/jpeg" class="studio-tile-file" aria-label="Choose Logo image" data-i18n-aria="studioSlotLogoAria" />
@@ -2705,7 +2705,7 @@ PORTAL_HTML = r"""<!doctype html>
                           <button id="studioClearPosterBtn" type="button" class="studio-tile-clear hidden" data-slot="poster" title="Clear image slot" data-i18n-title="studioClearSlotTitle" aria-label="Clear poster slot" data-i18n-aria="studioClearPosterAria">&times;</button>
                         </div>
                         <label for="studioFilePoster" class="studio-tile-drop">
-                          <img id="studioPreviewPoster" class="studio-tile-img hidden" alt="" loading="lazy" />
+                          <img id="studioPreviewPoster" class="studio-tile-img hidden" alt="" />
                           <span id="studioEmptyPoster" class="studio-tile-empty" data-i18n="studioSlotPosterHint">1:1 / 16:9</span>
                         </label>
                         <input id="studioFilePoster" type="file" accept="image/png,image/jpeg" class="studio-tile-file" aria-label="Choose Poster image" data-i18n-aria="studioSlotPosterAria" />
@@ -2716,7 +2716,7 @@ PORTAL_HTML = r"""<!doctype html>
                           <button id="studioClearBannerBtn" type="button" class="studio-tile-clear hidden" data-slot="banner" title="Clear image slot" data-i18n-title="studioClearSlotTitle" aria-label="Clear stage banner slot" data-i18n-aria="studioClearBannerAria">&times;</button>
                         </div>
                         <label for="studioFileBanner" class="studio-tile-drop">
-                          <img id="studioPreviewBanner" class="studio-tile-img hidden" alt="" loading="lazy" />
+                          <img id="studioPreviewBanner" class="studio-tile-img hidden" alt="" />
                           <span id="studioEmptyBanner" class="studio-tile-empty" data-i18n="studioSlotBannerHint">2:1 Banner</span>
                         </label>
                         <input id="studioFileBanner" type="file" accept="image/png,image/jpeg" class="studio-tile-file" aria-label="Choose Stage Banner image" data-i18n-aria="studioSlotBannerAria" />
@@ -6273,6 +6273,34 @@ PORTAL_HTML = r"""<!doctype html>
         return /^https?:\/\//i.test(trimmed);
       }
 
+      function setPreviewImgSrc(imgEl, nextSrc) {
+        if (!imgEl) return;
+        var clean = String(nextSrc || "").trim();
+        if (!clean) {
+          if (imgEl.hasAttribute && imgEl.hasAttribute("src")) imgEl.removeAttribute("src");
+          if (imgEl.hasAttribute && imgEl.hasAttribute("data-preview-src")) imgEl.removeAttribute("data-preview-src");
+          return;
+        }
+        var prev = (imgEl.getAttribute && imgEl.getAttribute("data-preview-src")) || "";
+        if (prev !== clean) {
+          if (imgEl.setAttribute) imgEl.setAttribute("data-preview-src", clean);
+          imgEl.src = clean;
+        }
+      }
+
+      function createLoadMoreWrap(remaining, onLoadMore, roleName) {
+        var wrap = document.createElement("div");
+        wrap.className = "load-more-wrap";
+        var moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "sec";
+        if (roleName) moreBtn.setAttribute("data-role", roleName);
+        moreBtn.textContent = t("btnLoadMoreCatalog", { remaining: remaining });
+        moreBtn.addEventListener("click", onLoadMore);
+        wrap.appendChild(moreBtn);
+        return wrap;
+      }
+
       function normalizeMediaType(rawType) {
         var mt = String(rawType || "").toLowerCase().trim();
         if (mt === "audio" || mt === "music") return "audio";
@@ -8712,14 +8740,12 @@ PORTAL_HTML = r"""<!doctype html>
 
         if (roomBrandingPreviewImg && roomBrandingPreviewEmpty) {
           if (previewUrl) {
-            if (roomBrandingPreviewImg.src !== previewUrl) {
-              roomBrandingPreviewImg.src = previewUrl;
-            }
+            setPreviewImgSrc(roomBrandingPreviewImg, previewUrl);
             roomBrandingPreviewImg.classList.remove("hidden");
             roomBrandingPreviewEmpty.classList.add("hidden");
             if (roomBrandingPreviewBox) roomBrandingPreviewBox.classList.add("has-img");
           } else {
-            roomBrandingPreviewImg.src = "";
+            setPreviewImgSrc(roomBrandingPreviewImg, "");
             roomBrandingPreviewImg.classList.add("hidden");
             roomBrandingPreviewEmpty.classList.remove("hidden");
             roomBrandingPreviewEmpty.textContent = mode === "none"
@@ -8750,13 +8776,11 @@ PORTAL_HTML = r"""<!doctype html>
           }
           if (els.img && els.empty) {
             if (activeSlotSrc) {
-              if (els.img.src !== activeSlotSrc) {
-                els.img.src = activeSlotSrc;
-              }
+              setPreviewImgSrc(els.img, activeSlotSrc);
               els.img.classList.remove("hidden");
               els.empty.classList.add("hidden");
             } else {
-              els.img.src = "";
+              setPreviewImgSrc(els.img, "");
               els.img.classList.add("hidden");
               els.empty.classList.remove("hidden");
               els.empty.textContent = cleared ? t("studioSlotCleared") : getStudioSlotHint(slot);
@@ -8836,6 +8860,7 @@ PORTAL_HTML = r"""<!doctype html>
 
       if (roomBrandingPreviewImg) {
         roomBrandingPreviewImg.addEventListener("error", function () {
+          setPreviewImgSrc(roomBrandingPreviewImg, "");
           roomBrandingPreviewImg.classList.add("hidden");
           if (roomBrandingPreviewBox) roomBrandingPreviewBox.classList.remove("has-img");
           if (roomBrandingPreviewEmpty) {
@@ -9310,30 +9335,20 @@ PORTAL_HTML = r"""<!doctype html>
       if (studioClearBannerBtn) {
         studioClearBannerBtn.addEventListener("click", function () { clearStudioSlot("banner"); });
       }
-      if (studioPreviewLogo) {
-        studioPreviewLogo.addEventListener("error", function () {
-          if (!studioPendingDataUrls.logo && studioPreviewLogo.src) {
-            studioSlotBroken.logo = true;
+      function bindStudioSlotImgError(imgEl, slot) {
+        if (!imgEl) return;
+        imgEl.addEventListener("error", function () {
+          var activePreview = (imgEl.getAttribute && imgEl.getAttribute("data-preview-src")) || "";
+          setPreviewImgSrc(imgEl, "");
+          if (!studioPendingDataUrls[slot] && activePreview && !studioSlotBroken[slot]) {
+            studioSlotBroken[slot] = true;
             renderRoomBrandingState();
           }
         });
       }
-      if (studioPreviewPoster) {
-        studioPreviewPoster.addEventListener("error", function () {
-          if (!studioPendingDataUrls.poster && studioPreviewPoster.src) {
-            studioSlotBroken.poster = true;
-            renderRoomBrandingState();
-          }
-        });
-      }
-      if (studioPreviewBanner) {
-        studioPreviewBanner.addEventListener("error", function () {
-          if (!studioPendingDataUrls.banner && studioPreviewBanner.src) {
-            studioSlotBroken.banner = true;
-            renderRoomBrandingState();
-          }
-        });
-      }
+      bindStudioSlotImgError(studioPreviewLogo, "logo");
+      bindStudioSlotImgError(studioPreviewPoster, "poster");
+      bindStudioSlotImgError(studioPreviewBanner, "banner");
 
       function normalizeDisplayEnum(field, raw) {
         var clean = String(raw || "").trim().toLowerCase();
@@ -10169,7 +10184,7 @@ PORTAL_HTML = r"""<!doctype html>
           sp: data.roomSpawnProtection || "",
           cbk: data.roomControlBoothLock || "",
           pl: data.roomPanicLockdown || "",
-          mm: data.moderationMatchMode || "",
+          mdm: data.moderationMatchMode || "",
           rs: Array.isArray(data.roomStaff) ? data.roomStaff.join(",") : "",
           rv: Array.isArray(data.roomVipAutoApprove) ? data.roomVipAutoApprove.join(",") : "",
           rb: Array.isArray(data.roomBlockedUsers) ? data.roomBlockedUsers.join(",") : "",
@@ -11277,7 +11292,7 @@ PORTAL_HTML = r"""<!doctype html>
         return row;
       }
 
-      function buildSeriesCardElement(seriesObj, autoExpand) {
+      function buildSeriesCardElement(seriesObj, autoExpand, lazyBody) {
         var seriesName = String(seriesObj.name || t("defaultSeriesName"));
         var rawSeasons = Array.isArray(seriesObj.seasons) ? seriesObj.seasons.slice() : [];
         rawSeasons.sort(function (a, b) {
@@ -11371,86 +11386,110 @@ PORTAL_HTML = r"""<!doctype html>
           bodyWrap.classList.add("hidden");
         }
 
-        var epListEl = document.createElement("div");
-        epListEl.className = "episode-list";
+        var SERIES_EP_PAGE_SIZE = 60;
+        var bodyRendered = false;
 
-        var selectedSeason = "all";
+        function ensureSeriesBodyRendered() {
+          if (bodyRendered) return;
+          bodyRendered = true;
+          var epListEl = document.createElement("div");
+          epListEl.className = "episode-list";
+          var selectedSeason = "all";
+          var visibleEpLimit = SERIES_EP_PAGE_SIZE;
 
-        function renderEpisodesForSeason() {
-          clearNode(epListEl);
-          var listToShow = allEpisodes;
-          if (selectedSeason !== "all") {
-            listToShow = [];
-            for (var k = 0; k < normalizedSeasons.length; k++) {
-              if (normalizedSeasons[k].seasonNumber === selectedSeason) {
-                listToShow = normalizedSeasons[k].episodes;
-                break;
+          function renderEpisodesForSeason() {
+            clearNode(epListEl);
+            var listToShow = allEpisodes;
+            if (selectedSeason !== "all") {
+              listToShow = [];
+              for (var k = 0; k < normalizedSeasons.length; k++) {
+                if (normalizedSeasons[k].seasonNumber === selectedSeason) {
+                  listToShow = normalizedSeasons[k].episodes;
+                  break;
+                }
               }
             }
-          }
-          for (var j = 0; j < listToShow.length; j++) {
-            epListEl.appendChild(buildEpisodeRowElement(listToShow[j], seriesName));
-          }
-        }
-
-        if (normalizedSeasons.length > 1) {
-          var seasonTabs = document.createElement("div");
-          seasonTabs.className = "season-tabs";
-          seasonTabs.setAttribute("role", "group");
-          seasonTabs.setAttribute("aria-label", t("seasonsAria"));
-
-          var tabButtons = [];
-
-          function updateSeasonTabsUI() {
-            for (var tb = 0; tb < tabButtons.length; tb++) {
-              var isAct = tabButtons[tb].key === selectedSeason;
-              tabButtons[tb].el.classList.toggle("active", isAct);
-              tabButtons[tb].el.setAttribute("aria-pressed", isAct ? "true" : "false");
+            var shownLimit = Math.min(listToShow.length, visibleEpLimit);
+            for (var j = 0; j < shownLimit; j++) {
+              epListEl.appendChild(buildEpisodeRowElement(listToShow[j], seriesName));
             }
-            renderEpisodesForSeason();
+            if (listToShow.length > shownLimit) {
+              epListEl.appendChild(
+                createLoadMoreWrap(listToShow.length - shownLimit, function () {
+                  visibleEpLimit += SERIES_EP_PAGE_SIZE;
+                  renderEpisodesForSeason();
+                }, "series-ep-load-more")
+              );
+            }
           }
 
-          var allBtn = document.createElement("button");
-          allBtn.type = "button";
-          allBtn.className = "season-pill";
-          allBtn.classList.add("active");
-          allBtn.setAttribute("data-season-num", "all");
-          allBtn.setAttribute("aria-pressed", "true");
-          allBtn.textContent = t("seasonAll");
-          allBtn.addEventListener("click", function () {
-            selectedSeason = "all";
-            updateSeasonTabsUI();
-          });
-          seasonTabs.appendChild(allBtn);
-          tabButtons.push({ key: "all", el: allBtn });
+          if (normalizedSeasons.length > 1) {
+            var seasonTabs = document.createElement("div");
+            seasonTabs.className = "season-tabs";
+            seasonTabs.setAttribute("role", "group");
+            seasonTabs.setAttribute("aria-label", t("seasonsAria"));
 
-          for (var snIdx = 0; snIdx < normalizedSeasons.length; snIdx++) {
-            (function (seasonEntry) {
-              var pill = document.createElement("button");
-              pill.type = "button";
-              pill.className = "season-pill";
-              pill.setAttribute("data-season-num", String(seasonEntry.seasonNumber));
-              pill.setAttribute("aria-pressed", "false");
-              pill.textContent = formatSeasonLabel(seasonEntry.seasonNumber);
-              pill.addEventListener("click", function () {
-                selectedSeason = seasonEntry.seasonNumber;
-                updateSeasonTabsUI();
-              });
-              seasonTabs.appendChild(pill);
-              tabButtons.push({ key: seasonEntry.seasonNumber, el: pill });
-            })(normalizedSeasons[snIdx]);
+            var tabButtons = [];
+
+            function updateSeasonTabsUI() {
+              for (var tb = 0; tb < tabButtons.length; tb++) {
+                var isAct = tabButtons[tb].key === selectedSeason;
+                tabButtons[tb].el.classList.toggle("active", isAct);
+                tabButtons[tb].el.setAttribute("aria-pressed", isAct ? "true" : "false");
+              }
+              renderEpisodesForSeason();
+            }
+
+            var allBtn = document.createElement("button");
+            allBtn.type = "button";
+            allBtn.className = "season-pill active";
+            allBtn.setAttribute("data-season-num", "all");
+            allBtn.setAttribute("aria-pressed", "true");
+            allBtn.textContent = t("seasonAll");
+            allBtn.addEventListener("click", function () {
+              selectedSeason = "all";
+              visibleEpLimit = SERIES_EP_PAGE_SIZE;
+              updateSeasonTabsUI();
+            });
+            seasonTabs.appendChild(allBtn);
+            tabButtons.push({ key: "all", el: allBtn });
+
+            for (var snIdx = 0; snIdx < normalizedSeasons.length; snIdx++) {
+              (function (seasonEntry) {
+                var pill = document.createElement("button");
+                pill.type = "button";
+                pill.className = "season-pill";
+                pill.setAttribute("data-season-num", String(seasonEntry.seasonNumber));
+                pill.setAttribute("aria-pressed", "false");
+                pill.textContent = formatSeasonLabel(seasonEntry.seasonNumber);
+                pill.addEventListener("click", function () {
+                  selectedSeason = seasonEntry.seasonNumber;
+                  visibleEpLimit = SERIES_EP_PAGE_SIZE;
+                  updateSeasonTabsUI();
+                });
+                seasonTabs.appendChild(pill);
+                tabButtons.push({ key: seasonEntry.seasonNumber, el: pill });
+              })(normalizedSeasons[snIdx]);
+            }
+
+            bodyWrap.appendChild(seasonTabs);
           }
 
-          bodyWrap.appendChild(seasonTabs);
+          renderEpisodesForSeason();
+          bodyWrap.appendChild(epListEl);
         }
 
-        renderEpisodesForSeason();
-        bodyWrap.appendChild(epListEl);
+        if (autoExpand || !lazyBody) {
+          ensureSeriesBodyRendered();
+        }
         card.appendChild(bodyWrap);
 
         var isExpanded = Boolean(autoExpand);
         headBtn.addEventListener("click", function () {
           isExpanded = !isExpanded;
+          if (isExpanded) {
+            ensureSeriesBodyRendered();
+          }
           headBtn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
           bodyWrap.classList.toggle("hidden", !isExpanded);
           chevron.textContent = isExpanded ? "\u25be" : "\u25b8";
@@ -11481,6 +11520,8 @@ PORTAL_HTML = r"""<!doctype html>
         }
       }
 
+      var SERIES_PAGE_SIZE = 30;
+
       function renderSeriesCards(seriesList, queryText) {
         lastSearchState = { mode: "series", items: [], series: seriesList, spotify: null, playlist: null, query: queryText || "" };
         clearNode(searchResults);
@@ -11496,9 +11537,25 @@ PORTAL_HTML = r"""<!doctype html>
           return;
         }
         var autoExpand = seriesList.length === 1;
-        for (var i = 0; i < seriesList.length; i++) {
-          searchResults.appendChild(buildSeriesCardElement(seriesList[i], autoExpand));
+        var lazyBody = seriesList.length > 12;
+        var visibleSeriesLimit = SERIES_PAGE_SIZE;
+
+        function renderSeriesPage() {
+          clearNode(searchResults);
+          var limit = Math.min(seriesList.length, visibleSeriesLimit);
+          for (var i = 0; i < limit; i++) {
+            searchResults.appendChild(buildSeriesCardElement(seriesList[i], autoExpand, lazyBody));
+          }
+          if (seriesList.length > limit) {
+            searchResults.appendChild(
+              createLoadMoreWrap(seriesList.length - limit, function () {
+                visibleSeriesLimit += SERIES_PAGE_SIZE;
+                renderSeriesPage();
+              }, "series-load-more")
+            );
+          }
         }
+        renderSeriesPage();
       }
 
       function buildFlatResultCardElement(raw, rLabel, feedbackEl) {
@@ -11767,7 +11824,8 @@ PORTAL_HTML = r"""<!doctype html>
                   thumbnailUrl: entry.group.thumbnailUrl,
                   seasons: seasonsArr
                 },
-                autoExpandSingleSeries
+                autoExpandSingleSeries,
+                entries.length > 12
               )
             );
           } else {
@@ -12314,10 +12372,13 @@ PORTAL_HTML = r"""<!doctype html>
 
         var trackListWrap = document.createElement("div");
         trackListWrap.className = "results-grid";
-        trackListWrap.style.marginTop = "0";
+        if (trackListWrap.style) trackListWrap.style.marginTop = "0";
 
+        var PLAYLIST_PAGE_SIZE = 60;
         var selectedGroup = "";
         var filterQuery = "";
+        var visiblePlaylistLimit = PLAYLIST_PAGE_SIZE;
+        var playlistFilterDebounceTimer = null;
 
         function renderFilteredPlaylistTracks() {
           clearNode(trackListWrap);
@@ -12330,20 +12391,34 @@ PORTAL_HTML = r"""<!doctype html>
             if (selectedGroup && trGroup !== selectedGroup) continue;
             if (qLow && trTitle.toLowerCase().indexOf(qLow) === -1 && trGroup.toLowerCase().indexOf(qLow) === -1) continue;
             visibleTracks.push(tr);
-            var rawDur = tr.durationSeconds !== undefined ? tr.durationSeconds : tr.duration;
+          }
+          var renderLimit = Math.min(visibleTracks.length, visiblePlaylistLimit);
+          for (var vi = 0; vi < renderLimit; vi++) {
+            var vtr = visibleTracks[vi] || {};
+            var vGroup = String(vtr.channelGroup || vtr.artist || "").trim();
+            var vTitle = String(vtr.title || vtr.url || "");
+            var rawDur = vtr.durationSeconds !== undefined ? vtr.durationSeconds : vtr.duration;
             var mapped = {
-              url: tr.url || "",
-              title: trTitle || t("defaultUnknownTitle"),
-              artist: trGroup,
-              subtitle: trGroup,
-              mediaType: tr.mediaType || (isSc ? "audio" : (isM3u ? "live" : "video")),
-              itemType: tr.mediaType || (isSc ? "audio" : (isM3u ? "live" : "video")),
+              url: vtr.url || "",
+              title: vTitle || t("defaultUnknownTitle"),
+              artist: vGroup,
+              subtitle: vGroup,
+              mediaType: vtr.mediaType || (isSc ? "audio" : (isM3u ? "live" : "video")),
+              itemType: vtr.mediaType || (isSc ? "audio" : (isM3u ? "live" : "video")),
               duration: Number(rawDur || 0) || 0,
-              thumbnailUrl: tr.thumbnailUrl || "",
+              thumbnailUrl: vtr.thumbnailUrl || "",
               source: isSc ? "soundcloud" : (isM3u ? "m3u" : "youtube"),
-              sourceName: isSc ? "SoundCloud" : (isM3u ? (trGroup || "M3U") : "YouTube")
+              sourceName: isSc ? "SoundCloud" : (isM3u ? (vGroup || "M3U") : "YouTube")
             };
             trackListWrap.appendChild(buildFlatResultCardElement(mapped, rLabel));
+          }
+          if (visibleTracks.length > renderLimit) {
+            trackListWrap.appendChild(
+              createLoadMoreWrap(visibleTracks.length - renderLimit, function () {
+                visiblePlaylistLimit += PLAYLIST_PAGE_SIZE;
+                renderFilteredPlaylistTracks();
+              }, "playlist-load-more")
+            );
           }
           cntPill.textContent = visibleTracks.length === 1
             ? t("spotifyTrackCountOne")
@@ -12366,7 +12441,12 @@ PORTAL_HTML = r"""<!doctype html>
           filterInput.placeholder = t("m3uFilterPlaceholder");
           filterInput.addEventListener("input", function () {
             filterQuery = String(filterInput.value || "").trim();
-            renderFilteredPlaylistTracks();
+            visiblePlaylistLimit = PLAYLIST_PAGE_SIZE;
+            if (playlistFilterDebounceTimer) clearTimeout(playlistFilterDebounceTimer);
+            playlistFilterDebounceTimer = setTimeout(function () {
+              playlistFilterDebounceTimer = null;
+              renderFilteredPlaylistTracks();
+            }, 120);
           });
           filterBar.appendChild(filterInput);
 
@@ -12383,6 +12463,7 @@ PORTAL_HTML = r"""<!doctype html>
               cBtn.textContent = label;
               cBtn.addEventListener("click", function () {
                 selectedGroup = val;
+                visiblePlaylistLimit = PLAYLIST_PAGE_SIZE;
                 for (var b = 0; b < groupBtns.length; b++) {
                   groupBtns[b].classList.toggle("active", groupBtns[b].getAttribute("data-group") === val);
                 }
@@ -13198,9 +13279,14 @@ PORTAL_HTML = r"""<!doctype html>
           });
       }
 
+      var catalogSearchDebounceTimer = null;
       searchBox.addEventListener("input", function () {
         visibleCatalogLimit = CATALOG_PAGE_SIZE;
-        renderItems();
+        if (catalogSearchDebounceTimer) clearTimeout(catalogSearchDebounceTimer);
+        catalogSearchDebounceTimer = setTimeout(function () {
+          catalogSearchDebounceTimer = null;
+          renderItems();
+        }, 120);
       });
       if (catalogSortSelect) {
         catalogSortSelect.addEventListener("change", function () {

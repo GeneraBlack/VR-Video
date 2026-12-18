@@ -471,6 +471,8 @@ function makeEl(id, tag, hidden) {
     removeChild(child) { const i = this.children.indexOf(child); if (i >= 0) this.children.splice(i, 1); this.firstChild = this.children[0] || null; return child; },
     setAttribute(k, v) { this.attrs[k] = String(v); },
     getAttribute(k) { return this.attrs[k] !== undefined ? this.attrs[k] : null; },
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) || (k === "src" && Boolean(this.src)); },
+    removeAttribute(k) { delete this.attrs[k]; if (k === "src") this.src = ""; },
     addEventListener(evt, fn) { (listeners[evt] = listeners[evt] || []).push(fn); },
     dispatch(evt, evObj) { for (const fn of (listeners[evt] || [])) fn(evObj || { target: this, preventDefault() {} }); },
     querySelectorAll() { return []; },
@@ -633,11 +635,24 @@ async function run() {
   chipWrap.children[0].dispatch("click");
   filterInput.value = "gate";
   filterInput.dispatch("input");
+  await new Promise((r) => setTimeout(r, 150));
   assertEq(trackListWrap.children.length, 1, "search filter leaves 1 track");
+
+  // 6. Branding preview images never assign empty src="" or loop on error
+  const previewIds = ["roomBrandingPreviewImg", "studioPreviewLogo", "studioPreviewPoster", "studioPreviewBanner"];
+  for (const pid of previewIds) {
+    const pEl = getEl(pid);
+    pEl.dispatch("error");
+    assertEq(pEl.hasAttribute("src"), false, pid + " keeps src attribute absent after error");
+  }
   console.log("OK");
 }
 run().catch((e) => { console.error(e); process.exit(1); });
 """
+    assert '.src = ""' not in PORTAL_HTML, "Empty img.src = '' triggers browser reload/error loops"
+    assert '<img id="roomBrandingPreviewImg" class="room-branding-preview-img hidden" alt="" />' in PORTAL_HTML
+    assert "ensureSeriesBodyRendered" in PORTAL_HTML
+    assert "SERIES_PAGE_SIZE" in PORTAL_HTML
     harness_file = tmp_path / "portal_webremote_harness.js"
     harness_file.write_text(harness, encoding="utf-8")
     run_proc = subprocess.run([node_bin, str(harness_file), str(js_file)], capture_output=True, text=True)
