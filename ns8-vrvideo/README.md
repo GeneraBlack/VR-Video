@@ -1,4 +1,4 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.8.1`)
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.9.0`)
 
 Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
@@ -6,9 +6,14 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ---
 
-## Key Features (`v2.8.1`)
+## Key Features (`v2.9.0`)
 
-- **Option C Remote Moderation Engine & Creator Lobby Kill-Switch (`v2.8.1`):**
+- **1-Click Maintenance Mode & Auto-Clear on Update (`v2.9.0`):**
+  - **Cockpit Maintenance Strip (`Status.vue` + `manage-maintenance` action):** Announce planned NS8 maintenance in 1 click (`get` | `start` | `stop` | `update`) with 4 English presets or a custom message (max 240 chars), configurable auto-expiry (`15 / 30 / 60 min` or manual), live countdown, and offline `SETTINGS_FILE` fallback via `POST /api/v1/internal/maintenance` (`X-VRVideo-Internal-Token`).
+  - **Auto-Clear on NS8 Module Update (`update-module.d/30restart`):** When `maintenanceAutoClearOnUpdate` is enabled, `30restart` automatically calls `clear_maintenance_on_update()` before restarting `vrvideo.service`, clearing active maintenance flags without modifying the permanent admin `notice`.
+  - **Additive Protocol `v1` & 5-Language Web Remote Resilience:** Emits additive `maintenance` in `/api/v1/config.json` (`Cache-Control: no-store` while active) and `maintenanceActive` / `maintenanceMessage` in `/api/v1/health` & `/api/v1/rooms/{room}/state.json`. The 5-language PWA Web Remote displays a non-blocking amber `#roomMaintenanceBanner` and transient 502/503 reconnect banner with 5s silent polling without clearing room queues.
+
+- **Option C Remote Moderation Engine & Creator Lobby Kill-Switch (`v2.8.0–v2.9.0`):**
   - **3-Tier Global -> World Profile -> Room PIN Moderation (`DiskModerationStore`):** Manage Global Provider Staff (`Card 7b` in NS8 Cockpit), per-World-Profile overrides (`Card 8`), Privacy Hash Mode (`Dual-FNV-1a-32`), Self-Service Smartphone PWA Event Moderation & Live World Broadcasts, spontaneous `adminRoomStaff[]`, Creator Blacklist (`blockedUsers[]`), and unbypassable per-lobby (`roomShutdown`) / profile (`worldShutdown`) emergency lockdowns (`Status.vue` + `ModerationRosterCard.vue`).
 
 - **Global & World Profile Default Branding Studio (`v2.7.3`):**
@@ -49,9 +54,9 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 - **Backend (`backend/`):** Python 3.12 + FastAPI + `yt-dlp` (with persistent runtime auto-updater in `/data/ytdlp`) + `ffmpeg` + `segno` QR generator, strict Anti-SSRF guard, singleflight deduplication, LRU stream & branding caches, and persistent slot stability.
 - **NS8 `imageroot/`:**
-  - Actions: `create-module`, `configure-module` (with `01hostname-validation` & `validate-input.json`), `get-configuration`, `update-ytdlp`, `restore-module`, `clone-module`, `destroy-module` (plus live-ingest, profile, cookie & test-extraction helpers).
+  - Actions: `create-module`, `configure-module` (with `01hostname-validation` & `validate-input.json`), `get-configuration`, `manage-maintenance`, `update-ytdlp`, `restore-module`, `clone-module`, `destroy-module` (plus live-ingest, profile, moderation, cookie & test-extraction helpers).
   - Systemd user unit: `systemd/user/vrvideo.service` bound to `127.0.0.1:${TCP_PORT}:8080` with `--pull=missing`.
-  - Update hooks: `update-module.d/20pull_images` + `30restart` for seamless upgrades.
+  - Update hooks: `update-module.d/20pull_images` + `30restart` (auto-clearing active maintenance flags via `clear_maintenance_on_update()` before restart) for seamless upgrades.
   - Hardened Restic backup/restore (`etc/state-include.conf`, `bin/module-dump-state`, `bin/module-cleanup-state`) protecting `settings.json`, `slots.json`, `community.json`, `live-channels.json`, `schedules.json`, `world-profiles.json`, `branding/`, `profiles/`, `ytdlp-cookies.txt`, `idle-branding.jpg`, and `analytics.json` while excluding volatile room branding caches.
 - **Cockpit UI (`ui/`):** Vue 2 + `@nethserver/ns8-ui-lib@2.2.2` + `@carbon/vue` (`en` + `de`), built & verified via `npm run build` (`ui/dist/`).
 
@@ -66,7 +71,7 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
    ```
    Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
    ```bash
-   add-module ghcr.io/generablack/vrvideo:2.8.1 1
+   add-module ghcr.io/generablack/vrvideo:2.9.0 1
    ```
 3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
    - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
@@ -78,10 +83,10 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.8.1 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:2.8.1
-podman push ghcr.io/generablack/vrvideo:2.8.1
-add-module ghcr.io/generablack/vrvideo:2.8.1 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.9.0 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.9.0
+podman push ghcr.io/generablack/vrvideo:2.9.0
+add-module ghcr.io/generablack/vrvideo:2.9.0 1
 ```
 
 ## Updating Without VRChat World Re-Uploads
@@ -91,9 +96,9 @@ add-module ghcr.io/generablack/vrvideo:2.8.1 1
   api-cli run module/vrvideo1/update-ytdlp
   ```
 - **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
-- **Full NS8 Module Upgrade to `2.8.1`:**
+- **Full NS8 Module Upgrade to `2.9.0`:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.8.1","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.9.0","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Local Development & Testing (Windows / Linux Without NS8)

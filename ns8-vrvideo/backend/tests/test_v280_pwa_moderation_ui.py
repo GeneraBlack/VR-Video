@@ -1,4 +1,4 @@
-"""Comprehensive v2.8.1 tests for Smartphone PWA Moderation & Lockdown UI and NS8 Cockpit UI."""
+"""Comprehensive v2.9.0 tests for Smartphone PWA Moderation & Lockdown UI and NS8 Cockpit UI."""
 from __future__ import annotations
 
 import json
@@ -151,7 +151,7 @@ def test_v280_pwa_moderation_markup_xss_constraints_and_node_check(tmp_path: Pat
     collector.feed(PORTAL_HTML)
 
     for el_id in MODERATION_DOM_IDS:
-        assert el_id in collector.ids, f"Missing v2.8.1 PWA DOM element #{el_id}"
+        assert el_id in collector.ids, f"Missing v2.9.0 PWA DOM element #{el_id}"
 
     assert collector.attrs_by_id["modBroadcastInput"].get("maxlength") == "120"
     assert collector.select_options["modGroupControlSelect"] == [
@@ -186,7 +186,7 @@ def test_v280_pwa_moderation_five_language_i18n_parity(tmp_path: Path) -> None:
         locale_dict = i18n[lang]
         assert set(locale_dict.keys()) == en_keys, f"Key mismatch in locale '{lang}'"
         for key in MODERATION_I18N_KEYS:
-            assert key in locale_dict, f"Missing v2.8.1 i18n key '{key}' in '{lang}'"
+            assert key in locale_dict, f"Missing v2.9.0 i18n key '{key}' in '{lang}'"
             val = locale_dict[key]
             assert isinstance(val, str) and val.strip() != "", f"Empty translation {lang}.{key}"
             assert sorted(placeholder_re.findall(val)) == sorted(placeholder_re.findall(i18n["en"][key]))
@@ -378,7 +378,7 @@ const fakeFetch = (url, init) => {
     return Promise.resolve({
       status: 200,
       json: () => Promise.resolve({
-        serverVersion: "2.8.1",
+        serverVersion: "2.9.0",
         enablePublicSearch: true,
         enableWebRemoteRooms: true,
       }),

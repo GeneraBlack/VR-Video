@@ -180,7 +180,7 @@ def test_v290_models_and_room_manager_injection() -> None:
     assert s.maintenanceAutoClearOnUpdate is True
     assert s.maintenanceAutoExpireMinutes == 30
 
-    cfg = RemoteConfigPayload(serverVersion="2.8.1")
+    cfg = RemoteConfigPayload(serverVersion="2.9.0")
     assert isinstance(cfg.maintenance, MaintenanceConfigPayload)
     assert cfg.maintenance.active is False
 
@@ -632,7 +632,7 @@ let healthResponse = {
   status: 200,
   ok: true,
   body: {
-    serverVersion: "2.8.1",
+    serverVersion: "2.9.0",
     enablePublicSearch: true,
     enableWebRemoteRooms: true,
     maintenanceActive: false,
@@ -855,7 +855,7 @@ async function main() {
           status: 200,
           ok: true,
           json: () => Promise.resolve({
-            serverVersion: "2.8.1",
+            serverVersion: "2.9.0",
             enablePublicSearch: true,
             enableWebRemoteRooms: true,
             maintenanceActive: true,

@@ -1,4 +1,4 @@
-"""v2.8.1 tests: Remote Moderation (Option C), Dual-FNV-1a-32 Parity, Admin Kill-Switch & NS8 Actions."""
+"""v2.9.0 tests: Remote Moderation (Option C), Dual-FNV-1a-32 Parity, Admin Kill-Switch & NS8 Actions."""
 from __future__ import annotations
 
 import http.server
