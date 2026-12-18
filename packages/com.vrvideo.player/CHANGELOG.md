@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.9.0] - 2026-12-18
+- **1-Click NS8 Maintenance Mode & Live In-World Display (`VRVideoRemoteClient`, `VRVideoPlayerCore`, `VRVideoUIController`, `ns8-vrvideo`):**
+  - Added additive Protocol `v1` maintenance fields in `config.json` (`maintenance`) and `state.json` (`maintenanceActive`, `maintenanceMessage`, `maintenanceStartedAtUnix`, `maintenanceExpiresAtUnix`) with `Cache-Control: no-store` while active, `[UdonSynced]` banner state (`_syncedMaintenanceActive`, `_syncedMaintenanceMessage`) with `IsMaintenanceActive()` / `GetMaintenanceMessage()`, `[MAINTENANCE]` notice banner priority in `VRVideoUIController.RefreshNotice()`, and automatic `FetchConfig()` refresh when maintenance clears.
+  - Added NS8 Cockpit 1-click maintenance announcement (`Status.vue`, `manage-maintenance/10run`, `vrvideo_config.py`) and automatic post-update clear (`30restart`).
+- **Web Remote 5s Live Maintenance & Reconnect Banner (`ns8-vrvideo` PWA `portal_html.py`):**
+  - Added live maintenance banner rendering during 5s background room state polling plus a non-blocking reconnect notice on 502/503/network errors across all 5 portal languages (`en`, `de`, `ja`, `fr`, `es`) without clearing room queues.
+- **Double-Sided `SpawnGate_Barrier` Check-In Sign (`VRVideoSetupWindow`, `VRVideo_Mod_StaffBarrier_And_Banner.prefab`) & `2.9.0` Prefab/Showcase Sync:**
+  - Mounted double-sided `CHECK-IN REQUIRED / PLEASE WAIT FOR STAFF` signage (`Sign_TMP` & `Sign_TMP_Back`, `Brass_CrossBar` & `Brass_CrossBar_Back`) on `SpawnGate_Barrier` in `BuildModBarrierDoor` so closed spawn gates remain readable from both `-Z` and `+Z` orientations, and synchronized all `2.9.0` VPM creator prefabs and the 4-zone showcase world.
+
 ## [2.8.1] — 2026-12-18
 - **Staff Wristband Post-IK Tracking & Sizing Fix (`VRVideoStaffWristbandTracker`, `VRVideoSetupWindow`):**
   - Switched wrist bone tracking from pre-IK `LateUpdate()` to VRChat's official post-IK `PostLateUpdate()` plus immediate snap on `OnAvatarChanged` and `OnAvatarEyeHeightChanged`.
