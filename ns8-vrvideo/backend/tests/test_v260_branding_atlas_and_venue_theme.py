@@ -103,23 +103,23 @@ def _make_app(
 
 
 def test_v260_version_and_pillow_requirement(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.10.0"
+    assert SERVER_VERSION == "2.11.0"
     assert PROTOCOL_VERSION == 1
 
     ui_pkg = json.loads((NS8_ROOT / "ui" / "package.json").read_text(encoding="utf-8"))
-    assert ui_pkg["version"] == "2.10.0"
+    assert ui_pkg["version"] == "2.11.0"
 
     reqs = (NS8_ROOT / "backend" / "requirements.txt").read_text(encoding="utf-8")
     assert "Pillow>=10.4.0,<12.0.0" in reqs
 
     app = _make_app(tmp_path)
     with TestClient(app, client=("127.0.0.1", 50000)) as client:
-        assert client.get("/api/v1/health").json()["serverVersion"] == "2.10.0"
-        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.10.0"
+        assert client.get("/api/v1/health").json()["serverVersion"] == "2.11.0"
+        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.11.0"
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "VR-Video v2.10.0" in sw.text
-        assert "vrvideo-shell-v2100" in sw.text
+        assert "VR-Video v2.11.0" in sw.text
+        assert "vrvideo-shell-v2110" in sw.text
 
 
 # ---------------------------------------------------------------------------

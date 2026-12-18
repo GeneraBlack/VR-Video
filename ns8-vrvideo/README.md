@@ -1,4 +1,4 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.10.0`)
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.11.0`)
 
 Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
@@ -6,7 +6,13 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ---
 
-## Key Features (`v2.10.0`)
+## Key Features (`v2.11.0`)
+
+- **Native `.m3u` / IPTV `.m3u8` Import, RTSP/RTMP/MPEG-TS Live HLS Restreaming & Webstream Fallback (`v2.11.0`):**
+  - **Native `.m3u` / IPTV `.m3u8` Playlist Import:** Import IPTV and M3U playlists in the 5-language Web Remote via URL, raw `#EXTM3U` paste, or `.m3u`/`.m3u8` file upload with `group-title` channel filter chips and instant room queueing/playback.
+  - **Native `rtsp://`/`rtsps://`, `rtmp://`/`rtmps://` & MPEG-TS (`.ts`/`.m2ts`/`.mts`) Live HLS Restreaming:** Controlled via the **`enableLiveRestream` toggle in NS8 Cockpit UI** (`Settings`), `ffmpeg` performs `-c:v copy` smart remuxing with `-rtsp_transport tcp`, automatic `.ts` VOD detection, and a 90s idle reaper for unused restream jobs.
+  - **Extensionless HTTP `Content-Type` Peek & HTML Webstream Fallback:** Inspects extensionless HTTP/HTTPS URLs by `Content-Type` and falls back to public HTML webstream extraction (`<video>`, `<source>`, `og:video`, embedded stream discovery) when direct extractors do not match.
+  - **Showcase World Builder Multi-Scene & `PipelineManager` Fix:** Companion Unity showcase builder (`test-world/`) scans sibling `VRVideoTestWorld` scenes and preserves `PipelineManager` `blueprintId` via `SerializedObject` + `PrefabUtility`.
 
 - **Public CDN & Karaoke Mugen (`24k+` Songs) Catalog Adapters, Web Remote Server Catalogs Tab, 50k Trigram/Disk Cache & Configurable PayPal Support (`v2.10.0`):**
   - **Public CDN & Karaoke Adapters (`m3u_catalog` & `json_catalog`, up to `50,000` entries per list):** Built-in parser adapters + **1-Click Recommended Bundle** presets in **NS8 Cockpit -> Server Lists** for `Free-TV` (`global` & `DE`), `iptv-org` (`Movies`, `Music`, `Documentary`, `Deutsch`), `Blender Open Movies` (`video.blender.org`), `SomaFM Radio` (`channels.json`), and **Karaoke Mugen (`kara.moe` — auto-paginated across all 24,600+ curated karaoke tracks with direct hardsubbed `.mp4` streams)**.
@@ -77,7 +83,7 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
    ```
    Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
    ```bash
-   add-module ghcr.io/generablack/vrvideo:2.10.0 1
+   add-module ghcr.io/generablack/vrvideo:2.11.0 1
    ```
 3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
    - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
@@ -89,10 +95,10 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.10.0 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:2.10.0
-podman push ghcr.io/generablack/vrvideo:2.10.0
-add-module ghcr.io/generablack/vrvideo:2.10.0 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.11.0 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.11.0
+podman push ghcr.io/generablack/vrvideo:2.11.0
+add-module ghcr.io/generablack/vrvideo:2.11.0 1
 ```
 
 ## Updating Without VRChat World Re-Uploads
@@ -102,9 +108,9 @@ add-module ghcr.io/generablack/vrvideo:2.10.0 1
   api-cli run module/vrvideo1/update-ytdlp
   ```
 - **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
-- **Full NS8 Module Upgrade to `2.10.0`:**
+- **Full NS8 Module Upgrade to `2.11.0`:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.10.0","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.11.0","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Local Development & Testing (Windows / Linux Without NS8)

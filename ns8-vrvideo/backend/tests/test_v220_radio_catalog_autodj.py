@@ -102,7 +102,7 @@ def _make_app(
 
 
 def test_v220_version_constants_settings_health_config_and_sw(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.10.0"
+    assert SERVER_VERSION == "2.11.0"
     assert PROTOCOL_VERSION == 1
     assert DEFAULT_RADIO_CATALOG_MAX_ITEMS == 24
     assert MAX_RADIO_CATALOG_ITEMS == 48
@@ -180,7 +180,7 @@ def test_v220_version_constants_settings_health_config_and_sw(tmp_path: Path) ->
     )
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "2.10.0"
+        assert health["serverVersion"] == "2.11.0"
         assert health["publishRadioCatalog"] is True
         assert health["radioCatalogTitle"] == "Club Radio 24/7"
         assert health["radioCatalogCount"] == len(CURATED_RADIO_STATIONS)
@@ -189,7 +189,7 @@ def test_v220_version_constants_settings_health_config_and_sw(tmp_path: Path) ->
 
         cfg = client.get("/api/v1/config.json").json()
         _validator("config").validate(cfg)
-        assert cfg["serverVersion"] == "2.10.0"
+        assert cfg["serverVersion"] == "2.11.0"
         assert cfg["publishRadioCatalog"] is True
         assert cfg["radioCatalogTitle"] == "Club Radio 24/7"
         assert cfg["radioCatalogCount"] == len(CURATED_RADIO_STATIONS)
@@ -198,7 +198,7 @@ def test_v220_version_constants_settings_health_config_and_sw(tmp_path: Path) ->
 
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "vrvideo-shell-v2100" in sw.text
+        assert "vrvideo-shell-v2110" in sw.text
 
 
 # ---------------------------------------------------------------------------
