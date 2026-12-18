@@ -280,7 +280,10 @@ namespace VRVideoCore.Tests
                 "new Vector3(0.0f, 0.32f, -0.56f)",
                 "Quaternion.Euler(90.0f, 0.0f, 0.0f)",
                 "SpawnSafeZone_Box",
-                "ControlBooth_Box"
+                "ControlBooth_Box",
+                "CHECK-IN REQUIRED\\nPLEASE WAIT FOR STAFF",
+                "\"Sign_TMP\" + suffix",
+                "\"_Back\""
             };
             foreach (string item in requiredMethodsAndContracts)
             {

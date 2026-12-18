@@ -3716,7 +3716,7 @@ namespace VRVideo.Editor
             }
 
             // 1. Retractable Spawn Gate Barrier (starts SetActive(false)!)
-            GameObject spawnGate = BuildModBarrierDoor(root.transform, "SpawnGate_Barrier", new Vector3(0.0f, 0.0f, -2.5f), 3.20f, 2.80f, "CHECK-IN REQUIRED", matDark, matChassis, matBrass, matGlass);
+            GameObject spawnGate = BuildModBarrierDoor(root.transform, "SpawnGate_Barrier", new Vector3(0.0f, 0.0f, -2.5f), 3.20f, 2.80f, "CHECK-IN REQUIRED\nPLEASE WAIT FOR STAFF", matDark, matChassis, matBrass, matGlass);
             spawnGate.SetActive(false);
 
             // 2. Host Control Booth Staff Barrier Door
@@ -4451,25 +4451,42 @@ namespace VRVideo.Editor
             AddModStyledBox(door.transform, "Frame_Top", new Vector3(0.0f, height - frameThick * 0.5f, 0.0f), new Vector3(width, frameThick, 0.10f), matDark, false, false);
             AddModStyledBox(door.transform, "Frame_Bottom", new Vector3(0.0f, 0.045f, 0.0f), new Vector3(width, 0.09f, 0.10f), matDark, false, false);
             AddModStyledBox(door.transform, "Glass_SecurityLeaf", new Vector3(0.0f, height * 0.5f, 0.0f), new Vector3(width - 0.16f, height - 0.16f, 0.03f), matGlass, false, false);
-            AddModStyledBox(door.transform, "Brass_CrossBar", new Vector3(0.0f, 1.18f, -0.055f), new Vector3(width - 0.24f, 0.06f, 0.03f), matBrass, false, false);
 
-            AddModStyledBox(door.transform, "Sign_BrassRim", new Vector3(0.0f, 1.85f, -0.056f), new Vector3(1.88f, 0.42f, 0.022f), matBrass, false, false);
-            AddModStyledBox(door.transform, "Sign_ChassisFace", new Vector3(0.0f, 1.85f, -0.062f), new Vector3(1.82f, 0.36f, 0.022f), matChassis, false, false);
-            CreateModWorldText(
-                door.transform,
-                "Sign_TMP",
-                new Vector3(0.0f, 1.85f, -0.085f),
-                Quaternion.identity,
-                new Vector2(1.74f, 0.30f),
-                signText,
-                0.56f,
-                TextAlignmentOptions.Center,
-                new Color(1.0f, 0.86f, 0.48f, 1.0f),
-                true,
-                0.24f,
-                FontStyles.Bold,
-                false,
-                TextOverflowModes.Ellipsis);
+            bool multiLineSign = !string.IsNullOrEmpty(signText) && signText.IndexOf('\n') >= 0;
+            float signRimW = multiLineSign ? 2.16f : 1.88f;
+            float signRimH = multiLineSign ? 0.56f : 0.42f;
+            float signFaceW = signRimW - 0.06f;
+            float signFaceH = signRimH - 0.06f;
+            float signFontMax = multiLineSign ? 0.46f : 0.56f;
+            float signFontMin = multiLineSign ? 0.16f : 0.24f;
+
+            // Mount crossbars and crisp signage on both sides (-Z front, +Z back) so closed gates remain readable from any spawn orientation.
+            float[] sideSigns = new float[] { -1.0f, 1.0f };
+            for (int i = 0; i < sideSigns.Length; i++)
+            {
+                float zSign = sideSigns[i];
+                string suffix = zSign < 0.0f ? "" : "_Back";
+                Quaternion textRot = zSign < 0.0f ? Quaternion.identity : Quaternion.Euler(0.0f, 180.0f, 0.0f);
+
+                AddModStyledBox(door.transform, "Brass_CrossBar" + suffix, new Vector3(0.0f, 1.18f, 0.055f * zSign), new Vector3(width - 0.24f, 0.06f, 0.03f), matBrass, false, false);
+                AddModStyledBox(door.transform, "Sign_BrassRim" + suffix, new Vector3(0.0f, 1.85f, 0.056f * zSign), new Vector3(signRimW, signRimH, 0.022f), matBrass, false, false);
+                AddModStyledBox(door.transform, "Sign_ChassisFace" + suffix, new Vector3(0.0f, 1.85f, 0.062f * zSign), new Vector3(signFaceW, signFaceH, 0.022f), matChassis, false, false);
+                CreateModWorldText(
+                    door.transform,
+                    "Sign_TMP" + suffix,
+                    new Vector3(0.0f, 1.85f, 0.085f * zSign),
+                    textRot,
+                    new Vector2(signFaceW - 0.08f, signFaceH - 0.06f),
+                    signText,
+                    signFontMax,
+                    TextAlignmentOptions.Center,
+                    new Color(1.0f, 0.86f, 0.48f, 1.0f),
+                    true,
+                    signFontMin,
+                    FontStyles.Bold,
+                    multiLineSign,
+                    TextOverflowModes.Ellipsis);
+            }
 
             return door;
         }
