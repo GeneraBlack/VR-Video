@@ -47,6 +47,7 @@
     "host_invalid_fqdn": "Enter a valid domain name (e.g. media.example.com)",
     "hostname_already_in_use": "Hostname is already in use by another route",
     "notice_too_long": "Notice banner must be at most 240 characters",
+    "donation_url_invalid_https": "Donation URL must be a valid https:// address without spaces (or leave empty)",
     "playlists_invalid": "Playlists contain invalid entries",
     "server_lists_invalid": "Server lists contain invalid entries"
   },
@@ -202,6 +203,9 @@
     "enable_spotify_bridge_hint": "Resolves public Spotify track, album and playlist metadata and matches playable YouTube/SoundCloud audio streams without login or API keys.",
     "enable_radio_directory": "Enable 24/7 Internet Radio directory (Radio-Browser API)",
     "enable_radio_directory_hint": "Enables live browsing and search across 40,000+ free HTTPS internet radio stations in the Web Portal's dedicated Web Radio tab.",
+    "donation_url_label": "PayPal / Donation URL in Web Remote (optional, HTTPS)",
+    "donation_url_placeholder": "https://www.paypal.com/donate/?hosted_button_id=...",
+    "donation_url_hint": "Displayed in the Web Remote header and footer so users can support server hosting and development. Leave empty to hide the button.",
     "enable_vocal_reduction": "Enable experimental Karaoke Vocal-Reduction filter (opt-in ffmpeg)",
     "enable_vocal_reduction_hint": "Opt-in: adds an 'Instrumental (Beta)' toggle in the Web Portal that reduces center-channel vocals via ffmpeg. Shares the concurrent transcode limit below.",
     "vocal_reduction_cpu_title": "Experimental CPU filter",

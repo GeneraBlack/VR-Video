@@ -85,6 +85,7 @@ for str_key, max_len in (
     ("autoDjDefaultTitle", 160),
     ("ytdlpPoTokenProviderUrl", 512),
     ("ytdlpProxyUrl", 512),
+    ("donationUrl", 512),
 ):
     if str_key in data:
         settings[str_key] = str(data[str_key] or "").strip()[:max_len]

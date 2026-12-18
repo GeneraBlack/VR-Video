@@ -173,6 +173,32 @@ PORTAL_HTML = r"""<!doctype html>
       border-color: var(--border);
       color: var(--muted);
     }
+    .donate-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, rgba(255, 196, 57, 0.16), rgba(0, 112, 186, 0.22));
+      border: 1px solid rgba(255, 196, 57, 0.45);
+      color: #fde68a;
+      font-weight: 700;
+      font-size: 0.78rem;
+      text-decoration: none;
+      white-space: nowrap;
+      line-height: 1.2;
+      transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+    .donate-pill:hover {
+      transform: translateY(-1px);
+      border-color: rgba(255, 196, 57, 0.75);
+      background: linear-gradient(135deg, rgba(255, 196, 57, 0.24), rgba(0, 112, 186, 0.30));
+      color: #fef3c7;
+    }
+    .donate-pill:focus-visible {
+      outline: 2px solid #fbbf24;
+      outline-offset: 2px;
+    }
     .lang-wrap {
       display: inline-flex;
       align-items: center;
@@ -2288,6 +2314,22 @@ PORTAL_HTML = r"""<!doctype html>
       gap: 8px;
       font-variant-numeric: tabular-nums;
     }
+    .footer-donate {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .footer-donate-link {
+      color: #fde68a;
+      font-weight: 700;
+      text-decoration: none;
+      border-bottom: 1px dashed rgba(253, 230, 138, 0.45);
+    }
+    .footer-donate-link:hover {
+      color: #fef3c7;
+      border-bottom-color: rgba(254, 243, 199, 0.85);
+    }
   </style>
 </head>
 <body>
@@ -2323,6 +2365,20 @@ PORTAL_HTML = r"""<!doctype html>
         </div>
         <span class="badge room hidden" id="roomBadge">Room 01</span>
         <span class="badge" id="verBadge">NS8 Relay</span>
+        <a
+          id="donateLinkHeader"
+          class="donate-pill"
+          href="https://www.paypal.com/donate/?hosted_button_id=55M7ZPQVFKV76"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-i18n-title="donateTooltip"
+          title="Support server hosting &amp; ongoing VR-Video development via PayPal"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+          </svg>
+          <span data-i18n="donateBtnLabel">Support / PayPal</span>
+        </a>
       </div>
     </header>
 
@@ -3111,6 +3167,17 @@ PORTAL_HTML = r"""<!doctype html>
 
     <footer class="footer">
       <span id="srvInfo">Checking server status&hellip;</span>
+      <span id="donateFooterWrap" class="footer-donate">
+        <span data-i18n="donateFooterHint">Support server hosting &amp; ongoing development:</span>
+        <a
+          id="donateLinkFooter"
+          class="footer-donate-link"
+          href="https://www.paypal.com/donate/?hosted_button_id=55M7ZPQVFKV76"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-i18n="donateFooterLink"
+        >Donate via PayPal</a>
+      </span>
       <span data-i18n="footerTagline">Protocol v1 &middot; Syncs directly into VRChat</span>
     </footer>
   </main>
@@ -3333,6 +3400,10 @@ PORTAL_HTML = r"""<!doctype html>
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} catalog slots \u00b7 {serverList} server-list slots",
           footerUnreachable: "Server status unreachable",
           footerTagline: "Protocol v1 \u00b7 Syncs directly into VRChat",
+          donateBtnLabel: "Support / PayPal",
+          donateTooltip: "Support server hosting & ongoing VR-Video development via PayPal",
+          donateFooterHint: "Support server hosting & ongoing development:",
+          donateFooterLink: "Donate via PayPal",
           roomHostModeBadge: "Host Mode",
           roomEventSyncBadge: "Event-Sync",
           hostControlsHeading: "Host & Event Controls",
@@ -3850,6 +3921,10 @@ PORTAL_HTML = r"""<!doctype html>
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} Katalog-Slots \u00b7 {serverList} Server-Listen-Slots",
           footerUnreachable: "Serverstatus nicht erreichbar",
           footerTagline: "Protokoll v1 \u00b7 Direkt in VRChat syncbar",
+          donateBtnLabel: "Spenden (PayPal)",
+          donateTooltip: "Unterstütze Serverbetrieb & Weiterentwicklung von VR-Video per PayPal",
+          donateFooterHint: "Unterstütze Betrieb & Weiterentwicklung:",
+          donateFooterLink: "Per PayPal spenden",
           roomHostModeBadge: "Host-Modus",
           roomEventSyncBadge: "Event-Sync",
           hostControlsHeading: "Host- & Event-Optionen",
@@ -4367,6 +4442,10 @@ PORTAL_HTML = r"""<!doctype html>
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 カタログスロット {catalog} \u00b7 サーバーリストスロット {serverList}",
           footerUnreachable: "サーバーステータスに接続できません",
           footerTagline: "プロトコル v1 \u00b7 VRChatに直接同期",
+          donateBtnLabel: "PayPal で支援",
+          donateTooltip: "PayPal でサーバー運用と VR-Video の継続開発を支援",
+          donateFooterHint: "サーバー運用と開発を支援する:",
+          donateFooterLink: "PayPal で寄付",
           roomHostModeBadge: "ホストモード",
           roomEventSyncBadge: "イベント同期",
           hostControlsHeading: "ホスト＆イベント設定",
@@ -4884,6 +4963,10 @@ PORTAL_HTML = r"""<!doctype html>
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} slots catalogue \u00b7 {serverList} slots serveur",
           footerUnreachable: "Statut du serveur inaccessible",
           footerTagline: "Protocole v1 \u00b7 Synchronisé directement dans VRChat",
+          donateBtnLabel: "Soutenir (PayPal)",
+          donateTooltip: "Soutenir l'hébergement et le développement continu de VR-Video via PayPal",
+          donateFooterHint: "Soutenir l'hébergement et le développement :",
+          donateFooterLink: "Faire un don PayPal",
           roomHostModeBadge: "Mode Hôte",
           roomEventSyncBadge: "Event-Sync",
           hostControlsHeading: "Contrôles Hôte & Événement",
@@ -5401,6 +5484,10 @@ PORTAL_HTML = r"""<!doctype html>
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} slots de catálogo \u00b7 {serverList} slots de listas",
           footerUnreachable: "Estado del servidor inaccesible",
           footerTagline: "Protocolo v1 \u00b7 Sincronizable directamente en VRChat",
+          donateBtnLabel: "Apoyar (PayPal)",
+          donateTooltip: "Apoya el alojamiento y el desarrollo continuo de VR-Video vía PayPal",
+          donateFooterHint: "Apoya el servidor y el desarrollo:",
+          donateFooterLink: "Donar con PayPal",
           roomHostModeBadge: "Modo Anfitrión",
           roomEventSyncBadge: "Event-Sync",
           hostControlsHeading: "Controles de Anfitrión y Evento",
@@ -12483,8 +12570,31 @@ PORTAL_HTML = r"""<!doctype html>
       // ---- Health & Init ----
       var srvEl = document.getElementById("srvInfo");
       var verEl = document.getElementById("verBadge");
+      var donateHeaderEl = document.getElementById("donateLinkHeader");
+      var donateFooterWrapEl = document.getElementById("donateFooterWrap");
+      var donateFooterEl = document.getElementById("donateLinkFooter");
       var lastHealthData = null;
       var lastHealthFailed = false;
+
+      function applyDonationUrl(rawUrl) {
+        var clean = typeof rawUrl === "string" ? rawUrl.trim() : "";
+        var valid = /^https:\/\/\S+$/i.test(clean);
+        if (!valid) {
+          if (donateHeaderEl) donateHeaderEl.classList.add("hidden");
+          if (donateFooterWrapEl) donateFooterWrapEl.classList.add("hidden");
+          return;
+        }
+        if (donateHeaderEl) {
+          donateHeaderEl.setAttribute("href", clean);
+          donateHeaderEl.classList.remove("hidden");
+        }
+        if (donateFooterEl) {
+          donateFooterEl.setAttribute("href", clean);
+        }
+        if (donateFooterWrapEl) {
+          donateFooterWrapEl.classList.remove("hidden");
+        }
+      }
 
       function renderHealthFooter() {
         if (lastHealthData) {
@@ -12516,6 +12626,9 @@ PORTAL_HTML = r"""<!doctype html>
             renderMaintenanceBanner();
             renderHealthFooter();
             verEl.textContent = "v" + (h.serverVersion || "1");
+            if (typeof h.donationUrl === "string") {
+              applyDonationUrl(h.donationUrl);
+            }
             if (h.enablePublicSearch === false) {
               searchEnabled = false;
               searchDisabledNotice.classList.remove("hidden");

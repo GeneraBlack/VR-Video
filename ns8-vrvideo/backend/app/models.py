@@ -47,6 +47,22 @@ DEFAULT_MAINTENANCE_MESSAGE = (
     "Currently playing videos continue; new links will work again shortly."
 )
 
+DEFAULT_DONATION_URL = "https://www.paypal.com/donate/?hosted_button_id=55M7ZPQVFKV76"
+
+
+def sanitize_donation_url(value: Any) -> str:
+    """Normalize an optional HTTPS donation URL while preserving explicit empty opt-out."""
+    if value is None:
+        return DEFAULT_DONATION_URL
+    clean = str(value).strip()
+    if not clean:
+        return ""
+    if not clean.lower().startswith("https://") or len(clean) < 9:
+        return ""
+    if any(ch.isspace() for ch in clean):
+        return ""
+    return clean[:512]
+
 DEFAULT_AUDIO_EXTENSIONS: list[str] = [
     ".mp3",
     ".ogg",
@@ -347,6 +363,12 @@ class ServerSettings(BaseModel):
     discordNotifyEvents: bool = True
     discordNotifyCommunity: bool = False
     discordNotifyAlerts: bool = True
+    donationUrl: str = Field(default=DEFAULT_DONATION_URL, max_length=512)
+
+    @field_validator("donationUrl", mode="before")
+    @classmethod
+    def _norm_donation_url(cls, value: Any) -> str:
+        return sanitize_donation_url(value)
     defaults: ClientDefaults = Field(default_factory=ClientDefaults)
     domainBackendOverrides: dict[str, BackendChoice] = Field(
         default_factory=lambda: {

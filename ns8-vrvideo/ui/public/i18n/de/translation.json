@@ -47,6 +47,7 @@
     "host_invalid_fqdn": "Bitte eine gültige Domain angeben (z. B. media.example.com)",
     "hostname_already_in_use": "Dieser Hostname wird bereits von einer anderen Route verwendet",
     "notice_too_long": "Hinweisbanner darf maximal 240 Zeichen lang sein",
+    "donation_url_invalid_https": "Spenden-URL muss eine gültige https://-Adresse ohne Leerzeichen sein (oder leer lassen)",
     "playlists_invalid": "Playlists enthalten ungültige Einträge",
     "server_lists_invalid": "Server-Listen enthalten ungültige Einträge"
   },
@@ -202,6 +203,9 @@
     "enable_spotify_bridge_hint": "Liest öffentliche Spotify-Track-, Album- und Playlist-Metadaten aus und findet passende freie YouTube-/SoundCloud-Audiostreams ohne Login oder API-Key.",
     "enable_radio_directory": "24/7-Internetradio-Verzeichnis aktivieren (Radio-Browser API)",
     "enable_radio_directory_hint": "Aktiviert die Live-Suche und das Stöbern in über 40.000 kostenlosen HTTPS-Internetradiosendern im eigenen „Web Radio“-Tab des Web-Portals.",
+    "donation_url_label": "PayPal- / Spenden-Link in der Web-Remote (optional, HTTPS)",
+    "donation_url_placeholder": "https://www.paypal.com/donate/?hosted_button_id=...",
+    "donation_url_hint": "Wird oben im Header und im Footer der Web-Remote als Support-Button für Betrieb & Weiterentwicklung angezeigt. Leer lassen, um den Button auszublenden.",
     "enable_vocal_reduction": "Experimentellen Karaoke-Vocal-Reduction-Filter aktivieren (Opt-in ffmpeg)",
     "enable_vocal_reduction_hint": "Opt-in: blendet im Web-Portal „Instrumental (Beta)“ ein, um Center-Channel-Gesang per ffmpeg abzusenken. Nutzt das parallele Transcode-Limit unten.",
     "vocal_reduction_cpu_title": "Experimenteller CPU-Filter",

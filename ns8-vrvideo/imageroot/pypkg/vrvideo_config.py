@@ -75,6 +75,7 @@ DEFAULT_SETTINGS = {
     "discordNotifyEvents": True,
     "discordNotifyCommunity": False,
     "discordNotifyAlerts": True,
+    "donationUrl": "https://www.paypal.com/donate/?hosted_button_id=55M7ZPQVFKV76",
 }
 
 

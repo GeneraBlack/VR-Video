@@ -333,6 +333,18 @@
             </p>
 
             <NsTextInput
+              :label="$t('settings.donation_url_label')"
+              :placeholder="$t('settings.donation_url_placeholder')"
+              :helper-text="$t('settings.donation_url_hint')"
+              v-model.trim="donationUrl"
+              maxlength="512"
+              :invalid-message="error.donationUrl"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              ref="donationUrl"
+              class="mg-bottom"
+            />
+
+            <NsTextInput
               :label="$t('settings.notice')"
               v-model.trim="notice"
               maxlength="240"
@@ -2175,6 +2187,8 @@ export default {
       discordNotifyEvents: true,
       discordNotifyCommunity: false,
       discordNotifyAlerts: true,
+      donationUrl:
+        "https://www.paypal.com/donate/?hosted_button_id=55M7ZPQVFKV76",
       webhookSuccessMsg: "",
       liveChannels: [],
       liveDraft: { slug: "", title: "", pullUrl: "" },
@@ -2220,6 +2234,7 @@ export default {
         manageProfiles: "",
         host: "",
         notice: "",
+        donationUrl: "",
         playlists: "",
         radioCustom: "",
       },
@@ -2452,6 +2467,10 @@ export default {
         cfg.discordNotifyAlerts !== undefined
           ? Boolean(cfg.discordNotifyAlerts)
           : true;
+      this.donationUrl =
+        typeof cfg.donationUrl === "string"
+          ? cfg.donationUrl
+          : "https://www.paypal.com/donate/?hosted_button_id=55M7ZPQVFKV76";
       if (cfg.globalBranding && typeof cfg.globalBranding === "object") {
         this.globalBranding = normalizeBrandingState(cfg.globalBranding, "global");
         this.hasIdleBranding = Boolean(this.globalBranding.hasIdleBranding);
@@ -2558,6 +2577,7 @@ export default {
     async saveSettings() {
       this.error.host = "";
       this.error.notice = "";
+      this.error.donationUrl = "";
       this.error.playlists = "";
       this.error.configureModule = "";
       this.savedSuccess = false;
@@ -2570,6 +2590,12 @@ export default {
       if (this.notice.length > 240) {
         this.error.notice = this.$t("error.notice_too_long");
         this.focusElement("notice");
+        return;
+      }
+      const cleanDonationUrl = String(this.donationUrl || "").trim();
+      if (cleanDonationUrl && !/^https:\/\/\S+$/i.test(cleanDonationUrl)) {
+        this.error.donationUrl = this.$t("error.donation_url_invalid_https");
+        this.focusElement("donationUrl");
         return;
       }
 
@@ -2677,6 +2703,7 @@ export default {
         discordNotifyEvents: Boolean(this.discordNotifyEvents),
         discordNotifyCommunity: Boolean(this.discordNotifyCommunity),
         discordNotifyAlerts: Boolean(this.discordNotifyAlerts),
+        donationUrl: String(this.donationUrl || "").trim().slice(0, 512),
         notice: this.notice,
         playlists: parsedPlaylists,
       };

@@ -83,6 +83,7 @@
     "discordNotifyEvents": { "type": "boolean" },
     "discordNotifyCommunity": { "type": "boolean" },
     "discordNotifyAlerts": { "type": "boolean" },
+    "donationUrl": { "type": "string", "maxLength": 512 },
     "playlists": {
       "type": "array",
       "items": {

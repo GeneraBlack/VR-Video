@@ -196,6 +196,7 @@ config = {
     "discordNotifyEvents": bool(settings.get("discordNotifyEvents", True)),
     "discordNotifyCommunity": bool(settings.get("discordNotifyCommunity", False)),
     "discordNotifyAlerts": bool(settings.get("discordNotifyAlerts", True)),
+    "donationUrl": str(settings.get("donationUrl", "") or ""),
     "hasYtdlpCookies": has_ytdlp_cookies,
     "hasIdleBranding": global_branding["hasIdleBranding"],
     "globalBranding": global_branding,

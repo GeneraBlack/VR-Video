@@ -34,6 +34,29 @@ if not isinstance(notice, str) or len(notice) > 240:
         {"field": "notice", "parameter": "notice", "value": str(notice)[:40], "error": "notice_too_long"}
     )
 
+if "donationUrl" in data:
+    raw_donation_url = data.get("donationUrl")
+    if not isinstance(raw_donation_url, str):
+        errors.append(
+            {"field": "donationUrl", "parameter": "donationUrl", "value": "", "error": "donation_url_invalid_https"}
+        )
+    else:
+        clean_donation_url = raw_donation_url.strip()
+        if clean_donation_url and (
+            not clean_donation_url.lower().startswith("https://")
+            or len(clean_donation_url) < 9
+            or len(clean_donation_url) > 512
+            or any(ch.isspace() for ch in clean_donation_url)
+        ):
+            errors.append(
+                {
+                    "field": "donationUrl",
+                    "parameter": "donationUrl",
+                    "value": clean_donation_url[:80],
+                    "error": "donation_url_invalid_https",
+                }
+            )
+
 if "playlists" in data:
     playlists = data["playlists"]
     if not isinstance(playlists, list):

@@ -586,3 +586,226 @@ const tick = () => new Promise((r) => setTimeout(r, 25));
     )
     assert proc.returncode == 0, f"Portal Server Lists VM test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "PORTAL_SERVER_LISTS_VM_OK" in proc.stdout
+
+
+def test_paypal_donation_link_settings_health_portal_and_ns8(tmp_path) -> None:
+    import html as html_mod
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from app.models import DEFAULT_DONATION_URL, ServerSettings
+    from app.portal_html import PORTAL_HTML
+    from app.resolver import MediaResolver
+    from app.store import StateStore
+    from app.updater import YtdlpUpdater
+
+    assert DEFAULT_DONATION_URL == "https://www.paypal.com/donate/?hosted_button_id=55M7ZPQVFKV76"
+    assert DEFAULT_DONATION_URL in PORTAL_HTML
+    assert 'id="donateLinkHeader"' in PORTAL_HTML
+    assert 'id="donateFooterWrap"' in PORTAL_HTML
+    assert 'id="donateLinkFooter"' in PORTAL_HTML
+
+    for lang in ("en", "de", "ja", "fr", "es"):
+        lang_match = re.search(rf"(?ms)\b{lang}:\s*\{{(.*?)\n\s*\}},", PORTAL_HTML)
+        assert lang_match, f"Missing language block {lang} in PORTAL_HTML"
+        block = lang_match.group(1)
+        for key in ("donateBtnLabel", "donateTooltip", "donateFooterHint", "donateFooterLink"):
+            assert f"{key}:" in block, f"Missing {key} in language {lang}"
+
+    # 1. Backend sanitization & /api/v1/health exposure
+    assert ServerSettings(donationUrl=None).donationUrl == DEFAULT_DONATION_URL
+    assert ServerSettings(donationUrl="").donationUrl == ""
+    assert ServerSettings(donationUrl="javascript:alert(1)").donationUrl == ""
+    assert ServerSettings(donationUrl="http://example.com/donate").donationUrl == ""
+    assert ServerSettings(donationUrl="https://paypal.me/vrvideo").donationUrl == "https://paypal.me/vrvideo"
+
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(ServerSettings())
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = MediaResolver(updater, dns_resolver=lambda _: ["93.184.216.34"])
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        enable_background_tasks=False,
+    )
+    with TestClient(app) as client:
+        resp = client.get("/api/v1/health")
+        assert resp.status_code == 200
+        assert resp.json().get("donationUrl") == DEFAULT_DONATION_URL
+
+        store.save_settings(ServerSettings(donationUrl="https://paypal.me/customvr"))
+        app.state.runtime.settings = store.load_settings()
+        resp_custom = client.get("/api/v1/health")
+        assert resp_custom.status_code == 200
+        assert resp_custom.json().get("donationUrl") == "https://paypal.me/customvr"
+
+        store.save_settings(ServerSettings(donationUrl=""))
+        app.state.runtime.settings = store.load_settings()
+        resp_hidden = client.get("/api/v1/health")
+        assert resp_hidden.status_code == 200
+        assert resp_hidden.json().get("donationUrl") == ""
+
+    # 2. NS8 imageroot + Cockpit UI schema parity
+    repo_root = Path(__file__).resolve().parents[3]
+    cfg_py = (repo_root / "ns8-vrvideo" / "imageroot" / "pypkg" / "vrvideo_config.py").read_text(encoding="utf-8")
+    read_py = (repo_root / "ns8-vrvideo" / "imageroot" / "actions" / "get-configuration" / "20read").read_text(encoding="utf-8")
+    val_json = json.loads((repo_root / "ns8-vrvideo" / "imageroot" / "actions" / "configure-module" / "validate-input.json").read_text(encoding="utf-8"))
+    val_py = (repo_root / "ns8-vrvideo" / "imageroot" / "actions" / "configure-module" / "01hostname-validation").read_text(encoding="utf-8")
+    conf_py = (repo_root / "ns8-vrvideo" / "imageroot" / "actions" / "configure-module" / "20configure").read_text(encoding="utf-8")
+    settings_vue = (repo_root / "ns8-vrvideo" / "ui" / "src" / "views" / "Settings.vue").read_text(encoding="utf-8")
+
+    assert DEFAULT_DONATION_URL in cfg_py
+    assert '"donationUrl"' in read_py
+    assert "donationUrl" in val_json["properties"]
+    assert "donation_url_invalid_https" in val_py
+    assert '("donationUrl", 512)' in conf_py
+    assert "donationUrl" in settings_vue
+
+    # 3. Node VM verification of dynamic health -> PayPal DOM updates & opt-out hiding
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return
+
+    script_match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", PORTAL_HTML)
+    assert script_match is not None
+    js_src = html_mod.unescape(script_match.group(1))
+    js_file = tmp_path / "portal_donate.js"
+    js_file.write_text(js_src, encoding="utf-8")
+
+    harness = r"""
+const fs = require("fs");
+const vm = require("vm");
+const scriptSrc = fs.readFileSync(process.argv[2], "utf8");
+
+function makeClassList(initial) {
+  const set = new Set(initial || []);
+  return {
+    add: (c) => set.add(c),
+    remove: (c) => set.delete(c),
+    toggle: (c, force) => {
+      if (force === undefined) { if (set.has(c)) set.delete(c); else set.add(c); }
+      else if (force) set.add(c);
+      else set.delete(c);
+    },
+    contains: (c) => set.has(c),
+  };
+}
+
+function makeEl(id, tag) {
+  const listeners = {};
+  return {
+    id: id || "",
+    tagName: (tag || "div").toUpperCase(),
+    value: "",
+    textContent: "",
+    dataset: {},
+    style: {},
+    className: "",
+    classList: makeClassList([]),
+    children: [],
+    attrs: {},
+    appendChild(c) { this.children.push(c); return c; },
+    insertBefore(c) { this.children.push(c); return c; },
+    removeChild(c) { return c; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] !== undefined ? this.attrs[k] : null; },
+    addEventListener(e, fn) { if (!listeners[e]) listeners[e] = []; listeners[e].push(fn); },
+    querySelectorAll() { return []; },
+  };
+}
+
+function runWithHealth(donationUrl) {
+  const els = new Map();
+  const getEl = (id) => {
+    if (!els.has(id)) els.set(id, makeEl(id, "div"));
+    return els.get(id);
+  };
+  const jsonResp = (payload) => Promise.resolve({
+    status: 200,
+    ok: true,
+    json: () => Promise.resolve(payload),
+    text: () => Promise.resolve(JSON.stringify(payload)),
+  });
+  const ctx = {
+    console,
+    Date,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    URLSearchParams,
+    encodeURIComponent,
+    navigator: { language: "de-DE", languages: ["de-DE"] },
+    document: {
+      documentElement: { lang: "de" },
+      title: "",
+      hidden: false,
+      activeElement: null,
+      getElementById: getEl,
+      createElement: (t) => makeEl("", t),
+      createTextNode: (txt) => ({ textContent: String(txt), children: [] }),
+      addEventListener() {},
+      querySelectorAll() { return []; },
+    },
+    window: {
+      location: { pathname: "/r/1", search: "" },
+      localStorage: { getItem: () => null, setItem: () => {} },
+      addEventListener() {},
+    },
+    fetch: (url) => {
+      if (String(url).includes("/api/v1/health")) {
+        return jsonResp({ serverVersion: "2.9.1", donationUrl });
+      }
+      if (String(url).includes("/api/v1/rooms/1/state.json")) {
+        return jsonResp({ roomId: 1, queue: [] });
+      }
+      return Promise.resolve({ status: 404, ok: false, json: () => Promise.resolve({}), text: () => Promise.resolve("") });
+    },
+  };
+  ctx.window.document = ctx.document;
+  vm.createContext(ctx);
+  vm.runInContext(scriptSrc, ctx);
+  return { getEl };
+}
+
+(async () => {
+  const tick = () => new Promise((r) => setTimeout(r, 25));
+
+  const custom = runWithHealth("https://paypal.me/vrvideohost");
+  await tick();
+  if (custom.getEl("donateLinkHeader").getAttribute("href") !== "https://paypal.me/vrvideohost") {
+    throw new Error("Expected custom header href");
+  }
+  if (custom.getEl("donateLinkFooter").getAttribute("href") !== "https://paypal.me/vrvideohost") {
+    throw new Error("Expected custom footer href");
+  }
+  if (custom.getEl("donateLinkHeader").classList.contains("hidden")) {
+    throw new Error("Header link should be visible");
+  }
+
+  const hiddenRun = runWithHealth("");
+  await tick();
+  if (!hiddenRun.getEl("donateLinkHeader").classList.contains("hidden")) {
+    throw new Error("Header link should hide when donationUrl is empty");
+  }
+  if (!hiddenRun.getEl("donateFooterWrap").classList.contains("hidden")) {
+    throw new Error("Footer wrap should hide when donationUrl is empty");
+  }
+  console.log("PORTAL_DONATE_VM_OK");
+})().catch((err) => {
+  console.error(err);
+  process.exit(2);
+});
+"""
+    harness_file = tmp_path / "run_donate_vm.js"
+    harness_file.write_text(harness, encoding="utf-8")
+    proc = subprocess.run([node_bin, str(harness_file), str(js_file)], capture_output=True, text=True, encoding="utf-8")
+    assert proc.returncode == 0, f"Portal Donate VM test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    assert "PORTAL_DONATE_VM_OK" in proc.stdout

@@ -102,6 +102,7 @@ from .models import (
     ServerListSourceConfig,
     ServerSettings,
     VenueMode,
+    sanitize_donation_url,
     utc_now_iso,
 )
 from .moderation_store import (
@@ -2334,6 +2335,7 @@ def create_app(
             "autoDjDefaultTitle": sanitize_text(runtime.settings.autoDjDefaultTitle, 160) or "24/7 Auto-DJ",
             "hasYtdlpCookies": runtime.resolver.has_valid_cookies(),
             "hasDiscordWebhook": bool(runtime.settings.discordWebhookUrl.strip()),
+            "donationUrl": sanitize_donation_url(runtime.settings.donationUrl),
             "maintenanceActive": maint["active"],
             "maintenanceMessage": maint["message"],
             "maintenanceStartedAtUnix": maint["startedAtUnix"],
