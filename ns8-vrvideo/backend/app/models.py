@@ -431,7 +431,7 @@ class ServerListSourceConfig(BaseModel):
     searchTerm: str = ""
     sortBy: str = "SortName"
     sortOrder: Literal["Ascending", "Descending"] = "Ascending"
-    maxItems: int = Field(default=500, ge=1, le=10000)
+    maxItems: int = Field(default=500, ge=1, le=50000)
     mediaTypeOverride: MediaType | None = None
     preferredBackend: PreferredBackend = "auto"
     entries: list[ServerListEntrySource] = Field(default_factory=list)

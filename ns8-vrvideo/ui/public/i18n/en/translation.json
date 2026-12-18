@@ -487,7 +487,7 @@
   "server_lists": {
     "title": "Server Lists",
     "manage": "Manage server lists",
-    "configured_title": "Configured Server Lists (2,048 VRChat slots / up to 10,000 web entries per list)",
+    "configured_title": "Configured Server Lists (2,048 VRChat slots / up to 50,000 web entries per list)",
     "subtitle": "Connect Jellyfin media servers (e.g. CDNBean), import JSON/CSV catalogs, or add URL lists. Live worlds browse them in the 'Server Lists' tab without re-uploading.",
     "empty_title": "No server lists configured yet",
     "configure_host_first_title": "Configure FQDN first",
@@ -525,7 +525,7 @@
     "json_file_import": "Or import local JSON / CSV / M3U / M3U8 file",
     "manual_lines": "URLs (one per line, optional 'Title | URL')",
     "manual_lines_placeholder": "Movie Title | https://cdn.example.com/Videos/id/stream.mp4?Static=true",
-    "max_items": "Max items (1-10000)",
+    "max_items": "Max items (1-50000)",
     "add_btn": "Add to list",
     "update_btn": "Update list entry",
     "edit": "Edit",

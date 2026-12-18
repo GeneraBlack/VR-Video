@@ -425,18 +425,18 @@ import TrashCan20 from "@carbon/icons-vue/es/trash-can/20";
 const PUBLIC_CDN_PRESETS = [
   {
     id: "karamoe-top",
-    title: "Karaoke Mugen Top 5000 (24k+ Hardsub MP4)",
+    title: "Karaoke Mugen Full Catalog (24k+ Hardsub MP4)",
     kind: "json_catalog",
     sourceUrl: "https://kara.moe/api/karas/search?size=1000&order=played",
-    maxItems: 5000,
+    maxItems: 50000,
     recommended: true,
   },
   {
     id: "karamoe-favorites",
-    title: "Karaoke Mugen Favorites Top 2500 (Hardsub MP4)",
+    title: "Karaoke Mugen Favorites (Full 24k+ Hardsub MP4)",
     kind: "json_catalog",
     sourceUrl: "https://kara.moe/api/karas/search?size=1000&order=favorited",
-    maxItems: 2500,
+    maxItems: 50000,
     recommended: false,
   },
   {
@@ -721,7 +721,7 @@ export default {
           // Cap inline entries to 400 so NS8 Redis task payload stays fast & compact
           const capped = parsedEntries.slice(0, 400);
           this.draft.entries = capped;
-          this.draft.maxItems = Math.min(10000, Math.max(capped.length, 1));
+          this.draft.maxItems = Math.min(50000, Math.max(capped.length, 1));
           this.importSummary =
             parsedEntries.length > 400
               ? `${capped.length} / ${parsedEntries.length} Einträge importiert (Tipp: für 1.000+ Einträge den Live-Jellyfin-Modus nutzen).`
@@ -748,7 +748,7 @@ export default {
         id,
         title: this.draft.title,
         kind: this.draft.kind,
-        maxItems: Math.max(1, Math.min(10000, Number(this.draft.maxItems) || 500)),
+        maxItems: Math.max(1, Math.min(50000, Number(this.draft.maxItems) || 500)),
       };
 
       if (this.draft.kind === "jellyfin") {

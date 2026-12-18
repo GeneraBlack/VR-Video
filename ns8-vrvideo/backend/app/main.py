@@ -2454,7 +2454,7 @@ def create_app(
     async def get_server_lists_web_catalog(
         listId: str = Query(default="all", max_length=64),
         q: str = Query(default="", max_length=120),
-        page: int = Query(default=0, ge=0, le=500),
+        page: int = Query(default=0, ge=0, le=5000),
         limit: int = Query(default=36, ge=1, le=100),
     ) -> JSONResponse:
         return JSONResponse(

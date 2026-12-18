@@ -1085,11 +1085,11 @@ def test_server_list_source_max_items_bounds_and_water_filling_helper() -> None:
     import pytest
     from app.server_lists import ServerListManager
 
-    cfg = ServerListSourceConfig(id="large-jf", title="Large Library", maxItems=10000)
-    assert cfg.maxItems == 10000
+    cfg = ServerListSourceConfig(id="large-jf", title="Large Library", maxItems=50000)
+    assert cfg.maxItems == 50000
 
     with pytest.raises(ValidationError):
-        ServerListSourceConfig(id="too-large", title="Too Large", maxItems=10001)
+        ServerListSourceConfig(id="too-large", title="Too Large", maxItems=50001)
 
     # Exact fit including 8-alignment stays unchanged
     assert ServerListManager._allocate_in_world_list_budgets([10, 6, 2]) == [10, 6, 2]

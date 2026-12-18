@@ -36,7 +36,7 @@ from .transcoder import build_jellyfin_audio_stream_url
 
 logger = logging.getLogger(__name__)
 MAX_REMOTE_CATALOG_BYTES = 16 * 1024 * 1024
-MAX_WEB_CATALOG_PER_LIST = 10000
+MAX_WEB_CATALOG_PER_LIST = 50000
 JELLYFIN_PAGE_BATCH = 200
 UI_ROW_ALIGNMENT = 8
 _SERIES_EPISODE_RE = re.compile(r"^(.*?)\s+S(\d{1,2})E(\d{1,3})\b", re.IGNORECASE)
@@ -1440,6 +1440,7 @@ class ServerListManager:
         *,
         accept: str,
         label: str,
+        http_client: httpx.AsyncClient | None = None,
     ) -> tuple[str, str]:
         validated = await validate_external_url_async(
             source_url.strip(),
@@ -1449,8 +1450,9 @@ class ServerListManager:
             resolve_dns=self.resolver._resolve_dns,
         )
 
-        own_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        provided_client = http_client or self._http_client
+        own_client = provided_client is None
+        client = provided_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
         headers = {**_CATALOG_FETCH_HEADERS, "Accept": accept}
         try:
             async with client.stream("GET", validated, headers=headers) as resp:
@@ -1475,104 +1477,163 @@ class ServerListManager:
     ) -> list[ServerListEntrySource]:
         assert source.sourceUrl is not None
         target_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
-        validated, body = await self._fetch_remote_catalog_text(
-            source.sourceUrl,
-            settings,
-            accept="application/json",
-            label="JSON catalog",
-        )
-        raw = json.loads(body)
-
-        items_list: list[Any]
-        if isinstance(raw, list):
-            items_list = raw
-        elif isinstance(raw, dict):
-            items_list = (
-                raw.get("items")
-                or raw.get("Items")
-                or raw.get("entries")
-                or raw.get("data")
-                or raw.get("channels")
-                or raw.get("streams")
-                or raw.get("content")
-                or []
+        own_client = self._http_client is None
+        shared_client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        try:
+            validated, body = await self._fetch_remote_catalog_text(
+                source.sourceUrl,
+                settings,
+                accept="application/json",
+                label="JSON catalog",
+                http_client=shared_client,
             )
-        else:
-            items_list = []
+            raw = json.loads(body)
 
-        parsed = parse_cdnbean_or_generic_items(
-            items_list,
-            default_media_type=source.mediaTypeOverride,
-            audio_extensions=settings.defaults.audioExtensions,
-            source_url=validated,
-        )
-
-        # Auto-paginate Karaoke Mugen (/api/karas/search) in <=1,000-item chunks so
-        # large catalogs (e.g. 5,000-10,000 songs) stay cleanly below the 16 MB response limit.
-        parsed_url = urlsplit(validated)
-        is_karamoe_search = (
-            (parsed_url.hostname or "").lower().rstrip(".").endswith("kara.moe")
-            and "/api/karas/search" in parsed_url.path.lower()
-            and isinstance(raw, dict)
-            and isinstance(raw.get("content"), list)
-        )
-        if is_karamoe_search and len(parsed) < target_cap and len(raw["content"]) > 0:
-            infos = raw.get("infos") if isinstance(raw.get("infos"), dict) else {}
-            try:
-                api_total = int(infos.get("count") or 0)
-            except (TypeError, ValueError):
-                api_total = 0
-            try:
-                initial_from = max(0, int(infos.get("from") or 0))
-            except (TypeError, ValueError):
-                initial_from = 0
-
-            existing_params = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
-            seen_urls = {entry.url for entry in parsed}
-            cursor_from = initial_from + len(raw["content"])
-            for _page_hop in range(12):
-                if len(parsed) >= target_cap:
-                    break
-                if api_total > 0 and cursor_from >= api_total:
-                    break
-                chunk_size = min(1000, max(1, target_cap - len(parsed)))
-                page_params = dict(existing_params)
-                page_params["from"] = str(cursor_from)
-                page_params["size"] = str(chunk_size)
-                next_url = urlunsplit(
-                    (
-                        parsed_url.scheme,
-                        parsed_url.netloc,
-                        parsed_url.path,
-                        urlencode(page_params),
-                        parsed_url.fragment,
-                    )
+            items_list: list[Any]
+            if isinstance(raw, list):
+                items_list = raw
+            elif isinstance(raw, dict):
+                items_list = (
+                    raw.get("items")
+                    or raw.get("Items")
+                    or raw.get("entries")
+                    or raw.get("data")
+                    or raw.get("channels")
+                    or raw.get("streams")
+                    or raw.get("content")
+                    or []
                 )
-                _, next_body = await self._fetch_remote_catalog_text(
-                    next_url,
-                    settings,
-                    accept="application/json",
-                    label="JSON catalog",
-                )
-                next_raw = json.loads(next_body)
-                next_rows = next_raw.get("content") if isinstance(next_raw, dict) else None
-                if not isinstance(next_rows, list) or not next_rows:
-                    break
-                next_parsed = parse_cdnbean_or_generic_items(
-                    next_rows,
-                    default_media_type=source.mediaTypeOverride,
-                    audio_extensions=settings.defaults.audioExtensions,
-                    source_url=next_url,
-                )
-                for entry in next_parsed:
-                    if entry.url not in seen_urls:
-                        seen_urls.add(entry.url)
-                        parsed.append(entry)
-                cursor_from += len(next_rows)
-                if len(next_rows) < chunk_size and (api_total <= 0 or cursor_from >= api_total):
-                    break
+            else:
+                items_list = []
 
-        return parsed[:target_cap]
+            parsed = parse_cdnbean_or_generic_items(
+                items_list,
+                default_media_type=source.mediaTypeOverride,
+                audio_extensions=settings.defaults.audioExtensions,
+                source_url=validated,
+            )
+
+            # Auto-paginate Karaoke Mugen (/api/karas/search) in <=1,000-item chunks using bounded
+            # concurrency so the full 24k+ catalog loads quickly while staying well under 16 MB/page.
+            parsed_url = urlsplit(validated)
+            is_karamoe_search = (
+                (parsed_url.hostname or "").lower().rstrip(".").endswith("kara.moe")
+                and "/api/karas/search" in parsed_url.path.lower()
+                and isinstance(raw, dict)
+                and isinstance(raw.get("content"), list)
+            )
+            if is_karamoe_search and len(parsed) < target_cap and len(raw["content"]) > 0:
+                infos = raw.get("infos") if isinstance(raw.get("infos"), dict) else {}
+                try:
+                    api_total = int(infos.get("count") or 0)
+                except (TypeError, ValueError):
+                    api_total = 0
+                try:
+                    initial_from = max(0, int(infos.get("from") or 0))
+                except (TypeError, ValueError):
+                    initial_from = 0
+
+                existing_params = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
+                seen_urls = {entry.url for entry in parsed}
+                first_step = len(raw["content"])
+                cursor_from = initial_from + first_step
+
+                if api_total > 0:
+                    end_limit = min(api_total, initial_from + target_cap)
+                    offsets: list[int] = []
+                    pos = cursor_from
+                    while pos < end_limit and len(offsets) < 60:
+                        offsets.append(pos)
+                        pos += 1000
+
+                    if offsets:
+                        sem = asyncio.Semaphore(4)
+
+                        async def _fetch_chunk(off: int) -> list[ServerListEntrySource]:
+                            chunk_size = min(1000, max(1, end_limit - off))
+                            page_params = dict(existing_params)
+                            page_params["from"] = str(off)
+                            page_params["size"] = str(chunk_size)
+                            next_url = urlunsplit(
+                                (
+                                    parsed_url.scheme,
+                                    parsed_url.netloc,
+                                    parsed_url.path,
+                                    urlencode(page_params),
+                                    parsed_url.fragment,
+                                )
+                            )
+                            async with sem:
+                                _, next_body = await self._fetch_remote_catalog_text(
+                                    next_url,
+                                    settings,
+                                    accept="application/json",
+                                    label="JSON catalog",
+                                    http_client=shared_client,
+                                )
+                            next_raw = json.loads(next_body)
+                            next_rows = next_raw.get("content") if isinstance(next_raw, dict) else None
+                            if not isinstance(next_rows, list) or not next_rows:
+                                return []
+                            return parse_cdnbean_or_generic_items(
+                                next_rows,
+                                default_media_type=source.mediaTypeOverride,
+                                audio_extensions=settings.defaults.audioExtensions,
+                                source_url=next_url,
+                            )
+
+                        batches = await asyncio.gather(*(_fetch_chunk(off) for off in offsets))
+                        for batch_entries in batches:
+                            for entry in batch_entries:
+                                if entry.url not in seen_urls:
+                                    seen_urls.add(entry.url)
+                                    parsed.append(entry)
+                else:
+                    for _page_hop in range(60):
+                        if len(parsed) >= target_cap:
+                            break
+                        chunk_size = min(1000, max(1, target_cap - len(parsed)))
+                        page_params = dict(existing_params)
+                        page_params["from"] = str(cursor_from)
+                        page_params["size"] = str(chunk_size)
+                        next_url = urlunsplit(
+                            (
+                                parsed_url.scheme,
+                                parsed_url.netloc,
+                                parsed_url.path,
+                                urlencode(page_params),
+                                parsed_url.fragment,
+                            )
+                        )
+                        _, next_body = await self._fetch_remote_catalog_text(
+                            next_url,
+                            settings,
+                            accept="application/json",
+                            label="JSON catalog",
+                            http_client=shared_client,
+                        )
+                        next_raw = json.loads(next_body)
+                        next_rows = next_raw.get("content") if isinstance(next_raw, dict) else None
+                        if not isinstance(next_rows, list) or not next_rows:
+                            break
+                        next_parsed = parse_cdnbean_or_generic_items(
+                            next_rows,
+                            default_media_type=source.mediaTypeOverride,
+                            audio_extensions=settings.defaults.audioExtensions,
+                            source_url=next_url,
+                        )
+                        for entry in next_parsed:
+                            if entry.url not in seen_urls:
+                                seen_urls.add(entry.url)
+                                parsed.append(entry)
+                        cursor_from += len(next_rows)
+                        if len(next_rows) < chunk_size:
+                            break
+
+            return parsed[:target_cap]
+        finally:
+            if own_client:
+                await shared_client.aclose()
 
     async def _fetch_m3u_catalog(
         self,

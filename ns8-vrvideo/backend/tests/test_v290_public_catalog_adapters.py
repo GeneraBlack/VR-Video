@@ -311,7 +311,7 @@ def test_ns8_imageroot_validation_and_ui_presets_match() -> None:
     assert re.search(r"https://video\.blender\.org/api/v1/video-channels/blender_open_movies/videos", vue_src)
     assert re.search(r"https://somafm\.com/channels\.json", vue_src)
     assert re.search(r"https://kara\.moe/api/karas/search\?size=1000&order=played", vue_src)
-    assert validate_schema["properties"]["serverLists"]["items"]["properties"]["maxItems"]["maximum"] == 10000
+    assert validate_schema["properties"]["serverLists"]["items"]["properties"]["maxItems"]["maximum"] == 50000
 
 
 def test_portal_html_server_lists_tab_vm_and_i18n(tmp_path) -> None:
@@ -839,36 +839,37 @@ function runWithHealth(donationUrl) {
 
 def test_karamoe_multipage_ingestion_and_full_web_catalog_endpoint(tmp_path: Path) -> None:
     requested_offsets: list[int] = []
+    total_karas = 24623
 
     def _handler(request: httpx.Request) -> httpx.Response:
         assert "kara.moe/api/karas/search" in str(request.url)
         offset = int(request.url.params.get("from", "0"))
         size = int(request.url.params.get("size", "1000"))
         requested_offsets.append(offset)
-        count = min(size, max(0, 2500 - offset))
+        count = min(size, max(0, total_karas - offset))
         rows = [
             {
                 "kid": f"kid-{offset + idx}",
-                "titles": {"eng": f"Karaoke Song {offset + idx:04d}"},
+                "titles": {"eng": f"Karaoke Song {offset + idx:05d}"},
                 "singers": [{"name": "Artist"}],
                 "duration": 180,
-                "hardsubbed_mediafile": f"song_{offset + idx:04d}.mp4",
+                "hardsubbed_mediafile": f"song_{offset + idx:05d}.mp4",
             }
             for idx in range(count)
         ]
         return httpx.Response(
             200,
-            json={"infos": {"count": 24623, "from": offset, "to": offset + count}, "content": rows},
+            json={"infos": {"count": total_karas, "from": offset, "to": offset + count}, "content": rows},
         )
 
     mock_client = httpx.AsyncClient(transport=httpx.MockTransport(_handler))
     sources = [
         ServerListSourceConfig(
             id="karamoe-top",
-            title="Karaoke Mugen Top 2500",
+            title="Karaoke Mugen Full Catalog",
             kind="json_catalog",
             sourceUrl="https://kara.moe/api/karas/search?size=1000&order=played",
-            maxItems=2500,
+            maxItems=50000,
         )
     ]
 
@@ -889,30 +890,30 @@ def test_karamoe_multipage_ingestion_and_full_web_catalog_endpoint(tmp_path: Pat
     )
 
     with TestClient(app) as client:
-        # 1. VRChat index remains capped at 2,048 slots while preserving totalAvailableItems=2500
+        # 1. VRChat index remains capped at 2,048 slots while preserving totalAvailableItems=24623
         idx = client.get("/api/v1/server-lists/index.json").json()
         assert idx["totalItems"] == 2048
         assert idx["lists"][0]["itemCount"] == 2048
-        assert idx["lists"][0]["totalAvailableItems"] == 2500
+        assert idx["lists"][0]["totalAvailableItems"] == total_karas
         assert idx["lists"][0]["truncated"] is True
-        assert requested_offsets == [0, 1000, 2000]
+        assert sorted(requested_offsets) == list(range(0, 25000, 1000))
 
-        # 2. Web Remote /api/v1/server-lists/catalog exposes ALL 2,500 items beyond 2,048
-        cat_last = client.get("/api/v1/server-lists/catalog?listId=karamoe-top&page=69&limit=36")
+        # 2. Web Remote /api/v1/server-lists/catalog exposes ALL 24,623 items (including page 683!)
+        cat_last = client.get("/api/v1/server-lists/catalog?listId=karamoe-top&page=683&limit=36")
         assert cat_last.status_code == 200
         cat_json = cat_last.json()
-        assert cat_json["totalItems"] == 2500
-        assert cat_json["totalCatalogItems"] == 2500
-        assert cat_json["totalPages"] == 70
-        assert cat_json["page"] == 69
-        assert len(cat_json["items"]) == 16
-        assert cat_json["items"][-1]["title"] == "Karaoke Song 2499"
+        assert cat_json["totalItems"] == total_karas
+        assert cat_json["totalCatalogItems"] == total_karas
+        assert cat_json["totalPages"] == 684
+        assert cat_json["page"] == 683
+        assert len(cat_json["items"]) == 35
+        assert cat_json["items"][-1]["title"] == "Karaoke Song 24622"
         assert cat_json["items"][-1]["slot"] == -1
-        assert cat_json["items"][-1]["url"] == "https://kara.moe/hardsubs/song_2499.mp4"
+        assert cat_json["items"][-1]["url"] == "https://kara.moe/hardsubs/song_24622.mp4"
 
-        # 3. Query filtering reaches items > 2,048 directly
-        q_resp = client.get("/api/v1/server-lists/catalog?listId=karamoe-top&q=2499&limit=36")
+        # 3. Query filtering reaches song #24,622 cleanly
+        q_resp = client.get("/api/v1/server-lists/catalog?listId=karamoe-top&q=24622&limit=36")
         assert q_resp.status_code == 200
         q_json = q_resp.json()
         assert q_json["totalItems"] == 1
-        assert q_json["items"][0]["title"] == "Karaoke Song 2499"
+        assert q_json["items"][0]["title"] == "Karaoke Song 24622"
