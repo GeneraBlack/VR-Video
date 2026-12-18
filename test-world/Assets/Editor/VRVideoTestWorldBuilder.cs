@@ -1238,7 +1238,7 @@ namespace VRVideo.TestWorld
         private static void BuildTestWorldInternal()
         {
             string targetScenePath = ResolveTargetScenePath();
-            string preservedPipelineJson = CaptureActivePipelineManagerJson(targetScenePath);
+            string preservedWorldId = CapturePipelineWorldId(targetScenePath);
 
             EnsureFolders();
             EnsureTmpEssentialResources();
@@ -1343,7 +1343,7 @@ namespace VRVideo.TestWorld
                 vrcWorldObj = new GameObject("VRCWorld");
                 vrcWorldObj.AddComponent<VRCSceneDescriptor>();
             }
-            RestorePipelineManagerJson(vrcWorldObj, preservedPipelineJson);
+            RestorePipelineWorldId(vrcWorldObj, preservedWorldId);
 
             VRCSceneDescriptor descriptor = vrcWorldObj.GetComponent<VRCSceneDescriptor>();
             if (descriptor != null)
@@ -8566,36 +8566,98 @@ namespace VRVideo.TestWorld
             return ScenePath;
         }
 
-        private static string CaptureActivePipelineManagerJson(string targetScenePath)
+        private static string ExtractPipelineWorldIdFromComponent(Component comp)
         {
-            Scene active = SceneManager.GetActiveScene();
-            if (!active.IsValid() || string.IsNullOrEmpty(active.path))
+            if (comp == null)
             {
                 return null;
             }
-            if (!string.Equals(active.path.Replace('\\', '/'), targetScenePath, StringComparison.OrdinalIgnoreCase))
+            SerializedObject so = new SerializedObject(comp);
+            SerializedProperty it = so.GetIterator();
+            bool enterChildren = true;
+            while (it.Next(enterChildren))
             {
-                return null;
-            }
-            GameObject[] roots = active.GetRootGameObjects();
-            for (int r = 0; r < roots.Length; r++)
-            {
-                Component[] comps = roots[r].GetComponentsInChildren<Component>(true);
-                for (int c = 0; c < comps.Length; c++)
+                enterChildren = false;
+                if (it.propertyType == SerializedPropertyType.String &&
+                    it.name.EndsWith("Id", StringComparison.Ordinal) &&
+                    !string.IsNullOrWhiteSpace(it.stringValue))
                 {
-                    Component comp = comps[c];
-                    if (comp != null && comp.GetType().Name == "PipelineManager")
-                    {
-                        return EditorJsonUtility.ToJson(comp);
-                    }
+                    return it.stringValue.Trim();
                 }
             }
             return null;
         }
 
-        private static void RestorePipelineManagerJson(GameObject vrcWorldObj, string pipelineJson)
+        private static string ExtractPipelineWorldIdFromSceneFile(string sceneAssetPath)
         {
-            if (vrcWorldObj == null || string.IsNullOrEmpty(pipelineJson))
+            if (string.IsNullOrEmpty(sceneAssetPath) || !File.Exists(sceneAssetPath))
+            {
+                return null;
+            }
+            string yaml = File.ReadAllText(sceneAssetPath);
+            System.Text.RegularExpressions.MatchCollection matches = System.Text.RegularExpressions.Regex.Matches(
+                yaml,
+                @"(?:propertyPath:\s*[A-Za-z]+Id\s*\r?\n\s*value:|[A-Za-z]+Id:)\s*([A-Za-z0-9_-]{8,})");
+            for (int i = 0; i < matches.Count; i++)
+            {
+                string candidate = matches[i].Groups[1].Value.Trim();
+                if (candidate.StartsWith("w" + "rld_", StringComparison.OrdinalIgnoreCase))
+                {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+
+        private static string CapturePipelineWorldId(string targetScenePath)
+        {
+            if (Application.isBatchMode)
+            {
+                return null;
+            }
+
+            Scene active = SceneManager.GetActiveScene();
+            if (active.IsValid())
+            {
+                GameObject[] roots = active.GetRootGameObjects();
+                for (int r = 0; r < roots.Length; r++)
+                {
+                    Component[] comps = roots[r].GetComponentsInChildren<Component>(true);
+                    for (int c = 0; c < comps.Length; c++)
+                    {
+                        Component comp = comps[c];
+                        if (comp != null && comp.GetType().Name == "PipelineManager")
+                        {
+                            string liveId = ExtractPipelineWorldIdFromComponent(comp);
+                            if (!string.IsNullOrEmpty(liveId))
+                            {
+                                return liveId;
+                            }
+                        }
+                    }
+                }
+            }
+
+            string[] candidates = new string[]
+            {
+                targetScenePath,
+                "Assets/VRVideoTestWorld.unity",
+                ScenePath
+            };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                string found = ExtractPipelineWorldIdFromSceneFile(candidates[i]);
+                if (!string.IsNullOrEmpty(found))
+                {
+                    return found;
+                }
+            }
+            return null;
+        }
+
+        private static void RestorePipelineWorldId(GameObject vrcWorldObj, string pipelineWorldId)
+        {
+            if (vrcWorldObj == null || string.IsNullOrEmpty(pipelineWorldId))
             {
                 return;
             }
@@ -8603,11 +8665,26 @@ namespace VRVideo.TestWorld
             for (int c = 0; c < comps.Length; c++)
             {
                 Component comp = comps[c];
-                if (comp != null && comp.GetType().Name == "PipelineManager")
+                if (comp == null || comp.GetType().Name != "PipelineManager")
                 {
-                    EditorJsonUtility.FromJsonOverwrite(pipelineJson, comp);
-                    EditorUtility.SetDirty(comp);
-                    return;
+                    continue;
+                }
+                SerializedObject so = new SerializedObject(comp);
+                SerializedProperty it = so.GetIterator();
+                bool enterChildren = true;
+                while (it.Next(enterChildren))
+                {
+                    enterChildren = false;
+                    if (it.propertyType == SerializedPropertyType.String &&
+                        it.name.EndsWith("Id", StringComparison.Ordinal))
+                    {
+                        it.stringValue = pipelineWorldId;
+                        so.ApplyModifiedPropertiesWithoutUndo();
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(comp);
+                        EditorUtility.SetDirty(comp);
+                        Debug.Log("[VRVideoTestWorld] Preserved existing PipelineManager world binding on VRCWorld.");
+                        return;
+                    }
                 }
             }
         }
