@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.8.1] — 2026-12-18
+- **Staff Wristband Post-IK Tracking & Sizing Fix (`VRVideoStaffWristbandTracker`, `VRVideoSetupWindow`):**
+  - Switched wrist bone tracking from pre-IK `LateUpdate()` to VRChat's official post-IK `PostLateUpdate()` plus immediate snap on `OnAvatarChanged` and `OnAvatarEyeHeightChanged`.
+  - Added strict non-zero & forearm length validation (`LeftUpperArm` fallback when `LeftLowerArm` is unmapped) and eliminated the Desktop `TrackingDataType.LeftHand` hip-height fallback so the wristband never sticks to the player's hip.
+  - Oriented the `"MOD"` badge away from the torso (`wristPos - chestPos`) when arms hang at rest while still tilting toward the eyes when raised, scaled dynamically to forearm length with tightened cuff radius (`0.041f`).
+- **Multi-Phone Web Remote Live Room Sync (`ns8-vrvideo` PWA `portal_html.py`):**
+  - Added silent `5s` background room state polling plus `visibilitychange`, `focus`, and `online` refresh hooks with deterministic state-fingerprint diffing and unsaved-draft guards (`studioThemeTouched` / `activeElement`) so multiple mobile/browser remotes on the same Room ID stay live-synchronized without DOM flicker or overwriting inputs.
+- **NS8 Cockpit Update Hardening (`ns8-vrvideo/ui` `router/index.js`, `index.html`) & TestWorld Expo Orientation Fix (`VRVideoTestWorldBuilder`):**
+  - Switched `ServerLists`, `Community`, and `About` routes to eager bundling alongside `no-store` meta directives in `index.html` to prevent post-update `ChunkLoadError` 404s inside NethServer Cockpit iframes.
+  - Fixed the North-wall Creator Expo Hall Moderation Showcase exhibit & plaque orientations to face `-Z` into the hall cleanly.
+
 ## [2.8.0] — 2026-12-16
 - **Remote Moderation Engine (Option C, 100% Additive Protocol `v1`, Zero New HTTP Polls):**
   - **3-Tier Global -> World Profile -> Room PIN Moderation Inheritance:** Added `moderation_store.py` (`DiskModerationStore`), additive Protocol `v1` schemas (`config.schema.json` `moderation` block + `features.remoteModerationEnabled`; `room_state.schema.json` `moderationSeq`, `moderationPinTag`, `moderationMatchMode`, `moderationHashSalt`, `roomSpawnProtection`, `roomControlBoothLock`, `roomPanicLockdown`, `roomGroupControlMode`, `roomStaff[]`, `roomVipAutoApprove[]`, `roomBlockedUsers[]`, `adminRoomStaff[]`, `roomBroadcastSeq`, `roomBroadcastText`, `roomShutdown`, `roomShutdownReason`).

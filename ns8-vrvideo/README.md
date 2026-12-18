@@ -1,4 +1,4 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.8.0`)
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.8.1`)
 
 Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
@@ -6,9 +6,9 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ---
 
-## Key Features (`v2.8.0`)
+## Key Features (`v2.8.1`)
 
-- **Option C Remote Moderation Engine & Creator Lobby Kill-Switch (`v2.8.0`):**
+- **Option C Remote Moderation Engine & Creator Lobby Kill-Switch (`v2.8.1`):**
   - **3-Tier Global -> World Profile -> Room PIN Moderation (`DiskModerationStore`):** Manage Global Provider Staff (`Card 7b` in NS8 Cockpit), per-World-Profile overrides (`Card 8`), Privacy Hash Mode (`Dual-FNV-1a-32`), Self-Service Smartphone PWA Event Moderation & Live World Broadcasts, spontaneous `adminRoomStaff[]`, Creator Blacklist (`blockedUsers[]`), and unbypassable per-lobby (`roomShutdown`) / profile (`worldShutdown`) emergency lockdowns (`Status.vue` + `ModerationRosterCard.vue`).
 
 - **Global & World Profile Default Branding Studio (`v2.7.3`):**
@@ -66,7 +66,7 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
    ```
    Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
    ```bash
-   add-module ghcr.io/generablack/vrvideo:2.8.0 1
+   add-module ghcr.io/generablack/vrvideo:2.8.1 1
    ```
 3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
    - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
@@ -78,10 +78,10 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.8.0 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:2.8.0
-podman push ghcr.io/generablack/vrvideo:2.8.0
-add-module ghcr.io/generablack/vrvideo:2.8.0 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.8.1 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.8.1
+podman push ghcr.io/generablack/vrvideo:2.8.1
+add-module ghcr.io/generablack/vrvideo:2.8.1 1
 ```
 
 ## Updating Without VRChat World Re-Uploads
@@ -91,9 +91,9 @@ add-module ghcr.io/generablack/vrvideo:2.8.0 1
   api-cli run module/vrvideo1/update-ytdlp
   ```
 - **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
-- **Full NS8 Module Upgrade to `2.8.0`:**
+- **Full NS8 Module Upgrade to `2.8.1`:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.8.0","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.8.1","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Local Development & Testing (Windows / Linux Without NS8)

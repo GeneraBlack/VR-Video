@@ -6,7 +6,7 @@ using VRC.SDKBase;
 namespace VRVideo
 {
     /// <summary>
-    /// Quest-safe live room branding atlas and venue theme router (v2.8.0).
+    /// Quest-safe live room branding atlas and venue theme router (v2.8.1).
     /// Subscribes to VRVideoPlayerCore.creatorEventListeners[] (zero network overhead)
     /// to route the 2048x2048 Logo/Poster/Banner atlas, dual brand colors, event title/ticker,
     /// and 6 venue modes (Club, Bar, Cinema, Karaoke, Panel, Expo) onto world signage,
@@ -48,7 +48,7 @@ namespace VRVideo
         [Header("Default Venue Theme")]
         public Color defaultColorA = new Color(0.0f, 0.90f, 1.0f, 1.0f);
         public Color defaultColorB = new Color(1.0f, 0.12f, 0.68f, 1.0f);
-        public string defaultEventTitle = "VR-Video v2.8.0 Live Showcase";
+        public string defaultEventTitle = "VR-Video v2.8.1 Live Showcase";
         public string defaultEventTicker = "Scan Web Remote QR to upload Logo, Poster, Banner, Colors & Venue Mode live in 60s!";
 
         [Header("Lighting Synchronization")]

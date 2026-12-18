@@ -2,6 +2,9 @@ import Vue from "vue";
 import VueRouter from "vue-router";
 import Status from "../views/Status.vue";
 import Settings from "../views/Settings.vue";
+import ServerLists from "../views/ServerLists.vue";
+import Community from "../views/Community.vue";
+import About from "../views/About.vue";
 
 Vue.use(VueRouter);
 
@@ -20,20 +23,17 @@ const routes = [
   {
     path: "/server-lists",
     name: "ServerLists",
-    component: () =>
-      import(/* webpackChunkName: "server-lists" */ "../views/ServerLists.vue"),
+    component: ServerLists,
   },
   {
     path: "/community",
     name: "Community",
-    component: () =>
-      import(/* webpackChunkName: "community" */ "../views/Community.vue"),
+    component: Community,
   },
   {
     path: "/about",
     name: "About",
-    component: () =>
-      import(/* webpackChunkName: "about" */ "../views/About.vue"),
+    component: About,
   },
 ];
 
