@@ -6055,6 +6055,7 @@ PORTAL_HTML = r"""<!doctype html>
       var roomBroadcastText = "";
       var roomModBusy = false;
       var modListTouched = { staff: false, vip: false, blocked: false };
+      var studioThemeTouched = false;
       var communityPasscodeRequired = false;
       var activeRoomPin = "";
       var activeRoomLabel = "";
@@ -6071,6 +6072,11 @@ PORTAL_HTML = r"""<!doctype html>
       var activePlaylistQueueAllBtns = [];
       var lastRoomStateData = null;
       var lastRoomStateStatus = "checking";
+      var lastRoomStateFingerprint = "";
+      var roomPollInFlight = false;
+      var lastRoomFetchAtMs = 0;
+      var ROOM_SYNC_POLL_INTERVAL_MS = 5000;
+      var roomLivePollTimer = null;
       var lastSearchState = { mode: "flat", items: [], series: [], spotify: null, playlist: null, query: "" };
       var lastSearchSummary = { kind: "none", count: 0, warnings: [] };
       var activePersonalLibTab = "favorites";
@@ -8241,7 +8247,8 @@ PORTAL_HTML = r"""<!doctype html>
               .then(function (res) {
                 roomBrandingBusy = false;
                 if (res.status >= 200 && res.status < 300) {
-                  roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || "custom");
+                  studioThemeTouched = false;
+              roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || "custom");
                   roomBrandingLayout = normalizeBrandingLayout((res.body && res.body.brandingLayout) || "single");
                   roomBrandingVersion = String((res.body && res.body.brandingVersion) || "");
                   roomHasCustomBranding = true;
@@ -8318,6 +8325,7 @@ PORTAL_HTML = r"""<!doctype html>
           .then(function (res) {
             roomBrandingBusy = false;
             if (res.status >= 200 && res.status < 300) {
+              studioThemeTouched = false;
               studioVenueMode = normalizeVenueMode((res.body && res.body.venueMode) || payload.venueMode);
               studioBrandColorA = normalizeHexColor((res.body && res.body.brandColorA !== undefined) ? res.body.brandColorA : payload.brandColorA);
               studioBrandColorB = normalizeHexColor((res.body && res.body.brandColorB !== undefined) ? res.body.brandColorB : payload.brandColorB);
@@ -8395,10 +8403,12 @@ PORTAL_HTML = r"""<!doctype html>
           .then(function (res) {
             roomBrandingBusy = false;
             if (res.status >= 200 && res.status < 300) {
+              studioThemeTouched = false;
               roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || "custom");
               roomBrandingLayout = normalizeBrandingLayout((res.body && res.body.brandingLayout) || "atlas2048");
               roomBrandingVersion = String((res.body && res.body.brandingVersion) || "");
               roomHasCustomBranding = roomBrandingMode === "custom" && Boolean(roomBrandingVersion);
+              studioThemeTouched = false;
               studioVenueMode = normalizeVenueMode((res.body && res.body.venueMode) || payload.venueMode);
               studioBrandColorA = normalizeHexColor((res.body && res.body.brandColorA !== undefined) ? res.body.brandColorA : payload.brandColorA);
               studioBrandColorB = normalizeHexColor((res.body && res.body.brandColorB !== undefined) ? res.body.brandColorB : payload.brandColorB);
@@ -8503,11 +8513,15 @@ PORTAL_HTML = r"""<!doctype html>
           .then(function (res) {
             roomBrandingBusy = false;
             if (res.status >= 200 && res.status < 300) {
+              studioThemeTouched = false;
               roomBrandingMode = normalizeBrandingMode((res.body && res.body.brandingMode) || "global");
               roomBrandingLayout = "single";
               roomBrandingVersion = String((res.body && res.body.brandingVersion) || "");
               roomHasCustomBranding = false;
-              studioVenueMode = "default";
+              studioThemeTouched = false;
+        lastRoomStateFingerprint = "";
+        lastRoomFetchAtMs = 0;
+        studioVenueMode = "default";
               studioBrandColorA = "";
               studioBrandColorB = "";
               studioEventTitle = "";
@@ -8809,6 +8823,7 @@ PORTAL_HTML = r"""<!doctype html>
           if (!btn || btn === studioVenueChips || !btn.getAttribute) return;
           var nextVm = btn.getAttribute("data-venue-mode");
           if (!nextVm) return;
+          studioThemeTouched = true;
           studioVenueMode = normalizeVenueMode(nextVm);
           renderRoomBrandingState();
         });
@@ -8823,6 +8838,7 @@ PORTAL_HTML = r"""<!doctype html>
           var ca = normalizeHexColor(btn.getAttribute("data-color-a"));
           var cb = normalizeHexColor(btn.getAttribute("data-color-b"));
           if (!ca || !cb) return;
+          studioThemeTouched = true;
           studioBrandColorA = ca;
           studioBrandColorB = cb;
           if (studioColorAInput) studioColorAInput.value = ca;
@@ -8834,6 +8850,7 @@ PORTAL_HTML = r"""<!doctype html>
         studioColorAInput.addEventListener("input", function () {
           var hex = normalizeHexColor(studioColorAInput.value);
           if (hex) {
+            studioThemeTouched = true;
             studioBrandColorA = hex;
             renderRoomBrandingState();
           }
@@ -8843,6 +8860,7 @@ PORTAL_HTML = r"""<!doctype html>
         studioColorBInput.addEventListener("input", function () {
           var hex = normalizeHexColor(studioColorBInput.value);
           if (hex) {
+            studioThemeTouched = true;
             studioBrandColorB = hex;
             renderRoomBrandingState();
           }
@@ -8850,6 +8868,7 @@ PORTAL_HTML = r"""<!doctype html>
       }
       if (studioClearColorsBtn) {
         studioClearColorsBtn.addEventListener("click", function () {
+          studioThemeTouched = true;
           studioBrandColorA = "";
           studioBrandColorB = "";
           renderRoomBrandingState();
@@ -8857,12 +8876,14 @@ PORTAL_HTML = r"""<!doctype html>
       }
       if (studioEventTitleInput) {
         studioEventTitleInput.addEventListener("input", function () {
+          studioThemeTouched = true;
           studioEventTitle = String(studioEventTitleInput.value || "").slice(0, 80);
           renderStudioLiveThemeBar();
         });
       }
       if (studioEventTickerInput) {
         studioEventTickerInput.addEventListener("input", function () {
+          studioThemeTouched = true;
           studioEventTicker = String(studioEventTickerInput.value || "").slice(0, 160);
           renderStudioLiveThemeBar();
         });
@@ -9202,9 +9223,76 @@ PORTAL_HTML = r"""<!doctype html>
         modResetBtn.addEventListener("click", resetRoomModeration);
       }
 
-      function renderRoomQueue(data) {
+      function buildRoomStateFingerprint(data) {
+        if (!data || typeof data !== "object") return "";
+        var items = Array.isArray(data.items) ? data.items : [];
+        var itemSigs = [];
+        for (var i = 0; i < items.length; i++) {
+          var it = items[i] || {};
+          itemSigs.push([
+            it.seq !== undefined ? it.seq : i,
+            it.slot !== undefined ? it.slot : "",
+            it.votes !== undefined ? it.votes : 0,
+            it.playNow ? 1 : 0,
+            String(it.mediaType || ""),
+            String(it.title || it.url || ""),
+            it.vocalReduce ? 1 : 0,
+            it.pitchSemitones || 0,
+            it.playbackSpeed !== undefined ? it.playbackSpeed : 1,
+            it.normalizeAudio ? 1 : 0,
+            String(it.submittedBy || "")
+          ].join(":"));
+        }
+        return JSON.stringify({
+          r: data.revision || 0,
+          ds: data.displaySeq || 0,
+          ms: data.moderationSeq || 0,
+          bs: data.roomBroadcastSeq || 0,
+          bt: data.roomBroadcastText || "",
+          sd: Boolean(data.roomShutdown),
+          sdr: data.roomShutdownReason || "",
+          pr: Boolean(data.pinProtected || data.pinRequired),
+          rl: data.roomLabel || "",
+          ho: Boolean(data.hostOnlyControl),
+          es: Boolean(data.eventSyncEnabled),
+          uq: Boolean(data.upvoteQueueEnabled),
+          gm: data.guestMaxItems || 2,
+          bm: data.brandingMode || "",
+          bl: data.brandingLayout || "",
+          bv: data.brandingVersion || "",
+          vm: data.venueMode || "",
+          ca: data.brandColorA || "",
+          cb: data.brandColorB || "",
+          et: data.eventTitle || "",
+          ek: data.eventTicker || "",
+          am: data.autoDjMode || "",
+          au: data.autoDjUrl || "",
+          at: data.autoDjTitle || "",
+          aa: Boolean(data.autoDjActive),
+          aet: data.autoDjEffectiveTitle || "",
+          vi: data.visualizerMode || "",
+          ls: data.lightshowPreset || "",
+          st: data.stereoMode || "",
+          ap: data.aspectMode || "",
+          al: data.ambilightPreset || "",
+          gc: data.roomGroupControlMode || "",
+          sp: data.roomSpawnProtection || "",
+          cbk: data.roomControlBoothLock || "",
+          pl: data.roomPanicLockdown || "",
+          mm: data.moderationMatchMode || "",
+          rs: Array.isArray(data.roomStaff) ? data.roomStaff.join(",") : "",
+          rv: Array.isArray(data.roomVipAutoApprove) ? data.roomVipAutoApprove.join(",") : "",
+          rb: Array.isArray(data.roomBlockedUsers) ? data.roomBlockedUsers.join(",") : "",
+          wc: Boolean(data.worldConnected),
+          items: itemSigs
+        });
+      }
+
+      function renderRoomQueue(data, opts) {
+        var silent = Boolean(opts && opts.silent);
         lastRoomStateData = data;
         lastRoomStateStatus = "loaded";
+        lastRoomStateFingerprint = buildRoomStateFingerprint(data);
         clearNode(roomQueueItems);
         activeQueueActionBtns = [];
         var rLabel = formatRoomLabel(getSelectedRoom());
@@ -9257,11 +9345,13 @@ PORTAL_HTML = r"""<!doctype html>
         roomHasCustomBranding = Boolean(
           data && (data.hasRoomBranding || (roomBrandingMode === "custom" && roomBrandingVersion))
         );
-        studioVenueMode = normalizeVenueMode(data && data.venueMode);
-        studioBrandColorA = normalizeHexColor(data && data.brandColorA);
-        studioBrandColorB = normalizeHexColor(data && data.brandColorB);
-        studioEventTitle = String((data && data.eventTitle) || "").slice(0, 80);
-        studioEventTicker = String((data && data.eventTicker) || "").slice(0, 160);
+        if (!silent || !studioThemeTouched) {
+          studioVenueMode = normalizeVenueMode(data && data.venueMode);
+          studioBrandColorA = normalizeHexColor(data && data.brandColorA);
+          studioBrandColorB = normalizeHexColor(data && data.brandColorB);
+          studioEventTitle = String((data && data.eventTitle) || "").slice(0, 80);
+          studioEventTicker = String((data && data.eventTicker) || "").slice(0, 160);
+        }
         roomAutoDjMode = normalizeAutoDjMode(data && data.autoDjMode);
         roomAutoDjUrl = String((data && data.autoDjUrl) || "").trim();
         roomAutoDjTitle = String((data && data.autoDjTitle) || "").trim();
@@ -9479,19 +9569,33 @@ PORTAL_HTML = r"""<!doctype html>
         }
       }
 
-      function loadRoomState() {
+      function loadRoomState(opts) {
+        var silent = Boolean(opts && opts.silent);
+        if (silent) {
+          if (roomPollInFlight) return;
+          if (typeof document !== "undefined" && document.hidden) return;
+          if (Date.now() - lastRoomFetchAtMs < 2500) return;
+        }
         var roomId = getSelectedRoom();
         var rLabel = formatRoomLabel(roomId);
-        lastRoomStateStatus = "loading";
-        roomStatusText.textContent = t("roomStatusLoading", { room: rLabel });
-        fetch("/api/v1/rooms/" + roomId + "/state.json?peek=1")
+        roomPollInFlight = true;
+        lastRoomFetchAtMs = Date.now();
+        if (!silent) {
+          lastRoomStateStatus = "loading";
+          roomStatusText.textContent = t("roomStatusLoading", { room: rLabel });
+        }
+        fetch("/api/v1/rooms/" + roomId + "/state.json?peek=1", { cache: "no-store" })
           .then(readJsonSafe)
           .then(function (res) {
+            roomPollInFlight = false;
+            lastRoomFetchAtMs = Date.now();
+            if (roomId !== getSelectedRoom()) return;
             if (res.status === 403) {
               roomsEnabled = false;
               roomShutdown = false;
               roomShutdownReason = "";
               lastRoomStateData = null;
+              lastRoomStateFingerprint = "";
               lastRoomStateStatus = "disabled";
               roomsDisabledNotice.classList.remove("hidden");
               roomStatusText.textContent = t("roomStatusDisabled", { room: rLabel });
@@ -9508,9 +9612,16 @@ PORTAL_HTML = r"""<!doctype html>
             if (res.status >= 200 && res.status < 300) {
               roomsEnabled = true;
               roomsDisabledNotice.classList.add("hidden");
-              renderRoomQueue(res.body);
-            } else {
+              var nextFp = buildRoomStateFingerprint(res.body);
+              if (silent && lastRoomStateStatus === "loaded" && nextFp === lastRoomStateFingerprint) {
+                lastRoomStateData = res.body;
+                renderRoomLivePill(res.body);
+                return;
+              }
+              renderRoomQueue(res.body, { silent: silent });
+            } else if (!silent || lastRoomStateStatus !== "loaded") {
               lastRoomStateData = null;
+              lastRoomStateFingerprint = "";
               lastRoomStateStatus = "ready";
               roomStatusText.textContent = t("roomStatusReady", { room: rLabel });
               renderRoomLivePill(null);
@@ -9519,12 +9630,42 @@ PORTAL_HTML = r"""<!doctype html>
             }
           })
           .catch(function () {
+            roomPollInFlight = false;
+            if (roomId !== getSelectedRoom()) return;
+            if (silent && lastRoomStateStatus === "loaded") return;
             lastRoomStateData = null;
+            lastRoomStateFingerprint = "";
             lastRoomStateStatus = "unavailable";
             roomStatusText.textContent = t("roomStatusUnavailable", { room: rLabel });
             renderRoomLivePill(null);
             if (clearRoomBtn) clearRoomBtn.disabled = true;
           });
+      }
+
+      function startRoomLiveSync() {
+        if (roomLivePollTimer && typeof clearInterval === "function") {
+          clearInterval(roomLivePollTimer);
+        }
+        if (typeof setInterval === "function") {
+          roomLivePollTimer = setInterval(function () {
+            loadRoomState({ silent: true });
+          }, ROOM_SYNC_POLL_INTERVAL_MS);
+        }
+        if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+          document.addEventListener("visibilitychange", function () {
+            if (!document.hidden) {
+              loadRoomState({ silent: true });
+            }
+          });
+        }
+        if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+          window.addEventListener("focus", function () {
+            loadRoomState({ silent: true });
+          });
+          window.addEventListener("online", function () {
+            loadRoomState({ silent: true });
+          });
+        }
       }
 
       function syncCardRoomTitles() {
@@ -9566,6 +9707,9 @@ PORTAL_HTML = r"""<!doctype html>
         roomBrandingLayout = "single";
         roomBrandingVersion = "";
         roomHasCustomBranding = false;
+        studioThemeTouched = false;
+        lastRoomStateFingerprint = "";
+        lastRoomFetchAtMs = 0;
         studioVenueMode = "default";
         studioBrandColorA = "";
         studioBrandColorB = "";
@@ -12149,6 +12293,7 @@ PORTAL_HTML = r"""<!doctype html>
       renderHealthFooter();
       loadHealth();
       loadRoomState();
+      startRoomLiveSync();
       loadCommunity();
       loadRadioStations("top", "", true);
 

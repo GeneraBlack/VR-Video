@@ -428,13 +428,29 @@ const fakeFetch = (url, init) => {
   return Promise.resolve({ status: 200, json: () => Promise.resolve({}), text: () => Promise.resolve("{}") });
 };
 
+const documentListeners = {};
+const windowListeners = {};
+const intervalHandlers = [];
+let fakeNowMs = 1700000000000;
+const FakeDate = class extends Date {
+  static now() { return fakeNowMs; }
+};
+
 const documentObj = {
   documentElement: { lang: "en" },
   title: "",
+  hidden: false,
   activeElement: null,
   getElementById: getEl,
   createElement: (tag) => makeEl("", tag, false),
   createTextNode: (txt) => ({ textContent: String(txt), children: [] }),
+  addEventListener(evt, fn) {
+    if (!documentListeners[evt]) documentListeners[evt] = [];
+    documentListeners[evt].push(fn);
+  },
+  dispatch(evt) {
+    for (const fn of (documentListeners[evt] || [])) fn({});
+  },
   querySelectorAll(selector) {
     const m = /^\[([a-zA-Z0-9_-]+)\]$/.exec(selector);
     if (!m) return [];
@@ -445,8 +461,11 @@ const documentObj = {
 
 const ctx = {
   console,
+  Date: FakeDate,
   setTimeout,
   clearTimeout,
+  setInterval: (fn, ms) => { intervalHandlers.push({ fn, ms }); return intervalHandlers.length; },
+  clearInterval: () => {},
   URLSearchParams,
   fetch: fakeFetch,
   navigator: { language: "en-US", languages: ["en-US"] },
@@ -454,6 +473,13 @@ const ctx = {
   window: {
     location: { pathname: "/r/1", search: "" },
     localStorage: { getItem: () => null, setItem: () => {} },
+    addEventListener(evt, fn) {
+      if (!windowListeners[evt]) windowListeners[evt] = [];
+      windowListeners[evt].push(fn);
+    },
+    dispatch(evt) {
+      for (const fn of (windowListeners[evt] || [])) fn({});
+    },
   },
 };
 ctx.window.document = documentObj;
@@ -554,6 +580,47 @@ async function main() {
   getEl("langSelect").dispatch("change");
   assertEq(getEl("roomShutdownBadge").textContent, "GESPERRT", "DE shutdown badge");
   assertEq(getEl("modSaveBtn").textContent, "Moderation speichern", "DE modSaveBtn");
+
+  // 9. Multi-phone live room sync (silent background poll + visibilitychange + draft protection)
+  assertTrue(intervalHandlers.length >= 1 && intervalHandlers.some((h) => h.ms === 5000), "5000ms live room poll timer registered");
+  const pollEntry = intervalHandlers.find((h) => h.ms === 5000);
+  // Protect unsaved studio draft during silent background sync
+  getEl("studioEventTitleInput").value = "My Unsaved Live Event";
+  getEl("studioEventTitleInput").dispatch("input");
+
+  // Another client queues a second track on the same room
+  mockStatePayload = Object.assign({}, mockStatePayload, {
+    revision: 6,
+    eventTitle: "Server Title Should Not Clobber Draft",
+    items: [
+      { slot: 0, seq: 1, title: "Test Track", mediaType: "audio", url: "https://example.com/a.mp3" },
+      { slot: 1, seq: 2, title: "Peer Phone Track", mediaType: "video", url: "https://example.com/b.mp4" },
+    ],
+  });
+
+  // Hidden tab skips background polling until visible again
+  documentObj.hidden = true;
+  fakeNowMs += 6000;
+  const fetchesBeforeHidden = fetchCalls.length;
+  pollEntry.fn();
+  await new Promise((r) => setTimeout(r, 20));
+  assertEq(fetchCalls.length, fetchesBeforeHidden, "hidden tab skips background poll");
+
+  // Returning to foreground / visibilitychange triggers immediate silent sync
+  documentObj.hidden = false;
+  documentObj.dispatch("visibilitychange");
+  await new Promise((r) => setTimeout(r, 30));
+  assertTrue(fetchCalls.length > fetchesBeforeHidden, "visibilitychange triggers silent poll");
+  assertEq(getEl("roomQueueItems").children.length, 2, "second peer track synced automatically into queue DOM");
+  assertEq(getEl("studioEventTitleInput").value, "My Unsaved Live Event", "unsaved studio title preserved during silent poll");
+
+  // Identical state on next timer tick avoids redundant DOM clear/rebuild
+  fakeNowMs += 6000;
+  const queueMarker = { isMarker: true };
+  getEl("roomQueueItems").children[0].marker = queueMarker;
+  pollEntry.fn();
+  await new Promise((r) => setTimeout(r, 30));
+  assertTrue(getEl("roomQueueItems").children[0].marker === queueMarker, "identical fingerprint skips DOM rebuild");
 
   console.log("V280_NODE_VM_OK");
 }
