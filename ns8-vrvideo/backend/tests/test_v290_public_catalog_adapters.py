@@ -215,7 +215,7 @@ def test_server_lists_m3u_and_json_presets_end_to_end_and_search(tmp_path: Path)
     )
 
     def _handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers.get("user-agent") == "VR-Video/2.9.1"
+        assert request.headers.get("user-agent") == "VR-Video/2.9.2"
         if "movies.m3u" in str(request.url):
             return httpx.Response(200, text=m3u_body)
         if "blender_open_movies" in str(request.url):
@@ -950,3 +950,13 @@ def test_karamoe_multipage_ingestion_and_full_web_catalog_endpoint(tmp_path: Pat
         assert warm_cat.json()["totalCatalogItems"] == total_karas
         assert warm_cat.json()["totalItems"] == 1
         assert warm_cat.json()["items"][0]["title"] == "Karaoke Song 24622"
+
+    # 6. Auto-refresh default is 120 minutes (2 hours) across backend, imageroot & Cockpit UI
+    assert ServerSettings().playlistRefreshMinutes == 120
+    cfg_py = (REPO_ROOT / "ns8-vrvideo" / "imageroot" / "pypkg" / "vrvideo_config.py").read_text(encoding="utf-8")
+    read_py = (REPO_ROOT / "ns8-vrvideo" / "imageroot" / "actions" / "get-configuration" / "20read").read_text(encoding="utf-8")
+    settings_vue = (REPO_ROOT / "ns8-vrvideo" / "ui" / "src" / "views" / "Settings.vue").read_text(encoding="utf-8")
+    assert '"playlistRefreshMinutes": 120' in cfg_py
+    assert 'playlistRefreshMinutes", 120' in read_py
+    assert "playlistRefreshMinutes" in settings_vue
+    assert "playlist_refresh_minutes" in settings_vue

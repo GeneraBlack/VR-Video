@@ -102,6 +102,16 @@
             />
             <NsTextInput
               type="number"
+              min="5"
+              max="1440"
+              :label="$t('settings.playlist_refresh_minutes')"
+              :helper-text="$t('settings.playlist_refresh_minutes_hint')"
+              v-model.number="playlistRefreshMinutes"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom"
+            />
+            <NsTextInput
+              type="number"
               :label="$t('settings.max_height_pc')"
               v-model.number="maxVideoHeightPc"
               :disabled="loading.getConfiguration || loading.configureModule"
@@ -2140,6 +2150,7 @@ export default {
       http2https: true,
       autoUpdateYtdlp: true,
       ytdlpUpdateIntervalHours: 12,
+      playlistRefreshMinutes: 120,
       relayEnabled: true,
       proxyMode: false,
       enableCrossPlatformPrewarm: true,
@@ -2361,6 +2372,10 @@ export default {
         cfg.autoUpdateYtdlp !== undefined ? Boolean(cfg.autoUpdateYtdlp) : true;
       this.ytdlpUpdateIntervalHours = Number(
         cfg.ytdlpUpdateIntervalHours || 12
+      );
+      this.playlistRefreshMinutes = Math.max(
+        5,
+        Math.min(1440, Math.round(Number(cfg.playlistRefreshMinutes) || 120))
       );
       this.relayEnabled =
         cfg.relayEnabled !== undefined ? Boolean(cfg.relayEnabled) : true;
@@ -2635,6 +2650,10 @@ export default {
         ytdlpUpdateIntervalHours: Math.max(
           1,
           Math.min(168, Number(this.ytdlpUpdateIntervalHours) || 12)
+        ),
+        playlistRefreshMinutes: Math.max(
+          5,
+          Math.min(1440, Math.round(Number(this.playlistRefreshMinutes) || 120))
         ),
         relayEnabled: this.relayEnabled,
         proxyMode: this.proxyMode,

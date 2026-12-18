@@ -32,7 +32,7 @@ DEFAULT_SETTINGS = {
     "maxVideoHeightPc": 1080,
     "maxVideoHeightMobile": 720,
     "streamCacheTtlSeconds": 900,
-    "playlistRefreshMinutes": 30,
+    "playlistRefreshMinutes": 120,
     "autoUpdateYtdlp": True,
     "ytdlpUpdateIntervalHours": 12,
     "allowedDomains": [],

@@ -176,6 +176,8 @@
     "enable_cross_platform_prewarm_hint": "Löst PC- und Quest-Streams beim Einreihen oder ersten Abspielen im Hintergrund vorab auf (max. 2 parallele Jobs), damit Cross-Platform-Freunde mit < 10 ms Cache-Hit synchron starten.",
     "auto_update_ytdlp": "yt-dlp-Extraktoren automatisch aktualisieren",
     "ytdlp_interval_hours": "yt-dlp-Update-Intervall (Stunden)",
+    "playlist_refresh_minutes": "Katalog- & Cache-Auto-Refresh (Minuten, Standard: 120)",
+    "playlist_refresh_minutes_hint": "Aktualisiert Playlists, öffentliche Server-Listen (inkl. Karaoke Mugen 24k+), Trigramm-Suchindex und den Disk-Cache automatisch im Hintergrund (5–1440 Min., 120 = alle 2 Stunden).",
     "max_height_pc": "Maximale Videohöhe (PC)",
     "max_height_mobile": "Maximale Videohöhe (Quest / Android / iOS)",
     "section_media_features": "Untertitel, SponsorBlock & Mobile-Transcoding",

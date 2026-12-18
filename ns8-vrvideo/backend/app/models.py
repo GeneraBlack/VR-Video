@@ -313,7 +313,7 @@ class ServerSettings(BaseModel):
     maxVideoHeightPc: int = Field(default=1080, ge=240, le=2160)
     maxVideoHeightMobile: int = Field(default=720, ge=240, le=1080)
     streamCacheTtlSeconds: int = Field(default=900, ge=30, le=14400)
-    playlistRefreshMinutes: int = Field(default=30, ge=5, le=1440)
+    playlistRefreshMinutes: int = Field(default=120, ge=5, le=1440)
     autoUpdateYtdlp: bool = True
     ytdlpUpdateIntervalHours: int = Field(default=12, ge=1, le=168)
     allowedDomains: list[str] = Field(default_factory=list)

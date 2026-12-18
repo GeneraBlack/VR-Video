@@ -107,7 +107,7 @@ class _MockResolver(MediaResolver):
 
 
 def test_v200_version_constants_settings_health_and_config(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.9.1"
+    assert SERVER_VERSION == "2.9.2"
     assert PROTOCOL_VERSION == 1
     assert MAX_LIVE_CHANNELS == 8
     assert MAX_WORLD_PROFILES == 16
@@ -157,7 +157,7 @@ def test_v200_version_constants_settings_health_and_config(tmp_path: Path) -> No
         assert "topsecret" not in health_text
 
         health = health_resp.json()
-        assert health["serverVersion"] == "2.9.1"
+        assert health["serverVersion"] == "2.9.2"
         assert health["liveIngestEnabled"] is True
         assert health["audioDspEnabled"] is True
         assert health["autoLoudnessNormEnabled"] is True
@@ -167,7 +167,7 @@ def test_v200_version_constants_settings_health_and_config(tmp_path: Path) -> No
 
         cfg = client.get("/api/v1/config.json").json()
         _validator("config").validate(cfg)
-        assert cfg["serverVersion"] == "2.9.1"
+        assert cfg["serverVersion"] == "2.9.2"
         assert cfg["liveIngestEnabled"] is True
         assert cfg["audioDspEnabled"] is True
         assert cfg["worldProfileSlug"] == ""

@@ -176,6 +176,8 @@
     "enable_cross_platform_prewarm_hint": "Resolves PC and Quest streams in the background on room enqueue or first play (max. 2 concurrent jobs) so cross-platform friends start synchronized with < 10ms cache hits.",
     "auto_update_ytdlp": "Auto-update yt-dlp extractors",
     "ytdlp_interval_hours": "yt-dlp update check interval (hours)",
+    "playlist_refresh_minutes": "Catalog & cache auto-refresh interval (minutes, default: 120)",
+    "playlist_refresh_minutes_hint": "Refreshes playlists, public server lists (including Karaoke Mugen 24k+), the trigram search index, and disk cache automatically in the background (5–1440 min, 120 = every 2 hours).",
     "max_height_pc": "Max video height (PC)",
     "max_height_mobile": "Max video height (Quest / Android / iOS)",
     "section_media_features": "Subtitles, SponsorBlock & Mobile Transcoding",
