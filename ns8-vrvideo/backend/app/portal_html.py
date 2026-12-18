@@ -1669,6 +1669,30 @@ PORTAL_HTML = r"""<!doctype html>
       min-width: 180px;
     }
     .direct-bar-text strong { color: #f8fafc; }
+    .m3u-import-panel {
+      margin-top: 10px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(56, 189, 248, 0.24);
+    }
+    .m3u-textarea {
+      width: 100%;
+      min-height: 92px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.82rem;
+      line-height: 1.4;
+      resize: vertical;
+    }
+    .playlist-filter-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: rgba(15, 23, 42, 0.68);
+      border: 1px solid var(--border);
+    }
 
     /* ---- Media Search Result Cards ---- */
     .results-grid {
@@ -2292,6 +2316,16 @@ PORTAL_HTML = r"""<!doctype html>
       background: rgba(20, 184, 166, 0.22);
       border-color: rgba(45, 212, 191, 0.44);
       color: #99f6e4;
+    }
+    .pill.m3u {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: rgba(251, 191, 36, 0.44);
+      color: #fde68a;
+    }
+    .pill.web {
+      background: rgba(14, 165, 233, 0.22);
+      border-color: rgba(56, 189, 248, 0.44);
+      color: #bae6fd;
     }
     .pill.vocal-reduce {
       background: rgba(168, 85, 247, 0.22);
@@ -2953,7 +2987,7 @@ PORTAL_HTML = r"""<!doctype html>
             <form id="liveSearchForm">
               <div class="search-bar">
                 <svg class="search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
-                <input id="liveQuery" type="search" maxlength="200" placeholder="Title, series, YouTube, Twitch channel or paste URL (youtube.com / twitch.tv/...)&hellip;" data-i18n-placeholder="liveQueryPlaceholder" autocomplete="off" />
+                <input id="liveQuery" type="search" maxlength="2048" placeholder="Title, YouTube, Twitch or paste RTSP / RTMP / .ts / .m3u / webstream URL&hellip;" data-i18n-placeholder="liveQueryPlaceholder" autocomplete="off" />
                 <button id="liveSearchBtn" type="submit" class="primary" data-i18n="searchBtn">Search</button>
               </div>
               <div class="chips" role="group" aria-label="Search filters" data-i18n-aria="filterChipsAria" id="filterChips">
@@ -2967,6 +3001,7 @@ PORTAL_HTML = r"""<!doctype html>
                 <button type="button" class="chip" data-filter="karaoke" aria-pressed="false" data-i18n="filterKaraoke">Karaoke</button>
                 <button type="button" class="chip" data-filter="karamoe" aria-pressed="false" data-i18n="filterKaramoe">Karaoke Catalog (24k+)</button>
                 <button type="button" class="chip" id="filterChipRadio" data-filter="radio" aria-pressed="false" data-i18n="filterRadio">Radio</button>
+                <button type="button" class="chip" id="m3uImportToggleBtn" aria-expanded="false" data-i18n="btnM3uImportChip">M3U / IPTV</button>
               </div>
             </form>
 
@@ -3011,7 +3046,7 @@ PORTAL_HTML = r"""<!doctype html>
             </div>
 
             <div id="directUrlBar" class="direct-bar hidden">
-              <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span><span id="directSoundcloudBadge" class="pill soundcloud hidden">SOUNDCLOUD</span><span id="directSpotifyBadge" class="pill spotify hidden">SPOTIFY</span><span id="directPlaylistBadge" class="pill youtube hidden" data-i18n="pillPlaylist">PLAYLIST</span><span data-i18n="directUrlDetected">Direct URL detected:</span> <strong id="directUrlPreview"></strong></div>
+              <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span><span id="directSoundcloudBadge" class="pill soundcloud hidden">SOUNDCLOUD</span><span id="directSpotifyBadge" class="pill spotify hidden">SPOTIFY</span><span id="directRtspBadge" class="pill live hidden">RTSP</span><span id="directRtmpBadge" class="pill live hidden">RTMP</span><span id="directTsBadge" class="pill live hidden">TS</span><span id="directM3uBadge" class="pill m3u hidden">M3U</span><span id="directWebBadge" class="pill web hidden">WEB</span><span id="directPlaylistBadge" class="pill youtube hidden" data-i18n="pillPlaylist">PLAYLIST</span><span data-i18n="directUrlDetected">Direct URL detected:</span> <strong id="directUrlPreview"></strong></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button id="directSpotifyResolveBtn" type="button" class="play-now sm hidden" data-i18n="btnResolveSpotify">Resolve / Import Spotify</button>
                 <button id="directPlaylistResolveBtn" type="button" class="play-now sm hidden" data-i18n="btnImportPlaylist">Import Playlist</button>
@@ -3019,6 +3054,20 @@ PORTAL_HTML = r"""<!doctype html>
                 <button id="directSendRoomBtn" type="button" class="primary sm">+ Queue</button>
                 <button id="directAddCatalogBtn" type="button" class="sec sm" data-i18n="btnAddCatalog">+ Catalog</button>
               </div>
+            </div>
+
+            <div id="m3uImportPanel" class="m3u-import-panel hidden">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <strong data-i18n="m3uImportTitle">M3U / IPTV Playlist Import</strong>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <input id="m3uFileInput" type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl" class="hidden" />
+                  <button id="m3uFileBtn" type="button" class="sec sm" data-i18n="btnUploadM3uFile">Upload .m3u / .m3u8</button>
+                  <button id="m3uResolveTextBtn" type="button" class="play-now sm" data-i18n="btnImportM3uText">Import #EXTM3U</button>
+                  <button id="m3uClearTextBtn" type="button" class="sec sm" data-i18n="btnClear">Clear</button>
+                </div>
+              </div>
+              <p class="sub" style="margin:0 0 8px 0;" data-i18n="m3uImportDesc">Paste an #EXTM3U playlist or upload a local .m3u / .m3u8 file to browse channels and send them to your VRChat room.</p>
+              <textarea id="m3uTextInput" class="m3u-textarea" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1 group-title=&quot;Live&quot;,Channel 1&#10;https://example.com/live.m3u8" data-i18n-placeholder="m3uTextPlaceholder"></textarea>
             </div>
 
             <div id="remoteMsg" class="msg" aria-live="polite"></div>
@@ -3331,9 +3380,9 @@ PORTAL_HTML = r"""<!doctype html>
           pillPlayNow: "NOW",
           defaultMediaTitle: "Media",
           liveSearchHeading: "Live Search (Media Server, YouTube, Twitch, SoundCloud & Karaoke)",
-          liveSearchDesc: "Search connected Jellyfin/catalog libraries, YouTube, Twitch, SoundCloud and Karaoke directly from your phone or PC, or paste a Spotify/SoundCloud/YouTube/Twitch link to play immediately in the selected VRChat room.",
+          liveSearchDesc: "Search connected Jellyfin/catalog libraries, YouTube, Twitch, SoundCloud and Karaoke directly from your phone or PC, or paste a Spotify/YouTube/Twitch/RTSP/RTMP/.ts/.m3u/webstream link to play immediately in the selected VRChat room.",
           searchDisabledNotice: "Public live search is currently disabled by the administrator.",
-          liveQueryPlaceholder: "Title, series, Karaoke, SoundCloud, YouTube, Twitch or paste Spotify/URL\u2026",
+          liveQueryPlaceholder: "Title, YouTube, Twitch or paste RTSP / RTMP / .ts / .m3u / webstream URL\u2026",
           searchBtn: "Search",
           filterChipsAria: "Search filters",
           filterAll: "All",
@@ -3459,15 +3508,15 @@ PORTAL_HTML = r"""<!doctype html>
           btnCopyUrl: "Copy URL",
           msgSlotLinkCopied: "Slot link copied: {url}",
           errCatalogLoad: "Could not load community catalog.",
-          errInvalidMediaUrl: "Please enter a valid http:// or https:// URL (or youtube.com / twitch.tv/channel).",
+          errInvalidMediaUrl: "Please enter a valid http://, https://, rtsp:// or rtmp:// URL (or youtube.com / twitch.tv/channel).",
           msgCheckingSavingUrl: "Checking & saving URL...",
           msgCatalogAlreadyExisted: "URL was already in the catalog and moved to the top{slot}.",
           msgCatalogSaved: "Saved! Now available in the catalog across all VRChat worlds{slot}.",
           errSaveFallback: "Error while saving.",
           errSubmitNetwork: "Network error while submitting.",
           relayDesc: "For one-off links without adding to the global catalog: convert a YouTube, Twitch livestream or media URL into a direct VRChat fallback link and paste it straight into the player URL field.",
-          relayUrlLabel: "Media URL (YouTube, Twitch livestream, direct link)",
-          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... or twitch.tv/channel",
+          relayUrlLabel: "Media URL (YouTube, Twitch, RTSP, RTMP, .ts or webstream)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... or rtsp://... or rtmp://... or twitch.tv/channel",
           relayPlatformLabel: "Target platform",
           platformPc: "PC (Standard / 1080p)",
           platformAndroid: "Quest / Android (HTTPS H.264)",
@@ -3479,7 +3528,7 @@ PORTAL_HTML = r"""<!doctype html>
           relayOutputPlaceholder: "Paste URL above...",
           btnCopyLink: "Copy Link",
           btnClear: "Clear",
-          errRelayInvalidUrl: "Please enter a complete http:// or https:// URL (or youtube.com / twitch.tv/channel).",
+          errRelayInvalidUrl: "Please enter a complete http://, https://, rtsp:// or rtmp:// URL (or youtube.com / twitch.tv/channel).",
           msgFallbackLinkCopied: "Fallback link copied — paste it into your VRChat player now!",
           footerChecking: "Checking server status\u2026",
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} catalog slots \u00b7 {serverList} server-list slots",
@@ -3522,6 +3571,17 @@ PORTAL_HTML = r"""<!doctype html>
           errPlaylistResolveNetwork: "Network error while importing playlist.",
           msgPlaylistQueueingAll: "Queueing playlist tracks ({done}/{total})\u2026",
           errPlaylistQueueAllNone: "No playable playlist tracks available to queue.",
+          btnM3uImportChip: "M3U / IPTV",
+          m3uImportTitle: "M3U / IPTV Playlist Import",
+          m3uImportDesc: "Paste an #EXTM3U playlist or upload a local .m3u / .m3u8 file to browse channels and send them to your VRChat room.",
+          m3uTextPlaceholder: "#EXTM3U\n#EXTINF:-1 group-title=\"Live\",Channel 1\nhttps://example.com/live.m3u8",
+          btnUploadM3uFile: "Upload .m3u / .m3u8",
+          btnImportM3uText: "Import #EXTM3U",
+          errM3uEmpty: "Please paste #EXTM3U text or choose a .m3u / .m3u8 file first.",
+          errM3uFileRead: "Could not read the selected playlist file.",
+          m3uFilterPlaceholder: "Filter channels or groups\u2026",
+          m3uGroupAll: "All Groups",
+          m3uNoMatchingChannels: "No channels match your current filter.",
           btnFavAdd: "Add to local favorites",
           btnFavRemove: "Remove from local favorites",
           personalLibHeading: "Favorites & History",
@@ -3865,9 +3925,9 @@ PORTAL_HTML = r"""<!doctype html>
           pillPlayNow: "SOFORT",
           defaultMediaTitle: "Medium",
           liveSearchHeading: "Live-Suche (Medienserver, YouTube, Twitch, SoundCloud & Karaoke)",
-          liveSearchDesc: "Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube, Twitch, SoundCloud und Karaoke direkt vom Smartphone oder PC — oder füge einen Spotify-/SoundCloud-/YouTube-/Twitch-Link direkt ein.",
+          liveSearchDesc: "Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube, Twitch, SoundCloud und Karaoke direkt vom Smartphone oder PC — oder füge einen Spotify-/YouTube-/Twitch-/RTSP-/RTMP-/.ts-/.m3u-/Webstream-Link direkt ein.",
           searchDisabledNotice: "Die öffentliche Live-Suche ist vom Administrator aktuell deaktiviert.",
-          liveQueryPlaceholder: "Titel, Serie, Karaoke, SoundCloud, YouTube, Twitch oder Spotify/URL einfügen\u2026",
+          liveQueryPlaceholder: "Titel, YouTube, Twitch oder RTSP / RTMP / .ts / .m3u / Webstream-URL einfügen\u2026",
           searchBtn: "Suchen",
           filterChipsAria: "Suchfilter",
           filterAll: "Alle",
@@ -3993,15 +4053,15 @@ PORTAL_HTML = r"""<!doctype html>
           btnCopyUrl: "URL kopieren",
           msgSlotLinkCopied: "Slot-Link kopiert: {url}",
           errCatalogLoad: "Community-Katalog konnte nicht geladen werden.",
-          errInvalidMediaUrl: "Bitte eine gültige http:// oder https:// URL (oder youtube.com / twitch.tv/kanal) eingeben.",
+          errInvalidMediaUrl: "Bitte eine gültige http://, https://, rtsp:// oder rtmp:// URL (oder youtube.com / twitch.tv/kanal) eingeben.",
           msgCheckingSavingUrl: "Prüfe & speichere URL...",
           msgCatalogAlreadyExisted: "URL war bereits im Katalog und wurde nach oben gerückt{slot}.",
           msgCatalogSaved: "Gespeichert! Jetzt in allen VRChat-Welten im Katalog verfügbar{slot}.",
           errSaveFallback: "Fehler beim Speichern.",
           errSubmitNetwork: "Netzwerkfehler beim Senden.",
           relayDesc: "Für einmalige Links ohne Eintrag im globalen Katalog: wandle hier eine YouTube-, Twitch-Livestream- oder Medien-URL in einen direkten VRChat-Fallback-Link um und füge ihn direkt in das URL-Feld im Player ein.",
-          relayUrlLabel: "Medien-URL (YouTube, Twitch-Livestream, Direkt-Link)",
-          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... oder twitch.tv/kanal",
+          relayUrlLabel: "Medien-URL (YouTube, Twitch, RTSP, RTMP, .ts oder Webstream)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... oder rtsp://... oder rtmp://... oder twitch.tv/kanal",
           relayPlatformLabel: "Zielplattform",
           platformPc: "PC (Standard / 1080p)",
           platformAndroid: "Quest / Android (HTTPS H.264)",
@@ -4013,7 +4073,7 @@ PORTAL_HTML = r"""<!doctype html>
           relayOutputPlaceholder: "URL oben einfügen...",
           btnCopyLink: "Link kopieren",
           btnClear: "Leeren",
-          errRelayInvalidUrl: "Bitte eine vollständige http:// oder https:// URL (oder youtube.com / twitch.tv/kanal) eingeben.",
+          errRelayInvalidUrl: "Bitte eine vollständige http://, https://, rtsp:// oder rtmp:// URL (oder youtube.com / twitch.tv/kanal) eingeben.",
           msgFallbackLinkCopied: "Fallback-Link kopiert — jetzt im VRChat-Player einfügen!",
           footerChecking: "Prüfe Serverstatus\u2026",
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} Katalog-Slots \u00b7 {serverList} Server-Listen-Slots",
@@ -4056,6 +4116,17 @@ PORTAL_HTML = r"""<!doctype html>
           errPlaylistResolveNetwork: "Netzwerkfehler beim Importieren der Playlist.",
           msgPlaylistQueueingAll: "Reihe Playlist-Titel ein ({done}/{total})\u2026",
           errPlaylistQueueAllNone: "Keine abspielbaren Playlist-Titel zum Einreihen verfügbar.",
+          btnM3uImportChip: "M3U / IPTV",
+          m3uImportTitle: "M3U / IPTV-Playlist importieren",
+          m3uImportDesc: "Füge einen #EXTM3U-Text ein oder lade eine lokale .m3u- / .m3u8-Datei hoch, um Sender zu durchsuchen und in deinen VRChat-Raum zu senden.",
+          m3uTextPlaceholder: "#EXTM3U\n#EXTINF:-1 group-title=\"Live\",Sender 1\nhttps://example.com/live.m3u8",
+          btnUploadM3uFile: ".m3u / .m3u8 hochladen",
+          btnImportM3uText: "#EXTM3U importieren",
+          errM3uEmpty: "Bitte zuerst einen #EXTM3U-Text einfügen oder eine .m3u- / .m3u8-Datei wählen.",
+          errM3uFileRead: "Die ausgewählte Playlist-Datei konnte nicht gelesen werden.",
+          m3uFilterPlaceholder: "Sender oder Gruppe filtern\u2026",
+          m3uGroupAll: "Alle Gruppen",
+          m3uNoMatchingChannels: "Keine Sender entsprechen deinem aktuellen Filter.",
           btnFavAdd: "Zu lokalen Favoriten hinzufügen",
           btnFavRemove: "Aus lokalen Favoriten entfernen",
           personalLibHeading: "Favoriten & Verlauf",
@@ -4399,9 +4470,9 @@ PORTAL_HTML = r"""<!doctype html>
           pillPlayNow: "今すぐ",
           defaultMediaTitle: "メディア",
           liveSearchHeading: "ライブ検索（メディアサーバー・YouTube・Twitch・SoundCloud・カラオケ）",
-          liveSearchDesc: "接続済みのJellyfin・カタログ、YouTube、Twitch、SoundCloud、カラオケをスマホやPCから検索し、SpotifyやSoundCloudのURLを貼り付けてVRChatルームに即再生・キュー追加できます。",
+          liveSearchDesc: "接続済みのJellyfin・カタログ、YouTube、Twitch、SoundCloud、カラオケをスマホやPCから検索し、Spotify・RTSP・RTMP・.ts・.m3u・Web配信URLを貼り付けてVRChatルームに即再生・キュー追加できます。",
           searchDisabledNotice: "公開ライブ検索は現在管理者により無効化されています。",
-          liveQueryPlaceholder: "タイトル・カラオケ・SoundCloud・YouTube・Twitch・Spotify/URLを入力\u2026",
+          liveQueryPlaceholder: "タイトル・YouTube・Twitch・RTSP / RTMP / .ts / .m3u / URLを入力\u2026",
           searchBtn: "検索",
           filterChipsAria: "検索フィルター",
           filterAll: "すべて",
@@ -4527,15 +4598,15 @@ PORTAL_HTML = r"""<!doctype html>
           btnCopyUrl: "URLをコピー",
           msgSlotLinkCopied: "スロットリンクをコピーしました: {url}",
           errCatalogLoad: "コミュニティカタログを読み込めませんでした。",
-          errInvalidMediaUrl: "有効な http:// または https:// URL（または youtube.com / twitch.tv/channel）を入力してください。",
+          errInvalidMediaUrl: "有効な http://、https://、rtsp://、rtmp:// URL（または youtube.com / twitch.tv/channel）を入力してください。",
           msgCheckingSavingUrl: "URLを確認して保存中...",
           msgCatalogAlreadyExisted: "このURLはすでにカタログにあり、先頭に移動しました{slot}。",
           msgCatalogSaved: "保存しました！すべてのVRChatワールドのカタログから利用できます{slot}。",
           errSaveFallback: "保存中にエラーが発生しました。",
           errSubmitNetwork: "送信中にネットワークエラーが発生しました。",
           relayDesc: "グローバルカタログに追加せず一度だけ再生したいリンク向け：YouTube・Twitchライブ配信・メディアURLを直接VRChat用フォールバックリンクに変換し、プレイヤーのURL欄に貼り付けられます。",
-          relayUrlLabel: "メディアURL（YouTube・Twitchライブ・直接リンク）",
-          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... または twitch.tv/channel",
+          relayUrlLabel: "メディアURL（YouTube・Twitch・RTSP・RTMP・.ts・Web配信）",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... または rtsp://... / rtmp://... / twitch.tv/channel",
           relayPlatformLabel: "対象プラットフォーム",
           platformPc: "PC（標準 / 1080p）",
           platformAndroid: "Quest / Android（HTTPS H.264）",
@@ -4547,7 +4618,7 @@ PORTAL_HTML = r"""<!doctype html>
           relayOutputPlaceholder: "上にURLを貼り付けてください...",
           btnCopyLink: "リンクをコピー",
           btnClear: "クリア",
-          errRelayInvalidUrl: "完全な http:// または https:// URL（または youtube.com / twitch.tv/channel）を入力してください。",
+          errRelayInvalidUrl: "完全な http://、https://、rtsp://、rtmp:// URL（または youtube.com / twitch.tv/channel）を入力してください。",
           msgFallbackLinkCopied: "フォールバックリンクをコピーしました — VRChatプレイヤーに貼り付けてください！",
           footerChecking: "サーバーステータスを確認中\u2026",
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 カタログスロット {catalog} \u00b7 サーバーリストスロット {serverList}",
@@ -4590,6 +4661,17 @@ PORTAL_HTML = r"""<!doctype html>
           errPlaylistResolveNetwork: "プレイリスト読込中にネットワークエラーが発生しました。",
           msgPlaylistQueueingAll: "プレイリスト曲をキューに追加中（{done}/{total}）\u2026",
           errPlaylistQueueAllNone: "キューに追加できるプレイリスト曲がありません。",
+          btnM3uImportChip: "M3U / IPTV",
+          m3uImportTitle: "M3U / IPTV プレイリスト読込",
+          m3uImportDesc: "#EXTM3U テキストを貼り付けるか、ローカルの .m3u / .m3u8 ファイルを選択してチャンネルをVRChatルームに送信できます。",
+          m3uTextPlaceholder: "#EXTM3U\n#EXTINF:-1 group-title=\"Live\",Channel 1\nhttps://example.com/live.m3u8",
+          btnUploadM3uFile: ".m3u / .m3u8 をアップロード",
+          btnImportM3uText: "#EXTM3U をインポート",
+          errM3uEmpty: "先に #EXTM3U テキストを貼り付けるか、.m3u / .m3u8 ファイルを選択してください。",
+          errM3uFileRead: "選択したプレイリストファイルを読み込めませんでした。",
+          m3uFilterPlaceholder: "チャンネル・グループで絞り込み\u2026",
+          m3uGroupAll: "すべて",
+          m3uNoMatchingChannels: "条件に一致するチャンネルがありません。",
           btnFavAdd: "ローカルお気に入りに追加",
           btnFavRemove: "ローカルお気に入りから削除",
           personalLibHeading: "お気に入り＆履歴",
@@ -4933,9 +5015,9 @@ PORTAL_HTML = r"""<!doctype html>
           pillPlayNow: "DIRECT",
           defaultMediaTitle: "Média",
           liveSearchHeading: "Recherche en direct (Serveur média, YouTube, Twitch, SoundCloud & Karaoké)",
-          liveSearchDesc: "Recherchez dans les bibliothèques Jellyfin/catalogue, YouTube, Twitch, SoundCloud et Karaoké depuis votre téléphone ou PC, ou collez un lien Spotify/SoundCloud/YouTube/Twitch pour le lancer dans votre salle VRChat.",
+          liveSearchDesc: "Recherchez dans les bibliothèques Jellyfin/catalogue, YouTube, Twitch, SoundCloud et Karaoké depuis votre téléphone ou PC, ou collez un lien Spotify/YouTube/Twitch/RTSP/RTMP/.ts/.m3u/webstream pour le lancer dans votre salle VRChat.",
           searchDisabledNotice: "La recherche publique en direct est actuellement désactivée par l'administrateur.",
-          liveQueryPlaceholder: "Titre, série, Karaoké, SoundCloud, YouTube, Twitch ou coller Spotify/URL\u2026",
+          liveQueryPlaceholder: "Titre, YouTube, Twitch ou coller RTSP / RTMP / .ts / .m3u / URL\u2026",
           searchBtn: "Rechercher",
           filterChipsAria: "Filtres de recherche",
           filterAll: "Tous",
@@ -5061,15 +5143,15 @@ PORTAL_HTML = r"""<!doctype html>
           btnCopyUrl: "Copier l'URL",
           msgSlotLinkCopied: "Lien du slot copié : {url}",
           errCatalogLoad: "Impossible de charger le catalogue communautaire.",
-          errInvalidMediaUrl: "Veuillez saisir une URL http:// ou https:// valide (ou youtube.com / twitch.tv/chaine).",
+          errInvalidMediaUrl: "Veuillez saisir une URL http://, https://, rtsp:// ou rtmp:// valide (ou youtube.com / twitch.tv/chaine).",
           msgCheckingSavingUrl: "Vérification et enregistrement de l'URL...",
           msgCatalogAlreadyExisted: "L'URL figurait déjà dans le catalogue et a été remontée en haut{slot}.",
           msgCatalogSaved: "Enregistré ! Désormais disponible dans le catalogue de tous les mondes VRChat{slot}.",
           errSaveFallback: "Erreur lors de l'enregistrement.",
           errSubmitNetwork: "Erreur réseau lors de l'envoi.",
           relayDesc: "Pour des liens ponctuels sans ajout au catalogue mondial : convertissez une URL YouTube, Twitch ou média en lien direct VRChat de secours et collez-le dans le champ URL du lecteur.",
-          relayUrlLabel: "URL du média (YouTube, stream Twitch, lien direct)",
-          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... ou twitch.tv/chaine",
+          relayUrlLabel: "URL du média (YouTube, Twitch, RTSP, RTMP, .ts ou webstream)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... ou rtsp://... / rtmp://... / twitch.tv/chaine",
           relayPlatformLabel: "Plateforme cible",
           platformPc: "PC (Standard / 1080p)",
           platformAndroid: "Quest / Android (HTTPS H.264)",
@@ -5081,7 +5163,7 @@ PORTAL_HTML = r"""<!doctype html>
           relayOutputPlaceholder: "Collez une URL ci-dessus...",
           btnCopyLink: "Copier le lien",
           btnClear: "Effacer",
-          errRelayInvalidUrl: "Veuillez saisir une URL http:// ou https:// complète (ou youtube.com / twitch.tv/chaine).",
+          errRelayInvalidUrl: "Veuillez saisir une URL http://, https://, rtsp:// ou rtmp:// complète (ou youtube.com / twitch.tv/chaine).",
           msgFallbackLinkCopied: "Lien de secours copié — collez-le maintenant dans votre lecteur VRChat !",
           footerChecking: "Vérification du statut du serveur\u2026",
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} slots catalogue \u00b7 {serverList} slots serveur",
@@ -5124,6 +5206,17 @@ PORTAL_HTML = r"""<!doctype html>
           errPlaylistResolveNetwork: "Erreur réseau lors de l'importation de la playlist.",
           msgPlaylistQueueingAll: "Ajout des pistes de la playlist ({done}/{total})\u2026",
           errPlaylistQueueAllNone: "Aucune piste de playlist disponible pour la file.",
+          btnM3uImportChip: "M3U / IPTV",
+          m3uImportTitle: "Importer une playlist M3U / IPTV",
+          m3uImportDesc: "Collez une playlist #EXTM3U ou importez un fichier local .m3u / .m3u8 pour parcourir les chaînes et les envoyer dans votre salle VRChat.",
+          m3uTextPlaceholder: "#EXTM3U\n#EXTINF:-1 group-title=\"Live\",Chaîne 1\nhttps://example.com/live.m3u8",
+          btnUploadM3uFile: "Importer .m3u / .m3u8",
+          btnImportM3uText: "Importer #EXTM3U",
+          errM3uEmpty: "Veuillez d'abord coller un texte #EXTM3U ou choisir un fichier .m3u / .m3u8.",
+          errM3uFileRead: "Impossible de lire le fichier playlist sélectionné.",
+          m3uFilterPlaceholder: "Filtrer les chaînes ou groupes\u2026",
+          m3uGroupAll: "Tous les groupes",
+          m3uNoMatchingChannels: "Aucune chaîne ne correspond au filtre.",
           btnFavAdd: "Ajouter aux favoris locaux",
           btnFavRemove: "Retirer des favoris locaux",
           personalLibHeading: "Favoris & Historique",
@@ -5467,9 +5560,9 @@ PORTAL_HTML = r"""<!doctype html>
           pillPlayNow: "AHORA",
           defaultMediaTitle: "Medio",
           liveSearchHeading: "Búsqueda en vivo (Servidor multimedia, YouTube, Twitch, SoundCloud y Karaoke)",
-          liveSearchDesc: "Busca en bibliotecas Jellyfin/catálogo, YouTube, Twitch, SoundCloud y Karaoke desde tu móvil o PC, o pega un enlace de Spotify/SoundCloud/YouTube/Twitch para reproducirlo al instante en tu sala de VRChat.",
+          liveSearchDesc: "Busca en bibliotecas Jellyfin/catálogo, YouTube, Twitch, SoundCloud y Karaoke desde tu móvil o PC, o pega un enlace de Spotify/YouTube/Twitch/RTSP/RTMP/.ts/.m3u/webstream para reproducirlo al instante en tu sala de VRChat.",
           searchDisabledNotice: "La búsqueda pública en vivo está desactivada actualmente por el administrador.",
-          liveQueryPlaceholder: "Título, serie, Karaoke, SoundCloud, YouTube, Twitch o pega Spotify/URL\u2026",
+          liveQueryPlaceholder: "Título, YouTube, Twitch o pega RTSP / RTMP / .ts / .m3u / URL\u2026",
           searchBtn: "Buscar",
           filterChipsAria: "Filtros de búsqueda",
           filterAll: "Todos",
@@ -5595,15 +5688,15 @@ PORTAL_HTML = r"""<!doctype html>
           btnCopyUrl: "Copiar URL",
           msgSlotLinkCopied: "Enlace del slot copiado: {url}",
           errCatalogLoad: "No se pudo cargar el catálogo comunitario.",
-          errInvalidMediaUrl: "Introduce una URL http:// o https:// válida (o youtube.com / twitch.tv/canal).",
+          errInvalidMediaUrl: "Introduce una URL http://, https://, rtsp:// o rtmp:// válida (o youtube.com / twitch.tv/canal).",
           msgCheckingSavingUrl: "Comprobando y guardando URL...",
           msgCatalogAlreadyExisted: "La URL ya estaba en el catálogo y se movió al principio{slot}.",
           msgCatalogSaved: "¡Guardado! Ya disponible en el catálogo de todos los mundos de VRChat{slot}.",
           errSaveFallback: "Error al guardar.",
           errSubmitNetwork: "Error de red al enviar.",
           relayDesc: "Para enlaces puntuales sin añadirlos al catálogo global: convierte una URL de YouTube, directo de Twitch o multimedia en un enlace directo alternativo para VRChat y pégalo en el campo URL del reproductor.",
-          relayUrlLabel: "URL multimedia (YouTube, directo de Twitch, enlace directo)",
-          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... o twitch.tv/canal",
+          relayUrlLabel: "URL multimedia (YouTube, Twitch, RTSP, RTMP, .ts o webstream)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... o rtsp://... / rtmp://... / twitch.tv/canal",
           relayPlatformLabel: "Plataforma de destino",
           platformPc: "PC (Estándar / 1080p)",
           platformAndroid: "Quest / Android (HTTPS H.264)",
@@ -5615,7 +5708,7 @@ PORTAL_HTML = r"""<!doctype html>
           relayOutputPlaceholder: "Pega la URL arriba...",
           btnCopyLink: "Copiar enlace",
           btnClear: "Limpiar",
-          errRelayInvalidUrl: "Introduce una URL http:// o https:// completa (o youtube.com / twitch.tv/canal).",
+          errRelayInvalidUrl: "Introduce una URL http://, https://, rtsp:// o rtmp:// completa (o youtube.com / twitch.tv/canal).",
           msgFallbackLinkCopied: "Enlace alternativo copiado — ¡pégalo ahora en tu reproductor de VRChat!",
           footerChecking: "Comprobando estado del servidor\u2026",
           footerHealthStatus: "yt-dlp {ytdlp} \u00b7 {catalog} slots de catálogo \u00b7 {serverList} slots de listas",
@@ -5658,6 +5751,17 @@ PORTAL_HTML = r"""<!doctype html>
           errPlaylistResolveNetwork: "Error de red al importar la playlist.",
           msgPlaylistQueueingAll: "Añadiendo pistas de la playlist ({done}/{total})\u2026",
           errPlaylistQueueAllNone: "No hay pistas de playlist disponibles para encolar.",
+          btnM3uImportChip: "M3U / IPTV",
+          m3uImportTitle: "Importar playlist M3U / IPTV",
+          m3uImportDesc: "Pega una playlist #EXTM3U o sube un archivo local .m3u / .m3u8 para explorar canales y enviarlos a tu sala de VRChat.",
+          m3uTextPlaceholder: "#EXTM3U\n#EXTINF:-1 group-title=\"Live\",Canal 1\nhttps://example.com/live.m3u8",
+          btnUploadM3uFile: "Subir .m3u / .m3u8",
+          btnImportM3uText: "Importar #EXTM3U",
+          errM3uEmpty: "Primero pega texto #EXTM3U o elige un archivo .m3u / .m3u8.",
+          errM3uFileRead: "No se pudo leer el archivo de playlist seleccionado.",
+          m3uFilterPlaceholder: "Filtrar canales o grupos\u2026",
+          m3uGroupAll: "Todos los grupos",
+          m3uNoMatchingChannels: "Ningún canal coincide con el filtro actual.",
           btnFavAdd: "Añadir a favoritos locales",
           btnFavRemove: "Quitar de favoritos locales",
           personalLibHeading: "Favoritos e Historial",
@@ -6184,11 +6288,43 @@ PORTAL_HTML = r"""<!doctype html>
         if (spotifyUri) {
           return "https://open.spotify.com/" + spotifyUri[1].toLowerCase() + "/" + spotifyUri[2];
         }
-        if (/^https?:\/\/\S+$/i.test(val)) return val;
+        if (/^(?:https?|rtsps?|rtmps?):\/\/\S+$/i.test(val)) return val;
         if (/^(?:(?:www\.|m\.)?twitch\.tv|(?:www\.|m\.|music\.)?youtube\.com|youtu\.be|(?:www\.|m\.|on\.)?soundcloud\.com|open\.spotify\.com)\/\S+$/i.test(val)) {
           return "https://" + val;
         }
         return "";
+      }
+
+      function isRtspUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        return Boolean(norm && /^rtsps?:\/\/\S+$/i.test(norm));
+      }
+
+      function isRtmpUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        return Boolean(norm && /^rtmps?:\/\/\S+$/i.test(norm));
+      }
+
+      function isLiveProtocolUrl(raw) {
+        return isRtspUrl(raw) || isRtmpUrl(raw);
+      }
+
+      function isMpegTsUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm || isLiveProtocolUrl(norm)) return false;
+        return /\.(?:ts|m2ts|mts)(?:[?#]|$)/i.test(norm);
+      }
+
+      function isM3uPlaylistUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm || isLiveProtocolUrl(norm)) return false;
+        return /\.m3u(?:[?#]|$)/i.test(norm);
+      }
+
+      function isM3u8Url(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm || isLiveProtocolUrl(norm)) return false;
+        return /\.m3u8(?:[?#]|$)/i.test(norm);
       }
 
       function isSoundCloudUrl(raw) {
@@ -6203,16 +6339,43 @@ PORTAL_HTML = r"""<!doctype html>
         return /^https?:\/\/open\.spotify\.com\/(?:intl-[a-z0-9-]+\/)?(track|album|playlist)\/[A-Za-z0-9]+/i.test(norm);
       }
 
+      function isYouTubeUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm) return false;
+        return /^https?:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)\//i.test(norm);
+      }
+
       function isImportablePlaylistUrl(raw) {
         var norm = normalizeMediaUrl(raw);
-        if (!norm || isSpotifyUrl(norm)) return false;
+        if (!norm || isSpotifyUrl(norm) || isLiveProtocolUrl(norm)) return false;
+        if (isM3uPlaylistUrl(norm) || isM3u8Url(norm)) return true;
         if (isSoundCloudUrl(norm)) {
           return /\/sets\/[^/?#]+/i.test(norm);
         }
-        if (/^https?:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com|youtu\.be)\//i.test(norm)) {
+        if (isYouTubeUrl(norm)) {
           return /\/playlist\b/i.test(norm) || /[?&]list=[^&#]+/i.test(norm);
         }
         return false;
+      }
+
+      function isWebStreamPreviewUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm || !/^https?:\/\//i.test(norm)) return false;
+        if (
+          isTwitchLiveUrl(norm) ||
+          isSoundCloudUrl(norm) ||
+          isSpotifyUrl(norm) ||
+          isYouTubeUrl(norm) ||
+          isM3uPlaylistUrl(norm) ||
+          isM3u8Url(norm) ||
+          isMpegTsUrl(norm)
+        ) {
+          return false;
+        }
+        if (/\.(?:mp4|m4v|webm|mkv|mov|avi|flv|mp3|ogg|wav|flac|aac|m4a|opus)(?:[?#]|$)/i.test(norm)) {
+          return false;
+        }
+        return true;
       }
 
       function isTwitchLiveUrl(raw) {
@@ -6450,6 +6613,11 @@ PORTAL_HTML = r"""<!doctype html>
       var directTwitchBadge = document.getElementById("directTwitchBadge");
       var directSoundcloudBadge = document.getElementById("directSoundcloudBadge");
       var directSpotifyBadge = document.getElementById("directSpotifyBadge");
+      var directRtspBadge = document.getElementById("directRtspBadge");
+      var directRtmpBadge = document.getElementById("directRtmpBadge");
+      var directTsBadge = document.getElementById("directTsBadge");
+      var directM3uBadge = document.getElementById("directM3uBadge");
+      var directWebBadge = document.getElementById("directWebBadge");
       var directPlaylistBadge = document.getElementById("directPlaylistBadge");
       var directSpotifyResolveBtn = document.getElementById("directSpotifyResolveBtn");
       var directPlaylistResolveBtn = document.getElementById("directPlaylistResolveBtn");
@@ -6457,6 +6625,13 @@ PORTAL_HTML = r"""<!doctype html>
       var directPlayNowBtn = document.getElementById("directPlayNowBtn");
       var directSendRoomBtn = document.getElementById("directSendRoomBtn");
       var directAddCatalogBtn = document.getElementById("directAddCatalogBtn");
+      var m3uImportToggleBtn = document.getElementById("m3uImportToggleBtn");
+      var m3uImportPanel = document.getElementById("m3uImportPanel");
+      var m3uFileInput = document.getElementById("m3uFileInput");
+      var m3uFileBtn = document.getElementById("m3uFileBtn");
+      var m3uResolveTextBtn = document.getElementById("m3uResolveTextBtn");
+      var m3uClearTextBtn = document.getElementById("m3uClearTextBtn");
+      var m3uTextInput = document.getElementById("m3uTextInput");
       var remoteMsg = document.getElementById("remoteMsg");
       var searchResults = document.getElementById("searchResults");
       var personalLibSummaryCount = document.getElementById("personalLibSummaryCount");
@@ -6956,6 +7131,28 @@ PORTAL_HTML = r"""<!doctype html>
         return "";
       }
 
+      function parsePrefillMediaUrl(rawVal) {
+        var val = String(rawVal || "").trim();
+        if (!val || val.length > 2048 || !/^(?:https?|rtsps?|rtmps?):\/\/\S+$/i.test(val)) return "";
+        try {
+          var parsed = new URL(val);
+          if (
+            (parsed.protocol === "http:" ||
+              parsed.protocol === "https:" ||
+              parsed.protocol === "rtsp:" ||
+              parsed.protocol === "rtsps:" ||
+              parsed.protocol === "rtmp:" ||
+              parsed.protocol === "rtmps:") &&
+            parsed.hostname
+          ) {
+            return val;
+          }
+        } catch (_e) {
+          return "";
+        }
+        return "";
+      }
+
       function extractFirstHttpUrl(rawText) {
         var text = String(rawText || "").trim();
         if (!text) return "";
@@ -6963,6 +7160,15 @@ PORTAL_HTML = r"""<!doctype html>
         if (!match) return "";
         var candidate = match[0].replace(/[).,;!?]+$/, "");
         return parsePrefillHttpUrl(candidate);
+      }
+
+      function extractFirstMediaUrl(rawText) {
+        var text = String(rawText || "").trim();
+        if (!text) return "";
+        var match = /(?:https?|rtsps?|rtmps?):\/\/[^\s<>"'`]+/i.exec(text);
+        if (!match) return "";
+        var candidate = match[0].replace(/[).,;!?]+$/, "");
+        return parsePrefillMediaUrl(candidate);
       }
 
       function readStoredLastRoom() {
@@ -7087,7 +7293,7 @@ PORTAL_HTML = r"""<!doctype html>
         var sharedTextParam = params.get("shared_text") || "";
         var sharedTitleParam = String(params.get("shared_title") || "").trim().slice(0, 140);
         var hasSharedParams = params.has("shared_url") || params.has("shared_text") || params.has("shared_title");
-        var extractedSharedUrl = extractFirstHttpUrl(sharedUrlParam) || extractFirstHttpUrl(sharedTextParam);
+        var extractedSharedUrl = extractFirstMediaUrl(sharedUrlParam) || extractFirstMediaUrl(sharedTextParam);
 
         if (extractedSharedUrl) {
           liveQuery.value = extractedSharedUrl;
@@ -7098,7 +7304,7 @@ PORTAL_HTML = r"""<!doctype html>
           };
           setTab("remote");
         } else if (params.has("url")) {
-          var prefillUrl = parsePrefillHttpUrl(params.get("url"));
+          var prefillUrl = parsePrefillMediaUrl(params.get("url"));
           if (prefillUrl) {
             liveQuery.value = prefillUrl;
             updateDirectUrlBar();
@@ -12015,12 +12221,18 @@ PORTAL_HTML = r"""<!doctype html>
         var tracks = Array.isArray(playlistData && playlistData.tracks) ? playlistData.tracks : [];
         var rLabel = formatRoomLabel(getSelectedRoom());
         var isSc = isSoundCloudUrl(rawUrl || "");
+        var isM3u = Boolean(
+          (playlistData && playlistData.sourceType === "m3u") ||
+          isM3uPlaylistUrl(rawUrl || "") ||
+          isM3u8Url(rawUrl || "") ||
+          String(rawUrl || "").indexOf("#EXTM3U") === 0
+        );
 
         var hdr = document.createElement("article");
         hdr.className = "spotify-header-card";
 
         var thumbBox = document.createElement("div");
-        thumbBox.className = "result-thumb " + (isSc ? "thumb-soundcloud" : "thumb-youtube");
+        thumbBox.className = "result-thumb " + (isSc ? "thumb-soundcloud" : (isM3u ? "thumb-radio" : "thumb-youtube"));
         var firstThumb = tracks.length && tracks[0] ? String(tracks[0].thumbnailUrl || "") : "";
         if (isSafeImageUrl(firstThumb)) {
           var img = document.createElement("img");
@@ -12034,7 +12246,7 @@ PORTAL_HTML = r"""<!doctype html>
           });
           thumbBox.appendChild(img);
         } else {
-          thumbBox.textContent = t("pillPlaylist");
+          thumbBox.textContent = isM3u ? "M3U" : t("pillPlaylist");
         }
         hdr.appendChild(thumbBox);
 
@@ -12049,8 +12261,8 @@ PORTAL_HTML = r"""<!doctype html>
         var badges = document.createElement("div");
         badges.className = "result-badges";
         var srcPill = document.createElement("span");
-        srcPill.className = "pill " + (isSc ? "soundcloud" : "youtube");
-        srcPill.textContent = (isSc ? "SOUNDCLOUD " : "YOUTUBE ") + t("pillPlaylist");
+        srcPill.className = "pill " + (isSc ? "soundcloud" : (isM3u ? "m3u" : "youtube"));
+        srcPill.textContent = (isSc ? "SOUNDCLOUD " : (isM3u ? "M3U " : "YOUTUBE ")) + t("pillPlaylist");
         badges.appendChild(srcPill);
 
         var cntPill = document.createElement("span");
@@ -12062,6 +12274,7 @@ PORTAL_HTML = r"""<!doctype html>
         body.appendChild(badges);
         hdr.appendChild(body);
 
+        var visibleTracks = tracks.slice();
         if (tracks.length > 0) {
           var hdrActions = document.createElement("div");
           hdrActions.className = "result-actions";
@@ -12072,7 +12285,7 @@ PORTAL_HTML = r"""<!doctype html>
           queueAllBtn.textContent = t("btnQueueAllInRoom", { room: rLabel });
           queueAllBtn.disabled = isRoomControlBlocked();
           queueAllBtn.addEventListener("click", function () {
-            queueAllPlaylistTracks(tracks, queueAllBtn);
+            queueAllPlaylistTracks(visibleTracks, queueAllBtn);
           });
           hdrActions.appendChild(queueAllBtn);
           activePlaylistQueueAllBtns.push(queueAllBtn);
@@ -12089,29 +12302,120 @@ PORTAL_HTML = r"""<!doctype html>
           return;
         }
 
-        for (var i = 0; i < tracks.length; i++) {
-          var tr = tracks[i] || {};
-          var mapped = {
-            url: tr.url || "",
-            title: tr.title || tr.url || t("defaultUnknownTitle"),
-            artist: tr.artist || "",
-            subtitle: tr.artist || "",
-            mediaType: tr.mediaType || (isSc ? "audio" : "video"),
-            itemType: tr.mediaType || (isSc ? "audio" : "video"),
-            duration: Number(tr.duration || 0) || 0,
-            thumbnailUrl: tr.thumbnailUrl || "",
-            source: isSc ? "soundcloud" : "youtube",
-            sourceName: isSc ? "SoundCloud" : "YouTube"
-          };
-          searchResults.appendChild(buildFlatResultCardElement(mapped, rLabel));
+        var groups = [];
+        var seenGroups = {};
+        for (var g = 0; g < tracks.length; g++) {
+          var gName = String((tracks[g] && (tracks[g].channelGroup || tracks[g].artist)) || "").trim();
+          if (gName && !Object.prototype.hasOwnProperty.call(seenGroups, gName)) {
+            seenGroups[gName] = true;
+            groups.push(gName);
+          }
         }
+
+        var trackListWrap = document.createElement("div");
+        trackListWrap.className = "results-grid";
+        trackListWrap.style.marginTop = "0";
+
+        var selectedGroup = "";
+        var filterQuery = "";
+
+        function renderFilteredPlaylistTracks() {
+          clearNode(trackListWrap);
+          visibleTracks = [];
+          var qLow = filterQuery.toLowerCase();
+          for (var i = 0; i < tracks.length; i++) {
+            var tr = tracks[i] || {};
+            var trGroup = String(tr.channelGroup || tr.artist || "").trim();
+            var trTitle = String(tr.title || tr.url || "");
+            if (selectedGroup && trGroup !== selectedGroup) continue;
+            if (qLow && trTitle.toLowerCase().indexOf(qLow) === -1 && trGroup.toLowerCase().indexOf(qLow) === -1) continue;
+            visibleTracks.push(tr);
+            var rawDur = tr.durationSeconds !== undefined ? tr.durationSeconds : tr.duration;
+            var mapped = {
+              url: tr.url || "",
+              title: trTitle || t("defaultUnknownTitle"),
+              artist: trGroup,
+              subtitle: trGroup,
+              mediaType: tr.mediaType || (isSc ? "audio" : (isM3u ? "live" : "video")),
+              itemType: tr.mediaType || (isSc ? "audio" : (isM3u ? "live" : "video")),
+              duration: Number(rawDur || 0) || 0,
+              thumbnailUrl: tr.thumbnailUrl || "",
+              source: isSc ? "soundcloud" : (isM3u ? "m3u" : "youtube"),
+              sourceName: isSc ? "SoundCloud" : (isM3u ? (trGroup || "M3U") : "YouTube")
+            };
+            trackListWrap.appendChild(buildFlatResultCardElement(mapped, rLabel));
+          }
+          cntPill.textContent = visibleTracks.length === 1
+            ? t("spotifyTrackCountOne")
+            : t("spotifyTrackCountMany", { count: visibleTracks.length });
+          if (!visibleTracks.length) {
+            var noMatch = document.createElement("p");
+            noMatch.className = "empty-state";
+            noMatch.textContent = t("m3uNoMatchingChannels");
+            trackListWrap.appendChild(noMatch);
+          }
+        }
+
+        if (isM3u || groups.length > 0 || tracks.length > 6) {
+          var filterBar = document.createElement("div");
+          filterBar.className = "playlist-filter-bar";
+
+          var filterInput = document.createElement("input");
+          filterInput.type = "search";
+          filterInput.setAttribute("data-role", "playlist-filter-input");
+          filterInput.placeholder = t("m3uFilterPlaceholder");
+          filterInput.addEventListener("input", function () {
+            filterQuery = String(filterInput.value || "").trim();
+            renderFilteredPlaylistTracks();
+          });
+          filterBar.appendChild(filterInput);
+
+          if (groups.length > 0) {
+            var chipWrap = document.createElement("div");
+            chipWrap.className = "chips";
+            chipWrap.style.marginTop = "0";
+            var groupBtns = [];
+
+            function makeGroupChip(label, val) {
+              var cBtn = document.createElement("button");
+              cBtn.type = "button";
+              cBtn.className = "chip" + (val === "" ? " active" : "");
+              cBtn.textContent = label;
+              cBtn.addEventListener("click", function () {
+                selectedGroup = val;
+                for (var b = 0; b < groupBtns.length; b++) {
+                  groupBtns[b].classList.toggle("active", groupBtns[b].getAttribute("data-group") === val);
+                }
+                renderFilteredPlaylistTracks();
+              });
+              cBtn.setAttribute("data-group", val);
+              groupBtns.push(cBtn);
+              chipWrap.appendChild(cBtn);
+            }
+
+            makeGroupChip(t("m3uGroupAll"), "");
+            for (var gi = 0; gi < Math.min(groups.length, 24); gi++) {
+              makeGroupChip(groups[gi], groups[gi]);
+            }
+            filterBar.appendChild(chipWrap);
+          }
+
+          searchResults.appendChild(filterBar);
+        }
+
+        searchResults.appendChild(trackListWrap);
+        renderFilteredPlaylistTracks();
       }
 
-      function resolvePlaylistUrl(playlistUrl) {
+      function executePlaylistResolveRequest(reqBody, displayLabel) {
         var seq = ++lastSearchSeq;
         if (directPlaylistResolveBtn) {
           directPlaylistResolveBtn.disabled = true;
           directPlaylistResolveBtn.textContent = t("btnResolving");
+        }
+        if (m3uResolveTextBtn) {
+          m3uResolveTextBtn.disabled = true;
+          m3uResolveTextBtn.textContent = t("btnResolving");
         }
         liveSearchBtn.disabled = true;
         lastSearchSummary = { kind: "none", count: 0, warnings: [] };
@@ -12122,7 +12426,7 @@ PORTAL_HTML = r"""<!doctype html>
         fetch("/api/v1/playlist/resolve", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: playlistUrl })
+          body: JSON.stringify(reqBody)
         })
           .then(readJsonSafe)
           .then(function (res) {
@@ -12132,11 +12436,15 @@ PORTAL_HTML = r"""<!doctype html>
               directPlaylistResolveBtn.disabled = false;
               directPlaylistResolveBtn.textContent = t("btnImportPlaylist");
             }
+            if (m3uResolveTextBtn) {
+              m3uResolveTextBtn.disabled = false;
+              m3uResolveTextBtn.textContent = t("btnImportM3uText");
+            }
             if (res.status >= 200 && res.status < 300 && res.body) {
               var trList = Array.isArray(res.body.tracks) ? res.body.tracks : [];
               lastSearchSummary = { kind: "playlist", count: trList.length, warnings: [] };
               updateSearchSummaryMsg();
-              renderPlaylistImport(res.body, playlistUrl);
+              renderPlaylistImport(res.body, displayLabel);
             } else {
               lastSearchSummary = { kind: "none", count: 0, warnings: [] };
               remoteMsg.className = "msg err";
@@ -12154,10 +12462,28 @@ PORTAL_HTML = r"""<!doctype html>
               directPlaylistResolveBtn.disabled = false;
               directPlaylistResolveBtn.textContent = t("btnImportPlaylist");
             }
+            if (m3uResolveTextBtn) {
+              m3uResolveTextBtn.disabled = false;
+              m3uResolveTextBtn.textContent = t("btnImportM3uText");
+            }
             lastSearchSummary = { kind: "none", count: 0, warnings: [] };
             remoteMsg.className = "msg err";
             remoteMsg.textContent = t("errPlaylistResolveNetwork");
           });
+      }
+
+      function resolvePlaylistUrl(playlistUrl) {
+        executePlaylistResolveRequest({ url: playlistUrl }, playlistUrl);
+      }
+
+      function resolveM3uText(m3uText, sourceLabel) {
+        var cleanText = String(m3uText || "").trim();
+        if (!cleanText) {
+          remoteMsg.className = "msg err";
+          remoteMsg.textContent = t("errM3uEmpty");
+          return;
+        }
+        executePlaylistResolveRequest({ m3uText: cleanText }, sourceLabel || "#EXTM3U");
       }
 
       function resolveSpotifyUrl(spotifyUrl) {
@@ -12341,8 +12667,16 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function detectDirectMediaType(normUrl) {
-        if (isTwitchLiveUrl(normUrl)) return "live";
-        if (isSoundCloudUrl(normUrl) || isSpotifyUrl(normUrl)) return "audio";
+        if (isTwitchLiveUrl(normUrl) || isLiveProtocolUrl(normUrl) || isMpegTsUrl(normUrl) || isM3u8Url(normUrl)) {
+          return "live";
+        }
+        if (
+          isSoundCloudUrl(normUrl) ||
+          isSpotifyUrl(normUrl) ||
+          /\.(?:mp3|ogg|wav|flac|aac|m4a|opus)(?:[?#]|$)/i.test(String(normUrl || ""))
+        ) {
+          return "audio";
+        }
         return "auto";
       }
 
@@ -12352,11 +12686,21 @@ PORTAL_HTML = r"""<!doctype html>
           var twitchLive = isTwitchLiveUrl(norm);
           var soundcloud = isSoundCloudUrl(norm);
           var spotify = isSpotifyUrl(norm);
+          var rtsp = isRtspUrl(norm);
+          var rtmp = isRtmpUrl(norm);
+          var mpegts = isMpegTsUrl(norm);
+          var m3u = isM3uPlaylistUrl(norm);
+          var webPreview = isWebStreamPreviewUrl(norm);
           var importablePlaylist = isImportablePlaylistUrl(norm);
           directTwitchBadge.classList.toggle("hidden", !twitchLive);
           if (directSoundcloudBadge) directSoundcloudBadge.classList.toggle("hidden", !soundcloud);
           if (directSpotifyBadge) directSpotifyBadge.classList.toggle("hidden", !spotify);
-          if (directPlaylistBadge) directPlaylistBadge.classList.toggle("hidden", !importablePlaylist);
+          if (directRtspBadge) directRtspBadge.classList.toggle("hidden", !rtsp);
+          if (directRtmpBadge) directRtmpBadge.classList.toggle("hidden", !rtmp);
+          if (directTsBadge) directTsBadge.classList.toggle("hidden", !mpegts);
+          if (directM3uBadge) directM3uBadge.classList.toggle("hidden", !m3u);
+          if (directWebBadge) directWebBadge.classList.toggle("hidden", !webPreview);
+          if (directPlaylistBadge) directPlaylistBadge.classList.toggle("hidden", !importablePlaylist || m3u);
           if (directSpotifyResolveBtn) directSpotifyResolveBtn.classList.toggle("hidden", !spotify);
           if (directPlaylistResolveBtn) directPlaylistResolveBtn.classList.toggle("hidden", !importablePlaylist);
           directUrlPreview.textContent = norm;
@@ -12365,11 +12709,59 @@ PORTAL_HTML = r"""<!doctype html>
           directTwitchBadge.classList.add("hidden");
           if (directSoundcloudBadge) directSoundcloudBadge.classList.add("hidden");
           if (directSpotifyBadge) directSpotifyBadge.classList.add("hidden");
+          if (directRtspBadge) directRtspBadge.classList.add("hidden");
+          if (directRtmpBadge) directRtmpBadge.classList.add("hidden");
+          if (directTsBadge) directTsBadge.classList.add("hidden");
+          if (directM3uBadge) directM3uBadge.classList.add("hidden");
+          if (directWebBadge) directWebBadge.classList.add("hidden");
           if (directPlaylistBadge) directPlaylistBadge.classList.add("hidden");
           if (directSpotifyResolveBtn) directSpotifyResolveBtn.classList.add("hidden");
           if (directPlaylistResolveBtn) directPlaylistResolveBtn.classList.add("hidden");
           directUrlBar.classList.add("hidden");
         }
+      }
+
+      if (m3uImportToggleBtn && m3uImportPanel) {
+        m3uImportToggleBtn.addEventListener("click", function () {
+          var willShow = m3uImportPanel.classList.contains("hidden");
+          m3uImportPanel.classList.toggle("hidden", !willShow);
+          m3uImportToggleBtn.classList.toggle("active", willShow);
+          m3uImportToggleBtn.setAttribute("aria-expanded", willShow ? "true" : "false");
+        });
+      }
+
+      if (m3uFileBtn && m3uFileInput) {
+        m3uFileBtn.addEventListener("click", function () {
+          m3uFileInput.click();
+        });
+        m3uFileInput.addEventListener("change", function () {
+          var file = m3uFileInput.files && m3uFileInput.files[0];
+          if (!file || typeof FileReader === "undefined") return;
+          var reader = new FileReader();
+          reader.onload = function () {
+            var content = String(reader.result || "");
+            if (m3uTextInput) m3uTextInput.value = content;
+            resolveM3uText(content, file.name || "#EXTM3U");
+          };
+          reader.onerror = function () {
+            remoteMsg.className = "msg err";
+            remoteMsg.textContent = t("errM3uFileRead");
+          };
+          reader.readAsText(file);
+        });
+      }
+
+      if (m3uResolveTextBtn) {
+        m3uResolveTextBtn.addEventListener("click", function () {
+          resolveM3uText(m3uTextInput ? m3uTextInput.value : "", "#EXTM3U");
+        });
+      }
+
+      if (m3uClearTextBtn) {
+        m3uClearTextBtn.addEventListener("click", function () {
+          if (m3uTextInput) m3uTextInput.value = "";
+          if (m3uFileInput) m3uFileInput.value = "";
+        });
       }
 
       if (directSpotifyResolveBtn) {
@@ -12391,6 +12783,10 @@ PORTAL_HTML = r"""<!doctype html>
       directPlayNowBtn.addEventListener("click", function () {
         var norm = normalizeMediaUrl(liveQuery.value);
         if (!norm) return;
+        if (isM3uPlaylistUrl(norm)) {
+          resolvePlaylistUrl(norm);
+          return;
+        }
         var mt = detectDirectMediaType(norm);
         sendToRoom({ url: norm, title: "", artist: "", mediaType: mt, duration: 0, thumbnailUrl: "" }, directPlayNowBtn, remoteMsg, true);
       });
@@ -12398,8 +12794,29 @@ PORTAL_HTML = r"""<!doctype html>
       directSendRoomBtn.addEventListener("click", function () {
         var norm = normalizeMediaUrl(liveQuery.value);
         if (!norm) return;
+        if (isM3uPlaylistUrl(norm)) {
+          resolvePlaylistUrl(norm);
+          return;
+        }
         var mt = detectDirectMediaType(norm);
         sendToRoom({ url: norm, title: "", artist: "", mediaType: mt, duration: 0, thumbnailUrl: "" }, directSendRoomBtn, remoteMsg, false);
+      });
+
+      liveQuery.addEventListener("paste", function (ev) {
+        var clip = ev && ev.clipboardData && typeof ev.clipboardData.getData === "function"
+          ? String(ev.clipboardData.getData("text/plain") || "")
+          : "";
+        if (!clip) return;
+        if (/^#EXTM3U\b/im.test(clip) || (/^#EXTINF:/im.test(clip) && clip.indexOf("\n") !== -1)) {
+          if (typeof ev.preventDefault === "function") ev.preventDefault();
+          if (m3uImportPanel) m3uImportPanel.classList.remove("hidden");
+          if (m3uImportToggleBtn) {
+            m3uImportToggleBtn.classList.add("active");
+            m3uImportToggleBtn.setAttribute("aria-expanded", "true");
+          }
+          if (m3uTextInput) m3uTextInput.value = clip;
+          resolveM3uText(clip, "#EXTM3U");
+        }
       });
 
       directAddCatalogBtn.addEventListener("click", function () {

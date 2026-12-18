@@ -125,6 +125,9 @@ from .resolver import (
     ResolvedStream,
     infer_media_type_hint,
     is_direct_media_url,
+    is_live_protocol_url,
+    is_m3u_playlist_url,
+    is_mpegts_url,
     validate_netscape_cookies,
 )
 from .rooms import (
@@ -172,6 +175,8 @@ MAX_QUEUED_PREWARM_TASKS = 32
 PLAYLIST_RESOLVE_CACHE_TTL_SECONDS = 600.0  # 10 minutes
 MAX_PLAYLIST_CACHE_ENTRIES = 128
 MAX_PLAYLIST_RESOLVE_ITEMS = 30
+MAX_M3U_RESOLVE_ITEMS = 256
+MAX_LIVE_RESTREAM_TRACKED_KEYS = 2048
 MAX_BRANDING_IMAGE_BYTES = 2 * 1024 * 1024  # 2 MB decoded ceiling
 MAX_BRANDING_WIDTH = 1920
 MAX_BRANDING_HEIGHT = 1080
@@ -190,7 +195,8 @@ _DATA_URI_IMAGE_RE = re.compile(r"^data:image/[a-z0-9.+-]+;base64,", re.IGNORECA
 
 
 class PlaylistResolveRequest(BaseModel):
-    url: str = Field(min_length=8, max_length=2048)
+    url: str | None = Field(default=None, max_length=2048)
+    m3uText: str | None = Field(default=None, max_length=512_000)
 
 
 class BrandingUploadRequest(BaseModel):
@@ -828,6 +834,7 @@ class AppRuntime:
         )
         self.idle_branding_path: Path = self.global_branding.image_path
         self._playlist_cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
+        self._live_restream_job_keys: OrderedDict[str, None] = OrderedDict()
         self._community_playcount_dirty: bool = False
         self._last_playcount_flush_mono: float = time.monotonic()
         self.enable_background_tasks = enable_background_tasks
@@ -858,6 +865,14 @@ class AppRuntime:
         self._http_client: httpx.AsyncClient | None = http_client
         self._last_ytdlp_version: str = self.updater.detect_version_sync()
         self.sync_room_auto_dj_defaults()
+
+    def register_live_restream_job_key(self, job_key: str) -> None:
+        if not job_key:
+            return
+        self._live_restream_job_keys[job_key] = None
+        self._live_restream_job_keys.move_to_end(job_key)
+        while len(self._live_restream_job_keys) > MAX_LIVE_RESTREAM_TRACKED_KEYS:
+            self._live_restream_job_keys.popitem(last=False)
 
     def sync_room_auto_dj_defaults(self) -> None:
         self.room_manager.configure_global_auto_dj(
@@ -1459,6 +1474,65 @@ def _respond_hls_stream(
     return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
 
 
+async def _maybe_live_restream_response(
+    runtime: AppRuntime,
+    request: Request,
+    *,
+    stream_url: str,
+    content_type: str = "",
+    media_type: MediaType = "live",
+    platform: Platform = "pc",
+) -> Response | None:
+    """Route RTSP/RTMP, MPEG-TS, and FLV live streams through ffmpeg HLS restreamer when required."""
+    ct_clean = (content_type or "").split(";", 1)[0].strip().lower()
+    is_live_proto = is_live_protocol_url(stream_url)
+    is_ts_source = is_mpegts_url(stream_url) or ct_clean == "video/mp2t"
+    is_flv_live = ct_clean == "video/x-flv"
+    if not (is_live_proto or is_ts_source or is_flv_live):
+        return None
+
+    if not runtime.settings.enableLiveRestream:
+        return _error_response(
+            400,
+            "INVALID_URL",
+            "Live restreaming (RTSP/RTMP/MPEG-TS) is disabled on this server.",
+        )
+
+    target_h = (
+        runtime.settings.maxVideoHeightMobile
+        if platform in ("android", "ios")
+        else min(1080, runtime.settings.maxVideoHeightPc)
+    )
+    try:
+        job = await runtime.transcode_manager.ensure_live_restream_job(
+            stream_url,
+            target_height=target_h,
+            is_ts_source=is_ts_source,
+            settings=runtime.settings,
+        )
+    except TranscodeBusyError as exc:
+        return _error_response(503, "RATE_LIMITED", str(exc))
+    except TranscodeError as exc:
+        code: ErrorCode = "INVALID_URL" if exc.status_code == 400 else "UPSTREAM_UNAVAILABLE"
+        return _error_response(exc.status_code, code, str(exc))
+
+    runtime.register_live_restream_job_key(job.job_key)
+    runtime.analytics.record_transcode(vocal_reduce=False)
+    live_hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{job.job_key}/index.m3u8"
+    resp_media_type: MediaType = (
+        "live" if job.is_live else ("audio" if media_type == "audio" else "video")
+    )
+    return RedirectResponse(
+        url=live_hls_url,
+        status_code=302,
+        headers={
+            "Cache-Control": "no-store",
+            "X-VRVideo-Media-Type": resp_media_type,
+            "X-VRVideo-Transcode": "live-hls",
+        },
+    )
+
+
 async def _proxy_stream_response(
     runtime: AppRuntime,
     resolved: ResolvedStream,
@@ -1681,6 +1755,18 @@ async def _resolve_and_respond_media(
                 error_message=f"{exc}\n{exc.stderr}",
             )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
+
+    # Live Restream (RTSP / RTMP / MPEG-TS / HTTP-TS / FLV -> HLS for PC, Quest & iOS)
+    live_restream_resp = await _maybe_live_restream_response(
+        runtime,
+        request,
+        stream_url=resolved.stream_url,
+        content_type=resolved.content_type,
+        media_type=resolved.media_type,
+        platform=platform,
+    )
+    if live_restream_resp is not None:
+        return live_restream_resp
 
     # Opt-in Karaoke Vocal Reduction & Audio DSP (pitch, playback speed, loudnorm; fail-open on error)
     if not resolved.is_live:
@@ -2196,6 +2282,7 @@ def create_app(
                 blocked_domains=runtime.settings.blockedDomains or None,
                 dns_resolver=runtime.resolver._dns_resolver,
                 resolve_dns=runtime.resolver._resolve_dns,
+                allow_live_schemes=True,
             )
         except UnsafeUrlError as exc:
             return _error_response(400, "INVALID_URL", str(exc))
@@ -2334,6 +2421,7 @@ def create_app(
             "subtitlesEnabled": runtime.settings.enableSubtitles,
             "sponsorBlockEnabled": runtime.settings.enableSponsorBlock,
             "mobileTranscodeEnabled": runtime.settings.enableMobileTranscode,
+            "liveRestreamEnabled": runtime.settings.enableLiveRestream,
             "abandonedRoomClearMinutes": runtime.settings.abandonedRoomClearMinutes,
             "enableSpotifyBridge": runtime.settings.enableSpotifyBridge,
             "enableKaraokeLyrics": runtime.settings.enableKaraokeLyrics,
@@ -2821,20 +2909,33 @@ def create_app(
         if not runtime.search_rate_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Playlist resolve rate limit exceeded. Please retry shortly.")
 
-        try:
-            validated_url = await validate_external_url_async(
-                body.url,
-                allowed_domains=runtime.settings.allowedDomains or None,
-                blocked_domains=runtime.settings.blockedDomains or None,
-                dns_resolver=runtime.resolver._dns_resolver,
-                resolve_dns=runtime.resolver._resolve_dns,
-            )
-        except UnsafeUrlError as exc:
-            return _error_response(400, "INVALID_URL", str(exc))
+        raw_url = (body.url or "").strip()
+        raw_m3u = (body.m3uText or "").strip()
+        if not raw_url and not raw_m3u:
+            return _error_response(400, "INVALID_URL", "Either 'url' or 'm3uText' must be provided.")
+
+        validated_url = ""
+        if raw_url:
+            try:
+                validated_url = await validate_external_url_async(
+                    raw_url,
+                    allowed_domains=runtime.settings.allowedDomains or None,
+                    blocked_domains=runtime.settings.blockedDomains or None,
+                    dns_resolver=runtime.resolver._dns_resolver,
+                    resolve_dns=runtime.resolver._resolve_dns,
+                    allow_live_schemes=True,
+                )
+            except UnsafeUrlError as exc:
+                return _error_response(400, "INVALID_URL", str(exc))
 
         allow_fp = ",".join(sorted(d.strip().lower() for d in runtime.settings.allowedDomains if d.strip()))
         block_fp = ",".join(sorted(d.strip().lower() for d in runtime.settings.blockedDomains if d.strip()))
-        cache_key = f"{validated_url}|A:{allow_fp}|B:{block_fp}"
+        if raw_m3u:
+            m3u_hash = hashlib.sha256(raw_m3u.encode("utf-8")).hexdigest()
+            cache_key = f"m3u:{m3u_hash}|base:{validated_url}|A:{allow_fp}|B:{block_fp}"
+        else:
+            cache_key = f"{validated_url}|A:{allow_fp}|B:{block_fp}"
+
         now_mono = time.monotonic()
         expired_keys = [k for k, (exp, _) in runtime._playlist_cache.items() if exp <= now_mono]
         for k in expired_keys:
@@ -2845,31 +2946,56 @@ def create_app(
             runtime._playlist_cache.move_to_end(cache_key)
             return JSONResponse(content=cached[1], headers={"Cache-Control": "no-store"})
 
+        is_m3u_url = bool(
+            validated_url
+            and (is_m3u_playlist_url(validated_url) or (urlparse(validated_url).path or "").lower().endswith(".m3u8"))
+        )
+        max_items = MAX_M3U_RESOLVE_ITEMS if (raw_m3u or is_m3u_url) else MAX_PLAYLIST_RESOLVE_ITEMS
+
         try:
-            entries = await runtime.resolver.expand_playlist(
-                validated_url,
-                runtime.settings,
-                max_items=MAX_PLAYLIST_RESOLVE_ITEMS,
-            )
+            if raw_m3u:
+                entries = await runtime.resolver.expand_m3u_playlist_text(
+                    raw_m3u,
+                    runtime.settings,
+                    base_url=validated_url,
+                    max_items=max_items,
+                )
+            else:
+                entries = await runtime.resolver.expand_playlist(
+                    validated_url,
+                    runtime.settings,
+                    max_items=max_items,
+                )
         except UnsafeUrlError as exc:
             return _error_response(400, "INVALID_URL", str(exc))
         except ExtractionError as exc:
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
-        tracks = [
-            {
-                "url": entry.url,
-                "title": entry.title,
-                "artist": entry.artist,
-                "duration": round(float(entry.duration or 0.0), 2),
-                "mediaType": entry.mediaType or "video",
-                "thumbnailUrl": entry.thumbnailUrl,
-            }
-            for entry in entries[:MAX_PLAYLIST_RESOLVE_ITEMS]
-        ]
+        tracks = []
+        for entry in entries[:max_items]:
+            dur = round(float(entry.duration or 0.0), 2)
+            grp = (entry.artist or "").strip()
+            tracks.append(
+                {
+                    "url": entry.url,
+                    "title": entry.title,
+                    "artist": entry.artist,
+                    "channelGroup": grp,
+                    "duration": dur,
+                    "durationSeconds": dur,
+                    "mediaType": entry.mediaType or "video",
+                    "thumbnailUrl": entry.thumbnailUrl,
+                }
+            )
+        source_type = (
+            "m3u"
+            if (raw_m3u or is_m3u_playlist_url(validated_url) or (is_m3u_url and len(tracks) > 1))
+            else "playlist"
+        )
         response_payload: dict[str, Any] = {
             "ok": True,
             "url": validated_url,
+            "sourceType": source_type,
             "count": len(tracks),
             "tracks": tracks,
         }
@@ -3136,6 +3262,7 @@ def create_app(
                 blocked_domains=runtime.settings.blockedDomains or None,
                 dns_resolver=runtime.resolver._dns_resolver,
                 resolve_dns=runtime.resolver._resolve_dns,
+                allow_live_schemes=True,
             )
         except UnsafeUrlError as exc:
             return _error_response(400, "INVALID_URL", str(exc))
@@ -4578,7 +4705,15 @@ def create_app(
 
     @app.api_route("/api/v1/transcode/{job_key}/{filename}", methods=["GET", "HEAD"])
     async def serve_transcoded_hls_asset(job_key: str, filename: str, request: Request) -> Response:
-        if not (
+        job = runtime.transcode_manager._jobs.get(job_key)
+        is_live_restream_job = bool(
+            (job is not None and job.is_live)
+            or (job_key in runtime._live_restream_job_keys)
+        )
+        if is_live_restream_job:
+            if not runtime.settings.enableLiveRestream:
+                return _error_response(403, "INVALID_URL", "Live restreaming is disabled on this server.")
+        elif not (
             runtime.settings.enableMobileTranscode
             or runtime.settings.enableVocalReduction
             or runtime.settings.enableAudioDsp
@@ -4841,6 +4976,17 @@ def create_app(
             )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
+        live_restream_resp = await _maybe_live_restream_response(
+            runtime,
+            request,
+            stream_url=resolved.stream_url,
+            content_type=resolved.content_type,
+            media_type=resolved.media_type,
+            platform=typed_platform,
+        )
+        if live_restream_resp is not None:
+            return live_restream_resp
+
         if is_hls_resolved(resolved):
             return _respond_hls_stream(
                 runtime,
@@ -5030,9 +5176,20 @@ def create_app(
                     blocked_domains=runtime.settings.blockedDomains or None,
                     dns_resolver=runtime.resolver._dns_resolver,
                     resolve_dns=runtime.resolver._resolve_dns,
+                    allow_live_schemes=True,
                 )
             except UnsafeUrlError as exc:
                 return _error_response(400, "INVALID_URL", str(exc))
+
+            live_restream_resp = await _maybe_live_restream_response(
+                runtime,
+                request,
+                stream_url=validated_pull,
+                media_type="live",
+                platform="android",
+            )
+            if live_restream_resp is not None:
+                return live_restream_resp
 
             out_headers = {
                 "Cache-Control": "no-store, max-age=0",
@@ -5112,6 +5269,7 @@ def create_app(
                     blocked_domains=runtime.settings.blockedDomains or None,
                     dns_resolver=runtime.resolver._dns_resolver,
                     resolve_dns=runtime.resolver._resolve_dns,
+                    allow_live_schemes=True,
                 )
             except UnsafeUrlError as exc:
                 return _error_response(400, "INVALID_URL", str(exc))
