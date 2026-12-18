@@ -71,7 +71,7 @@ if "serverLists" in data:
             sid = str(sl.get("id", ""))
             stitle = str(sl.get("title", "")).strip()
             skind = str(sl.get("kind", "jellyfin"))
-            if not PLAYLIST_ID_RE.match(sid) or not stitle or len(stitle) > 120 or skind not in ("jellyfin", "json_catalog", "manual"):
+            if not PLAYLIST_ID_RE.match(sid) or not stitle or len(stitle) > 120 or skind not in ("jellyfin", "plex", "subsonic", "json_catalog", "m3u_catalog", "manual"):
                 errors.append(
                     {"field": "serverLists", "parameter": f"serverLists[{idx}]", "value": sid, "error": "server_lists_invalid"}
                 )

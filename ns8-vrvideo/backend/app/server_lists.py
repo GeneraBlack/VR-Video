@@ -41,6 +41,11 @@ JELLYFIN_PAGE_BATCH = 200
 UI_ROW_ALIGNMENT = 8
 _SERIES_EPISODE_RE = re.compile(r"^(.*?)\s+S(\d{1,2})E(\d{1,3})\b", re.IGNORECASE)
 _SEASON_EPISODE_CODE_RE = re.compile(r"\bS(\d{1,2})E(\d{1,3})\b", re.IGNORECASE)
+_M3U_ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"')
+_SOMAFM_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+_CATALOG_FETCH_HEADERS: dict[str, str] = {
+    "User-Agent": "VR-Video/2.9.0",
+}
 _MEDIA_TYPE_TO_INT: dict[str, int] = {
     "video": 0,
     "audio": 1,
@@ -112,14 +117,178 @@ def _format_duration_minutes(seconds: float) -> str:
     return f"{mins}m"
 
 
+def _origin_from_url(url: str) -> str:
+    try:
+        parts = urlsplit((url or "").strip())
+    except ValueError:
+        return ""
+    if parts.scheme in ("http", "https") and parts.netloc:
+        return f"{parts.scheme}://{parts.netloc}"
+    return ""
+
+
+def _resolve_catalog_thumb_url(raw_thumb: str, source_origin: str = "") -> str:
+    clean = str(raw_thumb or "").strip()
+    if not clean:
+        return ""
+    low = clean.lower()
+    if low.startswith(("http://", "https://")):
+        return clean[:2048]
+    if clean.startswith("/") and source_origin:
+        return f"{source_origin}{clean}"[:2048]
+    return ""
+
+
+def _split_extinf_meta_and_title(extinf_payload: str) -> tuple[str, str]:
+    """Split `#EXTINF:...` metadata from the trailing channel title, ignoring commas inside quotes."""
+    in_quotes = False
+    split_idx = -1
+    for idx, ch in enumerate(extinf_payload):
+        if ch == '"':
+            in_quotes = not in_quotes
+        elif ch == "," and not in_quotes:
+            split_idx = idx
+    if split_idx >= 0:
+        return extinf_payload[:split_idx], extinf_payload[split_idx + 1 :].strip()
+    return extinf_payload, ""
+
+
+def parse_m3u_catalog(
+    text: str,
+    *,
+    default_media_type: MediaType | None = None,
+    audio_extensions: list[str] | None = None,
+    max_items: int = MAX_WEB_CATALOG_PER_LIST,
+) -> list[ServerListEntrySource]:
+    """Parse M3U / M3U8 IPTV and radio playlists (`#EXTM3U`, `#EXTINF`, `#EXTGRP`) into server-list entries."""
+    out: list[ServerListEntrySource] = []
+    seen_urls: set[str] = set()
+    pending_title = ""
+    pending_group = ""
+    pending_country = ""
+    pending_logo = ""
+    pending_duration = 0.0
+    pending_radio = False
+    cap = max(1, min(int(max_items), MAX_WEB_CATALOG_PER_LIST))
+
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            upper = line.upper()
+            if upper.startswith("#EXTINF:"):
+                payload = line[8:].strip()
+                meta_part, display_title = _split_extinf_meta_and_title(payload)
+                attrs = {k.lower(): v.strip() for k, v in _M3U_ATTR_RE.findall(meta_part)}
+
+                # Leading duration token before attributes/spaces (e.g. `-1`, `0`, `120`)
+                dur_token = meta_part.split(None, 1)[0].strip() if meta_part.strip() else ""
+                try:
+                    dur_val = float(dur_token)
+                    pending_duration = dur_val if dur_val > 0 else 0.0
+                except ValueError:
+                    pending_duration = 0.0
+
+                pending_logo = attrs.get("tvg-logo", "") or attrs.get("logo", "")
+                pending_group = attrs.get("group-title", "") or pending_group
+                pending_country = attrs.get("tvg-country", "")
+                pending_radio = attrs.get("radio", "").lower() in ("true", "1", "yes")
+                pending_title = display_title or attrs.get("tvg-name", "") or attrs.get("tvg-id", "")
+            elif upper.startswith("#EXTGRP:"):
+                grp = line[8:].strip()
+                if grp:
+                    pending_group = grp
+            continue
+
+        url = line
+        if not url.lower().startswith(("http://", "https://")) or url in seen_urls:
+            pending_title = ""
+            pending_group = ""
+            pending_country = ""
+            pending_logo = ""
+            pending_duration = 0.0
+            pending_radio = False
+            continue
+        seen_urls.add(url)
+
+        title = (pending_title or url).strip()[:160]
+        sub_parts = [p for p in (pending_group[:80], pending_country[:24]) if p]
+        subtitle = " · ".join(sub_parts)[:160]
+        thumb_url = _resolve_catalog_thumb_url(pending_logo)
+
+        if default_media_type is not None:
+            media_type: MediaType = default_media_type
+        elif pending_radio:
+            media_type = "audio"
+        else:
+            detected = detect_media_type_from_url(url, audio_extensions)
+            path_low = urlsplit(url).path.lower()
+            if detected == "audio":
+                media_type = "audio"
+            elif path_low.endswith((".mp4", ".m4v", ".webm", ".mkv", ".mov")):
+                media_type = "video"
+            else:
+                media_type = "live"
+
+        out.append(
+            ServerListEntrySource(
+                url=url,
+                title=title,
+                subtitle=subtitle,
+                duration=pending_duration,
+                mediaType=media_type,
+                preferredBackend="auto",
+                thumbnailUrl=thumb_url,
+                hasSubtitles=False,
+            )
+        )
+
+        pending_title = ""
+        pending_group = ""
+        pending_country = ""
+        pending_logo = ""
+        pending_duration = 0.0
+        pending_radio = False
+        if len(out) >= cap:
+            break
+
+    return out
+
+
+def _extract_somafm_entry_url(raw: dict[str, Any]) -> tuple[str, bool]:
+    """Resolve a direct playable SomaFM MP3 stream URL from a SomaFM `channels.json` item."""
+    playlists = raw.get("playlists")
+    if not isinstance(playlists, list):
+        return "", False
+    cid = str(raw.get("id") or "").strip().lower()
+    pls_fallback = ""
+    for pl in playlists:
+        if not isinstance(pl, dict):
+            continue
+        u = str(pl.get("url") or "").strip()
+        if not u.lower().startswith(("http://", "https://")):
+            continue
+        fmt = str(pl.get("format") or "").strip().lower()
+        if not u.lower().endswith((".pls", ".m3u")) and fmt in ("mp3", "aac", "aacp"):
+            return u, True
+        if fmt == "mp3" and not pls_fallback:
+            pls_fallback = u
+    if _SOMAFM_ID_RE.match(cid) and "somafm.com" in pls_fallback.lower():
+        return f"https://ice6.somafm.com/{cid}-128-mp3", True
+    return pls_fallback, bool(pls_fallback)
+
+
 def parse_cdnbean_or_generic_items(
     raw_items: list[Any],
     *,
     default_media_type: MediaType | None = None,
     audio_extensions: list[str] | None = None,
+    source_url: str = "",
 ) -> list[ServerListEntrySource]:
-    """Parse CDNBean JSON catalogs (movies/series episodes/audio) or generic entry arrays."""
+    """Parse CDNBean, PeerTube (`data[]`), SomaFM (`channels[]`), iptv-org (`streams`), or generic JSON arrays."""
     out: list[ServerListEntrySource] = []
+    source_origin = _origin_from_url(source_url)
     for raw in raw_items:
         if not isinstance(raw, dict):
             continue
@@ -131,10 +300,13 @@ def parse_cdnbean_or_generic_items(
             or raw.get("downloadUrl")
             or ""
         ).strip()
+        is_somafm_channel = False
+        if not url:
+            url, is_somafm_channel = _extract_somafm_entry_url(raw)
         if not url or not url.lower().startswith(("http://", "https://")):
             continue
 
-        # CDNBean episode schema vs movie schema vs generic schema
+        # CDNBean episode schema vs movie schema vs PeerTube / SomaFM / iptv-org schema
         series_name = str(raw.get("SeriesName") or raw.get("seriesName") or "").strip()
         ep_title = str(raw.get("EpisodeTitle") or raw.get("episodeTitle") or "").strip()
         season_num = (
@@ -155,7 +327,15 @@ def parse_cdnbean_or_generic_items(
                 else raw.get("IndexNumber")
             )
         )
-        base_title = str(raw.get("title") or raw.get("Title") or raw.get("Name") or "").strip()
+        iptv_channel = str(raw.get("channel") or "").strip()
+        base_title = str(
+            raw.get("title")
+            or raw.get("Title")
+            or raw.get("Name")
+            or raw.get("name")
+            or (iptv_channel.split("@", 1)[0] if iptv_channel else "")
+            or ""
+        ).strip()
         year = raw.get("Year") or raw.get("ProductionYear")
 
         c_season = _coerce_nonneg_int(season_num)
@@ -193,16 +373,22 @@ def parse_cdnbean_or_generic_items(
         subtitle = str(raw.get("subtitle") or "").strip()
         if not subtitle:
             parts: list[str] = []
-            genres = raw.get("Genres") or raw.get("genres")
+            genres = raw.get("Genres") or raw.get("genres") or raw.get("genre")
             if isinstance(genres, list):
                 g_str = ", ".join(str(g).strip() for g in genres[:3] if str(g).strip())
                 if g_str:
                     parts.append(g_str)
             elif isinstance(genres, str) and genres.strip():
                 parts.append(genres.strip()[:70])
-            artist = str(raw.get("artist") or raw.get("Artist") or "").strip()
+            elif isinstance(raw.get("category"), dict):
+                cat_lbl = str(raw["category"].get("label") or "").strip()
+                if cat_lbl and cat_lbl.lower() != "unknown":
+                    parts.append(cat_lbl[:60])
+            artist = str(raw.get("artist") or raw.get("Artist") or raw.get("dj") or "").strip()
             if artist:
                 parts.append(artist[:60])
+            if not parts and iptv_channel and raw.get("quality"):
+                parts.append(str(raw.get("quality")).strip()[:24])
             dur_label = _format_duration_minutes(dur_seconds)
             if dur_label:
                 parts.append(dur_label)
@@ -217,6 +403,10 @@ def parse_cdnbean_or_generic_items(
             media_type = "video"
         elif default_media_type is not None:
             media_type = default_media_type
+        elif is_somafm_channel:
+            media_type = "audio"
+        elif iptv_channel:
+            media_type = "live"
         else:
             media_type = detect_media_type_from_url(url, audio_extensions) or "video"
 
@@ -229,9 +419,13 @@ def parse_cdnbean_or_generic_items(
             or raw.get("ImageUrl")
             or raw.get("imageUrl")
             or raw.get("PosterUrl")
+            or raw.get("xlimage")
+            or raw.get("largeimage")
+            or raw.get("image")
+            or raw.get("thumbnailPath")
             or ""
         ).strip()
-        thumb_url = raw_thumb[:2048] if raw_thumb.lower().startswith(("http://", "https://")) else ""
+        thumb_url = _resolve_catalog_thumb_url(raw_thumb, source_origin)
         has_subs = bool(raw.get("hasSubtitles") or raw.get("HasSubtitles"))
         jf_item_id = str(raw.get("jellyfinItemId") or "").strip()[:128]
         jf_base_url = str(raw.get("jellyfinBaseUrl") or "").strip()[:2048]
@@ -656,6 +850,19 @@ class ServerListManager:
                             exc,
                         )
                         entries.extend(self._last_entries_by_id.get(source.id, []))
+                elif source.kind == "m3u_catalog" and source.sourceUrl:
+                    try:
+                        fetched = await self._fetch_m3u_catalog(source, settings)
+                        entries.extend(fetched)
+                        self._last_entries_by_id[source.id] = list(fetched)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to fetch M3U server list %s (%s); keeping previous entries: %s",
+                            source.id,
+                            source.sourceUrl,
+                            exc,
+                        )
+                        entries.extend(self._last_entries_by_id.get(source.id, []))
 
                 resolved_groups.append((source, entries[: min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)]))
 
@@ -1059,14 +1266,16 @@ class ServerListManager:
 
         return results[:limit_cap]
 
-    async def _fetch_json_catalog(
+    async def _fetch_remote_catalog_text(
         self,
-        source: ServerListSourceConfig,
+        source_url: str,
         settings: ServerSettings,
-    ) -> list[ServerListEntrySource]:
-        assert source.sourceUrl is not None
+        *,
+        accept: str,
+        label: str,
+    ) -> tuple[str, str]:
         validated = await validate_external_url_async(
-            source.sourceUrl.strip(),
+            source_url.strip(),
             allowed_domains=settings.allowedDomains or None,
             blocked_domains=settings.blockedDomains or None,
             dns_resolver=self.resolver._dns_resolver,
@@ -1075,27 +1284,50 @@ class ServerListManager:
 
         own_client = self._http_client is None
         client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        headers = {**_CATALOG_FETCH_HEADERS, "Accept": accept}
         try:
-            async with client.stream("GET", validated, headers={"Accept": "application/json"}) as resp:
+            async with client.stream("GET", validated, headers=headers) as resp:
                 if resp.status_code != 200:
-                    raise RuntimeError(f"JSON catalog returned HTTP {resp.status_code}")
+                    raise RuntimeError(f"{label} returned HTTP {resp.status_code}")
                 chunks: list[bytes] = []
                 total = 0
                 async for chunk in resp.aiter_bytes(chunk_size=65536):
                     total += len(chunk)
                     if total > MAX_REMOTE_CATALOG_BYTES:
-                        raise RuntimeError("JSON catalog exceeds 16 MB safety limit.")
+                        raise RuntimeError(f"{label} exceeds 16 MB safety limit.")
                     chunks.append(chunk)
-                raw = json.loads(b"".join(chunks).decode("utf-8-sig"))
+                return validated, b"".join(chunks).decode("utf-8-sig", errors="replace")
         finally:
             if own_client:
                 await client.aclose()
+
+    async def _fetch_json_catalog(
+        self,
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+    ) -> list[ServerListEntrySource]:
+        assert source.sourceUrl is not None
+        validated, body = await self._fetch_remote_catalog_text(
+            source.sourceUrl,
+            settings,
+            accept="application/json",
+            label="JSON catalog",
+        )
+        raw = json.loads(body)
 
         items_list: list[Any]
         if isinstance(raw, list):
             items_list = raw
         elif isinstance(raw, dict):
-            items_list = raw.get("items") or raw.get("Items") or raw.get("entries") or []
+            items_list = (
+                raw.get("items")
+                or raw.get("Items")
+                or raw.get("entries")
+                or raw.get("data")
+                or raw.get("channels")
+                or raw.get("streams")
+                or []
+            )
         else:
             items_list = []
 
@@ -1103,7 +1335,27 @@ class ServerListManager:
             items_list,
             default_media_type=source.mediaTypeOverride,
             audio_extensions=settings.defaults.audioExtensions,
+            source_url=validated,
         )[: min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)]
+
+    async def _fetch_m3u_catalog(
+        self,
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+    ) -> list[ServerListEntrySource]:
+        assert source.sourceUrl is not None
+        _validated, body = await self._fetch_remote_catalog_text(
+            source.sourceUrl,
+            settings,
+            accept="application/vnd.apple.mpegurl, audio/x-mpegurl, text/plain, */*",
+            label="M3U catalog",
+        )
+        return parse_m3u_catalog(
+            body,
+            default_media_type=source.mediaTypeOverride,
+            audio_extensions=settings.defaults.audioExtensions,
+            max_items=min(source.maxItems, MAX_WEB_CATALOG_PER_LIST),
+        )
 
     async def _fetch_plex_items(
         self,

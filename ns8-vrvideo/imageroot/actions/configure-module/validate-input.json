@@ -105,7 +105,7 @@
         "properties": {
           "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$", "maxLength": 64 },
           "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "kind": { "type": "string", "enum": ["jellyfin", "plex", "subsonic", "json_catalog", "manual"] },
+          "kind": { "type": "string", "enum": ["jellyfin", "plex", "subsonic", "json_catalog", "m3u_catalog", "manual"] },
           "baseUrl": { "type": ["string", "null"] },
           "sourceUrl": { "type": ["string", "null"] },
           "apiKey": { "type": "string" },

@@ -31,7 +31,7 @@
         "properties": {
           "id": { "type": "string", "minLength": 1, "maxLength": 64 },
           "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "kind": { "type": "string", "enum": ["jellyfin", "plex", "subsonic", "json_catalog", "manual"] },
+          "kind": { "type": "string", "enum": ["jellyfin", "plex", "subsonic", "json_catalog", "m3u_catalog", "manual"] },
           "startSlot": { "type": "integer", "minimum": 0, "maximum": 2047 },
           "itemCount": { "type": "integer", "minimum": 0, "maximum": 2048 }
         }

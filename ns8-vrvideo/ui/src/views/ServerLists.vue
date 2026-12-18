@@ -100,7 +100,7 @@
                     <span v-if="item.username"> · {{ item.username }}</span>
                     <span v-if="item.apiKey"> · {{ $t("server_lists.token_configured") }}</span>
                   </span>
-                  <span v-else-if="item.kind === 'json_catalog'">
+                  <span v-else-if="item.kind === 'json_catalog' || item.kind === 'm3u_catalog'">
                     {{ item.sourceUrl || ((item.entries || []).length + " imported entries") }}
                   </span>
                   <span v-else>
@@ -148,6 +148,61 @@
       </cv-column>
     </cv-row>
 
+    <!-- Public CDN & Catalog Presets (1-Click Add) -->
+    <cv-row>
+      <cv-column>
+        <cv-tile light class="mg-bottom">
+          <div class="section-header">
+            <div>
+              <h4>{{ $t("server_lists.presets_title") }}</h4>
+              <p class="hint-text">{{ $t("server_lists.presets_subtitle") }}</p>
+            </div>
+            <NsButton
+              kind="secondary"
+              :icon="Add20"
+              @click="addRecommendedPresets"
+            >
+              {{ $t("server_lists.presets_add_bundle") }}
+            </NsButton>
+          </div>
+          <NsInlineNotification
+            v-if="presetsToast"
+            kind="info"
+            :title="presetsToast"
+            :showCloseButton="true"
+            @close="presetsToast = ''"
+            class="mg-bottom"
+          />
+          <div class="preset-grid">
+            <div
+              v-for="preset in publicPresets"
+              :key="preset.id"
+              class="preset-card"
+            >
+              <div class="list-item-title">
+                <strong>{{ preset.title }}</strong>
+                <span class="kind-badge">{{ preset.kind }}</span>
+                <span class="meta-chip">max: {{ preset.maxItems }}</span>
+              </div>
+              <p class="list-item-meta">{{ preset.sourceUrl }}</p>
+              <div class="preset-actions">
+                <NsButton
+                  v-if="!hasListId(preset.id)"
+                  kind="tertiary"
+                  size="small"
+                  :icon="Add20"
+                  @click="addPreset(preset)"
+                >
+                  {{ $t("server_lists.presets_add_one") }}
+                </NsButton>
+                <span v-else class="meta-chip">{{ $t("server_lists.presets_added") }}</span>
+              </div>
+            </div>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
     <!-- Add / Edit Server List Form -->
     <cv-row>
       <cv-column>
@@ -188,6 +243,9 @@
               </cv-select-option>
               <cv-select-option value="json_catalog">
                 {{ $t("server_lists.kind_json_catalog") }}
+              </cv-select-option>
+              <cv-select-option value="m3u_catalog">
+                {{ $t("server_lists.kind_m3u_catalog") }}
               </cv-select-option>
               <cv-select-option value="manual">
                 {{ $t("server_lists.kind_manual") }}
@@ -281,11 +339,19 @@
               />
             </template>
 
-            <!-- JSON / CDNBean catalog fields -->
-            <template v-else-if="draft.kind === 'json_catalog'">
+            <!-- JSON / M3U / CDNBean catalog fields -->
+            <template v-else-if="draft.kind === 'json_catalog' || draft.kind === 'm3u_catalog'">
               <NsTextInput
-                :label="$t('server_lists.json_url')"
-                placeholder="https://example.com/movies_catalog.json"
+                :label="
+                  draft.kind === 'm3u_catalog'
+                    ? $t('server_lists.m3u_url')
+                    : $t('server_lists.json_url')
+                "
+                :placeholder="
+                  draft.kind === 'm3u_catalog'
+                    ? 'https://iptv-org.github.io/iptv/categories/movies.m3u'
+                    : 'https://example.com/movies_catalog.json'
+                "
                 v-model.trim="draft.sourceUrl"
                 :invalid-message="draftError.source"
               />
@@ -293,7 +359,7 @@
                 <label class="bx--label">{{ $t("server_lists.json_file_import") }}</label>
                 <input
                   type="file"
-                  accept=".json,.csv"
+                  accept=".json,.csv,.m3u,.m3u8"
                   @change="onImportCatalogFile"
                 />
                 <p class="hint-text" v-if="importSummary">{{ importSummary }}</p>
@@ -356,6 +422,73 @@ import Add20 from "@carbon/icons-vue/es/add/20";
 import Edit20 from "@carbon/icons-vue/es/edit/20";
 import TrashCan20 from "@carbon/icons-vue/es/trash-can/20";
 
+const PUBLIC_CDN_PRESETS = [
+  {
+    id: "freetv-world",
+    title: "Free-TV World (Curated HD)",
+    kind: "m3u_catalog",
+    sourceUrl: "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
+    maxItems: 500,
+    recommended: true,
+  },
+  {
+    id: "freetv-de",
+    title: "Free-TV Germany (DE)",
+    kind: "m3u_catalog",
+    sourceUrl: "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_germany.m3u8",
+    maxItems: 150,
+    recommended: true,
+  },
+  {
+    id: "iptv-movies",
+    title: "iptv-org Movies (Free-to-Air)",
+    kind: "m3u_catalog",
+    sourceUrl: "https://iptv-org.github.io/iptv/categories/movies.m3u",
+    maxItems: 350,
+    recommended: true,
+  },
+  {
+    id: "iptv-music",
+    title: "iptv-org Music TV",
+    kind: "m3u_catalog",
+    sourceUrl: "https://iptv-org.github.io/iptv/categories/music.m3u",
+    maxItems: 250,
+    recommended: true,
+  },
+  {
+    id: "iptv-docs",
+    title: "iptv-org Documentary",
+    kind: "m3u_catalog",
+    sourceUrl: "https://iptv-org.github.io/iptv/categories/documentary.m3u",
+    maxItems: 250,
+    recommended: false,
+  },
+  {
+    id: "iptv-deu",
+    title: "iptv-org Deutsch (DE)",
+    kind: "m3u_catalog",
+    sourceUrl: "https://iptv-org.github.io/iptv/languages/deu.m3u",
+    maxItems: 250,
+    recommended: false,
+  },
+  {
+    id: "blender-open-movies",
+    title: "Blender Open Movies (PeerTube)",
+    kind: "json_catalog",
+    sourceUrl: "https://video.blender.org/api/v1/video-channels/blender_open_movies/videos?count=50",
+    maxItems: 50,
+    recommended: true,
+  },
+  {
+    id: "somafm-channels",
+    title: "SomaFM Radio Channels",
+    kind: "json_catalog",
+    sourceUrl: "https://somafm.com/channels.json",
+    maxItems: 64,
+    recommended: true,
+  },
+];
+
 function emptyDraft() {
   return {
     id: "",
@@ -397,6 +530,8 @@ export default {
       host: "",
       currentConfig: {},
       serverLists: [],
+      publicPresets: PUBLIC_CDN_PRESETS,
+      presetsToast: "",
       editingIndex: -1,
       draft: emptyDraft(),
       importSummary: "",
@@ -437,6 +572,37 @@ export default {
         .replace(/^-+|-+$/g, "")
         .slice(0, 48);
     },
+    hasListId(id) {
+      return this.serverLists.some((s) => s && s.id === id);
+    },
+    addPreset(preset) {
+      if (!preset || this.hasListId(preset.id)) return;
+      this.serverLists.push({
+        id: preset.id,
+        title: preset.title,
+        kind: preset.kind,
+        sourceUrl: preset.sourceUrl,
+        maxItems: preset.maxItems,
+      });
+      this.presetsToast = this.$t("server_lists.presets_added_toast", { count: 1 });
+    },
+    addRecommendedPresets() {
+      let added = 0;
+      for (const preset of this.publicPresets) {
+        if (!preset.recommended || this.hasListId(preset.id)) continue;
+        this.serverLists.push({
+          id: preset.id,
+          title: preset.title,
+          kind: preset.kind,
+          sourceUrl: preset.sourceUrl,
+          maxItems: preset.maxItems,
+        });
+        added += 1;
+      }
+      if (added > 0) {
+        this.presetsToast = this.$t("server_lists.presets_added_toast", { count: added });
+      }
+    },
     resetDraft() {
       this.editingIndex = -1;
       this.draft = emptyDraft();
@@ -451,9 +617,40 @@ export default {
         try {
           const text = String(reader.result || "");
           let parsedEntries = [];
-          if (file.name.toLowerCase().endsWith(".json")) {
+          const lowName = file.name.toLowerCase();
+          if (lowName.endsWith(".m3u") || lowName.endsWith(".m3u8")) {
+            const lines = text.split(/\r?\n/);
+            let pendingTitle = "";
+            let pendingGroup = "";
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line) continue;
+              if (line.startsWith("#")) {
+                if (line.toUpperCase().startsWith("#EXTINF:")) {
+                  const commaIdx = line.lastIndexOf(",");
+                  pendingTitle = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : "";
+                  const grpMatch = line.match(/group-title="([^"]*)"/i);
+                  pendingGroup = grpMatch ? grpMatch[1].trim() : "";
+                }
+                continue;
+              }
+              if (/^https?:\/\//i.test(line)) {
+                parsedEntries.push({
+                  url: line,
+                  title: (pendingTitle || line).slice(0, 140),
+                  subtitle: pendingGroup.slice(0, 80),
+                  duration: 0,
+                  mediaType: "live",
+                });
+              }
+              pendingTitle = "";
+              pendingGroup = "";
+            }
+          } else if (lowName.endsWith(".json")) {
             const raw = JSON.parse(text);
-            const arr = Array.isArray(raw) ? raw : raw.items || raw.Items || raw.entries || [];
+            const arr = Array.isArray(raw)
+              ? raw
+              : raw.items || raw.Items || raw.entries || raw.data || raw.channels || raw.streams || [];
             parsedEntries = arr
               .map((row) => {
                 if (!row || typeof row !== "object") return null;
@@ -566,8 +763,12 @@ export default {
         obj.baseUrl = this.draft.baseUrl.replace(/\/+$/, "");
         if (this.draft.username) obj.username = this.draft.username;
         if (this.draft.apiKey) obj.apiKey = this.draft.apiKey;
-      } else if (this.draft.kind === "json_catalog") {
+      } else if (this.draft.kind === "json_catalog" || this.draft.kind === "m3u_catalog") {
         if (this.draft.sourceUrl) {
+          if (!/^https?:\/\//i.test(this.draft.sourceUrl)) {
+            this.draftError.source = this.$t("error.host_invalid_fqdn");
+            return;
+          }
           obj.sourceUrl = this.draft.sourceUrl;
         } else if (this.draft.entries && this.draft.entries.length) {
           obj.entries = this.draft.entries;
@@ -615,7 +816,7 @@ export default {
           .join("\n"),
       };
       this.importSummary =
-        item.kind === "json_catalog" && item.entries && item.entries.length
+        (item.kind === "json_catalog" || item.kind === "m3u_catalog") && item.entries && item.entries.length
           ? `${item.entries.length} Einträge geladen.`
           : "";
     },
@@ -799,6 +1000,25 @@ export default {
 
 .upload-box input[type="file"] {
   display: block;
+  margin-top: $spacing-02;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: $spacing-03;
+}
+
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: $spacing-02;
+  padding: $spacing-04;
+  border: 1px solid #525252;
+}
+
+.preset-actions {
   margin-top: $spacing-02;
 }
 </style>

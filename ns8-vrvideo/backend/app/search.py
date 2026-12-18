@@ -217,7 +217,7 @@ class LiveSearchService:
             return "karaoke"
         if val in ("webradio", "internetradio", "stations"):
             return "radio"
-        if val in ("json_catalog", "manual", "server_lists"):
+        if val in ("json_catalog", "m3u_catalog", "manual", "server_lists"):
             return "catalog"
         return "all"
 
@@ -677,7 +677,7 @@ class LiveSearchService:
         scored: list[tuple[int, SearchResultItem]] = []
         for entry in cached_entries:
             src = source_by_id.get(entry.listId)
-            # Only search json_catalog & manual here (Jellyfin is searched live unless explicitly in catalog)
+            # Only search cached catalogs (json_catalog, m3u_catalog, manual, etc.); Jellyfin is queried live.
             if src is not None and src.kind == "jellyfin":
                 continue
 
