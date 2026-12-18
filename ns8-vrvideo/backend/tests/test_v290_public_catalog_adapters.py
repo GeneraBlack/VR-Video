@@ -311,3 +311,278 @@ def test_ns8_imageroot_validation_and_ui_presets_match() -> None:
     assert re.search(r"https://video\.blender\.org/api/v1/video-channels/blender_open_movies/videos", vue_src)
     assert re.search(r"https://somafm\.com/channels\.json", vue_src)
     assert re.search(r"https://kara\.moe/api/karas/search\?size=200&order=played", vue_src)
+
+
+def test_portal_html_server_lists_tab_vm_and_i18n(tmp_path) -> None:
+    import html as html_mod
+    import json
+    import shutil
+    import subprocess
+    from app.portal_html import PORTAL_HTML
+
+    for required_id in (
+        'id="tabBtnLists"',
+        'id="tabLists"',
+        'id="listsCountBadge"',
+        'id="listsTargetRoomBadge"',
+        'id="listsSearchForm"',
+        'id="listsSearchInput"',
+        'id="listsSearchBtn"',
+        'id="listsRefreshBtn"',
+        'id="listsSourceChips"',
+        'id="listsMsg"',
+        'id="listsResults"',
+        'id="listsPager"',
+        'id="listsPrevBtn"',
+        'id="listsPageInfo"',
+        'id="listsNextBtn"',
+    ):
+        assert required_id in PORTAL_HTML, f"Missing {required_id} in PORTAL_HTML"
+
+    expected_keys = (
+        "tabLists",
+        "listsTabHeading",
+        "listsTabDesc",
+        "listsCountBadge",
+        "listsSearchPlaceholder",
+        "listsSearchBtn",
+        "listsRefreshBtn",
+        "listsSourceChipsAria",
+        "listsAllChip",
+        "listsLoading",
+        "listsEmptyNoCatalogs",
+        "listsEmptyFilter",
+        "listsSummaryPage",
+        "listsSummarySearch",
+        "listsPrevPage",
+        "listsNextPage",
+        "listsPageOf",
+        "errListsLoadFallback",
+        "errListsNetwork",
+    )
+    for lang in ("en", "de", "ja", "fr", "es"):
+        lang_match = re.search(rf"(?ms)\b{lang}:\s*\{{(.*?)\n\s*\}},", PORTAL_HTML)
+        assert lang_match, f"Missing language block {lang} in PORTAL_HTML"
+        block = lang_match.group(1)
+        for key in expected_keys:
+            assert f"{key}:" in block, f"Missing i18n key {key} in language {lang}"
+
+    script_match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", PORTAL_HTML)
+    assert script_match is not None, "Could not locate <script> in PORTAL_HTML"
+    js_src = html_mod.unescape(script_match.group(1))
+    js_file = tmp_path / "portal_lists.js"
+    js_file.write_text(js_src, encoding="utf-8")
+
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return
+
+    check = subprocess.run([node_bin, "--check", str(js_file)], capture_output=True, text=True)
+    assert check.returncode == 0, f"node --check failed:\n{check.stderr}"
+
+    harness = r"""
+const fs = require("fs");
+const vm = require("vm");
+const scriptSrc = fs.readFileSync(process.argv[2], "utf8");
+
+function makeClassList(initial) {
+  const set = new Set(initial || []);
+  return {
+    add: (c) => set.add(c),
+    remove: (c) => set.delete(c),
+    toggle: (c, force) => {
+      if (force === undefined) {
+        if (set.has(c)) set.delete(c); else set.add(c);
+      } else if (force) set.add(c);
+      else set.delete(c);
+    },
+    contains: (c) => set.has(c),
+  };
+}
+
+function makeEl(id, tag, hidden) {
+  const listeners = {};
+  return {
+    id: id || "",
+    tagName: (tag || "div").toUpperCase(),
+    value: "",
+    textContent: "",
+    placeholder: "",
+    title: "",
+    src: "",
+    alt: "",
+    loading: "",
+    disabled: false,
+    checked: false,
+    dataset: {},
+    style: {},
+    className: "",
+    classList: makeClassList(hidden ? ["hidden"] : []),
+    children: [],
+    parentNode: null,
+    attrs: {},
+    firstChild: null,
+    appendChild(child) {
+      child.parentNode = this;
+      this.children.push(child);
+      this.firstChild = this.children[0] || null;
+      return child;
+    },
+    insertBefore(child, ref) {
+      child.parentNode = this;
+      const idx = this.children.indexOf(ref);
+      if (idx >= 0) this.children.splice(idx, 0, child);
+      else this.children.push(child);
+      this.firstChild = this.children[0] || null;
+      return child;
+    },
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) this.children.splice(idx, 1);
+      child.parentNode = null;
+      this.firstChild = this.children[0] || null;
+      return child;
+    },
+    setAttribute(k, v) {
+      this.attrs[k] = String(v);
+      if (k.startsWith("data-")) {
+        const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+        this.dataset[camel] = String(v);
+      }
+    },
+    getAttribute(k) { return this.attrs[k] !== undefined ? this.attrs[k] : null; },
+    addEventListener(evt, fn) {
+      if (!listeners[evt]) listeners[evt] = [];
+      listeners[evt].push(fn);
+    },
+    async trigger(evt, payload) {
+      for (const fn of (listeners[evt] || [])) {
+        await fn(payload || { preventDefault() {} });
+      }
+    },
+    querySelectorAll() { return []; },
+  };
+}
+
+const elements = new Map();
+const hiddenDefaults = new Set(["tabLists", "tabRadio", "tabCatalog", "tabRelay", "listsPager"]);
+function getEl(id) {
+  if (!elements.has(id)) elements.set(id, makeEl(id, "div", hiddenDefaults.has(id)));
+  return elements.get(id);
+}
+
+const fetchedUrls = [];
+const ctx = {
+  console,
+  Date,
+  setTimeout,
+  clearTimeout,
+  setInterval: () => 1,
+  clearInterval: () => {},
+  URLSearchParams,
+  encodeURIComponent,
+  navigator: { language: "de-DE", languages: ["de-DE"] },
+  document: {
+    documentElement: { lang: "de" },
+    title: "",
+    hidden: false,
+    activeElement: null,
+    getElementById: getEl,
+    createElement: (tag) => makeEl("", tag, false),
+    createTextNode: (txt) => ({ textContent: String(txt), children: [] }),
+    addEventListener() {},
+    querySelectorAll() { return []; },
+  },
+  window: {
+    location: { pathname: "/r/12", search: "" },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    addEventListener() {},
+  },
+  fetch: (url) => {
+    fetchedUrls.push(String(url));
+    const jsonResp = (payload, status = 200) => Promise.resolve({
+      status,
+      ok: status >= 200 && status < 300,
+      json: () => Promise.resolve(payload),
+      text: () => Promise.resolve(JSON.stringify(payload)),
+    });
+    if (String(url).includes("/api/v1/health")) {
+      return jsonResp({ serverVersion: "2.9.0", enablePublicSearch: true, enableWebRemoteRooms: true });
+    }
+    if (String(url).includes("/api/v1/rooms/12/state.json")) {
+      return jsonResp({ roomId: 12, queue: [] });
+    }
+    if (String(url).includes("/api/v1/server-lists/index.json")) {
+      return jsonResp({
+        lists: [
+          { id: "karamoe-top", title: "Karaoke Mugen", kind: "json_catalog", itemCount: 2, startSlot: 0 },
+          { id: "somafm", title: "SomaFM", kind: "json_catalog", itemCount: 1, startSlot: 2 },
+        ],
+        totalItems: 3,
+        pageSize: 2,
+        totalPages: 2,
+      });
+    }
+    if (String(url).includes("/api/v1/server-lists/p/0.json")) {
+      return jsonResp({
+        page: 0,
+        items: [
+          { slot: 0, listId: "karamoe-top", title: "Bad Apple!!", subtitle: "Karaoke", sourceUrl: "https://kara.moe/hardsubs/badapple.mp4", duration: 219, mediaType: "video", hasThumbnail: true },
+          { slot: 1, listId: "karamoe-top", title: "Gurenge", subtitle: "Karaoke", sourceUrl: "https://kara.moe/hardsubs/gurenge.mp4", duration: 237, mediaType: "video", hasThumbnail: false },
+        ],
+      });
+    }
+    return Promise.resolve({ status: 404, ok: false, json: () => Promise.resolve({}), text: () => Promise.resolve("") });
+  },
+};
+ctx.window.document = ctx.document;
+
+const tick = () => new Promise((r) => setTimeout(r, 25));
+
+(async () => {
+  vm.createContext(ctx);
+  vm.runInContext(scriptSrc, ctx);
+  await tick();
+
+  await getEl("tabBtnLists").trigger("click");
+  await tick();
+
+  if (getEl("tabLists").classList.contains("hidden")) {
+    throw new Error("tabLists remained hidden after clicking tabBtnLists");
+  }
+  if (!fetchedUrls.some((u) => u.includes("/api/v1/server-lists/index.json"))) {
+    throw new Error("index.json was not fetched");
+  }
+  if (!fetchedUrls.some((u) => u.includes("/api/v1/server-lists/p/0.json"))) {
+    throw new Error("p/0.json was not fetched");
+  }
+  const chipsCount = getEl("listsSourceChips").children.length;
+  if (chipsCount !== 3) {
+    throw new Error("Expected 3 source chips (All + 2 catalogs), got " + chipsCount);
+  }
+  const resultsCount = getEl("listsResults").children.length;
+  if (resultsCount !== 2) {
+    throw new Error("Expected 2 rendered cards in listsResults, got " + resultsCount);
+  }
+  if (!getEl("listsCountBadge").textContent.includes("3")) {
+    throw new Error("Unexpected listsCountBadge: " + getEl("listsCountBadge").textContent);
+  }
+  if (getEl("listsPager").classList.contains("hidden")) {
+    throw new Error("Expected listsPager visible when totalPages === 2");
+  }
+  console.log("PORTAL_SERVER_LISTS_VM_OK");
+})().catch((err) => {
+  console.error(err);
+  process.exit(2);
+});
+"""
+    harness_file = tmp_path / "run_lists_vm.js"
+    harness_file.write_text(harness, encoding="utf-8")
+    proc = subprocess.run(
+        [node_bin, str(harness_file), str(js_file)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert proc.returncode == 0, f"Portal Server Lists VM test failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    assert "PORTAL_SERVER_LISTS_VM_OK" in proc.stdout

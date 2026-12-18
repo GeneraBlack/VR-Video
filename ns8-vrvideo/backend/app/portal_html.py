@@ -217,7 +217,7 @@ PORTAL_HTML = r"""<!doctype html>
     /* ---- Segmented Navigation Bar ---- */
     .tabs {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 6px;
       padding: 5px;
       margin-bottom: 18px;
@@ -264,6 +264,10 @@ PORTAL_HTML = r"""<!doctype html>
     #tabBtnRadio::before {
       -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3Cpath d='M16.24 7.76a6 6 0 0 1 0 8.49'/%3E%3Cpath d='M7.76 16.24a6 6 0 0 1 0-8.49'/%3E%3Cpath d='M19.07 4.93a10 10 0 0 1 0 14.14'/%3E%3Cpath d='M4.93 19.07a10 10 0 0 1 0-14.14'/%3E%3C/svg%3E");
       mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='2'/%3E%3Cpath d='M16.24 7.76a6 6 0 0 1 0 8.49'/%3E%3Cpath d='M7.76 16.24a6 6 0 0 1 0-8.49'/%3E%3Cpath d='M19.07 4.93a10 10 0 0 1 0 14.14'/%3E%3Cpath d='M4.93 19.07a10 10 0 0 1 0-14.14'/%3E%3C/svg%3E");
+    }
+    #tabBtnLists::before {
+      -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='6' rx='1.5'/%3E%3Crect x='3' y='14' width='18' height='6' rx='1.5'/%3E%3Ccircle cx='7' cy='7' r='1'/%3E%3Ccircle cx='7' cy='17' r='1'/%3E%3C/svg%3E");
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='6' rx='1.5'/%3E%3Crect x='3' y='14' width='18' height='6' rx='1.5'/%3E%3Ccircle cx='7' cy='7' r='1'/%3E%3Ccircle cx='7' cy='17' r='1'/%3E%3C/svg%3E");
     }
     #tabBtnCatalog::before {
       -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h16'/%3E%3Cpath d='M4 12h16'/%3E%3Cpath d='M4 18h10'/%3E%3C/svg%3E");
@@ -1642,6 +1646,19 @@ PORTAL_HTML = r"""<!doctype html>
       background: linear-gradient(135deg, rgba(217, 70, 239, 0.34), rgba(35, 16, 45, 0.92));
       color: #f5d0fe;
     }
+    .lists-pager {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+    .lists-page-info {
+      font-size: 0.84rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
     .result-thumb.thumb-radio {
       background: linear-gradient(135deg, rgba(13, 148, 136, 0.38), rgba(10, 28, 30, 0.92));
       color: #99f6e4;
@@ -2312,6 +2329,7 @@ PORTAL_HTML = r"""<!doctype html>
     <nav class="tabs" role="tablist">
       <button type="button" class="tab-btn active" id="tabBtnRemote" role="tab" aria-selected="true" data-i18n="tabRemote">Live Search &amp; Remote</button>
       <button type="button" class="tab-btn" id="tabBtnRadio" role="tab" aria-selected="false" data-i18n="tabRadio">Web Radio</button>
+      <button type="button" class="tab-btn" id="tabBtnLists" role="tab" aria-selected="false" data-i18n="tabLists">Server Catalogs</button>
       <button type="button" class="tab-btn" id="tabBtnCatalog" role="tab" aria-selected="false" data-i18n="tabCatalog">Global Catalog</button>
       <button type="button" class="tab-btn" id="tabBtnRelay" role="tab" aria-selected="false" data-i18n="tabRelay">Direct Fallback Link</button>
     </nav>
@@ -2933,7 +2951,44 @@ PORTAL_HTML = r"""<!doctype html>
       </div>
     </section>
 
-    <!-- TAB 3: Community Catalog Submission & Live Browser -->
+    <!-- TAB 3: Configured Server Catalogs Browser -->
+    <section id="tabLists" class="hidden" role="tabpanel">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title-row">
+            <span class="card-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5" /><rect x="3" y="14" width="18" height="6" rx="1.5" /><circle cx="7" cy="7" r="1" /><circle cx="7" cy="17" r="1" /></svg>
+            </span>
+            <h2 data-i18n="listsTabHeading">Server Catalogs</h2>
+          </div>
+          <div class="radio-head-badges">
+            <span id="listsCountBadge" class="pill jellyfin">0 items</span>
+            <span id="listsTargetRoomBadge" class="room-label-tag">Target: Room 01</span>
+          </div>
+        </div>
+        <p class="sub" data-i18n="listsTabDesc">Browse all media catalogs configured on this server (Karaoke Mugen, IPTV/M3U, Movies, Audio &amp; Jellyfin/Plex/Subsonic) directly from your phone.</p>
+
+        <form id="listsSearchForm">
+          <div class="search-bar">
+            <svg class="search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+            <input id="listsSearchInput" type="search" maxlength="120" placeholder="Filter server catalogs (title, channel, genre)&hellip;" data-i18n-placeholder="listsSearchPlaceholder" autocomplete="off" />
+            <button id="listsSearchBtn" type="submit" class="primary" data-i18n="listsSearchBtn">Filter</button>
+            <button id="listsRefreshBtn" type="button" class="sec" data-i18n="listsRefreshBtn">Refresh</button>
+          </div>
+          <div class="chips" role="group" aria-label="Server catalog selector" data-i18n-aria="listsSourceChipsAria" id="listsSourceChips"></div>
+        </form>
+
+        <div id="listsMsg" class="msg" aria-live="polite"></div>
+        <div id="listsResults" class="results-grid"></div>
+        <div id="listsPager" class="lists-pager hidden">
+          <button type="button" id="listsPrevBtn" class="sec sm" data-i18n="listsPrevPage">&lsaquo; Prev</button>
+          <span id="listsPageInfo" class="lists-page-info">Page 1 / 1</span>
+          <button type="button" id="listsNextBtn" class="sec sm" data-i18n="listsNextPage">Next &rsaquo;</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Community Catalog Submission & Live Browser -->
     <section id="tabCatalog" class="hidden" role="tabpanel">
       <div class="card">
         <div class="card-head">
@@ -3434,6 +3489,25 @@ PORTAL_HTML = r"""<!doctype html>
           errRoomBrandingResetFallback: "Could not reset room branding for {room} (HTTP {status}).",
           errRoomBrandingResetNetwork: "Network error while resetting room branding.",
           tabRadio: "Web Radio",
+          tabLists: "Server Catalogs",
+          listsTabHeading: "Server Catalogs",
+          listsTabDesc: "Browse all media catalogs configured on this server (Karaoke Mugen, IPTV/M3U, Movies, Audio & Jellyfin/Plex/Subsonic) directly from your phone.",
+          listsCountBadge: "{count} items",
+          listsSearchPlaceholder: "Filter server catalogs (title, channel, genre)\u2026",
+          listsSearchBtn: "Filter",
+          listsRefreshBtn: "Refresh",
+          listsSourceChipsAria: "Server catalog selector",
+          listsAllChip: "All ({count})",
+          listsLoading: "Loading server catalogs\u2026",
+          listsEmptyNoCatalogs: "No server catalogs configured yet. Admins can add public CDN, Karaoke, IPTV, Jellyfin, Plex or Subsonic catalogs in the NethServer Cockpit.",
+          listsEmptyFilter: "No matching entries found in the selected catalog.",
+          listsSummaryPage: "Showing {count} items ({total} total).",
+          listsSummarySearch: "Found {count} matching catalog item(s).",
+          listsPrevPage: "\u2039 Prev",
+          listsNextPage: "Next \u203a",
+          listsPageOf: "Page {page} / {total}",
+          errListsLoadFallback: "Could not load server catalogs (HTTP {status}).",
+          errListsNetwork: "Network error while loading server catalogs.",
           radioTabHeading: "24/7 Web Radio",
           radioTabDesc: "Browse curated 24/7 HTTPS stations and 40,000+ live streams. Play immediately in your VRChat room with automatic AudioLink & GPU Visualizer, or set any station as your room's 24/7 Auto-DJ.",
           radioInWorldPublished: "In-World Playlists: {count} stations",
@@ -3932,6 +4006,25 @@ PORTAL_HTML = r"""<!doctype html>
           errRoomBrandingResetFallback: "Raum-Branding für {room} konnte nicht zurückgesetzt werden (HTTP {status}).",
           errRoomBrandingResetNetwork: "Netzwerkfehler beim Zurücksetzen des Raum-Brandings.",
           tabRadio: "Web Radio",
+          tabLists: "Server-Kataloge",
+          listsTabHeading: "Server-Kataloge",
+          listsTabDesc: "Durchsuche alle auf diesem Server eingerichteten Kataloge (Karaoke Mugen, IPTV/M3U, Filme, Audio & Jellyfin/Plex/Subsonic) direkt vom Smartphone aus.",
+          listsCountBadge: "{count} Einträge",
+          listsSearchPlaceholder: "Server-Kataloge filtern (Titel, Sender, Genre)\u2026",
+          listsSearchBtn: "Filtern",
+          listsRefreshBtn: "Aktualisieren",
+          listsSourceChipsAria: "Server-Katalog-Auswahl",
+          listsAllChip: "Alle ({count})",
+          listsLoading: "Lade Server-Kataloge\u2026",
+          listsEmptyNoCatalogs: "Noch keine Server-Kataloge eingerichtet. Admins können im NethServer-Cockpit unter „Server-Listen“ öffentliche CDNs, Karaoke, IPTV, Jellyfin, Plex oder Subsonic hinzufügen.",
+          listsEmptyFilter: "Keine passenden Einträge im gewählten Katalog gefunden.",
+          listsSummaryPage: "Zeige {count} Einträge ({total} gesamt).",
+          listsSummarySearch: "{count} passende Katalog-Einträge gefunden.",
+          listsPrevPage: "\u2039 Zurück",
+          listsNextPage: "Weiter \u203a",
+          listsPageOf: "Seite {page} / {total}",
+          errListsLoadFallback: "Server-Kataloge konnten nicht geladen werden (HTTP {status}).",
+          errListsNetwork: "Netzwerkfehler beim Laden der Server-Kataloge.",
           radioTabHeading: "24/7 Web Radio",
           radioTabDesc: "Entdecke kuratierte 24/7-HTTPS-Sender und über 40.000 Live-Streams. Spiele sofort im VRChat-Raum mit automatischem AudioLink & GPU-Visualizer ab oder setze jeden Sender als 24/7 Auto-DJ.",
           radioInWorldPublished: "In-World-Playlists: {count} Sender",
@@ -4430,6 +4523,25 @@ PORTAL_HTML = r"""<!doctype html>
           errRoomBrandingResetFallback: "{room} のブランディングをリセットできませんでした（HTTP {status}）。",
           errRoomBrandingResetNetwork: "ブランディングのリセット中にネットワークエラーが発生しました。",
           tabRadio: "Webラジオ",
+          tabLists: "サーバーカタログ",
+          listsTabHeading: "サーバーカタログ",
+          listsTabDesc: "このサーバーに設定されたメディアカタログ（Karaoke Mugen、IPTV/M3U、映画、音楽、Jellyfin/Plex/Subsonic）をスマホから直接ブラウズできます。",
+          listsCountBadge: "{count}件",
+          listsSearchPlaceholder: "カタログを検索（タイトル・チャンネル・ジャンル）\u2026",
+          listsSearchBtn: "検索",
+          listsRefreshBtn: "更新",
+          listsSourceChipsAria: "サーバーカタログ選択",
+          listsAllChip: "すべて ({count})",
+          listsLoading: "サーバーカタログを読み込み中\u2026",
+          listsEmptyNoCatalogs: "サーバーカタログはまだ設定されていません。管理者はNethServer管理画面からCDN・カラオケ・IPTV・Jellyfin等を追加できます。",
+          listsEmptyFilter: "選択中のカタログに一致する項目がありません。",
+          listsSummaryPage: "{count}件を表示中（全{total}件）。",
+          listsSummarySearch: "{count}件のカタログ項目が見つかりました。",
+          listsPrevPage: "\u2039 前へ",
+          listsNextPage: "次へ \u203a",
+          listsPageOf: "ページ {page} / {total}",
+          errListsLoadFallback: "サーバーカタログを読み込めませんでした（HTTP {status}）。",
+          errListsNetwork: "サーバーカタログ読み込み中にネットワークエラーが発生しました。",
           radioTabHeading: "24/7 Webラジオ",
           radioTabDesc: "厳選された24時間HTTPSラジオ局と40,000以上のライブ配信をブラウズ。AudioLink＆GPUビジュアライザー付きでVRChatルームに即再生、またはルームの24/7 Auto-DJに設定できます。",
           radioInWorldPublished: "ワールド内プレイリスト: {count}局",
@@ -4928,6 +5040,25 @@ PORTAL_HTML = r"""<!doctype html>
           errRoomBrandingResetFallback: "Impossible de réinitialiser l'habillage pour {room} (HTTP {status}).",
           errRoomBrandingResetNetwork: "Erreur réseau lors de la réinitialisation de l'habillage.",
           tabRadio: "Web Radio",
+          tabLists: "Catalogues serveur",
+          listsTabHeading: "Catalogues serveur",
+          listsTabDesc: "Parcourez tous les catalogues configurés sur ce serveur (Karaoke Mugen, IPTV/M3U, Films, Audio & Jellyfin/Plex/Subsonic) depuis votre téléphone.",
+          listsCountBadge: "{count} éléments",
+          listsSearchPlaceholder: "Filtrer les catalogues (titre, chaîne, genre)\u2026",
+          listsSearchBtn: "Filtrer",
+          listsRefreshBtn: "Actualiser",
+          listsSourceChipsAria: "Sélection du catalogue serveur",
+          listsAllChip: "Tous ({count})",
+          listsLoading: "Chargement des catalogues serveur\u2026",
+          listsEmptyNoCatalogs: "Aucun catalogue serveur configuré pour le moment. Les admins peuvent en ajouter depuis le cockpit NethServer.",
+          listsEmptyFilter: "Aucun élément correspondant dans le catalogue sélectionné.",
+          listsSummaryPage: "Affichage de {count} éléments ({total} au total).",
+          listsSummarySearch: "{count} élément(s) trouvé(s) dans les catalogues.",
+          listsPrevPage: "\u2039 Préc.",
+          listsNextPage: "Suiv. \u203a",
+          listsPageOf: "Page {page} / {total}",
+          errListsLoadFallback: "Impossible de charger les catalogues serveur (HTTP {status}).",
+          errListsNetwork: "Erreur réseau lors du chargement des catalogues serveur.",
           radioTabHeading: "Web Radio 24/7",
           radioTabDesc: "Parcourez les stations HTTPS 24/7 sélectionnées et plus de 40 000 flux en direct. Lancez-les dans votre salle VRChat avec AudioLink & Visualiseur GPU, ou définissez une station en Auto-DJ 24/7.",
           radioInWorldPublished: "Playlists en jeu : {count} stations",
@@ -5426,6 +5557,25 @@ PORTAL_HTML = r"""<!doctype html>
           errRoomBrandingResetFallback: "No se pudo restablecer la imagen para {room} (HTTP {status}).",
           errRoomBrandingResetNetwork: "Error de red al restablecer la imagen de la sala.",
           tabRadio: "Radio Web",
+          tabLists: "Catálogos del servidor",
+          listsTabHeading: "Catálogos del servidor",
+          listsTabDesc: "Explora todos los catálogos configurados en este servidor (Karaoke Mugen, IPTV/M3U, Películas, Audio y Jellyfin/Plex/Subsonic) desde tu móvil.",
+          listsCountBadge: "{count} elementos",
+          listsSearchPlaceholder: "Filtrar catálogos (título, canal, género)\u2026",
+          listsSearchBtn: "Filtrar",
+          listsRefreshBtn: "Actualizar",
+          listsSourceChipsAria: "Selector de catálogo del servidor",
+          listsAllChip: "Todos ({count})",
+          listsLoading: "Cargando catálogos del servidor\u2026",
+          listsEmptyNoCatalogs: "Aún no hay catálogos configurados. Los administradores pueden añadir listas CDN, Karaoke, IPTV, Jellyfin, Plex o Subsonic en NethServer.",
+          listsEmptyFilter: "No se encontraron elementos en el catálogo seleccionado.",
+          listsSummaryPage: "Mostrando {count} elementos ({total} en total).",
+          listsSummarySearch: "Se encontraron {count} elemento(s) en los catálogos.",
+          listsPrevPage: "\u2039 Ant.",
+          listsNextPage: "Sig. \u203a",
+          listsPageOf: "Página {page} / {total}",
+          errListsLoadFallback: "No se pudieron cargar los catálogos del servidor (HTTP {status}).",
+          errListsNetwork: "Error de red al cargar los catálogos del servidor.",
           radioTabHeading: "Radio Web 24/7",
           radioTabDesc: "Explora emisoras HTTPS 24/7 seleccionadas y más de 40.000 radios en directo. Reproduce al instante en tu sala de VRChat con AudioLink y visualizador GPU, o configura cualquiera como Auto-DJ 24/7.",
           radioInWorldPublished: "Playlists en VRChat: {count} emisoras",
@@ -5702,36 +5852,46 @@ PORTAL_HTML = r"""<!doctype html>
 
       var tabBtnRemote = document.getElementById("tabBtnRemote");
       var tabBtnRadio = document.getElementById("tabBtnRadio");
+      var tabBtnLists = document.getElementById("tabBtnLists");
       var tabBtnCatalog = document.getElementById("tabBtnCatalog");
       var tabBtnRelay = document.getElementById("tabBtnRelay");
       var tabRemote = document.getElementById("tabRemote");
       var tabRadio = document.getElementById("tabRadio");
+      var tabLists = document.getElementById("tabLists");
       var tabCatalog = document.getElementById("tabCatalog");
       var tabRelay = document.getElementById("tabRelay");
 
       function setTab(which) {
         var isRem = which === "remote";
         var isRad = which === "radio";
+        var isLst = which === "lists";
         var isCat = which === "catalog";
         var isRel = which === "relay";
         tabBtnRemote.classList.toggle("active", isRem);
         if (tabBtnRadio) tabBtnRadio.classList.toggle("active", isRad);
+        if (tabBtnLists) tabBtnLists.classList.toggle("active", isLst);
         tabBtnCatalog.classList.toggle("active", isCat);
         tabBtnRelay.classList.toggle("active", isRel);
         tabBtnRemote.setAttribute("aria-selected", isRem ? "true" : "false");
         if (tabBtnRadio) tabBtnRadio.setAttribute("aria-selected", isRad ? "true" : "false");
+        if (tabBtnLists) tabBtnLists.setAttribute("aria-selected", isLst ? "true" : "false");
         tabBtnCatalog.setAttribute("aria-selected", isCat ? "true" : "false");
         tabBtnRelay.setAttribute("aria-selected", isRel ? "true" : "false");
         tabRemote.classList.toggle("hidden", !isRem);
         if (tabRadio) tabRadio.classList.toggle("hidden", !isRad);
+        if (tabLists) tabLists.classList.toggle("hidden", !isLst);
         tabCatalog.classList.toggle("hidden", !isCat);
         tabRelay.classList.toggle("hidden", !isRel);
         if (isRad && !radioTabLoaded) {
           loadRadioStations(activeRadioGenre, (radioSearchInput && radioSearchInput.value) || "", false);
         }
+        if (isLst && !listsTabLoaded) {
+          loadServerListsIndex(false);
+        }
       }
       tabBtnRemote.addEventListener("click", function () { setTab("remote"); });
       if (tabBtnRadio) tabBtnRadio.addEventListener("click", function () { setTab("radio"); });
+      if (tabBtnLists) tabBtnLists.addEventListener("click", function () { setTab("lists"); });
       tabBtnCatalog.addEventListener("click", function () { setTab("catalog"); });
       tabBtnRelay.addEventListener("click", function () { setTab("relay"); });
 
@@ -5918,6 +6078,19 @@ PORTAL_HTML = r"""<!doctype html>
       var radioGenreChips = document.getElementById("radioGenreChips");
       var radioMsg = document.getElementById("radioMsg");
       var radioResults = document.getElementById("radioResults");
+      var listsCountBadge = document.getElementById("listsCountBadge");
+      var listsTargetRoomBadge = document.getElementById("listsTargetRoomBadge");
+      var listsSearchForm = document.getElementById("listsSearchForm");
+      var listsSearchInput = document.getElementById("listsSearchInput");
+      var listsSearchBtn = document.getElementById("listsSearchBtn");
+      var listsRefreshBtn = document.getElementById("listsRefreshBtn");
+      var listsSourceChips = document.getElementById("listsSourceChips");
+      var listsMsg = document.getElementById("listsMsg");
+      var listsResults = document.getElementById("listsResults");
+      var listsPager = document.getElementById("listsPager");
+      var listsPrevBtn = document.getElementById("listsPrevBtn");
+      var listsPageInfo = document.getElementById("listsPageInfo");
+      var listsNextBtn = document.getElementById("listsNextBtn");
       var roomBrandingWrap = document.getElementById("roomBrandingWrap");
       var roomBrandingBadge = document.getElementById("roomBrandingBadge");
       var studioLayoutBadge = document.getElementById("studioLayoutBadge");
@@ -6607,6 +6780,9 @@ PORTAL_HTML = r"""<!doctype html>
         directSendRoomBtn.title = t("titleQueueInRoom", { room: rLabel });
         if (radioTargetRoomBadge) {
           radioTargetRoomBadge.textContent = t("radioTargetRoom", { room: rLabel });
+        }
+        if (listsTargetRoomBadge) {
+          listsTargetRoomBadge.textContent = t("radioTargetRoom", { room: rLabel });
         }
         updateSharedLinkBanner();
         renderLiveChannels();
@@ -7617,6 +7793,7 @@ PORTAL_HTML = r"""<!doctype html>
                   globalRadioCatalogCount = res.body.curated.length;
                 }
                 renderRadioInWorldBadge();
+      renderListsSummaryBadge();
               }
               if (!presetsOnly) {
                 radioTabLoaded = true;
@@ -10712,7 +10889,8 @@ PORTAL_HTML = r"""<!doctype html>
         }
       }
 
-      function buildFlatResultCardElement(raw, rLabel) {
+      function buildFlatResultCardElement(raw, rLabel, feedbackEl) {
+        var cardFeedbackEl = feedbackEl || remoteMsg;
         var itemUrl = raw.url || raw.streamUrl || raw.sourceUrl || "";
         var itemTitle = raw.title || raw.name || itemUrl || t("defaultUnknownTitle");
         var itemSub = raw.subtitle || raw.artist || raw.channel || raw.seriesName || "";
@@ -10852,7 +11030,7 @@ PORTAL_HTML = r"""<!doctype html>
         playNowBtn.title = t("titlePlayNowInRoom", { room: rLabel });
         playNowBtn.disabled = isRoomControlBlocked();
         playNowBtn.addEventListener("click", function () {
-          sendToRoom(entryObj, playNowBtn, remoteMsg, true);
+          sendToRoom(entryObj, playNowBtn, cardFeedbackEl, true);
         });
         actions.appendChild(playNowBtn);
 
@@ -10864,7 +11042,7 @@ PORTAL_HTML = r"""<!doctype html>
         sendBtn.title = t("titleQueueInRoom", { room: rLabel });
         sendBtn.disabled = isRoomControlBlocked();
         sendBtn.addEventListener("click", function () {
-          sendToRoom(entryObj, sendBtn, remoteMsg, false);
+          sendToRoom(entryObj, sendBtn, cardFeedbackEl, false);
         });
         actions.appendChild(sendBtn);
 
@@ -12359,6 +12537,7 @@ PORTAL_HTML = r"""<!doctype html>
               globalAutoDjDefaultTitle = String(h.autoDjDefaultTitle).trim() || "24/7 Auto-DJ";
             }
             renderRadioInWorldBadge();
+            renderListsSummaryBadge();
             renderRoomAutoDjState();
             vocalReductionAvailable = Boolean(h.vocalReductionEnabled);
             if (vocalReduceWrap) {
@@ -12391,6 +12570,338 @@ PORTAL_HTML = r"""<!doctype html>
           });
       }
 
+      var listsIndexData = null;
+      var listsTabLoaded = false;
+      var activeListId = "all";
+      var listsCurrentPage = 0;
+      var listsPageCache = {};
+      var listsSearchSeq = 0;
+      var listsLastItems = [];
+      var listsLastSummaryKind = "none";
+      var listsLastSummaryCount = 0;
+      var listsLastPageIndex = 1;
+      var listsLastPageTotal = 1;
+
+      function renderListsSummaryBadge() {
+        var total = listsIndexData && typeof listsIndexData.totalItems === "number" ? listsIndexData.totalItems : 0;
+        if (listsCountBadge) {
+          listsCountBadge.textContent = t("listsCountBadge", { count: total });
+        }
+      }
+
+      function renderListsSummaryMsg() {
+        if (!listsMsg) return;
+        if (listsLastSummaryKind === "page") {
+          var total = listsIndexData && typeof listsIndexData.totalItems === "number" ? listsIndexData.totalItems : 0;
+          listsMsg.className = "msg ok";
+          listsMsg.textContent = t("listsSummaryPage", { count: listsLastSummaryCount, total: total });
+        } else if (listsLastSummaryKind === "search") {
+          listsMsg.className = "msg ok";
+          listsMsg.textContent = t("listsSummarySearch", { count: listsLastSummaryCount });
+        }
+      }
+
+      function getSelectedListMeta() {
+        if (!listsIndexData || !Array.isArray(listsIndexData.lists) || activeListId === "all") return null;
+        for (var i = 0; i < listsIndexData.lists.length; i++) {
+          if (listsIndexData.lists[i] && listsIndexData.lists[i].id === activeListId) {
+            return listsIndexData.lists[i];
+          }
+        }
+        return null;
+      }
+
+      function getServerListPageBounds() {
+        var totalPages = listsIndexData && typeof listsIndexData.totalPages === "number"
+          ? Math.max(0, listsIndexData.totalPages)
+          : 0;
+        var pageSize = listsIndexData && typeof listsIndexData.pageSize === "number" && listsIndexData.pageSize > 0
+          ? listsIndexData.pageSize
+          : 64;
+        var meta = getSelectedListMeta();
+        if (!meta || meta.itemCount <= 0 || totalPages <= 0) {
+          return { minPage: 0, maxPage: Math.max(0, totalPages - 1), totalPages: totalPages };
+        }
+        var minP = Math.max(0, Math.floor((meta.startSlot || 0) / pageSize));
+        var maxP = Math.min(totalPages - 1, Math.floor(((meta.startSlot || 0) + meta.itemCount - 1) / pageSize));
+        return { minPage: minP, maxPage: Math.max(minP, maxP), totalPages: (Math.max(minP, maxP) - minP) + 1 };
+      }
+
+      function renderListsChips() {
+        if (!listsSourceChips) return;
+        clearNode(listsSourceChips);
+        var lists = (listsIndexData && Array.isArray(listsIndexData.lists)) ? listsIndexData.lists : [];
+        var total = listsIndexData && typeof listsIndexData.totalItems === "number" ? listsIndexData.totalItems : 0;
+
+        var allBtn = document.createElement("button");
+        allBtn.type = "button";
+        allBtn.className = "chip" + (activeListId === "all" ? " active" : "");
+        allBtn.setAttribute("data-server-list-id", "all");
+        allBtn.setAttribute("aria-pressed", activeListId === "all" ? "true" : "false");
+        allBtn.textContent = t("listsAllChip", { count: total });
+        listsSourceChips.appendChild(allBtn);
+
+        for (var i = 0; i < lists.length; i++) {
+          var lst = lists[i];
+          if (!lst || !lst.id) continue;
+          var btn = document.createElement("button");
+          btn.type = "button";
+          var isAct = activeListId === lst.id;
+          btn.className = "chip" + (isAct ? " active" : "");
+          btn.setAttribute("data-server-list-id", lst.id);
+          btn.setAttribute("aria-pressed", isAct ? "true" : "false");
+          btn.textContent = String(lst.title || lst.id) + " (" + String(lst.itemCount || 0) + ")";
+          listsSourceChips.appendChild(btn);
+        }
+      }
+
+      function renderListsResultsGrid(items, isSearchMode) {
+        if (!listsResults) return;
+        clearNode(listsResults);
+        if (!items.length) {
+          var empty = document.createElement("p");
+          empty.className = "empty-state";
+          var total = listsIndexData && typeof listsIndexData.totalItems === "number" ? listsIndexData.totalItems : 0;
+          empty.textContent = (total <= 0 && !isSearchMode) ? t("listsEmptyNoCatalogs") : t("listsEmptyFilter");
+          listsResults.appendChild(empty);
+          if (listsPager) listsPager.classList.add("hidden");
+          return;
+        }
+        var metaMap = {};
+        var lists = (listsIndexData && Array.isArray(listsIndexData.lists)) ? listsIndexData.lists : [];
+        for (var i = 0; i < lists.length; i++) {
+          if (lists[i] && lists[i].id) metaMap[lists[i].id] = lists[i];
+        }
+        var rLabel = formatRoomLabel(getSelectedRoom());
+        for (var j = 0; j < items.length; j++) {
+          var it = items[j];
+          if (!it) continue;
+          var lstMeta = metaMap[it.listId] || null;
+          var isKm = (it.listId && String(it.listId).indexOf("karamoe") === 0)
+            || String(it.subtitle || "").toLowerCase().indexOf("karaoke") >= 0
+            || Boolean(it.isKaraoke);
+          var mapped = it.url
+            ? it
+            : {
+              url: it.sourceUrl || "",
+              title: it.title || it.sourceUrl || t("defaultUnknownTitle"),
+              subtitle: it.subtitle || "",
+              mediaType: it.mediaType || "video",
+              itemType: it.mediaType || "video",
+              duration: Number(it.duration || 0) || 0,
+              source: isKm ? "karaoke" : (lstMeta ? lstMeta.kind : "catalog"),
+              sourceId: it.listId || "",
+              sourceName: lstMeta ? lstMeta.title : (it.listId || "Catalog"),
+              thumbnailUrl: it.hasThumbnail ? ("/api/v1/server-lists/thumb/" + String(it.slot) + ".jpg") : "",
+              isKaraoke: isKm
+            };
+          listsResults.appendChild(buildFlatResultCardElement(mapped, rLabel, listsMsg));
+        }
+        if (listsPager) {
+          if (isSearchMode || listsLastPageTotal <= 1) {
+            listsPager.classList.add("hidden");
+          } else {
+            listsPager.classList.remove("hidden");
+            if (listsPageInfo) {
+              listsPageInfo.textContent = t("listsPageOf", { page: listsLastPageIndex, total: listsLastPageTotal });
+            }
+            if (listsPrevBtn) listsPrevBtn.disabled = listsLastPageIndex <= 1;
+            if (listsNextBtn) listsNextBtn.disabled = listsLastPageIndex >= listsLastPageTotal;
+          }
+        }
+      }
+
+      function loadServerListsContent() {
+        var q = (listsSearchInput && listsSearchInput.value || "").trim();
+        var seq = ++listsSearchSeq;
+        if (listsMsg) {
+          listsMsg.className = "msg info";
+          listsMsg.textContent = t("listsLoading");
+        }
+        if (q.length > 0) {
+          fetch("/api/v1/search?q=" + encodeURIComponent(q) + "&source=catalog&limit=36")
+            .then(readJsonSafe)
+            .then(function (res) {
+              if (seq !== listsSearchSeq) return;
+              if (res.status >= 200 && res.status < 300 && res.body) {
+                var rawRes = Array.isArray(res.body.results) ? res.body.results : [];
+                var filtered = activeListId === "all"
+                  ? rawRes
+                  : rawRes.filter(function (x) { return x && x.sourceId === activeListId; });
+                listsLastItems = filtered;
+                listsLastSummaryKind = "search";
+                listsLastSummaryCount = filtered.length;
+                listsLastPageIndex = 1;
+                listsLastPageTotal = 1;
+                renderListsSummaryMsg();
+                renderListsResultsGrid(filtered, true);
+              } else {
+                listsLastSummaryKind = "none";
+                if (listsMsg) {
+                  listsMsg.className = "msg err";
+                  listsMsg.textContent = extractErrorMsg(res.body, t("errListsLoadFallback", { status: res.status }));
+                }
+                if (listsResults) clearNode(listsResults);
+              }
+            })
+            .catch(function () {
+              if (seq !== listsSearchSeq) return;
+              listsLastSummaryKind = "none";
+              if (listsMsg) {
+                listsMsg.className = "msg err";
+                listsMsg.textContent = t("errListsNetwork");
+              }
+            });
+          return;
+        }
+
+        var bounds = getServerListPageBounds();
+        var totalItems = listsIndexData && typeof listsIndexData.totalItems === "number" ? listsIndexData.totalItems : 0;
+        if (totalItems <= 0 || bounds.totalPages <= 0) {
+          listsLastItems = [];
+          listsLastSummaryKind = "none";
+          listsLastPageIndex = 1;
+          listsLastPageTotal = 1;
+          if (listsMsg) {
+            listsMsg.className = "msg";
+            listsMsg.textContent = "";
+          }
+          renderListsResultsGrid([], false);
+          return;
+        }
+        var targetPage = Math.max(bounds.minPage, Math.min(bounds.maxPage, listsCurrentPage));
+        listsCurrentPage = targetPage;
+        listsLastPageIndex = (targetPage - bounds.minPage) + 1;
+        listsLastPageTotal = bounds.totalPages;
+
+        function applyPagePayload(payload) {
+          var rawItems = Array.isArray(payload && payload.items) ? payload.items : [];
+          var pageItems = activeListId === "all"
+            ? rawItems
+            : rawItems.filter(function (it) { return it && it.listId === activeListId; });
+          listsLastItems = pageItems;
+          listsLastSummaryKind = "page";
+          listsLastSummaryCount = pageItems.length;
+          renderListsSummaryMsg();
+          renderListsResultsGrid(pageItems, false);
+        }
+
+        if (listsPageCache[targetPage]) {
+          applyPagePayload(listsPageCache[targetPage]);
+          return;
+        }
+
+        fetch("/api/v1/server-lists/p/" + String(targetPage) + ".json")
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (seq !== listsSearchSeq) return;
+            if (res.status >= 200 && res.status < 300 && res.body) {
+              listsPageCache[targetPage] = res.body;
+              applyPagePayload(res.body);
+            } else {
+              listsLastSummaryKind = "none";
+              if (listsMsg) {
+                listsMsg.className = "msg err";
+                listsMsg.textContent = extractErrorMsg(res.body, t("errListsLoadFallback", { status: res.status }));
+              }
+              if (listsResults) clearNode(listsResults);
+            }
+          })
+          .catch(function () {
+            if (seq !== listsSearchSeq) return;
+            listsLastSummaryKind = "none";
+            if (listsMsg) {
+              listsMsg.className = "msg err";
+              listsMsg.textContent = t("errListsNetwork");
+            }
+          });
+      }
+
+      function loadServerListsIndex(forceRefresh) {
+        if (forceRefresh) {
+          listsPageCache = {};
+        }
+        var seq = ++listsSearchSeq;
+        if (listsMsg) {
+          listsMsg.className = "msg info";
+          listsMsg.textContent = t("listsLoading");
+        }
+        fetch("/api/v1/server-lists/index.json")
+          .then(readJsonSafe)
+          .then(function (res) {
+            if (seq !== listsSearchSeq) return;
+            if (res.status >= 200 && res.status < 300 && res.body) {
+              listsTabLoaded = true;
+              listsIndexData = res.body;
+              if (activeListId !== "all" && !getSelectedListMeta()) {
+                activeListId = "all";
+              }
+              var bounds = getServerListPageBounds();
+              listsCurrentPage = bounds.minPage;
+              renderListsSummaryBadge();
+              renderListsChips();
+              loadServerListsContent();
+            } else {
+              listsLastSummaryKind = "none";
+              if (listsMsg) {
+                listsMsg.className = "msg err";
+                listsMsg.textContent = extractErrorMsg(res.body, t("errListsLoadFallback", { status: res.status }));
+              }
+            }
+          })
+          .catch(function () {
+            if (seq !== listsSearchSeq) return;
+            listsLastSummaryKind = "none";
+            if (listsMsg) {
+              listsMsg.className = "msg err";
+              listsMsg.textContent = t("errListsNetwork");
+            }
+          });
+      }
+
+      if (listsSourceChips) {
+        listsSourceChips.addEventListener("click", function (ev) {
+          var btn = ev.target;
+          if (!btn || !btn.getAttribute) return;
+          var lid = btn.getAttribute("data-server-list-id");
+          if (!lid) return;
+          activeListId = lid;
+          var bounds = getServerListPageBounds();
+          listsCurrentPage = bounds.minPage;
+          renderListsChips();
+          loadServerListsContent();
+        });
+      }
+      if (listsSearchForm) {
+        listsSearchForm.addEventListener("submit", function (ev) {
+          ev.preventDefault();
+          loadServerListsContent();
+        });
+      }
+      if (listsRefreshBtn) {
+        listsRefreshBtn.addEventListener("click", function () {
+          loadServerListsIndex(true);
+        });
+      }
+      if (listsPrevBtn) {
+        listsPrevBtn.addEventListener("click", function () {
+          var bounds = getServerListPageBounds();
+          if (listsCurrentPage > bounds.minPage) {
+            listsCurrentPage -= 1;
+            loadServerListsContent();
+          }
+        });
+      }
+      if (listsNextBtn) {
+        listsNextBtn.addEventListener("click", function () {
+          var bounds = getServerListPageBounds();
+          if (listsCurrentPage < bounds.maxPage) {
+            listsCurrentPage += 1;
+            loadServerListsContent();
+          }
+        });
+      }
+
       function setLanguage(lang, persist) {
         var norm = normalizeLangCode(lang) || "en";
         currentLang = norm;
@@ -12403,6 +12914,12 @@ PORTAL_HTML = r"""<!doctype html>
         renderRadioInWorldBadge();
         renderRadioSummaryMsg();
         if (radioTabLoaded) renderRadioStations();
+        renderListsSummaryBadge();
+        renderListsSummaryMsg();
+        if (listsTabLoaded) {
+          renderListsChips();
+          renderListsResultsGrid(listsLastItems, listsLastSummaryKind === "search");
+        }
         reRenderRoomState();
         reRenderSearchState();
         renderPersonalLibrary();
@@ -12427,6 +12944,7 @@ PORTAL_HTML = r"""<!doctype html>
       applyTranslations();
       initRouteBinding();
       renderRadioInWorldBadge();
+      renderListsSummaryBadge();
       renderMaintenanceBanner();
       renderRoomShutdownState();
       renderRoomAutoDjState();
