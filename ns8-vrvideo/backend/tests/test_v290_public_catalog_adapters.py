@@ -917,3 +917,36 @@ def test_karamoe_multipage_ingestion_and_full_web_catalog_endpoint(tmp_path: Pat
         q_json = q_resp.json()
         assert q_json["totalItems"] == 1
         assert q_json["items"][0]["title"] == "Karaoke Song 24622"
+
+        # 4. /api/v1/search?source=catalog also searches full 24,623 trigram index (beyond 2,048!)
+        live_search_resp = client.get("/api/v1/search?q=24622&source=catalog&limit=10")
+        assert live_search_resp.status_code == 200
+        ls_items = live_search_resp.json()["results"]
+        assert len(ls_items) == 1
+        assert ls_items[0]["title"] == "Karaoke Song 24622"
+        assert ls_items[0]["thumbnailUrl"] == ""  # slot=-1 never emits /thumb/-1.jpg
+
+    # 5. Gzipped disk cache persists all 24,623 songs across restart without network calls
+    cache_file = data_dir / "server-lists-cache.json.gz"
+    assert cache_file.is_file()
+
+    def _forbid_network(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Unexpected upstream network call on warm restart: {request.url}")
+
+    no_net_client = httpx.AsyncClient(transport=httpx.MockTransport(_forbid_network))
+    updater2 = YtdlpUpdater(ytdlp_dir)
+    resolver2 = MediaResolver(updater2, dns_resolver=lambda _: ["93.184.216.34"])
+    app2 = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver2,
+        updater=updater2,
+        enable_background_tasks=False,
+        http_client=no_net_client,
+    )
+    with TestClient(app2) as client2:
+        warm_cat = client2.get("/api/v1/server-lists/catalog?listId=karamoe-top&q=24622&limit=36")
+        assert warm_cat.status_code == 200
+        assert warm_cat.json()["totalCatalogItems"] == total_karas
+        assert warm_cat.json()["totalItems"] == 1
+        assert warm_cat.json()["items"][0]["title"] == "Karaoke Song 24622"

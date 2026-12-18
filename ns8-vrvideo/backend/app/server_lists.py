@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import json
 import logging
 import math
+import os
 import re
 import secrets
+import tempfile
+import time
+from collections import OrderedDict
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
@@ -37,6 +43,10 @@ from .transcoder import build_jellyfin_audio_stream_url
 logger = logging.getLogger(__name__)
 MAX_REMOTE_CATALOG_BYTES = 16 * 1024 * 1024
 MAX_WEB_CATALOG_PER_LIST = 50000
+MAX_WEB_QUERY_CACHE = 256
+SERVER_LISTS_CACHE_FILENAME = "server-lists-cache.json.gz"
+_TRIGRAM_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_MAX_TRIGRAMS_PER_ITEM = 48
 JELLYFIN_PAGE_BATCH = 200
 UI_ROW_ALIGNMENT = 8
 _SERIES_EPISODE_RE = re.compile(r"^(.*?)\s+S(\d{1,2})E(\d{1,3})\b", re.IGNORECASE)
@@ -553,6 +563,39 @@ class ServerListManager:
         self._catalog_slot_by_obj_id: dict[int, int] = {}
         self._catalog_slot_by_key: dict[tuple[str, str, str], int] = {}
         self._catalog_resolved_media_types: dict[int, MediaType] = {}
+        self._web_rows: list[dict[str, Any]] = []
+        self._web_blobs: list[str] = []
+        self._web_search_targets: list[ResolvedServerListTarget] = []
+        self._web_indices_by_list: dict[str, list[int]] = {}
+        self._web_index_sets_by_list: dict[str, set[int]] = {}
+        self._web_lists_meta: list[dict[str, Any]] = []
+        self._web_total_catalog_items: int = 0
+        self._web_trigrams: dict[str, set[int]] = {}
+        self._web_query_cache: OrderedDict[tuple[str, str], list[int]] = OrderedDict()
+
+    @staticmethod
+    def _extract_search_trigrams(blob: str) -> set[str]:
+        out: set[str] = set()
+        for tok in _TRIGRAM_TOKEN_RE.findall(blob):
+            if len(tok) < 3:
+                continue
+            for i in range(len(tok) - 2):
+                out.add(tok[i : i + 3])
+                if len(out) >= _MAX_TRIGRAMS_PER_ITEM:
+                    return out
+        return out
+
+    @staticmethod
+    def _sources_signature(
+        sources: list[ServerListSourceConfig],
+        settings: ServerSettings,
+    ) -> str:
+        payload = {
+            "audioExtensions": [str(ext).lower() for ext in settings.defaults.audioExtensions],
+            "sources": [src.model_dump(mode="json") for src in sources],
+        }
+        raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def set_http_client(self, client: httpx.AsyncClient | None) -> None:
         self._http_client = client
@@ -849,25 +892,17 @@ class ServerListManager:
             items=[],
         )
 
-    def get_web_catalog_page(
-        self,
-        *,
-        list_id: str = "all",
-        query: str = "",
-        page: int = 0,
-        page_size: int = 36,
-    ) -> dict[str, Any]:
-        """Return a paginated slice across all cached web catalog entries (up to 10k per list)."""
-        clean_list_id = str(list_id or "all").strip() or "all"
-        clean_q = str(query or "").strip().lower()
-        tokens = [t for t in clean_q.split() if t]
-        safe_limit = max(1, min(int(page_size), 100))
-        safe_page = max(0, int(page))
-
+    def _build_web_catalog_index(self) -> None:
+        """Pre-compute API payloads, per-list index slices, and an inverted trigram search index."""
         summary_by_id = {s.id: s for s in self._index.lists}
         lists_meta: list[dict[str, Any]] = []
+        web_rows: list[dict[str, Any]] = []
+        web_blobs: list[str] = []
+        web_targets: list[ResolvedServerListTarget] = []
+        indices_by_list: dict[str, list[int]] = {}
+        index_sets_by_list: dict[str, set[int]] = {}
+        trigrams: dict[str, set[int]] = {}
         total_catalog_items = 0
-        matched: list[dict[str, Any]] = []
 
         for source, entries in self._catalog_entries:
             total_catalog_items += len(entries)
@@ -882,20 +917,22 @@ class ServerListManager:
                     "truncated": len(entries) > (sm.itemCount if sm is not None else 0),
                 }
             )
-            if clean_list_id != "all" and source.id != clean_list_id:
-                continue
+            list_bucket: list[int] = []
+            list_set: set[int] = set()
+            source_title_low = source.title.lower()
+            source_id_low = source.id.lower()
 
             for entry in entries:
-                title = (entry.title or entry.url or "").strip()[:160]
+                raw_url = entry.url.strip()
+                if not raw_url:
+                    continue
+                title = (entry.title or raw_url).strip()[:160]
                 subtitle = entry.subtitle.strip()[:160]
                 series_name = entry.seriesName.strip()[:120]
-                if tokens:
-                    haystack = f"{title} {subtitle} {series_name} {source.title}".lower()
-                    if not all(tok in haystack for tok in tokens):
-                        continue
+                duration = max(0.0, float(entry.duration or 0.0))
 
                 slot = self._catalog_slot_by_obj_id.get(id(entry), -1)
-                public_url = self._strip_api_key(entry.url.strip())[:2048]
+                public_url = self._strip_api_key(raw_url)[:2048]
                 if slot < 0:
                     slot = self._catalog_slot_by_key.get((source.id, public_url, title), -1)
 
@@ -917,7 +954,8 @@ class ServerListManager:
                     thumb_url = entry.thumbnailUrl[:2048]
 
                 is_karaoke = source.id.startswith("karamoe") or ("karaoke" in subtitle.lower())
-                matched.append(
+                row_idx = len(web_rows)
+                web_rows.append(
                     {
                         "slot": slot,
                         "listId": source.id,
@@ -926,7 +964,7 @@ class ServerListManager:
                         "source": "karaoke" if is_karaoke else source.kind,
                         "title": title or public_url,
                         "subtitle": subtitle,
-                        "duration": max(0.0, float(entry.duration or 0.0)),
+                        "duration": duration,
                         "mediaType": media_type,
                         "itemType": media_type,
                         "preferredBackend": preferred,
@@ -938,21 +976,168 @@ class ServerListManager:
                         "isKaraoke": is_karaoke,
                     }
                 )
+                web_targets.append(
+                    ResolvedServerListTarget(
+                        slot=slot,
+                        listId=source.id,
+                        sourceUrl=raw_url,
+                        publicSourceUrl=public_url,
+                        title=title or public_url,
+                        subtitle=subtitle,
+                        duration=duration,
+                        mediaType=media_type,
+                        preferredBackend=preferred,
+                        thumbnailUrl=entry.thumbnailUrl[:2048] if (slot >= 0 or source.kind in ("json_catalog", "m3u_catalog")) else "",
+                        hasSubtitles=bool(entry.hasSubtitles),
+                        jellyfinItemId=entry.jellyfinItemId,
+                        jellyfinBaseUrl=entry.jellyfinBaseUrl,
+                        jellyfinApiKey=entry.jellyfinApiKey,
+                        mediaSource=entry.mediaSource,
+                        seriesName=series_name,
+                        seasonNumber=max(0, int(entry.seasonNumber or 0)),
+                        episodeNumber=max(0, int(entry.episodeNumber or 0)),
+                    )
+                )
+                blob = f"{title} {subtitle} {series_name} {source_title_low} {source_id_low}".lower()
+                web_blobs.append(blob)
+                list_bucket.append(row_idx)
+                list_set.add(row_idx)
+                for tg in self._extract_search_trigrams(blob):
+                    bucket = trigrams.get(tg)
+                    if bucket is None:
+                        trigrams[tg] = {row_idx}
+                    else:
+                        bucket.add(row_idx)
 
-        total_items = len(matched)
-        total_pages = math.ceil(total_items / safe_limit) if total_items > 0 else 0
-        if total_pages > 0 and safe_page >= total_pages:
-            safe_page = total_pages - 1
-        start = safe_page * safe_limit
+            indices_by_list[source.id] = list_bucket
+            index_sets_by_list[source.id] = list_set
+
+        self._web_rows = web_rows
+        self._web_blobs = web_blobs
+        self._web_search_targets = web_targets
+        self._web_indices_by_list = indices_by_list
+        self._web_index_sets_by_list = index_sets_by_list
+        self._web_lists_meta = lists_meta
+        self._web_total_catalog_items = total_catalog_items
+        self._web_trigrams = trigrams
+        self._web_query_cache.clear()
+
+    def _query_matching_indices(self, list_id: str, clean_q: str) -> list[int]:
+        clean_list = str(list_id or "all").strip() or "all"
+        if not clean_q:
+            if clean_list == "all":
+                return list(range(len(self._web_rows)))
+            return self._web_indices_by_list.get(clean_list, [])
+
+        cache_key = (clean_list, clean_q)
+        cached = self._web_query_cache.get(cache_key)
+        if cached is not None:
+            self._web_query_cache.move_to_end(cache_key)
+            return cached
+
+        tokens = [t for t in clean_q.split() if t]
+        if not tokens:
+            return []
+
+        candidate_sets: list[set[int]] = []
+        if clean_list != "all":
+            list_set = self._web_index_sets_by_list.get(clean_list)
+            if not list_set:
+                self._web_query_cache[cache_key] = []
+                return []
+            candidate_sets.append(list_set)
+
+        for tok in tokens:
+            for sub in _TRIGRAM_TOKEN_RE.findall(tok):
+                if len(sub) < 3:
+                    continue
+                for i in range(len(sub) - 2):
+                    tg = sub[i : i + 3]
+                    posting = self._web_trigrams.get(tg)
+                    if not posting:
+                        self._web_query_cache[cache_key] = []
+                        return []
+                    candidate_sets.append(posting)
+
+        blobs = self._web_blobs
+        if candidate_sets:
+            candidate_sets.sort(key=len)
+            narrowed = candidate_sets[0]
+            if len(candidate_sets) > 1:
+                narrowed = narrowed.intersection(*candidate_sets[1:])
+            matched = [idx for idx in sorted(narrowed) if all(tok in blobs[idx] for tok in tokens)]
+        else:
+            base_indices = range(len(blobs)) if clean_list == "all" else self._web_indices_by_list.get(clean_list, [])
+            matched = [idx for idx in base_indices if all(tok in blobs[idx] for tok in tokens)]
+
+        self._web_query_cache[cache_key] = matched
+        while len(self._web_query_cache) > MAX_WEB_QUERY_CACHE:
+            self._web_query_cache.popitem(last=False)
+        return matched
+
+    def search_targets(
+        self,
+        query: str,
+        *,
+        list_id: str = "all",
+        limit: int = 120,
+    ) -> list[ResolvedServerListTarget]:
+        """Fast trigram-indexed lookup across ALL cached entries (including items > 2,048)."""
+        clean_q = str(query or "").strip().lower()
+        if not clean_q or not self._web_search_targets:
+            return []
+        cap = max(1, min(int(limit), 500))
+        indices = self._query_matching_indices(list_id, clean_q)
+        return [self._web_search_targets[idx] for idx in indices[:cap]]
+
+    def get_web_catalog_page(
+        self,
+        *,
+        list_id: str = "all",
+        query: str = "",
+        page: int = 0,
+        page_size: int = 36,
+    ) -> dict[str, Any]:
+        """Return a fast O(1)/trigram-indexed paginated slice across all cached entries (up to 50k/list)."""
+        clean_list_id = str(list_id or "all").strip() or "all"
+        clean_q = str(query or "").strip().lower()
+        safe_limit = max(1, min(int(page_size), 100))
+        safe_page = max(0, int(page))
+
+        if not clean_q:
+            if clean_list_id == "all":
+                total_items = len(self._web_rows)
+                total_pages = math.ceil(total_items / safe_limit) if total_items > 0 else 0
+                if total_pages > 0 and safe_page >= total_pages:
+                    safe_page = total_pages - 1
+                start = safe_page * safe_limit
+                page_rows = self._web_rows[start : start + safe_limit]
+            else:
+                list_indices = self._web_indices_by_list.get(clean_list_id, [])
+                total_items = len(list_indices)
+                total_pages = math.ceil(total_items / safe_limit) if total_items > 0 else 0
+                if total_pages > 0 and safe_page >= total_pages:
+                    safe_page = total_pages - 1
+                start = safe_page * safe_limit
+                page_rows = [self._web_rows[idx] for idx in list_indices[start : start + safe_limit]]
+        else:
+            matching = self._query_matching_indices(clean_list_id, clean_q)
+            total_items = len(matching)
+            total_pages = math.ceil(total_items / safe_limit) if total_items > 0 else 0
+            if total_pages > 0 and safe_page >= total_pages:
+                safe_page = total_pages - 1
+            start = safe_page * safe_limit
+            page_rows = [self._web_rows[idx] for idx in matching[start : start + safe_limit]]
+
         return {
             "revision": self._revision,
             "page": safe_page,
             "pageSize": safe_limit,
             "totalItems": total_items,
             "totalPages": total_pages,
-            "totalCatalogItems": total_catalog_items,
-            "lists": lists_meta,
-            "items": matched[start : start + safe_limit],
+            "totalCatalogItems": self._web_total_catalog_items,
+            "lists": self._web_lists_meta,
+            "items": page_rows,
         }
 
     async def rebuild(
@@ -1032,256 +1217,367 @@ class ServerListManager:
                         entries.extend(self._last_entries_by_id.get(source.id, []))
 
                 resolved_groups.append((source, entries[: min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)]))
+            index = self._commit_resolved_groups(settings, resolved_groups)
+            self._save_disk_cache(settings, sources, time.time())
+            return index
 
-            prepared_by_list: list[tuple[ServerListSourceConfig, list[tuple[ServerListEntrySource, str, int, int]]]] = []
-            catalog_entries: list[tuple[ServerListSourceConfig, list[ServerListEntrySource]]] = []
-            resolved_media_types: dict[int, MediaType] = {}
+    def _commit_resolved_groups(
+        self,
+        settings: ServerSettings,
+        resolved_groups: list[tuple[ServerListSourceConfig, list[ServerListEntrySource]]],
+    ) -> ServerListIndexPayload:
 
-            for source, entries in resolved_groups:
-                prepared: list[tuple[ServerListEntrySource, str, int, int]] = []
-                for entry in entries:
-                    url = entry.url.strip()
-                    if not url:
-                        continue
-                    s_name = entry.seriesName.strip()
-                    s_season = max(0, int(entry.seasonNumber or 0))
-                    s_ep = max(0, int(entry.episodeNumber or 0))
-                    if not s_name or (s_season == 0 and s_ep == 0):
-                        s_name, s_season, s_ep = extract_series_episode_info(
-                            entry.title,
-                            series_name=s_name,
-                            season_num=s_season if s_season > 0 else None,
-                            ep_num=s_ep if s_ep > 0 else None,
-                        )
-                    resolved_media_types[id(entry)] = self._resolve_media_type(source, entry, settings)
-                    prepared.append((entry, s_name, s_season, s_ep))
+        prepared_by_list: list[tuple[ServerListSourceConfig, list[tuple[ServerListEntrySource, str, int, int]]]] = []
+        catalog_entries: list[tuple[ServerListSourceConfig, list[ServerListEntrySource]]] = []
+        resolved_media_types: dict[int, MediaType] = {}
 
-                if any(s_name for _, s_name, _, _ in prepared):
-                    prepared.sort(
-                        key=lambda tup: (
-                            0 if tup[1] else 1,
-                            tup[1].lower() if tup[1] else "\uffff" + tup[0].title.lower(),
-                            tup[2],
-                            tup[3],
-                            tup[0].title.lower(),
-                        )
-                    )
-                prepared_by_list.append((source, prepared))
-                catalog_entries.append((source, [tup[0] for tup in prepared]))
-
-            budgets = self._allocate_in_world_list_budgets(
-                [len(p) for _, p in prepared_by_list],
-                max_slots=MAX_SERVER_LIST_SLOTS,
-                align=UI_ROW_ALIGNMENT,
-            )
-
-            new_slots: dict[int, ResolvedServerListTarget] = {}
-            pages_items: dict[int, list[ServerListItem]] = {}
-            summaries: list[ServerListSummary] = []
-            slot_by_obj_id: dict[int, int] = {}
-            slot_by_key: dict[tuple[str, str, str], int] = {}
-
-            cursor = 0
-            total_items = 0
-
-            for list_idx, (source, prepared) in enumerate(prepared_by_list):
-                avail_count = len(prepared)
-                budget = budgets[list_idx]
-
-                if budget <= 0:
-                    aligned_cursor = cursor
-                    if aligned_cursor % UI_ROW_ALIGNMENT != 0:
-                        aligned_cursor += UI_ROW_ALIGNMENT - (aligned_cursor % UI_ROW_ALIGNMENT)
-                    if aligned_cursor >= MAX_SERVER_LIST_SLOTS:
-                        if avail_count > 0:
-                            logger.warning(
-                                "Reached maximum %d server-list slots; skipping list %s.",
-                                MAX_SERVER_LIST_SLOTS,
-                                source.id,
-                            )
-                        continue
-                    summaries.append(
-                        ServerListSummary(
-                            id=source.id,
-                            title=source.title,
-                            kind=source.kind,
-                            startSlot=aligned_cursor,
-                            itemCount=0,
-                            totalAvailableItems=avail_count,
-                            truncated=avail_count > 0,
-                            groups=[],
-                        )
-                    )
+        for source, entries in resolved_groups:
+            prepared: list[tuple[ServerListEntrySource, str, int, int]] = []
+            for entry in entries:
+                url = entry.url.strip()
+                if not url:
                     continue
-
-                # Align every list's startSlot to a multiple of 8 (UI row page size) so every
-                # 8-row UI page lives strictly inside one single 64-item server page.
-                if cursor % UI_ROW_ALIGNMENT != 0:
-                    cursor += UI_ROW_ALIGNMENT - (cursor % UI_ROW_ALIGNMENT)
-                if cursor >= MAX_SERVER_LIST_SLOTS:
-                    logger.warning("Reached maximum %d server-list slots; skipping list %s.", MAX_SERVER_LIST_SLOTS, source.id)
-                    break
-
-                start_slot = cursor
-                count_for_list = 0
-
-                list_groups: list[ServerListGroupSummary] = []
-                cur_group_key = ""
-                cur_group_name = ""
-                cur_group_start = 0
-                cur_group_count = 0
-                cur_group_seasons: set[int] = set()
-
-                def _flush_group() -> None:
-                    nonlocal cur_group_key, cur_group_name, cur_group_start, cur_group_count, cur_group_seasons
-                    if cur_group_key and cur_group_count > 0:
-                        list_groups.append(
-                            ServerListGroupSummary(
-                                name=cur_group_name,
-                                startSlot=cur_group_start,
-                                itemCount=cur_group_count,
-                                seasonCount=max(1, len(cur_group_seasons)),
-                            )
-                        )
-                    cur_group_key = ""
-                    cur_group_name = ""
-                    cur_group_start = 0
-                    cur_group_count = 0
-                    cur_group_seasons = set()
-
-                for entry, s_name, s_season, s_ep in prepared[:budget]:
-                    if cursor >= MAX_SERVER_LIST_SLOTS:
-                        break
-                    url = entry.url.strip()
-
-                    media_type = resolved_media_types.get(id(entry)) or self._resolve_media_type(source, entry, settings)
-                    preferred = entry.preferredBackend if entry.preferredBackend != "auto" else source.preferredBackend
-                    title = (entry.title or url).strip()[:160]
-                    subtitle = entry.subtitle.strip()[:160]
-                    duration = max(0.0, float(entry.duration or 0.0))
-
-                    public_url = self._strip_api_key(url)
-                    slot = cursor
-                    cursor += 1
-                    count_for_list += 1
-                    total_items += 1
-
-                    slot_by_obj_id[id(entry)] = slot
-                    slot_by_key.setdefault((source.id, public_url[:2048], title), slot)
-
-                    g_key = s_name.lower() if s_name else ""
-                    if g_key:
-                        if g_key == cur_group_key:
-                            cur_group_count += 1
-                            if s_season > 0:
-                                cur_group_seasons.add(s_season)
-                        else:
-                            _flush_group()
-                            cur_group_key = g_key
-                            cur_group_name = s_name
-                            cur_group_start = slot
-                            cur_group_count = 1
-                            cur_group_seasons = {s_season} if s_season > 0 else set()
-                    else:
-                        _flush_group()
-
-                    new_slots[slot] = ResolvedServerListTarget(
-                        slot=slot,
-                        listId=source.id,
-                        sourceUrl=url,
-                        publicSourceUrl=public_url[:2048],
-                        title=title,
-                        subtitle=subtitle,
-                        duration=duration,
-                        mediaType=media_type,
-                        preferredBackend=preferred,
-                        thumbnailUrl=entry.thumbnailUrl[:2048],
-                        hasSubtitles=bool(entry.hasSubtitles),
-                        jellyfinItemId=entry.jellyfinItemId,
-                        jellyfinBaseUrl=entry.jellyfinBaseUrl,
-                        jellyfinApiKey=entry.jellyfinApiKey,
-                        mediaSource=entry.mediaSource,
-                        seriesName=s_name,
-                        seasonNumber=s_season,
-                        episodeNumber=s_ep,
+                s_name = entry.seriesName.strip()
+                s_season = max(0, int(entry.seasonNumber or 0))
+                s_ep = max(0, int(entry.episodeNumber or 0))
+                if not s_name or (s_season == 0 and s_ep == 0):
+                    s_name, s_season, s_ep = extract_series_episode_info(
+                        entry.title,
+                        series_name=s_name,
+                        season_num=s_season if s_season > 0 else None,
+                        ep_num=s_ep if s_ep > 0 else None,
                     )
+                resolved_media_types[id(entry)] = self._resolve_media_type(source, entry, settings)
+                prepared.append((entry, s_name, s_season, s_ep))
 
-                    page_idx = slot // SERVER_LIST_PAGE_SIZE
-                    pages_items.setdefault(page_idx, []).append(
-                        ServerListItem(
-                            slot=slot,
-                            listId=source.id,
-                            title=title,
-                            subtitle=subtitle,
-                            duration=duration,
-                            mediaType=media_type,
-                            preferredBackend=preferred,
-                            sourceUrl=public_url[:2048],
-                            hasThumbnail=bool(entry.thumbnailUrl),
-                            hasSubtitles=bool(entry.hasSubtitles),
-                            seriesName=s_name,
-                            seasonNumber=s_season,
-                            episodeNumber=s_ep,
-                        )
+            if any(s_name for _, s_name, _, _ in prepared):
+                prepared.sort(
+                    key=lambda tup: (
+                        0 if tup[1] else 1,
+                        tup[1].lower() if tup[1] else "\uffff" + tup[0].title.lower(),
+                        tup[2],
+                        tup[3],
+                        tup[0].title.lower(),
                     )
+                )
+            prepared_by_list.append((source, prepared))
+            catalog_entries.append((source, [tup[0] for tup in prepared]))
 
-                _flush_group()
+        budgets = self._allocate_in_world_list_budgets(
+            [len(p) for _, p in prepared_by_list],
+            max_slots=MAX_SERVER_LIST_SLOTS,
+            align=UI_ROW_ALIGNMENT,
+        )
 
+        new_slots: dict[int, ResolvedServerListTarget] = {}
+        pages_items: dict[int, list[ServerListItem]] = {}
+        summaries: list[ServerListSummary] = []
+        slot_by_obj_id: dict[int, int] = {}
+        slot_by_key: dict[tuple[str, str, str], int] = {}
+
+        cursor = 0
+        total_items = 0
+
+        for list_idx, (source, prepared) in enumerate(prepared_by_list):
+            avail_count = len(prepared)
+            budget = budgets[list_idx]
+
+            if budget <= 0:
+                aligned_cursor = cursor
+                if aligned_cursor % UI_ROW_ALIGNMENT != 0:
+                    aligned_cursor += UI_ROW_ALIGNMENT - (aligned_cursor % UI_ROW_ALIGNMENT)
+                if aligned_cursor >= MAX_SERVER_LIST_SLOTS:
+                    if avail_count > 0:
+                        logger.warning(
+                            "Reached maximum %d server-list slots; skipping list %s.",
+                            MAX_SERVER_LIST_SLOTS,
+                            source.id,
+                        )
+                    continue
                 summaries.append(
                     ServerListSummary(
                         id=source.id,
                         title=source.title,
                         kind=source.kind,
-                        startSlot=start_slot,
-                        itemCount=count_for_list,
+                        startSlot=aligned_cursor,
+                        itemCount=0,
                         totalAvailableItems=avail_count,
-                        truncated=count_for_list < avail_count,
-                        groups=list_groups,
+                        truncated=avail_count > 0,
+                        groups=[],
+                    )
+                )
+                continue
+
+            # Align every list's startSlot to a multiple of 8 (UI row page size) so every
+            # 8-row UI page lives strictly inside one single 64-item server page.
+            if cursor % UI_ROW_ALIGNMENT != 0:
+                cursor += UI_ROW_ALIGNMENT - (cursor % UI_ROW_ALIGNMENT)
+            if cursor >= MAX_SERVER_LIST_SLOTS:
+                logger.warning("Reached maximum %d server-list slots; skipping list %s.", MAX_SERVER_LIST_SLOTS, source.id)
+                break
+
+            start_slot = cursor
+            count_for_list = 0
+
+            list_groups: list[ServerListGroupSummary] = []
+            cur_group_key = ""
+            cur_group_name = ""
+            cur_group_start = 0
+            cur_group_count = 0
+            cur_group_seasons: set[int] = set()
+
+            def _flush_group() -> None:
+                nonlocal cur_group_key, cur_group_name, cur_group_start, cur_group_count, cur_group_seasons
+                if cur_group_key and cur_group_count > 0:
+                    list_groups.append(
+                        ServerListGroupSummary(
+                            name=cur_group_name,
+                            startSlot=cur_group_start,
+                            itemCount=cur_group_count,
+                            seasonCount=max(1, len(cur_group_seasons)),
+                        )
+                    )
+                cur_group_key = ""
+                cur_group_name = ""
+                cur_group_start = 0
+                cur_group_count = 0
+                cur_group_seasons = set()
+
+            for entry, s_name, s_season, s_ep in prepared[:budget]:
+                if cursor >= MAX_SERVER_LIST_SLOTS:
+                    break
+                url = entry.url.strip()
+
+                media_type = resolved_media_types.get(id(entry)) or self._resolve_media_type(source, entry, settings)
+                preferred = entry.preferredBackend if entry.preferredBackend != "auto" else source.preferredBackend
+                title = (entry.title or url).strip()[:160]
+                subtitle = entry.subtitle.strip()[:160]
+                duration = max(0.0, float(entry.duration or 0.0))
+
+                public_url = self._strip_api_key(url)
+                slot = cursor
+                cursor += 1
+                count_for_list += 1
+                total_items += 1
+
+                slot_by_obj_id[id(entry)] = slot
+                slot_by_key.setdefault((source.id, public_url[:2048], title), slot)
+
+                g_key = s_name.lower() if s_name else ""
+                if g_key:
+                    if g_key == cur_group_key:
+                        cur_group_count += 1
+                        if s_season > 0:
+                            cur_group_seasons.add(s_season)
+                    else:
+                        _flush_group()
+                        cur_group_key = g_key
+                        cur_group_name = s_name
+                        cur_group_start = slot
+                        cur_group_count = 1
+                        cur_group_seasons = {s_season} if s_season > 0 else set()
+                else:
+                    _flush_group()
+
+                new_slots[slot] = ResolvedServerListTarget(
+                    slot=slot,
+                    listId=source.id,
+                    sourceUrl=url,
+                    publicSourceUrl=public_url[:2048],
+                    title=title,
+                    subtitle=subtitle,
+                    duration=duration,
+                    mediaType=media_type,
+                    preferredBackend=preferred,
+                    thumbnailUrl=entry.thumbnailUrl[:2048],
+                    hasSubtitles=bool(entry.hasSubtitles),
+                    jellyfinItemId=entry.jellyfinItemId,
+                    jellyfinBaseUrl=entry.jellyfinBaseUrl,
+                    jellyfinApiKey=entry.jellyfinApiKey,
+                    mediaSource=entry.mediaSource,
+                    seriesName=s_name,
+                    seasonNumber=s_season,
+                    episodeNumber=s_ep,
+                )
+
+                page_idx = slot // SERVER_LIST_PAGE_SIZE
+                pages_items.setdefault(page_idx, []).append(
+                    ServerListItem(
+                        slot=slot,
+                        listId=source.id,
+                        title=title,
+                        subtitle=subtitle,
+                        duration=duration,
+                        mediaType=media_type,
+                        preferredBackend=preferred,
+                        sourceUrl=public_url[:2048],
+                        hasThumbnail=bool(entry.thumbnailUrl),
+                        hasSubtitles=bool(entry.hasSubtitles),
+                        seriesName=s_name,
+                        seasonNumber=s_season,
+                        episodeNumber=s_ep,
                     )
                 )
 
-            total_pages = min(MAX_SERVER_LIST_PAGES, math.ceil(cursor / SERVER_LIST_PAGE_SIZE)) if cursor > 0 else 0
-            self._revision += 1
-            self._catalog_entries = catalog_entries
-            self._catalog_slot_by_obj_id = slot_by_obj_id
-            self._catalog_slot_by_key = slot_by_key
-            self._catalog_resolved_media_types = resolved_media_types
-            self._slots = new_slots
-            self._pages = {
-                p: ServerListPagePayload(
-                    revision=self._revision,
-                    page=p,
-                    pageSize=SERVER_LIST_PAGE_SIZE,
-                    totalPages=total_pages,
-                    items=pages_items.get(p, []),
+            _flush_group()
+
+            summaries.append(
+                ServerListSummary(
+                    id=source.id,
+                    title=source.title,
+                    kind=source.kind,
+                    startSlot=start_slot,
+                    itemCount=count_for_list,
+                    totalAvailableItems=avail_count,
+                    truncated=count_for_list < avail_count,
+                    groups=list_groups,
                 )
-                for p in range(total_pages)
-            }
-            self._index = ServerListIndexPayload(
+            )
+
+        total_pages = min(MAX_SERVER_LIST_PAGES, math.ceil(cursor / SERVER_LIST_PAGE_SIZE)) if cursor > 0 else 0
+        self._revision += 1
+        self._catalog_entries = catalog_entries
+        self._catalog_slot_by_obj_id = slot_by_obj_id
+        self._catalog_slot_by_key = slot_by_key
+        self._catalog_resolved_media_types = resolved_media_types
+        self._slots = new_slots
+        self._pages = {
+            p: ServerListPagePayload(
                 revision=self._revision,
-                updatedAt=utc_now_iso(),
+                page=p,
                 pageSize=SERVER_LIST_PAGE_SIZE,
-                maxSlots=MAX_SERVER_LIST_SLOTS,
-                totalItems=total_items,
                 totalPages=total_pages,
-                lists=summaries,
+                items=pages_items.get(p, []),
             )
-            index_titles: list[str] = [""] * cursor
-            index_media_types: list[int] = [0] * cursor
-            for slot_idx, target in new_slots.items():
-                if 0 <= slot_idx < cursor:
-                    index_titles[slot_idx] = target.title
-                    index_media_types[slot_idx] = _MEDIA_TYPE_TO_INT.get(target.mediaType, 0)
-            self._search_index = ServerListSearchIndexPayload(
-                protocolVersion=1,
-                revision=self._revision,
-                maxSlots=MAX_SERVER_LIST_SLOTS,
-                totalItems=total_items,
-                titles=index_titles,
-                mediaTypes=index_media_types,
+            for p in range(total_pages)
+        }
+        self._index = ServerListIndexPayload(
+            revision=self._revision,
+            updatedAt=utc_now_iso(),
+            pageSize=SERVER_LIST_PAGE_SIZE,
+            maxSlots=MAX_SERVER_LIST_SLOTS,
+            totalItems=total_items,
+            totalPages=total_pages,
+            lists=summaries,
+        )
+        index_titles: list[str] = [""] * cursor
+        index_media_types: list[int] = [0] * cursor
+        for slot_idx, target in new_slots.items():
+            if 0 <= slot_idx < cursor:
+                index_titles[slot_idx] = target.title
+                index_media_types[slot_idx] = _MEDIA_TYPE_TO_INT.get(target.mediaType, 0)
+        self._search_index = ServerListSearchIndexPayload(
+            protocolVersion=1,
+            revision=self._revision,
+            maxSlots=MAX_SERVER_LIST_SLOTS,
+            totalItems=total_items,
+            titles=index_titles,
+            mediaTypes=index_media_types,
+        )
+        self.store.save_server_lists_revision(self._revision)
+        self._build_web_catalog_index()
+        return self._index
+
+    def _cache_file_path(self) -> Path:
+        return self.store.data_dir / SERVER_LISTS_CACHE_FILENAME
+
+    def _save_disk_cache(
+        self,
+        settings: ServerSettings,
+        sources: list[ServerListSourceConfig],
+        saved_at_unix: float,
+    ) -> None:
+        cache_path = self._cache_file_path()
+        if not sources:
+            try:
+                cache_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return
+
+        payload = {
+            "version": 1,
+            "sourcesSignature": self._sources_signature(sources, settings),
+            "savedAtUnix": float(saved_at_unix),
+            "entriesById": {
+                sid: [entry.model_dump(mode="json") for entry in entries]
+                for sid, entries in self._last_entries_by_id.items()
+            },
+        }
+        try:
+            self.store.ensure_dir()
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(self.store.data_dir),
+                prefix=".tmp-sl-cache-",
+                suffix=".json.gz",
             )
-            self.store.save_server_lists_revision(self._revision)
-            return self._index
+            try:
+                if os.name == "posix":
+                    os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "wb") as raw_handle:
+                    with gzip.GzipFile(fileobj=raw_handle, mode="wb", compresslevel=6) as gz:
+                        gz.write(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+                os.replace(tmp_name, cache_path)
+            except Exception:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+                raise
+        except Exception as exc:
+            logger.warning("Failed to persist server lists disk cache: %s", exc)
+
+    def load_disk_cache(
+        self,
+        settings: ServerSettings,
+        sources: list[ServerListSourceConfig],
+        *,
+        max_age_s: float = 1800.0,
+    ) -> tuple[bool, bool]:
+        """Restore server-list catalogs and web search index from gzipped disk cache without network calls."""
+        if not sources:
+            return False, False
+        cache_path = self._cache_file_path()
+        if not cache_path.is_file():
+            return False, False
+        try:
+            with gzip.open(cache_path, "rb") as gz:
+                payload = json.loads(gz.read().decode("utf-8"))
+        except Exception:
+            return False, False
+
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            return False, False
+        expected_sig = self._sources_signature(sources, settings)
+        if payload.get("sourcesSignature") != expected_sig:
+            return False, False
+
+        raw_by_id = payload.get("entriesById")
+        if not isinstance(raw_by_id, dict):
+            return False, False
+
+        restored_by_id: dict[str, list[ServerListEntrySource]] = {}
+        resolved_groups: list[tuple[ServerListSourceConfig, list[ServerListEntrySource]]] = []
+        for source in sources:
+            entries: list[ServerListEntrySource] = list(source.entries)
+            raw_list = raw_by_id.get(source.id)
+            if isinstance(raw_list, list):
+                parsed_remote: list[ServerListEntrySource] = []
+                for item in raw_list:
+                    try:
+                        parsed_remote.append(ServerListEntrySource.model_validate(item))
+                    except Exception:
+                        continue
+                restored_by_id[source.id] = parsed_remote
+                entries.extend(parsed_remote)
+            resolved_groups.append((source, entries[: min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)]))
+
+        self._last_entries_by_id = restored_by_id
+        self._commit_resolved_groups(settings, resolved_groups)
+        try:
+            saved_at = float(payload.get("savedAtUnix") or 0.0)
+        except (TypeError, ValueError):
+            saved_at = 0.0
+        is_fresh = saved_at > 0.0 and (time.time() - saved_at) < max(60.0, float(max_age_s))
+        return True, is_fresh
 
     async def _fetch_jellyfin_items(
         self,

@@ -750,7 +750,7 @@ class LiveSearchService:
             else:
                 itype = "movie"
 
-            has_thumb = bool(entry.thumbnailUrl)
+            has_thumb = bool(entry.thumbnailUrl) and entry.slot >= 0
             thumb_url = f"/api/v1/server-lists/thumb/{entry.slot}.jpg" if has_thumb else ""
 
             score = 0 if title_low.startswith(tokens[0]) else (1 if tokens[0] in title_low else 2)

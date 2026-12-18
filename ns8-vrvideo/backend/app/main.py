@@ -1102,7 +1102,7 @@ class AppRuntime:
         self.subtitle_manager.set_http_client(self._http_client)
         self.spotify_bridge.set_http_client(self._http_client)
         self.webhook_dispatcher.set_http_client(self._http_client)
-        await self.reload_from_disk()
+        await self.reload_from_disk(use_disk_cache=True)
         if self.enable_background_tasks:
             self._tasks.append(asyncio.create_task(self._config_watch_loop(), name="config-watch"))
             self._tasks.append(asyncio.create_task(self._playlist_refresh_loop(), name="playlist-refresh"))
@@ -1229,7 +1229,7 @@ class AppRuntime:
                 sources = [s for s in sources if s.id != "web-radio"] + [radio_pl]
         await self.catalog_manager.rebuild(self.settings, sources)
 
-    async def reload_from_disk(self) -> None:
+    async def reload_from_disk(self, *, use_disk_cache: bool = False) -> None:
         self.settings = self.store.load_settings()
         self.transcode_manager.configure_concurrency(self.settings.maxConcurrentTranscodes)
         self.room_manager.configure_abandoned_clear_minutes(self.settings.abandonedRoomClearMinutes)
@@ -1246,6 +1246,25 @@ class AppRuntime:
         self._playlist_cache.clear()
         self.store.has_config_changed()
         await self.rebuild_catalog_with_community()
+        if use_disk_cache:
+            refresh_ttl = max(300, self.settings.playlistRefreshMinutes * 60)
+            loaded, is_fresh = self.server_list_manager.load_disk_cache(
+                self.settings,
+                self.server_list_sources,
+                max_age_s=refresh_ttl,
+            )
+            if loaded:
+                if not is_fresh:
+                    if self.enable_background_tasks:
+                        self._tasks.append(
+                            asyncio.create_task(
+                                self.server_list_manager.rebuild(self.settings, self.server_list_sources),
+                                name="server-lists-warm-refresh",
+                            )
+                        )
+                    else:
+                        await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
+                return
         await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
 
     async def _config_watch_loop(self) -> None:
@@ -2890,7 +2909,7 @@ def create_app(
             limit=limit,
             settings=runtime.settings,
             server_list_sources=runtime.server_list_sources,
-            cached_entries=list(runtime.server_list_manager._slots.values()),
+            cached_entries=runtime.server_list_manager.search_targets(q, limit=max(limit * 4, 100)),
             community_entries=runtime.community_entries if runtime.settings.communityEnabled else [],
             community_title=runtime.settings.communityPlaylistTitle,
         )
