@@ -507,6 +507,31 @@ namespace VRVideo
             }
         }
 
+        public void OnVRVideoMaintenanceChanged()
+        {
+            if (vrVideoCore == null || IsLobbyShutdownActive())
+            {
+                return;
+            }
+
+            if (vrVideoCore.IsMaintenanceActive())
+            {
+                string msg = vrVideoCore.GetMaintenanceMessage();
+                string banner = string.IsNullOrEmpty(msg)
+                    ? "[MAINTENANCE] Scheduled maintenance in progress."
+                    : ("[MAINTENANCE] " + msg);
+                ShowLocalNotice(banner, 8.0f);
+                if (!_broadcastVisible)
+                {
+                    SetBroadcastBannersVisible(true, banner, false);
+                }
+            }
+            else if (!_broadcastVisible)
+            {
+                SetBroadcastBannersVisible(false, string.Empty, false);
+            }
+        }
+
         public void OnVRVideoLobbyShutdown()
         {
             RecomputeLocalAuthorityCache();
@@ -2318,7 +2343,18 @@ namespace VRVideo
             if (_broadcastVisible && Time.time >= _broadcastHideTime)
             {
                 _broadcastVisible = false;
-                SetBroadcastBannersVisible(false, string.Empty, false);
+                if (vrVideoCore != null && vrVideoCore.IsMaintenanceActive())
+                {
+                    string mMsg = vrVideoCore.GetMaintenanceMessage();
+                    string banner = string.IsNullOrEmpty(mMsg)
+                        ? "[MAINTENANCE] Scheduled maintenance in progress."
+                        : ("[MAINTENANCE] " + mMsg);
+                    SetBroadcastBannersVisible(true, banner, false);
+                }
+                else
+                {
+                    SetBroadcastBannersVisible(false, string.Empty, false);
+                }
             }
         }
 

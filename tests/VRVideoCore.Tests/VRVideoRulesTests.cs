@@ -3153,5 +3153,81 @@ namespace VRVideoCore.Tests
             Assert.False(Regex.IsMatch(modManager, @"[^\x00-\x7F]"), "VRVideoModerationManager.cs must remain pure ASCII");
             Assert.False(Regex.IsMatch(setupWindow, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
         }
+
+        [Fact]
+        public void MaintenanceHeartbeatAndLobbyPushNotificationContractsAreWired()
+        {
+            string repoRoot = FindRepoRoot();
+            string pkgRoot = Path.Combine(repoRoot, "packages", "com.vrvideo.player");
+            string coreDir = Path.Combine(pkgRoot, "Runtime", "Core");
+            string uiDir = Path.Combine(pkgRoot, "Runtime", "UI");
+            string modDir = Path.Combine(pkgRoot, "Runtime", "Moderation");
+            string audioDir = Path.Combine(pkgRoot, "Runtime", "Audio");
+            string prefabsDir = Path.Combine(pkgRoot, "Runtime", "Prefabs");
+
+            string remoteClient = File.ReadAllText(Path.Combine(coreDir, "VRVideoRemoteClient.cs"));
+            string playerCore = File.ReadAllText(Path.Combine(coreDir, "VRVideoPlayerCore.cs"));
+            string subtitleCtrl = File.ReadAllText(Path.Combine(uiDir, "VRVideoSubtitleController.cs"));
+            string uiCtrl = File.ReadAllText(Path.Combine(uiDir, "VRVideoUIController.cs"));
+            string portableRemote = File.ReadAllText(Path.Combine(uiDir, "VRVideoPortableRemote.cs"));
+            string modManager = File.ReadAllText(Path.Combine(modDir, "VRVideoModerationManager.cs"));
+            string setupWindow = File.ReadAllText(Path.Combine(pkgRoot, "Editor", "VRVideoSetupWindow.cs"));
+
+            // 1. Lightweight config heartbeat works even without an active room open
+            Assert.Contains("CONFIG_HEARTBEAT_IDLE_SECONDS = 20.0f;", remoteClient);
+            Assert.Contains("CONFIG_HEARTBEAT_MAINT_SECONDS = 12.0f;", remoteClient);
+            Assert.Contains("public void _ScheduledConfigHeartbeat()", remoteClient);
+            Assert.Contains("ScheduleNextConfigHeartbeat();", remoteClient);
+
+            // 2. Notification WAV assets exist
+            Assert.True(File.Exists(Path.Combine(audioDir, "SFX_Push_Notify.wav")));
+            Assert.True(File.Exists(Path.Combine(audioDir, "SFX_Maintenance_Alert.wav")));
+
+            // 3. VRVideoSubtitleController supports Persistent Screen Alerts + Head-Tracked HUD + Chimes
+            Assert.Contains("public GameObject hudNoticeRoot;", subtitleCtrl);
+            Assert.Contains("public AudioSource hudNoticeAudio;", subtitleCtrl);
+            Assert.Contains("public AudioClip pushAlertClip;", subtitleCtrl);
+            Assert.Contains("public AudioClip maintenanceAlertClip;", subtitleCtrl);
+            Assert.Contains("public void ShowMaintenanceState(bool active, string message, bool showRestoredBanner)", subtitleCtrl);
+            Assert.Contains("public void ShowLobbyPushAlert(string badge, string message, float durationSeconds)", subtitleCtrl);
+            Assert.Contains("public void SetPersistentScreenAlert(", subtitleCtrl);
+            Assert.Contains("public void ShowHudNotification(", subtitleCtrl);
+            Assert.Contains("PositionHudAtLocalHead", subtitleCtrl);
+
+            // 4. Core, UI Panel, Portable Remote, and ModerationManager react to Maintenance & Lobby Push
+            Assert.Contains("subtitleController.ShowMaintenanceState(activeNow, msgNow, wasActive && !activeNow);", playerCore);
+            Assert.Contains("subtitleController.ShowLobbyPushAlert(\"LOBBY PUSH\", bText, 12.0f);", playerCore);
+            Assert.Contains("public bool IsRecentRoomPushActive()", playerCore);
+            Assert.Contains("public string GetRecentRoomPushText()", playerCore);
+            Assert.Contains("IsRecentRoomPushActive()", uiCtrl);
+            Assert.Contains("IsRecentRoomPushActive()", portableRemote);
+            Assert.Contains("public void OnVRVideoMaintenanceChanged()", modManager);
+
+            // 5. All 4 main Player Prefabs include HudNoticeCanvas + HudNoticeAudio
+            string[] playerPrefabs = new string[]
+            {
+                "VRVideo_ModernGlass.prefab",
+                "VRVideo_CinemaConsole.prefab",
+                "VRVideo_ClubDJDeck.prefab",
+                "VRVideo_WallMountTV.prefab"
+            };
+            foreach (string prefabFile in playerPrefabs)
+            {
+                string prefabSrc = File.ReadAllText(Path.Combine(prefabsDir, prefabFile));
+                Assert.Contains("m_Name: HudNoticeCanvas", prefabSrc);
+                Assert.Contains("m_Name: HudNoticeAudio", prefabSrc);
+                Assert.Contains("m_Name: HudNoticeBadge_TMP", prefabSrc);
+                Assert.Contains("m_Name: HudNoticeMessage_TMP", prefabSrc);
+            }
+
+            // 6. Strict pure-ASCII guard on modified scripts
+            Assert.False(Regex.IsMatch(remoteClient, @"[^\x00-\x7F]"), "VRVideoRemoteClient.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(playerCore, @"[^\x00-\x7F]"), "VRVideoPlayerCore.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(subtitleCtrl, @"[^\x00-\x7F]"), "VRVideoSubtitleController.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(uiCtrl, @"[^\x00-\x7F]"), "VRVideoUIController.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(portableRemote, @"[^\x00-\x7F]"), "VRVideoPortableRemote.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(modManager, @"[^\x00-\x7F]"), "VRVideoModerationManager.cs must remain pure ASCII");
+            Assert.False(Regex.IsMatch(setupWindow, @"[^\x00-\x7F]"), "VRVideoSetupWindow.cs must remain pure ASCII");
+        }
     }
 }

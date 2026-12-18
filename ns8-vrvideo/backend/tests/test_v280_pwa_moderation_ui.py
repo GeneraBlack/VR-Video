@@ -39,6 +39,15 @@ MODERATION_DOM_IDS = (
     "modResetBtn",
     "modPinNote",
     "modMsg",
+    "roomPushBox",
+    "roomPushInput",
+    "roomPushBtn",
+    "roomPushSeqBadge",
+    "roomPushLastBar",
+    "roomPushMsg",
+    "portalPushToast",
+    "portalPushToastText",
+    "portalPushToastCloseBtn",
 )
 
 MODERATION_I18N_KEYS = (
@@ -84,6 +93,19 @@ MODERATION_I18N_KEYS = (
     "errModNetwork",
     "errModResetFallback",
     "errModResetNetwork",
+    "roomPushTitle",
+    "roomPushHint",
+    "roomPushPlaceholder",
+    "roomPushBtn",
+    "roomPushPreset0",
+    "roomPushPreset1",
+    "roomPushPreset2",
+    "roomPushLastPrefix",
+    "roomPushLivePrefix",
+    "roomPushSeqPill",
+    "roomPushSending",
+    "roomPushSentOk",
+    "errRoomPushEmpty",
 )
 
 
@@ -536,6 +558,17 @@ async function main() {
   const bCall = fetchCalls.find((c) => c.url.endsWith("/api/v1/rooms/0/moderation") && c.method === "POST");
   assertEq(bCall.body.broadcastText, "Shoutout to all!", "broadcast-only payload");
   assertEq(bCall.body.roomGroupControlMode, undefined, "broadcast-only omits group control");
+
+  // 4b. Dedicated Lobby Push panel sends broadcastText & shows live portal toast
+  getEl("roomPushInput").value = "Next DJ set in 2 min!";
+  fetchCalls.length = 0;
+  getEl("roomPushBtn").dispatch("click");
+  await new Promise((r) => setTimeout(r, 30));
+  const pCall = fetchCalls.find((c) => c.url.endsWith("/api/v1/rooms/0/moderation") && c.method === "POST");
+  assertEq(pCall.body.broadcastText, "Next DJ set in 2 min!", "lobby push payload");
+  assertEq(getEl("roomPushInput").value, "", "lobby push input cleared after send");
+  assertTrue(!getEl("roomPushLastBar").classList.contains("hidden"), "roomPushLastBar visible after push");
+  assertTrue(!getEl("portalPushToast").classList.contains("hidden"), "portalPushToast shown on new broadcastSeq");
 
   // 5. PIN gating
   mockStatePayload = Object.assign({}, mockStatePayload, { pinProtected: true });

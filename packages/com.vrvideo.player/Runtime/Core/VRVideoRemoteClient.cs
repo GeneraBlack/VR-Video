@@ -24,6 +24,9 @@ namespace VRVideo
         private const float STRING_DOWNLOAD_INTERVAL = 5.2f;
         private const float IMAGE_DOWNLOAD_INTERVAL = 5.2f;
         private const float INFLIGHT_SAFETY_TIMEOUT = 25.0f;
+        private const float CONFIG_HEARTBEAT_IDLE_SECONDS = 20.0f;
+        private const float CONFIG_HEARTBEAT_ACTIVE_ROOM_SECONDS = 45.0f;
+        private const float CONFIG_HEARTBEAT_MAINT_SECONDS = 12.0f;
 
         private const int STRING_QUEUE_CAPACITY = 16;
         private const int IMAGE_QUEUE_CAPACITY = 4;
@@ -371,6 +374,8 @@ namespace VRVideo
         private string _loadedBrandingVersion = "";
         private string _pendingBrandingVersion = "";
         private int _brandingRequestGen = 0;
+        private float _lastConfigParsedTime = -999.0f;
+        private bool _configHeartbeatScheduled = false;
 
         private void Start()
         {
@@ -385,6 +390,7 @@ namespace VRVideo
                 FetchCatalog();
                 FetchServerListIndex();
                 ScheduleNextRefresh();
+                ScheduleNextConfigHeartbeat();
             }
         }
 
@@ -1264,6 +1270,32 @@ namespace VRVideo
             SendCustomEventDelayedSeconds(nameof(_ScheduledRefresh), delay);
         }
 
+        public void _ScheduledConfigHeartbeat()
+        {
+            _configHeartbeatScheduled = false;
+            if (!enableRemoteService) return;
+
+            VRCPlayerApi localPlayer = Networking.LocalPlayer;
+            bool isStandalone = !Utilities.IsValid(localPlayer);
+            bool isOwnerPoller = isStandalone || (core != null ? Networking.IsOwner(core.gameObject) : Networking.IsOwner(gameObject));
+            if (isOwnerPoller && (Time.time - _lastConfigParsedTime) >= 8.0f)
+            {
+                FetchConfig();
+            }
+            ScheduleNextConfigHeartbeat();
+        }
+
+        private void ScheduleNextConfigHeartbeat()
+        {
+            if (!enableRemoteService || _configHeartbeatScheduled) return;
+            _configHeartbeatScheduled = true;
+            bool hasActiveRoom = core != null && core.GetRemoteRoom() >= 0;
+            float delay = remoteMaintenanceActive
+                ? CONFIG_HEARTBEAT_MAINT_SECONDS
+                : (hasActiveRoom ? CONFIG_HEARTBEAT_ACTIVE_ROOM_SECONDS : CONFIG_HEARTBEAT_IDLE_SECONDS);
+            SendCustomEventDelayedSeconds(nameof(_ScheduledConfigHeartbeat), delay);
+        }
+
         // ---- Centralized 5.2s String Scheduler Internals ----
 
         private void EnqueueStringRequest(VRCUrl url, int kind, int prio, int meta, bool isServerList, int gen, bool replaceExistingKind)
@@ -2137,6 +2169,7 @@ namespace VRVideo
             }
             remoteMaintenanceActive = nextMaintActive;
             remoteMaintenanceMessage = nextMaintMsg;
+            _lastConfigParsedTime = Time.time;
 
             remoteConfigLoaded = true;
             if (core != null)

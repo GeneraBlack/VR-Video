@@ -131,6 +131,9 @@ namespace VRVideo
         private bool _updatingSliders = false;
         private float _nextTimeRefresh = 0f;
         private float _nextSeekAllowedTime = 0f;
+        private Color _defaultNoticeColor = Color.white;
+        private bool _noticeColorCaptured = false;
+        private bool _pushNoticeRefreshScheduled = false;
         private MaterialPropertyBlock _visMpb;
         private int _propVisualizerMode;
 
@@ -138,6 +141,11 @@ namespace VRVideo
         {
             _visMpb = new MaterialPropertyBlock();
             _propVisualizerMode = VRCShader.PropertyToID("_VisualizerMode");
+            if (noticeText != null)
+            {
+                _defaultNoticeColor = noticeText.color;
+                _noticeColorCaptured = true;
+            }
             ResetDisplayedServerSlots(serverRowButtons != null && serverRowButtons.Length > 0 ? serverRowButtons.Length : 8);
 
             SyncDisplayModesFromSource();
@@ -1325,9 +1333,39 @@ namespace VRVideo
             }
         }
 
+        public void _RefreshNoticeDelayed()
+        {
+            _pushNoticeRefreshScheduled = false;
+            RefreshNotice();
+        }
+
         private void RefreshNotice()
         {
             if (noticeText == null) return;
+            if (!_noticeColorCaptured)
+            {
+                _defaultNoticeColor = noticeText.color;
+                _noticeColorCaptured = true;
+            }
+            if (core != null && core.IsLobbyShutdownActive())
+            {
+                string lockReason = core.GetLobbyShutdownReason();
+                noticeText.color = new Color(1.00f, 0.36f, 0.36f, 1.0f);
+                noticeText.text = string.IsNullOrEmpty(lockReason) ? "[LOCKDOWN] Lobby Locked by Creator" : ("[LOCKDOWN] " + lockReason);
+                return;
+            }
+            if (core != null && core.IsRecentRoomPushActive())
+            {
+                string pushMsg = core.GetRecentRoomPushText();
+                noticeText.color = new Color(0.22f, 0.85f, 1.00f, 1.0f);
+                noticeText.text = "[PUSH] " + pushMsg;
+                if (!_pushNoticeRefreshScheduled)
+                {
+                    _pushNoticeRefreshScheduled = true;
+                    SendCustomEventDelayedSeconds(nameof(_RefreshNoticeDelayed), 15.2f);
+                }
+                return;
+            }
             if (core != null && core.IsMaintenanceActive())
             {
                 string maintMsg = core.GetMaintenanceMessage();
@@ -1335,9 +1373,11 @@ namespace VRVideo
                 {
                     maintMsg = "Scheduled maintenance in progress.";
                 }
+                noticeText.color = new Color(1.00f, 0.72f, 0.30f, 1.0f);
                 noticeText.text = "[MAINTENANCE] " + maintMsg;
                 return;
             }
+            noticeText.color = _defaultNoticeColor;
             string host = remoteClient != null ? remoteClient.GetFallbackHostDisplay() : "";
             if (remoteClient != null && remoteClient.remoteConfigLoaded && !string.IsNullOrEmpty(remoteClient.remoteNotice))
             {

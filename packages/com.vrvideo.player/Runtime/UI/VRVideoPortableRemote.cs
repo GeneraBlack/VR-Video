@@ -42,6 +42,7 @@ namespace VRVideo
         private bool _homeCaptured = false;
         private bool _updatingSlider = false;
         private float _nextTimeRefresh = 0f;
+        private bool _pushRefreshScheduled = false;
 
         private void Start()
         {
@@ -192,6 +193,12 @@ namespace VRVideo
             _updatingSlider = false;
         }
 
+        public void _RefreshStatusDelayed()
+        {
+            _pushRefreshScheduled = false;
+            RefreshUI();
+        }
+
         private void RefreshUI()
         {
             if (core != null)
@@ -203,9 +210,31 @@ namespace VRVideo
                 }
                 if (statusText != null)
                 {
-                    string st = core.GetStatusMessage();
-                    if (core.IsPaused() && st == "Playing") st = "Paused";
-                    statusText.text = st;
+                    if (core.IsLobbyShutdownActive())
+                    {
+                        string lockReason = core.GetLobbyShutdownReason();
+                        statusText.text = string.IsNullOrEmpty(lockReason) ? "[LOCKDOWN]" : ("[LOCKDOWN] " + lockReason);
+                    }
+                    else if (core.IsRecentRoomPushActive())
+                    {
+                        statusText.text = "[PUSH] " + core.GetRecentRoomPushText();
+                        if (!_pushRefreshScheduled)
+                        {
+                            _pushRefreshScheduled = true;
+                            SendCustomEventDelayedSeconds(nameof(_RefreshStatusDelayed), 15.2f);
+                        }
+                    }
+                    else if (core.IsMaintenanceActive())
+                    {
+                        string mMsg = core.GetMaintenanceMessage();
+                        statusText.text = string.IsNullOrEmpty(mMsg) ? "[MAINTENANCE]" : ("[MAINTENANCE] " + mMsg);
+                    }
+                    else
+                    {
+                        string st = core.GetStatusMessage();
+                        if (core.IsPaused() && st == "Playing") st = "Paused";
+                        statusText.text = st;
+                    }
                 }
                 if (playPauseLabel != null)
                 {

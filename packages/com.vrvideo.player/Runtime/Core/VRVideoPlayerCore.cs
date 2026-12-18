@@ -250,6 +250,7 @@ namespace VRVideo
         private string _lastCreatorModRoomBlocked = "";
         private int _lastCreatorRoomBroadcastSeq = 0;
         private string _lastCreatorRoomBroadcastText = "";
+        private float _lastRoomPushHighlightUntil = -1.0f;
         private bool _lastCreatorLobbyShutdown = false;
         private string _lastCreatorLobbyShutdownReason = "";
         private bool _localMaintenanceActive = false;
@@ -652,6 +653,18 @@ namespace VRVideo
                     : "";
             }
             return (_syncedRoomModPinValid && _syncedRoomBroadcastText != null) ? _syncedRoomBroadcastText : "";
+        }
+
+        public bool IsRecentRoomPushActive()
+        {
+            return _lastCreatorRoomBroadcastSeq > 0 &&
+                !string.IsNullOrEmpty(_lastCreatorRoomBroadcastText) &&
+                Time.time <= _lastRoomPushHighlightUntil;
+        }
+
+        public string GetRecentRoomPushText()
+        {
+            return IsRecentRoomPushActive() ? _lastCreatorRoomBroadcastText : "";
         }
 
         public bool IsLobbyShutdownActive()
@@ -2050,8 +2063,14 @@ namespace VRVideo
             string msgNow = GetMaintenanceMessage();
             if (activeNow != _lastCreatorMaintenanceActive || msgNow != _lastCreatorMaintenanceMessage)
             {
+                bool wasActive = _lastCreatorMaintenanceActive;
                 _lastCreatorMaintenanceActive = activeNow;
                 _lastCreatorMaintenanceMessage = msgNow;
+                if (subtitleController != null && !IsLobbyShutdownActive())
+                {
+                    subtitleController.ShowMaintenanceState(activeNow, msgNow, wasActive && !activeNow);
+                }
+                NotifyUiStateChanged();
                 NotifyCreatorEvent("OnVRVideoMaintenanceChanged");
             }
         }
@@ -5014,7 +5033,9 @@ namespace VRVideo
                 }
                 if (subtitleController != null)
                 {
-                    subtitleController.ShowNowPlayingToast("LOCKDOWN", reasonNow);
+                    Color lockAccent = new Color(0.94f, 0.27f, 0.27f, 1.0f);
+                    Color lockBg = new Color(0.20f, 0.03f, 0.04f, 0.95f);
+                    subtitleController.SetPersistentScreenAlert(true, "LOCKDOWN", reasonNow, lockAccent, lockBg);
                 }
             }
             else if (_statusMessage == "LOCKDOWN")
@@ -5023,7 +5044,15 @@ namespace VRVideo
                 _errorMessage = "";
                 if (subtitleController != null)
                 {
-                    subtitleController.HideNowPlayingToast();
+                    if (IsMaintenanceActive())
+                    {
+                        subtitleController.ShowMaintenanceState(true, GetMaintenanceMessage(), false);
+                    }
+                    else
+                    {
+                        subtitleController.SetPersistentScreenAlert(false, "", "", Color.cyan, Color.black);
+                        subtitleController.HideNowPlayingToast();
+                    }
                 }
             }
         }
@@ -5109,6 +5138,12 @@ namespace VRVideo
             {
                 _lastCreatorRoomBroadcastSeq = bSeq;
                 _lastCreatorRoomBroadcastText = bText;
+                _lastRoomPushHighlightUntil = Time.time + 15.0f;
+                if (!shutdownNow && subtitleController != null)
+                {
+                    subtitleController.ShowLobbyPushAlert("LOBBY PUSH", bText, 12.0f);
+                }
+                NotifyUiStateChanged();
                 NotifyCreatorEvent("OnVRVideoRoomBroadcastReceived");
             }
             else if (bSeq == 0)

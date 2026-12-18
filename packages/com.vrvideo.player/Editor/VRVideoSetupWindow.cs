@@ -58,6 +58,7 @@ namespace VRVideo.Editor
         public const string PackagePrefabModelsDir = "Packages/com.vrvideo.player/Runtime/Prefabs/Models";
         public const string PackageModerationModelsDir = "Packages/com.vrvideo.player/Runtime/Moderation/Models";
         public const string PackageModerationAudioDir = "Packages/com.vrvideo.player/Runtime/Moderation/Audio";
+        public const string PackageAudioDir = "Packages/com.vrvideo.player/Runtime/Audio";
 
         private static readonly string[] SkinDisplayNames = new string[]
         {
@@ -657,6 +658,11 @@ namespace VRVideo.Editor
                     ? new Vector3(mainTf.localPosition.x, mainTf.localPosition.y + (mainTf.localScale.y * 0.5f) - 0.16f, mainTf.localPosition.z - 0.03f)
                     : new Vector3(0f, 3.59f, 0.52f);
                 BuildScreenToastCanvas(rigRoot.transform, subCtrl, toastPos, 0.0022f);
+            }
+
+            if (subCtrl.hudNoticeRoot == null)
+            {
+                BuildHudNotificationCanvas(rigRoot.transform, subCtrl);
             }
 
             if (core != null)
@@ -4967,6 +4973,7 @@ namespace VRVideo.Editor
             subtitleCtrl.toastDurationSeconds = 5.0f;
             BuildSubtitleOverlayCanvas(root.transform, subtitleCtrl, subtitlePos, subtitleScale);
             BuildScreenToastCanvas(root.transform, subtitleCtrl, toastPos, subtitleScale);
+            BuildHudNotificationCanvas(root.transform, subtitleCtrl);
 
             // ---- Create Complete 4-Tab Interactive World-Space Control Panel ----
             VRVideoUIController uiCtrl = BuildControlPanelCanvas(
@@ -5168,7 +5175,130 @@ namespace VRVideo.Editor
             if (subtitleCtrl != null)
             {
                 subtitleCtrl.toastBackground = bgObj;
+                subtitleCtrl.toastBackgroundImage = bgImg;
+                subtitleCtrl.toastAccentImage = accentImg;
                 subtitleCtrl.toastText = tmp;
+            }
+
+            return canvasObj;
+        }
+
+        private static GameObject BuildHudNotificationCanvas(
+            Transform parent,
+            VRVideoSubtitleController subtitleCtrl)
+        {
+            if (parent != null)
+            {
+                Transform existing = parent.Find("HudNoticeCanvas");
+                if (existing != null)
+                {
+                    DestroyImmediate(existing.gameObject);
+                }
+            }
+
+            GameObject canvasObj = new GameObject("HudNoticeCanvas");
+            canvasObj.transform.SetParent(parent, false);
+            canvasObj.transform.localPosition = new Vector3(0f, 2.0f, 0f);
+            canvasObj.transform.localRotation = Quaternion.identity;
+            canvasObj.transform.localScale = new Vector3(0.00085f, 0.00085f, 0.00085f);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 150;
+            RectTransform canvasRt = canvasObj.GetComponent<RectTransform>();
+            canvasRt.sizeDelta = new Vector2(960f, 195f);
+
+            GameObject bgObj = new GameObject("HudNoticeBackground");
+            bgObj.transform.SetParent(canvasObj.transform, false);
+            RectTransform bgRt = bgObj.AddComponent<RectTransform>();
+            bgRt.anchorMin = Vector2.zero;
+            bgRt.anchorMax = Vector2.one;
+            bgRt.offsetMin = Vector2.zero;
+            bgRt.offsetMax = Vector2.zero;
+            Image bgImg = bgObj.AddComponent<Image>();
+            bgImg.color = new Color(0.05f, 0.07f, 0.17f, 0.94f);
+            bgImg.raycastTarget = false;
+
+            GameObject accentObj = new GameObject("HudNoticeAccentBar");
+            accentObj.transform.SetParent(bgObj.transform, false);
+            RectTransform accentRt = accentObj.AddComponent<RectTransform>();
+            accentRt.anchorMin = new Vector2(0f, 0f);
+            accentRt.anchorMax = new Vector2(0f, 1f);
+            accentRt.offsetMin = Vector2.zero;
+            accentRt.offsetMax = new Vector2(12f, 0f);
+            Image accentImg = accentObj.AddComponent<Image>();
+            accentImg.color = new Color(0.22f, 0.82f, 0.98f, 1f);
+            accentImg.raycastTarget = false;
+
+            TMP_FontAsset font = ResolveTmpFont();
+
+            GameObject badgeObj = new GameObject("HudNoticeBadge_TMP");
+            badgeObj.transform.SetParent(bgObj.transform, false);
+            RectTransform badgeRt = badgeObj.AddComponent<RectTransform>();
+            badgeRt.anchorMin = new Vector2(0f, 0.60f);
+            badgeRt.anchorMax = new Vector2(1f, 1f);
+            badgeRt.offsetMin = new Vector2(32f, 4f);
+            badgeRt.offsetMax = new Vector2(-24f, -14f);
+            TextMeshProUGUI badgeTmp = badgeObj.AddComponent<TextMeshProUGUI>();
+            if (font != null) badgeTmp.font = font;
+            badgeTmp.text = "NOTIFICATION";
+            badgeTmp.fontSize = 24f;
+            badgeTmp.fontStyle = FontStyles.Bold;
+            badgeTmp.color = new Color(0.22f, 0.82f, 0.98f, 1f);
+            badgeTmp.alignment = TextAlignmentOptions.MidlineLeft;
+            badgeTmp.enableWordWrapping = false;
+            badgeTmp.richText = false;
+            badgeTmp.raycastTarget = false;
+
+            GameObject msgObj = new GameObject("HudNoticeMessage_TMP");
+            msgObj.transform.SetParent(bgObj.transform, false);
+            RectTransform msgRt = msgObj.AddComponent<RectTransform>();
+            msgRt.anchorMin = new Vector2(0f, 0f);
+            msgRt.anchorMax = new Vector2(1f, 0.64f);
+            msgRt.offsetMin = new Vector2(32f, 14f);
+            msgRt.offsetMax = new Vector2(-24f, -2f);
+            TextMeshProUGUI msgTmp = msgObj.AddComponent<TextMeshProUGUI>();
+            if (font != null) msgTmp.font = font;
+            msgTmp.text = "";
+            msgTmp.fontSize = 28f;
+            msgTmp.color = Color.white;
+            msgTmp.alignment = TextAlignmentOptions.TopLeft;
+            msgTmp.enableWordWrapping = true;
+            msgTmp.richText = false;
+            msgTmp.overflowMode = TextOverflowModes.Ellipsis;
+            msgTmp.raycastTarget = false;
+
+            AudioSource audioSrc = null;
+            if (parent != null)
+            {
+                Transform existingAudioTf = parent.Find("HudNoticeAudio");
+                GameObject audioObj = existingAudioTf != null ? existingAudioTf.gameObject : new GameObject("HudNoticeAudio");
+                audioObj.transform.SetParent(parent, false);
+                audioSrc = audioObj.GetComponent<AudioSource>();
+                if (audioSrc == null) audioSrc = audioObj.AddComponent<AudioSource>();
+                audioSrc.playOnAwake = false;
+                audioSrc.loop = false;
+                audioSrc.spatialBlend = 0f;
+                audioSrc.volume = 0.65f;
+            }
+
+            AudioClip pushClip = AssetDatabase.LoadAssetAtPath<AudioClip>(PackageAudioDir + "/SFX_Push_Notify.wav");
+            AudioClip maintClip = AssetDatabase.LoadAssetAtPath<AudioClip>(PackageAudioDir + "/SFX_Maintenance_Alert.wav");
+
+            canvasObj.SetActive(false);
+
+            if (subtitleCtrl != null)
+            {
+                subtitleCtrl.hudNoticeRoot = canvasObj;
+                subtitleCtrl.hudNoticeBackgroundImage = bgImg;
+                subtitleCtrl.hudNoticeAccentImage = accentImg;
+                subtitleCtrl.hudNoticeBadgeText = badgeTmp;
+                subtitleCtrl.hudNoticeMessageText = msgTmp;
+                subtitleCtrl.hudNoticeAudio = audioSrc;
+                subtitleCtrl.pushAlertClip = pushClip;
+                subtitleCtrl.maintenanceAlertClip = maintClip;
+                subtitleCtrl.enableHudPopups = true;
+                EditorUtility.SetDirty(subtitleCtrl);
             }
 
             return canvasObj;

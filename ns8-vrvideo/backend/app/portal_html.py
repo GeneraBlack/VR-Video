@@ -1430,6 +1430,68 @@ PORTAL_HTML = r"""<!doctype html>
       padding: 6px 8px;
       word-break: break-word;
     }
+    .room-push-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(56, 189, 248, 0.34);
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.10), rgba(168, 85, 247, 0.08));
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .room-push-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .room-push-title {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--accent-text);
+    }
+    .room-push-hint {
+      font-size: 0.75rem;
+      color: var(--muted);
+      line-height: 1.3;
+    }
+    .room-push-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .room-push-chip {
+      font-size: 0.72rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(15, 23, 42, 0.55);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .room-push-chip:hover:not(:disabled) {
+      border-color: rgba(56, 189, 248, 0.8);
+      background: rgba(14, 165, 233, 0.18);
+    }
+    .room-push-chip:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .portal-push-toast {
+      margin-bottom: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(168, 85, 247, 0.18));
+      color: #e0f2fe;
+      font-size: 0.83rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
 
     /* ---- Buttons ---- */
     .actions {
@@ -2423,6 +2485,10 @@ PORTAL_HTML = r"""<!doctype html>
 
       <div class="remote-workspace">
         <aside class="remote-room-col">
+          <div id="portalPushToast" class="portal-push-toast hidden" role="status" aria-live="polite">
+            <span id="portalPushToastText"></span>
+            <button id="portalPushToastCloseBtn" type="button" class="sec sm" aria-label="Dismiss">&times;</button>
+          </div>
           <div id="roomMaintenanceBanner" class="maintenance-banner hidden" role="status" aria-live="polite">
             <div class="maintenance-banner-title">
               <span class="maintenance-banner-badge" data-i18n="roomMaintenanceBadge">MAINTENANCE</span>
@@ -2483,6 +2549,25 @@ PORTAL_HTML = r"""<!doctype html>
             </div>
             <div id="pinRequiredNote" class="pin-note hidden" data-i18n="pinRequiredNote">This room requires a 4-digit PIN from the in-world panel.</div>
             <div id="pinActionMsg" class="msg hidden" aria-live="polite"></div>
+
+            <div id="roomPushBox" class="room-push-box">
+              <div class="room-push-head">
+                <span class="room-push-title" data-i18n="roomPushTitle">Lobby Push Notification (All Players)</span>
+                <span id="roomPushSeqBadge" class="pill studio-layout-pill hidden"></span>
+              </div>
+              <div class="room-push-hint" data-i18n="roomPushHint">Appears on every player's VR HUD, screens &amp; plays a chime in this lobby.</div>
+              <div class="label-group">
+                <input id="roomPushInput" type="text" maxlength="120" placeholder="e.g. DJ set starts in 5 minutes!" data-i18n-placeholder="roomPushPlaceholder" autocomplete="off" />
+                <button id="roomPushBtn" type="button" class="primary sm" data-i18n="roomPushBtn">Send Push</button>
+              </div>
+              <div class="room-push-presets">
+                <button type="button" class="room-push-chip" data-push-preset-idx="0" data-i18n="roomPushPreset0">Show starts in 5 min!</button>
+                <button type="button" class="room-push-chip" data-push-preset-idx="1" data-i18n="roomPushPreset1">Short break (5 min)</button>
+                <button type="button" class="room-push-chip" data-push-preset-idx="2" data-i18n="roomPushPreset2">New DJ live on stage!</button>
+              </div>
+              <div id="roomPushLastBar" class="mod-last-broadcast hidden"></div>
+              <div id="roomPushMsg" class="msg hidden" aria-live="polite"></div>
+            </div>
 
             <details id="hostControlsWrap" class="host-controls">
               <summary data-i18n="hostControlsHeading">Host &amp; Event Controls</summary>
@@ -3708,7 +3793,20 @@ PORTAL_HTML = r"""<!doctype html>
           errModSaveFallback: "Could not save moderation for {room} (HTTP {status}).",
           errModNetwork: "Network error while saving moderation settings.",
           errModResetFallback: "Could not reset moderation for {room} (HTTP {status}).",
-          errModResetNetwork: "Network error while resetting moderation."
+          errModResetNetwork: "Network error while resetting moderation.",
+          roomPushTitle: "Lobby Push Notification (All Players)",
+          roomPushHint: "Appears on every player's VR HUD, screens & plays a chime in this lobby.",
+          roomPushPlaceholder: "e.g. DJ set starts in 5 minutes!",
+          roomPushBtn: "Send Push",
+          roomPushPreset0: "Show starts in 5 min!",
+          roomPushPreset1: "Short break (5 min)",
+          roomPushPreset2: "New DJ live on stage!",
+          roomPushLastPrefix: "Last lobby push #{seq}: {text}",
+          roomPushLivePrefix: "Lobby Push #{seq}: {text}",
+          roomPushSeqPill: "Push #{seq}",
+          roomPushSending: "Sending push notification to {room}\u2026",
+          roomPushSentOk: "Push notification sent to all players in lobby \u2713",
+          errRoomPushEmpty: "Please enter a push notification message first."
         },
         de: {
           pageTitle: "VR-Video — Globaler Katalog & Web-Remote",
@@ -4229,7 +4327,20 @@ PORTAL_HTML = r"""<!doctype html>
           errModSaveFallback: "Moderation konnte für {room} nicht gespeichert werden (HTTP {status}).",
           errModNetwork: "Netzwerkfehler beim Speichern der Moderation.",
           errModResetFallback: "Moderation konnte für {room} nicht zurückgesetzt werden (HTTP {status}).",
-          errModResetNetwork: "Netzwerkfehler beim Zurücksetzen der Moderation."
+          errModResetNetwork: "Netzwerkfehler beim Zurücksetzen der Moderation.",
+          roomPushTitle: "Lobby Push-Benachrichtigung (Alle Spieler)",
+          roomPushHint: "Erscheint auf dem VR-HUD & Screens aller Spieler in dieser Lobby inkl. Signalton.",
+          roomPushPlaceholder: "z. B. DJ-Set startet in 5 Minuten!",
+          roomPushBtn: "Push senden",
+          roomPushPreset0: "Show startet in 5 Min!",
+          roomPushPreset1: "Kurze Pause (5 Min)",
+          roomPushPreset2: "Neuer DJ live auf der Stage!",
+          roomPushLastPrefix: "Letzter Lobby-Push #{seq}: {text}",
+          roomPushLivePrefix: "Lobby-Push #{seq}: {text}",
+          roomPushSeqPill: "Push #{seq}",
+          roomPushSending: "Sende Push-Benachrichtigung an {room}\u2026",
+          roomPushSentOk: "Push-Benachrichtigung an alle Spieler in der Lobby gesendet \u2713",
+          errRoomPushEmpty: "Bitte zuerst eine Push-Nachricht eingeben."
         },
         ja: {
           pageTitle: "VR-Video — グローバルカタログ＆Webリモート",
@@ -4750,7 +4861,20 @@ PORTAL_HTML = r"""<!doctype html>
           errModSaveFallback: "{room} の管理設定を保存できませんでした（HTTP {status}）。",
           errModNetwork: "管理設定の保存中にネットワークエラーが発生しました。",
           errModResetFallback: "{room} の管理設定をリセットできませんでした（HTTP {status}）。",
-          errModResetNetwork: "管理設定のリセット中にネットワークエラーが発生しました。"
+          errModResetNetwork: "管理設定のリセット中にネットワークエラーが発生しました。",
+          roomPushTitle: "ロビープッシュ通知（全プレイヤー）",
+          roomPushHint: "ロビー内の全プレイヤーのVR HUDとスクリーンに通知音付きで表示されます。",
+          roomPushPlaceholder: "例: 5分後にDJセットが始まります！",
+          roomPushBtn: "プッシュ送信",
+          roomPushPreset0: "5分後にショー開始！",
+          roomPushPreset1: "小休憩（5分）",
+          roomPushPreset2: "新しいDJがステージに登場！",
+          roomPushLastPrefix: "最新ロビー通知 #{seq}: {text}",
+          roomPushLivePrefix: "ロビー通知 #{seq}: {text}",
+          roomPushSeqPill: "通知 #{seq}",
+          roomPushSending: "{room} へプッシュ通知を送信中\u2026",
+          roomPushSentOk: "ロビー内の全プレイヤーへプッシュ通知を送信しました \u2713",
+          errRoomPushEmpty: "先にプッシュ通知のメッセージを入力してください。"
         },
         fr: {
           pageTitle: "VR-Video — Catalogue mondial & Télécommande Web",
@@ -5271,7 +5395,20 @@ PORTAL_HTML = r"""<!doctype html>
           errModSaveFallback: "Impossible d'enregistrer la modération pour {room} (HTTP {status}).",
           errModNetwork: "Erreur réseau lors de l'enregistrement de la modération.",
           errModResetFallback: "Impossible de réinitialiser la modération pour {room} (HTTP {status}).",
-          errModResetNetwork: "Erreur réseau lors de la réinitialisation de la modération."
+          errModResetNetwork: "Erreur réseau lors de la réinitialisation de la modération.",
+          roomPushTitle: "Notification Push Lobby (Tous les joueurs)",
+          roomPushHint: "S'affiche sur le HUD VR et les écrans de tous les joueurs avec un signal sonore.",
+          roomPushPlaceholder: "ex. Le set DJ commence dans 5 minutes !",
+          roomPushBtn: "Envoyer Push",
+          roomPushPreset0: "Début du show dans 5 min !",
+          roomPushPreset1: "Courte pause (5 min)",
+          roomPushPreset2: "Nouveau DJ en direct sur scène !",
+          roomPushLastPrefix: "Dernier push #{seq} : {text}",
+          roomPushLivePrefix: "Push Lobby #{seq} : {text}",
+          roomPushSeqPill: "Push #{seq}",
+          roomPushSending: "Envoi de la notification push à {room}\u2026",
+          roomPushSentOk: "Notification push envoyée à tout le lobby \u2713",
+          errRoomPushEmpty: "Veuillez d'abord saisir un message push."
         },
         es: {
           pageTitle: "VR-Video — Catálogo global y control remoto web",
@@ -5792,7 +5929,20 @@ PORTAL_HTML = r"""<!doctype html>
           errModSaveFallback: "No se pudo guardar la moderación para {room} (HTTP {status}).",
           errModNetwork: "Error de red al guardar la moderación.",
           errModResetFallback: "No se pudo restablecer la moderación para {room} (HTTP {status}).",
-          errModResetNetwork: "Error de red al restablecer la moderación."
+          errModResetNetwork: "Error de red al restablecer la moderación.",
+          roomPushTitle: "Notificación Push al Lobby (Todos)",
+          roomPushHint: "Se muestra en el HUD VR y pantallas de todos los jugadores con tono de aviso.",
+          roomPushPlaceholder: "ej. ¡El set de DJ empieza en 5 minutos!",
+          roomPushBtn: "Enviar Push",
+          roomPushPreset0: "¡El show empieza en 5 min!",
+          roomPushPreset1: "Pausa breve (5 min)",
+          roomPushPreset2: "¡Nuevo DJ en vivo en el escenario!",
+          roomPushLastPrefix: "Último push #{seq}: {text}",
+          roomPushLivePrefix: "Push Lobby #{seq}: {text}",
+          roomPushSeqPill: "Push #{seq}",
+          roomPushSending: "Enviando notificación push a {room}\u2026",
+          roomPushSentOk: "Notificación push enviada a todo el lobby \u2713",
+          errRoomPushEmpty: "Introduce primero un mensaje push."
         }
       };
 
@@ -6251,6 +6401,15 @@ PORTAL_HTML = r"""<!doctype html>
       var modBroadcastInput = document.getElementById("modBroadcastInput");
       var modBroadcastBtn = document.getElementById("modBroadcastBtn");
       var modLastBroadcastBar = document.getElementById("modLastBroadcastBar");
+      var roomPushBox = document.getElementById("roomPushBox");
+      var roomPushInput = document.getElementById("roomPushInput");
+      var roomPushBtn = document.getElementById("roomPushBtn");
+      var roomPushSeqBadge = document.getElementById("roomPushSeqBadge");
+      var roomPushLastBar = document.getElementById("roomPushLastBar");
+      var roomPushMsg = document.getElementById("roomPushMsg");
+      var portalPushToast = document.getElementById("portalPushToast");
+      var portalPushToastText = document.getElementById("portalPushToastText");
+      var portalPushToastCloseBtn = document.getElementById("portalPushToastCloseBtn");
       var modSaveBtn = document.getElementById("modSaveBtn");
       var modResetBtn = document.getElementById("modResetBtn");
       var modPinNote = document.getElementById("modPinNote");
@@ -6389,6 +6548,8 @@ PORTAL_HTML = r"""<!doctype html>
       var roomBlockedCount = 0;
       var roomBroadcastSeq = 0;
       var roomBroadcastText = "";
+      var lastSeenPushToastSeq = -1;
+      var pushToastTimer = null;
       var roomModBusy = false;
       var modListTouched = { staff: false, vip: false, blocked: false };
       var studioThemeTouched = false;
@@ -9270,6 +9431,37 @@ PORTAL_HTML = r"""<!doctype html>
         modMsg.textContent = text;
       }
 
+      function setRoomPushMessage(kind, text) {
+        if (!roomPushMsg) return;
+        if (!text) {
+          roomPushMsg.className = "msg hidden";
+          roomPushMsg.textContent = "";
+          return;
+        }
+        roomPushMsg.className = "msg " + (kind || "info");
+        roomPushMsg.textContent = text;
+      }
+
+      function showPortalPushToast(seq, text) {
+        if (!portalPushToast || !portalPushToastText || !text) return;
+        portalPushToastText.textContent = t("roomPushLivePrefix", { seq: seq, text: text });
+        portalPushToast.classList.remove("hidden");
+        if (pushToastTimer) clearTimeout(pushToastTimer);
+        pushToastTimer = setTimeout(function () {
+          if (portalPushToast) portalPushToast.classList.add("hidden");
+        }, 12000);
+      }
+
+      if (portalPushToastCloseBtn) {
+        portalPushToastCloseBtn.addEventListener("click", function () {
+          if (pushToastTimer) {
+            clearTimeout(pushToastTimer);
+            pushToastTimer = null;
+          }
+          if (portalPushToast) portalPushToast.classList.add("hidden");
+        });
+      }
+
       function isModerationLockedByPin() {
         return Boolean((roomPinProtected || roomHostOnlyControl) && getCleanPin().length !== 4);
       }
@@ -9420,6 +9612,36 @@ PORTAL_HTML = r"""<!doctype html>
         if (modBroadcastBtn) {
           modBroadcastBtn.disabled = ctrlDisabled;
           if (!roomModBusy) modBroadcastBtn.textContent = t("modBroadcastBtn");
+        }
+        if (roomPushBox) {
+          roomPushBox.classList.toggle("hidden", !roomsEnabled);
+        }
+        if (roomPushSeqBadge) {
+          if (roomBroadcastSeq > 0) {
+            roomPushSeqBadge.classList.remove("hidden");
+            roomPushSeqBadge.textContent = t("roomPushSeqPill", { seq: roomBroadcastSeq });
+          } else {
+            roomPushSeqBadge.classList.add("hidden");
+            roomPushSeqBadge.textContent = "";
+          }
+        }
+        if (roomPushLastBar) {
+          if (roomBroadcastSeq > 0 && roomBroadcastText) {
+            roomPushLastBar.classList.remove("hidden");
+            roomPushLastBar.textContent = t("roomPushLastPrefix", { seq: roomBroadcastSeq, text: roomBroadcastText });
+          } else {
+            roomPushLastBar.classList.add("hidden");
+            roomPushLastBar.textContent = "";
+          }
+        }
+        if (roomPushInput) roomPushInput.disabled = ctrlDisabled;
+        if (roomPushBtn) {
+          roomPushBtn.disabled = ctrlDisabled;
+          if (!roomModBusy) roomPushBtn.textContent = t("roomPushBtn");
+        }
+        var pushChips = roomPushBox ? roomPushBox.querySelectorAll(".room-push-chip") : [];
+        for (var pcIdx = 0; pcIdx < pushChips.length; pcIdx++) {
+          pushChips[pcIdx].disabled = ctrlDisabled;
         }
         if (modSaveBtn) {
           modSaveBtn.disabled = ctrlDisabled;
@@ -9595,6 +9817,89 @@ PORTAL_HTML = r"""<!doctype html>
       }
       if (modBroadcastBtn) {
         modBroadcastBtn.addEventListener("click", function () { submitRoomModeration(true); });
+      }
+      function sendRoomPushNotification(customText) {
+        var roomId = getSelectedRoom();
+        var rLabel = formatRoomLabel(roomId);
+        if (!roomsEnabled) {
+          setRoomPushMessage("err", t("errRoomsDisabled"));
+          renderRoomModerationControls();
+          return;
+        }
+        if (roomShutdown) {
+          setRoomPushMessage("err", t("errRoomShutdown"));
+          renderRoomModerationControls();
+          return;
+        }
+        if (isModerationLockedByPin()) {
+          setRoomPushMessage("err", t("modPinNotice"));
+          renderRoomModerationControls();
+          return;
+        }
+        var raw = (typeof customText === "string" ? customText : (roomPushInput ? roomPushInput.value : "")) || "";
+        var pText = String(raw).trim().slice(0, 120);
+        if (!pText) {
+          setRoomPushMessage("err", t("errRoomPushEmpty"));
+          return;
+        }
+        roomModBusy = true;
+        renderRoomModerationControls();
+        if (roomPushBtn) roomPushBtn.textContent = t("btnSending");
+        setRoomPushMessage("info", t("roomPushSending", { room: rLabel }));
+
+        fetch("/api/v1/rooms/" + roomId + "/moderation", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin: getCleanPin(), broadcastText: pText })
+        })
+          .then(readJsonSafe)
+          .then(function (res) {
+            roomModBusy = false;
+            if (res.status >= 200 && res.status < 300) {
+              if (roomPushInput) roomPushInput.value = "";
+              setRoomPushMessage("ok", t("roomPushSentOk"));
+              if (res.body && res.body.state) {
+                renderRoomQueue(res.body.state);
+              } else {
+                loadRoomState();
+              }
+            } else {
+              renderRoomModerationControls();
+              setRoomPushMessage(
+                "err",
+                extractErrorMsg(res.body, t("errModSaveFallback", { room: rLabel, status: res.status }))
+              );
+            }
+          })
+          .catch(function () {
+            roomModBusy = false;
+            renderRoomModerationControls();
+            setRoomPushMessage("err", t("errModNetwork"));
+          });
+      }
+      if (roomPushBtn) {
+        roomPushBtn.addEventListener("click", function () { sendRoomPushNotification(); });
+      }
+      if (roomPushInput) {
+        roomPushInput.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            sendRoomPushNotification();
+          }
+        });
+      }
+      if (roomPushBox) {
+        var pushPresetBtns = roomPushBox.querySelectorAll(".room-push-chip");
+        for (var ppb = 0; ppb < pushPresetBtns.length; ppb++) {
+          pushPresetBtns[ppb].addEventListener("click", function () {
+            var idx = this.getAttribute("data-push-preset-idx");
+            var presetMsg = t("roomPushPreset" + idx);
+            if (roomPushInput) {
+              roomPushInput.value = presetMsg;
+              roomPushInput.focus();
+            }
+          });
+        }
       }
       if (modResetBtn) {
         modResetBtn.addEventListener("click", resetRoomModeration);
@@ -9776,6 +10081,12 @@ PORTAL_HTML = r"""<!doctype html>
           ? Math.max(0, Math.floor(data.roomBroadcastSeq))
           : 0;
         roomBroadcastText = String((data && data.roomBroadcastText) || "").trim().slice(0, 120);
+        if (lastSeenPushToastSeq < 0) {
+          lastSeenPushToastSeq = roomBroadcastSeq;
+        } else if (roomBroadcastSeq > lastSeenPushToastSeq && roomBroadcastText) {
+          lastSeenPushToastSeq = roomBroadcastSeq;
+          showPortalPushToast(roomBroadcastSeq, roomBroadcastText);
+        }
         updateRoomLabels();
         renderRoomLivePill(data);
         applyMaintenanceFromPayload(data);
@@ -10138,16 +10449,24 @@ PORTAL_HTML = r"""<!doctype html>
         roomBlockedCount = 0;
         roomBroadcastSeq = 0;
         roomBroadcastText = "";
+        lastSeenPushToastSeq = -1;
+        if (pushToastTimer) {
+          clearTimeout(pushToastTimer);
+          pushToastTimer = null;
+        }
+        if (portalPushToast) portalPushToast.classList.add("hidden");
         modListTouched = { staff: false, vip: false, blocked: false };
         if (modStaffInput) modStaffInput.value = "";
         if (modVipInput) modVipInput.value = "";
         if (modBlockedInput) modBlockedInput.value = "";
         if (modBroadcastInput) modBroadcastInput.value = "";
+        if (roomPushInput) roomPushInput.value = "";
         if (roomLabelInput) roomLabelInput.value = "";
         clearRoomBrandingFileInput();
         setRoomBrandingMessage("", "");
         setRoomDisplayMessage("", "");
         setRoomAutoDjMessage("", "");
+        setRoomPushMessage("", "");
         setModMessage("", "");
         pinActionMsg.className = "msg hidden";
         pinActionMsg.textContent = "";
