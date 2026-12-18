@@ -1237,6 +1237,9 @@ namespace VRVideo.TestWorld
 
         private static void BuildTestWorldInternal()
         {
+            string targetScenePath = ResolveTargetScenePath();
+            string preservedPipelineJson = CaptureActivePipelineManagerJson(targetScenePath);
+
             EnsureFolders();
             EnsureTmpEssentialResources();
             EnsureTestWorldModelImportSettings();
@@ -1252,10 +1255,11 @@ namespace VRVideo.TestWorld
             // Generate procedural 512x512 PBR textures, studio reflection cubemap & upgrade/save all material assets
             MaterialPalette mat = BuildTexturesAndMaterials();
 
-            // Start fresh scene for VRVideoTestWorld.unity
+            // Start fresh scene for target VRVideoTestWorld scene
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // ---- Lighting & Atmospheric Depth (Exact Budget: 1 Directional + 6 Point Lights) ----
+            RenderSettings.skybox = null;
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = new Color(0.16f, 0.17f, 0.21f);
             RenderSettings.ambientEquatorColor = new Color(0.11f, 0.11f, 0.14f);
@@ -1339,6 +1343,7 @@ namespace VRVideo.TestWorld
                 vrcWorldObj = new GameObject("VRCWorld");
                 vrcWorldObj.AddComponent<VRCSceneDescriptor>();
             }
+            RestorePipelineManagerJson(vrcWorldObj, preservedPipelineJson);
 
             VRCSceneDescriptor descriptor = vrcWorldObj.GetComponent<VRCSceneDescriptor>();
             if (descriptor != null)
@@ -1904,41 +1909,40 @@ namespace VRVideo.TestWorld
 
             // Save initial Scene before baking so Unity knows the scene folder for LightmapData & ReflectionProbes
             EditorSceneManager.MarkSceneDirty(scene);
-            bool saved = EditorSceneManager.SaveScene(scene, ScenePath);
+            bool saved = EditorSceneManager.SaveScene(scene, targetScenePath);
             if (!saved)
             {
-                throw new InvalidOperationException("Failed to save scene to " + ScenePath);
+                throw new InvalidOperationException("Failed to save scene to " + targetScenePath);
             }
 
             // Configure Lightmapping & Bake Lightmaps + 4 ReflectionProbes cleanly
-            ConfigureAndBakeSceneLighting();
+            ConfigureAndBakeSceneLighting(targetScenePath);
 
             // Re-save Scene & Register in EditorBuildSettings after Lightmap bake
             EditorSceneManager.MarkSceneDirty(scene);
-            saved = EditorSceneManager.SaveScene(scene, ScenePath);
+            saved = EditorSceneManager.SaveScene(scene, targetScenePath);
             if (!saved)
             {
-                throw new InvalidOperationException("Failed to re-save baked scene to " + ScenePath);
+                throw new InvalidOperationException("Failed to re-save baked scene to " + targetScenePath);
             }
 
             EditorBuildSettings.scenes = new EditorBuildSettingsScene[]
             {
-                new EditorBuildSettingsScene(ScenePath, true)
+                new EditorBuildSettingsScene(targetScenePath, true)
             };
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-            if (!Application.isBatchMode)
-            {
-                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-                Canvas.ForceUpdateCanvases();
-                SceneView.RepaintAll();
-            }
-            Debug.Log("[VRVideoTestWorld] Saved v2.10.0 4-Zone Architectural Showcase scene to " + ScenePath +
+            Debug.Log("[VRVideoTestWorld] Saved v2.10.0 4-Zone Architectural Showcase scene to " + targetScenePath +
                 " (AudioLink linked: " + (audioLinkBehaviour != null) +
                 ", TMP labels: " + allTmp.Length +
                 ", font repairs: " + fixedFonts +
                 ", lightmaps: " + LightmapSettings.lightmaps.Length +
                 ", reflectionProbes: " + UnityEngine.Object.FindObjectsOfType<ReflectionProbe>().Length + ").");
+            if (!Application.isBatchMode)
+            {
+                Canvas.ForceUpdateCanvases();
+                SceneView.RepaintAll();
+            }
         }
 
         // ------------------------------------------------------------------
@@ -8545,11 +8549,105 @@ namespace VRVideo.TestWorld
             probe.cullingMask = -1;
         }
 
-        private static void ConfigureAndBakeSceneLighting()
+        private static string ResolveTargetScenePath()
         {
+            if (!Application.isBatchMode)
+            {
+                Scene active = SceneManager.GetActiveScene();
+                if (active.IsValid() && !string.IsNullOrEmpty(active.path))
+                {
+                    string normalized = active.path.Replace('\\', '/');
+                    if (normalized.EndsWith("/VRVideoTestWorld.unity", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return normalized;
+                    }
+                }
+            }
+            return ScenePath;
+        }
+
+        private static string CaptureActivePipelineManagerJson(string targetScenePath)
+        {
+            Scene active = SceneManager.GetActiveScene();
+            if (!active.IsValid() || string.IsNullOrEmpty(active.path))
+            {
+                return null;
+            }
+            if (!string.Equals(active.path.Replace('\\', '/'), targetScenePath, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+            GameObject[] roots = active.GetRootGameObjects();
+            for (int r = 0; r < roots.Length; r++)
+            {
+                Component[] comps = roots[r].GetComponentsInChildren<Component>(true);
+                for (int c = 0; c < comps.Length; c++)
+                {
+                    Component comp = comps[c];
+                    if (comp != null && comp.GetType().Name == "PipelineManager")
+                    {
+                        return EditorJsonUtility.ToJson(comp);
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static void RestorePipelineManagerJson(GameObject vrcWorldObj, string pipelineJson)
+        {
+            if (vrcWorldObj == null || string.IsNullOrEmpty(pipelineJson))
+            {
+                return;
+            }
+            Component[] comps = vrcWorldObj.GetComponentsInChildren<Component>(true);
+            for (int c = 0; c < comps.Length; c++)
+            {
+                Component comp = comps[c];
+                if (comp != null && comp.GetType().Name == "PipelineManager")
+                {
+                    EditorJsonUtility.FromJsonOverwrite(pipelineJson, comp);
+                    EditorUtility.SetDirty(comp);
+                    return;
+                }
+            }
+        }
+
+        private static void ClearStaleLightingOutputs(string scenePath)
+        {
+            Lightmapping.ClearLightingDataAsset();
+            Lightmapping.Clear();
+
+            string sceneLightingDir = Path.ChangeExtension(scenePath, null);
+            if (string.IsNullOrEmpty(sceneLightingDir) || !Directory.Exists(sceneLightingDir))
+            {
+                return;
+            }
+
+            string[] files = Directory.GetFiles(sceneLightingDir);
+            for (int i = 0; i < files.Length; i++)
+            {
+                string fileName = Path.GetFileName(files[i]);
+                if (fileName.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (string.Equals(fileName, "LightingData.asset", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.StartsWith("Lightmap-", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.StartsWith("ReflectionProbe-", StringComparison.OrdinalIgnoreCase))
+                {
+                    string assetPath = files[i].Replace('\\', '/');
+                    AssetDatabase.DeleteAsset(assetPath);
+                }
+            }
+        }
+
+        private static void ConfigureAndBakeSceneLighting(string scenePath)
+        {
+            ClearStaleLightingOutputs(scenePath);
             Lightmapping.giWorkflowMode = Lightmapping.GIWorkflowMode.OnDemand;
             LightmapEditorSettings.lightmapper = LightmapEditorSettings.Lightmapper.ProgressiveCPU;
             LightmapEditorSettings.lightmapsMode = LightmapsMode.NonDirectional;
+            LightmapEditorSettings.mixedBakeMode = MixedLightingMode.Subtractive;
             LightmapEditorSettings.bakeResolution = 10f;
             LightmapEditorSettings.directSampleCount = 8;
             LightmapEditorSettings.indirectSampleCount = 32;
