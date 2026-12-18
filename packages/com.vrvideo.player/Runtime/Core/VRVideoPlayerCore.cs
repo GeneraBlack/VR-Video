@@ -155,6 +155,10 @@ namespace VRVideo
         [UdonSynced] private bool _syncedRoomShutdown = false;
         [UdonSynced] private string _syncedRoomShutdownReason = "";
 
+        // Synced Maintenance Banner State (v2.9.0)
+        [UdonSynced] private bool _syncedMaintenanceActive = false;
+        [UdonSynced] private string _syncedMaintenanceMessage = "";
+
         // ---- Local Runtime State ----
         private int _localNonce = -1;
         private int _localSeekNonce = -1;
@@ -248,6 +252,10 @@ namespace VRVideo
         private string _lastCreatorRoomBroadcastText = "";
         private bool _lastCreatorLobbyShutdown = false;
         private string _lastCreatorLobbyShutdownReason = "";
+        private bool _localMaintenanceActive = false;
+        private string _localMaintenanceMessage = "";
+        private bool _lastCreatorMaintenanceActive = false;
+        private string _lastCreatorMaintenanceMessage = "";
 
         // Preallocated buffers for zero-GC active voter counting
         private VRCPlayerApi[] _playerCache;
@@ -686,6 +694,44 @@ namespace VRVideo
                 return !string.IsNullOrEmpty(remoteClient.remoteShutdownMessage)
                     ? remoteClient.remoteShutdownMessage
                     : "World moderation lockdown active.";
+            }
+            return "";
+        }
+
+        public bool IsMaintenanceActive()
+        {
+            if (Networking.IsOwner(gameObject))
+            {
+                return _syncedMaintenanceActive;
+            }
+            return _localMaintenanceActive || _syncedMaintenanceActive;
+        }
+
+        public string GetMaintenanceMessage()
+        {
+            if (!IsMaintenanceActive())
+            {
+                return "";
+            }
+            if (Networking.IsOwner(gameObject))
+            {
+                if (!string.IsNullOrEmpty(_syncedMaintenanceMessage))
+                {
+                    return _syncedMaintenanceMessage;
+                }
+            }
+            else if (!string.IsNullOrEmpty(_localMaintenanceMessage))
+            {
+                return _localMaintenanceMessage;
+            }
+            else if (!string.IsNullOrEmpty(_syncedMaintenanceMessage))
+            {
+                return _syncedMaintenanceMessage;
+            }
+
+            if (remoteClient != null && remoteClient.remoteMaintenanceActive && !string.IsNullOrEmpty(remoteClient.remoteMaintenanceMessage))
+            {
+                return remoteClient.remoteMaintenanceMessage;
             }
             return "";
         }
@@ -1870,6 +1916,12 @@ namespace VRVideo
             ApplyRemoteRoomLocally();
             ApplyIdleBrandingLocally();
             EvaluateLobbyShutdownAndModerationEvents(false);
+            if (!Networking.IsOwner(gameObject))
+            {
+                _localMaintenanceActive = _syncedMaintenanceActive;
+                _localMaintenanceMessage = _syncedMaintenanceMessage != null ? _syncedMaintenanceMessage : "";
+            }
+            EvaluateMaintenanceChangedEvent();
             NotifyUiStateChanged();
         }
 
@@ -1963,6 +2015,43 @@ namespace VRVideo
             EvaluateConfigModerationUpdatedEvent();
             EvaluateLobbyShutdownAndModerationEvents(true);
             NotifyUiStateChanged();
+        }
+
+        public void OnRemoteMaintenanceUpdated()
+        {
+            bool nextActive = remoteClient != null && remoteClient.remoteMaintenanceActive;
+            string nextMsg = (nextActive && remoteClient != null && remoteClient.remoteMaintenanceMessage != null)
+                ? VRVideoRules.TrimSyncedTitle(remoteClient.remoteMaintenanceMessage, 240)
+                : "";
+
+            _localMaintenanceActive = nextActive;
+            _localMaintenanceMessage = nextMsg;
+
+            if (Networking.IsOwner(gameObject))
+            {
+                string curSyncedMsg = _syncedMaintenanceMessage != null ? _syncedMaintenanceMessage : "";
+                if (nextActive != _syncedMaintenanceActive || nextMsg != curSyncedMsg)
+                {
+                    _syncedMaintenanceActive = nextActive;
+                    _syncedMaintenanceMessage = nextMsg;
+                    RequestCompactSerialization();
+                }
+            }
+
+            EvaluateMaintenanceChangedEvent();
+            NotifyUiStateChanged();
+        }
+
+        private void EvaluateMaintenanceChangedEvent()
+        {
+            bool activeNow = IsMaintenanceActive();
+            string msgNow = GetMaintenanceMessage();
+            if (activeNow != _lastCreatorMaintenanceActive || msgNow != _lastCreatorMaintenanceMessage)
+            {
+                _lastCreatorMaintenanceActive = activeNow;
+                _lastCreatorMaintenanceMessage = msgNow;
+                NotifyCreatorEvent("OnVRVideoMaintenanceChanged");
+            }
         }
 
         public void HandleRemoteCatalogUpdated()
@@ -3012,6 +3101,7 @@ namespace VRVideo
             }
 
             if (_syncedTitle == null) _syncedTitle = "";
+            if (_syncedMaintenanceMessage == null) _syncedMaintenanceMessage = "";
         }
 
         private void CompactSyncedArrays()
@@ -3024,6 +3114,7 @@ namespace VRVideo
             if (_pendingCount > VRVideoRules.MAX_PENDING_QUEUE) _pendingCount = VRVideoRules.MAX_PENDING_QUEUE;
 
             _syncedTitle = VRVideoRules.TrimSyncedTitle(_syncedTitle, 80);
+            _syncedMaintenanceMessage = VRVideoRules.TrimSyncedTitle(_syncedMaintenanceMessage, 240);
             if (_syncedSlotIndex >= 0 || _syncedServerListSlot >= 0 || _syncedRoomId >= 0 || _syncedDynamicSlot >= 0)
             {
                 _syncedUrl = VRCUrl.Empty;

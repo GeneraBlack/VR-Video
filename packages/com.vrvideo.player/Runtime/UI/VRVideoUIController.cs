@@ -1328,6 +1328,16 @@ namespace VRVideo
         private void RefreshNotice()
         {
             if (noticeText == null) return;
+            if (core != null && core.IsMaintenanceActive())
+            {
+                string maintMsg = core.GetMaintenanceMessage();
+                if (string.IsNullOrEmpty(maintMsg))
+                {
+                    maintMsg = "Scheduled maintenance in progress.";
+                }
+                noticeText.text = "[MAINTENANCE] " + maintMsg;
+                return;
+            }
             string host = remoteClient != null ? remoteClient.GetFallbackHostDisplay() : "";
             if (remoteClient != null && remoteClient.remoteConfigLoaded && !string.IsNullOrEmpty(remoteClient.remoteNotice))
             {

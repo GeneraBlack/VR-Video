@@ -160,6 +160,10 @@ namespace VRVideo
         [HideInInspector] public string[] remoteVipTokens = new string[0];
         [HideInInspector] public string[] remoteBlockedUsers = new string[0];
 
+        // Additive remote maintenance state (v2.9.0, Protocol v1)
+        [HideInInspector] public bool remoteMaintenanceActive = false;
+        [HideInInspector] public string remoteMaintenanceMessage = "";
+
         // Flattened live catalog state (zero-GC Udon-friendly arrays)
         [HideInInspector] public int catalogRevision = -1;
         [HideInInspector] public string catalogUpdatedAt = "";
@@ -2119,9 +2123,25 @@ namespace VRVideo
                 remoteBlockedUsers = new string[0];
             }
 
+            bool nextMaintActive = false;
+            string nextMaintMsg = "";
+            DataToken maintToken;
+            if (root.TryGetValue("maintenance", out maintToken) && maintToken.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary maint = maintToken.DataDictionary;
+                nextMaintActive = ReadBool(maint, "active", false);
+                if (nextMaintActive)
+                {
+                    nextMaintMsg = VRVideoRules.TrimSyncedTitle(ReadString(maint, "message", ""), 240);
+                }
+            }
+            remoteMaintenanceActive = nextMaintActive;
+            remoteMaintenanceMessage = nextMaintMsg;
+
             remoteConfigLoaded = true;
             if (core != null)
             {
+                core.OnRemoteMaintenanceUpdated();
                 core.HandleRemoteConfigUpdated();
             }
             else if (remoteHasIdleBranding)
@@ -2702,6 +2722,10 @@ namespace VRVideo
             string broadcastText = VRVideoRules.TrimSyncedTitle(ReadString(root, "roomBroadcastText", ""), 120);
             bool rShutdown = ReadBool(root, "roomShutdown", false);
             string rShutdownReason = VRVideoRules.TrimSyncedTitle(ReadString(root, "roomShutdownReason", ""), 160);
+            bool nextMaintActive = ReadBool(root, "maintenanceActive", false);
+            string nextMaintMsg = nextMaintActive
+                ? VRVideoRules.TrimSyncedTitle(ReadString(root, "maintenanceMessage", ""), 240)
+                : "";
 
             DataToken itemsTok;
             if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
@@ -2816,9 +2840,17 @@ namespace VRVideo
             roomBroadcastText = broadcastText;
             roomShutdown = rShutdown;
             roomShutdownReason = rShutdownReason;
+            bool prevMaintActive = remoteMaintenanceActive;
+            remoteMaintenanceActive = nextMaintActive;
+            remoteMaintenanceMessage = nextMaintMsg;
+            if (prevMaintActive && !nextMaintActive)
+            {
+                FetchConfig();
+            }
 
             if (core != null)
             {
+                core.OnRemoteMaintenanceUpdated();
                 core.HandleRemoteRoomStateUpdated();
             }
         }
