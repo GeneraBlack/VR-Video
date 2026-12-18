@@ -61,6 +61,11 @@ def _domain_matches(hostname: str, pattern: str) -> bool:
     return host == pat or host.endswith(f".{pat}")
 
 
+LIVE_STREAM_SCHEMES: tuple[str, ...] = ("rtsp", "rtsps", "rtmp", "rtmps")
+ALLOWED_HTTP_SCHEMES: tuple[str, ...] = ("http", "https")
+ALLOWED_LIVE_SCHEMES: tuple[str, ...] = (*ALLOWED_HTTP_SCHEMES, *LIVE_STREAM_SCHEMES)
+
+
 def validate_external_url(
     raw_url: str,
     *,
@@ -69,6 +74,7 @@ def validate_external_url(
     dns_resolver: DnsResolver | None = None,
     resolve_dns: bool = True,
     require_https: bool = False,
+    allow_live_schemes: bool = False,
 ) -> str:
     """Validate that an external media URL is safe to fetch (anti-SSRF)."""
     url = (raw_url or "").strip()
@@ -79,11 +85,14 @@ def validate_external_url(
 
     parsed = urlparse(url)
     scheme = parsed.scheme.lower()
+    allowed_schemes = ALLOWED_LIVE_SCHEMES if allow_live_schemes else ALLOWED_HTTP_SCHEMES
     if require_https:
         if scheme != "https":
             raise UnsafeUrlError("Only https URLs are permitted for mobile platforms.")
-    elif scheme not in ("http", "https"):
-        raise UnsafeUrlError("Only http and https URLs are permitted.")
+    elif scheme not in allowed_schemes:
+        if not allow_live_schemes:
+            raise UnsafeUrlError("Only http and https URLs are permitted.")
+        raise UnsafeUrlError(f"Unsupported URL scheme: {scheme}")
 
     if not parsed.hostname:
         raise UnsafeUrlError("URL must include a valid hostname.")
@@ -135,6 +144,7 @@ async def validate_external_url_async(
     dns_resolver: DnsResolver | None = None,
     resolve_dns: bool = True,
     require_https: bool = False,
+    allow_live_schemes: bool = False,
 ) -> str:
     """Async wrapper running blocking DNS resolution off the event loop."""
     return await asyncio.to_thread(
@@ -145,4 +155,5 @@ async def validate_external_url_async(
         dns_resolver=dns_resolver,
         resolve_dns=resolve_dns,
         require_https=require_https,
+        allow_live_schemes=allow_live_schemes,
     )

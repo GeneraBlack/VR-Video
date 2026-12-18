@@ -328,6 +328,7 @@ class ServerSettings(BaseModel):
     enableSubtitles: bool = True
     enableSponsorBlock: bool = False
     enableMobileTranscode: bool = False
+    enableLiveRestream: bool = True
     maxConcurrentTranscodes: int = Field(default=2, ge=1, le=4)
     preferredAudioLang: PreferredAudioLang = "auto"
     enablePublicSearch: bool = True

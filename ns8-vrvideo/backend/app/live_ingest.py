@@ -303,8 +303,13 @@ class LiveChannelManager:
 
         clean_title = sanitize_text(title, 120) or clean_slug
         clean_pull = (pull_url or "").strip()[:2048]
-        if clean_pull and not clean_pull.lower().startswith(("http://", "https://")):
-            raise LiveIngestError("pullUrl must use http:// or https:// scheme.", status_code=400)
+        if clean_pull and not clean_pull.lower().startswith(
+            ("http://", "https://", "rtsp://", "rtsps://", "rtmp://", "rtmps://")
+        ):
+            raise LiveIngestError(
+                "pullUrl must use http://, https://, rtsp://, rtsps://, rtmp://, or rtmps:// scheme.",
+                status_code=400,
+            )
 
         stream_key = secrets.token_urlsafe(24)
         rec = LiveChannelRecord(

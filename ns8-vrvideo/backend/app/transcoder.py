@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlparse
 
 from .models import Platform, ServerSettings
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
@@ -33,7 +33,11 @@ HLS_READY_TIMEOUT_SECONDS = 20.0
 HLS_ACQUIRE_TIMEOUT_SECONDS = 1.0
 DEFAULT_MAX_JOB_RUNTIME_SECONDS = 3600.0
 SAFE_FFMPEG_PROTOCOL_WHITELIST = "http,https,tcp,tls,crypto"
+SAFE_FFMPEG_LIVE_PROTOCOL_WHITELIST = "http,https,rtmp,rtmps,rtmpt,rtmpts,rtsp,rtsps,rtp,udp,tcp,tls,crypto"
 SAFE_FFMPEG_RW_TIMEOUT_US = "15000000"
+LIVE_HLS_SEGMENT_SECONDS = 2
+LIVE_HLS_LIST_SIZE = 6
+LIVE_RESTREAM_IDLE_TIMEOUT_SECONDS = 90.0
 VOCAL_REDUCTION_AUDIO_FILTER = "stereotools=mlev=0.05:slev=1.0,highpass=f=80,dynaudnorm"
 DSP_VOCAL_REDUCTION_FILTER = "stereotools=mlev=0.05:slev=1.0,highpass=f=80"
 DSP_LOUDNORM_FILTER = "loudnorm=I=-14:TP=-1.5:LRA=11"
@@ -198,6 +202,7 @@ class TranscodeJob:
     ready_event: asyncio.Event = field(default_factory=asyncio.Event)
     completed: bool = False
     error: str = ""
+    is_live: bool = False
 
 
 def _container_tokens(container: str) -> set[str]:
@@ -491,6 +496,7 @@ class TranscodeManager:
         ffprobe_path: str | None = "auto",
         ffmpeg_path: str | None = "auto",
         max_job_runtime_seconds: float = DEFAULT_MAX_JOB_RUNTIME_SECONDS,
+        live_idle_timeout_seconds: float = LIVE_RESTREAM_IDLE_TIMEOUT_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.work_dir = work_dir or (Path(tempfile.gettempdir()) / "vrvideo-transcode")
@@ -506,6 +512,7 @@ class TranscodeManager:
         self._ffprobe_path = shutil.which("ffprobe") if ffprobe_path == "auto" else ffprobe_path
         self._ffmpeg_path = shutil.which("ffmpeg") if ffmpeg_path == "auto" else ffmpeg_path
         self._max_job_runtime_seconds = max(0.2, float(max_job_runtime_seconds))
+        self._live_idle_timeout_seconds = max(0.1, float(live_idle_timeout_seconds))
         self._clock = clock
 
         self._probe_semaphore = asyncio.Semaphore(4)
@@ -517,6 +524,7 @@ class TranscodeManager:
         self._job_inflight: dict[str, asyncio.Task[TranscodeJob]] = {}
         self._active_procs: dict[str, asyncio.subprocess.Process] = {}
         self._reaper_tasks: set[asyncio.Task[None]] = set()
+        self._reaper_tasks_by_key: dict[str, asyncio.Task[None]] = {}
 
     @property
     def max_concurrent_transcodes(self) -> int:
@@ -542,6 +550,8 @@ class TranscodeManager:
         self,
         url: str,
         settings: ServerSettings | None = None,
+        *,
+        allow_live_schemes: bool = False,
     ) -> MediaProbeResult:
         """Inspect container/codecs of an external media URL via ffprobe with 6h LRU cache."""
         active_settings = settings or ServerSettings()
@@ -552,6 +562,7 @@ class TranscodeManager:
                 blocked_domains=active_settings.blockedDomains or None,
                 dns_resolver=self._dns_resolver,
                 resolve_dns=self._resolve_dns,
+                allow_live_schemes=allow_live_schemes,
             )
         except UnsafeUrlError as exc:
             raise TranscodeError(str(exc), status_code=400) from exc
@@ -569,7 +580,7 @@ class TranscodeManager:
 
         async def _run() -> MediaProbeResult:
             async with self._probe_semaphore:
-                raw = await self._run_ffprobe_json(validated)
+                raw = await self._run_ffprobe_json(validated, allow_live_schemes=allow_live_schemes)
             parsed = parse_ffprobe_json(raw)
             self._prune_probe_cache(self._clock())
             self._probe_cache[validated] = (self._clock() + self._probe_ttl_seconds, parsed)
@@ -584,23 +595,44 @@ class TranscodeManager:
             if self._probe_inflight.get(validated) is task:
                 self._probe_inflight.pop(validated, None)
 
-    async def _run_ffprobe_json(self, validated_url: str) -> dict[str, Any]:
+    async def _run_ffprobe_json(
+        self,
+        validated_url: str,
+        *,
+        allow_live_schemes: bool = False,
+    ) -> dict[str, Any]:
         if not self._ffprobe_path:
             raise TranscodeError("ffprobe binary is not available.", status_code=503)
+        parsed = urlparse(validated_url)
+        scheme = parsed.scheme.lower()
+        path_low = (parsed.path or "").lower()
+        is_live_proto = scheme in ("rtsp", "rtsps", "rtmp", "rtmps")
+        is_ts_path = path_low.endswith((".ts", ".m2ts", ".mts"))
+        use_live_wl = allow_live_schemes or is_live_proto or is_ts_path
+        whitelist = SAFE_FFMPEG_LIVE_PROTOCOL_WHITELIST if use_live_wl else SAFE_FFMPEG_PROTOCOL_WHITELIST
+
         cmd = [
             self._ffprobe_path,
             "-v",
             "quiet",
             "-protocol_whitelist",
-            SAFE_FFMPEG_PROTOCOL_WHITELIST,
-            "-rw_timeout",
-            SAFE_FFMPEG_RW_TIMEOUT_US,
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            validated_url,
+            whitelist,
         ]
+        if scheme in ("rtsp", "rtsps"):
+            cmd.extend(["-rtsp_transport", "tcp"])
+        if use_live_wl:
+            cmd.extend(["-analyzeduration", "3000000", "-probesize", "3000000"])
+        cmd.extend(
+            [
+                "-rw_timeout",
+                SAFE_FFMPEG_RW_TIMEOUT_US,
+                "-print_format",
+                "json",
+                "-show_format",
+                "-show_streams",
+                validated_url,
+            ]
+        )
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -893,6 +925,119 @@ class TranscodeManager:
             playlist_path,
         ]
 
+    @staticmethod
+    def compute_live_restream_job_key(
+        url: str,
+        *,
+        target_height: int = DEFAULT_TARGET_HEIGHT,
+        is_vod: bool = False,
+    ) -> str:
+        raw = f"live-restream-v1|{url}|{int(target_height)}|vod={int(bool(is_vod))}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+    def build_live_restream_hls_command(
+        self,
+        input_url: str,
+        output_dir: Path,
+        *,
+        probe: MediaProbeResult | None = None,
+        target_height: int = DEFAULT_TARGET_HEIGHT,
+        is_vod: bool = False,
+    ) -> list[str]:
+        """Build an ffmpeg HLS restream/remux command for RTSP/RTMP/TS/HTTP-live sources."""
+        if not self._ffmpeg_path:
+            raise TranscodeError("ffmpeg binary is not available.", status_code=503)
+        clamped_h = max(240, min(int(target_height), 1080))
+        seg_pattern = str(output_dir / "seg_%05d.ts")
+        playlist_path = str(output_dir / "index.m3u8")
+        scheme = urlparse((input_url or "").strip()).scheme.lower()
+
+        cmd: list[str] = [
+            self._ffmpeg_path,
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-protocol_whitelist",
+            SAFE_FFMPEG_LIVE_PROTOCOL_WHITELIST,
+            "-rw_timeout",
+            SAFE_FFMPEG_RW_TIMEOUT_US,
+        ]
+        if scheme in ("rtsp", "rtsps"):
+            cmd.extend(["-rtsp_transport", "tcp"])
+        if not is_vod:
+            cmd.extend(["-fflags", "+genpts"])
+        cmd.extend(["-i", input_url])
+
+        can_copy_video = (
+            probe is not None
+            and (probe.video_codec or "").strip().lower() in COMPATIBLE_MOBILE_VIDEO_CODECS
+            and (probe.pix_fmt or "").strip().lower() in ("", "yuv420p", "yuvj420p")
+            and "10" not in (probe.video_profile or "").lower()
+            and (probe.height <= 0 or probe.height <= clamped_h)
+        )
+        if can_copy_video:
+            cmd.extend(["-c:v", "copy"])
+        elif probe is not None and not (probe.video_codec or "").strip() and (probe.audio_codec or "").strip():
+            cmd.append("-vn")
+        else:
+            cmd.extend(
+                [
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "veryfast",
+                    "-profile:v",
+                    "main",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-vf",
+                    f"scale=-2:{clamped_h}",
+                    "-g",
+                    "48",
+                ]
+            )
+
+        acodec = (probe.audio_codec or "").strip().lower() if probe is not None else ""
+        if probe is not None and not acodec:
+            cmd.append("-an")
+        elif probe is not None and acodec in ("aac", "mp3"):
+            cmd.extend(["-c:a", "copy"])
+        else:
+            cmd.extend(["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k"])
+
+        if is_vod:
+            cmd.extend(
+                [
+                    "-f",
+                    "hls",
+                    "-hls_time",
+                    str(HLS_SEGMENT_SECONDS),
+                    "-hls_list_size",
+                    "0",
+                    "-hls_segment_filename",
+                    seg_pattern,
+                    playlist_path,
+                ]
+            )
+        else:
+            cmd.extend(
+                [
+                    "-f",
+                    "hls",
+                    "-hls_time",
+                    str(LIVE_HLS_SEGMENT_SECONDS),
+                    "-hls_list_size",
+                    str(LIVE_HLS_LIST_SIZE),
+                    "-hls_flags",
+                    "delete_segments+append_list+independent_segments+omit_endlist",
+                    "-hls_segment_filename",
+                    seg_pattern,
+                    playlist_path,
+                ]
+            )
+        return cmd
+
     async def _ensure_managed_hls_job(
         self,
         *,
@@ -903,6 +1048,7 @@ class TranscodeManager:
         build_cmd: Callable[[Path], list[str]],
         wait_for_playlist_seconds: float,
         acquire_timeout_seconds: float,
+        is_live: bool = False,
     ) -> TranscodeJob:
         existing_inflight = self._job_inflight.get(job_key)
         if existing_inflight is not None:
@@ -913,8 +1059,9 @@ class TranscodeManager:
             existing.last_accessed = self._clock()
             self._jobs.move_to_end(job_key)
             if existing.playlist_path.exists():
-                return existing
-            if job_key in self._active_procs:
+                if not existing.is_live or job_key in self._active_procs:
+                    return existing
+            elif job_key in self._active_procs:
                 await self._wait_for_job_ready(existing, wait_for_playlist_seconds)
                 return existing
             # Previous failed or evicted job -> recreate cleanly
@@ -945,6 +1092,7 @@ class TranscodeManager:
                 audio_lang=normalize_audio_lang(audio_lang),
                 created_at=now,
                 last_accessed=now,
+                is_live=is_live,
             )
 
             try:
@@ -967,6 +1115,7 @@ class TranscodeManager:
 
             reaper = asyncio.create_task(self._reap_ffmpeg_process(job, proc), name=f"transcode-{job_key[:8]}")
             self._reaper_tasks.add(reaper)
+            self._reaper_tasks_by_key[job_key] = reaper
             reaper.add_done_callback(self._reaper_tasks.discard)
 
             await self._wait_for_job_ready(job, wait_for_playlist_seconds)
@@ -1117,24 +1266,154 @@ class TranscodeManager:
             acquire_timeout_seconds=acquire_timeout_seconds,
         )
 
+    async def ensure_live_restream_job(
+        self,
+        url: str,
+        *,
+        target_height: int = DEFAULT_TARGET_HEIGHT,
+        is_ts_source: bool = False,
+        settings: ServerSettings | None = None,
+        wait_for_playlist_seconds: float = HLS_READY_TIMEOUT_SECONDS,
+        acquire_timeout_seconds: float = HLS_ACQUIRE_TIMEOUT_SECONDS,
+    ) -> TranscodeJob:
+        """Start or reuse a live rolling HLS restream (or VOD HLS for finite `.ts` files)."""
+        active_settings = settings or ServerSettings()
+        try:
+            validated = await validate_external_url_async(
+                url,
+                allowed_domains=active_settings.allowedDomains or None,
+                blocked_domains=active_settings.blockedDomains or None,
+                dns_resolver=self._dns_resolver,
+                resolve_dns=self._resolve_dns,
+                allow_live_schemes=True,
+            )
+        except UnsafeUrlError as exc:
+            raise TranscodeError(str(exc), status_code=400) from exc
+
+        probe: MediaProbeResult | None = None
+        if self._ffprobe_path:
+            try:
+                probe = await self.probe_url(
+                    validated,
+                    settings=active_settings,
+                    allow_live_schemes=True,
+                )
+            except TranscodeError as exc:
+                if exc.status_code == 400:
+                    raise
+                logger.debug("Live restream probe failed (falling back to libx264/aac): %s", exc)
+
+        parsed = urlparse(validated)
+        scheme = parsed.scheme.lower()
+        path_low = (parsed.path or "").lower()
+        is_ts_vod_candidate = scheme in ("http", "https") and (
+            is_ts_source or path_low.endswith((".ts", ".m2ts", ".mts"))
+        )
+        is_vod = bool(is_ts_vod_candidate and probe is not None and probe.duration > 0.0)
+
+        job_key = self.compute_live_restream_job_key(
+            validated,
+            target_height=target_height,
+            is_vod=is_vod,
+        )
+        return await self._ensure_managed_hls_job(
+            validated_url=validated,
+            job_key=job_key,
+            target_height=target_height,
+            audio_lang="auto",
+            build_cmd=lambda job_dir: self.build_live_restream_hls_command(
+                validated,
+                job_dir,
+                probe=probe,
+                target_height=target_height,
+                is_vod=is_vod,
+            ),
+            wait_for_playlist_seconds=wait_for_playlist_seconds,
+            acquire_timeout_seconds=acquire_timeout_seconds,
+            is_live=(not is_vod),
+        )
+
+    @staticmethod
+    async def _terminate_ffmpeg_process(proc: asyncio.subprocess.Process) -> None:
+        """Gracefully terminate an ffmpeg subprocess, escalating to kill if needed."""
+        if proc.returncode is not None:
+            return
+        try:
+            if hasattr(proc, "terminate"):
+                proc.terminate()
+            else:
+                proc.kill()
+        except ProcessLookupError:
+            return
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=1.0)
+        except asyncio.TimeoutError:
+            if proc.returncode is None:
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    return
+                await proc.wait()
+
+    async def _reap_idle_live_restreams(self) -> list[str]:
+        """Terminate any live restream jobs idle beyond `live_idle_timeout_seconds`."""
+        now = self._clock()
+        reaped: list[str] = []
+        for job_key, job in list(self._jobs.items()):
+            if not job.is_live:
+                continue
+            if (now - job.last_accessed) <= self._live_idle_timeout_seconds:
+                continue
+            proc = self._active_procs.get(job_key)
+            reaper_task = self._reaper_tasks_by_key.get(job_key)
+            if proc is not None and proc.returncode is None:
+                job.error = "Live restream stopped due to inactivity."
+                await self._terminate_ffmpeg_process(proc)
+            if reaper_task is not None and not reaper_task.done():
+                await asyncio.gather(reaper_task, return_exceptions=True)
+            self._jobs.pop(job_key, None)
+            shutil.rmtree(job.output_dir, ignore_errors=True)
+            reaped.append(job_key)
+        return reaped
+
     async def _reap_ffmpeg_process(self, job: TranscodeJob, proc: asyncio.subprocess.Process) -> None:
         try:
-            try:
-                _stdout, stderr = await asyncio.wait_for(
-                    proc.communicate(),
-                    timeout=self._max_job_runtime_seconds,
-                )
-            except asyncio.TimeoutError:
-                if proc.returncode is None:
-                    proc.kill()
-                    await proc.wait()
-                job.error = "Transcode exceeded maximum runtime limit."
-                logger.warning("Transcode job %s killed after %.1fs runtime cap.", job.job_key, self._max_job_runtime_seconds)
-                return
+            if job.is_live:
+                comm_task = asyncio.create_task(proc.communicate())
+                poll_interval = max(0.05, min(5.0, self._live_idle_timeout_seconds / 2.0))
+                try:
+                    while not comm_task.done():
+                        done, _ = await asyncio.wait({comm_task}, timeout=poll_interval)
+                        if done:
+                            break
+                        if (self._clock() - job.last_accessed) > self._live_idle_timeout_seconds:
+                            await self._terminate_ffmpeg_process(proc)
+                            job.error = "Live restream stopped due to inactivity."
+                            break
+                    _stdout, stderr = await comm_task
+                except asyncio.CancelledError:
+                    comm_task.cancel()
+                    await self._terminate_ffmpeg_process(proc)
+                    await asyncio.gather(comm_task, return_exceptions=True)
+                    raise
+            else:
+                try:
+                    _stdout, stderr = await asyncio.wait_for(
+                        proc.communicate(),
+                        timeout=self._max_job_runtime_seconds,
+                    )
+                except asyncio.TimeoutError:
+                    if proc.returncode is None:
+                        proc.kill()
+                        await proc.wait()
+                    job.error = "Transcode exceeded maximum runtime limit."
+                    logger.warning("Transcode job %s killed after %.1fs runtime cap.", job.job_key, self._max_job_runtime_seconds)
+                    return
 
             if proc.returncode != 0:
                 err_tail = stderr.decode("utf-8", errors="replace").strip()[-240:]
-                job.error = f"ffmpeg exited with code {proc.returncode}: {err_tail}"
+                if not job.error:
+                    job.error = f"ffmpeg exited with code {proc.returncode}: {err_tail}"
                 logger.warning("Transcode job %s failed: %s", job.job_key, job.error)
             else:
                 job.completed = True
@@ -1147,7 +1426,11 @@ class TranscodeManager:
         finally:
             job.ready_event.set()
             self._active_procs.pop(job.job_key, None)
+            self._reaper_tasks_by_key.pop(job.job_key, None)
             self._transcode_semaphore.release()
+            if job.is_live and job.error == "Live restream stopped due to inactivity.":
+                self._jobs.pop(job.job_key, None)
+                shutil.rmtree(job.output_dir, ignore_errors=True)
             self.enforce_disk_cap()
 
     async def _wait_for_job_ready(self, job: TranscodeJob, timeout_s: float) -> None:

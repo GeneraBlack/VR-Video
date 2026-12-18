@@ -1,6 +1,6 @@
 import pytest
 
-from app.security import UnsafeUrlError, validate_external_url
+from app.security import UnsafeUrlError, validate_external_url, validate_external_url_async
 
 
 def fake_public_dns(_host: str) -> list[str]:
@@ -71,4 +71,68 @@ def test_enforces_allowlist_and_blocklist() -> None:
             "https://bad.example.com/song.mp3",
             blocked_domains=["bad.example.com"],
             dns_resolver=fake_public_dns,
+        )
+
+
+@pytest.mark.parametrize(
+    "live_url",
+    [
+        "rtsp://cam.example.com:554/live/stream1",
+        "rtsps://cam.example.com:322/live/secure",
+        "rtmp://ingest.example.com/live/streamkey123",
+        "rtmps://ingest.example.com:443/live/streamkey123",
+    ],
+)
+def test_live_schemes_require_explicit_opt_in_and_still_enforce_ssrf(live_url: str) -> None:
+    import asyncio
+
+    # Default allow_live_schemes=False keeps backwards-compatible HTTP/HTTPS restriction
+    with pytest.raises(UnsafeUrlError):
+        validate_external_url(live_url, dns_resolver=fake_public_dns)
+
+    # Explicit opt-in accepts public RTSP/RTSPS/RTMP/RTMPS
+    assert (
+        validate_external_url(live_url, dns_resolver=fake_public_dns, allow_live_schemes=True)
+        == live_url
+    )
+    assert (
+        asyncio.run(
+            validate_external_url_async(
+                live_url, dns_resolver=fake_public_dns, allow_live_schemes=True
+            )
+        )
+        == live_url
+    )
+
+
+@pytest.mark.parametrize(
+    "bad_live_url",
+    [
+        "rtsp://admin:secret@cam.example.com/live",
+        "rtmp://user:pass@ingest.example.com/live/key",
+        "rtsp://127.0.0.1:554/live",
+        "rtsp://192.168.1.50/cam",
+        "rtmp://10.0.0.5/live/key",
+        "rtsp://169.254.169.254/stream",
+        "rtsp://[::1]/live",
+        "rtsp://camera.local/stream",
+        "rtmp://encoder.internal/live/key",
+        "rtsp://localhost/live",
+    ],
+)
+def test_live_schemes_block_credentials_private_ips_and_internal_hosts(bad_live_url: str) -> None:
+    with pytest.raises(UnsafeUrlError):
+        validate_external_url(
+            bad_live_url,
+            dns_resolver=fake_public_dns,
+            allow_live_schemes=True,
+        )
+
+
+def test_live_schemes_block_dns_rebinding_to_private_ip() -> None:
+    with pytest.raises(UnsafeUrlError):
+        validate_external_url(
+            "rtsp://rebind.example.com/live",
+            dns_resolver=fake_private_dns,
+            allow_live_schemes=True,
         )

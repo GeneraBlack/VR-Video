@@ -2046,8 +2046,13 @@ class RoomManager:
             raise RoomPinError("Invalid room PIN.", status_code=403)
 
         clean_source = (source_url or "").strip()
-        if not clean_source or not clean_source.lower().startswith(("http://", "https://")):
-            raise RoomError("Source URL must use http:// or https:// scheme.", status_code=400)
+        if not clean_source or not clean_source.lower().startswith(
+            ("http://", "https://", "rtsp://", "rtsps://", "rtmp://", "rtmps://")
+        ):
+            raise RoomError(
+                "Source URL must use http://, https://, rtsp://, rtsps://, rtmp://, or rtmps:// scheme.",
+                status_code=400,
+            )
 
         clean_thumb = (thumbnail_url or "").strip()[:2048]
         if clean_thumb and not clean_thumb.lower().startswith(("http://", "https://")):

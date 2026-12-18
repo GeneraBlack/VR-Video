@@ -5,10 +5,12 @@ import httpx
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 
+from app.live_ingest import LiveChannelManager
 from app.main import create_app
 from app.models import ServerListEntrySource, ServerListSourceConfig, ServerSettings
 from app.resolver import MediaResolver
-from app.server_lists import parse_cdnbean_or_generic_items
+from app.rooms import RoomManager
+from app.server_lists import is_hls_media_manifest, parse_cdnbean_or_generic_items, parse_m3u_catalog
 from app.store import StateStore
 from app.updater import YtdlpUpdater
 
@@ -177,3 +179,95 @@ def test_jellyfin_server_lists_pagination_alignment_and_api_key_redaction(tmp_pa
         health = client.get("/api/v1/health").json()
         assert health["serverListCount"] == 3
         assert health["serverListSlots"] == 14
+
+
+def test_is_hls_media_manifest_distinguishes_hls_from_iptv_m3u() -> None:
+    hls_media = (
+        "#EXTM3U\n"
+        "#EXT-X-VERSION:3\n"
+        "#EXT-X-TARGETDURATION:4\n"
+        "#EXT-X-MEDIA-SEQUENCE:12\n"
+        "#EXTINF:4.0,\n"
+        "seg_00012.ts\n"
+        "#EXT-X-ENDLIST\n"
+    )
+    hls_master = (
+        "#EXTM3U\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1280x720\n"
+        "720p/index.m3u8\n"
+    )
+    hls_encrypted = (
+        "#EXTM3U\n"
+        "#EXT-X-PLAYLIST-TYPE:VOD\n"
+        "#EXT-X-KEY:METHOD=AES-128,URI=\"https://cdn.example.com/key\"\n"
+    )
+    iptv_playlist = (
+        "#EXTM3U\n"
+        '#EXTINF:-1 tvg-id="ard" group-title="TV",Das Erste\n'
+        "https://cdn.example.com/live/daserste.ts\n"
+        '#EXTINF:-1 radio="true",Club Radio\n'
+        "https://radio.example.com/stream.mp3\n"
+    )
+    assert is_hls_media_manifest(hls_media) is True
+    assert is_hls_media_manifest(hls_master) is True
+    assert is_hls_media_manifest(hls_encrypted) is True
+    assert is_hls_media_manifest(iptv_playlist) is False
+    assert is_hls_media_manifest("") is False
+
+
+def test_parse_m3u_catalog_supports_live_protocols_ts_and_ssrf_filtering() -> None:
+    m3u = (
+        "#EXTM3U\n"
+        '#EXTINF:-1 group-title="Cameras",Cam RTSP\n'
+        "rtsp://cam.example.com:554/stream1\n"
+        '#EXTINF:-1 group-title="Streams",OBS RTMP\n'
+        "rtmp://ingest.example.com/live/obskey\n"
+        '#EXTINF:-1 group-title="IPTV",News TS\n'
+        "https://tv.example.com/channels/news.ts\n"
+        '#EXTINF:-1 radio="true",Synth FM\n'
+        "https://radio.example.com/synth.mp3\n"
+        '#EXTINF:120,Demo MP4\n'
+        "https://cdn.example.com/demo.mp4\n"
+        '#EXTINF:-1,Blocked Local\n'
+        "rtsp://127.0.0.1:554/private\n"
+        '#EXTINF:-1,Blocked Creds\n'
+        "rtsp://admin:pass@cam.example.com/private\n"
+        '#EXTINF:-1,Blocked Internal\n'
+        "http://printer.local/stream.ts\n"
+    )
+    entries = parse_m3u_catalog(m3u)
+    assert [e.url for e in entries] == [
+        "rtsp://cam.example.com:554/stream1",
+        "rtmp://ingest.example.com/live/obskey",
+        "https://tv.example.com/channels/news.ts",
+        "https://radio.example.com/synth.mp3",
+        "https://cdn.example.com/demo.mp4",
+    ]
+    assert [e.mediaType for e in entries] == ["live", "live", "live", "audio", "video"]
+
+    entries_no_live = parse_m3u_catalog(m3u, allow_live_schemes=False)
+    assert [e.url for e in entries_no_live] == [
+        "https://tv.example.com/channels/news.ts",
+        "https://radio.example.com/synth.mp3",
+        "https://cdn.example.com/demo.mp4",
+    ]
+
+
+def test_models_live_ingest_and_rooms_accept_rtsp_and_rtmp(tmp_path: Path) -> None:
+    settings = ServerSettings()
+    assert settings.enableLiveRestream is True
+
+    live_mgr = LiveChannelManager(tmp_path / "live")
+    ch, _key, _cmd = live_mgr.create_channel(
+        slug="cam1",
+        title="Stage Cam",
+        pull_url="rtsp://cam.example.com:554/live",
+    )
+    assert ch["pullUrl"] == "rtsp://cam.example.com:554/live"
+    assert ch["mode"] == "pull"
+
+    room_mgr = RoomManager()
+    tgt1 = room_mgr.enqueue(0, source_url="rtsp://cam.example.com:554/live", media_type="live")
+    tgt2 = room_mgr.enqueue(0, source_url="rtmp://ingest.example.com/live/obs", media_type="live")
+    assert tgt1.source_url == "rtsp://cam.example.com:554/live"
+    assert tgt2.source_url == "rtmp://ingest.example.com/live/obs"

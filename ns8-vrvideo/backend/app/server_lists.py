@@ -14,7 +14,7 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
 
@@ -34,7 +34,7 @@ from .models import (
     utc_now_iso,
 )
 from .resolver import MediaResolver, detect_media_type_from_url
-from .security import validate_external_url_async
+from .security import DnsResolver, UnsafeUrlError, validate_external_url, validate_external_url_async
 from .store import StateStore
 from .subtitles import select_jellyfin_subtitle_stream
 from .thumbnails import extract_jellyfin_thumbnail_url
@@ -163,12 +163,42 @@ def _split_extinf_meta_and_title(extinf_payload: str) -> tuple[str, str]:
     return extinf_payload, ""
 
 
+_HLS_MANIFEST_TAGS: tuple[str, ...] = (
+    "#EXT-X-TARGETDURATION",
+    "#EXT-X-STREAM-INF",
+    "#EXT-X-MEDIA-SEQUENCE",
+    "#EXT-X-KEY",
+    "#EXT-X-PLAYLIST-TYPE",
+    "#EXT-X-VERSION",
+    "#EXT-X-ENDLIST",
+    "#EXT-X-INDEPENDENT-SEGMENTS",
+    "#EXT-X-MAP",
+)
+
+
+def is_hls_media_manifest(body: str) -> bool:
+    """Return True if *body* is an HLS media/master manifest rather than an IPTV M3U playlist."""
+    if not isinstance(body, str) or not body.strip():
+        return False
+    for raw_line in body.splitlines():
+        line = raw_line.strip().upper()
+        if not line:
+            continue
+        if any(line.startswith(tag) for tag in _HLS_MANIFEST_TAGS):
+            return True
+    return False
+
+
 def parse_m3u_catalog(
     text: str,
     *,
     default_media_type: MediaType | None = None,
     audio_extensions: list[str] | None = None,
     max_items: int = MAX_WEB_CATALOG_PER_LIST,
+    allow_live_schemes: bool = True,
+    base_url: str = "",
+    resolve_dns: bool = False,
+    dns_resolver: DnsResolver | None = None,
 ) -> list[ServerListEntrySource]:
     """Parse M3U / M3U8 IPTV and radio playlists (`#EXTM3U`, `#EXTINF`, `#EXTGRP`) into server-list entries."""
     out: list[ServerListEntrySource] = []
@@ -180,6 +210,17 @@ def parse_m3u_catalog(
     pending_duration = 0.0
     pending_radio = False
     cap = max(1, min(int(max_items), MAX_WEB_CATALOG_PER_LIST))
+    clean_base = (base_url or "").strip()
+    source_origin = _origin_from_url(clean_base)
+
+    def _reset_pending() -> None:
+        nonlocal pending_title, pending_group, pending_country, pending_logo, pending_duration, pending_radio
+        pending_title = ""
+        pending_group = ""
+        pending_country = ""
+        pending_logo = ""
+        pending_duration = 0.0
+        pending_radio = False
 
     for raw_line in (text or "").splitlines():
         line = raw_line.strip()
@@ -211,21 +252,27 @@ def parse_m3u_catalog(
                     pending_group = grp
             continue
 
-        url = line
-        if not url.lower().startswith(("http://", "https://")) or url in seen_urls:
-            pending_title = ""
-            pending_group = ""
-            pending_country = ""
-            pending_logo = ""
-            pending_duration = 0.0
-            pending_radio = False
+        candidate_url = urljoin(clean_base, line) if (clean_base and "://" not in line) else line
+        try:
+            url = validate_external_url(
+                candidate_url,
+                allow_live_schemes=allow_live_schemes,
+                resolve_dns=resolve_dns,
+                dns_resolver=dns_resolver,
+            )
+        except UnsafeUrlError:
+            _reset_pending()
+            continue
+
+        if url in seen_urls:
+            _reset_pending()
             continue
         seen_urls.add(url)
 
         title = (pending_title or url).strip()[:160]
         sub_parts = [p for p in (pending_group[:80], pending_country[:24]) if p]
         subtitle = " · ".join(sub_parts)[:160]
-        thumb_url = _resolve_catalog_thumb_url(pending_logo)
+        thumb_url = _resolve_catalog_thumb_url(pending_logo, source_origin)
 
         if default_media_type is not None:
             media_type: MediaType = default_media_type
@@ -236,6 +283,8 @@ def parse_m3u_catalog(
             path_low = urlsplit(url).path.lower()
             if detected == "audio":
                 media_type = "audio"
+            elif detected == "live":
+                media_type = "live"
             elif path_low.endswith((".mp4", ".m4v", ".webm", ".mkv", ".mov")):
                 media_type = "video"
             else:
@@ -254,12 +303,7 @@ def parse_m3u_catalog(
             )
         )
 
-        pending_title = ""
-        pending_group = ""
-        pending_country = ""
-        pending_logo = ""
-        pending_duration = 0.0
-        pending_radio = False
+        _reset_pending()
         if len(out) >= cap:
             break
 
@@ -1948,6 +1992,8 @@ class ServerListManager:
             default_media_type=source.mediaTypeOverride,
             audio_extensions=settings.defaults.audioExtensions,
             max_items=min(source.maxItems, MAX_WEB_CATALOG_PER_LIST),
+            allow_live_schemes=True,
+            base_url=_validated,
         )
 
     async def _fetch_plex_items(

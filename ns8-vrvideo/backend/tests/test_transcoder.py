@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.transcoder import (
+    LIVE_RESTREAM_IDLE_TIMEOUT_SECONDS,
+    SAFE_FFMPEG_LIVE_PROTOCOL_WHITELIST,
     MediaProbeResult,
     TranscodeBusyError,
     TranscodeError,
@@ -401,5 +403,184 @@ def test_verifier_14_protocol_whitelist_inflight_dedupe_and_runtime_cap(tmp_path
             await asyncio.wait_for(killed_by_cap.wait(), timeout=2.0)
             await asyncio.sleep(0.05)
             assert not mgr._active_procs
+
+    asyncio.run(_run())
+
+
+def test_build_live_restream_hls_command_smart_copy_vs_transcode_and_rtsp_tcp(tmp_path: Path) -> None:
+    assert (
+        SAFE_FFMPEG_LIVE_PROTOCOL_WHITELIST
+        == "http,https,rtmp,rtmps,rtmpt,rtmpts,rtsp,rtsps,rtp,udp,tcp,tls,crypto"
+    )
+    assert LIVE_RESTREAM_IDLE_TIMEOUT_SECONDS == 90.0
+
+    mgr = TranscodeManager(
+        work_dir=tmp_path / "tc",
+        ffmpeg_path="/usr/bin/ffmpeg",
+        ffprobe_path="/usr/bin/ffprobe",
+    )
+
+    h264_aac = MediaProbeResult(
+        container="rtsp",
+        video_codec="h264",
+        video_profile="Main",
+        pix_fmt="yuv420p",
+        width=1280,
+        height=720,
+        audio_codec="aac",
+        audio_channels=2,
+        duration=0.0,
+    )
+    cmd_rtsp_copy = mgr.build_live_restream_hls_command(
+        "rtsp://cam.example.com:554/live",
+        tmp_path / "out1",
+        probe=h264_aac,
+    )
+    assert cmd_rtsp_copy[cmd_rtsp_copy.index("-protocol_whitelist") + 1] == SAFE_FFMPEG_LIVE_PROTOCOL_WHITELIST
+    assert "-rtsp_transport" in cmd_rtsp_copy
+    assert cmd_rtsp_copy[cmd_rtsp_copy.index("-rtsp_transport") + 1] == "tcp"
+    assert cmd_rtsp_copy.index("-rtsp_transport") < cmd_rtsp_copy.index("-i")
+    assert cmd_rtsp_copy[cmd_rtsp_copy.index("-c:v") + 1] == "copy"
+    assert cmd_rtsp_copy[cmd_rtsp_copy.index("-c:a") + 1] == "copy"
+    assert cmd_rtsp_copy[cmd_rtsp_copy.index("-hls_time") + 1] == "2"
+    assert cmd_rtsp_copy[cmd_rtsp_copy.index("-hls_list_size") + 1] == "6"
+    assert (
+        cmd_rtsp_copy[cmd_rtsp_copy.index("-hls_flags") + 1]
+        == "delete_segments+append_list+independent_segments+omit_endlist"
+    )
+
+    hevc_ac3 = MediaProbeResult(
+        container="flv",
+        video_codec="hevc",
+        video_profile="Main",
+        pix_fmt="yuv420p",
+        width=1920,
+        height=1080,
+        audio_codec="ac3",
+        audio_channels=6,
+        duration=0.0,
+    )
+    cmd_rtmp_trans = mgr.build_live_restream_hls_command(
+        "rtmp://ingest.example.com/live/stream",
+        tmp_path / "out2",
+        probe=hevc_ac3,
+        target_height=720,
+    )
+    assert "-rtsp_transport" not in cmd_rtmp_trans
+    assert cmd_rtmp_trans[cmd_rtmp_trans.index("-c:v") + 1] == "libx264"
+    assert cmd_rtmp_trans[cmd_rtmp_trans.index("-c:a") + 1] == "aac"
+    assert cmd_rtmp_trans[cmd_rtmp_trans.index("-ar") + 1] == "48000"
+
+    # Finite .ts VOD -> standard VOD HLS (-hls_list_size 0, no rolling omit_endlist)
+    ts_vod = MediaProbeResult(
+        container="mpegts",
+        video_codec="h264",
+        video_profile="High",
+        pix_fmt="yuv420p",
+        width=1280,
+        height=720,
+        audio_codec="mp3",
+        audio_channels=2,
+        duration=125.0,
+    )
+    cmd_ts_vod = mgr.build_live_restream_hls_command(
+        "https://cdn.example.com/video/movie.ts",
+        tmp_path / "out3",
+        probe=ts_vod,
+        is_vod=True,
+    )
+    assert "-rtsp_transport" not in cmd_ts_vod
+    assert cmd_ts_vod[cmd_ts_vod.index("-c:v") + 1] == "copy"
+    assert cmd_ts_vod[cmd_ts_vod.index("-c:a") + 1] == "copy"
+    assert cmd_ts_vod[cmd_ts_vod.index("-hls_list_size") + 1] == "0"
+    assert "-hls_flags" not in cmd_ts_vod
+
+
+def test_ensure_live_restream_job_ts_vod_vs_live_and_idle_reaper(tmp_path: Path) -> None:
+    async def _run() -> None:
+        now = [1000.0]
+        spawned_cmds: list[tuple[str, ...]] = []
+
+        class FakeProc:
+            def __init__(self, playlist: Path | None, stdout_bytes: bytes = b"") -> None:
+                self.returncode: int | None = None if playlist else 0
+                self._playlist = playlist
+                self._stdout = stdout_bytes
+                self._done = asyncio.Event()
+                self.terminated = False
+
+            async def communicate(self):
+                if self._playlist is None:
+                    return self._stdout, b""
+                self._playlist.write_text("#EXTM3U\n#EXT-X-TARGETDURATION:2\n", encoding="utf-8")
+                await self._done.wait()
+                return b"", b""
+
+            def terminate(self) -> None:
+                self.terminated = True
+                self.returncode = -15
+                self._done.set()
+
+            def kill(self) -> None:
+                self.terminated = True
+                self.returncode = -9
+                self._done.set()
+
+            async def wait(self) -> int:
+                return self.returncode if self.returncode is not None else -9
+
+        def make_probe_json(duration: str) -> bytes:
+            return json.dumps(
+                {
+                    "format": {"format_name": "mpegts", "duration": duration},
+                    "streams": [
+                        {"index": 0, "codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p", "height": 720},
+                        {"index": 1, "codec_type": "audio", "codec_name": "aac", "channels": 2},
+                    ],
+                }
+            ).encode("utf-8")
+
+        async def fake_spawn(*args, **kwargs):
+            spawned_cmds.append(args)
+            if "ffprobe" in args[0]:
+                url = args[-1]
+                dur = "180.0" if "vod.ts" in url else "0"
+                return FakeProc(None, make_probe_json(dur))
+            return FakeProc(Path(args[-1]))
+
+        mgr = TranscodeManager(
+            work_dir=tmp_path / "tc",
+            max_concurrent_transcodes=2,
+            dns_resolver=lambda _: ["93.184.216.34"],
+            ffprobe_path="/usr/bin/ffprobe",
+            ffmpeg_path="/usr/bin/ffmpeg",
+            live_idle_timeout_seconds=90.0,
+            clock=lambda: now[0],
+        )
+
+        with patch("asyncio.create_subprocess_exec", side_effect=fake_spawn):
+            vod_job = await mgr.ensure_live_restream_job(
+                "https://cdn.example.com/vod.ts",
+                wait_for_playlist_seconds=2.0,
+            )
+            assert vod_job.is_live is False
+
+            live_job = await mgr.ensure_live_restream_job(
+                "rtsp://cam.example.com/live",
+                wait_for_playlist_seconds=2.0,
+            )
+            assert live_job.is_live is True
+            assert live_job.job_key in mgr._active_procs
+
+            # Advance clock beyond 90s idle timeout -> _reap_idle_live_restreams stops only the live job
+            now[0] += 95.0
+            reaped = await mgr._reap_idle_live_restreams()
+            assert reaped == [live_job.job_key]
+            assert live_job.job_key not in mgr._active_procs
+            assert live_job.job_key not in mgr._jobs
+            assert not live_job.output_dir.exists()
+            assert vod_job.job_key in mgr._jobs
+
+            await mgr.shutdown()
 
     asyncio.run(_run())

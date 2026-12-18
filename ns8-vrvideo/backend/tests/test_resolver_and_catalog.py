@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 import pytest
 import yt_dlp
 
@@ -14,6 +15,15 @@ from app.resolver import (
     MediaResolver,
     ResolvedStream,
     detect_media_type_from_url,
+    expand_m3u_text,
+    extract_webstream_from_html,
+    infer_media_type_hint,
+    is_live_protocol_url,
+    is_m3u_playlist_url,
+    is_mpegts_url,
+    is_rtmp_url,
+    is_rtsp_url,
+    redact_secrets,
     select_format_expression,
     ytdlp_js_runtime_args,
 )
@@ -481,3 +491,219 @@ def test_updater_upgrades_ytdlp_default_with_ejs_deps(tmp_path: Path) -> None:
     assert len(seen_cmds) == 1
     assert "yt-dlp[default]" in seen_cmds[0]
     assert "--no-deps" not in seen_cmds[0]
+
+
+def test_url_helpers_redaction_and_direct_live_protocols(tmp_path: Path) -> None:
+    assert is_rtsp_url("rtsp://cam.example.com/live") is True
+    assert is_rtsp_url("rtsps://cam.example.com:322/live") is True
+    assert is_rtsp_url("rtmp://cam.example.com/live") is False
+    assert is_rtmp_url("rtmp://ingest.example.com/live/key") is True
+    assert is_rtmp_url("rtmps://ingest.example.com/live/key") is True
+    assert is_live_protocol_url("rtsp://cam.example.com/live") is True
+    assert is_live_protocol_url("rtmps://ingest.example.com/live") is True
+    assert is_live_protocol_url("https://cdn.example.com/live.m3u8") is False
+
+    assert is_mpegts_url("https://tv.example.com/ch1/stream.ts?token=abc") is True
+    assert is_mpegts_url("http://tv.example.com/clip.m2ts") is True
+    assert is_mpegts_url("http://tv.example.com/clip.mts") is True
+    assert is_mpegts_url("https://tv.example.com/clip.mp4") is False
+
+    assert is_m3u_playlist_url("https://iptv.example.com/channels.m3u?x=1") is True
+    assert is_m3u_playlist_url("https://iptv.example.com/stream.m3u8") is False
+
+    assert detect_media_type_from_url("rtsp://cam.example.com/live") == "live"
+    assert detect_media_type_from_url("rtmps://ingest.example.com/live/k") == "live"
+    assert detect_media_type_from_url("https://tv.example.com/ch1.ts") == "live"
+    assert infer_media_type_hint("rtsp://cam.example.com/live") == "live"
+    assert infer_media_type_hint("https://tv.example.com/ch1.m2ts") == "live"
+
+    redacted = redact_secrets(
+        "failed rtsp://alice:secret@cam.example.com/live and rtmps://bob:pw@ingest.example.com/app"
+    )
+    assert "alice:secret" not in redacted
+    assert "bob:pw" not in redacted
+    assert "rtsp://***@cam.example.com/live" in redacted
+    assert "rtmps://***@ingest.example.com/app" in redacted
+
+    async def _run() -> None:
+        updater = YtdlpUpdater(tmp_path / "ytdlp")
+        resolver = MediaResolver(updater, dns_resolver=lambda _: ["93.184.216.34"])
+        settings = ServerSettings()
+        with patch("asyncio.create_subprocess_exec") as mock_exec:
+            s_rtsp = await resolver.resolve_stream("rtsp://cam.example.com:554/stream", "android", settings)
+            s_rtmp = await resolver.resolve_stream("rtmp://ingest.example.com/live/key", "ios", settings)
+            s_ts = await resolver.resolve_stream("http://tv.example.com/live/ch1.ts", "android", settings)
+            assert mock_exec.call_count == 0
+        assert s_rtsp.media_type == "live" and s_rtsp.is_live is True
+        assert s_rtmp.media_type == "live" and s_rtmp.is_live is True
+        assert s_ts.media_type == "live" and s_ts.is_live is True and s_ts.content_type == "video/mp2t"
+
+    asyncio.run(_run())
+
+
+def test_http_peek_detects_extensionless_audio_ts_and_hls_without_ytdlp(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/radio":
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "audio/mpeg", "icy-name": "Nightwave Radio"},
+                content=b"ID3",
+            )
+        if path == "/live-ts":
+            return httpx.Response(200, headers={"Content-Type": "video/mp2t"}, content=b"\x47")
+        if path == "/hls":
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/vnd.apple.mpegurl"},
+                text="#EXTM3U\n",
+            )
+        if path == "/redir-evil":
+            return httpx.Response(302, headers={"Location": "http://127.0.0.1:8080/internal"})
+        return httpx.Response(404)
+
+    async def _run() -> None:
+        updater = YtdlpUpdater(tmp_path / "ytdlp")
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        resolver = MediaResolver(updater, dns_resolver=lambda _: ["93.184.216.34"], http_client=client)
+        settings = ServerSettings()
+        try:
+            with patch("asyncio.create_subprocess_exec") as mock_exec:
+                r_audio = await resolver.resolve_stream("https://stream.example.com/radio", "pc", settings)
+                r_ts = await resolver.resolve_stream("https://stream.example.com/live-ts", "android", settings)
+                r_hls = await resolver.resolve_stream("https://stream.example.com/hls", "ios", settings)
+                assert mock_exec.call_count == 0
+            assert r_audio.media_type == "audio" and r_audio.title == "Nightwave Radio"
+            assert r_ts.media_type == "live" and r_ts.content_type == "video/mp2t" and r_ts.is_live is True
+            assert r_hls.media_type == "live" and r_hls.content_type == "application/vnd.apple.mpegurl"
+
+            # SSRF redirect target is ignored by peek and falls back cleanly
+            with patch(
+                "asyncio.create_subprocess_exec",
+                return_value=_FakeSubprocess(returncode=1, stderr=b"ERROR: unsupported"),
+            ):
+                with pytest.raises(ExtractionError):
+                    await resolver.resolve_stream("https://stream.example.com/redir-evil", "pc", settings)
+        finally:
+            await client.aclose()
+
+    asyncio.run(_run())
+
+
+def test_extract_webstream_from_html_and_fallback_after_ytdlp(tmp_path: Path) -> None:
+    preview_html = """
+    <html>
+      <head>
+        <title>Club Stream Preview</title>
+        <meta property="og:title" content="Berghausa Live">
+      </head>
+      <body>
+        <video id="player"></video>
+        <script>
+          var cfg = { hlsUrl: "https:\\/\\/edge.vcdn.live\\/hls\\/berghausa\\/index.m3u8?t=1" };
+          hls.loadSource(cfg.hlsUrl);
+        </script>
+      </body>
+    </html>
+    """
+    extracted = extract_webstream_from_html(preview_html, "https://panel.vcdn.live/preview/berghausa")
+    assert extracted is not None
+    assert extracted.stream_url == "https://edge.vcdn.live/hls/berghausa/index.m3u8?t=1"
+    assert extracted.media_type == "live"
+    assert extracted.title == "Berghausa Live"
+    assert extracted.http_headers["Referer"] == "https://panel.vcdn.live/preview/berghausa"
+    assert extracted.http_headers["Origin"] == "https://panel.vcdn.live"
+
+    # Relative video source + Turnstile anti-bot refusal
+    rel_html = '<html><body><video><source src="/media/stream.mp4"></video></body></html>'
+    rel = extract_webstream_from_html(rel_html, "https://cam.example.com/view/1")
+    assert rel is not None and rel.stream_url == "https://cam.example.com/media/stream.mp4"
+
+    turnstile_html = '<html><body><div class="cf-turnstile"></div></body></html>'
+    assert extract_webstream_from_html(turnstile_html, "https://gated.example.com/live") is None
+
+    # End-to-end resolver: yt-dlp fails -> falls back to 1-level iframe HTML extractor with SSRF check
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://panel.vcdn.live/preview/berghausa":
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "text/html; charset=utf-8"},
+                text='<html><body><iframe src="https://player.vcdn.live/embed/1"></iframe></body></html>',
+            )
+        if str(request.url) == "https://player.vcdn.live/embed/1":
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "text/html"},
+                text=(
+                    '<script>var bad="http://127.0.0.1/secret.m3u8";'
+                    'var streamUrl="https://cdn.example.com/live/cam.m3u8";</script>'
+                ),
+            )
+        return httpx.Response(404)
+
+    async def _run() -> None:
+        updater = YtdlpUpdater(tmp_path / "ytdlp")
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        resolver = MediaResolver(updater, dns_resolver=lambda _: ["93.184.216.34"], http_client=client)
+        settings = ServerSettings()
+        try:
+            with patch(
+                "asyncio.create_subprocess_exec",
+                return_value=_FakeSubprocess(returncode=1, stderr=b"ERROR: Unsupported URL"),
+            ):
+                res = await resolver.resolve_stream(
+                    "https://panel.vcdn.live/preview/berghausa", "android", settings
+                )
+            assert res.stream_url == "https://cdn.example.com/live/cam.m3u8"
+            assert res.media_type == "live"
+            assert res.http_headers.get("Referer") == "https://player.vcdn.live/embed/1"
+        finally:
+            await client.aclose()
+
+    asyncio.run(_run())
+
+
+def test_expand_m3u_text_and_expand_playlist_m3u_vs_hls(tmp_path: Path) -> None:
+    iptv_body = (
+        "#EXTM3U\n"
+        '#EXTINF:-1 group-title="Live",Cam One\n'
+        "rtsp://cam.example.com/one\n"
+        '#EXTINF:-1 group-title="TV",Channel Two\n'
+        "/streams/two.ts\n"
+    )
+    tracks = expand_m3u_text(iptv_body, base_url="https://iptv.example.com/lists/main.m3u")
+    assert len(tracks) == 2
+    assert tracks[0]["url"] == "rtsp://cam.example.com/one"
+    assert tracks[0]["mediaType"] == "live"
+    assert tracks[1]["url"] == "https://iptv.example.com/streams/two.ts"
+    assert tracks[1]["mediaType"] == "live"
+
+    hls_body = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\nseg_00001.ts\n"
+    assert expand_m3u_text(hls_body, base_url="https://cdn.example.com/live/index.m3u8") == []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/iptv.m3u8":
+            return httpx.Response(200, text=iptv_body)
+        if request.url.path == "/live.m3u8":
+            return httpx.Response(200, text=hls_body)
+        return httpx.Response(404)
+
+    async def _run() -> None:
+        updater = YtdlpUpdater(tmp_path / "ytdlp")
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        resolver = MediaResolver(updater, dns_resolver=lambda _: ["93.184.216.34"], http_client=client)
+        settings = ServerSettings()
+        try:
+            iptv_entries = await resolver.expand_playlist("https://iptv.example.com/iptv.m3u8", settings)
+            assert [e.url for e in iptv_entries] == [
+                "rtsp://cam.example.com/one",
+                "https://iptv.example.com/streams/two.ts",
+            ]
+            hls_entries = await resolver.expand_playlist("https://cdn.example.com/live.m3u8", settings)
+            assert len(hls_entries) == 1
+            assert hls_entries[0].url == "https://cdn.example.com/live.m3u8"
+            assert hls_entries[0].mediaType == "live"
+        finally:
+            await client.aclose()
+
+    asyncio.run(_run())
