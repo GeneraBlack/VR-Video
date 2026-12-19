@@ -1,0 +1,27 @@
+{
+  "name": "VR-Video",
+  "upstream_name": "VR-Video Media Relay & yt-dlp",
+  "description": {
+    "en": "Update-stable VRChat cross-platform (PC, Quest/Android, iOS) media relay, dynamic YouTube playlist slot resolver with automatic yt-dlp updates, and remote configuration service for the com.vrvideo.player world plugin.",
+    "de": "Update-stabiler VRChat-Media-Relay für PC, Quest/Android und iOS mit dynamischer YouTube-Playlist-Slot-Auflösung, automatischem yt-dlp-Update und Remote-Konfiguration für das World-Plugin com.vrvideo.player.",
+    "it": "Media relay multipiattaforma (PC, Quest/Android, iOS) stabile agli aggiornamenti per VRChat con risoluzione dinamica delle playlist YouTube, aggiornamento automatico di yt-dlp e configurazione remota per com.vrvideo.player.",
+    "fr": "Relais multimédia multiplateforme (PC, Quest/Android, iOS) stable aux mises à jour pour VRChat avec résolution dynamique des playlists YouTube, mise à jour automatique de yt-dlp et configuration distante pour com.vrvideo.player.",
+    "es": "Relé multimedia multiplataforma (PC, Quest/Android, iOS) estable ante actualizaciones para VRChat con resolución dinámica de listas de YouTube, actualización automática de yt-dlp y configuración remota para com.vrvideo.player."
+  },
+  "categories": [
+    "multimedia"
+  ],
+  "authors": [
+    {
+      "name": "GeneraBlack / BLS-ISP",
+      "email": "info@bls-isp.de"
+    }
+  ],
+  "docs": {
+    "documentation_url": "https://github.com/GeneraBlack/VR-Video#readme",
+    "bug_url": "https://github.com/GeneraBlack/VR-Video/issues",
+    "code_url": "https://github.com/GeneraBlack/VR-Video",
+    "relnotes_url": "https://github.com/GeneraBlack/VR-Video/releases"
+  },
+  "source": "ghcr.io/generablack/vrvideo"
+}
