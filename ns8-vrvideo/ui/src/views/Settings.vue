@@ -330,6 +330,40 @@
               "
             />
             <NsToggle
+              value="requirePinForHostControls"
+              :label="$t('settings.require_pin_host')"
+              v-model="requirePinForHostControls"
+              :disabled="
+                loading.getConfiguration ||
+                loading.configureModule ||
+                !enableWebRemoteRooms
+              "
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.require_pin_host_hint") }}
+            </p>
+            <NsToggle
+              value="enableAudienceReactions"
+              :label="$t('settings.enable_audience_reactions')"
+              v-model="enableAudienceReactions"
+              :disabled="
+                loading.getConfiguration ||
+                loading.configureModule ||
+                !enableWebRemoteRooms
+              "
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.enable_audience_reactions_hint") }}
+            </p>
+            <NsToggle
               value="enableSpotifyBridge"
               :label="$t('settings.enable_spotify_bridge')"
               v-model="enableSpotifyBridge"
@@ -2263,6 +2297,8 @@ export default {
       abandonedRoomClearMinutes: 15,
       enableRoomBranding: true,
       roomBrandingRequirePin: false,
+      requirePinForHostControls: false,
+      enableAudienceReactions: true,
       enableSpotifyBridge: true,
       enableKaraokeLyrics: true,
       twitchPreferMasterHls: false,
@@ -2526,6 +2562,11 @@ export default {
           ? Boolean(cfg.enableRoomBranding)
           : true;
       this.roomBrandingRequirePin = Boolean(cfg.roomBrandingRequirePin);
+      this.requirePinForHostControls = Boolean(cfg.requirePinForHostControls);
+      this.enableAudienceReactions =
+        cfg.enableAudienceReactions !== undefined
+          ? Boolean(cfg.enableAudienceReactions)
+          : true;
       this.enableSpotifyBridge =
         cfg.enableSpotifyBridge !== undefined
           ? Boolean(cfg.enableSpotifyBridge)
@@ -2887,6 +2928,8 @@ export default {
         ),
         enableRoomBranding: Boolean(this.enableRoomBranding),
         roomBrandingRequirePin: Boolean(this.roomBrandingRequirePin),
+        requirePinForHostControls: Boolean(this.requirePinForHostControls),
+        enableAudienceReactions: Boolean(this.enableAudienceReactions),
         enableSpotifyBridge: Boolean(this.enableSpotifyBridge),
         enableKaraokeLyrics: Boolean(this.enableKaraokeLyrics),
         twitchPreferMasterHls: Boolean(this.twitchPreferMasterHls),

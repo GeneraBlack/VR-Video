@@ -779,3 +779,325 @@ def test_validate_input_schema_accepts_all_12_server_list_kinds(tmp_path: Path) 
     assert read_res.returncode == 0, read_res.stderr
     saved_lists = json.loads(read_res.stdout)["serverLists"]
     assert [sl["kind"] for sl in saved_lists] == expected_kinds
+
+
+def test_webremote_security_settings_roundtrip(tmp_path: Path) -> None:
+    tmp_home, shim_dir = _setup_shim(tmp_path)
+
+    init_res = _run_action(tmp_home, shim_dir, "create-module/20initialize")
+    assert init_res.returncode == 0, init_res.stderr
+
+    # 1. Defaults returned by get-configuration
+    default_read = _run_action(tmp_home, shim_dir, "get-configuration/20read")
+    assert default_read.returncode == 0, default_read.stderr
+    default_cfg = json.loads(default_read.stdout)
+    assert default_cfg["requirePinForHostControls"] is False
+    assert default_cfg["enableAudienceReactions"] is True
+
+    # 2. Schema defines both boolean fields
+    schema = json.loads(
+        (IMAGEROOT / "actions" / "configure-module" / "validate-input.json").read_text(encoding="utf-8")
+    )
+    props = schema["properties"]
+    assert props["requirePinForHostControls"] == {"type": "boolean"}
+    assert props["enableAudienceReactions"] == {"type": "boolean"}
+    validator = Draft7Validator(schema)
+    payload_enable = {
+        "host": "security.example.com",
+        "requirePinForHostControls": True,
+        "enableAudienceReactions": False,
+    }
+    assert list(validator.iter_errors(payload_enable)) == []
+
+    # 3. Round-trip True / False
+    cfg_res = _run_action(tmp_home, shim_dir, "configure-module/20configure", stdin_data=payload_enable)
+    assert cfg_res.returncode == 0, cfg_res.stderr
+    read_cfg = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+    assert read_cfg["requirePinForHostControls"] is True
+    assert read_cfg["enableAudienceReactions"] is False
+
+    # 4. Omitting optional toggles preserves persisted values
+    keep_res = _run_action(
+        tmp_home,
+        shim_dir,
+        "configure-module/20configure",
+        stdin_data={"host": "security.example.com"},
+    )
+    assert keep_res.returncode == 0, keep_res.stderr
+    kept_cfg = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+    assert kept_cfg["requirePinForHostControls"] is True
+    assert kept_cfg["enableAudienceReactions"] is False
+
+    # 5. Round-trip back to False / True
+    reset_payload = {
+        "host": "security.example.com",
+        "requirePinForHostControls": False,
+        "enableAudienceReactions": True,
+    }
+    assert _run_action(tmp_home, shim_dir, "configure-module/20configure", stdin_data=reset_payload).returncode == 0
+    reset_cfg = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+    assert reset_cfg["requirePinForHostControls"] is False
+    assert reset_cfg["enableAudienceReactions"] is True
+
+
+class _CacheStubServer:
+    """Minimal localhost HTTP stub for /api/v1/internal/cache."""
+
+    def __init__(self, expected_token: str = "cache-secret-token") -> None:
+        self.expected_token = expected_token
+        self.requests: list[dict[str, Any]] = []
+        self.forced_status: int | None = None
+        self._server: socketserver.TCPServer | None = None
+        self._thread: threading.Thread | None = None
+        self.port: int = 0
+
+    def __enter__(self) -> _CacheStubServer:
+        parent = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self._handle("GET")
+
+            def do_POST(self) -> None:
+                self._handle("POST")
+
+            def _handle(self, method: str) -> None:
+                token = self.headers.get("X-VRVideo-Internal-Token", "")
+                length = int(self.headers.get("Content-Length") or 0)
+                raw_body = self.rfile.read(length).decode("utf-8") if length > 0 else ""
+                parsed_body = json.loads(raw_body) if raw_body.strip() else {}
+                parent.requests.append(
+                    {
+                        "method": method,
+                        "path": self.path,
+                        "token": token,
+                        "body": parsed_body,
+                    }
+                )
+                if parent.forced_status is not None:
+                    body = json.dumps({"detail": "Forced error"}).encode("utf-8")
+                    self.send_response(parent.forced_status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if token != parent.expected_token:
+                    body = json.dumps({"detail": "Forbidden"}).encode("utf-8")
+                    self.send_response(403)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if self.path != "/api/v1/internal/cache":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+
+                if method == "GET":
+                    resp_payload = {
+                        "ok": True,
+                        "action": "status",
+                        "scope": "status",
+                        "transcodeBytes": 1048576,
+                        "transcodeFiles": 4,
+                        "resolverEntries": 28,
+                        "radioCacheBytes": 524288,
+                        "serverListsBytes": 262144,
+                        "validatorCacheBytes": 131072,
+                        "totalBytes": 1966080,
+                        "cleared": {
+                            "transcodeBytes": 0,
+                            "transcodeFiles": 0,
+                            "resolverEntries": 0,
+                        },
+                    }
+                else:
+                    scope = str(parsed_body.get("scope", "all_non_validator"))
+                    cleared_transcode_bytes = 1048576 if scope in ("transcode", "all_non_validator") else 0
+                    cleared_transcode_files = 4 if scope in ("transcode", "all_non_validator") else 0
+                    cleared_resolver = 28 if scope in ("resolver", "all_non_validator") else 0
+                    rem_transcode_bytes = 1048576 - cleared_transcode_bytes
+                    rem_transcode_files = 4 - cleared_transcode_files
+                    rem_resolver = 28 - cleared_resolver
+                    rem_radio = 0 if scope == "all_non_validator" else 524288
+                    rem_lists = 0 if scope == "all_non_validator" else 262144
+                    validator_bytes = 131072
+                    resp_payload = {
+                        "ok": True,
+                        "action": "clear",
+                        "scope": scope,
+                        "transcodeBytes": rem_transcode_bytes,
+                        "transcodeFiles": rem_transcode_files,
+                        "resolverEntries": rem_resolver,
+                        "radioCacheBytes": rem_radio,
+                        "serverListsBytes": rem_lists,
+                        "validatorCacheBytes": validator_bytes,
+                        "totalBytes": rem_transcode_bytes + rem_radio + rem_lists + validator_bytes,
+                        "cleared": {
+                            "transcodeBytes": cleared_transcode_bytes,
+                            "transcodeFiles": cleared_transcode_files,
+                            "resolverEntries": cleared_resolver,
+                        },
+                    }
+
+                resp_bytes = json.dumps(resp_payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp_bytes)))
+                self.end_headers()
+                self.wfile.write(resp_bytes)
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        class ReusableServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            allow_reuse_address = True
+
+        self._server = ReusableServer(("127.0.0.1", 0), Handler)
+        self.port = int(self._server.server_address[1])
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+
+
+def test_manage_cache_online_actions_and_offline_fail_open(tmp_path: Path) -> None:
+    script_path = IMAGEROOT / "actions" / "manage-cache" / "10run"
+    assert script_path.is_file()
+    raw_bytes = script_path.read_bytes()
+    assert b"\r\n" not in raw_bytes, "manage-cache/10run must use LF line endings"
+    assert "from __future__ import annotations" in raw_bytes.decode("utf-8")
+
+    tmp_home, shim_dir = _setup_shim(tmp_path)
+    data_dir = tmp_home / ".config" / "state" / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Missing token -> fail-open offline=True, exit 0
+    no_token_res = _run_action(tmp_home, shim_dir, "manage-cache/10run", stdin_data={"action": "status"})
+    assert no_token_res.returncode == 0
+    no_token_json = json.loads(no_token_res.stdout)
+    assert no_token_json["ok"] is False
+    assert no_token_json["offline"] is True
+
+    (data_dir / ".internal-token").write_text("cache-secret-token\n", encoding="utf-8")
+
+    # 2. Missing TCP_PORT -> fail-open offline=True, exit 0
+    no_port_res = _run_action(
+        tmp_home,
+        shim_dir,
+        "manage-cache/10run",
+        stdin_data={"action": "status"},
+        extra_env={"TCP_PORT": ""},
+    )
+    assert no_port_res.returncode == 0
+    no_port_json = json.loads(no_port_res.stdout)
+    assert no_port_json["ok"] is False
+    assert no_port_json["offline"] is True
+
+    # 3. Unreachable port -> fail-open offline=True, exit 0
+    dead_port = _unused_local_port()
+    dead_res = _run_action(
+        tmp_home,
+        shim_dir,
+        "manage-cache/10run",
+        stdin_data={"action": "status"},
+        extra_env={"TCP_PORT": str(dead_port)},
+    )
+    assert dead_res.returncode == 0
+    dead_json = json.loads(dead_res.stdout)
+    assert dead_json["ok"] is False
+    assert dead_json["offline"] is True
+    assert dead_json["error"]
+
+    # 4. Online stub tests for status & clear with scope forwarding + token
+    with _CacheStubServer(expected_token="cache-secret-token") as stub:
+        # Empty stdin -> GET status
+        status_res = _run_action(
+            tmp_home,
+            shim_dir,
+            "manage-cache/10run",
+            stdin_data=None,
+            extra_env={"TCP_PORT": str(stub.port)},
+        )
+        assert status_res.returncode == 0, status_res.stderr
+        status_json = json.loads(status_res.stdout)
+        assert status_json["ok"] is True
+        assert status_json["offline"] is False
+        assert status_json["transcodeBytes"] == 1048576
+        assert status_json["transcodeFiles"] == 4
+        assert status_json["resolverEntries"] == 28
+        assert status_json["validatorCacheBytes"] == 131072
+        assert status_json["totalBytes"] == 1966080
+
+        # Clear with omitted scope -> defaults to all_non_validator
+        clear_default_res = _run_action(
+            tmp_home,
+            shim_dir,
+            "manage-cache/10run",
+            stdin_data={"action": "clear"},
+            extra_env={"TCP_PORT": str(stub.port)},
+        )
+        assert clear_default_res.returncode == 0, clear_default_res.stderr
+        clear_default_json = json.loads(clear_default_res.stdout)
+        assert clear_default_json["ok"] is True
+        assert clear_default_json["scope"] == "all_non_validator"
+        assert clear_default_json["validatorCacheBytes"] == 131072
+        assert clear_default_json["cleared"]["transcodeFiles"] == 4
+
+        # Clear with explicit transcode and resolver scopes
+        for scope in ("transcode", "resolver"):
+            res = _run_action(
+                tmp_home,
+                shim_dir,
+                "manage-cache/10run",
+                stdin_data={"action": "clear", "scope": f" {scope.upper()} "},
+                extra_env={"TCP_PORT": str(stub.port)},
+            )
+            assert res.returncode == 0, res.stderr
+            body = json.loads(res.stdout)
+            assert body["ok"] is True
+            assert body["scope"] == scope
+
+        assert len(stub.requests) == 4
+        assert all(req["token"] == "cache-secret-token" for req in stub.requests)
+        assert all(req["path"] == "/api/v1/internal/cache" for req in stub.requests)
+        assert stub.requests[0]["method"] == "GET"
+        assert stub.requests[1]["method"] == "POST"
+        assert stub.requests[1]["body"] == {"action": "clear", "scope": "all_non_validator"}
+        assert stub.requests[2]["body"] == {"action": "clear", "scope": "transcode"}
+        assert stub.requests[3]["body"] == {"action": "clear", "scope": "resolver"}
+
+        # 503 -> offline=True, exit 0
+        stub.forced_status = 503
+        unavailable_res = _run_action(
+            tmp_home,
+            shim_dir,
+            "manage-cache/10run",
+            stdin_data={"action": "status"},
+            extra_env={"TCP_PORT": str(stub.port)},
+        )
+        assert unavailable_res.returncode == 0
+        unavailable_json = json.loads(unavailable_res.stdout)
+        assert unavailable_json["ok"] is False
+        assert unavailable_json["offline"] is True
+
+    # Invalid action / invalid scope return ok=False, offline=False cleanly
+    for bad_payload in (
+        {"action": "bogus"},
+        {"action": "clear", "scope": "validator"},
+        {"action": "clear", "scope": 123},
+    ):
+        bad_res = _run_action(tmp_home, shim_dir, "manage-cache/10run", stdin_data=bad_payload)
+        assert bad_res.returncode == 0
+        bad_json = json.loads(bad_res.stdout)
+        assert bad_json["ok"] is False
+        assert bad_json["offline"] is False
+        assert bad_json["error"]

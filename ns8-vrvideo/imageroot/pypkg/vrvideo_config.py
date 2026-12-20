@@ -1,4 +1,6 @@
 """Shared helpers for reading/writing VR-Video NS8 state JSON files."""
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -54,6 +56,8 @@ DEFAULT_SETTINGS = {
     "abandonedRoomClearMinutes": 15,
     "enableRoomBranding": True,
     "roomBrandingRequirePin": False,
+    "requirePinForHostControls": False,
+    "enableAudienceReactions": True,
     "enableSpotifyBridge": True,
     "enableKaraokeLyrics": True,
     "twitchPreferMasterHls": False,

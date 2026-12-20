@@ -28,7 +28,8 @@
     "manage-profiles": "Welt-Profile verwalten",
     "manage-moderation": "Remote-Moderation & Kill-Switch verwalten",
     "manage-maintenance": "Wartungsankündigung verwalten",
-    "manage-validator": "Katalog-Validator verwalten"
+    "manage-validator": "Katalog-Validator verwalten",
+    "manage-cache": "Cache & Speicher verwalten"
   },
   "task": {
     "cannot_create_task": "Task {action} konnte nicht erstellt werden"
@@ -240,7 +241,24 @@
     "val_report_copied_ok": "Markdown-Bericht ({count} Eintrag/Einträge) in die Zwischenablage kopiert.",
     "val_report_truncated_notice": "Bericht bei {count} von {total} passenden Einträgen gekürzt (Limit 1.000).",
     "val_report_empty_clipboard": "Der erzeugte Markdown-Bericht war leer und konnte nicht kopiert werden.",
-    "val_report_copy_failed": "Kopieren in die Zwischenablage wurde vom Browser blockiert. Bitte stattdessen „Markdown herunterladen (.md)“ nutzen."
+    "val_report_copy_failed": "Kopieren in die Zwischenablage wurde vom Browser blockiert. Bitte stattdessen „Markdown herunterladen (.md)“ nutzen.",
+    "cache_title": "Cache- & Speicher-Inspektor",
+    "cache_subtitle": "Zeigt Laufzeit-Caches auf Datenträger und im Arbeitsspeicher für Transcoding, Stream-Auflösung, Web-Radio, Server-Listen und Validator.",
+    "cache_total_pill": "Gesamt: {size}",
+    "cache_refresh_btn": "Aktualisieren",
+    "cache_offline": "Cache-Inspektor derzeit nicht verfügbar (Backend offline)",
+    "cache_transcode_label": "Transcode-Cache",
+    "cache_files_sub": "{count} Cache-Datei(en)",
+    "cache_resolver_label": "Resolver-Cache",
+    "cache_entries_sub": "Aufgelöste Stream-Einträge im Speicher",
+    "cache_catalogs_label": "Radio & Server-Listen",
+    "cache_catalogs_sub": "Radio: {radio} · Server-Listen: {lists}",
+    "cache_validator_label": "Validator-Cache",
+    "cache_validator_preserved_sub": "Bleibt beim Cache-Leeren erhalten",
+    "cache_clear_all_btn": "Laufzeit-Caches leeren",
+    "cache_clear_transcode_btn": "Nur Transcode-Cache leeren",
+    "cache_preserve_notice": "Sicheres Leeren: Validator-Ergebnisse, Playlists, Server-Listen und Einstellungen bleiben immer erhalten.",
+    "cache_cleared_feedback": "Laufzeit-Caches geleert ({files} Transcode-Datei(en) / {size}, {entries} Resolver-Einträge). Validator-Ergebnisse & Einstellungen bleiben erhalten."
   },
   "settings": {
     "title": "Einstellungen",
@@ -282,6 +300,10 @@
     "enable_web_remote_rooms": "QR-Web-Remote-Räume aktivieren (Room 01-512)",
     "abandoned_room_clear_minutes": "Verlassene Räume automatisch leeren nach letztem VRChat-Poll (Minuten, 5-720)",
     "abandoned_room_clear_hint": "Löscht Warteschlange, PIN und Raum-Label automatisch, sobald keine VRChat-Welt den Raum mehr abfragt. Aktive Welten bleiben dauerhaft bestehen.",
+    "require_pin_host": "Raum-PIN für Host Studio & Moderations-Steuerung erzwingen",
+    "require_pin_host_hint": "Wenn aktiv, müssen Web-Remote-Nutzer zuerst eine 4–8-stellige Raum-PIN entsperren, bevor Raum-Einstellungen, Branding, Auto-DJ, Moderation oder Raum-Leeren erlaubt sind. Für offene Casual-Lobbys deaktiviert lassen.",
+    "enable_audience_reactions": "Live-Publikumsreaktionen in Web-Remote & Lightshow aktivieren",
+    "enable_audience_reactions_hint": "Erlaubt Gästen, rate-limitierte Allowlist-Reaktionen (Applaus, Herz, Stern, Feuer, Jubel) zu senden, um In-World-Lightshow-Bursts auszulösen. Raum-Hosts können dies zusätzlich pro Raum umschalten.",
     "enable_spotify_bridge": "Spotify-Metadaten-Bridge aktivieren (DRM-freies Audio-Matching)",
     "enable_spotify_bridge_hint": "Liest öffentliche Spotify-Track-, Album- und Playlist-Metadaten aus und findet passende freie YouTube-/SoundCloud-Audiostreams ohne Login oder API-Key.",
     "enable_radio_directory": "24/7-Internetradio-Verzeichnis aktivieren (Radio-Browser API)",

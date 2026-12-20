@@ -48,6 +48,8 @@
     "abandonedRoomClearMinutes": { "type": "integer", "minimum": 5, "maximum": 720 },
     "enableRoomBranding": { "type": "boolean" },
     "roomBrandingRequirePin": { "type": "boolean" },
+    "requirePinForHostControls": { "type": "boolean" },
+    "enableAudienceReactions": { "type": "boolean" },
     "enableSpotifyBridge": { "type": "boolean" },
     "enableKaraokeLyrics": { "type": "boolean" },
     "twitchPreferMasterHls": { "type": "boolean" },

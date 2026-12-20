@@ -986,6 +986,158 @@
       </cv-column>
     </cv-row>
 
+    <!-- cache & storage inspector -->
+    <cv-row>
+      <cv-column class="page-subtitle rooms-header-row">
+        <div class="val-header-title-wrap">
+          <h4>{{ $t("status.cache_title") }}</h4>
+          <span class="room-pill cache-pill-total">
+            {{
+              $t("status.cache_total_pill", {
+                size: formatBytes(cache.totalBytes),
+              })
+            }}
+          </span>
+        </div>
+        <NsButton
+          kind="ghost"
+          size="small"
+          :icon="Renew20"
+          :loading="loading.cacheStatus"
+          :disabled="loading.cacheStatus || loading.cacheClear"
+          @click="getCacheStatus({ silent: false })"
+        >
+          {{ $t("status.cache_refresh_btn") }}
+        </NsButton>
+      </cv-column>
+    </cv-row>
+    <cv-row>
+      <cv-column>
+        <cv-tile light>
+          <p class="hint-text mg-bottom-sm">
+            {{ $t("status.cache_subtitle") }}
+          </p>
+          <NsInlineNotification
+            v-if="error.manageCache"
+            kind="error"
+            :title="$t('action.manage-cache')"
+            :description="error.manageCache"
+            :showCloseButton="true"
+            @close="error.manageCache = ''"
+            class="mg-bottom-sm"
+          />
+          <NsInlineNotification
+            v-if="cacheFeedback"
+            kind="success"
+            :title="cacheFeedback"
+            :showCloseButton="true"
+            @close="cacheFeedback = ''"
+            class="mg-bottom-sm"
+          />
+          <NsInlineNotification
+            v-if="cacheOfflineMessage"
+            kind="info"
+            :title="$t('status.cache_offline')"
+            :description="cacheOfflineMessage"
+            :showCloseButton="false"
+            class="mg-bottom-sm"
+          />
+          <cv-skeleton-text
+            v-if="loading.cacheStatus && !cacheLoaded"
+            :paragraph="true"
+            :line-count="2"
+          />
+          <div v-else>
+            <div class="analytics-grid">
+              <div class="analytics-kpi">
+                <div class="analytics-kpi-label">
+                  {{ $t("status.cache_transcode_label") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{ formatBytes(cache.transcodeBytes) }}
+                </div>
+                <div class="analytics-kpi-sub">
+                  {{
+                    $t("status.cache_files_sub", {
+                      count: cache.transcodeFiles,
+                    })
+                  }}
+                </div>
+              </div>
+              <div class="analytics-kpi">
+                <div class="analytics-kpi-label">
+                  {{ $t("status.cache_resolver_label") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{ cache.resolverEntries }}
+                </div>
+                <div class="analytics-kpi-sub">
+                  {{ $t("status.cache_entries_sub") }}
+                </div>
+              </div>
+              <div class="analytics-kpi">
+                <div class="analytics-kpi-label">
+                  {{ $t("status.cache_catalogs_label") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{
+                    formatBytes(cache.radioCacheBytes + cache.serverListsBytes)
+                  }}
+                </div>
+                <div class="analytics-kpi-sub">
+                  {{
+                    $t("status.cache_catalogs_sub", {
+                      radio: formatBytes(cache.radioCacheBytes),
+                      lists: formatBytes(cache.serverListsBytes),
+                    })
+                  }}
+                </div>
+              </div>
+              <div class="analytics-kpi">
+                <div class="analytics-kpi-label">
+                  {{ $t("status.cache_validator_label") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{ formatBytes(cache.validatorCacheBytes) }}
+                </div>
+                <div class="analytics-kpi-sub">
+                  {{ $t("status.cache_validator_preserved_sub") }}
+                </div>
+              </div>
+            </div>
+
+            <div class="val-controls-bar">
+              <NsButton
+                kind="secondary"
+                size="small"
+                :icon="TrashCan20"
+                :loading="
+                  loading.cacheClear && cacheClearScope === 'all_non_validator'
+                "
+                :disabled="loading.cacheClear || loading.cacheStatus"
+                @click="clearCache('all_non_validator')"
+              >
+                {{ $t("status.cache_clear_all_btn") }}
+              </NsButton>
+              <NsButton
+                kind="danger--ghost"
+                size="small"
+                :icon="TrashCan20"
+                :loading="loading.cacheClear && cacheClearScope === 'transcode'"
+                :disabled="loading.cacheClear || loading.cacheStatus"
+                @click="clearCache('transcode')"
+              >
+                {{ $t("status.cache_clear_transcode_btn") }}
+              </NsButton>
+            </div>
+            <p class="hint-text cache-preserve-note">
+              {{ $t("status.cache_preserve_notice") }}
+            </p>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
     <!-- active VRChat rooms -->
     <cv-row>
       <cv-column class="page-subtitle rooms-header-row">
@@ -1561,6 +1713,19 @@ export default {
       validatorNowMs: Date.now(),
       validatorRefreshInterval: null,
       validatorClockInterval: null,
+      cacheLoaded: false,
+      cacheOfflineMessage: "",
+      cacheFeedback: "",
+      cacheClearScope: "",
+      cache: {
+        transcodeBytes: 0,
+        transcodeFiles: 0,
+        resolverEntries: 0,
+        radioCacheBytes: 0,
+        serverListsBytes: 0,
+        validatorCacheBytes: 0,
+        totalBytes: 0,
+      },
       validator: {
         total: 0,
         passed: 0,
@@ -1629,6 +1794,8 @@ export default {
         manageMaintenance: false,
         validatorStatus: false,
         validatorAction: false,
+        cacheStatus: false,
+        cacheClear: false,
       },
       error: {
         getStatus: "",
@@ -1640,6 +1807,7 @@ export default {
         getAnalytics: "",
         manageMaintenance: "",
         manageValidator: "",
+        manageCache: "",
       },
     };
   },
@@ -1858,6 +2026,7 @@ export default {
     this.listBackupRepositories();
     this.getAnalytics();
     this.getValidatorStatus({ silent: true });
+    this.getCacheStatus({ silent: true });
     this.listActiveRooms();
     this.roomsTickInterval = setInterval(() => {
       if (
@@ -2040,6 +2209,173 @@ export default {
     formatChecksPerMinute(val) {
       const num = Number(val || 0);
       return Number.isFinite(num) && num >= 0 ? num.toFixed(1) : "0.0";
+    },
+    formatBytes(rawBytes) {
+      const num = Math.max(0, Number(rawBytes || 0) || 0);
+      if (num === 0) return "0 B";
+      if (
+        this.$options &&
+        this.$options.filters &&
+        typeof this.$options.filters.byteFormat === "function"
+      ) {
+        return this.$options.filters.byteFormat(num);
+      }
+      if (num < 1024) return `${Math.round(num)} B`;
+      const units = ["KB", "MB", "GB", "TB"];
+      let val = num / 1024;
+      let idx = 0;
+      while (val >= 1024 && idx < units.length - 1) {
+        val /= 1024;
+        idx += 1;
+      }
+      return `${val.toFixed(1)} ${units[idx]}`;
+    },
+    applyCachePayload(out) {
+      const src = out && typeof out === "object" ? out : {};
+      const transcodeBytes = Math.max(0, Number(src.transcodeBytes || 0) || 0);
+      const transcodeFiles = Math.max(0, Number(src.transcodeFiles || 0) || 0);
+      const resolverEntries = Math.max(0, Number(src.resolverEntries || 0) || 0);
+      const radioCacheBytes = Math.max(0, Number(src.radioCacheBytes || 0) || 0);
+      const serverListsBytes = Math.max(
+        0,
+        Number(src.serverListsBytes || 0) || 0
+      );
+      const validatorCacheBytes = Math.max(
+        0,
+        Number(src.validatorCacheBytes || 0) || 0
+      );
+      const computedTotal =
+        transcodeBytes +
+        radioCacheBytes +
+        serverListsBytes +
+        validatorCacheBytes;
+      const totalBytes =
+        src.totalBytes !== undefined && src.totalBytes !== null
+          ? Math.max(0, Number(src.totalBytes) || 0)
+          : computedTotal;
+      this.cache = {
+        transcodeBytes,
+        transcodeFiles,
+        resolverEntries,
+        radioCacheBytes,
+        serverListsBytes,
+        validatorCacheBytes,
+        totalBytes,
+      };
+      this.cacheLoaded = true;
+    },
+    async getCacheStatus(options = {}) {
+      if (this.loading.cacheStatus) return;
+      await this.runCacheTask(
+        { action: "status" },
+        { isStatus: true, silent: options.silent !== false }
+      );
+    },
+    async clearCache(scope = "all_non_validator") {
+      if (this.loading.cacheClear) return;
+      const cleanScope = ["transcode", "resolver", "all_non_validator"].includes(
+        scope
+      )
+        ? scope
+        : "all_non_validator";
+      this.cacheClearScope = cleanScope;
+      await this.runCacheTask(
+        { action: "clear", scope: cleanScope },
+        { isStatus: false, silent: false }
+      );
+    },
+    async runCacheTask(payload, options = {}) {
+      const isStatus = Boolean(options.isStatus);
+      const silent = Boolean(options.silent);
+      if (isStatus) {
+        this.loading.cacheStatus = true;
+      } else {
+        this.loading.cacheClear = true;
+        this.cacheFeedback = "";
+      }
+      this.error.manageCache = "";
+      const taskAction = "manage-cache";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        (taskResult, taskContext) => {
+          console.error(`${taskContext.action} aborted`, taskResult);
+          this.error.manageCache = this.$t("error.generic_error");
+          if (isStatus) {
+            this.loading.cacheStatus = false;
+            this.cacheLoaded = true;
+          } else {
+            this.loading.cacheClear = false;
+            this.cacheClearScope = "";
+          }
+        }
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        (_ctx, taskResult) => {
+          if (isStatus) {
+            this.loading.cacheStatus = false;
+          } else {
+            this.loading.cacheClear = false;
+            this.cacheClearScope = "";
+          }
+          const out = (taskResult && taskResult.output) || {};
+          if (out.ok === false && out.offline) {
+            this.cacheOfflineMessage =
+              out.error || this.$t("status.cache_offline");
+            this.cacheLoaded = true;
+            return;
+          }
+          if (out.ok === false) {
+            this.error.manageCache =
+              out.error || this.$t("error.generic_error");
+            this.cacheLoaded = true;
+            return;
+          }
+          this.cacheOfflineMessage = "";
+          this.applyCachePayload(out);
+          if (!isStatus) {
+            const cleared =
+              out.cleared && typeof out.cleared === "object" ? out.cleared : {};
+            this.cacheFeedback = this.$t("status.cache_cleared_feedback", {
+              files: Math.max(0, Number(cleared.transcodeFiles || 0) || 0),
+              size: this.formatBytes(cleared.transcodeBytes || 0),
+              entries: Math.max(0, Number(cleared.resolverEntries || 0) || 0),
+            });
+          }
+        }
+      );
+
+      const extra = {
+        title: this.$t("action." + taskAction),
+        eventId,
+      };
+      if (silent || isStatus) {
+        extra.isNotificationHidden = true;
+      } else {
+        extra.description = this.$t("common.processing");
+      }
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data: payload,
+          extra,
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.manageCache = this.getErrorMessage(err);
+        if (isStatus) {
+          this.loading.cacheStatus = false;
+          this.cacheLoaded = true;
+        } else {
+          this.loading.cacheClear = false;
+          this.cacheClearScope = "";
+        }
+      }
     },
     applyValidatorPayload(out) {
       const src =
@@ -3613,5 +3949,15 @@ export default {
   flex-wrap: wrap;
   gap: $spacing-03;
   align-items: center;
+}
+
+.cache-pill-total {
+  background: #0043ce;
+  color: #ffffff;
+}
+
+.cache-preserve-note {
+  margin-top: $spacing-03;
+  margin-bottom: 0;
 }
 </style>

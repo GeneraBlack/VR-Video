@@ -28,7 +28,8 @@
     "manage-profiles": "Manage world profiles",
     "manage-moderation": "Manage remote moderation & kill-switch",
     "manage-maintenance": "Manage maintenance announcement",
-    "manage-validator": "Manage catalog validator"
+    "manage-validator": "Manage catalog validator",
+    "manage-cache": "Inspect & clear runtime caches"
   },
   "task": {
     "cannot_create_task": "Cannot create task {action}"
@@ -240,7 +241,24 @@
     "val_report_copied_ok": "Copied Markdown report ({count} item(s)) to clipboard.",
     "val_report_truncated_notice": "Report truncated at {count} of {total} matching items (limit 1,000).",
     "val_report_empty_clipboard": "The generated Markdown report was empty and could not be copied.",
-    "val_report_copy_failed": "Clipboard copy was blocked by the browser. Please use Download Markdown (.md) instead."
+    "val_report_copy_failed": "Clipboard copy was blocked by the browser. Please use Download Markdown (.md) instead.",
+    "cache_title": "Cache & Storage Inspector",
+    "cache_subtitle": "Inspect runtime disk and memory caches across transcoding, stream resolution, radio directory, server lists, and validator.",
+    "cache_total_pill": "Total: {size}",
+    "cache_refresh_btn": "Refresh",
+    "cache_offline": "Cache inspector unavailable (backend offline)",
+    "cache_transcode_label": "Transcode Cache",
+    "cache_files_sub": "{count} cached file(s)",
+    "cache_resolver_label": "Resolver Cache",
+    "cache_entries_sub": "Resolved stream entries in memory",
+    "cache_catalogs_label": "Radio & Server Lists",
+    "cache_catalogs_sub": "Radio: {radio} · Server lists: {lists}",
+    "cache_validator_label": "Validator Cache",
+    "cache_validator_preserved_sub": "Preserved on runtime cache clear",
+    "cache_clear_all_btn": "Clear Runtime Caches",
+    "cache_clear_transcode_btn": "Clear Transcode Cache Only",
+    "cache_preserve_notice": "Safe clear: validator verdicts, playlists, server lists, and settings always stay preserved.",
+    "cache_cleared_feedback": "Runtime caches cleared ({files} transcode file(s) / {size}, {entries} resolver entries). Validator verdicts & settings stay preserved."
   },
   "settings": {
     "title": "Settings",
@@ -282,6 +300,10 @@
     "enable_web_remote_rooms": "Enable QR Web-Remote rooms (Room 01-512)",
     "abandoned_room_clear_minutes": "Auto-clear abandoned rooms after last VRChat poll (minutes, 5-720)",
     "abandoned_room_clear_hint": "Automatically wipes queue, PIN and room label when no VRChat world polls the room for this duration. Active worlds stay alive indefinitely.",
+    "require_pin_host": "Require Room PIN for Host Studio & moderation controls",
+    "require_pin_host_hint": "When enabled, Web Remote users must unlock a 4–8 character Room PIN before changing room settings, branding, Auto-DJ, moderation, or clearing rooms. Leave disabled for open casual lobbies.",
+    "enable_audience_reactions": "Enable live Audience Reactions in Web Remote & Lightshow",
+    "enable_audience_reactions_hint": "Allows guests to send rate-limited allowlist reactions (Applause, Heart, Star, Fire, Cheer) to trigger in-world lightshow bursts. Room hosts can also toggle this per room.",
     "enable_spotify_bridge": "Enable Spotify Metadata Bridge (DRM-free audio matching)",
     "enable_spotify_bridge_hint": "Resolves public Spotify track, album and playlist metadata and matches playable YouTube/SoundCloud audio streams without login or API keys.",
     "enable_radio_directory": "Enable 24/7 Internet Radio directory (Radio-Browser API)",
