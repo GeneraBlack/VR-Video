@@ -10,6 +10,7 @@ import io
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -57,7 +58,7 @@ from .branding_atlas import (
 )
 from .branding_store import DiskBrandingStore
 from .catalog import CatalogManager
-from .catalog_validator import CatalogSourceValidator
+from .catalog_validator import CatalogSourceValidator, ValidationTarget, compute_validation_key
 from .community import (
     build_community_playlist_source,
     canonical_dedupe_key,
@@ -116,9 +117,11 @@ from .portal_html import PORTAL_HTML
 from .profiles import ProfileError, WorldProfile, WorldProfileManager
 from .radio import (
     CURATED_RADIO_STATIONS,
+    RadioDirectoryManager,
     browse_radio_stations,
     build_radio_playlist_source,
     is_radio_audio_stream_url,
+    serialize_radio_station,
 )
 from .resolver import (
     ExtractionError,
@@ -274,8 +277,8 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.11.2 Offline Shell Service Worker */
-const CACHE_NAME = 'vrvideo-shell-v2112';
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.11.3 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v2113';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -770,6 +773,7 @@ class AppRuntime:
         webhook_dispatcher: DiscordWebhookDispatcher | None = None,
         profile_manager: WorldProfileManager | None = None,
         catalog_validator: CatalogSourceValidator | None = None,
+        radio_directory: RadioDirectoryManager | None = None,
     ) -> None:
         self.store = StateStore(data_dir)
         self.updater = updater or YtdlpUpdater(ytdlp_dir)
@@ -812,6 +816,12 @@ class AppRuntime:
             self.resolver,
             self.transcode_manager,
             http_client=http_client,
+        )
+        self.radio_directory = radio_directory or RadioDirectoryManager(
+            self.store.data_dir,
+            http_client=http_client,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
         )
         self.server_list_manager.set_validator(self.catalog_validator)
         self.hls_proxy = hls_proxy or HlsProxyStore()
@@ -1122,6 +1132,7 @@ class AppRuntime:
         self.resolver.set_http_client(self._http_client)
         self.server_list_manager.set_http_client(self._http_client)
         self.catalog_validator.set_http_client(self._http_client)
+        self.radio_directory.set_http_client(self._http_client)
         self.thumbnail_proxy.set_http_client(self._http_client)
         self.search_service.set_http_client(self._http_client)
         self.subtitle_manager.set_http_client(self._http_client)
@@ -1262,6 +1273,37 @@ class AppRuntime:
                 sources = [s for s in sources if s.id != "web-radio"] + [radio_pl]
         await self.catalog_manager.rebuild(self.settings, sources)
 
+    def sync_radio_validation_targets(self) -> None:
+        """Sync curated, custom, and cached 40k+ web-radio stations into the source validator."""
+        if not self.settings.enableRadioDirectory and not self.settings.publishRadioCatalog:
+            self.catalog_validator.sync_source("web_radio", [])
+            return
+        targets: list[ValidationTarget] = []
+        for st in self.radio_directory.get_all_for_validation(self.settings):
+            key = compute_validation_key(st.url)
+            if not key or not st.url:
+                continue
+            targets.append(
+                ValidationTarget(
+                    key=key,
+                    url=st.url,
+                    title=st.name or st.url,
+                    list_id="web-radio",
+                    media_type="audio",
+                    source_kind="radio",
+                )
+            )
+        self.catalog_validator.sync_source("web_radio", targets)
+
+    async def _warm_refresh_radio_directory(self) -> None:
+        try:
+            count = await self.radio_directory.refresh_directory(self.settings)
+            if count > 0:
+                self.sync_radio_validation_targets()
+                logger.info("Refreshed cached Web Radio directory (%d stations).", count)
+        except Exception as exc:
+            logger.debug("Background Web Radio directory refresh skipped: %s", exc)
+
     async def reload_from_disk(self, *, use_disk_cache: bool = False) -> None:
         self.settings = self.store.load_settings()
         self.transcode_manager.configure_concurrency(self.settings.maxConcurrentTranscodes)
@@ -1279,6 +1321,16 @@ class AppRuntime:
         self._playlist_cache.clear()
         self.store.has_config_changed()
         await self.rebuild_catalog_with_community()
+        if use_disk_cache:
+            _radio_cnt, radio_fresh = self.radio_directory.load_disk_cache()
+            if (not radio_fresh) and self.enable_background_tasks and self.settings.enableRadioDirectory:
+                self._tasks.append(
+                    asyncio.create_task(
+                        self._warm_refresh_radio_directory(),
+                        name="radio-directory-warm-refresh",
+                    )
+                )
+        self.sync_radio_validation_targets()
         if use_disk_cache:
             refresh_ttl = max(300, self.settings.playlistRefreshMinutes * 60)
             loaded, is_fresh = self.server_list_manager.load_disk_cache(
@@ -1326,6 +1378,10 @@ class AppRuntime:
                 self.server_list_sources = self.store.load_server_list_sources()
                 await self.rebuild_catalog_with_community()
                 await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
+                if self.settings.enableRadioDirectory and self.radio_directory.is_stale():
+                    await self._warm_refresh_radio_directory()
+                else:
+                    self.sync_radio_validation_targets()
                 self.room_manager.cleanup_expired()
             except Exception as exc:
                 logger.exception("Error refreshing playlists: %s", exc)
@@ -1976,6 +2032,7 @@ def create_app(
     webhook_dispatcher: DiscordWebhookDispatcher | None = None,
     profile_manager: WorldProfileManager | None = None,
     catalog_validator: CatalogSourceValidator | None = None,
+    radio_directory: RadioDirectoryManager | None = None,
 ) -> FastAPI:
     resolved_data = data_dir or Path(os.environ.get("VRVIDEO_DATA_DIR", "/data/state"))
     resolved_ytdlp = ytdlp_dir or Path(os.environ.get("VRVIDEO_YTDLP_DIR", "/data/ytdlp"))
@@ -2003,6 +2060,7 @@ def create_app(
         webhook_dispatcher=webhook_dispatcher,
         profile_manager=profile_manager,
         catalog_validator=catalog_validator,
+        radio_directory=radio_directory,
     )
 
     @asynccontextmanager
@@ -2583,6 +2641,7 @@ def create_app(
         q: str = Query(default="", max_length=120),
         page: int = Query(default=0, ge=0, le=5000),
         limit: int = Query(default=36, ge=1, le=100),
+        status: Literal["all", "passed", "failed", "waiting"] = Query(default="all"),
     ) -> JSONResponse:
         return JSONResponse(
             content=runtime.server_list_manager.get_web_catalog_page(
@@ -2590,6 +2649,7 @@ def create_app(
                 query=q,
                 page=page,
                 page_size=limit,
+                status_filter=status,
             ),
             headers={"Cache-Control": "no-store"},
         )
@@ -3048,6 +3108,7 @@ def create_app(
         source: str = Query(default="all", max_length=32),
         mediaType: str = Query(default="all", max_length=32),
         limit: int = Query(default=25, ge=1, le=50),
+        status: Literal["all", "passed", "failed", "waiting"] = Query(default="all"),
     ) -> JSONResponse:
         if not runtime.settings.enablePublicSearch:
             return _error_response(403, "INVALID_URL", "Public live search is disabled on this server.")
@@ -3057,28 +3118,136 @@ def create_app(
         client_ip = _get_client_ip(request)
         if not runtime.search_rate_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Search rate limit exceeded. Please retry shortly.")
+
+        clean_q = sanitize_search_query(q)
+        if not clean_q and status != "all":
+            collected_rows: list[dict[str, Any]] = []
+            if norm_source in ("all", "catalog", "karamoe", "jellyfin"):
+                list_slice = runtime.server_list_manager.get_web_catalog_page(
+                    list_id="all",
+                    query="",
+                    page=0,
+                    page_size=limit,
+                    status_filter=status,
+                )
+                for r in list_slice.get("items") or []:
+                    if isinstance(r, dict):
+                        collected_rows.append(r)
+            if norm_source in ("all", "radio") and runtime.settings.enableRadioDirectory and len(collected_rows) < limit:
+                for st in runtime.radio_directory.search_cached(genre="top", query="", settings=runtime.settings):
+                    ann = runtime.catalog_validator.annotate_row(st)
+                    if ann.get("validationStatus") == status:
+                        collected_rows.append(
+                            {
+                                "id": f"radio:{st.get('stationUuid') or ''}"[:128],
+                                "source": "radio",
+                                "sourceId": "radio",
+                                "sourceName": "Web Radio",
+                                "title": st.get("name") or st.get("url") or "",
+                                "subtitle": st.get("subtitle") or "",
+                                "artist": st.get("country") or "",
+                                "duration": 0.0,
+                                "mediaType": "audio",
+                                "itemType": "live",
+                                "url": st.get("url") or "",
+                                "thumbnailUrl": st.get("favicon") or "",
+                                "hasThumbnail": bool(st.get("favicon")),
+                                "isKaraoke": False,
+                                **{k: v for k, v in ann.items() if k.startswith("validation")},
+                            }
+                        )
+                        if len(collected_rows) >= limit:
+                            break
+            return JSONResponse(
+                content={
+                    "query": "",
+                    "source": norm_source,
+                    "mediaType": LiveSearchService._normalize_media_type(mediaType),
+                    "cached": False,
+                    "count": len(collected_rows[:limit]),
+                    "results": collected_rows[:limit],
+                    "warnings": [],
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+
+        fetch_limit = min(50, max(limit * 2, 40)) if status != "all" else limit
         payload = await runtime.search_service.search(
             q,
             source=source,
             media_type=mediaType,
-            limit=limit,
+            limit=fetch_limit,
             settings=runtime.settings,
             server_list_sources=runtime.server_list_sources,
-            cached_entries=runtime.server_list_manager.search_targets(q, limit=max(limit * 4, 100)),
+            cached_entries=runtime.server_list_manager.search_targets(q, limit=max(fetch_limit * 4, 100)),
             community_entries=runtime.community_entries if runtime.settings.communityEnabled else [],
             community_title=runtime.settings.communityPlaylistTitle,
         )
         data = payload.model_dump(mode="json")
         server_list_ids = {s.id for s in runtime.server_list_sources}
-        results_rows = data.get("results")
-        if isinstance(results_rows, list):
-            for idx, row in enumerate(results_rows):
-                if not isinstance(row, dict):
+        results_rows: list[dict[str, Any]] = []
+        seen_urls: set[str] = set()
+        for row in data.get("results") or []:
+            if not isinstance(row, dict):
+                continue
+            row_src = str(row.get("source") or "").lower()
+            row_sid = str(row.get("sourceId") or "")
+            if (
+                row_src in ("catalog", "jellyfin", "radio")
+                or row_sid in server_list_ids
+                or row_sid.startswith("karamoe")
+            ):
+                row = runtime.catalog_validator.annotate_row(row)
+            u_low = str(row.get("url") or "").strip().lower()
+            if u_low:
+                seen_urls.add(u_low)
+            results_rows.append(row)
+
+        if (
+            norm_source in ("all", "radio")
+            and runtime.settings.enableRadioDirectory
+            and runtime.radio_directory.station_count > 0
+            and len(results_rows) < fetch_limit
+        ):
+            cached_radios = runtime.radio_directory.search_cached(
+                genre="top",
+                query=clean_q,
+                settings=runtime.settings,
+                limit=fetch_limit * 2 if status != "all" else fetch_limit,
+            )
+            for st in cached_radios:
+                u_low = str(st.get("url") or "").strip().lower()
+                if not u_low or u_low in seen_urls:
                     continue
-                row_src = str(row.get("source") or "").lower()
-                row_sid = str(row.get("sourceId") or "")
-                if row_src in ("catalog", "jellyfin") or row_sid in server_list_ids or row_sid.startswith("karamoe"):
-                    results_rows[idx] = runtime.catalog_validator.annotate_row(row)
+                seen_urls.add(u_low)
+                ann = runtime.catalog_validator.annotate_row(st)
+                results_rows.append(
+                    {
+                        "id": f"radio:{st.get('stationUuid') or ''}"[:128],
+                        "source": "radio",
+                        "sourceId": "radio",
+                        "sourceName": "Web Radio",
+                        "title": st.get("name") or st.get("url") or "",
+                        "subtitle": st.get("subtitle") or "",
+                        "artist": st.get("country") or "",
+                        "duration": 0.0,
+                        "mediaType": "audio",
+                        "itemType": "live",
+                        "url": st.get("url") or "",
+                        "thumbnailUrl": st.get("favicon") or "",
+                        "hasThumbnail": bool(st.get("favicon")),
+                        "isKaraoke": False,
+                        **{k: v for k, v in ann.items() if k.startswith("validation")},
+                    }
+                )
+                if len(results_rows) >= fetch_limit and status == "all":
+                    break
+
+        if status != "all":
+            results_rows = [r for r in results_rows if r.get("validationStatus") == status]
+
+        data["results"] = results_rows[:limit]
+        data["count"] = len(data["results"])
         return JSONResponse(content=data, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/radio/stations")
@@ -3087,10 +3256,13 @@ def create_app(
         genre: str = Query(default="", max_length=32),
         q: str = Query(default="", max_length=120),
         limit: int = Query(default=24, ge=1, le=50),
+        page: int = Query(default=0, ge=0, le=5000),
+        status: Literal["all", "passed", "failed", "waiting"] = Query(default="all"),
     ) -> JSONResponse:
         client_ip = _get_client_ip(request)
         if not runtime.radio_browse_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Radio directory rate limit exceeded. Please retry shortly.")
+        has_cached_dir = runtime.radio_directory.station_count > 0
         payload = await browse_radio_stations(
             genre=genre,
             query=q,
@@ -3100,6 +3272,50 @@ def create_app(
             dns_resolver=runtime.resolver._dns_resolver,
             resolve_dns=runtime.resolver._resolve_dns,
         )
+        curated_annotated = [
+            runtime.catalog_validator.annotate_row(row)
+            for row in (payload.get("curated") or [])
+            if isinstance(row, dict)
+        ]
+        payload["curated"] = curated_annotated
+
+        merged_pool: list[dict[str, Any]] = []
+        seen_urls: set[str] = set()
+        if has_cached_dir:
+            for st in runtime.radio_directory.search_cached(genre=genre or "top", query=q, settings=runtime.settings):
+                u_key = str(st.get("url") or "").strip().lower()
+                if not u_key or u_key in seen_urls:
+                    continue
+                seen_urls.add(u_key)
+                merged_pool.append(runtime.catalog_validator.annotate_row(st))
+            for st in payload.get("stations") or []:
+                if not isinstance(st, dict):
+                    continue
+                u_key = str(st.get("url") or "").strip().lower()
+                if not u_key or u_key in seen_urls:
+                    continue
+                seen_urls.add(u_key)
+                merged_pool.append(runtime.catalog_validator.annotate_row(st))
+        else:
+            for st in payload.get("stations") or []:
+                if isinstance(st, dict):
+                    merged_pool.append(runtime.catalog_validator.annotate_row(st))
+
+        if status != "all":
+            merged_pool = [st for st in merged_pool if st.get("validationStatus") == status]
+
+        total_items = len(merged_pool)
+        total_pages = math.ceil(total_items / limit) if total_items > 0 else 0
+        safe_page = min(max(0, page), total_pages - 1) if total_pages > 0 else 0
+        start = safe_page * limit
+        payload["stations"] = merged_pool[start : start + limit]
+        payload["page"] = safe_page
+        payload["pageSize"] = limit
+        payload["totalItems"] = total_items
+        payload["totalPages"] = total_pages
+        payload["statusFilter"] = status
+        payload["directoryCachedCount"] = runtime.radio_directory.station_count
+        payload["validationSummary"] = runtime.catalog_validator.get_summary("web-radio")
         return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/series")

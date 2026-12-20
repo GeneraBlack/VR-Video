@@ -38,7 +38,7 @@ VALIDATION_LOOP_IDLE_SLEEP_SECONDS = 30.0
 VALIDATION_POLITE_DELAY_SECONDS = 0.25
 VALIDATION_FLUSH_EVERY_N = 20
 VALIDATION_FLUSH_INTERVAL_SECONDS = 45.0
-VALIDATION_MAX_CACHE_ENTRIES = 120_000
+VALIDATION_MAX_CACHE_ENTRIES = 150_000
 VALIDATION_RESOLVE_TIMEOUT_SECONDS = 25.0
 _REDACTED_QUERY_KEYS: frozenset[str] = frozenset(
     {"api_key", "apikey", "token", "x-emby-token", "x-plex-token", "password"}
@@ -209,6 +209,7 @@ class CatalogSourceValidator:
         self._passed_keys: set[str] = set()
         self._failed_keys: set[str] = set()
 
+        self._targets_by_group: dict[str, list[ValidationTarget]] = {}
         self._targets_by_key: dict[str, ValidationTarget] = {}
         self._keys_by_list: dict[str, set[str]] = {}
         self._active_keys: set[str] = set()
@@ -337,21 +338,32 @@ class CatalogSourceValidator:
             logger.warning("Failed to persist server-list validation cache: %s", exc)
             return False
 
+    def sync_source(self, group_name: str, targets: list[ValidationTarget]) -> None:
+        """Register or replace one named source group (e.g. `server_lists` or `web_radio`) and re-interleave."""
+        clean_group = str(group_name or "default").strip() or "default"
+        self._targets_by_group[clean_group] = list(targets)
+        self._rebuild_schedule()
+
     def sync_catalog(self, targets: list[ValidationTarget]) -> None:
-        """Update active catalog targets in interleaved round-robin order per server list."""
+        """Update server-list catalog targets while preserving other registered source groups."""
+        self.sync_source("server_lists", targets)
+
+    def _rebuild_schedule(self) -> None:
+        """Rebuild combined lookup maps and interleaved round-robin queue across all source groups."""
         targets_by_key: dict[str, ValidationTarget] = {}
         keys_by_list: dict[str, set[str]] = {}
         ordered_by_list: dict[str, list[str]] = {}
 
-        for tgt in targets:
-            if not tgt.key or not tgt.url:
-                continue
-            bucket = keys_by_list.setdefault(tgt.list_id, set())
-            if tgt.key not in bucket:
-                bucket.add(tgt.key)
-                ordered_by_list.setdefault(tgt.list_id, []).append(tgt.key)
-            if tgt.key not in targets_by_key:
-                targets_by_key[tgt.key] = tgt
+        for group_targets in self._targets_by_group.values():
+            for tgt in group_targets:
+                if not tgt.key or not tgt.url:
+                    continue
+                bucket = keys_by_list.setdefault(tgt.list_id, set())
+                if tgt.key not in bucket:
+                    bucket.add(tgt.key)
+                    ordered_by_list.setdefault(tgt.list_id, []).append(tgt.key)
+                if tgt.key not in targets_by_key:
+                    targets_by_key[tgt.key] = tgt
 
         round_robin: list[str] = []
         seen_global: set[str] = set()
@@ -376,6 +388,12 @@ class CatalogSourceValidator:
         self._round_robin_keys = round_robin
         if self._rr_cursor >= len(self._round_robin_keys):
             self._rr_cursor = 0
+
+    def get_status(self, url: str) -> SourceValidationStatus:
+        """Return cached validation status (`passed` | `failed` | `waiting`) for one URL."""
+        key = compute_validation_key(url)
+        rec = self._records.get(key) if key else None
+        return rec.status if rec is not None else "waiting"
 
     def get_item_fields(self, url: str) -> dict[str, Any]:
         """Return Web Remote status fields (`waiting` / `passed` / `failed`) for one stream URL."""

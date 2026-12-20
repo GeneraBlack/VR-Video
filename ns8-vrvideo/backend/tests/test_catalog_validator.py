@@ -1,6 +1,7 @@
 """Tests for persistent server-list media source validator (video+audio probe) & Web Remote badges."""
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import shutil
@@ -20,8 +21,14 @@ from app.catalog_validator import (
     evaluate_probe_streams,
 )
 from app.main import create_app
-from app.models import ServerListEntrySource, ServerListSourceConfig, ServerSettings
+from app.models import (
+    CustomRadioStation,
+    ServerListEntrySource,
+    ServerListSourceConfig,
+    ServerSettings,
+)
 from app.portal_html import PORTAL_HTML
+from app.radio import RADIO_DIRECTORY_CACHE_FILENAME, RadioDirectoryManager, RadioStation
 from app.resolver import ExtractionError, MediaResolver, ResolvedStream
 from app.store import StateStore
 from app.transcoder import AudioTrackInfo, MediaProbeResult, TranscodeError, TranscodeManager
@@ -318,7 +325,7 @@ def test_end_to_end_validation_persistence_across_restart_and_web_remote(tmp_pat
         val_resp = client1.post(
             "/api/v1/internal/server-lists/validate",
             headers={"X-VRVideo-Internal-Token": tok},
-            json={"maxChecks": 10},
+            json={"maxChecks": 10, "listId": "mixed-catalog"},
         )
         assert val_resp.status_code == 200
         vdata = val_resp.json()
@@ -390,6 +397,222 @@ def test_end_to_end_validation_persistence_across_restart_and_web_remote(tmp_pat
         assert tc2.probe_calls == []
 
 
+def test_radio_directory_validation_persistence_and_status_filtering(tmp_path: Path) -> None:
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    settings = ServerSettings(
+        enablePublicSearch=True,
+        enableWebRemoteRooms=True,
+        enableRadioDirectory=True,
+        allowedDomains=["dir.example.com", "cdn.example.com", "api.radio-browser.info"],
+        radioCustomStations=[
+            CustomRadioStation(name="Custom Broken Radio", url="https://dir.example.com/custom-dead.mp3", genre="synthwave"),
+        ],
+    )
+    store.save_settings(settings)
+    store.save_server_list_sources(
+        [
+            ServerListSourceConfig(
+                id="vod-list",
+                title="VOD Catalog",
+                kind="manual",
+                maxItems=50,
+                entries=[
+                    ServerListEntrySource(
+                        url="https://cdn.example.com/broken-movie.mp4",
+                        title="Broken Movie Entry",
+                        mediaType="video",
+                    ),
+                    ServerListEntrySource(
+                        url="https://cdn.example.com/working-movie.mp4",
+                        title="Working Movie Entry",
+                        mediaType="video",
+                    ),
+                ],
+            )
+        ]
+    )
+
+    page_payloads = [
+        [
+            {
+                "stationuuid": "rb-1",
+                "name": "Directory OK FM",
+                "url_resolved": "https://dir.example.com/ok-radio.mp3",
+                "countrycode": "DE",
+                "tags": "lofi,chill",
+                "bitrate": 128,
+                "codec": "MP3",
+            },
+            {
+                "stationuuid": "rb-2",
+                "name": "Directory Broken FM",
+                "url_resolved": "https://dir.example.com/broken-radio.mp3",
+                "countrycode": "DE",
+                "tags": "rock,classic",
+                "bitrate": 192,
+                "codec": "MP3",
+            },
+        ],
+        [
+            {
+                "stationuuid": "rb-3",
+                "name": "Directory Waiting FM",
+                "url_resolved": "https://dir.example.com/waiting-radio.mp3",
+                "countrycode": "US",
+                "tags": "jazz",
+                "bitrate": 128,
+                "codec": "AAC",
+            }
+        ],
+    ]
+
+    def _radio_handler(request: httpx.Request) -> httpx.Response:
+        if "offset=" in str(request.url):
+            off = int(dict(request.url.params).get("offset", "0"))
+            idx = 0 if off == 0 else 1
+            return httpx.Response(200, json=page_payloads[idx] if idx < len(page_payloads) else [])
+        return httpx.Response(200, json=[])
+
+    radio_transport = httpx.MockTransport(_radio_handler)
+    radio_http = httpx.AsyncClient(transport=radio_transport)
+    radio_dir = RadioDirectoryManager(
+        data_dir,
+        http_client=radio_http,
+        dns_resolver=lambda _: ["93.184.216.34"],
+        resolve_dns=False,
+    )
+    fetched_count = asyncio.run(
+        radio_dir.refresh_directory(
+            settings,
+            servers=("https://de1.api.radio-browser.info",),
+            page_size=2,
+            max_stations=50,
+        )
+    )
+    assert fetched_count == 3
+    assert (data_dir / RADIO_DIRECTORY_CACHE_FILENAME).is_file()
+
+    def _audio_res(codec: str = "mp3") -> MediaProbeResult:
+        return MediaProbeResult(
+            container=codec,
+            video_codec="",
+            video_profile="",
+            pix_fmt="",
+            width=0,
+            height=0,
+            audio_codec=codec,
+            audio_channels=2,
+            duration=0.0,
+            audio_streams=(AudioTrackInfo(index=0, codec=codec, lang="und", is_default=True),),
+        )
+
+    def _video_res() -> MediaProbeResult:
+        return MediaProbeResult(
+            container="mp4",
+            video_codec="h264",
+            video_profile="High",
+            pix_fmt="yuv420p",
+            width=1280,
+            height=720,
+            audio_codec="aac",
+            audio_channels=2,
+            duration=90.0,
+            audio_streams=(AudioTrackInfo(index=1, codec="aac", lang="en", is_default=True),),
+        )
+
+    probes: dict[str, MediaProbeResult | Exception] = {
+        "https://cdn.example.com/broken-movie.mp4": TranscodeError("404 Not Found", status_code=502),
+        "https://cdn.example.com/working-movie.mp4": _video_res(),
+        "https://dir.example.com/custom-dead.mp3": TranscodeError("Connection timed out", status_code=504),
+        "https://dir.example.com/ok-radio.mp3": _audio_res("mp3"),
+        "https://dir.example.com/broken-radio.mp3": TranscodeError("404 Not Found", status_code=502),
+        "https://dir.example.com/waiting-radio.mp3": TranscodeError("ffprobe unavailable", status_code=503),
+    }
+
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver1 = _StubResolver(updater)
+    tc1 = _StubTranscodeManager(tmp_path / "tc_radio_1", probes)
+    validator1 = CatalogSourceValidator(store, resolver1, tc1, check_delay_seconds=0.0, max_concurrency=1)
+    app1 = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver1,
+        updater=updater,
+        transcode_manager=tc1,
+        catalog_validator=validator1,
+        http_client=radio_http,
+        enable_background_tasks=False,
+    )
+
+    with TestClient(app1, base_url="https://relay.example.com") as client1:
+        tok = (data_dir / ".internal-token").read_text(encoding="utf-8").strip()
+        # Validate both server lists AND web-radio entries
+        val_resp = client1.post(
+            "/api/v1/internal/server-lists/validate",
+            headers={"X-VRVideo-Internal-Token": tok},
+            json={"maxChecks": 10},
+        )
+        assert val_resp.status_code == 200
+        assert val_resp.json()["ok"] is True
+
+        # 1. Server Catalog status filtering (failed vs passed vs all)
+        cat_failed = client1.get("/api/v1/server-lists/catalog?listId=vod-list&status=failed").json()
+        assert cat_failed["totalItems"] == 1
+        assert [row["title"] for row in cat_failed["items"]] == ["Broken Movie Entry"]
+        assert cat_failed["items"][0]["validationStatus"] == "failed"
+
+        cat_passed = client1.get("/api/v1/server-lists/catalog?listId=vod-list&q=Movie&status=passed").json()
+        assert cat_passed["totalItems"] == 1
+        assert [row["title"] for row in cat_passed["items"]] == ["Working Movie Entry"]
+
+        # 2. Web Radio directory validation + status filtering
+        rad_all = client1.get("/api/v1/radio/stations?genre=top&limit=24").json()
+        assert rad_all["directoryCachedCount"] == 3
+        assert rad_all["validationSummary"]["total"] == 4
+        assert rad_all["validationSummary"]["passed"] >= 1
+        assert rad_all["validationSummary"]["failed"] >= 2
+
+        rad_failed = client1.get("/api/v1/radio/stations?genre=top&status=failed&limit=24").json()
+        failed_names = {s["name"] for s in rad_failed["stations"]}
+        assert failed_names == {"Custom Broken Radio", "Directory Broken FM"}
+        assert all(s["validationStatus"] == "failed" for s in rad_failed["stations"])
+
+        rad_passed = client1.get("/api/v1/radio/stations?genre=top&status=passed&limit=24").json()
+        assert {s["name"] for s in rad_passed["stations"]} == {"Directory OK FM"}
+
+        rad_wait = client1.get("/api/v1/radio/stations?genre=top&status=waiting&limit=24").json()
+        assert {s["name"] for s in rad_wait["stations"]} == {"Directory Waiting FM"}
+
+        # 3. Global search supports status=failed even with empty or keyword query (checks broken catalog + radio entries)
+        srch_broken_all = client1.get("/api/v1/search?q=&source=all&status=failed").json()
+        broken_titles = {row["title"] for row in srch_broken_all["results"]}
+        assert "Broken Movie Entry" in broken_titles
+        assert "Custom Broken Radio" in broken_titles or "Directory Broken FM" in broken_titles
+
+        srch_broken_fm = client1.get("/api/v1/search?q=Broken%20FM&source=radio&status=failed").json()
+        assert [r["title"] for r in srch_broken_fm["results"]] == ["Directory Broken FM"]
+        assert srch_broken_fm["results"][0]["validationStatus"] == "failed"
+
+    # Restart against same persistent data_dir: radio directory + validation verdicts remain intact without probing
+    resolver2 = _StubResolver(updater)
+    tc2 = _StubTranscodeManager(tmp_path / "tc_radio_2", {})
+    app2 = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver2,
+        updater=updater,
+        transcode_manager=tc2,
+        http_client=radio_http,
+        enable_background_tasks=False,
+    )
+    with TestClient(app2, base_url="https://relay.example.com") as client2:
+        rad_after = client2.get("/api/v1/radio/stations?genre=top&status=failed").json()
+        assert {s["name"] for s in rad_after["stations"]} == {"Custom Broken Radio", "Directory Broken FM"}
+        assert tc2.probe_calls == []
+
+
 def test_portal_html_renders_source_test_statuses_safely() -> None:
     for phrase in (
         "Waiting for Source Testing",
@@ -397,8 +620,18 @@ def test_portal_html_renders_source_test_statuses_safely() -> None:
         "Failed Source Testing",
     ):
         assert phrase in PORTAL_HTML
-    assert "listsValidationBadge" in PORTAL_HTML
-    assert "buildSourceTestPillElement" in PORTAL_HTML
+    for elem_id in (
+        "listsValidationBadge",
+        "radioValidationBadge",
+        "searchValidationChips",
+        "radioValidationChips",
+        "listsValidationChips",
+        "radioPager",
+        "buildSourceTestPillElement",
+        "renderValidationSummaryBadge",
+        "bindStatusChipGroup",
+    ):
+        assert elem_id in PORTAL_HTML
     for sink in FORBIDDEN_XSS_SINKS:
         assert sink not in PORTAL_HTML
 

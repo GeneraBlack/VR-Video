@@ -1176,14 +1176,42 @@ class ServerListManager:
         query: str = "",
         page: int = 0,
         page_size: int = 36,
+        status_filter: str = "all",
     ) -> dict[str, Any]:
         """Return a fast O(1)/trigram-indexed paginated slice across all cached entries (up to 50k/list)."""
         clean_list_id = str(list_id or "all").strip() or "all"
         clean_q = str(query or "").strip().lower()
+        clean_status = str(status_filter or "all").strip().lower()
+        if clean_status not in ("all", "passed", "failed", "waiting"):
+            clean_status = "all"
         safe_limit = max(1, min(int(page_size), 100))
         safe_page = max(0, int(page))
 
-        if not clean_q:
+        if clean_status != "all" and self._validator is not None:
+            if not clean_q:
+                if clean_list_id == "all":
+                    base_indices: list[int] | range = range(len(self._web_rows))
+                else:
+                    base_indices = self._web_indices_by_list.get(clean_list_id, [])
+            else:
+                base_indices = self._query_matching_indices(clean_list_id, clean_q)
+            matching = [
+                idx
+                for idx in base_indices
+                if self._validator.get_status(
+                    self._web_search_targets[idx].sourceUrl
+                    if idx < len(self._web_search_targets)
+                    else str(self._web_rows[idx].get("url") or "")
+                )
+                == clean_status
+            ]
+            total_items = len(matching)
+            total_pages = math.ceil(total_items / safe_limit) if total_items > 0 else 0
+            if total_pages > 0 and safe_page >= total_pages:
+                safe_page = total_pages - 1
+            start = safe_page * safe_limit
+            slice_indices = list(matching[start : start + safe_limit])
+        elif not clean_q:
             if clean_list_id == "all":
                 total_items = len(self._web_rows)
                 total_pages = math.ceil(total_items / safe_limit) if total_items > 0 else 0
@@ -1228,6 +1256,7 @@ class ServerListManager:
             "totalItems": total_items,
             "totalPages": total_pages,
             "totalCatalogItems": self._web_total_catalog_items,
+            "statusFilter": clean_status,
             "lists": self._web_lists_meta,
             "items": page_rows,
         }

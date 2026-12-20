@@ -3037,6 +3037,12 @@ PORTAL_HTML = r"""<!doctype html>
                 <button type="button" class="chip" id="filterChipRadio" data-filter="radio" aria-pressed="false" data-i18n="filterRadio">Radio</button>
                 <button type="button" class="chip" id="m3uImportToggleBtn" aria-expanded="false" data-i18n="btnM3uImportChip">M3U / IPTV</button>
               </div>
+              <div class="chips" role="group" aria-label="Source test status filter" data-i18n-aria="statusFilterChipsAria" id="searchValidationChips">
+                <button type="button" class="chip active" data-search-status="all" aria-pressed="true" data-i18n="statusFilterAll">All Statuses</button>
+                <button type="button" class="chip" data-search-status="passed" aria-pressed="false" data-i18n="statusFilterPassed">Passed</button>
+                <button type="button" class="chip" data-search-status="failed" aria-pressed="false" data-i18n="statusFilterFailed">Failed / Broken</button>
+                <button type="button" class="chip" data-search-status="waiting" aria-pressed="false" data-i18n="statusFilterWaiting">Waiting</button>
+              </div>
             </form>
 
             <div id="vocalReduceWrap" class="vocal-opt-bar hidden">
@@ -3145,6 +3151,7 @@ PORTAL_HTML = r"""<!doctype html>
           </div>
           <div class="radio-head-badges">
             <span id="radioInWorldBadge" class="pill radio">In-World Playlists: 24 stations</span>
+            <span id="radioValidationBadge" class="pill source-test source-test-waiting hidden"></span>
             <span id="radioTargetRoomBadge" class="room-label-tag">Target: Room 01</span>
           </div>
         </div>
@@ -3168,10 +3175,21 @@ PORTAL_HTML = r"""<!doctype html>
             <button type="button" class="chip" data-radio-genre="anime" aria-pressed="false" data-i18n="radioGenreAnime">Anime / J-Pop</button>
             <button type="button" class="chip" data-radio-genre="german" aria-pressed="false" data-i18n="radioGenreGerman">German</button>
           </div>
+          <div class="chips" role="group" aria-label="Source test status filter" data-i18n-aria="statusFilterChipsAria" id="radioValidationChips">
+            <button type="button" class="chip active" data-radio-status="all" aria-pressed="true" data-i18n="statusFilterAll">All Statuses</button>
+            <button type="button" class="chip" data-radio-status="passed" aria-pressed="false" data-i18n="statusFilterPassed">Passed</button>
+            <button type="button" class="chip" data-radio-status="failed" aria-pressed="false" data-i18n="statusFilterFailed">Failed / Broken</button>
+            <button type="button" class="chip" data-radio-status="waiting" aria-pressed="false" data-i18n="statusFilterWaiting">Waiting</button>
+          </div>
         </form>
 
         <div id="radioMsg" class="msg" aria-live="polite"></div>
         <div id="radioResults" class="results-grid"></div>
+        <div id="radioPager" class="lists-pager hidden">
+          <button type="button" id="radioPrevBtn" class="sec sm" data-i18n="listsPrevPage">&lsaquo; Prev</button>
+          <span id="radioPageInfo" class="lists-page-info">Page 1 / 1</span>
+          <button type="button" id="radioNextBtn" class="sec sm" data-i18n="listsNextPage">Next &rsaquo;</button>
+        </div>
       </div>
     </section>
 
@@ -3201,6 +3219,12 @@ PORTAL_HTML = r"""<!doctype html>
             <button id="listsRefreshBtn" type="button" class="sec" data-i18n="listsRefreshBtn">Refresh</button>
           </div>
           <div class="chips" role="group" aria-label="Server catalog selector" data-i18n-aria="listsSourceChipsAria" id="listsSourceChips"></div>
+          <div class="chips" role="group" aria-label="Source test status filter" data-i18n-aria="statusFilterChipsAria" id="listsValidationChips">
+            <button type="button" class="chip active" data-list-status="all" aria-pressed="true" data-i18n="statusFilterAll">All Statuses</button>
+            <button type="button" class="chip" data-list-status="passed" aria-pressed="false" data-i18n="statusFilterPassed">Passed</button>
+            <button type="button" class="chip" data-list-status="failed" aria-pressed="false" data-i18n="statusFilterFailed">Failed / Broken</button>
+            <button type="button" class="chip" data-list-status="waiting" aria-pressed="false" data-i18n="statusFilterWaiting">Waiting</button>
+          </div>
         </form>
 
         <div id="listsMsg" class="msg" aria-live="polite"></div>
@@ -3420,6 +3444,11 @@ PORTAL_HTML = r"""<!doctype html>
           liveQueryPlaceholder: "Title, YouTube, Twitch or paste RTSP / RTMP / .ts / .m3u / webstream URL\u2026",
           searchBtn: "Search",
           filterChipsAria: "Search filters",
+          statusFilterChipsAria: "Source test status filter",
+          statusFilterAll: "All Statuses",
+          statusFilterPassed: "Passed",
+          statusFilterFailed: "Failed / Broken",
+          statusFilterWaiting: "Waiting",
           filterAll: "All",
           filterMovies: "Movies",
           filterSeries: "Series",
@@ -3966,6 +3995,11 @@ PORTAL_HTML = r"""<!doctype html>
           liveQueryPlaceholder: "Titel, YouTube, Twitch oder RTSP / RTMP / .ts / .m3u / Webstream-URL einfügen\u2026",
           searchBtn: "Suchen",
           filterChipsAria: "Suchfilter",
+          statusFilterChipsAria: "Status-Filter",
+          statusFilterAll: "Alle Status",
+          statusFilterPassed: "OK (Passed)",
+          statusFilterFailed: "Defekt / Broken",
+          statusFilterWaiting: "Ausstehend",
           filterAll: "Alle",
           filterMovies: "Filme",
           filterSeries: "Serien",
@@ -4512,6 +4546,11 @@ PORTAL_HTML = r"""<!doctype html>
           liveQueryPlaceholder: "タイトル・YouTube・Twitch・RTSP / RTMP / .ts / .m3u / URLを入力\u2026",
           searchBtn: "検索",
           filterChipsAria: "検索フィルター",
+          statusFilterChipsAria: "ソース検証ステータスフィルター",
+          statusFilterAll: "すべて",
+          statusFilterPassed: "合格 (Passed)",
+          statusFilterFailed: "失敗 / 無効",
+          statusFilterWaiting: "待機中",
           filterAll: "すべて",
           filterMovies: "映画",
           filterSeries: "シリーズ",
@@ -5058,6 +5097,11 @@ PORTAL_HTML = r"""<!doctype html>
           liveQueryPlaceholder: "Titre, YouTube, Twitch ou coller RTSP / RTMP / .ts / .m3u / URL\u2026",
           searchBtn: "Rechercher",
           filterChipsAria: "Filtres de recherche",
+          statusFilterChipsAria: "Filtre de statut des sources",
+          statusFilterAll: "Tous statuts",
+          statusFilterPassed: "Valides",
+          statusFilterFailed: "Échec / Cassés",
+          statusFilterWaiting: "En attente",
           filterAll: "Tous",
           filterMovies: "Films",
           filterSeries: "Séries",
@@ -5604,6 +5648,11 @@ PORTAL_HTML = r"""<!doctype html>
           liveQueryPlaceholder: "Título, YouTube, Twitch o pega RTSP / RTMP / .ts / .m3u / URL\u2026",
           searchBtn: "Buscar",
           filterChipsAria: "Filtros de búsqueda",
+          statusFilterChipsAria: "Filtro de estado de fuentes",
+          statusFilterAll: "Todos los estados",
+          statusFilterPassed: "Válidos",
+          statusFilterFailed: "Error / Rotos",
+          statusFilterWaiting: "Pendiente",
           filterAll: "Todos",
           filterMovies: "Películas",
           filterSeries: "Series",
@@ -6539,13 +6588,20 @@ PORTAL_HTML = r"""<!doctype html>
       var roomAutoDjOffBtn = document.getElementById("roomAutoDjOffBtn");
       var roomAutoDjMsg = document.getElementById("roomAutoDjMsg");
       var radioInWorldBadge = document.getElementById("radioInWorldBadge");
+      var radioValidationBadge = document.getElementById("radioValidationBadge");
       var radioTargetRoomBadge = document.getElementById("radioTargetRoomBadge");
       var radioSearchForm = document.getElementById("radioSearchForm");
       var radioSearchInput = document.getElementById("radioSearchInput");
       var radioSearchBtn = document.getElementById("radioSearchBtn");
       var radioGenreChips = document.getElementById("radioGenreChips");
+      var radioValidationChips = document.getElementById("radioValidationChips");
       var radioMsg = document.getElementById("radioMsg");
       var radioResults = document.getElementById("radioResults");
+      var radioPager = document.getElementById("radioPager");
+      var radioPrevBtn = document.getElementById("radioPrevBtn");
+      var radioPageInfo = document.getElementById("radioPageInfo");
+      var radioNextBtn = document.getElementById("radioNextBtn");
+      var searchValidationChips = document.getElementById("searchValidationChips");
       var listsCountBadge = document.getElementById("listsCountBadge");
       var listsValidationBadge = document.getElementById("listsValidationBadge");
       var listsTargetRoomBadge = document.getElementById("listsTargetRoomBadge");
@@ -6554,6 +6610,7 @@ PORTAL_HTML = r"""<!doctype html>
       var listsSearchBtn = document.getElementById("listsSearchBtn");
       var listsRefreshBtn = document.getElementById("listsRefreshBtn");
       var listsSourceChips = document.getElementById("listsSourceChips");
+      var listsValidationChips = document.getElementById("listsValidationChips");
       var listsMsg = document.getElementById("listsMsg");
       var listsResults = document.getElementById("listsResults");
       var listsPager = document.getElementById("listsPager");
@@ -6710,6 +6767,7 @@ PORTAL_HTML = r"""<!doctype html>
       var personalLibList = document.getElementById("personalLibList");
 
       var activeFilter = "all";
+      var activeSearchStatus = "all";
       var searchDebounceTimer = null;
       var lastSearchSeq = 0;
       var roomsEnabled = true;
@@ -6726,6 +6784,11 @@ PORTAL_HTML = r"""<!doctype html>
       var roomAutoDjEffectiveTitle = "";
       var roomAutoDjBusy = false;
       var activeRadioGenre = "top";
+      var activeRadioStatus = "all";
+      var radioCurrentPage = 0;
+      var radioLastPageIndex = 1;
+      var radioLastPageTotal = 1;
+      var radioValidationSummary = null;
       var radioStationsData = [];
       var radioCuratedPresets = [];
       var radioTabLoaded = false;
@@ -8179,6 +8242,11 @@ PORTAL_HTML = r"""<!doctype html>
           badges.appendChild(cPill);
         }
 
+        var stTestPill = buildSourceTestPillElement(st);
+        if (stTestPill) {
+          badges.appendChild(stTestPill);
+        }
+
         body.appendChild(badges);
         card.appendChild(body);
 
@@ -8251,11 +8319,24 @@ PORTAL_HTML = r"""<!doctype html>
           empty.className = "empty-state";
           empty.textContent = t("radioEmpty");
           radioResults.appendChild(empty);
+          if (radioPager) radioPager.classList.add("hidden");
           return;
         }
         var rLabel = formatRoomLabel(getSelectedRoom());
         for (var i = 0; i < radioStationsData.length; i++) {
           radioResults.appendChild(buildRadioStationCard(radioStationsData[i], rLabel));
+        }
+        if (radioPager) {
+          if (radioLastPageTotal <= 1) {
+            radioPager.classList.add("hidden");
+          } else {
+            radioPager.classList.remove("hidden");
+            if (radioPageInfo) {
+              radioPageInfo.textContent = t("listsPageOf", { page: radioLastPageIndex, total: radioLastPageTotal });
+            }
+            if (radioPrevBtn) radioPrevBtn.disabled = radioLastPageIndex <= 1;
+            if (radioNextBtn) radioNextBtn.disabled = radioLastPageIndex >= radioLastPageTotal;
+          }
         }
       }
 
@@ -8285,8 +8366,12 @@ PORTAL_HTML = r"""<!doctype html>
       function loadRadioStations(genre, query, presetsOnly) {
         var g = String(genre || "top").trim().toLowerCase() || "top";
         var q = String(query || "").trim();
+        var reqStatus = presetsOnly ? "all" : (activeRadioStatus || "all");
+        var reqPage = presetsOnly ? 0 : Math.max(0, radioCurrentPage);
         var endpoint = "/api/v1/radio/stations?genre=" + encodeURIComponent(g)
           + "&q=" + encodeURIComponent(q)
+          + "&status=" + encodeURIComponent(reqStatus)
+          + "&page=" + String(reqPage)
           + "&limit=24";
 
         var seq = presetsOnly ? 0 : ++radioSearchSeq;
@@ -8318,11 +8403,20 @@ PORTAL_HTML = r"""<!doctype html>
                 renderRadioInWorldBadge();
       renderListsSummaryBadge();
               }
+              if (res.body.validationSummary && typeof res.body.validationSummary === "object") {
+                radioValidationSummary = res.body.validationSummary;
+                renderValidationSummaryBadge(radioValidationBadge, radioValidationSummary);
+              }
               if (!presetsOnly) {
                 radioTabLoaded = true;
                 radioStationsData = Array.isArray(res.body.stations)
                   ? res.body.stations
                   : (Array.isArray(res.body.curated) ? res.body.curated : []);
+                var rTotPages = typeof res.body.totalPages === "number" ? Math.max(0, res.body.totalPages) : 0;
+                var rCurPage = typeof res.body.page === "number" ? Math.max(0, res.body.page) : 0;
+                radioCurrentPage = rCurPage;
+                radioLastPageIndex = rTotPages > 0 ? (rCurPage + 1) : 1;
+                radioLastPageTotal = Math.max(1, rTotPages);
                 radioLastLiveAvailable = res.body.liveAvailable !== false;
                 radioLastSummaryKind = "loaded";
                 renderRadioSummaryMsg();
@@ -8367,7 +8461,29 @@ PORTAL_HTML = r"""<!doctype html>
             clearTimeout(radioSearchDebounceTimer);
             radioSearchDebounceTimer = null;
           }
+          radioCurrentPage = 0;
           loadRadioStations(activeRadioGenre, (radioSearchInput && radioSearchInput.value) || "", false);
+        });
+      }
+      bindStatusChipGroup(radioValidationChips, "data-radio-status", function (stVal) {
+        activeRadioStatus = stVal;
+        radioCurrentPage = 0;
+        loadRadioStations(activeRadioGenre, (radioSearchInput && radioSearchInput.value) || "", false);
+      });
+      if (radioPrevBtn) {
+        radioPrevBtn.addEventListener("click", function () {
+          if (radioCurrentPage > 0) {
+            radioCurrentPage -= 1;
+            loadRadioStations(activeRadioGenre, (radioSearchInput && radioSearchInput.value) || "", false);
+          }
+        });
+      }
+      if (radioNextBtn) {
+        radioNextBtn.addEventListener("click", function () {
+          if (radioCurrentPage + 1 < radioLastPageTotal) {
+            radioCurrentPage += 1;
+            loadRadioStations(activeRadioGenre, (radioSearchInput && radioSearchInput.value) || "", false);
+          }
         });
       }
       if (radioSearchForm) {
@@ -8377,6 +8493,7 @@ PORTAL_HTML = r"""<!doctype html>
             clearTimeout(radioSearchDebounceTimer);
             radioSearchDebounceTimer = null;
           }
+          radioCurrentPage = 0;
           loadRadioStations(activeRadioGenre, (radioSearchInput && radioSearchInput.value) || "", false);
         });
       }
@@ -8385,6 +8502,7 @@ PORTAL_HTML = r"""<!doctype html>
           if (radioSearchDebounceTimer) clearTimeout(radioSearchDebounceTimer);
           var qVal = (radioSearchInput.value || "").trim();
           radioSearchDebounceTimer = setTimeout(function () {
+            radioCurrentPage = 0;
             loadRadioStations(activeRadioGenre, qVal, false);
           }, 400);
         });
@@ -13004,7 +13122,8 @@ PORTAL_HTML = r"""<!doctype html>
         var normDirect = normalizeMediaUrl(q);
         updateDirectUrlBar();
         var isRadioBrowse = activeFilter === "radio";
-        if (!q && !isRadioBrowse) {
+        var hasStatusFilter = activeSearchStatus && activeSearchStatus !== "all";
+        if (!q && !isRadioBrowse && !hasStatusFilter) {
           lastSearchSummary = { kind: "none", count: 0, warnings: [] };
           remoteMsg.className = "msg";
           remoteMsg.textContent = "";
@@ -13025,7 +13144,8 @@ PORTAL_HTML = r"""<!doctype html>
         var fp = filterParams(activeFilter);
         var endpoint = "/api/v1/search?q=" + encodeURIComponent(q)
           + "&source=" + encodeURIComponent(fp.source)
-          + "&mediaType=" + encodeURIComponent(fp.mediaType);
+          + "&mediaType=" + encodeURIComponent(fp.mediaType)
+          + "&status=" + encodeURIComponent(activeSearchStatus || "all");
 
         liveSearchBtn.disabled = true;
         lastSearchSummary = { kind: "none", count: 0, warnings: [] };
@@ -13150,7 +13270,7 @@ PORTAL_HTML = r"""<!doctype html>
         }
         if (activeFilter === "series") {
           executeSeriesBrowse();
-        } else if (activeFilter === "radio") {
+        } else if (activeFilter === "radio" || activeSearchStatus !== "all") {
           executeLiveSearch(true);
         } else if ((liveQuery.value || "").trim().length >= 2) {
           executeLiveSearch(true);
@@ -13159,6 +13279,15 @@ PORTAL_HTML = r"""<!doctype html>
           remoteMsg.className = "msg";
           remoteMsg.textContent = "";
           renderSearchResults([], "");
+        }
+      });
+
+      bindStatusChipGroup(searchValidationChips, "data-search-status", function (stVal) {
+        activeSearchStatus = stVal;
+        if (activeFilter === "series") {
+          executeSeriesBrowse();
+        } else {
+          executeLiveSearch(true);
         }
       });
 
@@ -13600,15 +13729,55 @@ PORTAL_HTML = r"""<!doctype html>
       var listsIndexData = null;
       var listsTabLoaded = false;
       var activeListId = "all";
+      var activeListValidation = "all";
       var listsCurrentPage = 0;
       var listsPageCache = {};
       var listsSearchSeq = 0;
+      var listsSearchDebounceTimer = null;
       var listsLastItems = [];
       var listsLastSummaryKind = "none";
       var listsLastSummaryCount = 0;
       var listsLastMatchedTotal = 0;
       var listsLastPageIndex = 1;
       var listsLastPageTotal = 1;
+
+      function bindStatusChipGroup(containerEl, attrName, onSelect) {
+        if (!containerEl) return;
+        containerEl.addEventListener("click", function (ev) {
+          var btn = ev.target;
+          if (!btn || !btn.getAttribute) return;
+          var val = btn.getAttribute(attrName);
+          if (!val) return;
+          var btns = containerEl.querySelectorAll("button[" + attrName + "]");
+          for (var i = 0; i < btns.length; i++) {
+            var isAct = btns[i].getAttribute(attrName) === val;
+            btns[i].classList.toggle("active", isAct);
+            btns[i].setAttribute("aria-pressed", isAct ? "true" : "false");
+          }
+          onSelect(val);
+        });
+      }
+
+      function renderValidationSummaryBadge(badgeEl, vs) {
+        if (!badgeEl) return;
+        if (vs && typeof vs.total === "number" && vs.total > 0) {
+          badgeEl.classList.remove("hidden", "source-test-passed", "source-test-failed", "source-test-waiting");
+          if (vs.waiting === 0 && vs.failed === 0) {
+            badgeEl.classList.add("source-test-passed");
+          } else if (vs.failed > 0 && vs.passed === 0 && vs.waiting === 0) {
+            badgeEl.classList.add("source-test-failed");
+          } else {
+            badgeEl.classList.add("source-test-waiting");
+          }
+          badgeEl.textContent = t("listsValidationSummary", {
+            passed: Number(vs.passed || 0),
+            failed: Number(vs.failed || 0),
+            waiting: Number(vs.waiting || 0)
+          });
+        } else {
+          badgeEl.classList.add("hidden");
+        }
+      }
 
       function getCatalogTotalCount() {
         if (!listsIndexData) return 0;
@@ -13622,26 +13791,7 @@ PORTAL_HTML = r"""<!doctype html>
         if (listsCountBadge) {
           listsCountBadge.textContent = t("listsCountBadge", { count: total });
         }
-        if (listsValidationBadge) {
-          var vs = listsIndexData && listsIndexData.validationSummary;
-          if (vs && typeof vs.total === "number" && vs.total > 0) {
-            listsValidationBadge.classList.remove("hidden", "source-test-passed", "source-test-failed", "source-test-waiting");
-            if (vs.waiting === 0 && vs.failed === 0) {
-              listsValidationBadge.classList.add("source-test-passed");
-            } else if (vs.failed > 0 && vs.passed === 0 && vs.waiting === 0) {
-              listsValidationBadge.classList.add("source-test-failed");
-            } else {
-              listsValidationBadge.classList.add("source-test-waiting");
-            }
-            listsValidationBadge.textContent = t("listsValidationSummary", {
-              passed: Number(vs.passed || 0),
-              failed: Number(vs.failed || 0),
-              waiting: Number(vs.waiting || 0)
-            });
-          } else {
-            listsValidationBadge.classList.add("hidden");
-          }
-        }
+        renderValidationSummaryBadge(listsValidationBadge, listsIndexData && listsIndexData.validationSummary);
       }
 
       function renderListsSummaryMsg() {
@@ -13804,6 +13954,7 @@ PORTAL_HTML = r"""<!doctype html>
         // cache has fewer than 12 hits, supplement from live kara.moe API (all 24k+ songs).
         if (
           q.length > 0
+          && activeListValidation === "all"
           && pageItems.length < 12
           && curPage === 0
           && hasKaramoeCatalog()
@@ -13843,7 +13994,8 @@ PORTAL_HTML = r"""<!doctype html>
       function loadServerListsContent() {
         var q = (listsSearchInput && listsSearchInput.value || "").trim();
         var seq = ++listsSearchSeq;
-        var cacheKey = activeListId + "|" + q + "|" + String(listsCurrentPage);
+        var stFilter = activeListValidation || "all";
+        var cacheKey = activeListId + "|" + stFilter + "|" + q + "|" + String(listsCurrentPage);
         if (listsMsg) {
           listsMsg.className = "msg info";
           listsMsg.textContent = t("listsLoading");
@@ -13855,6 +14007,7 @@ PORTAL_HTML = r"""<!doctype html>
         }
         var url = "/api/v1/server-lists/catalog?listId=" + encodeURIComponent(activeListId)
           + "&q=" + encodeURIComponent(q)
+          + "&status=" + encodeURIComponent(stFilter)
           + "&page=" + String(Math.max(0, listsCurrentPage))
           + "&limit=36";
         fetch(url)
@@ -13903,11 +14056,29 @@ PORTAL_HTML = r"""<!doctype html>
           loadServerListsContent();
         });
       }
+      bindStatusChipGroup(listsValidationChips, "data-list-status", function (stVal) {
+        activeListValidation = stVal;
+        listsCurrentPage = 0;
+        loadServerListsContent();
+      });
       if (listsSearchForm) {
         listsSearchForm.addEventListener("submit", function (ev) {
           ev.preventDefault();
+          if (listsSearchDebounceTimer) {
+            clearTimeout(listsSearchDebounceTimer);
+            listsSearchDebounceTimer = null;
+          }
           listsCurrentPage = 0;
           loadServerListsContent();
+        });
+      }
+      if (listsSearchInput) {
+        listsSearchInput.addEventListener("input", function () {
+          if (listsSearchDebounceTimer) clearTimeout(listsSearchDebounceTimer);
+          listsSearchDebounceTimer = setTimeout(function () {
+            listsCurrentPage = 0;
+            loadServerListsContent();
+          }, 350);
         });
       }
       if (listsRefreshBtn) {
@@ -13942,6 +14113,7 @@ PORTAL_HTML = r"""<!doctype html>
         updateRoomLabels();
         populateAutoDjPresets();
         renderRadioInWorldBadge();
+        renderValidationSummaryBadge(radioValidationBadge, radioValidationSummary);
         renderRadioSummaryMsg();
         if (radioTabLoaded) renderRadioStations();
         renderListsSummaryBadge();

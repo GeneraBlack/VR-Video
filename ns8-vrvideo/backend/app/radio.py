@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import json
 import logging
+import os
 import re
+import tempfile
 import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urljoin, urlsplit
 
@@ -842,6 +846,7 @@ async def _fetch_radio_browser_json(
     settings: ServerSettings,
     dns_resolver: DnsResolver | None = None,
     resolve_dns: bool = True,
+    max_bytes: int = MAX_RADIO_RESPONSE_BYTES,
 ) -> list[dict[str, Any]]:
     current_url = url
     for _hop in range(MAX_RADIO_REDIRECTS + 1):
@@ -890,8 +895,8 @@ async def _fetch_radio_browser_json(
             total = 0
             async for chunk in resp.aiter_bytes(chunk_size=65536):
                 total += len(chunk)
-                if total > MAX_RADIO_RESPONSE_BYTES:
-                    raise RadioDirectoryError("Radio-Browser response exceeded 2 MB safety cap.")
+                if total > max_bytes:
+                    raise RadioDirectoryError("Radio-Browser response exceeded safety cap.")
                 chunks.append(chunk)
             raw_bytes = b"".join(chunks)
         finally:
@@ -1111,3 +1116,309 @@ async def browse_radio_stations(
         "stations": merged,
         "liveAvailable": live_available,
     }
+
+
+RADIO_DIRECTORY_CACHE_FILENAME = "radio-directory-cache.json.gz"
+RADIO_DIRECTORY_CACHE_VERSION = 1
+MAX_RADIO_DIRECTORY_CACHE_STATIONS = 50_000
+RADIO_DIRECTORY_REFRESH_TTL_SECONDS = 12 * 3600.0
+RADIO_DIRECTORY_PAGE_SIZE = 1000
+RADIO_DIRECTORY_MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+
+
+class RadioDirectoryManager:
+    """Persistent gzipped disk cache & searchable index of up to 50,000 Radio-Browser stations."""
+
+    def __init__(
+        self,
+        data_dir: Path,
+        *,
+        http_client: httpx.AsyncClient | None = None,
+        dns_resolver: DnsResolver | None = None,
+        resolve_dns: bool = True,
+        refresh_ttl_seconds: float = RADIO_DIRECTORY_REFRESH_TTL_SECONDS,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.data_dir = data_dir
+        self._http_client = http_client
+        self._dns_resolver = dns_resolver
+        self._resolve_dns = resolve_dns
+        self._refresh_ttl_seconds = max(300.0, float(refresh_ttl_seconds))
+        self._clock = clock
+        self._stations: list[RadioStation] = []
+        self._saved_at_unix: float = 0.0
+        self._refresh_lock = asyncio.Lock()
+
+    def set_http_client(self, client: httpx.AsyncClient | None) -> None:
+        self._http_client = client
+
+    @property
+    def station_count(self) -> int:
+        return len(self._stations)
+
+    def _cache_file_path(self) -> Path:
+        return self.data_dir / RADIO_DIRECTORY_CACHE_FILENAME
+
+    def set_stations(self, stations: list[RadioStation], *, saved_at_unix: float | None = None) -> None:
+        deduped: list[RadioStation] = []
+        seen: set[str] = set()
+        for st in stations[:MAX_RADIO_DIRECTORY_CACHE_STATIONS]:
+            key = st.url.strip().lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            deduped.append(st)
+        self._stations = deduped
+        self._saved_at_unix = self._clock() if saved_at_unix is None else float(saved_at_unix)
+
+    def load_disk_cache(self) -> tuple[int, bool]:
+        """Restore cached Radio-Browser stations from `data_dir` without network calls."""
+        cache_path = self._cache_file_path()
+        if not cache_path.is_file():
+            return 0, False
+        try:
+            with gzip.open(cache_path, "rb") as gz:
+                payload = json.loads(gz.read().decode("utf-8"))
+        except Exception as exc:
+            logger.warning("Failed to load radio directory cache: %s", exc)
+            return 0, False
+
+        if not isinstance(payload, dict) or payload.get("version") != RADIO_DIRECTORY_CACHE_VERSION:
+            return 0, False
+        raw_rows = payload.get("stations")
+        if not isinstance(raw_rows, list):
+            return 0, False
+
+        restored: list[RadioStation] = []
+        seen: set[str] = set()
+        for row in raw_rows[:MAX_RADIO_DIRECTORY_CACHE_STATIONS]:
+            if not isinstance(row, dict):
+                continue
+            url = str(row.get("u") or "").strip()
+            name = sanitize_text(str(row.get("n") or ""), 120)
+            if not url or not name:
+                continue
+            key = url.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            country = sanitize_text(str(row.get("c") or ""), 16)
+            tags = sanitize_text(str(row.get("t") or ""), 64)
+            bitrate = max(0, int(row.get("b") or 0))
+            codec = sanitize_text(str(row.get("k") or ""), 16)
+            favicon = str(row.get("f") or "")[:2048]
+            hls = bool(row.get("h"))
+            restored.append(
+                RadioStation(
+                    station_uuid=sanitize_text(str(row.get("id") or ""), 64),
+                    name=name,
+                    url=url[:2048],
+                    country=country,
+                    tags=tags,
+                    bitrate=bitrate,
+                    codec=codec,
+                    favicon=favicon,
+                    hls=hls,
+                    subtitle=_format_station_subtitle(country, tags, bitrate, codec, hls),
+                )
+            )
+        try:
+            saved_at = max(0.0, float(payload.get("savedAtUnix") or 0.0))
+        except (TypeError, ValueError):
+            saved_at = 0.0
+        self._stations = restored
+        self._saved_at_unix = saved_at
+        is_fresh = saved_at > 0.0 and (self._clock() - saved_at) < self._refresh_ttl_seconds
+        return len(restored), is_fresh
+
+    def save_disk_cache(self) -> bool:
+        """Atomically persist cached Radio-Browser stations under `data_dir`."""
+        cache_path = self._cache_file_path()
+        payload = {
+            "version": RADIO_DIRECTORY_CACHE_VERSION,
+            "savedAtUnix": round(float(self._saved_at_unix or self._clock()), 1),
+            "stations": [
+                {
+                    "id": st.station_uuid,
+                    "n": st.name,
+                    "u": st.url,
+                    "c": st.country,
+                    "t": st.tags,
+                    "b": st.bitrate,
+                    "k": st.codec,
+                    "f": st.favicon,
+                    "h": 1 if st.hls else 0,
+                }
+                for st in self._stations
+            ],
+        }
+        try:
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(self.data_dir),
+                prefix=".tmp-radio-dir-",
+                suffix=".json.gz",
+            )
+            try:
+                if os.name == "posix":
+                    os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "wb") as raw_handle:
+                    with gzip.GzipFile(fileobj=raw_handle, mode="wb", compresslevel=6) as gz:
+                        gz.write(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+                os.replace(tmp_name, cache_path)
+            except Exception:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+                raise
+            return True
+        except Exception as exc:
+            logger.warning("Failed to persist radio directory cache: %s", exc)
+            return False
+
+    def is_stale(self) -> bool:
+        if not self._stations or self._saved_at_unix <= 0.0:
+            return True
+        return (self._clock() - self._saved_at_unix) >= self._refresh_ttl_seconds
+
+    def get_all_for_validation(self, settings: ServerSettings) -> list[RadioStation]:
+        """Return deduplicated curated, custom, and cached directory stations allowed by domain policy."""
+        out: list[RadioStation] = []
+        seen: set[str] = set()
+        for st, _is_custom in _collect_curated_and_custom(settings):
+            key = st.url.strip().lower()
+            if key and key not in seen:
+                seen.add(key)
+                out.append(st)
+        for st in self._stations:
+            allowed = _filter_station_by_domain_policy(st, settings, require_https=True)
+            if allowed is None:
+                continue
+            key = allowed.url.strip().lower()
+            if key and key not in seen:
+                seen.add(key)
+                out.append(allowed)
+        return out
+
+    def search_cached(
+        self,
+        *,
+        genre: str = "top",
+        query: str = "",
+        settings: ServerSettings | None = None,
+        limit: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Filter curated, custom, and cached 40k+ directory stations by genre & keyword."""
+        active_settings = settings or ServerSettings()
+        clean_genre = sanitize_text(genre, 32).lower() or "top"
+        clean_query = sanitize_text(query, 120)
+
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for st, is_custom in _collect_curated_and_custom(active_settings):
+            if not _station_matches_genre_and_query(st, genre_id=clean_genre, query=clean_query):
+                continue
+            key = st.url.strip().lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(serialize_radio_station(st, is_curated=True, is_custom=is_custom))
+            if limit is not None and len(out) >= limit:
+                return out
+
+        for st in self._stations:
+            allowed = _filter_station_by_domain_policy(st, active_settings, require_https=True)
+            if allowed is None:
+                continue
+            if not _station_matches_genre_and_query(allowed, genre_id=clean_genre, query=clean_query):
+                continue
+            key = allowed.url.strip().lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(serialize_radio_station(allowed, is_curated=False, is_custom=False))
+            if limit is not None and len(out) >= limit:
+                return out
+        return out
+
+    async def refresh_directory(
+        self,
+        settings: ServerSettings,
+        *,
+        servers: tuple[str, ...] = RADIO_BROWSER_SERVERS,
+        max_stations: int = MAX_RADIO_DIRECTORY_CACHE_STATIONS,
+        page_size: int = RADIO_DIRECTORY_PAGE_SIZE,
+    ) -> int:
+        """Fetch paginated 40,000+ playable stations from Radio-Browser and cache on disk."""
+        if not settings.enableRadioDirectory:
+            return 0
+        cap = max(1, min(int(max_stations), MAX_RADIO_DIRECTORY_CACHE_STATIONS))
+        batch_size = max(1, min(int(page_size), RADIO_DIRECTORY_PAGE_SIZE))
+
+        async with self._refresh_lock:
+            own_client = self._http_client is None
+            client = self._http_client or httpx.AsyncClient(
+                follow_redirects=False,
+                timeout=httpx.Timeout(RADIO_TIMEOUT_SECONDS, read=12.0),
+            )
+            collected: list[RadioStation] = []
+            seen: set[str] = set()
+            try:
+                offset = 0
+                max_pages = (cap // batch_size) + 2
+                for _page in range(max_pages):
+                    if len(collected) >= cap:
+                        break
+                    fetch_count = min(batch_size, cap - len(collected))
+                    qs = urlencode(
+                        {
+                            "hidebroken": "true",
+                            "order": "clickcount",
+                            "reverse": "true",
+                            "offset": str(offset),
+                            "limit": str(fetch_count),
+                        }
+                    )
+                    raw_rows: list[dict[str, Any]] | None = None
+                    for base in servers:
+                        clean_base = (base or "").strip().rstrip("/")
+                        if not clean_base:
+                            continue
+                        target_url = f"{clean_base}/json/stations/search?{qs}"
+                        try:
+                            raw_rows = await _fetch_radio_browser_json(
+                                client,
+                                target_url,
+                                settings=settings,
+                                dns_resolver=self._dns_resolver,
+                                resolve_dns=self._resolve_dns,
+                                max_bytes=RADIO_DIRECTORY_MAX_RESPONSE_BYTES,
+                            )
+                            break
+                        except RadioDirectoryError:
+                            continue
+                    if not raw_rows:
+                        break
+                    for raw in raw_rows:
+                        parsed = _parse_station_entry(raw, settings)
+                        if parsed is None:
+                            continue
+                        key = parsed.url.strip().lower()
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        collected.append(parsed)
+                        if len(collected) >= cap:
+                            break
+                    offset += len(raw_rows)
+                    if len(raw_rows) < fetch_count:
+                        break
+                    await asyncio.sleep(0.1)
+            finally:
+                if own_client:
+                    await client.aclose()
+
+            if collected:
+                self._stations = collected
+                self._saved_at_unix = self._clock()
+                self.save_disk_cache()
+            return len(collected)
