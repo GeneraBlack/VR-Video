@@ -127,6 +127,12 @@ from .playlist_parsers import detect_playlist_format
 from . import portal_html as _portal_html_mod
 from .portal_html import PORTAL_HTML
 from .profiles import ProfileError, WorldProfile, WorldProfileManager
+from .program_mixer import (
+    ProgramMixerCapacityError,
+    ProgramMixerError,
+    ProgramMixerManager,
+    normalize_deck_id,
+)
 from .radio import (
     CURATED_RADIO_STATIONS,
     RADIO_DIRECTORY_CACHE_FILENAME,
@@ -162,7 +168,9 @@ from .rooms import (
     RoomNotFoundError,
     RoomPinError,
     RoomPinRequest,
+    RoomShowRequest,
     RoomSlotNotFoundError,
+    RoomTransportRequest,
     RoomVoteRequest,
 )
 from .scheduler import EventScheduler, ScheduleEntry, ScheduleError
@@ -288,6 +296,26 @@ class RoomReactionRequest(BaseModel):
     kind: str = Field(min_length=1, max_length=24)
     by: str = Field(default="", max_length=40)
     senderName: str = Field(default="", max_length=40)
+
+
+class RoomMixerRequest(BaseModel):
+    action: Literal["status", "enable", "disable", "preload", "transition", "mix"]
+    pin: str = Field(default="", max_length=16)
+    deck: Literal["A", "B"] | None = None
+    targetDeck: Literal["A", "B"] | None = None
+    url: str | None = Field(default=None, max_length=2048)
+    title: str | None = Field(default=None, max_length=160)
+    mediaType: Literal["auto", "video", "audio", "live"] = "auto"
+    style: Literal["cut", "crossfade", "dip"] | None = None
+    duration: float | None = None
+    mixRatio: float | None = None
+    mixMode: Literal["fade", "pip_br", "pip_bl", "split"] | None = None
+    afv: bool | None = None
+    audioGainA: float | None = None
+    audioGainB: float | None = None
+    muteA: bool | None = None
+    muteB: bool | None = None
+    micDucking: bool | None = None
 
 
 class InternalCacheRequest(BaseModel):
@@ -824,6 +852,7 @@ class AppRuntime:
         profile_manager: WorldProfileManager | None = None,
         catalog_validator: CatalogSourceValidator | None = None,
         radio_directory: RadioDirectoryManager | None = None,
+        program_mixer: ProgramMixerManager | None = None,
     ) -> None:
         self.store = StateStore(data_dir)
         self.updater = updater or YtdlpUpdater(ytdlp_dir)
@@ -897,6 +926,11 @@ class AppRuntime:
             resolve_dns=self.resolver._resolve_dns,
         )
         self.profile_manager = profile_manager or WorldProfileManager(self.store.data_dir)
+        self.program_mixer = program_mixer or ProgramMixerManager(
+            max_rooms=self.settings.maxProgramMixerRooms,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
+        )
         self.internal_token: str = ""
         self._client_key_salt: str = secrets.token_hex(16)
         self.global_branding = DiskBrandingStore(
@@ -927,6 +961,7 @@ class AppRuntime:
             window_seconds=600.0,
         )
         self.room_pin_fail_limiter = SimpleRateLimiter(max_requests=5, window_seconds=900.0)
+        self.mixer_preview_limiter = SimpleRateLimiter(max_requests=60, window_seconds=60.0)
         self.reaction_client_limiter = SimpleRateLimiter(max_requests=1, window_seconds=3.0)
         self.reaction_ip_limiter = SimpleRateLimiter(max_requests=12, window_seconds=60.0)
         self._sse_room_subscribers: dict[int, set[asyncio.Queue[dict[str, Any] | None]]] = {}
@@ -1436,6 +1471,20 @@ class AppRuntime:
             scheduled += 1
         return scheduled
 
+    def prewarm_room_next_slot(self, room_id: int) -> int:
+        """Schedule async background prewarm for the upcoming queue slot (`nextSlot`) of `room_id`."""
+        try:
+            nxt = self.room_manager.get_next_slot_target(room_id)
+        except RoomNotFoundError:
+            return 0
+        if nxt is None:
+            return 0
+        return self.schedule_cross_platform_prewarm(
+            nxt.source_url,
+            ("pc", "android"),
+            media_type_hint=nxt.media_type,
+        )
+
     def _init_internal_token(self) -> str:
         """Generate and persist a 32-byte hex loopback admin token with 0600 permissions on POSIX."""
         token = secrets.token_hex(32)
@@ -1738,6 +1787,7 @@ class AppRuntime:
         self.analytics.flush(force=True)
         self.catalog_validator.flush_to_disk(force=False)
         await self.webhook_dispatcher.shutdown()
+        await self.program_mixer.shutdown()
         await self.transcode_manager.shutdown()
         if self._http_client is not None and not self._external_http_client:
             await self._http_client.aclose()
@@ -1793,6 +1843,7 @@ class AppRuntime:
     async def reload_from_disk(self, *, use_disk_cache: bool = False) -> None:
         self.settings = self.store.load_settings()
         self.transcode_manager.configure_concurrency(self.settings.maxConcurrentTranscodes)
+        self.program_mixer.configure_max_rooms(self.settings.maxProgramMixerRooms)
         self.room_manager.configure_abandoned_clear_minutes(self.settings.abandonedRoomClearMinutes)
         self.sync_room_auto_dj_defaults()
         self.catalog_validator.apply_settings(self.settings)
@@ -1882,6 +1933,14 @@ class AppRuntime:
                 expired = self.room_manager.cleanup_expired()
                 if expired:
                     logger.info("Auto-cleared %d abandoned/inactive rooms.", len(expired))
+                    for rid in expired:
+                        await self.program_mixer.disable_room(rid)
+                reaped_mixers = await self.program_mixer.reap_idle_rooms()
+                for rid in reaped_mixers:
+                    try:
+                        self.room_manager.set_program_mixer_status(rid, enabled=False, url="")
+                    except RoomNotFoundError:
+                        pass
                 self.flush_community_play_counts(force=False)
                 self.analytics.flush(force=False)
             except Exception as exc:
@@ -2550,6 +2609,7 @@ def create_app(
     profile_manager: WorldProfileManager | None = None,
     catalog_validator: CatalogSourceValidator | None = None,
     radio_directory: RadioDirectoryManager | None = None,
+    program_mixer: ProgramMixerManager | None = None,
 ) -> FastAPI:
     resolved_data = data_dir or Path(os.environ.get("VRVIDEO_DATA_DIR", "/data/state"))
     resolved_ytdlp = ytdlp_dir or Path(os.environ.get("VRVIDEO_YTDLP_DIR", "/data/ytdlp"))
@@ -2578,6 +2638,7 @@ def create_app(
         profile_manager=profile_manager,
         catalog_validator=catalog_validator,
         radio_directory=radio_directory,
+        program_mixer=program_mixer,
     )
 
     @asynccontextmanager
@@ -3036,6 +3097,9 @@ def create_app(
             "audioDspEnabled": runtime.settings.enableAudioDsp,
             "autoLoudnessNormEnabled": runtime.settings.enableAutoLoudnessNorm,
             "crossPlatformPrewarmEnabled": runtime.settings.enableCrossPlatformPrewarm,
+            "enableProgramMixer": runtime.settings.enableProgramMixer,
+            "maxProgramMixerRooms": runtime.settings.maxProgramMixerRooms,
+            "activeProgramMixers": runtime.program_mixer.active_room_count(),
             "autoDjEnabled": runtime.settings.enableAutoDj,
             "autoDjDefaultTitle": sanitize_text(runtime.settings.autoDjDefaultTitle, 160) or "24/7 Auto-DJ",
             "hasYtdlpCookies": runtime.resolver.has_valid_cookies(),
@@ -3119,6 +3183,8 @@ def create_app(
             liveIngestEnabled=runtime.settings.enableLiveIngest,
             audioDspEnabled=runtime.settings.enableAudioDsp,
             crossPlatformPrewarmEnabled=runtime.settings.enableCrossPlatformPrewarm,
+            programMixerEnabled=runtime.settings.enableProgramMixer,
+            maxProgramMixerRooms=runtime.settings.maxProgramMixerRooms,
             worldProfileSlug=world_profile_slug,
             profileDefaultServerListId=profile_default_server_list_id,
             features={"remoteModerationEnabled": True},
@@ -4231,6 +4297,7 @@ def create_app(
             ("pc", "android"),
             media_type_hint=detected_type,
         )
+        runtime.prewarm_room_next_slot(room)
 
         state = runtime.get_room_state(room, mark_polled=False)
         runtime.notify_room_event(room, "state", state)
@@ -4490,6 +4557,7 @@ def create_app(
                 f"Queue item seq {seq} not found in room {room}.",
                 details={"room": room, "seq": seq},
             )
+        runtime.prewarm_room_next_slot(room)
         runtime.notify_room_event(room, "state")
         return JSONResponse(
             content={"ok": True, "room": room, "seq": seq, "removed": True},
@@ -4536,6 +4604,7 @@ def create_app(
                 f"Queue item seq {seq} not found in room {room}.",
                 details={"room": room, "seq": seq},
             )
+        runtime.prewarm_room_next_slot(room)
         state = runtime.get_room_state(room, mark_polled=False)
         runtime.notify_room_event(room, "state", state)
         return JSONResponse(
@@ -4847,6 +4916,406 @@ def create_app(
             content=response_content,
             headers={"Cache-Control": "no-store"},
         )
+
+    def _extract_room_pin(request: Request, raw_pin: str = "") -> str:
+        return (
+            (raw_pin or "").strip()
+            or (request.headers.get("x-vrvideo-room-pin") or "").strip()
+            or (request.headers.get("x-room-pin") or "").strip()
+        )
+
+    def _verify_room_host_pin_or_error(
+        room: int,
+        request: Request,
+        raw_pin: str = "",
+        *,
+        action_label: str = "host controls",
+    ) -> JSONResponse | None:
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        eff_pin = _extract_room_pin(request, raw_pin)
+        try:
+            runtime.room_manager.check_host_pin(
+                room,
+                eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+                action_label=action_label,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return None
+
+    @app.post("/api/v1/rooms/{room}/show")
+    async def set_room_show_state(room: int, body: RoomShowRequest, request: Request) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room show rate limit exceeded. Please retry shortly.")
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        eff_pin = _extract_room_pin(request, body.pin)
+        try:
+            show_res = runtime.room_manager.set_show_state(
+                room,
+                active_cue_name=body.activeCueName,
+                fade_seconds=body.fadeSeconds,
+                light_intensity=body.lightIntensity,
+                light_speed=body.lightSpeed,
+                show_bpm=body.showBpm,
+                fixture_mask=body.fixtureMask,
+                blackout_active=body.blackoutActive,
+                curtain_active=body.curtainActive,
+                screen_brightness=body.screenBrightness,
+                audio_ducking=body.audioDucking,
+                countdown_title=body.countdownTitle,
+                countdown_until_unix=body.countdownUntilUnix,
+                countdown_seconds=body.countdownSeconds,
+                cues=body.cues,
+                pin=eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        if body.audioDucking is not None and runtime.program_mixer.is_room_enabled(room):
+            try:
+                await runtime.program_mixer.set_manual_mix(
+                    room,
+                    mic_ducking=bool(body.audioDucking),
+                    start_encoder=False,
+                )
+            except ProgramMixerError:
+                pass
+
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "show", state)
+        return JSONResponse(
+            content={"ok": True, **show_res, "state": state},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/transport")
+    async def apply_room_transport(room: int, body: RoomTransportRequest, request: Request) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room transport rate limit exceeded. Please retry shortly.")
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        eff_pin = _extract_room_pin(request, body.pin)
+        try:
+            transport_res = runtime.room_manager.apply_transport(
+                room,
+                body.action,
+                pin=eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        if body.action in ("play", "skip", "restart"):
+            runtime.prewarm_room_next_slot(room)
+
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            content={"ok": True, **transport_res, "state": state},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/mixer")
+    async def control_room_program_mixer(room: int, body: RoomMixerRequest, request: Request) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room mixer rate limit exceeded. Please retry shortly.")
+
+        pin_err = _verify_room_host_pin_or_error(room, request, body.pin, action_label="program mixer")
+        if pin_err is not None:
+            return pin_err
+
+        if body.action not in ("status", "disable") and not runtime.settings.enableProgramMixer:
+            return _error_response(403, "INVALID_URL", "Server-side Program Mixer is disabled on this server.")
+
+        program_url = f"{_get_public_base_url(request)}/api/v1/rooms/{room}/program.m3u8"
+        broadcast_state = False
+        broadcast_mixer = body.action != "status"
+
+        try:
+            if body.action == "status":
+                mixer_state = runtime.program_mixer.get_state_dict(room)
+            elif body.action == "enable":
+                mixer_state = runtime.program_mixer.enable_room(room)
+                runtime.room_manager.set_program_mixer_status(room, enabled=True, url=program_url)
+                broadcast_state = True
+            elif body.action == "disable":
+                mixer_state = await runtime.program_mixer.disable_room(room)
+                runtime.room_manager.set_program_mixer_status(room, enabled=False, url="")
+                broadcast_state = True
+            elif body.action == "preload":
+                if not body.deck:
+                    return _error_response(400, "INVALID_URL", "deck ('A' or 'B') is required for preload.")
+                raw_url = (body.url or "").strip()
+                if not raw_url:
+                    return _error_response(400, "INVALID_URL", "url is required for preload.")
+                eff_media_type = (
+                    infer_media_type_hint(raw_url, runtime.settings.defaults.audioExtensions)
+                    if body.mediaType == "auto"
+                    else body.mediaType
+                )
+
+                async def _resolve_for_deck(target_url: str, s: ServerSettings) -> tuple[str, str, str, dict[str, str]]:
+                    resolved = await runtime.resolver.resolve_stream(
+                        target_url,
+                        "pc",
+                        s,
+                        audio_only=(eff_media_type == "audio"),
+                    )
+                    return (
+                        resolved.stream_url,
+                        resolved.title,
+                        resolved.media_type,
+                        dict(resolved.http_headers or {}),
+                    )
+
+                probe_cb = None
+                if runtime.program_mixer._probe_fn is None and runtime.transcode_manager._ffprobe_path:
+                    probe_cb = lambda u, s: runtime.transcode_manager.probe_url(  # noqa: E731
+                        u,
+                        settings=s,
+                        allow_live_schemes=True,
+                    )
+
+                mixer_state = await runtime.program_mixer.preload_deck(
+                    room,
+                    body.deck,
+                    raw_url,
+                    title=body.title or "",
+                    media_type=eff_media_type,
+                    settings=runtime.settings,
+                    resolver_fn=_resolve_for_deck,
+                    probe_fn=probe_cb,
+                )
+            elif body.action == "transition":
+                target = body.targetDeck or body.deck
+                if not target:
+                    return _error_response(400, "INVALID_URL", "targetDeck ('A' or 'B') is required for transition.")
+                mixer_state = await runtime.program_mixer.transition_to(
+                    room,
+                    target,
+                    style=body.style,
+                    duration=body.duration,
+                )
+            elif body.action == "mix":
+                mixer_state = await runtime.program_mixer.set_manual_mix(
+                    room,
+                    mix_ratio=body.mixRatio,
+                    mix_mode=body.mixMode,
+                    afv=body.afv,
+                    audio_gain_a=body.audioGainA,
+                    audio_gain_b=body.audioGainB,
+                    mute_a=body.muteA,
+                    mute_b=body.muteB,
+                    mic_ducking=body.micDucking,
+                )
+            else:
+                return _error_response(400, "INVALID_URL", "Unsupported mixer action.")
+        except ProgramMixerCapacityError as exc:
+            return _error_response(503, "RATE_LIMITED", str(exc))
+        except ProgramMixerError as exc:
+            err_code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, err_code, str(exc))
+
+        if broadcast_mixer:
+            runtime.notify_room_event(room, "mixer", mixer_state)
+        if broadcast_state:
+            runtime.notify_room_event(room, "state", runtime.get_room_state(room, mark_polled=False))
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "room": room,
+                "action": body.action,
+                "programUrl": program_url if mixer_state.get("enabled") else "",
+                "mixer": mixer_state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/v1/rooms/{room}/mixer/preview.jpg")
+    async def get_room_mixer_preview_jpeg(
+        room: int,
+        request: Request,
+        deck: str = Query(default="A", max_length=4),
+        pin: str = Query(default="", max_length=16),
+    ) -> Response:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.mixer_preview_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Mixer preview rate limit exceeded. Please slow down.")
+        pin_err = _verify_room_host_pin_or_error(room, request, pin, action_label="mixer preview")
+        if pin_err is not None:
+            return pin_err
+        if not runtime.settings.enableProgramMixer:
+            return _error_response(403, "INVALID_URL", "Server-side Program Mixer is disabled on this server.")
+        try:
+            norm_deck = normalize_deck_id(deck)
+            jpeg_bytes = await runtime.program_mixer.capture_preview_jpeg(
+                room,
+                deck=norm_deck,
+                settings=runtime.settings,
+            )
+        except ProgramMixerError as exc:
+            err_code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, err_code, str(exc))
+        return Response(
+            content=jpeg_bytes,
+            media_type="image/jpeg",
+            headers={
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @app.get("/api/v1/rooms/{room}/mixer/pfl/{deck}")
+    async def get_room_mixer_pfl(
+        room: int,
+        deck: str,
+        request: Request,
+        pin: str = Query(default="", max_length=16),
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        pin_err = _verify_room_host_pin_or_error(room, request, pin, action_label="mixer PFL")
+        if pin_err is not None:
+            return pin_err
+        if not runtime.settings.enableProgramMixer:
+            return _error_response(403, "INVALID_URL", "Server-side Program Mixer is disabled on this server.")
+        try:
+            norm_deck = normalize_deck_id(deck)
+        except ProgramMixerError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        mixer_dict = runtime.program_mixer.get_state_dict(room)
+        deck_data = mixer_dict["deckA"] if norm_deck == "A" else mixer_dict["deckB"]
+        eff_url = str(deck_data.get("resolvedUrl") or deck_data.get("url") or "").strip()
+        if not eff_url:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Deck {norm_deck} has no loaded stream.")
+
+        pfl_url = eff_url
+        if runtime.settings.proxyMode and ".m3u8" in eff_url.lower().split("?", 1)[0]:
+            try:
+                entry = runtime.hls_proxy.register(eff_url, kind="playlist", ext="m3u8", headers={}, platform="pc")
+                pfl_url = f"{_get_public_base_url(request)}/api/v1/hls/{entry.token}.m3u8"
+            except UnsafeUrlError:
+                pass
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "room": room,
+                "deck": norm_deck,
+                "pflUrl": pfl_url,
+                "streamUrl": pfl_url,
+                **deck_data,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/rooms/{room}/program.m3u8", methods=["GET", "HEAD"])
+    async def get_room_program_playlist(room: int, request: Request) -> Response:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableProgramMixer:
+            return _error_response(403, "INVALID_URL", "Server-side Program Mixer is disabled on this server.")
+        try:
+            runtime.room_manager.validate_room_id(room)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        playlist_text = runtime.program_mixer.get_program_playlist(room)
+        if playlist_text is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Room {room} program playlist is not ready.")
+
+        base_dir_url = f"{_get_public_base_url(request)}/api/v1/rooms/{room}/program/"
+        rewritten_bytes = _rewrite_local_m3u8_to_absolute(playlist_text, base_dir_url).encode("utf-8")
+        headers = {
+            "Cache-Control": "no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Length": str(len(rewritten_bytes)),
+        }
+        if request.method == "HEAD":
+            return Response(status_code=200, media_type="application/vnd.apple.mpegurl", headers=headers)
+        return Response(content=rewritten_bytes, media_type="application/vnd.apple.mpegurl", headers=headers)
+
+    @app.api_route("/api/v1/rooms/{room}/program/{segment}", methods=["GET", "HEAD"])
+    async def get_room_program_segment(room: int, segment: str, request: Request) -> Response:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableProgramMixer:
+            return _error_response(403, "INVALID_URL", "Server-side Program Mixer is disabled on this server.")
+        try:
+            runtime.room_manager.validate_room_id(room)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        seg_path = runtime.program_mixer.get_program_segment(room, segment)
+        if seg_path is None:
+            return _error_response(404, "SLOT_NOT_FOUND", "Program mixer segment not found.")
+        headers = {
+            "Cache-Control": "public, max-age=60",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if request.method == "HEAD":
+            try:
+                headers["Content-Length"] = str(seg_path.stat().st_size)
+            except OSError:
+                return _error_response(404, "SLOT_NOT_FOUND", "Program mixer segment not found.")
+            return Response(status_code=200, media_type="video/mp2t", headers=headers)
+        try:
+            data = seg_path.read_bytes()
+        except OSError:
+            return _error_response(404, "SLOT_NOT_FOUND", "Program mixer segment not found.")
+        headers["Content-Length"] = str(len(data))
+        return Response(content=data, media_type="video/mp2t", headers=headers)
 
     @app.post("/api/v1/rooms/{room}/moderation")
     async def set_room_moderation(
@@ -6063,6 +6532,18 @@ def create_app(
                 details={"slot": slot},
             )
 
+        if (
+            runtime.settings.enableProgramMixer
+            and runtime.room_manager.is_program_mixer_enabled(target.room)
+            and runtime.program_mixer.is_room_enabled(target.room)
+        ):
+            program_url = f"{_get_public_base_url(request)}/api/v1/rooms/{target.room}/program.m3u8"
+            return RedirectResponse(
+                url=program_url,
+                status_code=302,
+                headers={"Cache-Control": "no-store", "X-VRVideo-Program-Mixer": "1"},
+            )
+
         typed_platform: Platform = platform  # type: ignore[assignment]
         is_direct_server_stream = any(
             marker in target.source_url
@@ -6075,6 +6556,64 @@ def create_app(
             title=target.title,
             media_type=target.media_type,
             platform=typed_platform,
+            mode=mode,
+            audio_lang=audioLang,
+            direct_passthrough=is_direct_server_stream,
+            vocal_reduce=target.vocal_reduce,
+            pitch_semitones=target.pitch_semitones,
+            playback_speed=target.playback_speed,
+            normalize_audio=target.normalize_audio,
+        )
+
+    @app.api_route("/api/v1/rooms/{room}/s/{slot}", methods=["GET", "HEAD"])
+    async def resolve_room_slot_short_media(
+        room: int,
+        slot: int,
+        request: Request,
+        mode: Literal["auto", "redirect", "proxy"] = Query(default="auto"),
+        audioLang: str = Query(default="auto", max_length=16),
+    ):
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if mode == "proxy" and not runtime.settings.proxyMode:
+            return _error_response(403, "INVALID_URL", "Stream proxy mode is disabled on this server.")
+        try:
+            runtime.room_manager.validate_room_id(room)
+            runtime.room_manager.validate_slot(room, slot)
+        except (RoomNotFoundError, RoomSlotNotFoundError) as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        if (
+            runtime.settings.enableProgramMixer
+            and runtime.room_manager.is_program_mixer_enabled(room)
+            and runtime.program_mixer.is_room_enabled(room)
+        ):
+            program_url = f"{_get_public_base_url(request)}/api/v1/rooms/{room}/program.m3u8"
+            return RedirectResponse(
+                url=program_url,
+                status_code=302,
+                headers={"Cache-Control": "no-store", "X-VRVideo-Program-Mixer": "1"},
+            )
+
+        target = runtime.room_manager.get_slot(room, slot)
+        if target is None:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Room {room} slot {slot} is not assigned.",
+                details={"room": room, "slot": slot},
+            )
+        is_direct_server_stream = any(
+            marker in target.source_url
+            for marker in ("/Videos/", "/Audio/", "/Items/", "/library/parts/", "/rest/stream")
+        )
+        return await _resolve_and_respond_media(
+            runtime,
+            request,
+            source_url=target.source_url,
+            title=target.title,
+            media_type=target.media_type,
+            platform="pc",
             mode=mode,
             audio_lang=audioLang,
             direct_passthrough=is_direct_server_stream,
@@ -6105,9 +6644,24 @@ def create_app(
             return _error_response(403, "INVALID_URL", "Stream proxy mode is disabled on this server.")
 
         try:
-            target = runtime.room_manager.get_slot(room, slot)
+            runtime.room_manager.validate_room_id(room)
+            runtime.room_manager.validate_slot(room, slot)
         except (RoomNotFoundError, RoomSlotNotFoundError) as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        if (
+            runtime.settings.enableProgramMixer
+            and runtime.room_manager.is_program_mixer_enabled(room)
+            and runtime.program_mixer.is_room_enabled(room)
+        ):
+            program_url = f"{_get_public_base_url(request)}/api/v1/rooms/{room}/program.m3u8"
+            return RedirectResponse(
+                url=program_url,
+                status_code=302,
+                headers={"Cache-Control": "no-store", "X-VRVideo-Program-Mixer": "1"},
+            )
+
+        target = runtime.room_manager.get_slot(room, slot)
 
         if target is None:
             return _error_response(

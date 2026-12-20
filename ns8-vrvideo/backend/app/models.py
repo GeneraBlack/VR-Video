@@ -196,6 +196,8 @@ class RemoteConfigPayload(BaseModel):
     liveIngestEnabled: bool = True
     audioDspEnabled: bool = False
     crossPlatformPrewarmEnabled: bool = True
+    programMixerEnabled: bool = True
+    maxProgramMixerRooms: int = Field(default=2, ge=1, le=4)
     worldProfileSlug: str = ""
     profileDefaultServerListId: str = ""
     features: dict[str, Any] = Field(default_factory=lambda: {"remoteModerationEnabled": True})
@@ -352,6 +354,8 @@ class ServerSettings(BaseModel):
     enableMobileTranscode: bool = False
     enableLiveRestream: bool = True
     maxConcurrentTranscodes: int = Field(default=2, ge=1, le=4)
+    enableProgramMixer: bool = True
+    maxProgramMixerRooms: int = Field(default=2, ge=1, le=4)
     validatorEnabled: bool = True
     validatorWorkers: int = Field(default=2, ge=1, le=8)
     validatorHardTimeoutSeconds: int = Field(default=45, ge=15, le=300)

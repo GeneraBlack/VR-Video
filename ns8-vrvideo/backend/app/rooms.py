@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import io
+import math
 import random
 import re
 import secrets
@@ -422,6 +423,29 @@ class RoomModerationClearRequest(BaseModel):
     pin: str = Field(default="", max_length=16)
 
 
+class RoomShowRequest(BaseModel):
+    activeCueName: str | None = Field(default=None, max_length=60)
+    fadeSeconds: float | None = None
+    lightIntensity: float | None = None
+    lightSpeed: float | None = None
+    showBpm: float | None = None
+    fixtureMask: int | None = None
+    blackoutActive: bool | None = None
+    curtainActive: bool | None = None
+    screenBrightness: float | None = None
+    audioDucking: bool | None = None
+    countdownTitle: str | None = Field(default=None, max_length=60)
+    countdownUntilUnix: float | None = None
+    countdownSeconds: float | None = None
+    cues: list[dict[str, Any]] | None = None
+    pin: str = Field(default="", max_length=16)
+
+
+class RoomTransportRequest(BaseModel):
+    action: Literal["play", "pause", "skip", "restart"]
+    pin: str = Field(default="", max_length=16)
+
+
 @dataclass
 class RoomMediaTarget:
     room: int
@@ -543,6 +567,24 @@ class _RoomChannel:
     last_reaction_at: str = ""
     channel2_url: str = ""
     channel2_title: str = ""
+    cue_seq: int = 0
+    active_cue_name: str = ""
+    fade_seconds: float = 1.5
+    light_intensity: float = 1.0
+    light_speed: float = 1.0
+    show_bpm: float = 0.0
+    fixture_mask: int = 31
+    blackout_active: bool = False
+    curtain_active: bool = False
+    screen_brightness: float = 1.0
+    audio_ducking: bool = False
+    countdown_title: str = ""
+    countdown_until_unix: float = 0.0
+    program_mixer_enabled: bool = False
+    program_mixer_url: str = ""
+    playback_transport: Literal["playing", "paused", "stopped"] = "playing"
+    transport_seq: int = 0
+    cues: list[dict[str, Any]] = field(default_factory=list)
     session_history: deque[dict[str, Any]] = field(
         default_factory=lambda: deque(maxlen=MAX_SESSION_HISTORY_ITEMS),
         repr=False,
@@ -792,6 +834,22 @@ class RoomManager:
             or room.reaction_seq > 0
             or room.channel2_url
             or room.channel2_title
+            or room.cue_seq > 0
+            or room.active_cue_name
+            or abs(room.fade_seconds - 1.5) > 1e-6
+            or abs(room.light_intensity - 1.0) > 1e-6
+            or abs(room.light_speed - 1.0) > 1e-6
+            or room.show_bpm > 0.0
+            or room.fixture_mask != 31
+            or room.blackout_active
+            or room.curtain_active
+            or abs(room.screen_brightness - 1.0) > 1e-6
+            or room.audio_ducking
+            or room.countdown_title
+            or room.countdown_until_unix > 0.0
+            or room.program_mixer_enabled
+            or room.playback_transport != "playing"
+            or room.cues
         )
 
     def _evict_room_branding_cache(self, room_id: int) -> None:
@@ -871,6 +929,24 @@ class RoomManager:
         room.last_reaction_at = ""
         room.channel2_url = ""
         room.channel2_title = ""
+        room.cue_seq = 0
+        room.active_cue_name = ""
+        room.fade_seconds = 1.5
+        room.light_intensity = 1.0
+        room.light_speed = 1.0
+        room.show_bpm = 0.0
+        room.fixture_mask = 31
+        room.blackout_active = False
+        room.curtain_active = False
+        room.screen_brightness = 1.0
+        room.audio_ducking = False
+        room.countdown_title = ""
+        room.countdown_until_unix = 0.0
+        room.program_mixer_enabled = False
+        room.program_mixer_url = ""
+        room.playback_transport = "playing"
+        room.transport_seq = 0
+        room.cues.clear()
         room.session_history.clear()
         self._reset_room_moderation(room, keep_admin=False)
         self._reset_room_branding(room, reset_seq_and_pin=True)
@@ -937,6 +1013,16 @@ class RoomManager:
             or room.reaction_seq > 0
             or room.channel2_url
             or room.channel2_title
+            or room.cue_seq > 0
+            or room.active_cue_name
+            or room.blackout_active
+            or room.curtain_active
+            or room.audio_ducking
+            or room.countdown_title
+            or room.countdown_until_unix > 0.0
+            or room.program_mixer_enabled
+            or room.playback_transport != "playing"
+            or room.cues
         )
         if room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS:
             if has_state:
@@ -1692,6 +1778,275 @@ class RoomManager:
             "displayPinTag": room.display_pin_tag,
             "revision": room.revision,
         }
+
+    def check_host_pin(
+        self,
+        room_id: int,
+        pin: str = "",
+        *,
+        require_pin_for_host_controls: bool = False,
+        action_label: str = "host controls",
+    ) -> None:
+        """Validate room existence, active status, and host PIN for privileged room controls."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label=action_label,
+        )
+
+    @staticmethod
+    def _clamp_finite_float(value: Any, low: float, high: float, field_name: str) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise RoomError(f"{field_name} must be a number.", status_code=400)
+        val = float(value)
+        if not math.isfinite(val):
+            raise RoomError(f"{field_name} must be finite.", status_code=400)
+        return max(low, min(high, val))
+
+    @classmethod
+    def _sanitize_cue_list(cls, raw_cues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not isinstance(raw_cues, list):
+            raise RoomError("cues must be a list of cue objects.", status_code=400)
+        cleaned: list[dict[str, Any]] = []
+        for idx, item in enumerate(raw_cues[:8]):
+            if not isinstance(item, dict):
+                continue
+            name = sanitize_text(str(item.get("name") or f"Cue {idx + 1}"), 40) or f"Cue {idx + 1}"
+            entry: dict[str, Any] = {"name": name}
+            if "fadeSeconds" in item and isinstance(item["fadeSeconds"], (int, float)) and not isinstance(item["fadeSeconds"], bool):
+                val = float(item["fadeSeconds"])
+                if math.isfinite(val):
+                    entry["fadeSeconds"] = round(max(0.0, min(8.0, val)), 2)
+            if "lightIntensity" in item and isinstance(item["lightIntensity"], (int, float)) and not isinstance(item["lightIntensity"], bool):
+                val = float(item["lightIntensity"])
+                if math.isfinite(val):
+                    entry["lightIntensity"] = round(max(0.0, min(2.0, val)), 3)
+            if "lightSpeed" in item and isinstance(item["lightSpeed"], (int, float)) and not isinstance(item["lightSpeed"], bool):
+                val = float(item["lightSpeed"])
+                if math.isfinite(val):
+                    entry["lightSpeed"] = round(max(0.25, min(3.0, val)), 3)
+            if "showBpm" in item and isinstance(item["showBpm"], (int, float)) and not isinstance(item["showBpm"], bool):
+                val = float(item["showBpm"])
+                if math.isfinite(val):
+                    entry["showBpm"] = 0.0 if val <= 0.0 else round(max(40.0, min(220.0, val)), 2)
+            if "fixtureMask" in item and isinstance(item["fixtureMask"], int) and not isinstance(item["fixtureMask"], bool):
+                entry["fixtureMask"] = max(0, min(31, int(item["fixtureMask"])))
+            if "blackoutActive" in item:
+                entry["blackoutActive"] = bool(item["blackoutActive"])
+            if "curtainActive" in item:
+                entry["curtainActive"] = bool(item["curtainActive"])
+            if "screenBrightness" in item and isinstance(item["screenBrightness"], (int, float)) and not isinstance(item["screenBrightness"], bool):
+                val = float(item["screenBrightness"])
+                if math.isfinite(val):
+                    entry["screenBrightness"] = round(max(0.1, min(1.5, val)), 3)
+            if "audioDucking" in item:
+                entry["audioDucking"] = bool(item["audioDucking"])
+            for color_key in ("brandColorA", "brandColorB"):
+                raw_col = str(item.get(color_key) or "").strip()
+                if raw_col and _HEX_COLOR_PATTERN.match(raw_col):
+                    entry[color_key] = raw_col.upper()
+            cleaned.append(entry)
+        return cleaned
+
+    def set_show_state(
+        self,
+        room_id: int,
+        *,
+        active_cue_name: str | None = None,
+        fade_seconds: float | None = None,
+        light_intensity: float | None = None,
+        light_speed: float | None = None,
+        show_bpm: float | None = None,
+        fixture_mask: int | None = None,
+        blackout_active: bool | None = None,
+        curtain_active: bool | None = None,
+        screen_brightness: float | None = None,
+        audio_ducking: bool | None = None,
+        countdown_title: str | None = None,
+        countdown_until_unix: float | None = None,
+        countdown_seconds: float | None = None,
+        cues: list[dict[str, Any]] | None = None,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> dict[str, Any]:
+        """Update live Show-Design parameters on a room, bump `cueSeq`, and return updated state fields."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="show controls",
+        )
+
+        if active_cue_name is not None:
+            room.active_cue_name = sanitize_text(active_cue_name, 60)
+        if fade_seconds is not None:
+            room.fade_seconds = round(self._clamp_finite_float(fade_seconds, 0.0, 8.0, "fadeSeconds"), 3)
+        if light_intensity is not None:
+            room.light_intensity = round(self._clamp_finite_float(light_intensity, 0.0, 2.0, "lightIntensity"), 3)
+        if light_speed is not None:
+            room.light_speed = round(self._clamp_finite_float(light_speed, 0.25, 3.0, "lightSpeed"), 3)
+        if show_bpm is not None:
+            if isinstance(show_bpm, bool) or not isinstance(show_bpm, (int, float)):
+                raise RoomError("showBpm must be a number.", status_code=400)
+            bpm_val = float(show_bpm)
+            if not math.isfinite(bpm_val):
+                raise RoomError("showBpm must be finite.", status_code=400)
+            room.show_bpm = 0.0 if bpm_val <= 0.0 else round(max(40.0, min(220.0, bpm_val)), 2)
+        if fixture_mask is not None:
+            if isinstance(fixture_mask, bool) or not isinstance(fixture_mask, int):
+                raise RoomError("fixtureMask must be an integer between 0 and 31.", status_code=400)
+            room.fixture_mask = max(0, min(31, int(fixture_mask)))
+        if blackout_active is not None:
+            room.blackout_active = bool(blackout_active)
+        if curtain_active is not None:
+            room.curtain_active = bool(curtain_active)
+        if screen_brightness is not None:
+            room.screen_brightness = round(
+                self._clamp_finite_float(screen_brightness, 0.1, 1.5, "screenBrightness"),
+                3,
+            )
+        if audio_ducking is not None:
+            room.audio_ducking = bool(audio_ducking)
+        if countdown_title is not None:
+            room.countdown_title = sanitize_text(countdown_title, 60)
+        if countdown_until_unix is not None:
+            if isinstance(countdown_until_unix, bool) or not isinstance(countdown_until_unix, (int, float)):
+                raise RoomError("countdownUntilUnix must be a number.", status_code=400)
+            ts_val = float(countdown_until_unix)
+            if not math.isfinite(ts_val):
+                raise RoomError("countdownUntilUnix must be finite.", status_code=400)
+            room.countdown_until_unix = round(max(0.0, ts_val), 3)
+        elif countdown_seconds is not None:
+            sec_val = self._clamp_finite_float(countdown_seconds, 0.0, 86400.0, "countdownSeconds")
+            room.countdown_until_unix = round(float(self._wall_clock()) + sec_val, 3) if sec_val > 0.0 else 0.0
+        if cues is not None:
+            room.cues = self._sanitize_cue_list(cues)
+
+        room.cue_seq += 1
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "cueSeq": room.cue_seq,
+            "activeCueName": room.active_cue_name,
+            "fadeSeconds": room.fade_seconds,
+            "lightIntensity": room.light_intensity,
+            "lightSpeed": room.light_speed,
+            "showBpm": room.show_bpm,
+            "fixtureMask": room.fixture_mask,
+            "blackoutActive": room.blackout_active,
+            "curtainActive": room.curtain_active,
+            "screenBrightness": room.screen_brightness,
+            "audioDucking": room.audio_ducking,
+            "countdownTitle": room.countdown_title,
+            "countdownUntilUnix": room.countdown_until_unix,
+            "cues": [dict(c) for c in room.cues],
+            "revision": room.revision,
+        }
+
+    def apply_transport(
+        self,
+        room_id: int,
+        action: Literal["play", "pause", "skip", "restart"],
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> dict[str, Any]:
+        """Apply PIN-protected host transport action (`play`, `pause`, `skip`, `restart`)."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="transport controls",
+        )
+        clean_action = (action or "").strip().lower()
+        if clean_action not in ("play", "pause", "skip", "restart"):
+            raise RoomError("Transport action must be one of play, pause, skip, restart.", status_code=400)
+
+        skipped_seq: int | None = None
+        ordered = self._sync_ordered_seqs(room)
+        if clean_action == "play":
+            room.playback_transport = "playing"
+        elif clean_action == "pause":
+            room.playback_transport = "paused"
+        elif clean_action == "restart":
+            room.playback_transport = "playing"
+            if room.event_sync_enabled and room.slots:
+                room.event_started_at_epoch = float(self._wall_clock())
+        elif clean_action == "skip":
+            room.playback_transport = "playing"
+            if ordered:
+                head = ordered[0]
+                skipped_seq = head.seq
+                room.slots.pop(head.slot, None)
+                if head.dyn_slot >= 0 and self._dyn_slots.get(head.dyn_slot) is head:
+                    del self._dyn_slots[head.dyn_slot]
+                    self._dyn_alloc_order.pop(head.dyn_slot, None)
+                room.ordered_seqs = [s for s in room.ordered_seqs if s != head.seq]
+                if room.event_sync_enabled:
+                    room.event_started_at_epoch = float(self._wall_clock()) if room.slots else 0.0
+
+        room.transport_seq += 1
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "action": clean_action,
+            "playbackTransport": room.playback_transport,
+            "transportSeq": room.transport_seq,
+            "skippedSeq": skipped_seq,
+            "revision": room.revision,
+        }
+
+    def set_program_mixer_status(self, room_id: int, *, enabled: bool, url: str = "") -> dict[str, Any]:
+        """Update cached server Program-Mixer enabled flag and public HLS URL on a room."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        room.program_mixer_enabled = bool(enabled)
+        room.program_mixer_url = (url or "").strip()[:2048] if room.program_mixer_enabled else ""
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "room": rid,
+            "programMixerEnabled": room.program_mixer_enabled,
+            "programMixerUrl": room.program_mixer_url,
+            "revision": room.revision,
+        }
+
+    def is_program_mixer_enabled(self, room_id: int) -> bool:
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        return bool(room.program_mixer_enabled)
+
+    def get_next_slot_target(self, room_id: int) -> RoomMediaTarget | None:
+        """Return the upcoming queue entry (`ordered[1]`) when at least 2 items are queued."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        ordered = self._sync_ordered_seqs(room)
+        if len(ordered) >= 2:
+            return ordered[1]
+        return None
 
     def toggle_item_vote(
         self,
@@ -2661,6 +3016,22 @@ class RoomManager:
         last_poll_ago = int(max(0, round(now - room.last_poll_mono))) if room.ever_polled else None
 
         ordered = self._sync_ordered_seqs(room)
+        if len(ordered) >= 2:
+            next_target = ordered[1]
+            next_slot = next_target.slot
+            next_title = next_target.title
+            next_prewarm_hint: dict[str, Any] = {
+                "slot": next_target.slot,
+                "dynSlot": next_target.dyn_slot,
+                "seq": next_target.seq,
+                "title": next_target.title,
+                "mediaType": next_target.media_type,
+                "preferredBackend": next_target.preferred_backend,
+            }
+        else:
+            next_slot = -1
+            next_title = ""
+            next_prewarm_hint = {}
         remaining, _ = self._compute_clear_remaining_seconds(
             room,
             now,
@@ -2790,6 +3161,27 @@ class RoomManager:
             "lastReactionBy": room.last_reaction_by,
             "channel2Url": room.channel2_url,
             "channel2Title": room.channel2_title,
+            "cueSeq": room.cue_seq,
+            "activeCueName": room.active_cue_name,
+            "fadeSeconds": room.fade_seconds,
+            "lightIntensity": room.light_intensity,
+            "lightSpeed": room.light_speed,
+            "showBpm": room.show_bpm,
+            "fixtureMask": room.fixture_mask,
+            "blackoutActive": room.blackout_active,
+            "curtainActive": room.curtain_active,
+            "screenBrightness": room.screen_brightness,
+            "audioDucking": room.audio_ducking,
+            "countdownTitle": room.countdown_title,
+            "countdownUntilUnix": room.countdown_until_unix,
+            "programMixerEnabled": room.program_mixer_enabled,
+            "programMixerUrl": room.program_mixer_url,
+            "playbackTransport": room.playback_transport,
+            "transportSeq": room.transport_seq,
+            "cues": [dict(c) for c in room.cues],
+            "nextSlot": next_slot,
+            "nextTitle": next_title,
+            "nextPrewarmHint": next_prewarm_hint,
             "maintenanceActive": maint_active,
             "maintenanceMessage": maint_message,
             "maintenanceStartedAtUnix": maint_started,
