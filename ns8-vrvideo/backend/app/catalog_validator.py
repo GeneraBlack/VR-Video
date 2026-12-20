@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import gzip
 import hashlib
+import io
 import json
 import logging
 import os
+import re
 import tempfile
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -53,6 +57,52 @@ _REDACTED_QUERY_KEYS: frozenset[str] = frozenset(
 _SUBSONIC_AUTH_KEYS: frozenset[str] = frozenset({"u", "t", "s", "p"})
 
 SourceValidationStatus = Literal["waiting", "passed", "failed"]
+VALID_REPORT_STATUSES: tuple[str, ...] = ("failed", "passed", "waiting", "all")
+VALID_REPORT_FORMATS: tuple[str, ...] = ("markdown", "csv", "json")
+_PRIVATE_SERVER_KINDS: frozenset[str] = frozenset({"jellyfin", "plex", "subsonic"})
+_STATUS_SORT_ORDER: dict[str, int] = {"failed": 0, "waiting": 1, "passed": 2}
+_REPORT_MIME_TYPES: dict[str, str] = {
+    "markdown": "text/markdown; charset=utf-8",
+    "csv": "text/csv; charset=utf-8",
+    "json": "application/json",
+}
+_REPORT_EXTENSIONS: dict[str, str] = {
+    "markdown": "md",
+    "csv": "csv",
+    "json": "json",
+}
+
+
+def _escape_markdown_cell(value: Any) -> str:
+    """Sanitize text for single-line Markdown table cells with escaped pipes."""
+    clean = str(value or "").replace("\r\n", " ").replace("\r", " ").replace("\n", " ").strip()
+    return clean.replace("|", "\\|")
+
+
+def _format_utc_iso(timestamp: float) -> str:
+    """Format a Unix epoch timestamp as UTC ISO-8601 `YYYY-MM-DDTHH:MM:SSZ` (or empty string)."""
+    if timestamp <= 0.0:
+        return ""
+    return datetime.fromtimestamp(float(timestamp), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _normalize_list_metadata_map(raw: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """Normalize `{listId: {title, kind, sourceUrl}}` while stripping private server URLs and secrets."""
+    normalized: dict[str, dict[str, str]] = {}
+    for lid, meta in raw.items():
+        clean_id = str(lid or "").strip()
+        if not clean_id or not isinstance(meta, dict):
+            continue
+        kind = str(meta.get("kind") or "").strip().lower()
+        title = str(meta.get("title") or "").strip()
+        raw_url = str(meta.get("sourceUrl") or "").strip()
+        source_url = "" if kind in _PRIVATE_SERVER_KINDS else (canonicalize_validation_url(raw_url) if raw_url else "")
+        normalized[clean_id] = {
+            "title": title,
+            "kind": kind,
+            "sourceUrl": source_url,
+        }
+    return normalized
 
 
 class _TransientValidationSkip(RuntimeError):
@@ -258,6 +308,8 @@ class CatalogSourceValidator:
         self._task_alive_getter: Callable[[], bool] | None = None
         self._list_titles: dict[str, str] = {}
         self._list_titles_getter: Callable[[], dict[str, str]] | None = None
+        self._list_metadata: dict[str, dict[str, str]] = {}
+        self._list_metadata_getter: Callable[[], dict[str, dict[str, Any]]] | None = None
         self._wakeup_event: asyncio.Event | None = None
         self._wakeup_loop: asyncio.AbstractEventLoop | None = None
         self._idle_waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
@@ -273,6 +325,14 @@ class CatalogSourceValidator:
 
     def set_list_titles(self, titles: dict[str, str]) -> None:
         self._list_titles = {str(k): str(v) for k, v in titles.items() if k and v}
+
+    def set_list_metadata_getter(self, getter: Callable[[], dict[str, dict[str, Any]]] | None) -> None:
+        """Register a dynamic callback providing `{listId: {title, kind, sourceUrl}}` metadata."""
+        self._list_metadata_getter = getter
+
+    def set_list_metadata(self, metadata: dict[str, dict[str, Any]]) -> None:
+        """Store normalized `{listId: {title, kind, sourceUrl}}` metadata (private URLs omitted, public URLs redacted)."""
+        self._list_metadata = _normalize_list_metadata_map(metadata)
 
     @property
     def paused(self) -> bool:
@@ -810,14 +870,7 @@ class CatalogSourceValidator:
 
         checks_per_min, eta_seconds = self._compute_rate_and_eta(waiting)
 
-        merged_titles = dict(self._list_titles)
-        if self._list_titles_getter is not None:
-            try:
-                merged_titles.update(self._list_titles_getter())
-            except Exception:
-                pass
-        if list_titles:
-            merged_titles.update(list_titles)
+        merged_titles, _ = self._resolve_list_titles_and_metadata(list_titles)
 
         return {
             "ok": True,
@@ -853,6 +906,320 @@ class CatalogSourceValidator:
             "lastRestartReason": self._last_restart_reason,
             "lastError": self._last_error,
             "listsBreakdown": self._build_lists_breakdown(merged_titles),
+        }
+
+    def _resolve_list_titles_and_metadata(
+        self,
+        list_titles: dict[str, str] | None = None,
+    ) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+        """Merge static, getter-provided, and explicit list titles alongside sanitized list metadata."""
+        merged_metadata = dict(self._list_metadata)
+        if self._list_metadata_getter is not None:
+            try:
+                dynamic_meta = self._list_metadata_getter()
+                if isinstance(dynamic_meta, dict):
+                    merged_metadata.update(_normalize_list_metadata_map(dynamic_meta))
+            except Exception:
+                pass
+
+        merged_titles = {
+            lid: meta["title"]
+            for lid, meta in merged_metadata.items()
+            if meta.get("title")
+        }
+        merged_titles.update(self._list_titles)
+        if self._list_titles_getter is not None:
+            try:
+                dynamic_titles = self._list_titles_getter()
+                if isinstance(dynamic_titles, dict):
+                    merged_titles.update({str(k): str(v) for k, v in dynamic_titles.items() if k and v})
+            except Exception:
+                pass
+        if list_titles:
+            merged_titles.update({str(k): str(v) for k, v in list_titles.items() if k and v})
+        return merged_titles, merged_metadata
+
+    @staticmethod
+    def _render_markdown_report(
+        *,
+        list_id: str,
+        list_title: str,
+        source_url: str,
+        generated_at: str,
+        status_filter: str,
+        summary: dict[str, int],
+        reason_breakdown: list[dict[str, Any]],
+        page: list[dict[str, Any]],
+        total_matching: int,
+        offset: int,
+        limit: int,
+        truncated: bool,
+    ) -> str:
+        """Render an issue-ready Markdown validation report."""
+        lines: list[str] = [
+            f"# VR-Video Catalog Validation Report — {_escape_markdown_cell(list_title)}",
+            "",
+            f"- **List ID:** `{_escape_markdown_cell(list_id)}`",
+        ]
+        if source_url:
+            lines.append(f"- **Source URL:** {source_url}")
+        lines.extend(
+            [
+                f"- **Generated (UTC):** {generated_at}",
+                f"- **Status Filter:** `{status_filter}`",
+                (
+                    f"- **Summary:** {summary['total']} total | "
+                    f"{summary['passed']} passed | "
+                    f"{summary['failed']} failed | "
+                    f"{summary['waiting']} waiting"
+                ),
+                f"- **Matching Entries:** {total_matching} (showing {len(page)} from offset {offset})",
+                "",
+            ]
+        )
+
+        if reason_breakdown and status_filter in ("failed", "all"):
+            lines.append("## Failure Summary by Reason")
+            lines.append("")
+            for entry in reason_breakdown:
+                lines.append(f"- `{_escape_markdown_cell(entry['reason'])}`: {entry['count']}")
+            lines.append("")
+
+        lines.append("## Entries")
+        lines.append("")
+        if page:
+            lines.append("| # | List | Title | Media | Stream URL | Reason | Checked (UTC) |")
+            lines.append("| ---: | --- | --- | --- | --- | --- | --- |")
+            for idx, item in enumerate(page, start=offset + 1):
+                list_cell = _escape_markdown_cell(item["listTitle"] or item["listId"])
+                title_cell = _escape_markdown_cell(item["title"])
+                media_cell = _escape_markdown_cell(item["mediaType"])
+                url_cell = _escape_markdown_cell(item["url"])
+                reason_cell = _escape_markdown_cell(item["reason"] or ("Waiting" if item["status"] == "waiting" else "OK"))
+                checked_cell = _escape_markdown_cell(item["checkedAtIso"] or "-")
+                lines.append(
+                    f"| {idx} | {list_cell} | {title_cell} | {media_cell} | {url_cell} | {reason_cell} | {checked_cell} |"
+                )
+        else:
+            lines.append("_No matching entries._")
+
+        if truncated:
+            next_offset = offset + len(page)
+            lines.extend(
+                [
+                    "",
+                    (
+                        f"> **Note:** Output truncated ({len(page)} of {total_matching} matching entries shown; "
+                        f"limit={limit}). Request `offset={next_offset}` to fetch the next page."
+                    ),
+                ]
+            )
+        lines.append("")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _render_csv_report(page: list[dict[str, Any]]) -> str:
+        """Render an RFC-4180 CSV validation report."""
+        buf = io.StringIO(newline="")
+        writer = csv.writer(buf, lineterminator="\r\n")
+        writer.writerow(
+            [
+                "list_id",
+                "list_title",
+                "status",
+                "media_type",
+                "title",
+                "url",
+                "reason",
+                "video_codec",
+                "audio_codec",
+                "checked_at_utc",
+            ]
+        )
+        for item in page:
+            writer.writerow(
+                [
+                    item["listId"],
+                    item["listTitle"],
+                    item["status"],
+                    item["mediaType"],
+                    item["title"],
+                    item["url"],
+                    item["reason"],
+                    item["videoCodec"],
+                    item["audioCodec"],
+                    item["checkedAtIso"],
+                ]
+            )
+        return buf.getvalue()
+
+    def build_report(
+        self,
+        list_id: str = "all",
+        *,
+        status_filter: str = "failed",
+        report_format: str = "markdown",
+        limit: int = 1000,
+        offset: int = 0,
+        list_titles: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Build a sanitized, paginated per-list validation report in Markdown, CSV, or JSON format."""
+        clean_list = str(list_id or "all").strip() or "all"
+        clean_status = str(status_filter or "failed").strip().lower()
+        if clean_status not in VALID_REPORT_STATUSES:
+            raise ValueError(f"Invalid status filter: {status_filter}")
+
+        clean_format = str(report_format or "markdown").strip().lower()
+        if clean_format not in VALID_REPORT_FORMATS:
+            raise ValueError(f"Invalid report format: {report_format}")
+
+        if isinstance(limit, bool):
+            raise ValueError("Invalid limit")
+        clamped_limit = max(1, min(int(limit), 5000))
+
+        if isinstance(offset, bool):
+            raise ValueError("Invalid offset")
+        clamped_offset = max(0, int(offset))
+
+        merged_titles, merged_metadata = self._resolve_list_titles_and_metadata(list_titles)
+        if clean_list == "all":
+            list_title = "All Catalogs"
+            source_url = ""
+        else:
+            list_title = merged_titles.get(clean_list) or (
+                "Web Radio (24/7)" if clean_list == "web-radio" else clean_list
+            )
+            meta = merged_metadata.get(clean_list, {})
+            kind = meta.get("kind", "")
+            source_url = "" if kind in _PRIVATE_SERVER_KINDS else meta.get("sourceUrl", "")
+
+        scope_keys = self._active_keys if clean_list == "all" else self._keys_by_list.get(clean_list, set())
+        total = len(scope_keys)
+        passed = len(scope_keys & self._passed_keys)
+        failed = len(scope_keys & self._failed_keys)
+        waiting = max(0, total - passed - failed)
+        summary = {"total": total, "passed": passed, "failed": failed, "waiting": waiting}
+
+        reason_counts: Counter[str] = Counter()
+        entries: list[dict[str, Any]] = []
+        for key in scope_keys:
+            target = self._targets_by_key.get(key)
+            if target is None:
+                continue
+            rec = self._records.get(key)
+            entry_status = rec.status if rec is not None else "waiting"
+            reason = rec.reason if rec is not None else ""
+            if entry_status == "failed":
+                reason_counts[reason or "Unknown error"] += 1
+            if clean_status != "all" and entry_status != clean_status:
+                continue
+
+            entry_list_id = clean_list if clean_list != "all" else target.list_id
+            entry_list_title = merged_titles.get(entry_list_id) or (
+                "Web Radio (24/7)" if entry_list_id == "web-radio" else entry_list_id
+            )
+            checked_at = float(rec.checked_at) if rec is not None else 0.0
+            entries.append(
+                {
+                    "listId": entry_list_id,
+                    "listTitle": entry_list_title,
+                    "title": target.title,
+                    "url": canonicalize_validation_url(target.url),
+                    "mediaType": target.media_type,
+                    "sourceKind": target.source_kind,
+                    "status": entry_status,
+                    "reason": reason,
+                    "videoCodec": rec.video_codec if rec is not None else "",
+                    "audioCodec": rec.audio_codec if rec is not None else "",
+                    "hasVideo": rec.has_video if rec is not None else False,
+                    "hasAudio": rec.has_audio if rec is not None else False,
+                    "checkedAt": checked_at,
+                    "checkedAtIso": _format_utc_iso(checked_at),
+                }
+            )
+
+        reason_breakdown = [
+            {"reason": reason, "count": count}
+            for reason, count in sorted(reason_counts.items(), key=lambda pair: (-pair[1], pair[0]))
+        ]
+
+        entries.sort(
+            key=lambda item: (
+                _STATUS_SORT_ORDER.get(item["status"], 9),
+                item["listId"],
+                item["reason"].lower(),
+                item["title"].lower(),
+                item["url"],
+            )
+        )
+
+        total_matching = len(entries)
+        page = entries[clamped_offset : clamped_offset + clamped_limit]
+        returned_count = len(page)
+        truncated = (clamped_offset + returned_count) < total_matching
+
+        now_ts = float(self._clock())
+        now_dt = datetime.fromtimestamp(now_ts, tz=timezone.utc)
+        now_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        slug_list = re.sub(r"[^a-z0-9_-]+", "-", clean_list.lower()).strip("-") or "all"
+        filename = f"vrvideo-validator-{slug_list}-{clean_status}-{now_dt.strftime('%Y%m%d')}.{_REPORT_EXTENSIONS[clean_format]}"
+        mime_type = _REPORT_MIME_TYPES[clean_format]
+
+        if clean_format == "markdown":
+            content = self._render_markdown_report(
+                list_id=clean_list,
+                list_title=list_title,
+                source_url=source_url,
+                generated_at=now_iso,
+                status_filter=clean_status,
+                summary=summary,
+                reason_breakdown=reason_breakdown,
+                page=page,
+                total_matching=total_matching,
+                offset=clamped_offset,
+                limit=clamped_limit,
+                truncated=truncated,
+            )
+        elif clean_format == "csv":
+            content = self._render_csv_report(page)
+        else:
+            json_doc = {
+                "ok": True,
+                "listId": clean_list,
+                "listTitle": list_title,
+                "sourceUrl": source_url,
+                "status": clean_status,
+                "format": clean_format,
+                "generatedAt": now_iso,
+                "summary": summary,
+                "reasonBreakdown": reason_breakdown,
+                "totalMatching": total_matching,
+                "returnedCount": returned_count,
+                "offset": clamped_offset,
+                "limit": clamped_limit,
+                "truncated": truncated,
+                "items": page,
+            }
+            content = json.dumps(json_doc, indent=2, ensure_ascii=False)
+
+        return {
+            "ok": True,
+            "listId": clean_list,
+            "listTitle": list_title,
+            "status": clean_status,
+            "format": clean_format,
+            "filename": filename,
+            "mimeType": mime_type,
+            "generatedAt": now_iso,
+            "summary": summary,
+            "reasonBreakdown": reason_breakdown,
+            "totalMatching": total_matching,
+            "returnedCount": returned_count,
+            "offset": clamped_offset,
+            "limit": clamped_limit,
+            "truncated": truncated,
+            "content": content,
+            "items": page if clean_format == "json" else [],
         }
 
     def _is_eligible(

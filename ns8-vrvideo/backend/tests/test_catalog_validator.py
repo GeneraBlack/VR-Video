@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import json
 import re
 import shutil
@@ -18,6 +20,7 @@ from pydantic import ValidationError
 from app.catalog_validator import (
     VALIDATION_CACHE_FILENAME,
     CatalogSourceValidator,
+    SourceValidationRecord,
     ValidationTarget,
     canonicalize_validation_url,
     compute_validation_key,
@@ -1130,3 +1133,406 @@ def test_internal_validator_api_auth_actions_pause_disabled_and_eta(tmp_path: Pa
         assert dis["stallThresholdSeconds"] == 180
         assert dis["checkDelayMs"] == 500
         assert dis["estimatedRemainingSeconds"] is None
+
+
+def test_build_report_formats_redaction_escaping_and_pagination(tmp_path: Path) -> None:
+    store = StateStore(tmp_path / "state")
+    updater = YtdlpUpdater(tmp_path / "ytdlp")
+    resolver = _StubResolver(updater)
+    tc = _StubTranscodeManager(tmp_path / "tc", {})
+    fixed_now = 1_766_243_500.0  # 2025-12-20T15:11:40Z
+    validator = CatalogSourceValidator(
+        store,
+        resolver,
+        tc,
+        check_delay_seconds=0.0,
+        clock=lambda: fixed_now,
+    )
+    validator.set_list_metadata(
+        {
+            "iptv-de": {
+                "title": "IPTV Germany",
+                "kind": "m3u_catalog",
+                "sourceUrl": "https://lists.example.com/de.m3u?token=public-secret-123&format=m3u",
+            },
+            "private-jf": {
+                "title": "Private Jellyfin",
+                "kind": "jellyfin",
+                "sourceUrl": "https://jf.internal.example.com/Items?api_key=jf-super-secret",
+            },
+        }
+    )
+
+    t1_url = "https://cdn.example.com/live/ch1.m3u8?api_key=secret-key-1"
+    t2_url = "https://music.example.com/rest/stream?id=99&u=alice&t=tok1&s=salt1&v=1.16.1&c=vrvideo"
+    t3_url = "https://cdn.example.com/live/ch3.m3u8"
+    t4_url = "https://cdn.example.com/live/ch4.m3u8"
+    t5_url = "https://jf.internal.example.com/Videos/55/stream.mp4?api_key=jf-stream-secret"
+
+    targets = [
+        ValidationTarget(
+            key=compute_validation_key(t1_url),
+            url=t1_url,
+            title="Channel | One\nHD",
+            list_id="iptv-de",
+            media_type="live",
+            source_kind="m3u_catalog",
+        ),
+        ValidationTarget(
+            key=compute_validation_key(t2_url),
+            url=t2_url,
+            title='Radio, "Two"',
+            list_id="iptv-de",
+            media_type="audio",
+            source_kind="subsonic",
+        ),
+        ValidationTarget(
+            key=compute_validation_key(t3_url),
+            url=t3_url,
+            title="Channel Three",
+            list_id="iptv-de",
+            media_type="live",
+            source_kind="m3u_catalog",
+        ),
+        ValidationTarget(
+            key=compute_validation_key(t4_url),
+            url=t4_url,
+            title="Channel Four Waiting",
+            list_id="iptv-de",
+            media_type="live",
+            source_kind="m3u_catalog",
+        ),
+        ValidationTarget(
+            key=compute_validation_key(t5_url),
+            url=t5_url,
+            title="Private Movie",
+            list_id="private-jf",
+            media_type="video",
+            source_kind="jellyfin",
+        ),
+    ]
+    validator.sync_catalog(targets)
+
+    validator._set_record(
+        targets[0].key,
+        SourceValidationRecord(
+            status="failed",
+            checked_at=fixed_now - 60,
+            has_video=False,
+            has_audio=False,
+            reason="HTTP 404 | Not Found\nUpstream",
+        ),
+    )
+    validator._set_record(
+        targets[1].key,
+        SourceValidationRecord(
+            status="failed",
+            checked_at=fixed_now - 30,
+            has_video=False,
+            has_audio=False,
+            reason="validation timeout after 45s",
+        ),
+    )
+    validator._set_record(
+        targets[2].key,
+        SourceValidationRecord(
+            status="passed",
+            checked_at=fixed_now - 10,
+            has_video=True,
+            has_audio=True,
+            video_codec="h264",
+            audio_codec="aac",
+            reason="",
+        ),
+    )
+    validator._set_record(
+        targets[4].key,
+        SourceValidationRecord(
+            status="failed",
+            checked_at=fixed_now - 20,
+            has_video=True,
+            has_audio=False,
+            video_codec="h264",
+            reason="Missing audio stream",
+        ),
+    )
+
+    # 1. Per-list Markdown report: escapes pipes/newlines, redacts secrets, shows public sourceUrl, omits items
+    md_rep = validator.build_report("iptv-de", status_filter="failed", report_format="markdown")
+    assert md_rep["ok"] is True
+    assert md_rep["listId"] == "iptv-de"
+    assert md_rep["listTitle"] == "IPTV Germany"
+    assert md_rep["status"] == "failed"
+    assert md_rep["format"] == "markdown"
+    assert md_rep["filename"] == "vrvideo-validator-iptv-de-failed-20251220.md"
+    assert md_rep["mimeType"] == "text/markdown; charset=utf-8"
+    assert md_rep["summary"] == {"total": 4, "passed": 1, "failed": 2, "waiting": 1}
+    assert md_rep["totalMatching"] == 2
+    assert md_rep["returnedCount"] == 2
+    assert md_rep["truncated"] is False
+    assert md_rep["items"] == []
+    assert md_rep["reasonBreakdown"] == [
+        {"reason": "HTTP 404 | Not Found\nUpstream", "count": 1},
+        {"reason": "validation timeout after 45s", "count": 1},
+    ]
+
+    md_text = md_rep["content"]
+    assert "# VR-Video Catalog Validation Report — IPTV Germany" in md_text
+    assert "- **Source URL:** https://lists.example.com/de.m3u?format=m3u" in md_text
+    assert "public-secret-123" not in md_text
+    assert "secret-key-1" not in md_text
+    assert "tok1" not in md_text
+    assert "salt1" not in md_text
+    assert "alice" not in md_text
+    assert "## Failure Summary by Reason" in md_text
+    assert "Channel \\| One HD" in md_text
+    assert "HTTP 404 \\| Not Found Upstream" in md_text
+
+    # 2. Private server metadata must never leak sourceUrl or api_key
+    jf_md = validator.build_report("private-jf", status_filter="failed", report_format="markdown")
+    assert "**Source URL:**" not in jf_md["content"]
+    assert "jf.internal.example.com/Items" not in jf_md["content"]
+    assert "jf-super-secret" not in jf_md["content"]
+    assert "jf-stream-secret" not in jf_md["content"]
+    assert "https://jf.internal.example.com/videos/55/stream.mp4" in jf_md["content"].lower()
+
+    # 3. CSV report across "all" lists & status="all"
+    csv_rep = validator.build_report("all", status_filter="all", report_format="csv")
+    assert csv_rep["mimeType"] == "text/csv; charset=utf-8"
+    assert csv_rep["filename"] == "vrvideo-validator-all-all-20251220.csv"
+    assert csv_rep["summary"] == {"total": 5, "passed": 1, "failed": 3, "waiting": 1}
+    assert csv_rep["items"] == []
+    rows = list(csv.reader(io.StringIO(csv_rep["content"])))
+    assert rows[0] == [
+        "list_id",
+        "list_title",
+        "status",
+        "media_type",
+        "title",
+        "url",
+        "reason",
+        "video_codec",
+        "audio_codec",
+        "checked_at_utc",
+    ]
+    assert len(rows) == 6
+    # Deterministic order: failed first (sorted by listId, reason, title), then waiting, then passed
+    assert [r[2] for r in rows[1:]] == ["failed", "failed", "failed", "waiting", "passed"]
+    assert any(r[4] == 'Radio, "Two"' for r in rows[1:])
+
+    # 4. Status filters passed / waiting
+    passed_rep = validator.build_report("iptv-de", status_filter="passed", report_format="json")
+    assert passed_rep["totalMatching"] == 1
+    assert [item["title"] for item in passed_rep["items"]] == ["Channel Three"]
+    assert passed_rep["items"][0]["videoCodec"] == "h264"
+    assert passed_rep["items"][0]["audioCodec"] == "aac"
+
+    waiting_rep = validator.build_report("iptv-de", status_filter="waiting", report_format="json")
+    assert waiting_rep["totalMatching"] == 1
+    assert [item["title"] for item in waiting_rep["items"]] == ["Channel Four Waiting"]
+    assert waiting_rep["items"][0]["checkedAtIso"] == ""
+
+    # 5. JSON pagination (limit / offset / truncated) + Markdown truncation notice
+    page1 = validator.build_report("all", status_filter="failed", report_format="json", limit=2, offset=0)
+    assert page1["totalMatching"] == 3
+    assert page1["returnedCount"] == 2
+    assert page1["truncated"] is True
+    assert len(page1["items"]) == 2
+    parsed_json = json.loads(page1["content"])
+    assert parsed_json["totalMatching"] == 3
+    assert len(parsed_json["items"]) == 2
+
+    page2 = validator.build_report("all", status_filter="failed", report_format="json", limit=2, offset=2)
+    assert page2["totalMatching"] == 3
+    assert page2["returnedCount"] == 1
+    assert page2["truncated"] is False
+    assert len(page2["items"]) == 1
+
+    md_trunc = validator.build_report("all", status_filter="failed", report_format="markdown", limit=2, offset=0)
+    assert md_trunc["truncated"] is True
+    assert "offset=2" in md_trunc["content"]
+
+    # 6. Invalid status_filter / report_format raise ValueError
+    with pytest.raises(ValueError):
+        validator.build_report("all", status_filter="bogus")
+    with pytest.raises(ValueError):
+        validator.build_report("all", report_format="xml")
+
+
+def test_internal_validator_report_endpoints(tmp_path: Path) -> None:
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(ServerSettings(allowedDomains=["cdn.example.com", "lists.example.com"]))
+    store.save_server_list_sources(
+        [
+            ServerListSourceConfig(
+                id="public-m3u",
+                title="Public M3U",
+                kind="m3u_catalog",
+                sourceUrl="https://lists.example.com/public.m3u?token=list-secret-999&region=eu",
+                maxItems=50,
+                entries=[],
+            ),
+            ServerListSourceConfig(
+                id="manual-vod",
+                title="Manual VOD",
+                kind="manual",
+                maxItems=50,
+                entries=[
+                    ServerListEntrySource(
+                        url="https://cdn.example.com/ok.mp4",
+                        title="OK Video",
+                        mediaType="video",
+                    ),
+                    ServerListEntrySource(
+                        url="https://cdn.example.com/broken.mp4?api_key=leak-me-not",
+                        title="Broken | Video",
+                        mediaType="video",
+                    ),
+                ],
+            ),
+        ]
+    )
+
+    ok_probe = MediaProbeResult(
+        container="mp4",
+        video_codec="h264",
+        video_profile="High",
+        pix_fmt="yuv420p",
+        width=1280,
+        height=720,
+        audio_codec="aac",
+        audio_channels=2,
+        duration=60.0,
+        audio_streams=(AudioTrackInfo(index=0, codec="aac", lang="en", is_default=True),),
+    )
+    probes: dict[str, MediaProbeResult | Exception] = {
+        "https://cdn.example.com/ok.mp4": ok_probe,
+        "https://cdn.example.com/broken.mp4?api_key=leak-me-not": TranscodeError("502 Bad Gateway", status_code=502),
+    }
+
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = _StubResolver(updater)
+    tc = _StubTranscodeManager(tmp_path / "tc", probes)
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        transcode_manager=tc,
+        enable_background_tasks=False,
+    )
+
+    with TestClient(app, base_url="https://relay.example.com") as client:
+        tok = (data_dir / ".internal-token").read_text(encoding="utf-8").strip()
+        hdrs = {"X-VRVideo-Internal-Token": tok}
+
+        # Populate validation records
+        val_resp = client.post(
+            "/api/v1/internal/validator",
+            headers=hdrs,
+            json={"action": "sample", "maxChecks": 10, "listId": "manual-vod"},
+        )
+        assert val_resp.status_code == 200
+        assert val_resp.json()["failed"] == 1
+
+        # 1. GET /api/v1/internal/validator/report requires internal token
+        assert client.get("/api/v1/internal/validator/report").status_code == 403
+        assert (
+            client.get(
+                "/api/v1/internal/validator/report",
+                headers={"X-VRVideo-Internal-Token": "wrong"},
+            ).status_code
+            == 403
+        )
+
+        # 2. Invalid format / status -> 400
+        bad_post = client.post(
+            "/api/v1/internal/validator",
+            headers=hdrs,
+            json={"action": "export-report", "reportFormat": "yaml"},
+        )
+        assert bad_post.status_code == 400
+
+        bad_status_post = client.post(
+            "/api/v1/internal/validator",
+            headers=hdrs,
+            json={"action": "export-report", "reportStatus": "unknown"},
+        )
+        assert bad_status_post.status_code == 400
+
+        bad_get = client.get(
+            "/api/v1/internal/validator/report?format=yaml",
+            headers=hdrs,
+        )
+        assert bad_get.status_code == 400
+
+        # 3. POST export-report (markdown)
+        post_rep = client.post(
+            "/api/v1/internal/validator",
+            headers=hdrs,
+            json={
+                "action": "export-report",
+                "listId": "manual-vod",
+                "reportStatus": "failed",
+                "reportFormat": "markdown",
+                "limit": 100,
+                "offset": 0,
+            },
+        )
+        assert post_rep.status_code == 200
+        assert post_rep.headers.get("cache-control") == "no-store"
+        pdata = post_rep.json()
+        assert pdata["ok"] is True
+        assert pdata["action"] == "export-report"
+        assert pdata["listId"] == "manual-vod"
+        assert pdata["listTitle"] == "Manual VOD"
+        assert pdata["totalMatching"] == 1
+        assert pdata["items"] == []
+        assert "leak-me-not" not in pdata["content"]
+        assert "Broken \\| Video" in pdata["content"]
+
+        # 4. GET JSON metadata response (download=false) and public sourceUrl redaction
+        get_json = client.get(
+            "/api/v1/internal/validator/report?listId=manual-vod&status=all&format=json",
+            headers=hdrs,
+        )
+        assert get_json.status_code == 200
+        assert get_json.headers.get("cache-control") == "no-store"
+        gdata = get_json.json()
+        assert gdata["format"] == "json"
+        assert gdata["totalMatching"] == 2
+        assert len(gdata["items"]) == 2
+        assert all("leak-me-not" not in item["url"] for item in gdata["items"])
+
+        pub_md = client.get(
+            "/api/v1/internal/validator/report?listId=public-m3u&status=all&format=markdown",
+            headers=hdrs,
+        )
+        assert pub_md.status_code == 200
+        pub_content = pub_md.json()["content"]
+        assert "https://lists.example.com/public.m3u?region=eu" in pub_content
+        assert "list-secret-999" not in pub_content
+
+        # 5. GET attachment download for markdown & csv
+        dl_md = client.get(
+            "/api/v1/internal/validator/report?listId=manual-vod&status=failed&format=markdown&download=true",
+            headers=hdrs,
+        )
+        assert dl_md.status_code == 200
+        assert dl_md.headers["content-type"].startswith("text/markdown")
+        assert dl_md.headers["content-disposition"].startswith('attachment; filename="vrvideo-validator-manual-vod-failed-')
+        assert dl_md.headers.get("cache-control") == "no-store"
+        assert "Broken \\| Video" in dl_md.text
+
+        dl_csv = client.get(
+            "/api/v1/internal/validator/report?listId=manual-vod&status=failed&format=csv&download=true",
+            headers=hdrs,
+        )
+        assert dl_csv.status_code == 200
+        assert dl_csv.headers["content-type"].startswith("text/csv")
+        assert dl_csv.headers["content-disposition"].endswith('.csv"')
+        csv_rows = list(csv.reader(io.StringIO(dl_csv.text)))
+        assert len(csv_rows) == 2
+        assert csv_rows[1][4] == "Broken | Video"

@@ -58,7 +58,14 @@ from .branding_atlas import (
 )
 from .branding_store import DiskBrandingStore
 from .catalog import CatalogManager
-from .catalog_validator import CatalogSourceValidator, ValidationTarget, compute_validation_key
+from .catalog_validator import (
+    VALID_REPORT_FORMATS,
+    VALID_REPORT_STATUSES,
+    CatalogSourceValidator,
+    ValidationTarget,
+    canonicalize_validation_url,
+    compute_validation_key,
+)
 from .community import (
     build_community_playlist_source,
     canonical_dedupe_key,
@@ -824,6 +831,7 @@ class AppRuntime:
         )
         self.catalog_validator.set_task_alive_getter(self.is_validator_task_alive)
         self.catalog_validator.set_list_titles_getter(self._get_validator_list_titles)
+        self.catalog_validator.set_list_metadata_getter(self._get_validator_list_metadata)
         self.radio_directory = radio_directory or RadioDirectoryManager(
             self.store.data_dir,
             http_client=http_client,
@@ -1178,6 +1186,42 @@ class AppRuntime:
                 titles[item.id] = item.title
         return titles
 
+    def _get_validator_list_metadata(self) -> dict[str, dict[str, str]]:
+        metadata: dict[str, dict[str, str]] = {
+            "web-radio": {
+                "title": self.settings.radioCatalogTitle or "Web Radio (24/7)",
+                "kind": "radio",
+                "sourceUrl": "",
+            },
+        }
+        for src in self.server_list_sources:
+            if not src.id:
+                continue
+            kind = str(src.kind or "").strip().lower()
+            safe_source_url = (
+                ""
+                if kind in ("jellyfin", "plex", "subsonic")
+                else canonicalize_validation_url(src.sourceUrl or "")
+            )
+            metadata[src.id] = {
+                "title": src.title or src.id,
+                "kind": kind,
+                "sourceUrl": safe_source_url,
+            }
+        for item in self.server_list_manager.index.lists:
+            if not item.id:
+                continue
+            existing = metadata.get(item.id)
+            if existing is None:
+                metadata[item.id] = {
+                    "title": item.title or item.id,
+                    "kind": str(item.kind or "").strip().lower(),
+                    "sourceUrl": "",
+                }
+            elif item.title and not existing.get("title"):
+                existing["title"] = item.title
+        return metadata
+
     def _spawn_validator_task(self, *, startup_delay: float = 5.0) -> asyncio.Task[None]:
         self._validator_task = asyncio.create_task(
             self.catalog_validator.run_forever(
@@ -1425,7 +1469,6 @@ class AppRuntime:
         self.room_manager.configure_abandoned_clear_minutes(self.settings.abandonedRoomClearMinutes)
         self.sync_room_auto_dj_defaults()
         self.catalog_validator.apply_settings(self.settings)
-        self.catalog_validator.set_list_titles(self._get_validator_list_titles())
         loaded_community = self.store.load_community_entries()
         if self.settings.communityMaxEntries > 0:
             cap = min(self.settings.communityMaxEntries, self.community_hard_storage_cap)
@@ -1433,6 +1476,8 @@ class AppRuntime:
             cap = self.community_hard_storage_cap
         self.community_entries = loaded_community[:cap]
         self.server_list_sources = self.store.load_server_list_sources()
+        self.catalog_validator.set_list_titles(self._get_validator_list_titles())
+        self.catalog_validator.set_list_metadata(self._get_validator_list_metadata())
         self.search_service.clear_cache()
         self.spotify_bridge.clear_cache()
         self._playlist_cache.clear()
@@ -4759,6 +4804,43 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.get("/api/v1/internal/validator/report")
+    async def internal_get_validator_report(
+        request: Request,
+        listId: str = Query(default="all", max_length=64),
+        status: str = Query(default="failed", max_length=16),
+        format: str = Query(default="markdown", max_length=16),
+        limit: int = Query(default=1000, ge=1, le=5000),
+        offset: int = Query(default=0, ge=0),
+        download: bool = Query(default=False),
+    ) -> Response:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        clean_status = status.strip().lower() or "failed"
+        if clean_status not in VALID_REPORT_STATUSES:
+            return _error_response(400, "INVALID_URL", f"Invalid reportStatus parameter: {status}")
+        clean_format = format.strip().lower() or "markdown"
+        if clean_format not in VALID_REPORT_FORMATS:
+            return _error_response(400, "INVALID_URL", f"Invalid reportFormat parameter: {format}")
+        clean_list_id = listId.strip()[:64] or "all"
+        report = runtime.catalog_validator.build_report(
+            list_id=clean_list_id,
+            status_filter=clean_status,
+            report_format=clean_format,
+            limit=limit,
+            offset=offset,
+        )
+        if download and clean_format in ("markdown", "csv"):
+            return Response(
+                content=report["content"],
+                media_type=report["mimeType"],
+                headers={
+                    "Content-Disposition": f'attachment; filename="{report["filename"]}"',
+                    "Cache-Control": "no-store",
+                },
+            )
+        return JSONResponse(content=report, headers={"Cache-Control": "no-store"})
+
     @app.post("/api/v1/internal/validator")
     async def internal_manage_validator(request: Request) -> JSONResponse:
         if not _verify_internal_token(request, runtime):
@@ -4767,6 +4849,20 @@ def create_app(
         action = "status"
         max_checks = 25
         list_id = "all"
+        report_status = "failed"
+        report_format = "markdown"
+        report_limit = 1000
+        report_offset = 0
+        def _parse_int_field(raw: Any, name: str) -> int:
+            if isinstance(raw, bool):
+                raise ValueError(f"Invalid {name} parameter.")
+            if isinstance(raw, int):
+                return raw
+            try:
+                return int(raw)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Invalid {name} parameter.") from exc
+
         try:
             raw_body = await request.body()
             if raw_body.strip():
@@ -4777,19 +4873,45 @@ def create_app(
                     action = str(body["action"]).strip().lower()
                 raw_max = body.get("maxChecks")
                 if raw_max is not None and not isinstance(raw_max, bool):
-                    if not isinstance(raw_max, int):
-                        try:
-                            raw_max = int(raw_max)
-                        except (TypeError, ValueError):
-                            return _error_response(400, "INVALID_URL", "Invalid maxChecks parameter.")
-                    max_checks = max(1, min(int(raw_max), 200))
+                    max_checks = max(1, min(_parse_int_field(raw_max, "maxChecks"), 200))
                 if isinstance(body.get("listId"), str) and body["listId"].strip():
                     list_id = body["listId"].strip()[:64]
-        except ValueError:
+                if body.get("reportStatus") is not None:
+                    report_status = str(body["reportStatus"]).strip().lower()
+                    if report_status not in VALID_REPORT_STATUSES:
+                        return _error_response(
+                            400, "INVALID_URL", f"Invalid reportStatus parameter: {body['reportStatus']}"
+                        )
+                if body.get("reportFormat") is not None:
+                    report_format = str(body["reportFormat"]).strip().lower()
+                    if report_format not in VALID_REPORT_FORMATS:
+                        return _error_response(
+                            400, "INVALID_URL", f"Invalid reportFormat parameter: {body['reportFormat']}"
+                        )
+                if body.get("limit") is not None:
+                    report_limit = max(1, min(_parse_int_field(body["limit"], "limit"), 5000))
+                if body.get("offset") is not None:
+                    report_offset = max(0, _parse_int_field(body["offset"], "offset"))
+        except json.JSONDecodeError:
             return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+        except ValueError as exc:
+            return _error_response(400, "INVALID_URL", str(exc) or "Invalid JSON body.")
 
-        if action not in ("status", "pause", "resume", "restart", "sample", "recheck-failed"):
+        if action not in ("status", "pause", "resume", "restart", "sample", "recheck-failed", "export-report"):
             return _error_response(400, "INVALID_URL", f"Unsupported validator action: {action}")
+
+        if action == "export-report":
+            report = runtime.catalog_validator.build_report(
+                list_id=list_id,
+                status_filter=report_status,
+                report_format=report_format,
+                limit=report_limit,
+                offset=report_offset,
+            )
+            return JSONResponse(
+                content={**report, "action": "export-report"},
+                headers={"Cache-Control": "no-store"},
+            )
 
         batch_report: dict[str, int] | None = None
         scoped_list = None if list_id == "all" else list_id
