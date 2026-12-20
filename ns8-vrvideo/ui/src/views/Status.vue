@@ -754,18 +754,44 @@
                 $t("status.val_catalogs_heading")
               }}</span>
               <div class="analytics-sources">
-                <span
+                <button
                   v-for="cat in validator.listsBreakdown"
                   :key="cat.listId"
-                  class="room-pill val-catalog-chip"
-                  :class="
+                  type="button"
+                  class="room-pill val-catalog-chip val-catalog-chip-btn"
+                  :class="[
                     cat.failed > 0
                       ? 'val-catalog-warn'
                       : cat.total > 0 && cat.passed === cat.total
                         ? 'connected'
-                        : 'idle'
+                        : 'idle',
+                    {
+                      'val-catalog-chip-active':
+                        validatorReportListId === cat.listId,
+                    },
+                  ]"
+                  :aria-pressed="
+                    validatorReportListId === cat.listId ? 'true' : 'false'
                   "
-                  :title="`${cat.title || cat.listId}: ${cat.passed}/${cat.total} OK, ${cat.failed} failed, ${cat.waiting} waiting`"
+                  :aria-label="
+                    $t('status.val_report_chip_select_hint', {
+                      title: cat.title || cat.listId,
+                      passed: cat.passed,
+                      total: cat.total,
+                      failed: cat.failed,
+                      waiting: cat.waiting,
+                    })
+                  "
+                  :title="
+                    $t('status.val_report_chip_select_hint', {
+                      title: cat.title || cat.listId,
+                      passed: cat.passed,
+                      total: cat.total,
+                      failed: cat.failed,
+                      waiting: cat.waiting,
+                    })
+                  "
+                  @click="selectValidatorReportList(cat.listId)"
                 >
                   {{
                     $t("status.val_catalog_chip", {
@@ -782,7 +808,118 @@
                       })
                     }}
                   </template>
-                </span>
+                </button>
+              </div>
+            </div>
+
+            <!-- error report & export sub-panel -->
+            <div class="val-report-panel">
+              <div class="val-report-header">
+                <span class="val-report-heading">{{
+                  $t("status.val_report_heading")
+                }}</span>
+                <p class="hint-text val-report-hint">
+                  {{ $t("status.val_report_hint") }}
+                </p>
+              </div>
+              <div class="val-report-controls">
+                <cv-select
+                  :label="$t('status.val_report_list_label')"
+                  v-model="validatorReportListId"
+                  :disabled="loading.validatorAction"
+                  class="val-report-select"
+                >
+                  <cv-select-option value="all">
+                    {{ $t("status.val_report_list_all") }}
+                  </cv-select-option>
+                  <cv-select-option
+                    v-for="cat in validator.listsBreakdown"
+                    :key="cat.listId"
+                    :value="cat.listId"
+                  >
+                    {{
+                      $t("status.val_report_list_option", {
+                        title: cat.title || cat.listId,
+                        passed: cat.passed,
+                        total: cat.total,
+                        failed: cat.failed,
+                      })
+                    }}
+                  </cv-select-option>
+                </cv-select>
+                <cv-select
+                  :label="$t('status.val_report_status_label')"
+                  v-model="validatorReportStatus"
+                  :disabled="loading.validatorAction"
+                  class="val-report-select val-report-status-select"
+                >
+                  <cv-select-option value="failed">
+                    {{ $t("status.val_report_status_failed") }}
+                  </cv-select-option>
+                  <cv-select-option value="all">
+                    {{ $t("status.val_report_status_all") }}
+                  </cv-select-option>
+                  <cv-select-option value="passed">
+                    {{ $t("status.val_report_status_passed") }}
+                  </cv-select-option>
+                  <cv-select-option value="waiting">
+                    {{ $t("status.val_report_status_waiting") }}
+                  </cv-select-option>
+                </cv-select>
+              </div>
+              <div class="val-report-actions">
+                <NsButton
+                  kind="secondary"
+                  size="small"
+                  :icon="DocumentDownload20"
+                  :loading="
+                    loading.validatorAction &&
+                    validatorActiveAction === 'export-markdown'
+                  "
+                  :disabled="loading.validatorAction"
+                  @click="exportValidatorReport('markdown', { copy: false })"
+                >
+                  {{ $t("status.val_report_download_md_btn") }}
+                </NsButton>
+                <NsButton
+                  kind="secondary"
+                  size="small"
+                  :icon="Download20"
+                  :loading="
+                    loading.validatorAction &&
+                    validatorActiveAction === 'export-csv'
+                  "
+                  :disabled="loading.validatorAction"
+                  @click="exportValidatorReport('csv', { copy: false })"
+                >
+                  {{ $t("status.val_report_download_csv_btn") }}
+                </NsButton>
+                <NsButton
+                  kind="secondary"
+                  size="small"
+                  :icon="Download20"
+                  :loading="
+                    loading.validatorAction &&
+                    validatorActiveAction === 'export-json'
+                  "
+                  :disabled="loading.validatorAction"
+                  @click="exportValidatorReport('json', { copy: false })"
+                >
+                  {{ $t("status.val_report_download_json_btn") }}
+                </NsButton>
+                <NsButton
+                  kind="tertiary"
+                  size="small"
+                  :icon="Copy20"
+                  :loading="
+                    loading.validatorAction &&
+                    validatorActiveAction === 'export-copy'
+                  "
+                  :disabled="loading.validatorAction"
+                  @click="exportValidatorReport('markdown', { copy: true })"
+                >
+                  {{ $t("status.val_report_copy_md_btn") }}
+                </NsButton>
               </div>
             </div>
 
@@ -1285,6 +1422,9 @@ import PauseOutline20 from "@carbon/icons-vue/es/pause--outline/20";
 import PlayOutline20 from "@carbon/icons-vue/es/play--outline/20";
 import Restart20 from "@carbon/icons-vue/es/restart/20";
 import WarningAlt20 from "@carbon/icons-vue/es/warning--alt/20";
+import Download20 from "@carbon/icons-vue/es/download/20";
+import DocumentDownload20 from "@carbon/icons-vue/es/document--download/20";
+import Copy20 from "@carbon/icons-vue/es/copy/20";
 
 const DEFAULT_MAINTENANCE_MESSAGE =
   "Scheduled maintenance: VR-Video backend is updating (~2-5 min brief interruption). Currently playing videos continue; new links will work again shortly.";
@@ -1321,6 +1461,9 @@ export default {
       PlayOutline20,
       Restart20,
       WarningAlt20,
+      Download20,
+      DocumentDownload20,
+      Copy20,
       roomActionPanel: null,
       maintenanceEditorOpen: false,
       maintenanceFeedback: "",
@@ -1385,6 +1528,8 @@ export default {
       validatorOfflineMessage: "",
       validatorFeedback: "",
       validatorActiveAction: "",
+      validatorReportListId: "all",
+      validatorReportStatus: "failed",
       validatorFetchedAtMs: 0,
       validatorNowMs: Date.now(),
       validatorRefreshInterval: null,
@@ -1920,6 +2065,17 @@ export default {
       this.validatorLoaded = true;
       this.validatorFetchedAtMs = Date.now();
       this.validatorNowMs = this.validatorFetchedAtMs;
+      if (
+        this.validatorReportListId !== "all" &&
+        breakdown.length > 0 &&
+        !breakdown.some((item) => item.listId === this.validatorReportListId)
+      ) {
+        this.validatorReportListId = "all";
+      }
+    },
+    selectValidatorReportList(listId) {
+      const cleaned = String(listId || "").trim();
+      this.validatorReportListId = cleaned || "all";
     },
     async getValidatorStatus(options = {}) {
       if (this.loading.validatorStatus) return;
@@ -1935,6 +2091,174 @@ export default {
         { action: actionName, ...extraPayload },
         { isStatus: false, silent: false }
       );
+    },
+    async exportValidatorReport(format = "markdown", options = {}) {
+      if (this.loading.validatorAction) return;
+      const cleanFormat = ["markdown", "csv", "json"].includes(format)
+        ? format
+        : "markdown";
+      const copyToClipboard = Boolean(options.copy);
+      this.validatorActiveAction = copyToClipboard
+        ? "export-copy"
+        : `export-${cleanFormat}`;
+      await this.runValidatorTask(
+        {
+          action: "export-report",
+          listId: this.validatorReportListId || "all",
+          reportFormat: cleanFormat,
+          reportStatus: this.validatorReportStatus || "failed",
+          limit: 1000,
+          offset: 0,
+        },
+        {
+          isStatus: false,
+          silent: false,
+          exportFormat: cleanFormat,
+          copyToClipboard,
+        }
+      );
+    },
+    triggerBrowserDownload(content, filename, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", filename);
+      link.style.display = "none";
+      document.body.appendChild(link);
+      try {
+        link.click();
+      } finally {
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      }
+    },
+    async copyTextToClipboard(text) {
+      const val = String(text || "");
+      if (!val) return false;
+      if (
+        typeof navigator !== "undefined" &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === "function"
+      ) {
+        try {
+          await navigator.clipboard.writeText(val);
+          return true;
+        } catch (_err) {
+          // Fallback to hidden textarea + execCommand('copy')
+        }
+      }
+      if (typeof document === "undefined") {
+        return false;
+      }
+      const textarea = document.createElement("textarea");
+      textarea.value = val;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.top = "-9999px";
+      textarea.style.left = "-9999px";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      let copied = false;
+      try {
+        copied = Boolean(document.execCommand("copy"));
+      } catch (_err) {
+        copied = false;
+      } finally {
+        document.body.removeChild(textarea);
+      }
+      return copied;
+    },
+    async handleValidatorExportResult(out, options = {}) {
+      const cleanFormat = ["markdown", "csv", "json"].includes(
+        options.exportFormat
+      )
+        ? options.exportFormat
+        : String(out.format || "markdown").toLowerCase();
+      const copyToClipboard = Boolean(options.copyToClipboard);
+      const returnedCount = Number(
+        out.returnedCount !== undefined
+          ? out.returnedCount
+          : Array.isArray(out.items)
+            ? out.items.length
+            : 0
+      );
+      const totalMatching = Number(
+        out.totalMatching !== undefined ? out.totalMatching : returnedCount
+      );
+      const truncated = Boolean(out.truncated);
+      const extMap = { markdown: "md", csv: "csv", json: "json" };
+      const mimeMap = {
+        markdown: "text/markdown;charset=utf-8",
+        csv: "text/csv;charset=utf-8",
+        json: "application/json;charset=utf-8",
+      };
+      const listSlug =
+        String(out.listId || this.validatorReportListId || "all").replace(
+          /[^a-zA-Z0-9._-]+/g,
+          "-"
+        ) || "all";
+      const statusSlug = String(
+        out.status || this.validatorReportStatus || "failed"
+      );
+      const filename =
+        String(out.filename || "").trim() ||
+        `vrvideo-validator-${listSlug}-${statusSlug}.${extMap[cleanFormat] || "txt"}`;
+      const mimeType =
+        String(out.mimeType || "").trim() ||
+        mimeMap[cleanFormat] ||
+        "text/plain;charset=utf-8";
+
+      let content = typeof out.content === "string" ? out.content : "";
+      if (cleanFormat === "json" && !content) {
+        content = JSON.stringify(out, null, 2);
+      }
+
+      if (copyToClipboard) {
+        if (!content || !content.trim()) {
+          this.error.manageValidator = this.$t(
+            "status.val_report_empty_clipboard"
+          );
+          return;
+        }
+        const copied = await this.copyTextToClipboard(content);
+        if (!copied) {
+          this.error.manageValidator = this.$t("status.val_report_copy_failed");
+          return;
+        }
+        let msg = this.$t("status.val_report_copied_ok", {
+          count: returnedCount,
+          total: totalMatching,
+        });
+        if (truncated) {
+          msg +=
+            " " +
+            this.$t("status.val_report_truncated_notice", {
+              count: returnedCount,
+              total: totalMatching,
+            });
+        }
+        this.validatorFeedback = msg;
+        return;
+      }
+
+      this.triggerBrowserDownload(content, filename, mimeType);
+      let msg = this.$t("status.val_report_downloaded_ok", {
+        count: returnedCount,
+        total: totalMatching,
+        filename,
+      });
+      if (truncated) {
+        msg +=
+          " " +
+          this.$t("status.val_report_truncated_notice", {
+            count: returnedCount,
+            total: totalMatching,
+          });
+      }
+      this.validatorFeedback = msg;
     },
     async runValidatorTask(payload, options = {}) {
       const isStatus = Boolean(options.isStatus);
@@ -1965,7 +2289,7 @@ export default {
       );
       this.core.$root.$once(
         `${taskAction}-completed-${eventId}`,
-        (_ctx, taskResult) => {
+        async (_ctx, taskResult) => {
           if (isStatus) {
             this.loading.validatorStatus = false;
           } else {
@@ -1986,10 +2310,13 @@ export default {
             return;
           }
           this.validatorOfflineMessage = "";
+          const act = payload && payload.action;
+          const isExportReport = act === "export-report";
           const hasSummaryFields =
-            (out.summary && typeof out.summary === "object") ||
-            out.total !== undefined ||
-            out.loopState !== undefined;
+            !isExportReport &&
+            ((out.summary && typeof out.summary === "object") ||
+              out.total !== undefined ||
+              out.loopState !== undefined);
           if (hasSummaryFields) {
             this.applyValidatorPayload(out);
           } else {
@@ -1997,7 +2324,10 @@ export default {
           }
 
           if (!isStatus) {
-            const act = payload && payload.action;
+            if (isExportReport) {
+              await this.handleValidatorExportResult(out, options);
+              return;
+            }
             const resObj =
               out.batchReport && typeof out.batchReport === "object"
                 ? out.batchReport
@@ -3046,6 +3376,69 @@ export default {
 .val-catalog-warn {
   background: #8e6a00;
   color: #ffffff;
+}
+
+.val-catalog-chip-btn {
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+
+.val-catalog-chip-btn:hover {
+  border-color: #f4f4f4;
+  transform: translateY(-1px);
+}
+
+.val-catalog-chip-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.val-catalog-chip-active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px #0f62fe;
+}
+
+.val-report-panel {
+  margin-top: $spacing-04;
+  padding: $spacing-04;
+  background: #161616;
+  border: 1px solid #393939;
+}
+
+.val-report-header {
+  margin-bottom: $spacing-03;
+}
+
+.val-report-heading {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #f4f4f4;
+  margin-bottom: $spacing-01;
+}
+
+.val-report-hint {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.val-report-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: $spacing-04;
+  margin-bottom: $spacing-03;
+}
+
+.val-report-select {
+  min-width: 0;
+}
+
+.val-report-actions {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  flex-wrap: wrap;
 }
 
 .val-controls-bar {
