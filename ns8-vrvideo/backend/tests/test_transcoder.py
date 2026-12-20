@@ -410,7 +410,7 @@ def test_verifier_14_protocol_whitelist_inflight_dedupe_and_runtime_cap(tmp_path
 def test_build_live_restream_hls_command_smart_copy_vs_transcode_and_rtsp_tcp(tmp_path: Path) -> None:
     assert (
         SAFE_FFMPEG_LIVE_PROTOCOL_WHITELIST
-        == "http,https,rtmp,rtmps,rtmpt,rtmpts,rtsp,rtsps,rtp,udp,tcp,tls,crypto"
+        == "http,https,rtmp,rtmps,rtmpt,rtmpts,rtsp,rtsps,srt,mms,mmsh,rtp,udp,tcp,tls,crypto"
     )
     assert LIVE_RESTREAM_IDLE_TIMEOUT_SECONDS == 90.0
 

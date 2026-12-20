@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
+from jsonschema import Draft7Validator
 
 from app.main import create_app
 from app.resolver import MediaResolver
@@ -726,3 +727,55 @@ def test_manage_validator_export_report_e2e(tmp_path: Path) -> None:
             "action": "export-report",
             "limit": 1,
         }
+
+
+def test_validate_input_schema_accepts_all_12_server_list_kinds(tmp_path: Path) -> None:
+    schema = json.loads(
+        (IMAGEROOT / "actions" / "configure-module" / "validate-input.json").read_text(encoding="utf-8")
+    )
+    validator = Draft7Validator(schema)
+    expected_kinds = [
+        "jellyfin",
+        "plex",
+        "subsonic",
+        "json_catalog",
+        "m3u_catalog",
+        "rss_feed",
+        "archive_org",
+        "http_index",
+        "peertube",
+        "funkwhale",
+        "xtream",
+        "manual",
+    ]
+    kind_enum = schema["properties"]["serverLists"]["items"]["properties"]["kind"]["enum"]
+    assert kind_enum == expected_kinds
+
+    payload = {
+        "host": "lists.example.com",
+        "serverLists": [
+            {
+                "id": f"list-{kind.replace('_', '-')}",
+                "title": f"List {kind}",
+                "kind": kind,
+                "baseUrl": "https://srv.example.com" if kind in ("jellyfin", "plex", "subsonic", "xtream") else None,
+                "sourceUrl": "https://src.example.com/feed" if kind in ("json_catalog", "m3u_catalog", "rss_feed", "archive_org", "http_index", "peertube", "funkwhale") else None,
+                "username": "alice" if kind in ("subsonic", "xtream") else "",
+                "apiKey": "secret" if kind in ("jellyfin", "plex", "subsonic", "xtream") else "",
+                "itemTypes": "Live,VOD" if kind == "xtream" else "Movie",
+                "maxItems": 250,
+            }
+            for kind in expected_kinds
+        ],
+    }
+    errors = list(validator.iter_errors(payload))
+    assert not errors, [e.message for e in errors]
+
+    tmp_home, shim_dir = _setup_shim(tmp_path)
+    assert _run_action(tmp_home, shim_dir, "create-module/20initialize").returncode == 0
+    cfg_res = _run_action(tmp_home, shim_dir, "configure-module/20configure", stdin_data=payload)
+    assert cfg_res.returncode == 0, cfg_res.stderr
+    read_res = _run_action(tmp_home, shim_dir, "get-configuration/20read")
+    assert read_res.returncode == 0, read_res.stderr
+    saved_lists = json.loads(read_res.stdout)["serverLists"]
+    assert [sl["kind"] for sl in saved_lists] == expected_kinds

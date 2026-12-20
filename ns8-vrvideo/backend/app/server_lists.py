@@ -12,15 +12,18 @@ import secrets
 import tempfile
 import time
 from collections import OrderedDict
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
 
 from . import MAX_SERVER_LIST_PAGES, MAX_SERVER_LIST_SLOTS, SERVER_LIST_PAGE_SIZE, SERVER_VERSION
 from .catalog_validator import CatalogSourceValidator, ValidationTarget, compute_validation_key
 from .models import (
+    DEFAULT_AUDIO_EXTENSIONS,
+    DEFAULT_SUBTITLE_EXTENSIONS,
     MediaType,
     ResolvedServerListTarget,
     ServerListEntrySource,
@@ -34,7 +37,14 @@ from .models import (
     ServerSettings,
     utc_now_iso,
 )
-from .resolver import MediaResolver, detect_media_type_from_url
+from .playlist_parsers import (
+    detect_playlist_format,
+    parse_asx_entries,
+    parse_pls_entries,
+    parse_xspf_entries,
+    safe_parse_xml,
+)
+from .resolver import EXTENDED_VIDEO_EXTENSIONS, MediaResolver, detect_media_type_from_url
 from .security import DnsResolver, UnsafeUrlError, validate_external_url, validate_external_url_async
 from .store import StateStore
 from .subtitles import select_jellyfin_subtitle_stream
@@ -66,6 +76,19 @@ _REDACTED_QUERY_KEYS: frozenset[str] = frozenset(
     {"api_key", "apikey", "token", "x-emby-token", "x-plex-token", "password"}
 )
 _SUBSONIC_AUTH_KEYS: frozenset[str] = frozenset({"u", "t", "s", "p"})
+_PUBLIC_CATALOG_KINDS: frozenset[str] = frozenset(
+    {"json_catalog", "m3u_catalog", "rss_feed", "archive_org", "http_index", "peertube", "funkwhale"}
+)
+_XTREAM_STREAM_PATH_RE = re.compile(
+    r"^((?:/[^/]+)*/(?:live|movie|series))/([^/]+)/([^/]+)/(\d+(?:\.[A-Za-z0-9]{1,8})?)$",
+    re.IGNORECASE,
+)
+_HTTP_INDEX_MAX_DEPTH = 2
+_HTTP_INDEX_MAX_DIRS = 100
+_SUBTITLE_LANG_SUFFIX_RE = re.compile(r"\.[a-z]{2,3}(?:-[a-z]{2,4})?$", re.IGNORECASE)
+_ARCHIVE_PLAYABLE_VIDEO_EXTS: tuple[str, ...] = (
+    ".mp4", ".m4v", ".webm", ".mkv", ".mov", ".avi", ".ogv", ".flv", ".wmv", ".3gp"
+)
 
 
 def _coerce_nonneg_int(val: Any) -> int | None:
@@ -202,6 +225,19 @@ def parse_m3u_catalog(
     dns_resolver: DnsResolver | None = None,
 ) -> list[ServerListEntrySource]:
     """Parse M3U / M3U8 IPTV and radio playlists (`#EXTM3U`, `#EXTINF`, `#EXTGRP`) into server-list entries."""
+    detected_fmt = detect_playlist_format(base_url, text or "")
+    if detected_fmt in ("pls", "xspf", "asx"):
+        return parse_playlist_catalog(
+            text,
+            url_or_ct=base_url,
+            default_media_type=default_media_type,
+            audio_extensions=audio_extensions,
+            max_items=max_items,
+            allow_live_schemes=allow_live_schemes,
+            base_url=base_url,
+            resolve_dns=resolve_dns,
+            dns_resolver=dns_resolver,
+        )
     out: list[ServerListEntrySource] = []
     seen_urls: set[str] = set()
     pending_title = ""
@@ -309,6 +345,326 @@ def parse_m3u_catalog(
             break
 
     return out
+
+
+def parse_playlist_catalog(
+    text: str,
+    *,
+    url_or_ct: str = "",
+    default_media_type: MediaType | None = None,
+    audio_extensions: list[str] | None = None,
+    max_items: int = MAX_WEB_CATALOG_PER_LIST,
+    allow_live_schemes: bool = True,
+    base_url: str = "",
+    resolve_dns: bool = False,
+    dns_resolver: DnsResolver | None = None,
+    allowed_domains: list[str] | None = None,
+    blocked_domains: list[str] | None = None,
+) -> list[ServerListEntrySource]:
+    """Parse M3U, PLS, XSPF, or ASX playlists into validated `ServerListEntrySource` entries."""
+    fmt = detect_playlist_format(url_or_ct or base_url, text or "")
+    wrapper_kwargs = {
+        "default_media_type": default_media_type,
+        "audio_extensions": audio_extensions,
+        "max_items": max_items,
+        "allow_live_schemes": allow_live_schemes,
+        "base_url": base_url,
+        "resolve_dns": resolve_dns,
+        "dns_resolver": dns_resolver,
+        "allowed_domains": allowed_domains,
+        "blocked_domains": blocked_domains,
+    }
+    if fmt == "pls":
+        return parse_pls_entries(text, **wrapper_kwargs)
+    if fmt == "xspf":
+        return parse_xspf_entries(text, **wrapper_kwargs)
+    if fmt == "asx":
+        return parse_asx_entries(text, **wrapper_kwargs)
+    return parse_m3u_catalog(
+        text,
+        default_media_type=default_media_type,
+        audio_extensions=audio_extensions,
+        max_items=max_items,
+        allow_live_schemes=allow_live_schemes,
+        base_url=base_url,
+        resolve_dns=resolve_dns,
+        dns_resolver=dns_resolver,
+    )
+
+
+def _xml_local_name(tag: str) -> str:
+    if "}" in tag:
+        return tag.rsplit("}", 1)[-1].lower()
+    return tag.lower()
+
+
+def _parse_media_duration(raw: Any) -> float:
+    """Parse numeric seconds or `MM:SS` / `HH:MM:SS` duration strings into seconds."""
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return round(float(raw), 3) if raw > 0 else 0.0
+    clean = str(raw or "").strip()
+    if not clean:
+        return 0.0
+    parts = clean.split(":")
+    try:
+        if len(parts) == 3:
+            val = int(parts[0]) * 3600.0 + int(parts[1]) * 60.0 + float(parts[2])
+        elif len(parts) == 2:
+            val = int(parts[0]) * 60.0 + float(parts[1])
+        else:
+            val = float(clean)
+    except ValueError:
+        return 0.0
+    return round(val, 3) if val > 0.0 else 0.0
+
+
+def _rss_media_type_from_hints(
+    url: str,
+    mime_type: str,
+    medium: str,
+    *,
+    default_media_type: MediaType | None,
+    audio_extensions: list[str] | None,
+) -> MediaType:
+    if default_media_type is not None:
+        return default_media_type
+    mime = (mime_type or "").split(";", 1)[0].strip().lower()
+    med = (medium or "").strip().lower()
+    if mime.startswith("audio/"):
+        return "audio"
+    if mime.startswith("video/"):
+        return "video"
+    if mime in ("application/vnd.apple.mpegurl", "application/x-mpegurl", "application/dash+xml"):
+        return "live"
+    if med == "audio":
+        return "audio"
+    if med == "video":
+        return "video"
+    detected = detect_media_type_from_url(url, audio_extensions)
+    return detected or "video"
+
+
+def parse_rss_feed_entries(
+    xml_text: str,
+    *,
+    base_url: str = "",
+    default_media_type: MediaType | None = None,
+    audio_extensions: list[str] | None = None,
+    max_items: int = MAX_WEB_CATALOG_PER_LIST,
+    resolve_dns: bool = False,
+    dns_resolver: DnsResolver | None = None,
+    allowed_domains: list[str] | None = None,
+    blocked_domains: list[str] | None = None,
+) -> list[ServerListEntrySource]:
+    """Parse RSS 2.0 (`<channel>/<item>`) and Atom (`<feed>/<entry>`) feeds safely via `safe_parse_xml`."""
+    root = safe_parse_xml(xml_text)
+    root_name = _xml_local_name(root.tag)
+    cap = max(1, min(int(max_items), MAX_WEB_CATALOG_PER_LIST))
+    clean_base = (base_url or "").strip()
+
+    def _validate_media_url(raw_u: str) -> str | None:
+        cand = (raw_u or "").strip()
+        if not cand:
+            return None
+        if clean_base and "://" not in cand:
+            cand = urljoin(clean_base, cand)
+        try:
+            return validate_external_url(
+                cand,
+                allowed_domains=allowed_domains,
+                blocked_domains=blocked_domains,
+                dns_resolver=dns_resolver,
+                resolve_dns=resolve_dns,
+                allow_live_schemes=True,
+            )
+        except UnsafeUrlError:
+            return None
+
+    def _validate_thumb(raw_t: str) -> str:
+        cand = (raw_t or "").strip()
+        if not cand:
+            return ""
+        if clean_base and "://" not in cand:
+            cand = urljoin(clean_base, cand)
+        try:
+            return validate_external_url(
+                cand,
+                blocked_domains=blocked_domains,
+                resolve_dns=False,
+                allow_live_schemes=False,
+            )
+        except UnsafeUrlError:
+            return ""
+
+    def _first_child_text(node: Any, *names: str) -> str:
+        targets = {n.lower() for n in names}
+        for child in node:
+            if _xml_local_name(child.tag) in targets and child.text:
+                txt = child.text.strip()
+                if txt:
+                    return txt
+        return ""
+
+    def _extract_image_from_node(node: Any) -> str:
+        for child in node:
+            cname = _xml_local_name(child.tag)
+            attrs = {k.lower(): v for k, v in child.attrib.items()}
+            if cname == "image":
+                href = (attrs.get("href") or "").strip()
+                if href:
+                    return href
+                url_txt = _first_child_text(child, "url")
+                if url_txt:
+                    return url_txt
+                if child.text and child.text.strip():
+                    return child.text.strip()
+            elif cname in ("thumbnail", "logo", "icon"):
+                cand = (attrs.get("url") or attrs.get("href") or (child.text or "")).strip()
+                if cand:
+                    return cand
+        return ""
+
+    def _extract_author_from_node(node: Any) -> str:
+        for child in node:
+            cname = _xml_local_name(child.tag)
+            if cname == "author":
+                nested = _first_child_text(child, "name")
+                if nested:
+                    return nested
+                if child.text and child.text.strip():
+                    return child.text.strip()
+            elif cname in ("creator", "managingeditor"):
+                if child.text and child.text.strip():
+                    return child.text.strip()
+        return ""
+
+    feed_title = ""
+    feed_thumb = ""
+    feed_author = ""
+    item_nodes: list[Any] = []
+
+    if root_name == "rss" or root_name == "rdf":
+        channel = next((c for c in root if _xml_local_name(c.tag) == "channel"), root)
+        feed_title = _first_child_text(channel, "title")
+        feed_thumb = _extract_image_from_node(channel)
+        feed_author = _extract_author_from_node(channel)
+        item_nodes = [c for c in channel if _xml_local_name(c.tag) == "item"]
+        if not item_nodes and root_name == "rdf":
+            item_nodes = [c for c in root if _xml_local_name(c.tag) == "item"]
+    elif root_name == "feed":
+        feed_title = _first_child_text(root, "title")
+        feed_thumb = _extract_image_from_node(root)
+        feed_author = _extract_author_from_node(root)
+        item_nodes = [c for c in root if _xml_local_name(c.tag) == "entry"]
+    else:
+        raise ValueError(f"Unsupported RSS/Atom root element: <{root_name}>.")
+
+    out: list[ServerListEntrySource] = []
+    seen_urls: set[str] = set()
+
+    for node in item_nodes:
+        if len(out) >= cap:
+            break
+        candidates: list[tuple[int, str, str, str, str, str]] = []
+        # tuple: (priority, url, mime_type, medium, duration_attr, thumb_attr)
+        for elem in node.iter():
+            ename = _xml_local_name(elem.tag)
+            attrs = {k.lower(): v for k, v in elem.attrib.items()}
+            if ename == "enclosure":
+                u = (attrs.get("url") or "").strip()
+                if u:
+                    candidates.append((0, u, attrs.get("type", ""), "", attrs.get("duration", ""), ""))
+            elif ename == "link":
+                rel = (attrs.get("rel") or "").strip().lower()
+                mime = (attrs.get("type") or "").strip().lower()
+                href = (attrs.get("href") or "").strip()
+                if href and (rel == "enclosure" or mime.startswith(("audio/", "video/"))):
+                    candidates.append((0 if rel == "enclosure" else 2, href, mime, "", "", ""))
+            elif ename == "content":
+                u = (attrs.get("url") or "").strip()
+                if u:
+                    thumb_nested = ""
+                    for sub_el in elem:
+                        if _xml_local_name(sub_el.tag) == "thumbnail":
+                            thumb_nested = (
+                                {k.lower(): v for k, v in sub_el.attrib.items()}.get("url") or ""
+                            ).strip()
+                            if thumb_nested:
+                                break
+                    candidates.append(
+                        (1, u, attrs.get("type", ""), attrs.get("medium", ""), attrs.get("duration", ""), thumb_nested)
+                    )
+
+        candidates.sort(key=lambda c: c[0])
+        chosen: tuple[str, str, str, str, str] | None = None
+        for _prio, raw_u, mime, medium, dur_attr, nested_thumb in candidates:
+            valid_u = _validate_media_url(raw_u)
+            if valid_u and valid_u not in seen_urls:
+                chosen = (valid_u, mime, medium, dur_attr, nested_thumb)
+                break
+        if chosen is None:
+            continue
+
+        valid_url, mime, medium, dur_attr, nested_thumb = chosen
+        seen_urls.add(valid_url)
+
+        title = _first_child_text(node, "title") or valid_url
+        dur_seconds = _parse_media_duration(_first_child_text(node, "duration") or dur_attr)
+        media_type = _rss_media_type_from_hints(
+            valid_url,
+            mime,
+            medium,
+            default_media_type=default_media_type,
+            audio_extensions=audio_extensions,
+        )
+        raw_thumb = _extract_image_from_node(node) or nested_thumb or feed_thumb
+        thumb_url = _validate_thumb(raw_thumb)
+        author = _extract_author_from_node(node) or feed_author or feed_title
+        sub_parts = [p for p in (author[:80], _format_duration_minutes(dur_seconds)) if p]
+
+        out.append(
+            ServerListEntrySource(
+                url=valid_url,
+                title=title[:160],
+                subtitle=" · ".join(sub_parts)[:160],
+                duration=dur_seconds,
+                mediaType=media_type,
+                preferredBackend="auto",
+                thumbnailUrl=thumb_url[:2048],
+                hasSubtitles=False,
+            )
+        )
+
+    return out
+
+
+class _HtmlDirectoryLinkParser(HTMLParser):
+    """Extract `<a href="...">` targets from Apache/Nginx/Caddy HTML directory listings."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.links: list[tuple[str, str]] = []
+        self._current_href: str | None = None
+        self._text_parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "a":
+            return
+        for k, v in attrs:
+            if k.lower() == "href" and v is not None:
+                self._current_href = v.strip()
+                self._text_parts = []
+                break
+
+    def handle_data(self, data: str) -> None:
+        if self._current_href is not None:
+            self._text_parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "a" and self._current_href is not None:
+            self.links.append((self._current_href, "".join(self._text_parts).strip()))
+            self._current_href = None
+            self._text_parts = []
 
 
 def _extract_somafm_entry_url(raw: dict[str, Any]) -> tuple[str, bool]:
@@ -542,7 +898,9 @@ def parse_cdnbean_or_generic_items(
             or ""
         ).strip()
         thumb_url = _resolve_catalog_thumb_url(raw_thumb, source_origin)
-        has_subs = bool(raw.get("hasSubtitles") or raw.get("HasSubtitles"))
+        raw_sub_url = str(raw.get("subtitleUrl") or raw.get("SubtitleUrl") or "").strip()
+        sub_url = _resolve_catalog_thumb_url(raw_sub_url, source_origin)
+        has_subs = bool(raw.get("hasSubtitles") or raw.get("HasSubtitles") or sub_url)
         jf_item_id = str(raw.get("jellyfinItemId") or "").strip()[:128]
         jf_base_url = str(raw.get("jellyfinBaseUrl") or "").strip()[:2048]
         jf_api_key = str(raw.get("jellyfinApiKey") or "").strip()[:256]
@@ -558,6 +916,7 @@ def parse_cdnbean_or_generic_items(
                 preferredBackend=pref,  # type: ignore[arg-type]
                 thumbnailUrl=thumb_url,
                 hasSubtitles=has_subs,
+                subtitleUrl=sub_url,
                 jellyfinItemId=jf_item_id,
                 jellyfinBaseUrl=jf_base_url,
                 jellyfinApiKey=jf_api_key,
@@ -707,6 +1066,7 @@ class ServerListManager:
             safe_public_url: str,
             has_thumb_source: bool,
             has_subtitles: bool,
+            subtitle_url: str,
             jellyfin_item_id: str,
             s_name: str,
             s_season: int,
@@ -749,6 +1109,7 @@ class ServerListManager:
                 "hasThumbnail": ep_has_thumb,
                 "thumbnailUrl": ep_thumb_url,
                 "hasSubtitles": has_subtitles,
+                "subtitleUrl": subtitle_url,
                 "jellyfinItemId": jellyfin_item_id,
             }
             if self._validator is not None:
@@ -786,6 +1147,7 @@ class ServerListManager:
                         or detect_media_type_from_url(url)
                         or "video"
                     )
+                    safe_sub_url = self._strip_api_key(entry.subtitleUrl)[:2048]
                     _add_episode(
                         slot=slot,
                         list_id=source.id,
@@ -795,7 +1157,8 @@ class ServerListManager:
                         media_type=media_type,
                         safe_public_url=safe_public_url,
                         has_thumb_source=bool(entry.thumbnailUrl),
-                        has_subtitles=bool(entry.hasSubtitles),
+                        has_subtitles=bool(entry.hasSubtitles or entry.subtitleUrl),
+                        subtitle_url=safe_sub_url,
                         jellyfin_item_id=entry.jellyfinItemId,
                         s_name=s_name,
                         s_season=s_season,
@@ -812,6 +1175,7 @@ class ServerListManager:
                 if not s_name:
                     continue
                 safe_public_url = self._strip_api_key(target.publicSourceUrl or target.sourceUrl)[:2048]
+                safe_sub_url = self._strip_api_key(target.subtitleUrl)[:2048]
                 _add_episode(
                     slot=slot,
                     list_id=target.listId,
@@ -821,7 +1185,8 @@ class ServerListManager:
                     media_type=target.mediaType,
                     safe_public_url=safe_public_url,
                     has_thumb_source=bool(target.thumbnailUrl),
-                    has_subtitles=bool(target.hasSubtitles),
+                    has_subtitles=bool(target.hasSubtitles or target.subtitleUrl),
+                    subtitle_url=safe_sub_url,
                     jellyfin_item_id=target.jellyfinItemId,
                     s_name=s_name,
                     s_season=s_season,
@@ -1022,13 +1387,18 @@ class ServerListManager:
                     thumb_url = f"/api/v1/server-lists/thumb/{slot}.jpg"
                 elif (
                     entry.thumbnailUrl
-                    and source.kind in ("json_catalog", "m3u_catalog")
+                    and source.kind in _PUBLIC_CATALOG_KINDS
                     and entry.thumbnailUrl.lower().startswith("https://")
                     and "api_key=" not in entry.thumbnailUrl.lower()
                     and "x-plex-token=" not in entry.thumbnailUrl.lower()
+                    and "password=" not in entry.thumbnailUrl.lower()
                 ):
                     has_thumb = True
                     thumb_url = entry.thumbnailUrl[:2048]
+
+                raw_sub_url = (entry.subtitleUrl or "").strip()[:2048]
+                public_sub_url = self._strip_api_key(raw_sub_url)[:2048]
+                has_subs = bool(entry.hasSubtitles or raw_sub_url)
 
                 is_karaoke = source.id.startswith("karamoe") or ("karaoke" in subtitle.lower())
                 row_idx = len(web_rows)
@@ -1049,7 +1419,8 @@ class ServerListManager:
                         "sourceUrl": public_url,
                         "hasThumbnail": has_thumb,
                         "thumbnailUrl": thumb_url,
-                        "hasSubtitles": bool(entry.hasSubtitles),
+                        "hasSubtitles": has_subs,
+                        "subtitleUrl": public_sub_url,
                         "isKaraoke": is_karaoke,
                     }
                 )
@@ -1064,8 +1435,9 @@ class ServerListManager:
                         duration=duration,
                         mediaType=media_type,
                         preferredBackend=preferred,
-                        thumbnailUrl=entry.thumbnailUrl[:2048] if (slot >= 0 or source.kind in ("json_catalog", "m3u_catalog")) else "",
-                        hasSubtitles=bool(entry.hasSubtitles),
+                        thumbnailUrl=entry.thumbnailUrl[:2048] if (slot >= 0 or source.kind in _PUBLIC_CATALOG_KINDS) else "",
+                        hasSubtitles=has_subs,
+                        subtitleUrl=raw_sub_url,
                         jellyfinItemId=entry.jellyfinItemId,
                         jellyfinBaseUrl=entry.jellyfinBaseUrl,
                         jellyfinApiKey=entry.jellyfinApiKey,
@@ -1339,6 +1711,84 @@ class ServerListManager:
                             exc,
                         )
                         entries.extend(self._last_entries_by_id.get(source.id, []))
+                elif source.kind == "rss_feed" and source.sourceUrl:
+                    try:
+                        fetched = await self._fetch_rss_feed(source, settings)
+                        entries.extend(fetched)
+                        self._last_entries_by_id[source.id] = list(fetched)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to fetch RSS/Atom server list %s (%s); keeping previous entries: %s",
+                            source.id,
+                            self._strip_api_key(source.sourceUrl),
+                            exc,
+                        )
+                        entries.extend(self._last_entries_by_id.get(source.id, []))
+                elif source.kind == "archive_org" and source.sourceUrl:
+                    try:
+                        fetched = await self._fetch_archive_org(source, settings)
+                        entries.extend(fetched)
+                        self._last_entries_by_id[source.id] = list(fetched)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to fetch Archive.org server list %s (%s); keeping previous entries: %s",
+                            source.id,
+                            source.sourceUrl,
+                            exc,
+                        )
+                        entries.extend(self._last_entries_by_id.get(source.id, []))
+                elif source.kind == "http_index" and source.sourceUrl:
+                    try:
+                        fetched = await self._fetch_http_index(source, settings)
+                        entries.extend(fetched)
+                        self._last_entries_by_id[source.id] = list(fetched)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to fetch HTTP directory server list %s (%s); keeping previous entries: %s",
+                            source.id,
+                            self._strip_api_key(source.sourceUrl),
+                            exc,
+                        )
+                        entries.extend(self._last_entries_by_id.get(source.id, []))
+                elif source.kind == "peertube" and source.sourceUrl:
+                    try:
+                        fetched = await self._fetch_peertube(source, settings)
+                        entries.extend(fetched)
+                        self._last_entries_by_id[source.id] = list(fetched)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to fetch PeerTube server list %s (%s); keeping previous entries: %s",
+                            source.id,
+                            source.sourceUrl,
+                            exc,
+                        )
+                        entries.extend(self._last_entries_by_id.get(source.id, []))
+                elif source.kind == "funkwhale" and source.sourceUrl:
+                    try:
+                        fetched = await self._fetch_funkwhale(source, settings)
+                        entries.extend(fetched)
+                        self._last_entries_by_id[source.id] = list(fetched)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to fetch Funkwhale server list %s (%s); keeping previous entries: %s",
+                            source.id,
+                            self._strip_api_key(source.sourceUrl),
+                            exc,
+                        )
+                        entries.extend(self._last_entries_by_id.get(source.id, []))
+                elif source.kind == "xtream" and source.baseUrl:
+                    try:
+                        fetched = await self._fetch_xtream(source, settings)
+                        entries.extend(fetched)
+                        self._last_entries_by_id[source.id] = list(fetched)
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to fetch Xtream server list %s (%s); keeping previous entries: %s",
+                            source.id,
+                            self._strip_api_key(source.baseUrl),
+                            self._strip_api_key(str(exc)),
+                        )
+                        entries.extend(self._last_entries_by_id.get(source.id, []))
 
                 resolved_groups.append((source, entries[: min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)]))
             index = self._commit_resolved_groups(settings, resolved_groups)
@@ -1503,6 +1953,10 @@ class ServerListManager:
                 else:
                     _flush_group()
 
+                raw_sub_url = (entry.subtitleUrl or "").strip()[:2048]
+                public_sub_url = self._strip_api_key(raw_sub_url)[:2048]
+                has_subs = bool(entry.hasSubtitles or raw_sub_url)
+
                 new_slots[slot] = ResolvedServerListTarget(
                     slot=slot,
                     listId=source.id,
@@ -1514,7 +1968,8 @@ class ServerListManager:
                     mediaType=media_type,
                     preferredBackend=preferred,
                     thumbnailUrl=entry.thumbnailUrl[:2048],
-                    hasSubtitles=bool(entry.hasSubtitles),
+                    hasSubtitles=has_subs,
+                    subtitleUrl=raw_sub_url,
                     jellyfinItemId=entry.jellyfinItemId,
                     jellyfinBaseUrl=entry.jellyfinBaseUrl,
                     jellyfinApiKey=entry.jellyfinApiKey,
@@ -1536,7 +1991,8 @@ class ServerListManager:
                         preferredBackend=preferred,
                         sourceUrl=public_url[:2048],
                         hasThumbnail=bool(entry.thumbnailUrl),
-                        hasSubtitles=bool(entry.hasSubtitles),
+                        hasSubtitles=has_subs,
+                        subtitleUrl=public_sub_url,
                         seriesName=s_name,
                         seasonNumber=s_season,
                         episodeNumber=s_ep,
@@ -1861,6 +2317,7 @@ class ServerListManager:
         accept: str,
         label: str,
         http_client: httpx.AsyncClient | None = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> tuple[str, str]:
         validated = await validate_external_url_async(
             source_url.strip(),
@@ -1874,6 +2331,8 @@ class ServerListManager:
         own_client = provided_client is None
         client = provided_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
         headers = {**_CATALOG_FETCH_HEADERS, "Accept": accept}
+        if extra_headers:
+            headers.update(extra_headers)
         try:
             async with client.stream("GET", validated, headers=headers) as resp:
                 if resp.status_code != 200:
@@ -2064,17 +2523,1247 @@ class ServerListManager:
         _validated, body = await self._fetch_remote_catalog_text(
             source.sourceUrl,
             settings,
-            accept="application/vnd.apple.mpegurl, audio/x-mpegurl, text/plain, */*",
-            label="M3U catalog",
+            accept=(
+                "application/vnd.apple.mpegurl, audio/x-mpegurl, audio/x-scpls, "
+                "application/xspf+xml, video/x-ms-asf, text/plain, */*"
+            ),
+            label="Playlist catalog",
         )
-        return parse_m3u_catalog(
+        return parse_playlist_catalog(
             body,
+            url_or_ct=_validated,
             default_media_type=source.mediaTypeOverride,
             audio_extensions=settings.defaults.audioExtensions,
             max_items=min(source.maxItems, MAX_WEB_CATALOG_PER_LIST),
             allow_live_schemes=True,
             base_url=_validated,
+            resolve_dns=self.resolver._resolve_dns,
+            dns_resolver=self.resolver._dns_resolver,
+            allowed_domains=settings.allowedDomains or None,
+            blocked_domains=settings.blockedDomains or None,
         )
+
+    def _validate_derived_url(
+        self,
+        raw_url: str,
+        settings: ServerSettings,
+        *,
+        allow_live_schemes: bool = False,
+    ) -> str | None:
+        cand = (raw_url or "").strip()
+        if not cand:
+            return None
+        use_dns = bool(self.resolver._resolve_dns and self.resolver._dns_resolver is not None)
+        try:
+            return validate_external_url(
+                cand,
+                allowed_domains=settings.allowedDomains or None,
+                blocked_domains=settings.blockedDomains or None,
+                dns_resolver=self.resolver._dns_resolver,
+                resolve_dns=use_dns,
+                allow_live_schemes=allow_live_schemes,
+            )
+        except UnsafeUrlError:
+            return None
+
+    async def _fetch_rss_feed(
+        self,
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+    ) -> list[ServerListEntrySource]:
+        assert source.sourceUrl is not None
+        validated, body = await self._fetch_remote_catalog_text(
+            source.sourceUrl,
+            settings,
+            accept="application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+            label="RSS/Atom feed",
+        )
+        return parse_rss_feed_entries(
+            body,
+            base_url=validated,
+            default_media_type=source.mediaTypeOverride,
+            audio_extensions=settings.defaults.audioExtensions,
+            max_items=min(source.maxItems, MAX_WEB_CATALOG_PER_LIST),
+            resolve_dns=self.resolver._resolve_dns,
+            dns_resolver=self.resolver._dns_resolver,
+            allowed_domains=settings.allowedDomains or None,
+            blocked_domains=settings.blockedDomains or None,
+        )
+
+    @staticmethod
+    def _archive_file_rank(fname: str, fmt: str, audio_exts: tuple[str, ...]) -> tuple[int, str] | None:
+        low = fname.lower()
+        fmt_low = (fmt or "").strip().lower()
+        if any(low.endswith(skip) for skip in (".thumb.jpg", "_meta.xml", "_files.xml", ".torrent", ".sqlite", ".afpk")):
+            return None
+        if low.endswith(".mp4"):
+            if fmt_low == "h.264":
+                return (0, low)
+            if "h.264" in fmt_low:
+                return (1, low)
+            if "mpeg4" in fmt_low:
+                return (2, low)
+            return (3, low)
+        if low.endswith((".m4v", ".webm", ".mkv", ".mov")):
+            return (4, low)
+        if low.endswith(audio_exts) or low.endswith(".mp3"):
+            if low.endswith(".mp3"):
+                return (5, low)
+            return (6, low)
+        if low.endswith(_ARCHIVE_PLAYABLE_VIDEO_EXTS):
+            return (7, low)
+        return None
+
+    @staticmethod
+    def _archive_normalized_stem(fname: str) -> str:
+        base = fname.rsplit("/", 1)[-1]
+        stem = base.rsplit(".", 1)[0] if "." in base else base
+        for suffix in (".ia", "_512kb", "_archive"):
+            if stem.lower().endswith(suffix):
+                stem = stem[: -len(suffix)]
+        return stem.lower()
+
+    @staticmethod
+    def _pick_archive_subtitle(
+        norm_stem: str,
+        sub_files: list[str],
+        single_media_item: bool,
+    ) -> str:
+        if not sub_files:
+            return ""
+        ext_prio = {ext: idx for idx, ext in enumerate(DEFAULT_SUBTITLE_EXTENSIONS)}
+        matches: list[tuple[int, int, str]] = []
+        for sf in sub_files:
+            base = sf.rsplit("/", 1)[-1]
+            low = base.lower()
+            ext = next((e for e in DEFAULT_SUBTITLE_EXTENSIONS if low.endswith(e)), "")
+            if not ext:
+                continue
+            s_stem = base[: -len(ext)].lower()
+            s_base = _SUBTITLE_LANG_SUFFIX_RE.sub("", s_stem)
+            if s_stem == norm_stem:
+                matches.append((0, ext_prio[ext], sf))
+            elif s_base == norm_stem:
+                matches.append((1, ext_prio[ext], sf))
+            elif single_media_item:
+                matches.append((2, ext_prio[ext], sf))
+        if not matches:
+            return ""
+        matches.sort(key=lambda t: (t[0], t[1], t[2]))
+        return matches[0][2]
+
+    def _extract_archive_org_item_entries(
+        self,
+        item_id: str,
+        meta_json: dict[str, Any],
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+        *,
+        title_hint: str = "",
+        creator_hint: str = "",
+    ) -> list[ServerListEntrySource]:
+        raw_files = meta_json.get("files")
+        if not isinstance(raw_files, list) or not raw_files:
+            return []
+
+        metadata = meta_json.get("metadata") if isinstance(meta_json.get("metadata"), dict) else {}
+        item_title = str(metadata.get("title") or title_hint or item_id).strip()
+        creator = str(metadata.get("creator") or creator_hint or "").strip()
+        if isinstance(metadata.get("creator"), list):
+            creator = ", ".join(str(c).strip() for c in metadata["creator"][:2] if str(c).strip())
+        audio_exts = tuple(ext.lower() for ext in (settings.defaults.audioExtensions or DEFAULT_AUDIO_EXTENSIONS))
+
+        sub_files: list[str] = []
+        grouped_media: dict[str, tuple[tuple[int, str], dict[str, Any]]] = {}
+
+        for fobj in raw_files:
+            if not isinstance(fobj, dict):
+                continue
+            fname = str(fobj.get("name") or "").strip().lstrip("/")
+            if not fname:
+                continue
+            low = fname.lower()
+            if low.endswith(DEFAULT_SUBTITLE_EXTENSIONS):
+                sub_files.append(fname)
+                continue
+            rank = self._archive_file_rank(fname, str(fobj.get("format") or ""), audio_exts)
+            if rank is None:
+                continue
+            stem = self._archive_normalized_stem(fname)
+            existing = grouped_media.get(stem)
+            if existing is None or rank < existing[0]:
+                grouped_media[stem] = (rank, fobj)
+
+        if not grouped_media:
+            return []
+
+        safe_id = quote(item_id, safe="")
+        thumb_url = self._validate_derived_url(
+            f"https://archive.org/services/img/{safe_id}",
+            settings,
+        ) or ""
+        single_item = len(grouped_media) == 1
+        out: list[ServerListEntrySource] = []
+
+        for stem, (_rank, fobj) in grouped_media.items():
+            fname = str(fobj.get("name") or "").strip().lstrip("/")
+            media_url = self._validate_derived_url(
+                f"https://archive.org/download/{safe_id}/{quote(fname, safe='/')}",
+                settings,
+            )
+            if not media_url:
+                continue
+
+            sub_fname = self._pick_archive_subtitle(stem, sub_files, single_item)
+            sub_url = ""
+            if sub_fname:
+                sub_url = self._validate_derived_url(
+                    f"https://archive.org/download/{safe_id}/{quote(sub_fname, safe='/')}",
+                    settings,
+                ) or ""
+
+            file_title = str(fobj.get("title") or "").strip()
+            if file_title and not single_item:
+                entry_title = f"{item_title} - {file_title}" if item_title and file_title.lower() not in item_title.lower() else file_title
+            elif not single_item:
+                entry_title = f"{item_title} - {fname.rsplit('/', 1)[-1]}"
+            else:
+                entry_title = item_title
+
+            dur_seconds = _parse_media_duration(fobj.get("length") or metadata.get("runtime"))
+            media_type = (
+                source.mediaTypeOverride
+                or detect_media_type_from_url(media_url, settings.defaults.audioExtensions)
+                or "video"
+            )
+            sub_parts = [p for p in (creator[:80], _format_duration_minutes(dur_seconds)) if p]
+            out.append(
+                ServerListEntrySource(
+                    url=media_url,
+                    title=entry_title[:160],
+                    subtitle=" · ".join(sub_parts)[:160],
+                    duration=dur_seconds,
+                    mediaType=media_type,
+                    preferredBackend=source.preferredBackend,
+                    thumbnailUrl=thumb_url[:2048],
+                    hasSubtitles=bool(sub_url),
+                    subtitleUrl=sub_url[:2048],
+                )
+            )
+        return out
+
+    async def _fetch_archive_org(
+        self,
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+    ) -> list[ServerListEntrySource]:
+        assert source.sourceUrl is not None
+        raw_src = source.sourceUrl.strip()
+        limit_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
+
+        collection_slug = ""
+        item_id = ""
+        explicit_search_url = ""
+
+        if raw_src.lower().startswith("collection:"):
+            collection_slug = raw_src.split(":", 1)[1].strip().strip("/")
+            if not collection_slug:
+                raise ValueError("Empty archive.org collection slug.")
+            query_str = f"collection:({collection_slug}) AND mediatype:(movies OR audio)"
+            explicit_search_url = (
+                "https://archive.org/advancedsearch.php?"
+                + urlencode(
+                    [
+                        ("q", query_str),
+                        ("fl[]", "identifier"),
+                        ("fl[]", "title"),
+                        ("fl[]", "mediatype"),
+                        ("fl[]", "runtime"),
+                        ("fl[]", "creator"),
+                        ("fl[]", "year"),
+                        ("rows", str(limit_cap)),
+                        ("page", "1"),
+                        ("output", "json"),
+                    ]
+                )
+            )
+        else:
+            validated = await validate_external_url_async(
+                raw_src,
+                allowed_domains=settings.allowedDomains or None,
+                blocked_domains=settings.blockedDomains or None,
+                dns_resolver=self.resolver._dns_resolver,
+                resolve_dns=self.resolver._resolve_dns,
+            )
+            parts = urlsplit(validated)
+            host = (parts.hostname or "").lower().rstrip(".")
+            if host != "archive.org" and not host.endswith(".archive.org"):
+                raise UnsafeUrlError("archive_org sourceUrl must use an archive.org domain.")
+            path = (parts.path or "").strip("/")
+            if path.startswith("metadata/"):
+                item_id = path.split("/", 1)[1].split("/", 1)[0].strip()
+            elif path.startswith("details/"):
+                slug = path.split("/", 1)[1].split("/", 1)[0].strip()
+                item_id = slug
+                collection_slug = slug
+            elif path == "advancedsearch.php":
+                explicit_search_url = validated
+            else:
+                raise ValueError("Unsupported archive.org URL; expected /details/<id>, /metadata/<id>, or collection:<slug>.")
+
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        try:
+            # Single item or ambiguous /details/<slug> -> probe /metadata/<id> first
+            if item_id and not explicit_search_url:
+                meta_url = await validate_external_url_async(
+                    f"https://archive.org/metadata/{quote(item_id, safe='')}",
+                    allowed_domains=settings.allowedDomains or None,
+                    blocked_domains=settings.blockedDomains or None,
+                    dns_resolver=self.resolver._dns_resolver,
+                    resolve_dns=self.resolver._resolve_dns,
+                )
+                try:
+                    _, meta_body = await self._fetch_remote_catalog_text(
+                        meta_url,
+                        settings,
+                        accept="application/json",
+                        label="Archive.org metadata",
+                        http_client=client,
+                    )
+                    meta_json = json.loads(meta_body)
+                except Exception:
+                    meta_json = None
+
+                if isinstance(meta_json, dict):
+                    meta_info = meta_json.get("metadata") if isinstance(meta_json.get("metadata"), dict) else {}
+                    mtype = str(meta_info.get("mediatype") or "").strip().lower()
+                    if mtype != "collection":
+                        item_entries = self._extract_archive_org_item_entries(
+                            item_id,
+                            meta_json,
+                            source,
+                            settings,
+                        )
+                        if item_entries:
+                            return item_entries[:limit_cap]
+                    if not collection_slug:
+                        raise RuntimeError(f"Archive.org item '{item_id}' contained no playable media files.")
+                elif not collection_slug:
+                    raise RuntimeError(f"Failed to fetch Archive.org metadata for '{item_id}'.")
+
+            if not explicit_search_url:
+                query_str = f"collection:({collection_slug}) AND mediatype:(movies OR audio)"
+                explicit_search_url = (
+                    "https://archive.org/advancedsearch.php?"
+                    + urlencode(
+                        [
+                            ("q", query_str),
+                            ("fl[]", "identifier"),
+                            ("fl[]", "title"),
+                            ("fl[]", "mediatype"),
+                            ("fl[]", "runtime"),
+                            ("fl[]", "creator"),
+                            ("fl[]", "year"),
+                            ("rows", str(limit_cap)),
+                            ("page", "1"),
+                            ("output", "json"),
+                        ]
+                    )
+                )
+
+            _, search_body = await self._fetch_remote_catalog_text(
+                explicit_search_url,
+                settings,
+                accept="application/json",
+                label="Archive.org search",
+                http_client=client,
+            )
+            search_json = json.loads(search_body)
+            resp_obj = search_json.get("response") if isinstance(search_json, dict) else None
+            docs = resp_obj.get("docs") if isinstance(resp_obj, dict) else None
+            if not isinstance(docs, list):
+                return []
+
+            sem = asyncio.Semaphore(4)
+
+            async def _resolve_doc(doc: Any) -> list[ServerListEntrySource]:
+                if not isinstance(doc, dict):
+                    return []
+                ident = str(doc.get("identifier") or "").strip()
+                if not ident:
+                    return []
+                doc_title = str(doc.get("title") or ident).strip()
+                doc_creator = str(doc.get("creator") or "").strip()
+                doc_mtype = str(doc.get("mediatype") or "").strip().lower()
+                doc_dur = _parse_media_duration(doc.get("runtime"))
+                safe_ident = quote(ident, safe="")
+                thumb_url = self._validate_derived_url(
+                    f"https://archive.org/services/img/{safe_ident}",
+                    settings,
+                ) or ""
+
+                async with sem:
+                    try:
+                        _, item_body = await self._fetch_remote_catalog_text(
+                            f"https://archive.org/metadata/{safe_ident}",
+                            settings,
+                            accept="application/json",
+                            label="Archive.org item metadata",
+                            http_client=client,
+                        )
+                        item_json = json.loads(item_body)
+                        if isinstance(item_json, dict):
+                            extracted = self._extract_archive_org_item_entries(
+                                ident,
+                                item_json,
+                                source,
+                                settings,
+                                title_hint=doc_title,
+                                creator_hint=doc_creator,
+                            )
+                            if extracted:
+                                return extracted
+                    except Exception:
+                        pass
+
+                fallback_url = self._validate_derived_url(
+                    f"https://archive.org/details/{safe_ident}",
+                    settings,
+                )
+                if not fallback_url:
+                    return []
+                m_type: MediaType = source.mediaTypeOverride or ("audio" if doc_mtype == "audio" else "video")
+                sub_parts = [p for p in (doc_creator[:80], _format_duration_minutes(doc_dur)) if p]
+                return [
+                    ServerListEntrySource(
+                        url=fallback_url,
+                        title=doc_title[:160],
+                        subtitle=" · ".join(sub_parts)[:160],
+                        duration=doc_dur,
+                        mediaType=m_type,
+                        preferredBackend=source.preferredBackend,
+                        thumbnailUrl=thumb_url[:2048],
+                        hasSubtitles=False,
+                    )
+                ]
+
+            batches = await asyncio.gather(*(_resolve_doc(d) for d in docs[:limit_cap]))
+            out: list[ServerListEntrySource] = []
+            seen_urls: set[str] = set()
+            for batch in batches:
+                for entry in batch:
+                    if entry.url not in seen_urls:
+                        seen_urls.add(entry.url)
+                        out.append(entry)
+                        if len(out) >= limit_cap:
+                            return out
+            return out
+        finally:
+            if own_client:
+                await client.aclose()
+
+    @staticmethod
+    def _normalize_http_dir_base(url: str) -> str:
+        parts = urlsplit(url)
+        path = parts.path or "/"
+        if not path.endswith("/"):
+            last_seg = path.rsplit("/", 1)[-1]
+            if "." not in last_seg:
+                path = f"{path}/"
+        return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+
+    @staticmethod
+    def _is_child_index_path(root_path: str, current_dir_path: str, candidate_path: str) -> bool:
+        if not candidate_path or candidate_path == current_dir_path:
+            return False
+        if not candidate_path.startswith(root_path):
+            return False
+        # Ignore ancestor/parent directory links
+        if len(candidate_path) <= len(current_dir_path) and current_dir_path.startswith(candidate_path):
+            return False
+        return True
+
+    @staticmethod
+    def _parse_webdav_propfind_xml(
+        xml_text: str,
+        *,
+        dir_base: str,
+        root_origin: str,
+        root_path: str,
+        current_dir_path: str,
+    ) -> tuple[list[str], list[str]]:
+        root = safe_parse_xml(xml_text)
+        subdirs: list[str] = []
+        files: list[str] = []
+        for elem in root.iter():
+            if _xml_local_name(elem.tag) != "response":
+                continue
+            href_raw = ""
+            is_collection = False
+            for child in elem.iter():
+                cname = _xml_local_name(child.tag)
+                if cname == "href" and not href_raw and child.text:
+                    href_raw = child.text.strip()
+                elif cname == "collection":
+                    is_collection = True
+            if not href_raw:
+                continue
+            resolved = urljoin(dir_base, href_raw)
+            rparts = urlsplit(resolved)
+            if f"{rparts.scheme}://{rparts.netloc}".lower() != root_origin.lower():
+                continue
+            cpath = rparts.path or "/"
+            if not ServerListManager._is_child_index_path(root_path, current_dir_path, cpath):
+                continue
+            clean_url = urlunsplit((rparts.scheme, rparts.netloc, cpath, "", ""))
+            if is_collection or cpath.endswith("/"):
+                if not cpath.endswith("/"):
+                    clean_url = f"{clean_url}/"
+                subdirs.append(clean_url)
+            else:
+                files.append(clean_url)
+        return subdirs, files
+
+    @staticmethod
+    def _parse_html_directory_links(
+        html_text: str,
+        *,
+        dir_base: str,
+        root_origin: str,
+        root_path: str,
+        current_dir_path: str,
+    ) -> tuple[list[str], list[str]]:
+        parser = _HtmlDirectoryLinkParser()
+        parser.feed(html_text)
+        subdirs: list[str] = []
+        files: list[str] = []
+        for raw_href, _label in parser.links:
+            href = (raw_href or "").strip()
+            if not href or href.startswith(("#", "?", "javascript:", "mailto:")):
+                continue
+            if href in (".", "./", "..", "../") or href.startswith("../"):
+                continue
+            resolved = urljoin(dir_base, href)
+            rparts = urlsplit(resolved)
+            if rparts.scheme.lower() not in ("http", "https"):
+                continue
+            if f"{rparts.scheme}://{rparts.netloc}".lower() != root_origin.lower():
+                continue
+            if rparts.query:
+                continue
+            cpath = rparts.path or "/"
+            if not ServerListManager._is_child_index_path(root_path, current_dir_path, cpath):
+                continue
+            clean_url = urlunsplit((rparts.scheme, rparts.netloc, cpath, "", ""))
+            if cpath.endswith("/"):
+                subdirs.append(clean_url)
+            else:
+                files.append(clean_url)
+        return subdirs, files
+
+    async def _fetch_http_index(
+        self,
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+    ) -> list[ServerListEntrySource]:
+        assert source.sourceUrl is not None
+        root_url = await validate_external_url_async(
+            source.sourceUrl.strip(),
+            allowed_domains=settings.allowedDomains or None,
+            blocked_domains=settings.blockedDomains or None,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
+        )
+        root_base = self._normalize_http_dir_base(root_url)
+        root_parts = urlsplit(root_base)
+        root_origin = f"{root_parts.scheme}://{root_parts.netloc}"
+        root_path = root_parts.path or "/"
+
+        limit_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
+        audio_exts = tuple(ext.lower() for ext in (settings.defaults.audioExtensions or DEFAULT_AUDIO_EXTENSIONS))
+        video_exts = tuple(ext.lower() for ext in EXTENDED_VIDEO_EXTENSIONS)
+        sub_prio = {ext: idx for idx, ext in enumerate(DEFAULT_SUBTITLE_EXTENSIONS)}
+
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        results: list[ServerListEntrySource] = []
+        seen_media_urls: set[str] = set()
+        visited_dirs: set[str] = set()
+        queue: list[tuple[str, int]] = [(root_url, 0)]
+        dirs_fetched = 0
+
+        try:
+            while queue and len(results) < limit_cap and dirs_fetched < _HTTP_INDEX_MAX_DIRS:
+                dir_url, depth = queue.pop(0)
+                dir_base = self._normalize_http_dir_base(dir_url)
+                if dir_base in visited_dirs:
+                    continue
+                visited_dirs.add(dir_base)
+                dirs_fetched += 1
+
+                req_url = dir_url
+                resp: httpx.Response | None = None
+                for _redir in range(4):
+                    cur_resp = await client.get(
+                        req_url,
+                        headers={**_CATALOG_FETCH_HEADERS, "Accept": "text/html, application/xml, text/xml, */*"},
+                    )
+                    if cur_resp.status_code in (301, 302, 303, 307, 308):
+                        loc = (cur_resp.headers.get("location") or "").strip()
+                        if not loc:
+                            break
+                        next_u = urljoin(req_url, loc)
+                        req_url = await validate_external_url_async(
+                            next_u,
+                            allowed_domains=settings.allowedDomains or None,
+                            blocked_domains=settings.blockedDomains or None,
+                            dns_resolver=self.resolver._dns_resolver,
+                            resolve_dns=self.resolver._resolve_dns,
+                        )
+                        continue
+                    resp = cur_resp
+                    break
+
+                if resp is None:
+                    raise RuntimeError("HTTP index redirect chain missing target.")
+
+                if resp.status_code in (403, 405, 501):
+                    propfind_body = (
+                        '<?xml version="1.0" encoding="utf-8"?>'
+                        '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/>'
+                        "<d:getcontenttype/><d:getcontentlength/></d:prop></d:propfind>"
+                    )
+                    resp = await client.request(
+                        "PROPFIND",
+                        req_url,
+                        headers={
+                            **_CATALOG_FETCH_HEADERS,
+                            "Depth": "1",
+                            "Content-Type": "application/xml; charset=utf-8",
+                        },
+                        content=propfind_body,
+                    )
+
+                if resp.status_code not in (200, 207):
+                    if depth == 0:
+                        raise RuntimeError(f"HTTP index returned HTTP {resp.status_code}")
+                    continue
+
+                raw_bytes = resp.content
+                if len(raw_bytes) > MAX_REMOTE_CATALOG_BYTES:
+                    if depth == 0:
+                        raise RuntimeError("HTTP index exceeds 16 MB safety limit.")
+                    continue
+                body_text = raw_bytes.decode("utf-8-sig", errors="replace")
+                effective_base = self._normalize_http_dir_base(req_url)
+                current_dir_path = urlsplit(effective_base).path or "/"
+                ct = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+                head_low = body_text.lstrip()[:512].lower()
+                is_xml = "xml" in ct or "<d:multistatus" in head_low or "<multistatus" in head_low
+
+                if is_xml:
+                    subdirs, files = self._parse_webdav_propfind_xml(
+                        body_text,
+                        dir_base=effective_base,
+                        root_origin=root_origin,
+                        root_path=root_path,
+                        current_dir_path=current_dir_path,
+                    )
+                else:
+                    subdirs, files = self._parse_html_directory_links(
+                        body_text,
+                        dir_base=effective_base,
+                        root_origin=root_origin,
+                        root_path=root_path,
+                        current_dir_path=current_dir_path,
+                    )
+
+                if depth < _HTTP_INDEX_MAX_DEPTH:
+                    for sd in subdirs:
+                        if sd not in visited_dirs:
+                            queue.append((sd, depth + 1))
+
+                # Index subtitles in this directory by exact stem and language-stripped stem
+                sub_by_stem: dict[str, tuple[int, str]] = {}
+                media_files: list[str] = []
+                for f_url in files:
+                    fpath_low = urlsplit(f_url).path.lower()
+                    fname = fpath_low.rsplit("/", 1)[-1]
+                    matched_sub_ext = next((e for e in DEFAULT_SUBTITLE_EXTENSIONS if fname.endswith(e)), "")
+                    if matched_sub_ext:
+                        stem = unquote(fname)[: -len(matched_sub_ext)].lower()
+                        prio = sub_prio[matched_sub_ext]
+                        for cand_stem in (stem, _SUBTITLE_LANG_SUFFIX_RE.sub("", stem)):
+                            if not cand_stem:
+                                continue
+                            prev = sub_by_stem.get(cand_stem)
+                            if prev is None or prio < prev[0]:
+                                sub_by_stem[cand_stem] = (prio, f_url)
+                    elif fpath_low.endswith(video_exts) or fpath_low.endswith(audio_exts):
+                        media_files.append(f_url)
+
+                for m_url in media_files:
+                    valid_media = self._validate_derived_url(m_url, settings)
+                    if not valid_media or valid_media in seen_media_urls:
+                        continue
+                    seen_media_urls.add(valid_media)
+
+                    raw_name = unquote(urlsplit(valid_media).path.rsplit("/", 1)[-1])
+                    stem_display = raw_name.rsplit(".", 1)[0] if "." in raw_name else raw_name
+                    stem_key = stem_display.lower()
+
+                    sub_url = ""
+                    sub_match = sub_by_stem.get(stem_key)
+                    if sub_match is not None:
+                        sub_url = self._validate_derived_url(sub_match[1], settings) or ""
+
+                    media_type: MediaType = (
+                        source.mediaTypeOverride
+                        or detect_media_type_from_url(valid_media, settings.defaults.audioExtensions)
+                        or "video"
+                    )
+                    clean_title = stem_display.replace("_", " ").strip() or raw_name
+                    s_name, s_season, s_ep = extract_series_episode_info(clean_title)
+                    rel_dir = current_dir_path[len(root_path) :].strip("/")
+                    subtitle_txt = unquote(rel_dir)[:160] if rel_dir else ""
+
+                    results.append(
+                        ServerListEntrySource(
+                            url=valid_media,
+                            title=clean_title[:160],
+                            subtitle=subtitle_txt,
+                            duration=0.0,
+                            mediaType=media_type,
+                            preferredBackend=source.preferredBackend,
+                            thumbnailUrl="",
+                            hasSubtitles=bool(sub_url),
+                            subtitleUrl=sub_url[:2048],
+                            seriesName=s_name,
+                            seasonNumber=s_season,
+                            episodeNumber=s_ep,
+                        )
+                    )
+                    if len(results) >= limit_cap:
+                        break
+        finally:
+            if own_client:
+                await client.aclose()
+
+        return results[:limit_cap]
+
+    async def _fetch_peertube(
+        self,
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+    ) -> list[ServerListEntrySource]:
+        assert source.sourceUrl is not None
+        validated = await validate_external_url_async(
+            source.sourceUrl.strip(),
+            allowed_domains=settings.allowedDomains or None,
+            blocked_domains=settings.blockedDomains or None,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
+        )
+        parts = urlsplit(validated)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        path = (parts.path or "").rstrip("/")
+
+        if "/api/v1/" in path.lower():
+            endpoint = urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+            existing_params = dict(parse_qsl(parts.query, keep_blank_values=True))
+        else:
+            existing_params = {}
+            chan_match = re.match(r"^/(?:c|video-channels)/([^/]+)", path, re.IGNORECASE)
+            pl_match = re.match(r"^/(?:w/p|video-playlists)/([^/]+)", path, re.IGNORECASE)
+            if chan_match:
+                handle = quote(chan_match.group(1), safe="")
+                endpoint = f"{origin}/api/v1/video-channels/{handle}/videos"
+            elif pl_match:
+                pl_id = quote(pl_match.group(1), safe="")
+                endpoint = f"{origin}/api/v1/video-playlists/{pl_id}/videos"
+            else:
+                endpoint = f"{origin}/api/v1/videos"
+
+        limit_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        results: list[ServerListEntrySource] = []
+        seen_urls: set[str] = set()
+        start = 0
+        page_size = min(100, limit_cap)
+
+        try:
+            for _page in range(500):
+                if len(results) >= limit_cap:
+                    break
+                params = dict(existing_params)
+                params["start"] = str(start)
+                params["count"] = str(min(page_size, limit_cap - len(results)))
+                req_url = f"{endpoint}?{urlencode(params)}"
+                _, body = await self._fetch_remote_catalog_text(
+                    req_url,
+                    settings,
+                    accept="application/json",
+                    label="PeerTube API",
+                    http_client=client,
+                )
+                payload = json.loads(body)
+                if not isinstance(payload, dict):
+                    break
+                raw_items = payload.get("data")
+                if not isinstance(raw_items, list) or not raw_items:
+                    break
+
+                for raw_item in raw_items:
+                    if not isinstance(raw_item, dict):
+                        continue
+                    video_obj = raw_item.get("video") if isinstance(raw_item.get("video"), dict) else raw_item
+                    if not isinstance(video_obj, dict):
+                        continue
+
+                    cand_url = ""
+                    files = video_obj.get("files")
+                    if isinstance(files, list) and files:
+                        best_res = -1
+                        for fobj in files:
+                            if not isinstance(fobj, dict):
+                                continue
+                            f_url = str(fobj.get("fileUrl") or fobj.get("fileDownloadUrl") or "").strip()
+                            if not f_url:
+                                continue
+                            res_obj = fobj.get("resolution")
+                            res_id = int(res_obj.get("id") or 0) if isinstance(res_obj, dict) and str(res_obj.get("id") or "").isdigit() else 0
+                            if res_id <= 1080 and res_id >= best_res:
+                                best_res = res_id
+                                cand_url = f_url
+                            elif not cand_url:
+                                cand_url = f_url
+                    if not cand_url and isinstance(video_obj.get("streamingPlaylists"), list):
+                        for sp in video_obj["streamingPlaylists"]:
+                            if isinstance(sp, dict) and sp.get("playlistUrl"):
+                                cand_url = str(sp["playlistUrl"]).strip()
+                                break
+                    if not cand_url:
+                        cand_url = str(video_obj.get("url") or "").strip()
+                    if not cand_url:
+                        short_uuid = str(video_obj.get("shortUUID") or "").strip()
+                        uuid_val = str(video_obj.get("uuid") or "").strip()
+                        if short_uuid:
+                            cand_url = f"{origin}/w/{quote(short_uuid, safe='')}"
+                        elif uuid_val:
+                            cand_url = f"{origin}/videos/watch/{quote(uuid_val, safe='')}"
+                    if cand_url and "://" not in cand_url:
+                        cand_url = urljoin(origin, cand_url)
+
+                    valid_url = self._validate_derived_url(cand_url, settings)
+                    if not valid_url or valid_url in seen_urls:
+                        continue
+                    seen_urls.add(valid_url)
+
+                    title = str(video_obj.get("name") or video_obj.get("title") or valid_url).strip()
+                    dur_seconds = _parse_media_duration(video_obj.get("duration"))
+                    is_live = bool(video_obj.get("isLive"))
+                    media_type: MediaType = source.mediaTypeOverride or ("live" if is_live else "video")
+
+                    chan_obj = video_obj.get("channel") if isinstance(video_obj.get("channel"), dict) else {}
+                    acct_obj = video_obj.get("account") if isinstance(video_obj.get("account"), dict) else {}
+                    cat_obj = video_obj.get("category") if isinstance(video_obj.get("category"), dict) else {}
+                    chan_name = str(
+                        chan_obj.get("displayName")
+                        or chan_obj.get("name")
+                        or acct_obj.get("displayName")
+                        or acct_obj.get("name")
+                        or ""
+                    ).strip()
+                    cat_label = str(cat_obj.get("label") or "").strip()
+                    if cat_label.lower() == "unknown":
+                        cat_label = ""
+                    sub_parts = [p for p in (chan_name[:70], cat_label[:50], _format_duration_minutes(dur_seconds)) if p]
+
+                    raw_thumb = str(
+                        video_obj.get("thumbnailUrl")
+                        or video_obj.get("thumbnailPath")
+                        or video_obj.get("previewPath")
+                        or ""
+                    ).strip()
+                    resolved_thumb = _resolve_catalog_thumb_url(raw_thumb, origin)
+                    thumb_url = self._validate_derived_url(resolved_thumb, settings) if resolved_thumb else ""
+
+                    results.append(
+                        ServerListEntrySource(
+                            url=valid_url,
+                            title=title[:160],
+                            subtitle=" · ".join(sub_parts)[:160],
+                            duration=dur_seconds,
+                            mediaType=media_type,
+                            preferredBackend=source.preferredBackend,
+                            thumbnailUrl=(thumb_url or "")[:2048],
+                            hasSubtitles=False,
+                        )
+                    )
+                    if len(results) >= limit_cap:
+                        break
+
+                start += len(raw_items)
+                total = payload.get("total")
+                if isinstance(total, int) and start >= total:
+                    break
+                if len(raw_items) < int(params["count"]):
+                    break
+        finally:
+            if own_client:
+                await client.aclose()
+
+        return results[:limit_cap]
+
+    async def _fetch_funkwhale(
+        self,
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+    ) -> list[ServerListEntrySource]:
+        assert source.sourceUrl is not None
+        validated = await validate_external_url_async(
+            source.sourceUrl.strip(),
+            allowed_domains=settings.allowedDomains or None,
+            blocked_domains=settings.blockedDomains or None,
+            dns_resolver=self.resolver._dns_resolver,
+            resolve_dns=self.resolver._resolve_dns,
+        )
+        parts = urlsplit(validated)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        path = (parts.path or "").rstrip("/")
+
+        if "/api/v1/" in path.lower():
+            next_url: str | None = validated
+        else:
+            chan_match = re.match(r"^/(?:library/)?channels/([^/]+)", path, re.IGNORECASE)
+            limit_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
+            page_sz = min(100, limit_cap)
+            if chan_match:
+                chan_id = quote(chan_match.group(1), safe="")
+                next_url = f"{origin}/api/v1/channels/{chan_id}/tracks/?page=1&page_size={page_sz}"
+            else:
+                next_url = f"{origin}/api/v1/tracks/?page=1&page_size={page_sz}"
+
+        limit_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
+        auth_headers = {"Authorization": f"Bearer {source.apiKey.strip()}"} if source.apiKey.strip() else None
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        results: list[ServerListEntrySource] = []
+        seen_urls: set[str] = set()
+        visited_pages: set[str] = set()
+
+        try:
+            for _page in range(500):
+                if not next_url or next_url in visited_pages or len(results) >= limit_cap:
+                    break
+                visited_pages.add(next_url)
+                _, body = await self._fetch_remote_catalog_text(
+                    next_url,
+                    settings,
+                    accept="application/json",
+                    label="Funkwhale API",
+                    http_client=client,
+                    extra_headers=auth_headers,
+                )
+                payload = json.loads(body)
+                if not isinstance(payload, dict):
+                    break
+                raw_tracks = payload.get("results")
+                if not isinstance(raw_tracks, list) or not raw_tracks:
+                    break
+
+                for track in raw_tracks:
+                    if not isinstance(track, dict):
+                        continue
+                    uploads = track.get("uploads")
+                    first_upload = uploads[0] if isinstance(uploads, list) and uploads and isinstance(uploads[0], dict) else {}
+                    raw_listen = str(track.get("listen_url") or first_upload.get("listen_url") or "").strip()
+                    if not raw_listen:
+                        continue
+                    if "://" not in raw_listen:
+                        raw_listen = urljoin(origin, raw_listen)
+                    valid_url = self._validate_derived_url(raw_listen, settings)
+                    if not valid_url or valid_url in seen_urls:
+                        continue
+                    seen_urls.add(valid_url)
+
+                    title = str(track.get("title") or track.get("name") or valid_url).strip()
+                    artist_obj = track.get("artist")
+                    artist_name = (
+                        str(artist_obj.get("name") or "").strip()
+                        if isinstance(artist_obj, dict)
+                        else str(track.get("artist_name") or artist_obj or "").strip()
+                    )
+                    album_obj = track.get("album") if isinstance(track.get("album"), dict) else {}
+                    album_title = str(album_obj.get("title") or "").strip()
+                    dur_seconds = _parse_media_duration(track.get("duration") or first_upload.get("duration"))
+                    sub_parts = [p for p in (artist_name[:60], album_title[:60], _format_duration_minutes(dur_seconds)) if p]
+
+                    raw_cover = ""
+                    cover_obj = album_obj.get("cover") or track.get("cover")
+                    if isinstance(cover_obj, dict):
+                        urls_map = cover_obj.get("urls") if isinstance(cover_obj.get("urls"), dict) else cover_obj
+                        for key in ("medium_square_crop", "large_square_crop", "small_square_crop", "original"):
+                            if urls_map.get(key):
+                                raw_cover = str(urls_map[key]).strip()
+                                break
+                    elif isinstance(cover_obj, str):
+                        raw_cover = cover_obj.strip()
+                    resolved_cover = _resolve_catalog_thumb_url(raw_cover, origin)
+                    thumb_url = self._validate_derived_url(resolved_cover, settings) if resolved_cover else ""
+
+                    results.append(
+                        ServerListEntrySource(
+                            url=valid_url,
+                            title=title[:160],
+                            subtitle=" · ".join(sub_parts)[:160],
+                            duration=dur_seconds,
+                            mediaType=source.mediaTypeOverride or "audio",
+                            preferredBackend=source.preferredBackend,
+                            thumbnailUrl=(thumb_url or "")[:2048],
+                            hasSubtitles=False,
+                        )
+                    )
+                    if len(results) >= limit_cap:
+                        break
+
+                raw_next = payload.get("next")
+                if isinstance(raw_next, str) and raw_next.strip():
+                    cand_next = raw_next.strip()
+                    if "://" not in cand_next:
+                        cand_next = urljoin(origin, cand_next)
+                    next_url = self._validate_derived_url(cand_next, settings)
+                else:
+                    next_url = None
+        finally:
+            if own_client:
+                await client.aclose()
+
+        return results[:limit_cap]
+
+    async def _fetch_xtream(
+        self,
+        source: ServerListSourceConfig,
+        settings: ServerSettings,
+    ) -> list[ServerListEntrySource]:
+        assert source.baseUrl is not None
+        base = (
+            await validate_external_url_async(
+                source.baseUrl.strip().rstrip("/"),
+                allowed_domains=settings.allowedDomains or None,
+                blocked_domains=settings.blockedDomains or None,
+                dns_resolver=self.resolver._dns_resolver,
+                resolve_dns=self.resolver._resolve_dns,
+            )
+        ).rstrip("/")
+
+        username = (source.username or "").strip()
+        password = source.apiKey or ""
+        safe_u = quote(username, safe="")
+        safe_p = quote(password, safe="")
+        category_id = (source.sectionId or source.parentId or "").strip()
+        limit_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
+
+        raw_types = [t.strip().lower() for t in (source.itemTypes or "Live,VOD").split(",") if t.strip()]
+        want_live = any(t in ("live", "livetv", "channels") for t in raw_types)
+        want_vod = any(t in ("vod", "movie", "movies") for t in raw_types)
+        want_series = any(t in ("series", "episode", "episodes", "shows") for t in raw_types)
+        if not (want_live or want_vod or want_series):
+            want_live = True
+            want_vod = True
+
+        own_client = self._http_client is None
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        results: list[ServerListEntrySource] = []
+        seen_urls: set[str] = set()
+
+        async def _xtream_get(action: str, extra: dict[str, str] | None = None) -> Any:
+            params: dict[str, str] = {
+                "username": username,
+                "password": password,
+                "action": action,
+            }
+            if category_id and action in ("get_live_streams", "get_vod_streams", "get_series"):
+                params["category_id"] = category_id
+            if extra:
+                params.update(extra)
+            req_url = f"{base}/player_api.php?{urlencode(params)}"
+            try:
+                resp = await client.get(
+                    req_url,
+                    headers={**_CATALOG_FETCH_HEADERS, "Accept": "application/json"},
+                )
+            except Exception as exc:
+                raise RuntimeError(f"Xtream {action} request failed: {self._strip_api_key(str(exc))}") from None
+            if resp.status_code != 200:
+                raise RuntimeError(f"Xtream {action} returned HTTP {resp.status_code}")
+            return resp.json()
+
+        try:
+            if want_live and len(results) < limit_cap:
+                live_rows = await _xtream_get("get_live_streams")
+                if isinstance(live_rows, list):
+                    for item in live_rows:
+                        if not isinstance(item, dict):
+                            continue
+                        if category_id and str(item.get("category_id") or "").strip() not in ("", category_id):
+                            continue
+                        stream_id = item.get("stream_id")
+                        if stream_id is None or str(stream_id).strip() == "":
+                            continue
+                        ext = str(item.get("container_extension") or "m3u8").strip().lstrip(".").lower()
+                        if ext not in ("m3u8", "ts"):
+                            ext = "m3u8"
+                        stream_url = f"{base}/live/{safe_u}/{safe_p}/{quote(str(stream_id), safe='')}.{ext}"
+                        if stream_url in seen_urls:
+                            continue
+                        seen_urls.add(stream_url)
+                        title = str(item.get("name") or item.get("title") or f"Live {stream_id}").strip()
+                        thumb_raw = str(item.get("stream_icon") or "").strip()
+                        thumb_url = self._validate_derived_url(thumb_raw, settings) if thumb_raw else ""
+                        results.append(
+                            ServerListEntrySource(
+                                url=stream_url,
+                                title=title[:160],
+                                subtitle="Live TV",
+                                duration=0.0,
+                                mediaType=source.mediaTypeOverride or "live",
+                                preferredBackend=source.preferredBackend,
+                                thumbnailUrl=(thumb_url or "")[:2048],
+                                hasSubtitles=False,
+                            )
+                        )
+                        if len(results) >= limit_cap:
+                            break
+
+            if want_vod and len(results) < limit_cap:
+                vod_rows = await _xtream_get("get_vod_streams")
+                if isinstance(vod_rows, list):
+                    for item in vod_rows:
+                        if not isinstance(item, dict):
+                            continue
+                        if category_id and str(item.get("category_id") or "").strip() not in ("", category_id):
+                            continue
+                        stream_id = item.get("stream_id")
+                        if stream_id is None or str(stream_id).strip() == "":
+                            continue
+                        ext = str(item.get("container_extension") or "mp4").strip().lstrip(".").lower() or "mp4"
+                        stream_url = f"{base}/movie/{safe_u}/{safe_p}/{quote(str(stream_id), safe='')}.{quote(ext, safe='')}"
+                        if stream_url in seen_urls:
+                            continue
+                        seen_urls.add(stream_url)
+                        title = str(item.get("name") or item.get("title") or f"Movie {stream_id}").strip()
+                        thumb_raw = str(item.get("stream_icon") or item.get("cover") or "").strip()
+                        thumb_url = self._validate_derived_url(thumb_raw, settings) if thumb_raw else ""
+                        results.append(
+                            ServerListEntrySource(
+                                url=stream_url,
+                                title=title[:160],
+                                subtitle="VOD",
+                                duration=0.0,
+                                mediaType=source.mediaTypeOverride or "video",
+                                preferredBackend=source.preferredBackend,
+                                thumbnailUrl=(thumb_url or "")[:2048],
+                                hasSubtitles=False,
+                            )
+                        )
+                        if len(results) >= limit_cap:
+                            break
+
+            if want_series and len(results) < limit_cap:
+                series_rows = await _xtream_get("get_series")
+                if isinstance(series_rows, list):
+                    for s_item in series_rows:
+                        if len(results) >= limit_cap:
+                            break
+                        if not isinstance(s_item, dict):
+                            continue
+                        if category_id and str(s_item.get("category_id") or "").strip() not in ("", category_id):
+                            continue
+                        series_id = s_item.get("series_id")
+                        if series_id is None or str(series_id).strip() == "":
+                            continue
+                        series_title = str(s_item.get("name") or s_item.get("title") or f"Series {series_id}").strip()
+                        series_cover = str(s_item.get("cover") or "").strip()
+                        try:
+                            s_info = await _xtream_get("get_series_info", {"series_id": str(series_id)})
+                        except Exception:
+                            continue
+                        if not isinstance(s_info, dict):
+                            continue
+                        ep_container = s_info.get("episodes")
+                        ep_pairs: list[tuple[Any, dict[str, Any]]] = []
+                        if isinstance(ep_container, dict):
+                            for season_key, ep_list in ep_container.items():
+                                if isinstance(ep_list, list):
+                                    for ep in ep_list:
+                                        if isinstance(ep, dict):
+                                            ep_pairs.append((season_key, ep))
+                        elif isinstance(ep_container, list):
+                            for ep in ep_container:
+                                if isinstance(ep, dict):
+                                    ep_pairs.append((ep.get("season"), ep))
+
+                        for season_key, ep in ep_pairs:
+                            ep_id = ep.get("id")
+                            if ep_id is None or str(ep_id).strip() == "":
+                                continue
+                            ext = str(ep.get("container_extension") or "mp4").strip().lstrip(".").lower() or "mp4"
+                            stream_url = (
+                                f"{base}/series/{safe_u}/{safe_p}/{quote(str(ep_id), safe='')}.{quote(ext, safe='')}"
+                            )
+                            if stream_url in seen_urls:
+                                continue
+                            seen_urls.add(stream_url)
+
+                            s_num = _coerce_nonneg_int(ep.get("season") if ep.get("season") is not None else season_key)
+                            e_num = _coerce_nonneg_int(ep.get("episode_num"))
+                            ep_name = str(ep.get("title") or "").strip()
+                            code = ""
+                            if s_num is not None and e_num is not None:
+                                code = f" S{s_num:02d}E{e_num:02d}"
+                            elif e_num is not None:
+                                code = f" E{e_num:02d}"
+                            full_title = f"{series_title}{code}"
+                            if ep_name and ep_name.lower() not in full_title.lower():
+                                full_title = f"{full_title} - {ep_name}"
+
+                            parsed_s_name, parsed_s_num, parsed_e_num = extract_series_episode_info(
+                                full_title,
+                                series_name=series_title,
+                                season_num=s_num,
+                                ep_num=e_num,
+                            )
+                            ep_info = ep.get("info") if isinstance(ep.get("info"), dict) else {}
+                            dur_seconds = _parse_media_duration(ep_info.get("duration_secs") or ep_info.get("duration"))
+                            ep_thumb = str(ep_info.get("movie_image") or series_cover or "").strip()
+                            thumb_url = self._validate_derived_url(ep_thumb, settings) if ep_thumb else ""
+                            sub_parts = [p for p in (f"Season {parsed_s_num}" if parsed_s_num else "", _format_duration_minutes(dur_seconds)) if p]
+
+                            results.append(
+                                ServerListEntrySource(
+                                    url=stream_url,
+                                    title=full_title[:160],
+                                    subtitle=" · ".join(sub_parts)[:160],
+                                    duration=dur_seconds,
+                                    mediaType=source.mediaTypeOverride or "video",
+                                    preferredBackend=source.preferredBackend,
+                                    thumbnailUrl=(thumb_url or "")[:2048],
+                                    hasSubtitles=False,
+                                    seriesName=parsed_s_name,
+                                    seasonNumber=parsed_s_num,
+                                    episodeNumber=parsed_e_num,
+                                )
+                            )
+                            if len(results) >= limit_cap:
+                                break
+        finally:
+            if own_client:
+                await client.aclose()
+
+        return results[:limit_cap]
 
     async def _fetch_plex_items(
         self,
@@ -2391,19 +4080,40 @@ class ServerListManager:
             parts = urlsplit(raw)
         except ValueError:
             return raw
-        if not parts.query:
+
+        netloc = parts.netloc
+        if "@" in netloc and (parts.username is not None or parts.password is not None):
+            host_port = netloc.rsplit("@", 1)[-1]
+            netloc = host_port
+
+        path = parts.path or ""
+        xtream_match = _XTREAM_STREAM_PATH_RE.match(path)
+        if xtream_match:
+            path = f"{xtream_match.group(1)}/***/***/{xtream_match.group(4)}"
+
+        new_query = parts.query
+        if parts.query:
+            params = parse_qsl(parts.query, keep_blank_values=True)
+            lower_keys = {k.lower() for k, _ in params}
+            path_low = path.lower()
+            is_subsonic_rest = "/rest/" in path_low and (
+                "u" in lower_keys and ("t" in lower_keys or "p" in lower_keys)
+            )
+            has_user_pass_query = "username" in lower_keys and (
+                "password" in lower_keys or "token" in lower_keys or "/player_api.php" in path_low
+            )
+            redact_keys = (
+                _REDACTED_QUERY_KEYS
+                | (_SUBSONIC_AUTH_KEYS if is_subsonic_rest else frozenset())
+                | ({"username"} if has_user_pass_query else frozenset())
+            )
+            if any(k.lower() in redact_keys for k, _ in params):
+                kept = [(k, v) for k, v in params if k.lower() not in redact_keys]
+                new_query = urlencode(kept, doseq=True)
+
+        if netloc == parts.netloc and path == parts.path and new_query == parts.query:
             return raw
-        params = parse_qsl(parts.query, keep_blank_values=True)
-        lower_keys = {k.lower() for k, _ in params}
-        is_subsonic_rest = "/rest/" in (parts.path or "").lower() and (
-            "u" in lower_keys and ("t" in lower_keys or "p" in lower_keys)
-        )
-        redact_keys = _REDACTED_QUERY_KEYS | (_SUBSONIC_AUTH_KEYS if is_subsonic_rest else frozenset())
-        if not any(k.lower() in redact_keys for k, _ in params):
-            return raw
-        kept = [(k, v) for k, v in params if k.lower() not in redact_keys]
-        new_query = urlencode(kept, doseq=True)
-        return urlunsplit((parts.scheme, parts.netloc, parts.path, new_query, parts.fragment))
+        return urlunsplit((parts.scheme, netloc, path, new_query, parts.fragment))
 
     @staticmethod
     def _resolve_media_type(

@@ -3021,7 +3021,7 @@ PORTAL_HTML = r"""<!doctype html>
             <form id="liveSearchForm">
               <div class="search-bar">
                 <svg class="search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
-                <input id="liveQuery" type="search" maxlength="2048" placeholder="Title, YouTube, Twitch or paste RTSP / RTMP / .ts / .m3u / webstream URL&hellip;" data-i18n-placeholder="liveQueryPlaceholder" autocomplete="off" />
+                <input id="liveQuery" type="search" maxlength="2048" placeholder="Title, YouTube, Twitch or paste RTSP / RTMP / SRT / .mpd / .ts / .m3u / .pls / webstream URL&hellip;" data-i18n-placeholder="liveQueryPlaceholder" autocomplete="off" />
                 <button id="liveSearchBtn" type="submit" class="primary" data-i18n="searchBtn">Search</button>
               </div>
               <div class="chips" role="group" aria-label="Search filters" data-i18n-aria="filterChipsAria" id="filterChips">
@@ -3100,13 +3100,13 @@ PORTAL_HTML = r"""<!doctype html>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
                 <strong data-i18n="m3uImportTitle">M3U / IPTV Playlist Import</strong>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  <input id="m3uFileInput" type="file" accept=".m3u,.m3u8,audio/x-mpegurl,application/vnd.apple.mpegurl" class="hidden" />
-                  <button id="m3uFileBtn" type="button" class="sec sm" data-i18n="btnUploadM3uFile">Upload .m3u / .m3u8</button>
-                  <button id="m3uResolveTextBtn" type="button" class="play-now sm" data-i18n="btnImportM3uText">Import #EXTM3U</button>
+                  <input id="m3uFileInput" type="file" accept=".m3u,.m3u8,.pls,.xspf,.asx,audio/x-mpegurl,application/vnd.apple.mpegurl,audio/x-scpls,application/xspf+xml,video/x-ms-asf" class="hidden" />
+                  <button id="m3uFileBtn" type="button" class="sec sm" data-i18n="btnUploadM3uFile">Upload .m3u / .pls / .xspf / .asx</button>
+                  <button id="m3uResolveTextBtn" type="button" class="play-now sm" data-i18n="btnImportM3uText">Import Playlist</button>
                   <button id="m3uClearTextBtn" type="button" class="sec sm" data-i18n="btnClear">Clear</button>
                 </div>
               </div>
-              <p class="sub" style="margin:0 0 8px 0;" data-i18n="m3uImportDesc">Paste an #EXTM3U playlist or upload a local .m3u / .m3u8 file to browse channels and send them to your VRChat room.</p>
+              <p class="sub" style="margin:0 0 8px 0;" data-i18n="m3uImportDesc">Paste an #EXTM3U, .pls, .xspf, or .asx playlist or upload a local .m3u / .m3u8 / .pls / .xspf / .asx file to browse channels and send them to your VRChat room.</p>
               <textarea id="m3uTextInput" class="m3u-textarea" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1 group-title=&quot;Live&quot;,Channel 1&#10;https://example.com/live.m3u8" data-i18n-placeholder="m3uTextPlaceholder"></textarea>
             </div>
 
@@ -3439,9 +3439,9 @@ PORTAL_HTML = r"""<!doctype html>
           pillPlayNow: "NOW",
           defaultMediaTitle: "Media",
           liveSearchHeading: "Live Search (Media Server, YouTube, Twitch, SoundCloud & Karaoke)",
-          liveSearchDesc: "Search connected Jellyfin/catalog libraries, YouTube, Twitch, SoundCloud and Karaoke directly from your phone or PC, or paste a Spotify/YouTube/Twitch/RTSP/RTMP/.ts/.m3u/webstream link to play immediately in the selected VRChat room.",
+          liveSearchDesc: "Search connected Jellyfin/catalog libraries, YouTube, Twitch, SoundCloud and Karaoke directly from your phone or PC, or paste a Spotify/YouTube/Twitch/RTSP/RTMP/SRT/.mpd/.ts/.m3u/.pls/webstream link to play immediately in the selected VRChat room.",
           searchDisabledNotice: "Public live search is currently disabled by the administrator.",
-          liveQueryPlaceholder: "Title, YouTube, Twitch or paste RTSP / RTMP / .ts / .m3u / webstream URL\u2026",
+          liveQueryPlaceholder: "Title, YouTube, Twitch or paste RTSP / RTMP / SRT / .mpd / .ts / .m3u / .pls / URL\u2026",
           searchBtn: "Search",
           filterChipsAria: "Search filters",
           statusFilterChipsAria: "Source test status filter",
@@ -3579,8 +3579,8 @@ PORTAL_HTML = r"""<!doctype html>
           errSaveFallback: "Error while saving.",
           errSubmitNetwork: "Network error while submitting.",
           relayDesc: "For one-off links without adding to the global catalog: convert a YouTube, Twitch livestream or media URL into a direct VRChat fallback link and paste it straight into the player URL field.",
-          relayUrlLabel: "Media URL (YouTube, Twitch, RTSP, RTMP, .ts or webstream)",
-          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... or rtsp://... or rtmp://... or twitch.tv/channel",
+          relayUrlLabel: "Media URL (YouTube, Twitch, RTSP, RTMP, SRT, .mpd, .ts or webstream)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... or rtsp://... or srt://... or https://.../live.mpd",
           relayPlatformLabel: "Target platform",
           platformPc: "PC (Standard / 1080p)",
           platformAndroid: "Quest / Android (HTTPS H.264)",
@@ -3637,11 +3637,11 @@ PORTAL_HTML = r"""<!doctype html>
           errPlaylistQueueAllNone: "No playable playlist tracks available to queue.",
           btnM3uImportChip: "M3U / IPTV",
           m3uImportTitle: "M3U / IPTV Playlist Import",
-          m3uImportDesc: "Paste an #EXTM3U playlist or upload a local .m3u / .m3u8 file to browse channels and send them to your VRChat room.",
+          m3uImportDesc: "Paste an #EXTM3U, .pls, .xspf, or .asx playlist or upload a local .m3u / .m3u8 / .pls / .xspf / .asx file to browse channels and send them to your VRChat room.",
           m3uTextPlaceholder: "#EXTM3U\n#EXTINF:-1 group-title=\"Live\",Channel 1\nhttps://example.com/live.m3u8",
-          btnUploadM3uFile: "Upload .m3u / .m3u8",
-          btnImportM3uText: "Import #EXTM3U",
-          errM3uEmpty: "Please paste #EXTM3U text or choose a .m3u / .m3u8 file first.",
+          btnUploadM3uFile: "Upload .m3u / .pls / .xspf / .asx",
+          btnImportM3uText: "Import Playlist",
+          errM3uEmpty: "Please paste playlist text (#EXTM3U / PLS / XSPF / ASX) or choose a .m3u / .m3u8 / .pls / .xspf / .asx file first.",
           errM3uFileRead: "Could not read the selected playlist file.",
           m3uFilterPlaceholder: "Filter channels or groups\u2026",
           m3uGroupAll: "All Groups",
@@ -3990,9 +3990,9 @@ PORTAL_HTML = r"""<!doctype html>
           pillPlayNow: "SOFORT",
           defaultMediaTitle: "Medium",
           liveSearchHeading: "Live-Suche (Medienserver, YouTube, Twitch, SoundCloud & Karaoke)",
-          liveSearchDesc: "Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube, Twitch, SoundCloud und Karaoke direkt vom Smartphone oder PC — oder füge einen Spotify-/YouTube-/Twitch-/RTSP-/RTMP-/.ts-/.m3u-/Webstream-Link direkt ein.",
+          liveSearchDesc: "Durchsuche verbundene Jellyfin-/Katalog-Bibliotheken, YouTube, Twitch, SoundCloud und Karaoke direkt vom Smartphone oder PC — oder füge einen Spotify-/YouTube-/Twitch-/RTSP-/RTMP-/SRT-/.mpd-/.ts-/.m3u-/.pls-/Webstream-Link direkt ein.",
           searchDisabledNotice: "Die öffentliche Live-Suche ist vom Administrator aktuell deaktiviert.",
-          liveQueryPlaceholder: "Titel, YouTube, Twitch oder RTSP / RTMP / .ts / .m3u / Webstream-URL einfügen\u2026",
+          liveQueryPlaceholder: "Titel, YouTube, Twitch oder RTSP / RTMP / SRT / .mpd / .ts / .m3u / .pls / URL\u2026",
           searchBtn: "Suchen",
           filterChipsAria: "Suchfilter",
           statusFilterChipsAria: "Status-Filter",
@@ -4130,8 +4130,8 @@ PORTAL_HTML = r"""<!doctype html>
           errSaveFallback: "Fehler beim Speichern.",
           errSubmitNetwork: "Netzwerkfehler beim Senden.",
           relayDesc: "Für einmalige Links ohne Eintrag im globalen Katalog: wandle hier eine YouTube-, Twitch-Livestream- oder Medien-URL in einen direkten VRChat-Fallback-Link um und füge ihn direkt in das URL-Feld im Player ein.",
-          relayUrlLabel: "Medien-URL (YouTube, Twitch, RTSP, RTMP, .ts oder Webstream)",
-          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... oder rtsp://... oder rtmp://... oder twitch.tv/kanal",
+          relayUrlLabel: "Medien-URL (YouTube, Twitch, RTSP, RTMP, SRT, .mpd, .ts oder Webstream)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... oder rtsp://... oder srt://... oder https://.../live.mpd",
           relayPlatformLabel: "Zielplattform",
           platformPc: "PC (Standard / 1080p)",
           platformAndroid: "Quest / Android (HTTPS H.264)",
@@ -4188,11 +4188,11 @@ PORTAL_HTML = r"""<!doctype html>
           errPlaylistQueueAllNone: "Keine abspielbaren Playlist-Titel zum Einreihen verfügbar.",
           btnM3uImportChip: "M3U / IPTV",
           m3uImportTitle: "M3U / IPTV-Playlist importieren",
-          m3uImportDesc: "Füge einen #EXTM3U-Text ein oder lade eine lokale .m3u- / .m3u8-Datei hoch, um Sender zu durchsuchen und in deinen VRChat-Raum zu senden.",
+          m3uImportDesc: "Füge eine #EXTM3U-, .pls-, .xspf- oder .asx-Playlist ein oder lade eine lokale .m3u- / .m3u8- / .pls- / .xspf- / .asx-Datei hoch, um Sender zu durchsuchen und in deinen VRChat-Raum zu senden.",
           m3uTextPlaceholder: "#EXTM3U\n#EXTINF:-1 group-title=\"Live\",Sender 1\nhttps://example.com/live.m3u8",
-          btnUploadM3uFile: ".m3u / .m3u8 hochladen",
-          btnImportM3uText: "#EXTM3U importieren",
-          errM3uEmpty: "Bitte zuerst einen #EXTM3U-Text einfügen oder eine .m3u- / .m3u8-Datei wählen.",
+          btnUploadM3uFile: ".m3u / .pls / .xspf / .asx hochladen",
+          btnImportM3uText: "Playlist importieren",
+          errM3uEmpty: "Bitte zuerst Playlist-Text (#EXTM3U / PLS / XSPF / ASX) einfügen oder eine .m3u- / .m3u8- / .pls- / .xspf- / .asx-Datei wählen.",
           errM3uFileRead: "Die ausgewählte Playlist-Datei konnte nicht gelesen werden.",
           m3uFilterPlaceholder: "Sender oder Gruppe filtern\u2026",
           m3uGroupAll: "Alle Gruppen",
@@ -4541,9 +4541,9 @@ PORTAL_HTML = r"""<!doctype html>
           pillPlayNow: "今すぐ",
           defaultMediaTitle: "メディア",
           liveSearchHeading: "ライブ検索（メディアサーバー・YouTube・Twitch・SoundCloud・カラオケ）",
-          liveSearchDesc: "接続済みのJellyfin・カタログ、YouTube、Twitch、SoundCloud、カラオケをスマホやPCから検索し、Spotify・RTSP・RTMP・.ts・.m3u・Web配信URLを貼り付けてVRChatルームに即再生・キュー追加できます。",
+          liveSearchDesc: "接続済みのJellyfin・カタログ、YouTube、Twitch、SoundCloud、カラオケをスマホやPCから検索し、Spotify・RTSP・RTMP・SRT・.mpd・.ts・.m3u・.pls・Web配信URLを貼り付けてVRChatルームに即再生・キュー追加できます。",
           searchDisabledNotice: "公開ライブ検索は現在管理者により無効化されています。",
-          liveQueryPlaceholder: "タイトル・YouTube・Twitch・RTSP / RTMP / .ts / .m3u / URLを入力\u2026",
+          liveQueryPlaceholder: "タイトル・YouTube・Twitch・RTSP / RTMP / SRT / .mpd / .ts / .m3u / .pls / URL\u2026",
           searchBtn: "検索",
           filterChipsAria: "検索フィルター",
           statusFilterChipsAria: "ソース検証ステータスフィルター",
@@ -4681,8 +4681,8 @@ PORTAL_HTML = r"""<!doctype html>
           errSaveFallback: "保存中にエラーが発生しました。",
           errSubmitNetwork: "送信中にネットワークエラーが発生しました。",
           relayDesc: "グローバルカタログに追加せず一度だけ再生したいリンク向け：YouTube・Twitchライブ配信・メディアURLを直接VRChat用フォールバックリンクに変換し、プレイヤーのURL欄に貼り付けられます。",
-          relayUrlLabel: "メディアURL（YouTube・Twitch・RTSP・RTMP・.ts・Web配信）",
-          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... または rtsp://... / rtmp://... / twitch.tv/channel",
+          relayUrlLabel: "メディアURL（YouTube・Twitch・RTSP・RTMP・SRT・.mpd・.ts・Web配信）",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... または rtsp://... / srt://... / https://.../live.mpd",
           relayPlatformLabel: "対象プラットフォーム",
           platformPc: "PC（標準 / 1080p）",
           platformAndroid: "Quest / Android（HTTPS H.264）",
@@ -4739,11 +4739,11 @@ PORTAL_HTML = r"""<!doctype html>
           errPlaylistQueueAllNone: "キューに追加できるプレイリスト曲がありません。",
           btnM3uImportChip: "M3U / IPTV",
           m3uImportTitle: "M3U / IPTV プレイリスト読込",
-          m3uImportDesc: "#EXTM3U テキストを貼り付けるか、ローカルの .m3u / .m3u8 ファイルを選択してチャンネルをVRChatルームに送信できます。",
+          m3uImportDesc: "#EXTM3U・.pls・.xspf・.asx プレイリストを貼り付けるか、ローカルの .m3u / .m3u8 / .pls / .xspf / .asx ファイルを選択してチャンネルをVRChatルームに送信できます。",
           m3uTextPlaceholder: "#EXTM3U\n#EXTINF:-1 group-title=\"Live\",Channel 1\nhttps://example.com/live.m3u8",
-          btnUploadM3uFile: ".m3u / .m3u8 をアップロード",
-          btnImportM3uText: "#EXTM3U をインポート",
-          errM3uEmpty: "先に #EXTM3U テキストを貼り付けるか、.m3u / .m3u8 ファイルを選択してください。",
+          btnUploadM3uFile: ".m3u / .pls / .xspf / .asx をアップロード",
+          btnImportM3uText: "プレイリストをインポート",
+          errM3uEmpty: "先にプレイリスト（#EXTM3U / PLS / XSPF / ASX）を貼り付けるか、.m3u / .m3u8 / .pls / .xspf / .asx ファイルを選択してください。",
           errM3uFileRead: "選択したプレイリストファイルを読み込めませんでした。",
           m3uFilterPlaceholder: "チャンネル・グループで絞り込み\u2026",
           m3uGroupAll: "すべて",
@@ -5092,9 +5092,9 @@ PORTAL_HTML = r"""<!doctype html>
           pillPlayNow: "DIRECT",
           defaultMediaTitle: "Média",
           liveSearchHeading: "Recherche en direct (Serveur média, YouTube, Twitch, SoundCloud & Karaoké)",
-          liveSearchDesc: "Recherchez dans les bibliothèques Jellyfin/catalogue, YouTube, Twitch, SoundCloud et Karaoké depuis votre téléphone ou PC, ou collez un lien Spotify/YouTube/Twitch/RTSP/RTMP/.ts/.m3u/webstream pour le lancer dans votre salle VRChat.",
+          liveSearchDesc: "Recherchez dans les bibliothèques Jellyfin/catalogue, YouTube, Twitch, SoundCloud et Karaoké depuis votre téléphone ou PC, ou collez un lien Spotify/YouTube/Twitch/RTSP/RTMP/SRT/.mpd/.ts/.m3u/.pls/webstream pour le lancer dans votre salle VRChat.",
           searchDisabledNotice: "La recherche publique en direct est actuellement désactivée par l'administrateur.",
-          liveQueryPlaceholder: "Titre, YouTube, Twitch ou coller RTSP / RTMP / .ts / .m3u / URL\u2026",
+          liveQueryPlaceholder: "Titre, YouTube, Twitch ou coller RTSP / RTMP / SRT / .mpd / .ts / .m3u / .pls / URL\u2026",
           searchBtn: "Rechercher",
           filterChipsAria: "Filtres de recherche",
           statusFilterChipsAria: "Filtre de statut des sources",
@@ -5232,8 +5232,8 @@ PORTAL_HTML = r"""<!doctype html>
           errSaveFallback: "Erreur lors de l'enregistrement.",
           errSubmitNetwork: "Erreur réseau lors de l'envoi.",
           relayDesc: "Pour des liens ponctuels sans ajout au catalogue mondial : convertissez une URL YouTube, Twitch ou média en lien direct VRChat de secours et collez-le dans le champ URL du lecteur.",
-          relayUrlLabel: "URL du média (YouTube, Twitch, RTSP, RTMP, .ts ou webstream)",
-          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... ou rtsp://... / rtmp://... / twitch.tv/chaine",
+          relayUrlLabel: "URL du média (YouTube, Twitch, RTSP, RTMP, SRT, .mpd, .ts ou webstream)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... ou rtsp://... / srt://... / https://.../live.mpd",
           relayPlatformLabel: "Plateforme cible",
           platformPc: "PC (Standard / 1080p)",
           platformAndroid: "Quest / Android (HTTPS H.264)",
@@ -5290,11 +5290,11 @@ PORTAL_HTML = r"""<!doctype html>
           errPlaylistQueueAllNone: "Aucune piste de playlist disponible pour la file.",
           btnM3uImportChip: "M3U / IPTV",
           m3uImportTitle: "Importer une playlist M3U / IPTV",
-          m3uImportDesc: "Collez une playlist #EXTM3U ou importez un fichier local .m3u / .m3u8 pour parcourir les chaînes et les envoyer dans votre salle VRChat.",
+          m3uImportDesc: "Collez une playlist #EXTM3U, .pls, .xspf ou .asx ou importez un fichier local .m3u / .m3u8 / .pls / .xspf / .asx pour parcourir les chaînes et les envoyer dans votre salle VRChat.",
           m3uTextPlaceholder: "#EXTM3U\n#EXTINF:-1 group-title=\"Live\",Chaîne 1\nhttps://example.com/live.m3u8",
-          btnUploadM3uFile: "Importer .m3u / .m3u8",
-          btnImportM3uText: "Importer #EXTM3U",
-          errM3uEmpty: "Veuillez d'abord coller un texte #EXTM3U ou choisir un fichier .m3u / .m3u8.",
+          btnUploadM3uFile: "Importer .m3u / .pls / .xspf / .asx",
+          btnImportM3uText: "Importer la playlist",
+          errM3uEmpty: "Veuillez d'abord coller une playlist (#EXTM3U / PLS / XSPF / ASX) ou choisir un fichier .m3u / .m3u8 / .pls / .xspf / .asx.",
           errM3uFileRead: "Impossible de lire le fichier playlist sélectionné.",
           m3uFilterPlaceholder: "Filtrer les chaînes ou groupes\u2026",
           m3uGroupAll: "Tous les groupes",
@@ -5643,9 +5643,9 @@ PORTAL_HTML = r"""<!doctype html>
           pillPlayNow: "AHORA",
           defaultMediaTitle: "Medio",
           liveSearchHeading: "Búsqueda en vivo (Servidor multimedia, YouTube, Twitch, SoundCloud y Karaoke)",
-          liveSearchDesc: "Busca en bibliotecas Jellyfin/catálogo, YouTube, Twitch, SoundCloud y Karaoke desde tu móvil o PC, o pega un enlace de Spotify/YouTube/Twitch/RTSP/RTMP/.ts/.m3u/webstream para reproducirlo al instante en tu sala de VRChat.",
+          liveSearchDesc: "Busca en bibliotecas Jellyfin/catálogo, YouTube, Twitch, SoundCloud y Karaoke desde tu móvil o PC, o pega un enlace de Spotify/YouTube/Twitch/RTSP/RTMP/SRT/.mpd/.ts/.m3u/.pls/webstream para reproducirlo al instante en tu sala de VRChat.",
           searchDisabledNotice: "La búsqueda pública en vivo está desactivada actualmente por el administrador.",
-          liveQueryPlaceholder: "Título, YouTube, Twitch o pega RTSP / RTMP / .ts / .m3u / URL\u2026",
+          liveQueryPlaceholder: "Título, YouTube, Twitch o pega RTSP / RTMP / SRT / .mpd / .ts / .m3u / .pls / URL\u2026",
           searchBtn: "Buscar",
           filterChipsAria: "Filtros de búsqueda",
           statusFilterChipsAria: "Filtro de estado de fuentes",
@@ -5783,8 +5783,8 @@ PORTAL_HTML = r"""<!doctype html>
           errSaveFallback: "Error al guardar.",
           errSubmitNetwork: "Error de red al enviar.",
           relayDesc: "Para enlaces puntuales sin añadirlos al catálogo global: convierte una URL de YouTube, directo de Twitch o multimedia en un enlace directo alternativo para VRChat y pégalo en el campo URL del reproductor.",
-          relayUrlLabel: "URL multimedia (YouTube, Twitch, RTSP, RTMP, .ts o webstream)",
-          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... o rtsp://... / rtmp://... / twitch.tv/canal",
+          relayUrlLabel: "URL multimedia (YouTube, Twitch, RTSP, RTMP, SRT, .mpd, .ts o webstream)",
+          relayUrlPlaceholder: "https://www.youtube.com/watch?v=... o rtsp://... / srt://... / https://.../live.mpd",
           relayPlatformLabel: "Plataforma de destino",
           platformPc: "PC (Estándar / 1080p)",
           platformAndroid: "Quest / Android (HTTPS H.264)",
@@ -5841,11 +5841,11 @@ PORTAL_HTML = r"""<!doctype html>
           errPlaylistQueueAllNone: "No hay pistas de playlist disponibles para encolar.",
           btnM3uImportChip: "M3U / IPTV",
           m3uImportTitle: "Importar playlist M3U / IPTV",
-          m3uImportDesc: "Pega una playlist #EXTM3U o sube un archivo local .m3u / .m3u8 para explorar canales y enviarlos a tu sala de VRChat.",
+          m3uImportDesc: "Pega una playlist #EXTM3U, .pls, .xspf o .asx o sube un archivo local .m3u / .m3u8 / .pls / .xspf / .asx para explorar canales y enviarlos a tu sala de VRChat.",
           m3uTextPlaceholder: "#EXTM3U\n#EXTINF:-1 group-title=\"Live\",Canal 1\nhttps://example.com/live.m3u8",
-          btnUploadM3uFile: "Subir .m3u / .m3u8",
-          btnImportM3uText: "Importar #EXTM3U",
-          errM3uEmpty: "Primero pega texto #EXTM3U o elige un archivo .m3u / .m3u8.",
+          btnUploadM3uFile: "Subir .m3u / .pls / .xspf / .asx",
+          btnImportM3uText: "Importar playlist",
+          errM3uEmpty: "Primero pega una playlist (#EXTM3U / PLS / XSPF / ASX) o elige un archivo .m3u / .m3u8 / .pls / .xspf / .asx.",
           errM3uFileRead: "No se pudo leer el archivo de playlist seleccionado.",
           m3uFilterPlaceholder: "Filtrar canales o grupos\u2026",
           m3uGroupAll: "Todos los grupos",
@@ -6405,7 +6405,7 @@ PORTAL_HTML = r"""<!doctype html>
         if (spotifyUri) {
           return "https://open.spotify.com/" + spotifyUri[1].toLowerCase() + "/" + spotifyUri[2];
         }
-        if (/^(?:https?|rtsps?|rtmps?):\/\/\S+$/i.test(val)) return val;
+        if (/^(?:https?|rtsps?|rtmps?|srt|udp|rtp|mmsh?):\/\/\S+$/i.test(val)) return val;
         if (/^(?:(?:www\.|m\.)?twitch\.tv|(?:www\.|m\.|music\.)?youtube\.com|youtu\.be|(?:www\.|m\.|on\.)?soundcloud\.com|open\.spotify\.com)\/\S+$/i.test(val)) {
           return "https://" + val;
         }
@@ -6423,7 +6423,8 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function isLiveProtocolUrl(raw) {
-        return isRtspUrl(raw) || isRtmpUrl(raw);
+        var norm = normalizeMediaUrl(raw);
+        return Boolean(norm && /^(?:rtsps?|rtmps?|srt|udp|rtp|mmsh?):\/\/\S+$/i.test(norm));
       }
 
       function isMpegTsUrl(raw) {
@@ -6432,10 +6433,22 @@ PORTAL_HTML = r"""<!doctype html>
         return /\.(?:ts|m2ts|mts)(?:[?#]|$)/i.test(norm);
       }
 
+      function isDashUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm || isLiveProtocolUrl(norm)) return false;
+        return /\.mpd(?:[?#]|$)|\/manifest\(format=mpd/i.test(norm);
+      }
+
       function isM3uPlaylistUrl(raw) {
         var norm = normalizeMediaUrl(raw);
         if (!norm || isLiveProtocolUrl(norm)) return false;
         return /\.m3u(?:[?#]|$)/i.test(norm);
+      }
+
+      function isWrapperPlaylistUrl(raw) {
+        var norm = normalizeMediaUrl(raw);
+        if (!norm || isLiveProtocolUrl(norm)) return false;
+        return /\.(?:pls|xspf|asx)(?:[?#]|$)/i.test(norm);
       }
 
       function isM3u8Url(raw) {
@@ -6465,7 +6478,7 @@ PORTAL_HTML = r"""<!doctype html>
       function isImportablePlaylistUrl(raw) {
         var norm = normalizeMediaUrl(raw);
         if (!norm || isSpotifyUrl(norm) || isLiveProtocolUrl(norm)) return false;
-        if (isM3uPlaylistUrl(norm) || isM3u8Url(norm)) return true;
+        if (isM3uPlaylistUrl(norm) || isM3u8Url(norm) || isWrapperPlaylistUrl(norm)) return true;
         if (isSoundCloudUrl(norm)) {
           return /\/sets\/[^/?#]+/i.test(norm);
         }
@@ -6484,12 +6497,14 @@ PORTAL_HTML = r"""<!doctype html>
           isSpotifyUrl(norm) ||
           isYouTubeUrl(norm) ||
           isM3uPlaylistUrl(norm) ||
+          isWrapperPlaylistUrl(norm) ||
           isM3u8Url(norm) ||
+          isDashUrl(norm) ||
           isMpegTsUrl(norm)
         ) {
           return false;
         }
-        if (/\.(?:mp4|m4v|webm|mkv|mov|avi|flv|mp3|ogg|wav|flac|aac|m4a|opus)(?:[?#]|$)/i.test(norm)) {
+        if (/\.(?:mp4|m4v|webm|mkv|mov|avi|flv|wmv|ogv|3gp|mp3|ogg|wav|flac|aac|m4a|opus|wma|alac|aiff|aif|mka)(?:[?#]|$)/i.test(norm)) {
           return false;
         }
         return true;
@@ -12489,9 +12504,11 @@ PORTAL_HTML = r"""<!doctype html>
         var tracks = Array.isArray(playlistData && playlistData.tracks) ? playlistData.tracks : [];
         var rLabel = formatRoomLabel(getSelectedRoom());
         var isSc = isSoundCloudUrl(rawUrl || "");
+        var st = playlistData && playlistData.sourceType ? String(playlistData.sourceType).toLowerCase() : "";
         var isM3u = Boolean(
-          (playlistData && playlistData.sourceType === "m3u") ||
+          (st === "m3u" || st === "pls" || st === "xspf" || st === "asx") ||
           isM3uPlaylistUrl(rawUrl || "") ||
+          isWrapperPlaylistUrl(rawUrl || "") ||
           isM3u8Url(rawUrl || "") ||
           String(rawUrl || "").indexOf("#EXTM3U") === 0
         );
@@ -12958,13 +12975,19 @@ PORTAL_HTML = r"""<!doctype html>
       }
 
       function detectDirectMediaType(normUrl) {
-        if (isTwitchLiveUrl(normUrl) || isLiveProtocolUrl(normUrl) || isMpegTsUrl(normUrl) || isM3u8Url(normUrl)) {
+        if (
+          isTwitchLiveUrl(normUrl) ||
+          isLiveProtocolUrl(normUrl) ||
+          isMpegTsUrl(normUrl) ||
+          isM3u8Url(normUrl) ||
+          isDashUrl(normUrl)
+        ) {
           return "live";
         }
         if (
           isSoundCloudUrl(normUrl) ||
           isSpotifyUrl(normUrl) ||
-          /\.(?:mp3|ogg|wav|flac|aac|m4a|opus)(?:[?#]|$)/i.test(String(normUrl || ""))
+          /\.(?:mp3|ogg|wav|flac|aac|m4a|opus|wma|alac|aiff|aif|mka)(?:[?#]|$)/i.test(String(normUrl || ""))
         ) {
           return "audio";
         }
@@ -12980,7 +13003,7 @@ PORTAL_HTML = r"""<!doctype html>
           var rtsp = isRtspUrl(norm);
           var rtmp = isRtmpUrl(norm);
           var mpegts = isMpegTsUrl(norm);
-          var m3u = isM3uPlaylistUrl(norm);
+          var m3u = isM3uPlaylistUrl(norm) || isWrapperPlaylistUrl(norm);
           var webPreview = isWebStreamPreviewUrl(norm);
           var importablePlaylist = isImportablePlaylistUrl(norm);
           directTwitchBadge.classList.toggle("hidden", !twitchLive);
@@ -13074,7 +13097,7 @@ PORTAL_HTML = r"""<!doctype html>
       directPlayNowBtn.addEventListener("click", function () {
         var norm = normalizeMediaUrl(liveQuery.value);
         if (!norm) return;
-        if (isM3uPlaylistUrl(norm)) {
+        if (isM3uPlaylistUrl(norm) || isWrapperPlaylistUrl(norm)) {
           resolvePlaylistUrl(norm);
           return;
         }
@@ -13085,7 +13108,7 @@ PORTAL_HTML = r"""<!doctype html>
       directSendRoomBtn.addEventListener("click", function () {
         var norm = normalizeMediaUrl(liveQuery.value);
         if (!norm) return;
-        if (isM3uPlaylistUrl(norm)) {
+        if (isM3uPlaylistUrl(norm) || isWrapperPlaylistUrl(norm)) {
           resolvePlaylistUrl(norm);
           return;
         }
@@ -13098,7 +13121,13 @@ PORTAL_HTML = r"""<!doctype html>
           ? String(ev.clipboardData.getData("text/plain") || "")
           : "";
         if (!clip) return;
-        if (/^#EXTM3U\b/im.test(clip) || (/^#EXTINF:/im.test(clip) && clip.indexOf("\n") !== -1)) {
+        if (
+          /^#EXTM3U\b/im.test(clip) ||
+          (/^#EXTINF:/im.test(clip) && clip.indexOf("\n") !== -1) ||
+          /^\s*\[playlist\]/im.test(clip) ||
+          /<asx\b/i.test(clip) ||
+          (/<playlist\b/i.test(clip) && /<tracklist\b/i.test(clip))
+        ) {
           if (typeof ev.preventDefault === "function") ev.preventDefault();
           if (m3uImportPanel) m3uImportPanel.classList.remove("hidden");
           if (m3uImportToggleBtn) {

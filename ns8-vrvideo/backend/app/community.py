@@ -63,10 +63,35 @@ def sanitize_text(value: str | None, max_len: int) -> str:
     return collapsed[:max_len]
 
 
+def _canonical_clean_url(
+    scheme: str,
+    host: str,
+    path: str,
+    query: str,
+    *,
+    strip_query_keys: frozenset[str] = frozenset(),
+) -> str:
+    norm_path = path.rstrip("/") or "/"
+    if query and strip_query_keys:
+        kept_params = [
+            (k, v)
+            for k, v in parse_qsl(query, keep_blank_values=False)
+            if k.lower() not in strip_query_keys and not k.lower().startswith("utm_")
+        ]
+        kept_params.sort()
+        norm_query = f"?{urlencode(kept_params, doseq=True)}" if kept_params else ""
+    elif query:
+        norm_query = f"?{query}"
+    else:
+        norm_query = ""
+    return f"{scheme}://{host}{norm_path}{norm_query}"
+
+
 def canonical_dedupe_key(url: str) -> str:
-    """Normalize a URL (including YouTube ID variants) for deduplication."""
+    """Normalize a URL (including YouTube, SoundCloud, Bandcamp, Mixcloud, Archive, Rumble, Odysee, PeerTube) for deduplication."""
     parsed = urlparse(url.strip())
-    host = (parsed.hostname or "").lower()
+    scheme = (parsed.scheme or "https").lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
     path = parsed.path or ""
 
     if host in ("youtu.be", "www.youtu.be"):
@@ -85,19 +110,32 @@ def canonical_dedupe_key(url: str) -> str:
 
     if host in ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"):
         canon_host = "on.soundcloud.com" if host == "on.soundcloud.com" else "soundcloud.com"
-        norm_path = path.rstrip("/") or "/"
-        kept_params = [
-            (k, v)
-            for k, v in parse_qsl(parsed.query, keep_blank_values=False)
-            if k.lower() not in ("si", "ref") and not k.lower().startswith("utm_")
-        ]
-        kept_params.sort()
-        query = f"?{urlencode(kept_params, doseq=True)}" if kept_params else ""
-        return f"https://{canon_host}{norm_path}{query}"
+        return _canonical_clean_url("https", canon_host, path, parsed.query, strip_query_keys=frozenset({"si", "ref"}))
 
-    norm_path = path.rstrip("/") or "/"
-    query = f"?{parsed.query}" if parsed.query else ""
-    return f"{parsed.scheme.lower()}://{host}{norm_path}{query}"
+    if host == "bandcamp.com" or host.endswith(".bandcamp.com"):
+        return _canonical_clean_url("https", host, path, parsed.query, strip_query_keys=frozenset({"from", "ref", "search_item_id"}))
+
+    if host in ("mixcloud.com", "www.mixcloud.com", "m.mixcloud.com"):
+        return _canonical_clean_url("https", "mixcloud.com", path, parsed.query, strip_query_keys=frozenset({"si", "ref"}))
+
+    if host in ("archive.org", "www.archive.org"):
+        return _canonical_clean_url("https", "archive.org", path, parsed.query, strip_query_keys=frozenset({"ref"}))
+
+    if host in ("rumble.com", "www.rumble.com"):
+        return _canonical_clean_url("https", "rumble.com", path, parsed.query, strip_query_keys=frozenset({"ref", "e9s"}))
+
+    if host in ("odysee.com", "www.odysee.com"):
+        return _canonical_clean_url("https", "odysee.com", path, parsed.query, strip_query_keys=frozenset({"r", "ref"}))
+
+    if (
+        host in ("video.blender.org", "framatube.org", "peertube.tv", "tilvids.com")
+        or host.startswith(("peertube.", "www."))
+        or path.startswith(("/w/", "/videos/watch/"))
+    ):
+        canon_host = host[4:] if host.startswith("www.") and len(host) > 4 else host
+        return _canonical_clean_url(scheme, canon_host, path, parsed.query, strip_query_keys=frozenset({"start", "ref"}))
+
+    return _canonical_clean_url(scheme, host, path, parsed.query)
 
 
 def default_title_from_url(url: str) -> str:

@@ -59,6 +59,7 @@ from .branding_atlas import (
 from .branding_store import DiskBrandingStore
 from .catalog import CatalogManager
 from .catalog_validator import (
+    _PRIVATE_SERVER_KINDS,
     VALID_REPORT_FORMATS,
     VALID_REPORT_STATUSES,
     CatalogSourceValidator,
@@ -120,6 +121,7 @@ from .moderation_store import (
     ModerationError,
     resolve_effective_moderation,
 )
+from .playlist_parsers import detect_playlist_format
 from .portal_html import PORTAL_HTML
 from .profiles import ProfileError, WorldProfile, WorldProfileManager
 from .radio import (
@@ -135,10 +137,12 @@ from .resolver import (
     MediaResolver,
     ResolvedStream,
     infer_media_type_hint,
+    is_dash_url,
     is_direct_media_url,
     is_live_protocol_url,
     is_m3u_playlist_url,
     is_mpegts_url,
+    is_playlist_wrapper_url,
     validate_netscape_cookies,
 )
 from .rooms import (
@@ -158,7 +162,7 @@ from .rooms import (
 from .scheduler import EventScheduler, ScheduleEntry, ScheduleError
 from .search import LiveSearchService, redact_api_key, sanitize_search_query
 from .security import UnsafeUrlError, validate_external_url_async
-from .server_lists import ServerListManager
+from .server_lists import ServerListManager, parse_playlist_catalog
 from .spotify_bridge import (
     SpotifyBridgeError,
     SpotifyBridgeService,
@@ -208,6 +212,7 @@ _DATA_URI_IMAGE_RE = re.compile(r"^data:image/[a-z0-9.+-]+;base64,", re.IGNORECA
 class PlaylistResolveRequest(BaseModel):
     url: str | None = Field(default=None, max_length=2048)
     m3uText: str | None = Field(default=None, max_length=512_000)
+    playlistText: str | None = Field(default=None, max_length=512_000)
 
 
 class BrandingUploadRequest(BaseModel):
@@ -1200,7 +1205,7 @@ class AppRuntime:
             kind = str(src.kind or "").strip().lower()
             safe_source_url = (
                 ""
-                if kind in ("jellyfin", "plex", "subsonic")
+                if kind in _PRIVATE_SERVER_KINDS
                 else canonicalize_validation_url(src.sourceUrl or "")
             )
             metadata[src.id] = {
@@ -1719,19 +1724,20 @@ async def _maybe_live_restream_response(
     media_type: MediaType = "live",
     platform: Platform = "pc",
 ) -> Response | None:
-    """Route RTSP/RTMP, MPEG-TS, and FLV live streams through ffmpeg HLS restreamer when required."""
+    """Route RTSP/RTMP/SRT/UDP/RTP/MMS, MPEG-TS, FLV, and MPEG-DASH streams through ffmpeg HLS restreamer when required."""
     ct_clean = (content_type or "").split(";", 1)[0].strip().lower()
     is_live_proto = is_live_protocol_url(stream_url)
     is_ts_source = is_mpegts_url(stream_url) or ct_clean == "video/mp2t"
     is_flv_live = ct_clean == "video/x-flv"
-    if not (is_live_proto or is_ts_source or is_flv_live):
+    is_dash_source = is_dash_url(stream_url) or ct_clean == "application/dash+xml"
+    if not (is_live_proto or is_ts_source or is_flv_live or is_dash_source):
         return None
 
     if not runtime.settings.enableLiveRestream:
         return _error_response(
             400,
             "INVALID_URL",
-            "Live restreaming (RTSP/RTMP/MPEG-TS) is disabled on this server.",
+            "Live restreaming (RTSP/RTMP/SRT/MPEG-TS/DASH) is disabled on this server.",
         )
 
     target_h = (
@@ -1744,6 +1750,7 @@ async def _maybe_live_restream_response(
             stream_url,
             target_height=target_h,
             is_ts_source=is_ts_source,
+            is_dash_source=is_dash_source,
             settings=runtime.settings,
         )
     except TranscodeBusyError as exc:
@@ -1902,11 +1909,16 @@ async def _resolve_and_respond_media(
     pitch_semitones: int = 0,
     playback_speed: float = 1.0,
     normalize_audio: bool = False,
+    server_list_kind: str = "",
 ) -> Response:
     eff_lang = audio_lang if audio_lang and audio_lang != "auto" else runtime.settings.preferredAudioLang
     transcode_tag = ""
     resolved: ResolvedStream | None = None
-    analytics_source = classify_media_source(source_url, jellyfin_base_url=jellyfin_base_url)
+    analytics_source = classify_media_source(
+        source_url,
+        jellyfin_base_url=jellyfin_base_url,
+        server_list_kind=server_list_kind,
+    )
 
     # Normalize Jellyfin audio streams (FLAC/lossless/unknown -> 320kbps stereo MP3; MP3/M4A/AAC -> Static)
     if media_type == "audio" and jellyfin_base_url and jellyfin_item_id:
@@ -2877,6 +2889,10 @@ def create_app(
             marker in target.sourceUrl
             for marker in ("/Videos/", "/Audio/", "/Items/", "/library/parts/", "/rest/stream")
         )
+        list_kind = next(
+            (s.kind for s in runtime.server_list_sources if s.id == target.listId),
+            "",
+        )
         return await _resolve_and_respond_media(
             runtime,
             request,
@@ -2891,6 +2907,7 @@ def create_app(
             jellyfin_item_id=target.jellyfinItemId,
             jellyfin_api_key=target.jellyfinApiKey,
             media_source=target.mediaSource,
+            server_list_kind=list_kind,
         )
 
     @app.api_route("/api/v1/m/{platform}/{slot}", methods=["GET", "HEAD"])
@@ -3008,10 +3025,77 @@ def create_app(
     # Subtitles (v1.5): Compact JSON cues (<=2500 cues, <=180KB)
     # ------------------------------------------------------------------
 
+    async def _resolve_slot_subtitles(
+        *,
+        source_url: str,
+        eff_lang: str,
+        cache_key: str,
+        jellyfin_api_key: str = "",
+        jellyfin_item_id: str = "",
+        title: str = "",
+        artist: str = "",
+        duration: float = 0.0,
+        media_type: str = "",
+        explicit_subtitle_url: str = "",
+        item_subtitle_url: str = "",
+    ) -> dict[str, Any]:
+        explicit_sidecar = explicit_subtitle_url.strip()
+        item_sidecar = item_subtitle_url.strip()
+
+        if explicit_sidecar:
+            try:
+                return await runtime.subtitle_manager.extract_from_sidecar_url(
+                    explicit_sidecar,
+                    runtime.settings,
+                    preferred_lang=eff_lang,
+                    label=title,
+                    source="sidecar",
+                )
+            except SubtitleError as exc:
+                if exc.status_code in (400, 413):
+                    raise
+
+        if item_sidecar and not jellyfin_item_id:
+            try:
+                return await runtime.subtitle_manager.extract_from_sidecar_url(
+                    item_sidecar,
+                    runtime.settings,
+                    preferred_lang=eff_lang,
+                    label=title,
+                    source="sidecar",
+                )
+            except SubtitleError as exc:
+                if exc.status_code in (400, 413):
+                    raise
+
+        try:
+            return await runtime.subtitle_manager.get_subtitles_for_url(
+                source_url,
+                preferred_lang=eff_lang,
+                settings=runtime.settings,
+                cache_key=cache_key,
+                jellyfin_api_key=jellyfin_api_key,
+                title=title,
+                artist=artist,
+                duration=duration,
+                media_type=media_type,
+            )
+        except SubtitleError as exc:
+            if exc.status_code not in (400, 413) and item_sidecar and jellyfin_item_id:
+                return await runtime.subtitle_manager.extract_from_sidecar_url(
+                    item_sidecar,
+                    runtime.settings,
+                    preferred_lang=eff_lang,
+                    label=title,
+                    source="sidecar",
+                )
+            raise
+
     @app.get("/api/v1/subs/{slot}.json")
     async def get_catalog_subtitles(
         slot: int,
         lang: str = Query(default="auto", max_length=16),
+        subtitleUrl: str = Query(default="", max_length=2048),
     ) -> JSONResponse:
         if not runtime.settings.enableSubtitles:
             return _error_response(403, "INVALID_URL", "Subtitles are disabled on this server.")
@@ -3022,16 +3106,18 @@ def create_app(
             return _error_response(404, "SLOT_NOT_FOUND", f"Slot {slot} is not assigned.")
         eff_lang = lang if lang and lang != "auto" else runtime.settings.preferredAudioLang
         try:
-            payload = await runtime.subtitle_manager.get_subtitles_for_url(
-                target.sourceUrl,
-                preferred_lang=eff_lang,
-                settings=runtime.settings,
+            payload = await _resolve_slot_subtitles(
+                source_url=target.sourceUrl,
+                eff_lang=eff_lang,
                 cache_key=f"cat:{slot}:{target.sourceId}",
                 jellyfin_api_key=target.jellyfinApiKey,
+                jellyfin_item_id=target.jellyfinItemId,
                 title=target.title,
                 artist=target.artist,
                 duration=target.duration,
                 media_type=target.mediaType,
+                explicit_subtitle_url=subtitleUrl,
+                item_subtitle_url=target.subtitleUrl,
             )
         except SubtitleError as exc:
             code: ErrorCode = (
@@ -3046,6 +3132,7 @@ def create_app(
     async def get_server_list_subtitles(
         slot: int,
         lang: str = Query(default="auto", max_length=16),
+        subtitleUrl: str = Query(default="", max_length=2048),
     ) -> JSONResponse:
         if not runtime.settings.enableSubtitles:
             return _error_response(403, "INVALID_URL", "Subtitles are disabled on this server.")
@@ -3060,16 +3147,18 @@ def create_app(
             return _error_response(404, "SLOT_NOT_FOUND", f"Server list slot {slot} is not assigned.")
         eff_lang = lang if lang and lang != "auto" else runtime.settings.preferredAudioLang
         try:
-            payload = await runtime.subtitle_manager.get_subtitles_for_url(
-                target.sourceUrl,
-                preferred_lang=eff_lang,
-                settings=runtime.settings,
+            payload = await _resolve_slot_subtitles(
+                source_url=target.sourceUrl,
+                eff_lang=eff_lang,
                 cache_key=f"sl:{slot}:{target.listId}:{target.jellyfinItemId}",
                 jellyfin_api_key=target.jellyfinApiKey,
+                jellyfin_item_id=target.jellyfinItemId,
                 title=target.title,
                 artist=target.subtitle if target.mediaType == "audio" else "",
                 duration=target.duration,
                 media_type=target.mediaType,
+                explicit_subtitle_url=subtitleUrl,
+                item_subtitle_url=target.subtitleUrl,
             )
         except SubtitleError as exc:
             code: ErrorCode = (
@@ -3084,6 +3173,7 @@ def create_app(
     async def get_dynamic_slot_subtitles(
         slot: int,
         lang: str = Query(default="auto", max_length=16),
+        subtitleUrl: str = Query(default="", max_length=2048),
     ) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
@@ -3109,15 +3199,15 @@ def create_app(
             )
         eff_lang = lang if lang and lang != "auto" else runtime.settings.preferredAudioLang
         try:
-            payload = await runtime.subtitle_manager.get_subtitles_for_url(
-                target.source_url,
-                preferred_lang=eff_lang,
-                settings=runtime.settings,
+            payload = await _resolve_slot_subtitles(
+                source_url=target.source_url,
+                eff_lang=eff_lang,
                 cache_key=f"dyn:{slot}:{target.room}:{target.seq}",
                 title=target.title,
                 artist=target.artist,
                 duration=target.duration,
                 media_type=target.media_type,
+                explicit_subtitle_url=subtitleUrl,
             )
         except SubtitleError as exc:
             code: ErrorCode = (
@@ -3161,7 +3251,7 @@ def create_app(
             return _error_response(429, "RATE_LIMITED", "Playlist resolve rate limit exceeded. Please retry shortly.")
 
         raw_url = (body.url or "").strip()
-        raw_m3u = (body.m3uText or "").strip()
+        raw_m3u = (body.m3uText or body.playlistText or "").strip()
         if not raw_url and not raw_m3u:
             return _error_response(400, "INVALID_URL", "Either 'url' or 'm3uText' must be provided.")
 
@@ -3197,20 +3287,57 @@ def create_app(
             runtime._playlist_cache.move_to_end(cache_key)
             return JSONResponse(content=cached[1], headers={"Cache-Control": "no-store"})
 
-        is_m3u_url = bool(
+        is_wrapper_or_m3u_url = bool(
             validated_url
-            and (is_m3u_playlist_url(validated_url) or (urlparse(validated_url).path or "").lower().endswith(".m3u8"))
+            and (
+                is_m3u_playlist_url(validated_url)
+                or is_playlist_wrapper_url(validated_url)
+                or (urlparse(validated_url).path or "").lower().endswith(".m3u8")
+            )
         )
-        max_items = MAX_M3U_RESOLVE_ITEMS if (raw_m3u or is_m3u_url) else MAX_PLAYLIST_RESOLVE_ITEMS
+        max_items = MAX_M3U_RESOLVE_ITEMS if (raw_m3u or is_wrapper_or_m3u_url) else MAX_PLAYLIST_RESOLVE_ITEMS
+        detected_fmt = detect_playlist_format(validated_url, raw_m3u)
 
         try:
             if raw_m3u:
-                entries = await runtime.resolver.expand_m3u_playlist_text(
-                    raw_m3u,
-                    runtime.settings,
-                    base_url=validated_url,
-                    max_items=max_items,
-                )
+                if detected_fmt in ("pls", "xspf", "asx"):
+                    from .models import PlaylistEntrySource
+
+                    try:
+                        parsed_wrapper = parse_playlist_catalog(
+                            raw_m3u,
+                            url_or_ct=validated_url,
+                            audio_extensions=runtime.settings.defaults.audioExtensions,
+                            max_items=max_items,
+                            allow_live_schemes=True,
+                            base_url=validated_url,
+                            resolve_dns=runtime.resolver._resolve_dns,
+                            dns_resolver=runtime.resolver._dns_resolver,
+                            allowed_domains=runtime.settings.allowedDomains or None,
+                            blocked_domains=runtime.settings.blockedDomains or None,
+                        )
+                    except ValueError as exc:
+                        return _error_response(400, "INVALID_URL", str(exc))
+                    entries = [
+                        PlaylistEntrySource(
+                            url=e.url,
+                            title=e.title,
+                            artist=e.subtitle,
+                            duration=e.duration,
+                            mediaType=e.mediaType,
+                            preferredBackend=e.preferredBackend,
+                            thumbnailUrl=e.thumbnailUrl,
+                            hasSubtitles=e.hasSubtitles,
+                        )
+                        for e in parsed_wrapper
+                    ]
+                else:
+                    entries = await runtime.resolver.expand_m3u_playlist_text(
+                        raw_m3u,
+                        runtime.settings,
+                        base_url=validated_url,
+                        max_items=max_items,
+                    )
             else:
                 entries = await runtime.resolver.expand_playlist(
                     validated_url,
@@ -3238,11 +3365,12 @@ def create_app(
                     "thumbnailUrl": entry.thumbnailUrl,
                 }
             )
-        source_type = (
-            "m3u"
-            if (raw_m3u or is_m3u_playlist_url(validated_url) or (is_m3u_url and len(tracks) > 1))
-            else "playlist"
-        )
+        if detected_fmt in ("pls", "xspf", "asx"):
+            source_type = detected_fmt
+        elif raw_m3u or is_m3u_playlist_url(validated_url) or (is_wrapper_or_m3u_url and len(tracks) > 1):
+            source_type = "m3u"
+        else:
+            source_type = "playlist"
         response_payload: dict[str, Any] = {
             "ok": True,
             "url": validated_url,
