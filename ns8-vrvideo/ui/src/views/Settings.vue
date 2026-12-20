@@ -294,6 +294,47 @@
             />
 
             <h4 class="section-heading">
+              {{ $t("settings.section_program_mixer") }}
+            </h4>
+            <NsToggle
+              value="enableProgramMixer"
+              :label="$t('settings.enable_program_mixer')"
+              v-model="enableProgramMixer"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.enable_program_mixer_hint") }}
+            </p>
+            <NsTextInput
+              type="number"
+              min="1"
+              max="4"
+              :label="$t('settings.max_program_mixer_rooms')"
+              :helper-text="$t('settings.max_program_mixer_rooms_hint')"
+              :invalid-message="error.maxProgramMixerRooms"
+              v-model.number="maxProgramMixerRooms"
+              :disabled="
+                loading.getConfiguration ||
+                loading.configureModule ||
+                !enableProgramMixer
+              "
+              ref="maxProgramMixerRooms"
+              class="mg-bottom"
+            />
+            <NsInlineNotification
+              v-if="enableProgramMixer && Number(maxProgramMixerRooms) > 2"
+              kind="warning"
+              :title="$t('settings.program_mixer_cpu_title')"
+              :description="$t('settings.program_mixer_cpu_notice')"
+              :showCloseButton="false"
+              class="mg-bottom"
+            />
+
+            <h4 class="section-heading">
               {{ $t("settings.section_portal_remote") }}
             </h4>
             <NsToggle
@@ -2291,6 +2332,8 @@ export default {
       enableMobileTranscode: false,
       enableLiveRestream: true,
       maxConcurrentTranscodes: 2,
+      enableProgramMixer: true,
+      maxProgramMixerRooms: 2,
       preferredAudioLang: "auto",
       enablePublicSearch: true,
       enableWebRemoteRooms: true,
@@ -2386,6 +2429,7 @@ export default {
         donationUrl: "",
         playlists: "",
         radioCustom: "",
+        maxProgramMixerRooms: "",
         validatorWorkers: "",
         validatorHardTimeoutSeconds: "",
         validatorStallThresholdSeconds: "",
@@ -2540,6 +2584,18 @@ export default {
         1,
         Math.min(4, Number(cfg.maxConcurrentTranscodes) || 2)
       );
+      this.enableProgramMixer =
+        cfg.enableProgramMixer !== undefined
+          ? Boolean(cfg.enableProgramMixer)
+          : true;
+      const rawMaxMixerRooms = Number(cfg.maxProgramMixerRooms);
+      this.maxProgramMixerRooms =
+        cfg.maxProgramMixerRooms !== undefined &&
+        cfg.maxProgramMixerRooms !== null &&
+        cfg.maxProgramMixerRooms !== "" &&
+        Number.isFinite(rawMaxMixerRooms)
+          ? Math.max(1, Math.min(4, Math.round(rawMaxMixerRooms)))
+          : 2;
       this.preferredAudioLang = ["auto", "deu", "eng"].includes(
         String(cfg.preferredAudioLang || "auto").toLowerCase()
       )
@@ -2779,6 +2835,7 @@ export default {
       this.error.notice = "";
       this.error.donationUrl = "";
       this.error.playlists = "";
+      this.error.maxProgramMixerRooms = "";
       this.error.validatorWorkers = "";
       this.error.validatorHardTimeoutSeconds = "";
       this.error.validatorStallThresholdSeconds = "";
@@ -2815,6 +2872,19 @@ export default {
       }
 
       const isBlank = (v) => v === "" || v === null || v === undefined;
+      const valMaxMixerRooms = Number(this.maxProgramMixerRooms);
+      if (
+        isBlank(this.maxProgramMixerRooms) ||
+        !Number.isFinite(valMaxMixerRooms) ||
+        valMaxMixerRooms < 1 ||
+        valMaxMixerRooms > 4
+      ) {
+        this.error.maxProgramMixerRooms = this.$t(
+          "error.max_program_mixer_rooms_range"
+        );
+        this.focusElement("maxProgramMixerRooms");
+        return;
+      }
       const valWorkers = Number(this.validatorWorkers);
       if (
         isBlank(this.validatorWorkers) ||
@@ -2914,6 +2984,11 @@ export default {
         maxConcurrentTranscodes: Math.max(
           1,
           Math.min(4, Math.round(Number(this.maxConcurrentTranscodes) || 2))
+        ),
+        enableProgramMixer: Boolean(this.enableProgramMixer),
+        maxProgramMixerRooms: Math.max(
+          1,
+          Math.min(4, Math.round(valMaxMixerRooms))
         ),
         preferredAudioLang: ["auto", "deu", "eng"].includes(
           this.preferredAudioLang
@@ -3024,6 +3099,10 @@ export default {
           this.error.notice = this.$t(`error.${err.error}`);
         } else if (err.field === "playlists") {
           this.error.playlists = this.$t(`error.${err.error}`);
+        } else if (err.field === "maxProgramMixerRooms") {
+          this.error.maxProgramMixerRooms =
+            this.$t(`error.${err.error}`) ||
+            this.$t("error.max_program_mixer_rooms_range");
         } else if (err.field === "validatorWorkers") {
           this.error.validatorWorkers =
             this.$t(`error.${err.error}`) ||

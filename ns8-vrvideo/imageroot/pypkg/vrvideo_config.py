@@ -68,6 +68,8 @@ DEFAULT_SETTINGS = {
     "radioCustomStations": [],
     "enableVocalReduction": False,
     "enableLiveIngest": True,
+    "enableProgramMixer": True,
+    "maxProgramMixerRooms": 2,
     "enableAudioDsp": False,
     "enableAutoLoudnessNorm": False,
     "enableAutoDj": False,
@@ -94,6 +96,8 @@ VALIDATOR_INT_FIELDS: dict[str, tuple[int, int, int]] = {
     "validatorCheckDelayMs": (0, 5000, 250),
 }
 
+PROGRAM_MIXER_MAX_ROOMS_RANGE: tuple[int, int, int] = (1, 4, 2)
+
 
 def clamp_int_setting(value: object, minimum: int, maximum: int, default: int) -> int:
     """Coerce an integer setting value and clamp it within [minimum, maximum]."""
@@ -104,6 +108,12 @@ def clamp_int_setting(value: object, minimum: int, maximum: int, default: int) -
     except (TypeError, ValueError):
         return default
     return max(minimum, min(maximum, parsed))
+
+
+def clamp_program_mixer_rooms(value: object) -> int:
+    """Coerce and clamp maxProgramMixerRooms within [1, 4] (default 2)."""
+    minimum, maximum, default = PROGRAM_MIXER_MAX_ROOMS_RANGE
+    return clamp_int_setting(value, minimum, maximum, default)
 
 
 def sanitize_radio_custom_stations(raw_list: object, max_items: int = 32) -> list:
@@ -169,6 +179,11 @@ def read_settings() -> dict:
         data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8-sig"))
         merged = dict(DEFAULT_SETTINGS)
         merged.update(data)
+        raw_mixer = merged.get("enableProgramMixer", True)
+        merged["enableProgramMixer"] = True if raw_mixer is None else bool(raw_mixer)
+        merged["maxProgramMixerRooms"] = clamp_program_mixer_rooms(
+            merged.get("maxProgramMixerRooms", 2)
+        )
         return merged
     except (OSError, ValueError):
         return dict(DEFAULT_SETTINGS)
@@ -177,6 +192,11 @@ def read_settings() -> dict:
 def write_settings(data: dict) -> None:
     merged = dict(DEFAULT_SETTINGS)
     merged.update(data)
+    raw_mixer = merged.get("enableProgramMixer", True)
+    merged["enableProgramMixer"] = True if raw_mixer is None else bool(raw_mixer)
+    merged["maxProgramMixerRooms"] = clamp_program_mixer_rooms(
+        merged.get("maxProgramMixerRooms", 2)
+    )
     atomic_write_json(SETTINGS_FILE, merged)
 
 

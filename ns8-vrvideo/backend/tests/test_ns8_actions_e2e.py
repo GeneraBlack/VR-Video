@@ -1101,3 +1101,81 @@ def test_manage_cache_online_actions_and_offline_fail_open(tmp_path: Path) -> No
         assert bad_json["ok"] is False
         assert bad_json["offline"] is False
         assert bad_json["error"]
+
+
+def test_program_mixer_settings_roundtrip_and_clamping(tmp_path: Path) -> None:
+    tmp_home, shim_dir = _setup_shim(tmp_path)
+
+    init_res = _run_action(tmp_home, shim_dir, "create-module/20initialize")
+    assert init_res.returncode == 0, init_res.stderr
+
+    # 1. Defaults returned by get-configuration before explicit mixer settings
+    default_read = _run_action(tmp_home, shim_dir, "get-configuration/20read")
+    assert default_read.returncode == 0, default_read.stderr
+    default_cfg = json.loads(default_read.stdout)
+    assert default_cfg["enableProgramMixer"] is True
+    assert default_cfg["maxProgramMixerRooms"] == 2
+
+    # 2. Schema defines both fields with expected draft-07 bounds
+    schema = json.loads(
+        (IMAGEROOT / "actions" / "configure-module" / "validate-input.json").read_text(encoding="utf-8")
+    )
+    props = schema["properties"]
+    assert props["enableProgramMixer"] == {"type": "boolean"}
+    assert props["maxProgramMixerRooms"] == {"type": "integer", "minimum": 1, "maximum": 4}
+    validator = Draft7Validator(schema)
+    assert list(validator.iter_errors({"host": "mixer.example.com", "enableProgramMixer": False, "maxProgramMixerRooms": 4})) == []
+    assert list(validator.iter_errors({"host": "mixer.example.com", "maxProgramMixerRooms": 0}))
+    assert list(validator.iter_errors({"host": "mixer.example.com", "maxProgramMixerRooms": 9}))
+
+    # 3. Valid round-trip (False / 4) and preservation when omitted
+    valid_payload = {
+        "host": "mixer.example.com",
+        "enableProgramMixer": False,
+        "maxProgramMixerRooms": 4,
+    }
+    cfg_res = _run_action(tmp_home, shim_dir, "configure-module/20configure", stdin_data=valid_payload)
+    assert cfg_res.returncode == 0, cfg_res.stderr
+    read_cfg = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+    assert read_cfg["enableProgramMixer"] is False
+    assert read_cfg["maxProgramMixerRooms"] == 4
+
+    keep_res = _run_action(
+        tmp_home,
+        shim_dir,
+        "configure-module/20configure",
+        stdin_data={"host": "mixer.example.com"},
+    )
+    assert keep_res.returncode == 0, keep_res.stderr
+    kept_cfg = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+    assert kept_cfg["enableProgramMixer"] is False
+    assert kept_cfg["maxProgramMixerRooms"] == 4
+
+    # 4. Out-of-range values are clamped low (0 -> 1) and high (9 -> 4) on configure
+    low_payload = {
+        "host": "mixer.example.com",
+        "enableProgramMixer": True,
+        "maxProgramMixerRooms": 0,
+    }
+    assert _run_action(tmp_home, shim_dir, "configure-module/20configure", stdin_data=low_payload).returncode == 0
+    low_cfg = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+    assert low_cfg["enableProgramMixer"] is True
+    assert low_cfg["maxProgramMixerRooms"] == 1
+
+    high_payload = {
+        "host": "mixer.example.com",
+        "maxProgramMixerRooms": 9,
+    }
+    assert _run_action(tmp_home, shim_dir, "configure-module/20configure", stdin_data=high_payload).returncode == 0
+    high_cfg = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+    assert high_cfg["enableProgramMixer"] is True
+    assert high_cfg["maxProgramMixerRooms"] == 4
+
+    # 5. Out-of-range / invalid values on disk are also clamped by get-configuration/20read
+    settings_file = tmp_home / ".config" / "state" / "data" / "settings.json"
+    for raw_val, expected in ((0, 1), (9, 4), ("bad", 2), (True, 2)):
+        raw_settings = json.loads(settings_file.read_text(encoding="utf-8"))
+        raw_settings["maxProgramMixerRooms"] = raw_val
+        settings_file.write_text(json.dumps(raw_settings), encoding="utf-8")
+        clamped_read = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+        assert clamped_read["maxProgramMixerRooms"] == expected

@@ -11,6 +11,7 @@ import agent.tasks
 from vrvideo_config import (
     VALIDATOR_INT_FIELDS,
     clamp_int_setting,
+    clamp_program_mixer_rooms,
     hash_community_passcode,
     read_playlists,
     read_server_lists,
@@ -76,6 +77,7 @@ for bool_key in (
     "publishRadioCatalog",
     "enableVocalReduction",
     "enableLiveIngest",
+    "enableProgramMixer",
     "enableAudioDsp",
     "enableAutoLoudnessNorm",
     "enableAutoDj",
@@ -127,6 +129,9 @@ if "maxConcurrentTranscodes" in data:
     except (TypeError, ValueError):
         transcodes = 2
     settings["maxConcurrentTranscodes"] = max(1, min(4, transcodes))
+
+if "maxProgramMixerRooms" in data:
+    settings["maxProgramMixerRooms"] = clamp_program_mixer_rooms(data["maxProgramMixerRooms"])
 
 if "preferredAudioLang" in data:
     lang = str(data["preferredAudioLang"]).strip().lower()
