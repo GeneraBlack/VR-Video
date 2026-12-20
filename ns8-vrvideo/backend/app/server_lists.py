@@ -19,6 +19,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsp
 import httpx
 
 from . import MAX_SERVER_LIST_PAGES, MAX_SERVER_LIST_SLOTS, SERVER_LIST_PAGE_SIZE, SERVER_VERSION
+from .catalog_validator import CatalogSourceValidator, ValidationTarget, compute_validation_key
 from .models import (
     MediaType,
     ResolvedServerListTarget,
@@ -578,10 +579,12 @@ class ServerListManager:
         store: StateStore,
         resolver: MediaResolver,
         http_client: httpx.AsyncClient | None = None,
+        validator: CatalogSourceValidator | None = None,
     ) -> None:
         self.store = store
         self.resolver = resolver
         self._http_client = http_client
+        self._validator = validator
         self._lock = asyncio.Lock()
         self._revision: int = self.store.load_server_lists_revision()
         self._index: ServerListIndexPayload = ServerListIndexPayload(
@@ -613,6 +616,7 @@ class ServerListManager:
         self._web_indices_by_list: dict[str, list[int]] = {}
         self._web_index_sets_by_list: dict[str, set[int]] = {}
         self._web_lists_meta: list[dict[str, Any]] = []
+        self._web_source_kinds_by_id: dict[str, str] = {}
         self._web_total_catalog_items: int = 0
         self._web_trigrams: dict[str, set[int]] = {}
         self._web_query_cache: OrderedDict[tuple[str, str], list[int]] = OrderedDict()
@@ -643,6 +647,32 @@ class ServerListManager:
 
     def set_http_client(self, client: httpx.AsyncClient | None) -> None:
         self._http_client = client
+
+    def set_validator(self, validator: CatalogSourceValidator | None) -> None:
+        self._validator = validator
+        if validator is not None and self._web_search_targets:
+            self._sync_validation_targets()
+
+    def _sync_validation_targets(self) -> None:
+        if self._validator is None:
+            return
+        targets: list[ValidationTarget] = []
+        for target in self._web_search_targets:
+            raw_url = target.sourceUrl or target.publicSourceUrl
+            key = compute_validation_key(raw_url)
+            if not key or not raw_url:
+                continue
+            targets.append(
+                ValidationTarget(
+                    key=key,
+                    url=raw_url,
+                    title=target.title,
+                    list_id=target.listId,
+                    media_type=target.mediaType,
+                    source_kind=self._web_source_kinds_by_id.get(target.listId, ""),
+                )
+            )
+        self._validator.sync_catalog(targets)
 
     @property
     def index(self) -> ServerListIndexPayload:
@@ -703,26 +733,27 @@ class ServerListManager:
                 bucket["thumbnailUrl"] = ep_thumb_url
                 bucket["hasThumbnail"] = True
 
-            bucket["episodes"].append(
-                {
-                    "slot": slot,
-                    "listId": list_id,
-                    "sourceId": list_id,
-                    "title": title,
-                    "subtitle": subtitle,
-                    "duration": max(0.0, float(duration or 0.0)),
-                    "mediaType": media_type,
-                    "seriesName": s_name,
-                    "seasonNumber": s_season,
-                    "episodeNumber": s_ep,
-                    "url": safe_public_url,
-                    "sourceUrl": safe_public_url,
-                    "hasThumbnail": ep_has_thumb,
-                    "thumbnailUrl": ep_thumb_url,
-                    "hasSubtitles": has_subtitles,
-                    "jellyfinItemId": jellyfin_item_id,
-                }
-            )
+            ep_dict: dict[str, Any] = {
+                "slot": slot,
+                "listId": list_id,
+                "sourceId": list_id,
+                "title": title,
+                "subtitle": subtitle,
+                "duration": max(0.0, float(duration or 0.0)),
+                "mediaType": media_type,
+                "seriesName": s_name,
+                "seasonNumber": s_season,
+                "episodeNumber": s_ep,
+                "url": safe_public_url,
+                "sourceUrl": safe_public_url,
+                "hasThumbnail": ep_has_thumb,
+                "thumbnailUrl": ep_thumb_url,
+                "hasSubtitles": has_subtitles,
+                "jellyfinItemId": jellyfin_item_id,
+            }
+            if self._validator is not None:
+                ep_dict.update(self._validator.get_item_fields(safe_public_url))
+            bucket["episodes"].append(ep_dict)
 
         if self._catalog_entries:
             for source, entries in self._catalog_entries:
@@ -940,6 +971,7 @@ class ServerListManager:
         """Pre-compute API payloads, per-list index slices, and an inverted trigram search index."""
         summary_by_id = {s.id: s for s in self._index.lists}
         lists_meta: list[dict[str, Any]] = []
+        source_kinds_by_id: dict[str, str] = {}
         web_rows: list[dict[str, Any]] = []
         web_blobs: list[str] = []
         web_targets: list[ResolvedServerListTarget] = []
@@ -950,6 +982,7 @@ class ServerListManager:
 
         for source, entries in self._catalog_entries:
             total_catalog_items += len(entries)
+            source_kinds_by_id[source.id] = source.kind
             sm = summary_by_id.get(source.id)
             lists_meta.append(
                 {
@@ -1062,9 +1095,11 @@ class ServerListManager:
         self._web_indices_by_list = indices_by_list
         self._web_index_sets_by_list = index_sets_by_list
         self._web_lists_meta = lists_meta
+        self._web_source_kinds_by_id = source_kinds_by_id
         self._web_total_catalog_items = total_catalog_items
         self._web_trigrams = trigrams
         self._web_query_cache.clear()
+        self._sync_validation_targets()
 
     def _query_matching_indices(self, list_id: str, clean_q: str) -> list[int]:
         clean_list = str(list_id or "all").strip() or "all"
@@ -1155,7 +1190,7 @@ class ServerListManager:
                 if total_pages > 0 and safe_page >= total_pages:
                     safe_page = total_pages - 1
                 start = safe_page * safe_limit
-                page_rows = self._web_rows[start : start + safe_limit]
+                slice_indices = list(range(start, min(total_items, start + safe_limit)))
             else:
                 list_indices = self._web_indices_by_list.get(clean_list_id, [])
                 total_items = len(list_indices)
@@ -1163,7 +1198,7 @@ class ServerListManager:
                 if total_pages > 0 and safe_page >= total_pages:
                     safe_page = total_pages - 1
                 start = safe_page * safe_limit
-                page_rows = [self._web_rows[idx] for idx in list_indices[start : start + safe_limit]]
+                slice_indices = list(list_indices[start : start + safe_limit])
         else:
             matching = self._query_matching_indices(clean_list_id, clean_q)
             total_items = len(matching)
@@ -1171,9 +1206,22 @@ class ServerListManager:
             if total_pages > 0 and safe_page >= total_pages:
                 safe_page = total_pages - 1
             start = safe_page * safe_limit
-            page_rows = [self._web_rows[idx] for idx in matching[start : start + safe_limit]]
+            slice_indices = list(matching[start : start + safe_limit])
 
-        return {
+        if self._validator is not None:
+            page_rows = [
+                self._validator.annotate_row(
+                    self._web_rows[idx],
+                    raw_url=self._web_search_targets[idx].sourceUrl if idx < len(self._web_search_targets) else "",
+                )
+                for idx in slice_indices
+            ]
+            validation_summary: dict[str, Any] | None = self._validator.get_summary(clean_list_id)
+        else:
+            page_rows = [self._web_rows[idx] for idx in slice_indices]
+            validation_summary = None
+
+        out: dict[str, Any] = {
             "revision": self._revision,
             "page": safe_page,
             "pageSize": safe_limit,
@@ -1183,6 +1231,9 @@ class ServerListManager:
             "lists": self._web_lists_meta,
             "items": page_rows,
         }
+        if validation_summary is not None:
+            out["validationSummary"] = validation_summary
+        return out
 
     async def rebuild(
         self,

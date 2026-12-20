@@ -57,6 +57,7 @@ from .branding_atlas import (
 )
 from .branding_store import DiskBrandingStore
 from .catalog import CatalogManager
+from .catalog_validator import CatalogSourceValidator
 from .community import (
     build_community_playlist_source,
     canonical_dedupe_key,
@@ -273,8 +274,8 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.11.0 Offline Shell Service Worker */
-const CACHE_NAME = 'vrvideo-shell-v2110';
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.11.2 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v2112';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -768,6 +769,7 @@ class AppRuntime:
         scheduler: EventScheduler | None = None,
         webhook_dispatcher: DiscordWebhookDispatcher | None = None,
         profile_manager: WorldProfileManager | None = None,
+        catalog_validator: CatalogSourceValidator | None = None,
     ) -> None:
         self.store = StateStore(data_dir)
         self.updater = updater or YtdlpUpdater(ytdlp_dir)
@@ -805,6 +807,13 @@ class AppRuntime:
             dns_resolver=self.resolver._dns_resolver,
             resolve_dns=self.resolver._resolve_dns,
         )
+        self.catalog_validator = catalog_validator or CatalogSourceValidator(
+            self.store,
+            self.resolver,
+            self.transcode_manager,
+            http_client=http_client,
+        )
+        self.server_list_manager.set_validator(self.catalog_validator)
         self.hls_proxy = hls_proxy or HlsProxyStore()
         self.spotify_bridge = spotify_bridge or SpotifyBridgeService(
             http_client=http_client,
@@ -1112,11 +1121,13 @@ class AppRuntime:
             )
         self.resolver.set_http_client(self._http_client)
         self.server_list_manager.set_http_client(self._http_client)
+        self.catalog_validator.set_http_client(self._http_client)
         self.thumbnail_proxy.set_http_client(self._http_client)
         self.search_service.set_http_client(self._http_client)
         self.subtitle_manager.set_http_client(self._http_client)
         self.spotify_bridge.set_http_client(self._http_client)
         self.webhook_dispatcher.set_http_client(self._http_client)
+        self.catalog_validator.load_from_disk()
         await self.reload_from_disk(use_disk_cache=True)
         if self.enable_background_tasks:
             self._tasks.append(asyncio.create_task(self._config_watch_loop(), name="config-watch"))
@@ -1124,6 +1135,12 @@ class AppRuntime:
             self._tasks.append(asyncio.create_task(self._room_cleanup_loop(), name="room-cleanup"))
             self._tasks.append(asyncio.create_task(self._ytdlp_update_loop(), name="ytdlp-auto-update"))
             self._tasks.append(asyncio.create_task(self._scheduler_loop(), name="event-scheduler"))
+            self._tasks.append(
+                asyncio.create_task(
+                    self.catalog_validator.run_forever(lambda: self.settings),
+                    name="catalog-validator",
+                )
+            )
 
     def make_client_key(self, client_ip: str) -> str:
         """Compute an ephemeral salted RAM-only short hash of client IP (never persisted or exposed)."""
@@ -1222,6 +1239,7 @@ class AppRuntime:
             await self.resolver.shutdown()
         self.flush_community_play_counts(force=True)
         self.analytics.flush(force=True)
+        self.catalog_validator.flush_to_disk(force=False)
         await self.webhook_dispatcher.shutdown()
         await self.transcode_manager.shutdown()
         if self._http_client is not None and not self._external_http_client:
@@ -1957,6 +1975,7 @@ def create_app(
     scheduler: EventScheduler | None = None,
     webhook_dispatcher: DiscordWebhookDispatcher | None = None,
     profile_manager: WorldProfileManager | None = None,
+    catalog_validator: CatalogSourceValidator | None = None,
 ) -> FastAPI:
     resolved_data = data_dir or Path(os.environ.get("VRVIDEO_DATA_DIR", "/data/state"))
     resolved_ytdlp = ytdlp_dir or Path(os.environ.get("VRVIDEO_YTDLP_DIR", "/data/ytdlp"))
@@ -1983,6 +2002,7 @@ def create_app(
         scheduler=scheduler,
         webhook_dispatcher=webhook_dispatcher,
         profile_manager=profile_manager,
+        catalog_validator=catalog_validator,
     )
 
     @asynccontextmanager
@@ -2571,7 +2591,16 @@ def create_app(
                 page=page,
                 page_size=limit,
             ),
-            headers={"Cache-Control": "public, max-age=15"},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/v1/server-lists/validation-status")
+    async def get_server_lists_validation_status(
+        listId: str = Query(default="all", max_length=64),
+    ) -> JSONResponse:
+        return JSONResponse(
+            content=runtime.catalog_validator.get_summary(list_id=listId),
+            headers={"Cache-Control": "no-store"},
         )
 
     @app.get("/api/v1/server-lists/p/{page}.json")
@@ -3039,7 +3068,18 @@ def create_app(
             community_entries=runtime.community_entries if runtime.settings.communityEnabled else [],
             community_title=runtime.settings.communityPlaylistTitle,
         )
-        return JSONResponse(content=payload.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+        data = payload.model_dump(mode="json")
+        server_list_ids = {s.id for s in runtime.server_list_sources}
+        results_rows = data.get("results")
+        if isinstance(results_rows, list):
+            for idx, row in enumerate(results_rows):
+                if not isinstance(row, dict):
+                    continue
+                row_src = str(row.get("source") or "").lower()
+                row_sid = str(row.get("sourceId") or "")
+                if row_src in ("catalog", "jellyfin") or row_sid in server_list_ids or row_sid.startswith("karamoe"):
+                    results_rows[idx] = runtime.catalog_validator.annotate_row(row)
+        return JSONResponse(content=data, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/v1/radio/stations")
     async def list_radio_stations(
@@ -4370,6 +4410,42 @@ def create_app(
                 "alive": report["alive"],
                 "dead": report["dead"],
                 "unknown": report["unknown"],
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/server-lists/validate")
+    async def internal_validate_server_lists(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        max_checks = 25
+        list_id: str | None = None
+        force_recheck_failed = False
+        try:
+            raw_body = await request.body()
+            if raw_body.strip():
+                body = json.loads(raw_body)
+                if isinstance(body, dict):
+                    if isinstance(body.get("maxChecks"), int):
+                        max_checks = max(1, min(int(body["maxChecks"]), 200))
+                    if isinstance(body.get("listId"), str) and body["listId"].strip():
+                        list_id = body["listId"].strip()[:64]
+                    if isinstance(body.get("forceRecheckFailed"), bool):
+                        force_recheck_failed = body["forceRecheckFailed"]
+        except ValueError:
+            return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+
+        report = await runtime.catalog_validator.run_batch(
+            runtime.settings,
+            max_checks=max_checks,
+            list_id=list_id,
+            force_recheck_failed=force_recheck_failed,
+        )
+        return JSONResponse(
+            content={
+                "ok": True,
+                **report,
+                "summary": runtime.catalog_validator.get_summary(list_id or "all"),
             },
             headers={"Cache-Control": "no-store"},
         )

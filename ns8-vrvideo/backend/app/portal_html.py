@@ -2362,6 +2362,40 @@ PORTAL_HTML = r"""<!doctype html>
       border-color: var(--border);
       color: var(--muted);
     }
+    .pill.source-test {
+      gap: 5px;
+    }
+    .pill.source-test::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .pill.source-test-waiting {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(251, 191, 36, 0.36);
+      color: #fde68a;
+    }
+    .pill.source-test-waiting::before {
+      background: #fbbf24;
+    }
+    .pill.source-test-passed {
+      background: rgba(16, 185, 129, 0.20);
+      border-color: rgba(52, 211, 153, 0.44);
+      color: #6ee7b7;
+    }
+    .pill.source-test-passed::before {
+      background: #34d399;
+    }
+    .pill.source-test-failed {
+      background: rgba(239, 68, 68, 0.20);
+      border-color: rgba(248, 113, 113, 0.45);
+      color: #fca5a5;
+    }
+    .pill.source-test-failed::before {
+      background: #f87171;
+    }
     .spotify-header-card {
       display: flex;
       gap: 14px;
@@ -3153,6 +3187,7 @@ PORTAL_HTML = r"""<!doctype html>
           </div>
           <div class="radio-head-badges">
             <span id="listsCountBadge" class="pill jellyfin">0 items</span>
+            <span id="listsValidationBadge" class="pill source-test source-test-waiting hidden"></span>
             <span id="listsTargetRoomBadge" class="room-label-tag">Target: Room 01</span>
           </div>
         </div>
@@ -3709,6 +3744,7 @@ PORTAL_HTML = r"""<!doctype html>
           listsTabHeading: "Server Catalogs",
           listsTabDesc: "Browse all media catalogs configured on this server (Karaoke Mugen, IPTV/M3U, Movies, Audio & Jellyfin/Plex/Subsonic) directly from your phone.",
           listsCountBadge: "{count} items",
+          listsValidationSummary: "Source Testing: {passed} Passed \u00b7 {failed} Failed \u00b7 {waiting} Waiting",
           listsSearchPlaceholder: "Filter server catalogs (title, channel, genre)\u2026",
           listsSearchBtn: "Filter",
           listsRefreshBtn: "Refresh",
@@ -4254,6 +4290,7 @@ PORTAL_HTML = r"""<!doctype html>
           listsTabHeading: "Server-Kataloge",
           listsTabDesc: "Durchsuche alle auf diesem Server eingerichteten Kataloge (Karaoke Mugen, IPTV/M3U, Filme, Audio & Jellyfin/Plex/Subsonic) direkt vom Smartphone aus.",
           listsCountBadge: "{count} Einträge",
+          listsValidationSummary: "Quellprüfung: {passed} OK \u00b7 {failed} Fehler \u00b7 {waiting} Offen",
           listsSearchPlaceholder: "Server-Kataloge filtern (Titel, Sender, Genre)\u2026",
           listsSearchBtn: "Filtern",
           listsRefreshBtn: "Aktualisieren",
@@ -4799,6 +4836,7 @@ PORTAL_HTML = r"""<!doctype html>
           listsTabHeading: "サーバーカタログ",
           listsTabDesc: "このサーバーに設定されたメディアカタログ（Karaoke Mugen、IPTV/M3U、映画、音楽、Jellyfin/Plex/Subsonic）をスマホから直接ブラウズできます。",
           listsCountBadge: "{count}件",
+          listsValidationSummary: "ソース検査: {passed} 合格 \u00b7 {failed} 失敗 \u00b7 {waiting} 待機",
           listsSearchPlaceholder: "カタログを検索（タイトル・チャンネル・ジャンル）\u2026",
           listsSearchBtn: "検索",
           listsRefreshBtn: "更新",
@@ -5344,6 +5382,7 @@ PORTAL_HTML = r"""<!doctype html>
           listsTabHeading: "Catalogues serveur",
           listsTabDesc: "Parcourez tous les catalogues configurés sur ce serveur (Karaoke Mugen, IPTV/M3U, Films, Audio & Jellyfin/Plex/Subsonic) depuis votre téléphone.",
           listsCountBadge: "{count} éléments",
+          listsValidationSummary: "Test sources : {passed} OK \u00b7 {failed} Échec \u00b7 {waiting} Attente",
           listsSearchPlaceholder: "Filtrer les catalogues (titre, chaîne, genre)\u2026",
           listsSearchBtn: "Filtrer",
           listsRefreshBtn: "Actualiser",
@@ -5889,6 +5928,7 @@ PORTAL_HTML = r"""<!doctype html>
           listsTabHeading: "Catálogos del servidor",
           listsTabDesc: "Explora todos los catálogos configurados en este servidor (Karaoke Mugen, IPTV/M3U, Películas, Audio y Jellyfin/Plex/Subsonic) desde tu móvil.",
           listsCountBadge: "{count} elementos",
+          listsValidationSummary: "Prueba fuentes: {passed} OK \u00b7 {failed} Error \u00b7 {waiting} Esp.",
           listsSearchPlaceholder: "Filtrar catálogos (título, canal, género)\u2026",
           listsSearchBtn: "Filtrar",
           listsRefreshBtn: "Actualizar",
@@ -6507,6 +6547,7 @@ PORTAL_HTML = r"""<!doctype html>
       var radioMsg = document.getElementById("radioMsg");
       var radioResults = document.getElementById("radioResults");
       var listsCountBadge = document.getElementById("listsCountBadge");
+      var listsValidationBadge = document.getElementById("listsValidationBadge");
       var listsTargetRoomBadge = document.getElementById("listsTargetRoomBadge");
       var listsSearchForm = document.getElementById("listsSearchForm");
       var listsSearchInput = document.getElementById("listsSearchInput");
@@ -11236,6 +11277,11 @@ PORTAL_HTML = r"""<!doctype html>
         var displayTitle = code ? stripEpisodeTitlePrefix(fullTitle, seriesName) : fullTitle;
         titleLine.title = fullTitle;
         titleLine.appendChild(document.createTextNode(displayTitle));
+        var epTestPill = buildSourceTestPillElement(ep);
+        if (epTestPill) {
+          titleLine.appendChild(document.createTextNode(" "));
+          titleLine.appendChild(epTestPill);
+        }
         info.appendChild(titleLine);
 
         var metaParts = [];
@@ -11558,6 +11604,40 @@ PORTAL_HTML = r"""<!doctype html>
         renderSeriesPage();
       }
 
+      function buildSourceTestPillElement(raw) {
+        if (!raw || !raw.validationStatus) return null;
+        var st = String(raw.validationStatus).toLowerCase();
+        var cls = "pill source-test ";
+        var label = "";
+        if (st === "passed") {
+          cls += "source-test-passed";
+          label = "Passed Source Testing";
+        } else if (st === "failed") {
+          cls += "source-test-failed";
+          label = "Failed Source Testing";
+        } else if (st === "waiting") {
+          cls += "source-test-waiting";
+          label = "Waiting for Source Testing";
+        } else {
+          return null;
+        }
+        var pill = document.createElement("span");
+        pill.className = cls;
+        pill.textContent = label;
+        var tip = label;
+        var codecs = [];
+        if (raw.validationVideoCodec) codecs.push(String(raw.validationVideoCodec));
+        if (raw.validationAudioCodec) codecs.push(String(raw.validationAudioCodec));
+        if (codecs.length) {
+          tip += " (" + codecs.join(" / ") + ")";
+        }
+        if (st === "failed" && raw.validationReason) {
+          tip += ": " + String(raw.validationReason);
+        }
+        pill.title = tip;
+        return pill;
+      }
+
       function buildFlatResultCardElement(raw, rLabel, feedbackEl) {
         var cardFeedbackEl = feedbackEl || remoteMsg;
         var itemUrl = raw.url || raw.streamUrl || raw.sourceUrl || "";
@@ -11671,6 +11751,11 @@ PORTAL_HTML = r"""<!doctype html>
           durPill.className = "pill duration";
           durPill.textContent = durStr;
           badges.appendChild(durPill);
+        }
+
+        var sourceTestPill = buildSourceTestPillElement(raw);
+        if (sourceTestPill) {
+          badges.appendChild(sourceTestPill);
         }
 
         body.appendChild(badges);
@@ -11801,7 +11886,14 @@ PORTAL_HTML = r"""<!doctype html>
               url: raw.url || raw.streamUrl || raw.sourceUrl || "",
               thumbnailUrl: epThumb,
               sourceId: raw.sourceId || "",
-              jellyfinItemId: raw.jellyfinItemId || ""
+              jellyfinItemId: raw.jellyfinItemId || "",
+              validationStatus: raw.validationStatus || "",
+              validationCheckedAt: Number(raw.validationCheckedAt || 0) || 0,
+              validationHasVideo: raw.validationHasVideo,
+              validationHasAudio: raw.validationHasAudio,
+              validationVideoCodec: raw.validationVideoCodec || "",
+              validationAudioCodec: raw.validationAudioCodec || "",
+              validationReason: raw.validationReason || ""
             });
           } else {
             entries.push({ kind: "item", raw: raw });
@@ -13530,6 +13622,26 @@ PORTAL_HTML = r"""<!doctype html>
         if (listsCountBadge) {
           listsCountBadge.textContent = t("listsCountBadge", { count: total });
         }
+        if (listsValidationBadge) {
+          var vs = listsIndexData && listsIndexData.validationSummary;
+          if (vs && typeof vs.total === "number" && vs.total > 0) {
+            listsValidationBadge.classList.remove("hidden", "source-test-passed", "source-test-failed", "source-test-waiting");
+            if (vs.waiting === 0 && vs.failed === 0) {
+              listsValidationBadge.classList.add("source-test-passed");
+            } else if (vs.failed > 0 && vs.passed === 0 && vs.waiting === 0) {
+              listsValidationBadge.classList.add("source-test-failed");
+            } else {
+              listsValidationBadge.classList.add("source-test-waiting");
+            }
+            listsValidationBadge.textContent = t("listsValidationSummary", {
+              passed: Number(vs.passed || 0),
+              failed: Number(vs.failed || 0),
+              waiting: Number(vs.waiting || 0)
+            });
+          } else {
+            listsValidationBadge.classList.add("hidden");
+          }
+        }
       }
 
       function renderListsSummaryMsg() {
@@ -13630,7 +13742,14 @@ PORTAL_HTML = r"""<!doctype html>
               sourceId: it.listId || "",
               sourceName: lstMeta ? lstMeta.title : (it.listId || "Catalog"),
               thumbnailUrl: it.thumbnailUrl || ((it.hasThumbnail && typeof it.slot === "number" && it.slot >= 0) ? ("/api/v1/server-lists/thumb/" + String(it.slot) + ".jpg") : ""),
-              isKaraoke: isKm
+              isKaraoke: isKm,
+              validationStatus: it.validationStatus || "waiting",
+              validationCheckedAt: Number(it.validationCheckedAt || 0) || 0,
+              validationHasVideo: it.validationHasVideo,
+              validationHasAudio: it.validationHasAudio,
+              validationVideoCodec: it.validationVideoCodec || "",
+              validationAudioCodec: it.validationAudioCodec || "",
+              validationReason: it.validationReason || ""
             };
           listsResults.appendChild(buildFlatResultCardElement(mapped, rLabel, listsMsg));
         }
@@ -13729,8 +13848,9 @@ PORTAL_HTML = r"""<!doctype html>
           listsMsg.className = "msg info";
           listsMsg.textContent = t("listsLoading");
         }
-        if (listsPageCache[cacheKey]) {
-          applyCatalogPayload(listsPageCache[cacheKey], q, seq);
+        var cachedPage = listsPageCache[cacheKey];
+        if (cachedPage && cachedPage.body && (Date.now() - cachedPage.ts) < 15000) {
+          applyCatalogPayload(cachedPage.body, q, seq);
           return;
         }
         var url = "/api/v1/server-lists/catalog?listId=" + encodeURIComponent(activeListId)
@@ -13742,7 +13862,7 @@ PORTAL_HTML = r"""<!doctype html>
           .then(function (res) {
             if (seq !== listsSearchSeq) return;
             if (res.status >= 200 && res.status < 300 && res.body) {
-              listsPageCache[cacheKey] = res.body;
+              listsPageCache[cacheKey] = { ts: Date.now(), body: res.body };
               applyCatalogPayload(res.body, q, seq);
             } else {
               listsLastSummaryKind = "none";

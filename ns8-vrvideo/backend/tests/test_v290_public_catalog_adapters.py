@@ -215,7 +215,7 @@ def test_server_lists_m3u_and_json_presets_end_to_end_and_search(tmp_path: Path)
     )
 
     def _handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers.get("user-agent") == "VR-Video/2.11.0"
+        assert request.headers.get("user-agent") == "VR-Video/2.11.2"
         if "movies.m3u" in str(request.url):
             return httpx.Response(200, text=m3u_body)
         if "blender_open_movies" in str(request.url):

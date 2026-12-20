@@ -546,12 +546,28 @@ class TranscodeManager:
         while len(self._probe_cache) > self._max_probe_entries:
             self._probe_cache.popitem(last=False)
 
+    @staticmethod
+    def _format_safe_probe_headers(http_headers: dict[str, str] | None) -> str:
+        if not http_headers:
+            return ""
+        allowed = {"user-agent", "referer", "origin"}
+        lines: list[str] = []
+        for k, v in http_headers.items():
+            key_clean = str(k or "").strip()
+            if key_clean.lower() not in allowed:
+                continue
+            val_clean = str(v or "").replace("\r", " ").replace("\n", " ").strip()[:512]
+            if val_clean:
+                lines.append(f"{key_clean}: {val_clean}")
+        return ("\r\n".join(lines) + "\r\n") if lines else ""
+
     async def probe_url(
         self,
         url: str,
         settings: ServerSettings | None = None,
         *,
         allow_live_schemes: bool = False,
+        http_headers: dict[str, str] | None = None,
     ) -> MediaProbeResult:
         """Inspect container/codecs of an external media URL via ffprobe with 6h LRU cache."""
         active_settings = settings or ServerSettings()
@@ -567,39 +583,47 @@ class TranscodeManager:
         except UnsafeUrlError as exc:
             raise TranscodeError(str(exc), status_code=400) from exc
 
+        formatted_headers = self._format_safe_probe_headers(http_headers)
+        cache_key = f"{validated}\n{formatted_headers}" if formatted_headers else validated
+
         now = self._clock()
         self._prune_probe_cache(now)
-        hit = self._probe_cache.get(validated)
+        hit = self._probe_cache.get(cache_key)
         if hit is not None and hit[0] > now:
-            self._probe_cache.move_to_end(validated)
+            self._probe_cache.move_to_end(cache_key)
             return hit[1]
 
-        existing = self._probe_inflight.get(validated)
+        existing = self._probe_inflight.get(cache_key)
         if existing is not None:
             return await asyncio.shield(existing)
 
         async def _run() -> MediaProbeResult:
             async with self._probe_semaphore:
-                raw = await self._run_ffprobe_json(validated, allow_live_schemes=allow_live_schemes)
+                raw = await self._run_ffprobe_json(
+                    validated,
+                    allow_live_schemes=allow_live_schemes,
+                    formatted_headers=formatted_headers,
+                )
             parsed = parse_ffprobe_json(raw)
             self._prune_probe_cache(self._clock())
-            self._probe_cache[validated] = (self._clock() + self._probe_ttl_seconds, parsed)
-            self._probe_cache.move_to_end(validated)
+            self._probe_cache[cache_key] = (self._clock() + self._probe_ttl_seconds, parsed)
+            self._probe_cache.move_to_end(cache_key)
             return parsed
 
         task = asyncio.create_task(_run())
-        self._probe_inflight[validated] = task
+        self._probe_inflight[cache_key] = task
         try:
             return await asyncio.shield(task)
         finally:
-            if self._probe_inflight.get(validated) is task:
-                self._probe_inflight.pop(validated, None)
+            if self._probe_inflight.get(cache_key) is task:
+                self._probe_inflight.pop(cache_key, None)
 
     async def _run_ffprobe_json(
         self,
         validated_url: str,
         *,
         allow_live_schemes: bool = False,
+        formatted_headers: str = "",
     ) -> dict[str, Any]:
         if not self._ffprobe_path:
             raise TranscodeError("ffprobe binary is not available.", status_code=503)
@@ -620,6 +644,8 @@ class TranscodeManager:
         ]
         if scheme in ("rtsp", "rtsps"):
             cmd.extend(["-rtsp_transport", "tcp"])
+        if scheme in ("http", "https") and formatted_headers:
+            cmd.extend(["-headers", formatted_headers])
         if use_live_wl:
             cmd.extend(["-analyzeduration", "3000000", "-probesize", "3000000"])
         cmd.extend(
