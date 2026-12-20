@@ -18,6 +18,13 @@ Shader "VRVideo/ScreenVisualizer"
         _ScreenAspect ("Screen Physical Aspect (Auto Driven)", Float) = 1.777778
         _AVProTexST ("AVPro Texture ST (Auto Driven)", Vector) = (1, 1, 0, 0)
 
+        [Header(Dual Deck Crossfade and Curtain)]
+        _SecondaryTex ("Secondary Deck Video Texture", 2D) = "black" {}
+        [Toggle] _SecondaryIsAVPro ("Secondary AVPro Active", Float) = 0
+        _SecondaryTexST ("Secondary Texture ST", Vector) = (1, 1, 0, 0)
+        _CrossfadeMix ("Deck A to B Mix", Range(0, 1)) = 0
+        _CurtainMix ("Curtain Poster Overlay", Range(0, 1)) = 0
+
         [Header(Cover Art Card)]
         _CoverTex ("Cover Art", 2D) = "black" {}
         [Toggle] _HasCoverTex ("Has Cover", Float) = 0
@@ -82,6 +89,13 @@ Shader "VRVideo/ScreenVisualizer"
 
             sampler2D _CoverTex;
             float _HasCoverTex;
+
+            sampler2D _SecondaryTex;
+            float4 _SecondaryTex_TexelSize;
+            float _SecondaryIsAVPro;
+            float4 _SecondaryTexST;
+            float _CrossfadeMix;
+            float _CurtainMix;
 
             float _VisualizerMix;
             float _VisualizerMode;
@@ -171,7 +185,7 @@ Shader "VRVideo/ScreenVisualizer"
                 return saturate(wave * _VRV_IsPlaying);
             }
 
-            float2 ApplyAspectUV(float2 uv, float aspectMode, float stereoMode, out float inBounds)
+            float2 ApplyAspectUVForDeck(float2 uv, float aspectMode, float stereoMode, float4 texelSize, float isAvPro, float4 avProSt, out float inBounds)
             {
                 // Mode 5: Fill / Stretch (no letterboxing or pillarboxing)
                 if (aspectMode > 4.5)
@@ -186,12 +200,12 @@ Shader "VRVideo/ScreenVisualizer"
                 if (aspectMode < 0.5)
                 {
                     // Mode 0: Auto Fit (computes FitInside from live texture dimensions vs screen physical aspect)
-                    float srcAspect = (_MainTex_TexelSize.z > 16.0 && _MainTex_TexelSize.w > 16.0)
-                        ? (_MainTex_TexelSize.z / _MainTex_TexelSize.w)
+                    float srcAspect = (texelSize.z > 16.0 && texelSize.w > 16.0)
+                        ? (texelSize.z / texelSize.w)
                         : 1.777778;
-                    if (_VRV_IsPlaying > 0.5 && _IsAVPro > 0.5 && abs(_AVProTexST.x) > 0.001 && abs(_AVProTexST.y) > 0.001)
+                    if (_VRV_IsPlaying > 0.5 && isAvPro > 0.5 && abs(avProSt.x) > 0.001 && abs(avProSt.y) > 0.001)
                     {
-                        srcAspect *= abs(_AVProTexST.x) / abs(_AVProTexST.y);
+                        srcAspect *= abs(avProSt.x) / abs(avProSt.y);
                     }
                     if (stereoMode > 0.5 && stereoMode < 1.5)
                     {
@@ -238,6 +252,51 @@ Shader "VRVideo/ScreenVisualizer"
 
                 inBounds = step(0.0, mapped.x) * step(mapped.x, 1.0) * step(0.0, mapped.y) * step(mapped.y, 1.0);
                 return saturate(mapped);
+            }
+
+            float2 ApplyAspectUV(float2 uv, float aspectMode, float stereoMode, out float inBounds)
+            {
+                return ApplyAspectUVForDeck(uv, aspectMode, stereoMode, _MainTex_TexelSize, _IsAVPro, _AVProTexST, inBounds);
+            }
+
+            float2 ApplyDeckAvProUV(float2 uv, float isAvPro, float4 avProSt)
+            {
+                if (isAvPro > 0.5)
+                {
+                    if (avProSt.y < -0.001)
+                    {
+                        uv = uv * avProSt.xy + avProSt.zw;
+                    }
+                    else
+                    {
+                        #if UNITY_UV_STARTS_AT_TOP
+                        uv.y = 1.0 - uv.y;
+                        #endif
+                        if (abs(avProSt.x) > 0.001 && abs(avProSt.y) > 0.001)
+                        {
+                            uv = uv * avProSt.xy + avProSt.zw;
+                        }
+                    }
+                }
+                return uv;
+            }
+
+            half3 SampleCurtainPoster(float2 uv, half3 idleFallbackCol)
+            {
+                if (_HasCoverTex > 0.5)
+                {
+                    half4 posterSamp = tex2Dlod(_CoverTex, float4(saturate(uv), 0.0, 0.0));
+                    return lerp(_IdleColor.rgb, posterSamp.rgb, posterSamp.a);
+                }
+                if (_VRV_IsPlaying <= 0.5 && _HasIdleTex > 0.5)
+                {
+                    return idleFallbackCol;
+                }
+                float2 centered = (uv - 0.5) * float2(1.77778, 1.0);
+                float stageGlow = exp(-dot(centered, centered) * 3.2);
+                half3 gradCol = lerp(_BackgroundColor.rgb, _IdleColor.rgb, (half)saturate(uv.y));
+                half3 accentTint = lerp(_PrimaryColor.rgb, _SecondaryColor.rgb, (half)saturate(uv.x));
+                return gradCol + accentTint * (half)(stageGlow * 0.22);
             }
 
             float2 ApplyStereoUV(float2 uv, float stereoMode)
@@ -549,6 +608,8 @@ Shader "VRVideo/ScreenVisualizer"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
 
                 float visMix = saturate(_VisualizerMix);
+                float crossfadeMix = saturate(_CrossfadeMix);
+                float curtainMix = saturate(_CurtainMix);
                 half3 videoRgb = _IdleColor.rgb;
 
                 // Skip 1080p video texture fetch entirely when audio visualizer is fully active
@@ -556,40 +617,67 @@ Shader "VRVideo/ScreenVisualizer"
                 {
                     if (_VRV_IsPlaying > 0.5)
                     {
-                        float inBounds = 1.0;
-                        float2 vidUv = ApplyAspectUV(i.uv, _AspectMode, _StereoMode, inBounds);
-                        vidUv = ApplyStereoUV(vidUv, _StereoMode);
-
-                        if (_IsAVPro > 0.5)
+                        half3 colA = _IdleColor.rgb;
+                        if (crossfadeMix < 0.999)
                         {
-                            if (_AVProTexST.y < -0.001)
+                            float inBoundsA = 1.0;
+                            float2 vidUv = ApplyAspectUV(i.uv, _AspectMode, _StereoMode, inBoundsA);
+                            vidUv = ApplyStereoUV(vidUv, _StereoMode);
+
+                            if (_IsAVPro > 0.5)
                             {
-                                // VRChat VRCAVProVideoScreen already encodes the D3D11 vertical flip
-                                // (negative Y scale) and any stride crop in _MainTex_ST. Apply once.
-                                vidUv = vidUv * _AVProTexST.xy + _AVProTexST.zw;
-                            }
-                            else
-                            {
-                                #if UNITY_UV_STARTS_AT_TOP
-                                vidUv.y = 1.0 - vidUv.y;
-                                #endif
-                                if (abs(_AVProTexST.x) > 0.001 && abs(_AVProTexST.y) > 0.001)
+                                if (_AVProTexST.y < -0.001)
                                 {
+                                    // VRChat VRCAVProVideoScreen already encodes the D3D11 vertical flip
+                                    // (negative Y scale) and any stride crop in _MainTex_ST. Apply once.
                                     vidUv = vidUv * _AVProTexST.xy + _AVProTexST.zw;
                                 }
+                                else
+                                {
+                                    #if UNITY_UV_STARTS_AT_TOP
+                                    vidUv.y = 1.0 - vidUv.y;
+                                    #endif
+                                    if (abs(_AVProTexST.x) > 0.001 && abs(_AVProTexST.y) > 0.001)
+                                    {
+                                        vidUv = vidUv * _AVProTexST.xy + _AVProTexST.zw;
+                                    }
+                                }
                             }
+
+                            half4 vidColA = tex2D(_MainTex, vidUv);
+                            #if !UNITY_COLORSPACE_GAMMA
+                            if (_IsAVPro > 0.5 && _AVProGammaFix > 0.5)
+                            {
+                                vidColA.rgb = GammaToLinearSpace(vidColA.rgb);
+                            }
+                            #endif
+
+                            half3 maskedVidA = vidColA.rgb * (half)inBoundsA;
+                            colA = lerp(_IdleColor.rgb, maskedVidA, (half)saturate(_VRV_IsPlaying));
                         }
 
-                        half4 vidCol = tex2D(_MainTex, vidUv);
-                        #if !UNITY_COLORSPACE_GAMMA
-                        if (_IsAVPro > 0.5 && _AVProGammaFix > 0.5)
+                        half3 vidCol = colA;
+                        if (crossfadeMix > 0.001)
                         {
-                            vidCol.rgb = GammaToLinearSpace(vidCol.rgb);
-                        }
-                        #endif
+                            float inBoundsB = 1.0;
+                            float2 vidUvB = ApplyAspectUVForDeck(i.uv, _AspectMode, _StereoMode, _SecondaryTex_TexelSize, _SecondaryIsAVPro, _SecondaryTexST, inBoundsB);
+                            vidUvB = ApplyStereoUV(vidUvB, _StereoMode);
+                            vidUvB = ApplyDeckAvProUV(vidUvB, _SecondaryIsAVPro, _SecondaryTexST);
 
-                        half3 maskedVid = vidCol.rgb * (half)inBounds;
-                        videoRgb = lerp(_IdleColor.rgb, maskedVid, (half)saturate(_VRV_IsPlaying));
+                            half4 vidColB = tex2D(_SecondaryTex, vidUvB);
+                            #if !UNITY_COLORSPACE_GAMMA
+                            if (_SecondaryIsAVPro > 0.5 && _AVProGammaFix > 0.5)
+                            {
+                                vidColB.rgb = GammaToLinearSpace(vidColB.rgb);
+                            }
+                            #endif
+
+                            half3 maskedVidB = vidColB.rgb * (half)inBoundsB;
+                            half3 colB = lerp(_IdleColor.rgb, maskedVidB, (half)saturate(_VRV_IsPlaying));
+                            vidCol = (crossfadeMix >= 0.999) ? colB : lerp(colA, colB, (half)crossfadeMix);
+                        }
+
+                        videoRgb = vidCol;
                     }
                     else if (_HasIdleTex > 0.5)
                     {
@@ -604,6 +692,11 @@ Shader "VRVideo/ScreenVisualizer"
                 // Fast exit when regular video is showing (saves Quest/iOS ALU cycles)
                 if (visMix <= 0.001)
                 {
+                    if (curtainMix > 0.001)
+                    {
+                        half3 curtainPosterCol = SampleCurtainPoster(i.uv, videoRgb);
+                        videoRgb = lerp(videoRgb, curtainPosterCol, (half)curtainMix);
+                    }
                     return half4(ApplyGammaAndBrightness(videoRgb), 1.0);
                 }
 
@@ -655,6 +748,11 @@ Shader "VRVideo/ScreenVisualizer"
                 }
 
                 half3 finalRgb = lerp(videoRgb, visRgb, (half)visMix);
+                if (curtainMix > 0.001)
+                {
+                    half3 curtainPosterCol = SampleCurtainPoster(i.uv, videoRgb);
+                    finalRgb = lerp(finalRgb, curtainPosterCol, (half)curtainMix);
+                }
                 return half4(ApplyGammaAndBrightness(finalRgb), 1.0);
             }
             ENDCG

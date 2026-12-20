@@ -129,6 +129,14 @@ namespace VRVideo
         public const int REACTION_FIRE = 4;
         public const int REACTION_CHEER = 5;
 
+        // ---- v2.13.0 Show-Design Fixture Bitmasks & BPM/Transition Constants ----
+        public const int FIXTURE_MOVING_HEADS = 1;
+        public const int FIXTURE_BEAMS = 2;
+        public const int FIXTURE_LASERS = 4;
+        public const int FIXTURE_LED_BARS = 8;
+        public const int FIXTURE_DANCEFLOOR = 16;
+        public const int FIXTURE_ALL = 31;
+
         public static string[] GetDefaultAudioExtensions()
         {
             return new string[]
@@ -2916,6 +2924,98 @@ namespace VRVideo
             if (lower == "fire") return REACTION_FIRE;
             if (lower == "cheer") return REACTION_CHEER;
             return REACTION_NONE;
+        }
+
+        // ---- v2.13.0 Show-Design Fixture Mask, BPM & Clamping Helpers ----
+
+        public static int ClampFixtureMask(int mask)
+        {
+            if (mask < 0) return 0;
+            if (mask > FIXTURE_ALL) return FIXTURE_ALL;
+            return mask & FIXTURE_ALL;
+        }
+
+        public static bool HasFixtureLayer(int mask, int layerBit)
+        {
+            if (layerBit <= 0) return false;
+            return (ClampFixtureMask(mask) & layerBit) != 0;
+        }
+
+        public static float ClampShowBpm(float bpm)
+        {
+            if (float.IsNaN(bpm) || float.IsInfinity(bpm) || bpm <= 0f) return 0f;
+            if (bpm < 40f) return 40f;
+            if (bpm > 220f) return 220f;
+            return bpm;
+        }
+
+        public static float ClampFadeSeconds(float sec)
+        {
+            if (float.IsNaN(sec) || float.IsInfinity(sec) || sec < 0f) return 0f;
+            if (sec > 8f) return 8f;
+            return sec;
+        }
+
+        public static float ClampLightIntensity(float v)
+        {
+            if (float.IsNaN(v) || float.IsInfinity(v) || v < 0f) return 0f;
+            if (v > 2f) return 2f;
+            return v;
+        }
+
+        public static float ClampLightSpeed(float v)
+        {
+            if (float.IsNaN(v) || float.IsInfinity(v)) return 1.0f;
+            if (v < 0.25f) return 0.25f;
+            if (v > 3.0f) return 3.0f;
+            return v;
+        }
+
+        public static float ClampScreenDimmer(float v)
+        {
+            if (float.IsNaN(v) || float.IsInfinity(v)) return 1.0f;
+            if (v < 0.1f) return 0.1f;
+            if (v > 1.5f) return 1.5f;
+            return v;
+        }
+
+        public static float ComputeBpmBeatPhase(double serverTimeSeconds, float bpm)
+        {
+            float cleanBpm = ClampShowBpm(bpm);
+            if (cleanBpm <= 0f || double.IsNaN(serverTimeSeconds) || double.IsInfinity(serverTimeSeconds))
+            {
+                return 0f;
+            }
+
+            double totalBeats = serverTimeSeconds * ((double)cleanBpm / 60.0);
+            double phase = totalBeats - Math.Floor(totalBeats);
+            float fPhase = (float)phase;
+            if (fPhase < 0f || fPhase >= 1f) return 0f;
+            return fPhase;
+        }
+
+        public static string FormatCountdownText(string title, double untilUnix, double serverNowUnix)
+        {
+            if (untilUnix <= 0.0 || serverNowUnix <= 0.0 ||
+                double.IsNaN(untilUnix) || double.IsInfinity(untilUnix) ||
+                double.IsNaN(serverNowUnix) || double.IsInfinity(serverNowUnix))
+            {
+                return "";
+            }
+
+            double remaining = untilUnix - serverNowUnix;
+            if (remaining <= 0.0)
+            {
+                return "";
+            }
+
+            string cleanTitle = TrimSyncedTitle(title, 60);
+            string timeStr = FormatTime((float)remaining);
+            if (!string.IsNullOrEmpty(cleanTitle))
+            {
+                return cleanTitle + ": " + timeStr;
+            }
+            return "COUNTDOWN: " + timeStr;
         }
     }
 }

@@ -24,6 +24,9 @@ namespace VRVideo
         [Tooltip("Primary AudioSource fed by VRCAVProVideoSpeaker (if assigned).")]
         public AudioSource avProAudioSource;
 
+        [Tooltip("Optional AudioSource for Dual-Deck B seamless crossfading.")]
+        public AudioSource audioSourceDeckB;
+
         [Tooltip("Additional world speaker AudioSources controlled by player volume/mute.")]
         public AudioSource[] extraSpeakers;
 
@@ -42,12 +45,19 @@ namespace VRVideo
 
         private const float SPATIAL_BLEND_2D = 0f;
         private const float SPATIAL_BLEND_3D = 0.85f;
+        private const float HOST_DUCK_GAIN = 0.25f;
+        private const float HOST_DUCK_FADE_SECONDS = 0.35f;
 
         private AudioSource _activeSource;
         private float _fadeGain = 1.0f;
         private float _targetFadeGain = 1.0f;
         private float _zoneVolumeMultiplier = 1.0f;
         private bool _isFading = false;
+        private bool _hostDucking = false;
+        private float _duckGain = 1.0f;
+        private float _targetDuckGain = 1.0f;
+        private bool _isDuckFading = false;
+        private float _crossfadeMix = 0.0f;
 
         private void Start()
         {
@@ -62,19 +72,32 @@ namespace VRVideo
 
         private void Update()
         {
-            if (!_isFading)
+            if (!_isFading && !_isDuckFading)
             {
                 return;
             }
 
-            _fadeGain = VRVideoRules.ComputeFadeGain(_fadeGain, _targetFadeGain, Time.deltaTime, audioFadeDurationSeconds);
-            ApplyVolume();
-            if (Mathf.Abs(_fadeGain - _targetFadeGain) <= 0.0005f)
+            if (_isFading)
             {
-                _fadeGain = _targetFadeGain;
-                _isFading = false;
-                ApplyVolume();
+                _fadeGain = VRVideoRules.ComputeFadeGain(_fadeGain, _targetFadeGain, Time.deltaTime, audioFadeDurationSeconds);
+                if (Mathf.Abs(_fadeGain - _targetFadeGain) <= 0.0005f)
+                {
+                    _fadeGain = _targetFadeGain;
+                    _isFading = false;
+                }
             }
+
+            if (_isDuckFading)
+            {
+                _duckGain = VRVideoRules.ComputeFadeGain(_duckGain, _targetDuckGain, Time.deltaTime, HOST_DUCK_FADE_SECONDS);
+                if (Mathf.Abs(_duckGain - _targetDuckGain) <= 0.0005f)
+                {
+                    _duckGain = _targetDuckGain;
+                    _isDuckFading = false;
+                }
+            }
+
+            ApplyVolume();
         }
 
         public AudioSource GetActiveAudioSource()
@@ -197,20 +220,71 @@ namespace VRVideo
             return _fadeGain;
         }
 
+        public void SetHostDucking(bool active)
+        {
+            _hostDucking = active;
+            _targetDuckGain = active ? HOST_DUCK_GAIN : 1.0f;
+            if (!Mathf.Approximately(_duckGain, _targetDuckGain))
+            {
+                _isDuckFading = true;
+            }
+            else
+            {
+                _duckGain = _targetDuckGain;
+                _isDuckFading = false;
+                ApplyVolume();
+            }
+        }
+
+        public bool IsHostDucking()
+        {
+            return _hostDucking;
+        }
+
+        public float GetHostDuckMultiplier()
+        {
+            return _duckGain;
+        }
+
+        public void SetCrossfadeMix(float mix)
+        {
+            float clamped = Mathf.Clamp01(mix);
+            if (!Mathf.Approximately(_crossfadeMix, clamped))
+            {
+                _crossfadeMix = clamped;
+                ApplyVolume();
+            }
+        }
+
+        public float GetCrossfadeMix()
+        {
+            return _crossfadeMix;
+        }
+
         private void ApplyVolume()
         {
-            float effective = isMuted ? 0f : VRVideoRules.ClampVolume(volume * _zoneVolumeMultiplier * _fadeGain);
+            float baseEffective = isMuted ? 0f : VRVideoRules.ClampVolume(volume * _zoneVolumeMultiplier * _fadeGain * _duckGain);
+            float deckAGain = audioSourceDeckB != null ? Mathf.Cos(_crossfadeMix * (Mathf.PI * 0.5f)) : 1.0f;
+            float deckBGain = audioSourceDeckB != null ? Mathf.Sin(_crossfadeMix * (Mathf.PI * 0.5f)) : 0.0f;
+            float effectiveA = isMuted ? 0f : VRVideoRules.ClampVolume(baseEffective * deckAGain);
+            float effectiveB = isMuted ? 0f : VRVideoRules.ClampVolume(baseEffective * deckBGain);
 
             if (unityVideoAudioSource != null)
             {
-                unityVideoAudioSource.volume = effective;
+                unityVideoAudioSource.volume = effectiveA;
                 unityVideoAudioSource.mute = isMuted;
             }
 
             if (avProAudioSource != null)
             {
-                avProAudioSource.volume = effective;
+                avProAudioSource.volume = effectiveA;
                 avProAudioSource.mute = isMuted;
+            }
+
+            if (audioSourceDeckB != null)
+            {
+                audioSourceDeckB.volume = effectiveB;
+                audioSourceDeckB.mute = isMuted;
             }
 
             if (extraSpeakers != null)
@@ -219,7 +293,7 @@ namespace VRVideo
                 {
                     if (extraSpeakers[i] != null)
                     {
-                        extraSpeakers[i].volume = effective;
+                        extraSpeakers[i].volume = baseEffective;
                         extraSpeakers[i].mute = isMuted;
                     }
                 }
@@ -238,6 +312,11 @@ namespace VRVideo
             if (avProAudioSource != null)
             {
                 avProAudioSource.spatialBlend = blend;
+            }
+
+            if (audioSourceDeckB != null)
+            {
+                audioSourceDeckB.spatialBlend = blend;
             }
 
             if (extraSpeakers != null)

@@ -309,6 +309,22 @@ namespace VRVideo
         [HideInInspector] public string roomStateChannel2Url = "";
         [HideInInspector] public string roomStateChannel2Title = "";
 
+        // Additive Show-Design & Live Program Mixer state (v2.13.0, Protocol v1)
+        [HideInInspector] public int roomStateCueSeq = 0;
+        [HideInInspector] public float roomStateFadeSeconds = 1.5f;
+        [HideInInspector] public float roomStateLightIntensity = 1.0f;
+        [HideInInspector] public float roomStateLightSpeed = 1.0f;
+        [HideInInspector] public float roomStateShowBpm = 0f;
+        [HideInInspector] public int roomStateFixtureMask = VRVideoRules.FIXTURE_ALL;
+        [HideInInspector] public bool roomStateBlackoutActive = false;
+        [HideInInspector] public bool roomStateCurtainActive = false;
+        [HideInInspector] public float roomStateScreenBrightness = 1.0f;
+        [HideInInspector] public bool roomStateAudioDucking = false;
+        [HideInInspector] public string roomStateCountdownTitle = "";
+        [HideInInspector] public double roomStateCountdownUntilUnix = 0.0;
+        [HideInInspector] public int roomStateNextSlot = -1;
+        [HideInInspector] public bool roomStateProgramMixerEnabled = false;
+
         // Active track subtitle cues (parsed from /api/v1/subs/{slot}.json, /api/v1/server-lists/subs/{slot}.json, or /api/v1/dyn/subs/{slot}.json)
         [HideInInspector] public string activeSubLang = "";
         [HideInInspector] public int activeSubSlot = -1;
@@ -1038,7 +1054,38 @@ namespace VRVideo
             roomStateLastReactionKind = "";
             roomStateChannel2Url = "";
             roomStateChannel2Title = "";
+            roomStateCueSeq = 0;
+            roomStateFadeSeconds = 1.5f;
+            roomStateLightIntensity = 1.0f;
+            roomStateLightSpeed = 1.0f;
+            roomStateShowBpm = 0f;
+            roomStateFixtureMask = VRVideoRules.FIXTURE_ALL;
+            roomStateBlackoutActive = false;
+            roomStateCurtainActive = false;
+            roomStateScreenBrightness = 1.0f;
+            roomStateAudioDucking = false;
+            roomStateCountdownTitle = "";
+            roomStateCountdownUntilUnix = 0.0;
+            roomStateNextSlot = -1;
+            roomStateProgramMixerEnabled = false;
         }
+
+        // ---- Show-Design & Mixer Getters (v2.13.0) ----
+
+        public int GetRoomCueSeq() { return roomStateCueSeq; }
+        public float GetRoomFadeSeconds() { return roomStateFadeSeconds; }
+        public float GetRoomLightIntensity() { return roomStateLightIntensity; }
+        public float GetRoomLightSpeed() { return roomStateLightSpeed; }
+        public float GetRoomShowBpm() { return roomStateShowBpm; }
+        public int GetRoomFixtureMask() { return roomStateFixtureMask; }
+        public bool IsRoomBlackoutActive() { return roomStateBlackoutActive; }
+        public bool IsRoomCurtainActive() { return roomStateCurtainActive; }
+        public float GetRoomScreenBrightness() { return roomStateScreenBrightness; }
+        public bool IsRoomAudioDucking() { return roomStateAudioDucking; }
+        public string GetRoomCountdownTitle() { return roomStateCountdownTitle; }
+        public double GetRoomCountdownUntilUnix() { return roomStateCountdownUntilUnix; }
+        public int GetRoomNextSlot() { return roomStateNextSlot; }
+        public bool IsRoomProgramMixerEnabled() { return roomStateProgramMixerEnabled; }
 
         // ---- Public Image-Download Request APIs (Routed Through 5.2s Image Queue) ----
 
@@ -2774,6 +2821,34 @@ namespace VRVideo
             string channel2Url = ReadString(root, "channel2Url", "").Trim();
             string channel2Title = VRVideoRules.TrimSyncedTitle(ReadString(root, "channel2Title", ""), 80);
 
+            int cueSeq = ReadInt(root, "cueSeq", 0, 0, 2000000000);
+            float fadeSeconds = VRVideoRules.ClampFadeSeconds(ReadFloat(root, "fadeSeconds", 1.5f, 0f, 8.0f));
+            float lightIntensity = VRVideoRules.ClampLightIntensity(ReadFloat(root, "lightIntensity", 1.0f, 0f, 2.0f));
+            float lightSpeed = VRVideoRules.ClampLightSpeed(ReadFloat(root, "lightSpeed", 1.0f, 0.25f, 3.0f));
+            float showBpm = VRVideoRules.ClampShowBpm(ReadFloat(root, "showBpm", 0f, 0f, 220.0f));
+            int fixtureMask = VRVideoRules.ClampFixtureMask(ReadInt(root, "fixtureMask", VRVideoRules.FIXTURE_ALL, 0, VRVideoRules.FIXTURE_ALL));
+            bool blackoutActive = ReadBool(root, "blackoutActive", false);
+            bool curtainActive = ReadBool(root, "curtainActive", false);
+            float screenBrightness = VRVideoRules.ClampScreenDimmer(ReadFloat(root, "screenBrightness", 1.0f, 0.1f, 1.5f));
+            bool audioDucking = ReadBool(root, "audioDucking", false);
+            string countdownTitle = VRVideoRules.TrimSyncedTitle(ReadString(root, "countdownTitle", ""), 60);
+            double countdownUntilUnix = ReadDouble(root, "countdownUntilUnix", 0.0);
+            int nextSlot = ReadInt(root, "nextSlot", -1, -1, VRVideoRules.MAX_ROOM_SLOTS - 1);
+            if (nextSlot < 0)
+            {
+                DataToken prewarmTok;
+                if (root.TryGetValue("nextPrewarmHint", out prewarmTok) && prewarmTok.TokenType == TokenType.DataDictionary)
+                {
+                    DataDictionary hintDict = prewarmTok.DataDictionary;
+                    nextSlot = ReadInt(hintDict, "nextSlot", -1, -1, VRVideoRules.MAX_ROOM_SLOTS - 1);
+                    if (nextSlot < 0)
+                    {
+                        nextSlot = ReadInt(hintDict, "slot", -1, -1, VRVideoRules.MAX_ROOM_SLOTS - 1);
+                    }
+                }
+            }
+            bool programMixerEnabled = ReadBool(root, "programMixerEnabled", false);
+
             DataToken itemsTok;
             if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
             {
@@ -2891,6 +2966,20 @@ namespace VRVideo
             roomStateLastReactionKind = lastReactionKind;
             roomStateChannel2Url = channel2Url;
             roomStateChannel2Title = channel2Title;
+            roomStateCueSeq = cueSeq;
+            roomStateFadeSeconds = fadeSeconds;
+            roomStateLightIntensity = lightIntensity;
+            roomStateLightSpeed = lightSpeed;
+            roomStateShowBpm = showBpm;
+            roomStateFixtureMask = fixtureMask;
+            roomStateBlackoutActive = blackoutActive;
+            roomStateCurtainActive = curtainActive;
+            roomStateScreenBrightness = screenBrightness;
+            roomStateAudioDucking = audioDucking;
+            roomStateCountdownTitle = countdownTitle;
+            roomStateCountdownUntilUnix = countdownUntilUnix;
+            roomStateNextSlot = nextSlot;
+            roomStateProgramMixerEnabled = programMixerEnabled;
             bool prevMaintActive = remoteMaintenanceActive;
             remoteMaintenanceActive = nextMaintActive;
             remoteMaintenanceMessage = nextMaintMsg;

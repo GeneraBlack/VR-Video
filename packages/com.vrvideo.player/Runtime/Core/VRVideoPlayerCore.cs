@@ -27,6 +27,15 @@ namespace VRVideo
         public VRVideoAudioLinkBridge audioLinkBridge;
         public VRVideoSubtitleController subtitleController;
         public VRVideoAmbilightDriver ambilightDriver;
+        public VRVideoClubLightshowDriver lightshowDriver;
+
+        [Header("Optional Dual-Deck Seamless Crossfade (v2.13.0)")]
+        public VRCAVProVideoPlayer avProPlayerB;
+        public VRCUnityVideoPlayer unityVideoPlayerB;
+        public Renderer avProTextureProviderB;
+        public RenderTexture unityRenderTextureB;
+        public bool allowDualDeckCrossfade = true;
+        public bool allowDualDeckOnAndroid = false;
 
         [Header("Editor-Baked Local Playlist (Works 100% Without Server)")]
         public VRCUrl[] localPlaylistUrls;
@@ -159,6 +168,22 @@ namespace VRVideo
         [UdonSynced] private bool _syncedMaintenanceActive = false;
         [UdonSynced] private string _syncedMaintenanceMessage = "";
 
+        // Synced Show-Design & Stage Cue State (v2.13.0)
+        [UdonSynced] private int _syncedShowCueSeq = 0;
+        [UdonSynced] private float _syncedShowFadeSeconds = 1.5f;
+        [UdonSynced] private float _syncedShowLightIntensity = 1.0f;
+        [UdonSynced] private float _syncedShowLightSpeed = 1.0f;
+        [UdonSynced] private float _syncedShowBpm = 0f;
+        [UdonSynced] private int _syncedShowFixtureMask = VRVideoRules.FIXTURE_ALL;
+        [UdonSynced] private bool _syncedShowBlackout = false;
+        [UdonSynced] private bool _syncedShowCurtain = false;
+        [UdonSynced] private float _syncedShowScreenBrightness = 1.0f;
+        [UdonSynced] private bool _syncedShowAudioDucking = false;
+        [UdonSynced] private string _syncedShowCountdownTitle = "";
+        [UdonSynced] private double _syncedShowCountdownUntilUnix = 0.0;
+        [UdonSynced] private double _syncedShowServerNowUnix = 0.0;
+        [UdonSynced] private double _syncedShowServerAnchorVrcTime = 0.0;
+
         // ---- Local Runtime State ----
         private int _localNonce = -1;
         private int _localSeekNonce = -1;
@@ -268,6 +293,39 @@ namespace VRVideo
         private string _roomChannel2Url = "";
         private string _roomChannel2Title = "";
 
+        // Local Show-Design edge detection & Dual-Deck Crossfade / Curtain-Bridge state (v2.13.0)
+        private int _lastAppliedShowCueSeq = -1;
+        private float _lastAppliedShowFadeSeconds = -1f;
+        private float _lastAppliedShowLightIntensity = -1f;
+        private float _lastAppliedShowLightSpeed = -1f;
+        private float _lastAppliedShowBpm = -1f;
+        private int _lastAppliedShowFixtureMask = -1;
+        private bool _lastAppliedShowBlackout = false;
+        private bool _lastAppliedShowCurtain = false;
+        private float _lastAppliedShowScreenBrightness = -1f;
+        private bool _lastAppliedShowAudioDucking = false;
+        private string _lastAppliedShowCountdownTitle = "";
+        private double _lastAppliedShowCountdownUntilUnix = -1.0;
+
+        private const int BACKEND_DECK_B_OFFSET = 100;
+        private const float DECK_B_READY_TIMEOUT_SECONDS = 4.0f;
+        private bool _curtainBridgeActive = false;
+        private int _activeDeckIndex = 0;
+        private bool _deckBPreloadPending = false;
+        private bool _deckAPreloadPending = false;
+        private int _crossfadeLoadToken = 0;
+        private int _pendingCrossfadeTargetDeck = -1;
+        private int _pendingCrossfadeBackend = VRVideoRules.BACKEND_AVPRO;
+        private BaseVRCVideoPlayer _pendingCrossfadePlayer;
+        private bool _crossfadeTransitionActive = false;
+        private float _audioCrossfadeMix = 0f;
+        private float _targetAudioCrossfadeMix = 0f;
+        private float _audioCrossfadeSpeed = 1f;
+        private int _stopOldDeckToken = 0;
+        private MaterialPropertyBlock _deckBReadMpb;
+        private int _propMainTexId = 0;
+        private int _propMainTexStId = 0;
+
         // Preallocated buffers for zero-GC active voter counting
         private VRCPlayerApi[] _playerCache;
         private int[] _activePlayerIdCache;
@@ -338,6 +396,7 @@ namespace VRVideo
                 ApplyDisplayModesLocally();
                 ApplyRemoteRoomLocally();
                 ApplyIdleBrandingLocally();
+                ApplyShowDesignLocally();
                 EvaluateLobbyShutdownAndModerationEvents(false);
                 NotifyUiStateChanged();
             }
@@ -345,6 +404,25 @@ namespace VRVideo
 
         private void Update()
         {
+            if (_crossfadeTransitionActive && audioLinkBridge != null)
+            {
+                _audioCrossfadeMix = Mathf.MoveTowards(
+                    _audioCrossfadeMix,
+                    _targetAudioCrossfadeMix,
+                    Time.deltaTime * _audioCrossfadeSpeed);
+                audioLinkBridge.SetCrossfadeMix(_audioCrossfadeMix);
+                if (Mathf.Approximately(_audioCrossfadeMix, _targetAudioCrossfadeMix))
+                {
+                    _audioCrossfadeMix = _targetAudioCrossfadeMix;
+                    _crossfadeTransitionActive = false;
+                }
+            }
+
+            if (_activeDeckIndex == 1 || _crossfadeTransitionActive)
+            {
+                PushDeckBTextureToScreenManager();
+            }
+
             if (_activePlayer != null && _isReady)
             {
                 float duration = GetDuration();
@@ -1946,6 +2024,32 @@ namespace VRVideo
         public string GetQueueTitle(int index) { return (index >= 0 && index < _queueCount && _queueTitles != null && index < _queueTitles.Length) ? _queueTitles[index] : ""; }
         public bool IsUsingNs8Fallback() { return _activeFallbackSlot >= 0; }
 
+        public int GetShowCueSeq() { return _syncedShowCueSeq; }
+        public float GetShowFadeSeconds() { return _syncedShowFadeSeconds; }
+        public float GetShowLightIntensity() { return _syncedShowLightIntensity; }
+        public float GetShowLightSpeed() { return _syncedShowLightSpeed; }
+        public float GetShowBpm() { return _syncedShowBpm; }
+        public int GetShowFixtureMask() { return _syncedShowFixtureMask; }
+        public bool IsShowBlackoutActive() { return _syncedShowBlackout; }
+        public bool IsShowCurtainActive() { return _syncedShowCurtain; }
+        public float GetShowScreenBrightness() { return _syncedShowScreenBrightness; }
+        public bool IsShowAudioDucking() { return _syncedShowAudioDucking; }
+        public string GetShowCountdownTitle() { return _syncedShowCountdownTitle != null ? _syncedShowCountdownTitle : ""; }
+        public double GetShowCountdownUntilUnix() { return _syncedShowCountdownUntilUnix; }
+        public int GetActiveDeckIndex() { return _activeDeckIndex; }
+        public bool IsDeckCrossfading() { return _crossfadeTransitionActive || _deckBPreloadPending || _deckAPreloadPending; }
+
+        public bool CanUseDualDeckCrossfade()
+        {
+            if (!allowDualDeckCrossfade) return false;
+#if UNITY_ANDROID || UNITY_IOS
+            if (!allowDualDeckOnAndroid) return false;
+#endif
+            bool hasAvProB = avProPlayerB != null && avProTextureProviderB != null;
+            bool hasUnityB = unityVideoPlayerB != null && unityRenderTextureB != null;
+            return hasAvProB || hasUnityB;
+        }
+
         public float GetCurrentTime()
         {
             if (_activePlayer == null || !_isReady) return _syncedPauseTime;
@@ -2018,6 +2122,7 @@ namespace VRVideo
             ApplyDisplayModesLocally();
             ApplyRemoteRoomLocally();
             ApplyIdleBrandingLocally();
+            ApplyShowDesignLocally();
             EvaluateLobbyShutdownAndModerationEvents(false);
             if (!Networking.IsOwner(gameObject))
             {
@@ -2545,7 +2650,15 @@ namespace VRVideo
                 {
                     TryAlignEventSyncAsOwner(false);
                 }
+
+                // Sync Web-Remote Show-Design cue parameters (v2.13.0)
+                if (SyncShowDesignStateAsOwner())
+                {
+                    RequestCompactSerialization();
+                }
             }
+
+            ApplyShowDesignLocally();
 
             // Audience Reactions (live increment only; ignore initial bootstrap)
             if (_syncedRemoteRoom != _lastReactionRoomId)
@@ -2605,7 +2718,28 @@ namespace VRVideo
 
         public void HandleBackendReady(int backendId)
         {
-            if (backendId != _activeBackend || _activePlayer == null) return;
+            bool isDeckBEvent = backendId >= BACKEND_DECK_B_OFFSET;
+            int rawBackend = isDeckBEvent ? (backendId - BACKEND_DECK_B_OFFSET) : backendId;
+
+            if ((_deckBPreloadPending && isDeckBEvent && rawBackend == _pendingCrossfadeBackend) ||
+                (_deckAPreloadPending && !isDeckBEvent && rawBackend == _pendingCrossfadeBackend))
+            {
+                CompleteCrossfadeStandbyReady(rawBackend, isDeckBEvent ? 1 : 0);
+                return;
+            }
+
+            bool matchesActiveDeck = (isDeckBEvent && _activeDeckIndex == 1) || (!isDeckBEvent && _activeDeckIndex == 0);
+            if (!matchesActiveDeck || rawBackend != _activeBackend || _activePlayer == null) return;
+
+            if (_curtainBridgeActive)
+            {
+                _curtainBridgeActive = false;
+                if (screenManager != null)
+                {
+                    screenManager.SetCurtainActive(_syncedShowCurtain, 0.6f);
+                }
+            }
+
             _isLoading = false;
             _isReady = true;
             _trackEnded = false;
@@ -2758,7 +2892,18 @@ namespace VRVideo
 
         public void HandleBackendStart(int backendId)
         {
-            if (backendId != _activeBackend) return;
+            bool isDeckBEvent = backendId >= BACKEND_DECK_B_OFFSET;
+            int rawBackend = isDeckBEvent ? (backendId - BACKEND_DECK_B_OFFSET) : backendId;
+            bool matchesActiveDeck = (isDeckBEvent && _activeDeckIndex == 1) || (!isDeckBEvent && _activeDeckIndex == 0);
+            if (!matchesActiveDeck || rawBackend != _activeBackend) return;
+            if (_curtainBridgeActive)
+            {
+                _curtainBridgeActive = false;
+                if (screenManager != null)
+                {
+                    screenManager.SetCurtainActive(_syncedShowCurtain, 0.6f);
+                }
+            }
             _isReady = true;
             _trackEnded = false;
             if (!_syncedPaused && audioLinkBridge != null && _lastFadeInNonce != _syncedPlaybackNonce)
@@ -2826,7 +2971,10 @@ namespace VRVideo
 
         public void HandleBackendEnd(int backendId)
         {
-            if (backendId != _activeBackend) return;
+            bool isDeckBEvent = backendId >= BACKEND_DECK_B_OFFSET;
+            int rawBackend = isDeckBEvent ? (backendId - BACKEND_DECK_B_OFFSET) : backendId;
+            bool matchesActiveDeck = (isDeckBEvent && _activeDeckIndex == 1) || (!isDeckBEvent && _activeDeckIndex == 0);
+            if (!matchesActiveDeck || rawBackend != _activeBackend) return;
             if ((_syncedLoopMode == VRVideoRules.LOOP_SINGLE || _syncedLoop) && _syncedMediaType != VRVideoRules.MEDIA_LIVE) return;
 
             _isReady = false;
@@ -2867,7 +3015,10 @@ namespace VRVideo
 
         public void HandleBackendLoop(int backendId)
         {
-            if (backendId != _activeBackend) return;
+            bool isDeckBEvent = backendId >= BACKEND_DECK_B_OFFSET;
+            int rawBackend = isDeckBEvent ? (backendId - BACKEND_DECK_B_OFFSET) : backendId;
+            bool matchesActiveDeck = (isDeckBEvent && _activeDeckIndex == 1) || (!isDeckBEvent && _activeDeckIndex == 0);
+            if (!matchesActiveDeck || rawBackend != _activeBackend) return;
             _lastAutoSkippedEnd = -1f;
             if (Networking.IsOwner(gameObject))
             {
@@ -2881,9 +3032,28 @@ namespace VRVideo
 
         public void HandleBackendError(int backendId, VideoError error)
         {
-            if (backendId != _activeBackend) return;
+            bool isDeckBEvent = backendId >= BACKEND_DECK_B_OFFSET;
+            int rawBackend = isDeckBEvent ? (backendId - BACKEND_DECK_B_OFFSET) : backendId;
+
+            if ((_deckBPreloadPending && isDeckBEvent && rawBackend == _pendingCrossfadeBackend) ||
+                (_deckAPreloadPending && !isDeckBEvent && rawBackend == _pendingCrossfadeBackend))
+            {
+                FallbackFromCrossfadeStandby("Crossfade preload error (" + error.ToString() + ")");
+                return;
+            }
+
+            bool matchesActiveDeck = (isDeckBEvent && _activeDeckIndex == 1) || (!isDeckBEvent && _activeDeckIndex == 0);
+            if (!matchesActiveDeck || rawBackend != _activeBackend) return;
             _isLoading = false;
             _isReady = false;
+            if (_curtainBridgeActive)
+            {
+                _curtainBridgeActive = false;
+                if (screenManager != null)
+                {
+                    screenManager.SetCurtainActive(_syncedShowCurtain, 0.5f);
+                }
+            }
 
             if (error == VideoError.AccessDenied)
             {
@@ -4142,6 +4312,24 @@ namespace VRVideo
                         }
                         NotifyCreatorEvent("OnVRVideoChannel2Changed");
                     }
+                    if (Networking.IsOwner(gameObject))
+                    {
+                        _syncedShowCueSeq = 0;
+                        _syncedShowFadeSeconds = 1.5f;
+                        _syncedShowLightIntensity = 1.0f;
+                        _syncedShowLightSpeed = 1.0f;
+                        _syncedShowBpm = 0f;
+                        _syncedShowFixtureMask = VRVideoRules.FIXTURE_ALL;
+                        _syncedShowBlackout = false;
+                        _syncedShowCurtain = false;
+                        _syncedShowScreenBrightness = 1.0f;
+                        _syncedShowAudioDucking = false;
+                        _syncedShowCountdownTitle = "";
+                        _syncedShowCountdownUntilUnix = 0.0;
+                        _syncedShowServerNowUnix = 0.0;
+                        _syncedShowServerAnchorVrcTime = 0.0;
+                    }
+                    ApplyShowDesignLocally();
                 }
 
                 if (remoteClient != null && (_syncedRemoteRoom < 0 || remoteClient.roomStateId != _syncedRemoteRoom))
@@ -4476,7 +4664,8 @@ namespace VRVideo
             _trackEnded = false;
             _hasPlaybackFailed = false;
             _lastAutoSkippedEnd = -1f;
-            StopAllBackends();
+            _deckBPreloadPending = false;
+            _deckAPreloadPending = false;
 
             if (subtitleController != null)
             {
@@ -4489,6 +4678,8 @@ namespace VRVideo
 
             if (IsLobbyShutdownActive())
             {
+                _curtainBridgeActive = false;
+                StopAllBackends();
                 _statusMessage = "LOCKDOWN";
                 _errorMessage = GetLobbyShutdownReason();
                 ClearCoverEverywhere();
@@ -4499,6 +4690,7 @@ namespace VRVideo
                 if (screenManager != null)
                 {
                     screenManager.SetPlaybackVisualState(_activeBackend, false, false, 0f);
+                    screenManager.SetCurtainActive(_syncedShowCurtain, 0.5f);
                 }
                 EvaluateAndDispatchCreatorStateEvents();
                 return;
@@ -4516,6 +4708,8 @@ namespace VRVideo
             VRCUrl targetUrl = ResolveEffectiveUrl();
             if (targetUrl == null || string.IsNullOrEmpty(targetUrl.Get()))
             {
+                _curtainBridgeActive = false;
+                StopAllBackends();
                 _statusMessage = "Idle";
                 _errorMessage = "";
                 ClearCoverEverywhere();
@@ -4526,12 +4720,18 @@ namespace VRVideo
                 if (screenManager != null)
                 {
                     screenManager.SetPlaybackVisualState(_activeBackend, false, false, 0f);
+                    screenManager.SetCurtainActive(_syncedShowCurtain, 0.5f);
                 }
                 EvaluateAndDispatchCreatorStateEvents();
                 return;
             }
 
             RequestActiveTrackMediaAssets();
+
+            bool canDualDeckTransition = CanUseDualDeckCrossfade() &&
+                _isReady &&
+                !_syncedPaused &&
+                _syncedShowFadeSeconds > 0.05f;
 
             int platformDefault = remoteClient != null
                 ? remoteClient.GetPlatformDefaultBackend()
@@ -4546,6 +4746,39 @@ namespace VRVideo
             int effectiveMediaTypeForBackend = (_localQualityMode == VRVideoRules.QUALITY_AUDIO_ONLY)
                 ? VRVideoRules.MEDIA_AUDIO
                 : _syncedMediaType;
+
+            if (canDualDeckTransition)
+            {
+                int targetDeck = _activeDeckIndex == 0 ? 1 : 0;
+                bool hasStandbyAvPro = targetDeck == 1 ? (avProPlayerB != null) : (avProPlayer != null);
+                bool hasStandbyUnity = targetDeck == 1 ? (unityVideoPlayerB != null) : (unityVideoPlayer != null);
+                if (hasStandbyAvPro || hasStandbyUnity)
+                {
+                    int standbyBackend = VRVideoRules.ResolveBackend(
+                        effectiveBackendRequest,
+                        effectiveMediaTypeForBackend,
+                        targetUrl.Get(),
+                        platformDefault,
+                        remoteClient != null ? remoteClient.domainOverrideKeys : null,
+                        remoteClient != null ? remoteClient.domainOverrideBackends : null,
+                        hasStandbyAvPro,
+                        hasStandbyUnity);
+                    LoadOrDeferCrossfadeStandby(targetUrl, standbyBackend, targetDeck);
+                    return;
+                }
+            }
+
+            if (_isReady && screenManager != null)
+            {
+                _curtainBridgeActive = true;
+                screenManager.SetCurtainActive(true, 0.45f);
+                if (audioLinkBridge != null)
+                {
+                    audioLinkBridge.TriggerFadeOut();
+                }
+            }
+
+            StopAllBackends();
 
             int chosenBackend = VRVideoRules.ResolveBackend(
                 effectiveBackendRequest,
@@ -4642,8 +4875,383 @@ namespace VRVideo
         {
             _isLoading = false;
             _isReady = false;
+            _activeDeckIndex = 0;
+            _deckBPreloadPending = false;
+            _deckAPreloadPending = false;
+            _pendingCrossfadeTargetDeck = -1;
+            _pendingCrossfadePlayer = null;
+            _crossfadeTransitionActive = false;
+            _audioCrossfadeMix = 0f;
+            _targetAudioCrossfadeMix = 0f;
+            _stopOldDeckToken++;
             if (avProPlayer != null) avProPlayer.Stop();
             if (unityVideoPlayer != null) unityVideoPlayer.Stop();
+            if (avProPlayerB != null) avProPlayerB.Stop();
+            if (unityVideoPlayerB != null) unityVideoPlayerB.Stop();
+            if (screenManager != null)
+            {
+                screenManager.BeginDeckCrossfade(0f, 0f);
+            }
+            if (audioLinkBridge != null)
+            {
+                audioLinkBridge.SetCrossfadeMix(0f);
+            }
+        }
+
+        private void LoadOrDeferCrossfadeStandby(VRCUrl targetUrl, int backendId, int targetDeck)
+        {
+            float wait = ComputeLoadCooldownRemaining();
+            _pendingCrossfadeTargetDeck = targetDeck;
+            _pendingCrossfadeBackend = backendId;
+            _crossfadeLoadToken = _loadToken;
+            if (wait > 0.1f)
+            {
+                _deferredUrl = targetUrl;
+                _deferredBackend = backendId;
+                _deferredLoadToken = _loadToken;
+                _statusMessage = "Preloading next deck...";
+                SendCustomEventDelayedSeconds(nameof(_ExecuteDeferredCrossfadeLoad), wait);
+                NotifyUiStateChanged();
+                return;
+            }
+
+            StartCrossfadeStandbyLoad(targetUrl, backendId, targetDeck);
+        }
+
+        public void _ExecuteDeferredCrossfadeLoad()
+        {
+            if (_deferredLoadToken != _loadToken) return;
+            _deferredLoadToken = -1;
+            if (_deferredUrl == null || string.IsNullOrEmpty(_deferredUrl.Get())) return;
+            StartCrossfadeStandbyLoad(_deferredUrl, _deferredBackend, _pendingCrossfadeTargetDeck);
+        }
+
+        private void StartCrossfadeStandbyLoad(VRCUrl targetUrl, int backendId, int targetDeck)
+        {
+            BaseVRCVideoPlayer standby = null;
+            if (targetDeck == 1)
+            {
+                standby = (backendId == VRVideoRules.BACKEND_UNITY && unityVideoPlayerB != null)
+                    ? (BaseVRCVideoPlayer)unityVideoPlayerB
+                    : (BaseVRCVideoPlayer)avProPlayerB;
+            }
+            else
+            {
+                standby = (backendId == VRVideoRules.BACKEND_UNITY && unityVideoPlayer != null)
+                    ? (BaseVRCVideoPlayer)unityVideoPlayer
+                    : (BaseVRCVideoPlayer)avProPlayer;
+            }
+
+            if (standby == null)
+            {
+                StopAllBackends();
+                LoadWithSpecificBackend(targetUrl, backendId);
+                return;
+            }
+
+            _pendingCrossfadeTargetDeck = targetDeck;
+            _pendingCrossfadeBackend = backendId;
+            _pendingCrossfadePlayer = standby;
+            _crossfadeLoadToken = _loadToken;
+            _deckBPreloadPending = (targetDeck == 1);
+            _deckAPreloadPending = (targetDeck == 0);
+            _statusMessage = "Crossfade preload...";
+
+            bool singleLoop = (_syncedLoopMode == VRVideoRules.LOOP_SINGLE) || (_syncedLoopMode == VRVideoRules.LOOP_OFF && _syncedLoop);
+            standby.Loop = (_syncedMediaType != VRVideoRules.MEDIA_LIVE) && singleLoop;
+
+            string rawUrl = targetUrl != null ? targetUrl.Get() : "";
+            _activeEffectivePlaybackUrl = VRVideoRules.AppendRelayQualityQuery(rawUrl, _localQualityMode);
+            _lastLoadUrlTime = Time.realtimeSinceStartup;
+            standby.LoadURL(targetUrl);
+            SendCustomEventDelayedSeconds(nameof(_CheckDeckCrossfadeTimeout), DECK_B_READY_TIMEOUT_SECONDS);
+        }
+
+        public void _CheckDeckCrossfadeTimeout()
+        {
+            if ((!_deckBPreloadPending && !_deckAPreloadPending) || _crossfadeLoadToken != _loadToken)
+            {
+                return;
+            }
+
+            if (_pendingCrossfadePlayer != null && _pendingCrossfadePlayer.IsPlaying)
+            {
+                CompleteCrossfadeStandbyReady(_pendingCrossfadeBackend, _pendingCrossfadeTargetDeck);
+                return;
+            }
+
+            FallbackFromCrossfadeStandby("Crossfade timeout");
+        }
+
+        private void FallbackFromCrossfadeStandby(string reason)
+        {
+            int fallbackBackend = _pendingCrossfadeBackend;
+            _deckBPreloadPending = false;
+            _deckAPreloadPending = false;
+            _pendingCrossfadeTargetDeck = -1;
+            _pendingCrossfadePlayer = null;
+            _statusMessage = reason;
+
+            if (screenManager != null)
+            {
+                _curtainBridgeActive = true;
+                screenManager.SetCurtainActive(true, 0.45f);
+            }
+            if (audioLinkBridge != null)
+            {
+                audioLinkBridge.TriggerFadeOut();
+            }
+
+            StopAllBackends();
+            LoadOrDeferBackend(ResolveEffectiveUrl(), fallbackBackend, "Fallback load...");
+        }
+
+        private void CompleteCrossfadeStandbyReady(int rawBackend, int targetDeck)
+        {
+            _deckBPreloadPending = false;
+            _deckAPreloadPending = false;
+            _activeDeckIndex = targetDeck;
+            _activeBackend = rawBackend;
+            _activePlayer = _pendingCrossfadePlayer;
+            _pendingCrossfadePlayer = null;
+            _isLoading = false;
+            _isReady = true;
+            _trackEnded = false;
+            _hasPlaybackFailed = false;
+            _errorMessage = "";
+            _statusMessage = "Playing (Crossfade)";
+
+            if (_activePlayer != null)
+            {
+                ApplyLoopLocally();
+                if (_syncedPaused)
+                {
+                    _activePlayer.SetTime(_syncedPauseTime);
+                    _activePlayer.Pause();
+                }
+                else
+                {
+                    _activePlayer.Play();
+                    EnforceTimeSync(false);
+                }
+            }
+
+            float fadeDur = VRVideoRules.ClampFadeSeconds(_syncedShowFadeSeconds);
+            if (fadeDur < 0.25f) fadeDur = 0.25f;
+
+            if (targetDeck == 1)
+            {
+                PushDeckBTextureToScreenManager();
+            }
+
+            if (screenManager != null)
+            {
+                bool effectiveAudioOnly = _localQualityMode == VRVideoRules.QUALITY_AUDIO_ONLY ||
+                    _syncedMediaType == VRVideoRules.MEDIA_AUDIO;
+                screenManager.SetPlaybackVisualState(_activeBackend, !_syncedPaused, effectiveAudioOnly, 0f);
+                screenManager.BeginDeckCrossfade(targetDeck == 1 ? 1.0f : 0.0f, fadeDur);
+            }
+
+            if (audioLinkBridge != null)
+            {
+                _crossfadeTransitionActive = true;
+                _targetAudioCrossfadeMix = targetDeck == 1 ? 1.0f : 0.0f;
+                _audioCrossfadeSpeed = 1.0f / fadeDur;
+            }
+
+            _stopOldDeckToken = _loadToken;
+            SendCustomEventDelayedSeconds(nameof(_FinishCrossfadeStopOldDeck), fadeDur + 0.1f);
+
+            TriggerNowPlayingToastIfNewTrack();
+            DispatchCreatorTrackStartedIfNewTrack();
+            EvaluateAndDispatchCreatorStateEvents();
+            NotifyUiStateChanged();
+        }
+
+        public void _FinishCrossfadeStopOldDeck()
+        {
+            if (_stopOldDeckToken != _loadToken)
+            {
+                return;
+            }
+
+            if (_activeDeckIndex == 1)
+            {
+                if (avProPlayer != null) avProPlayer.Stop();
+                if (unityVideoPlayer != null) unityVideoPlayer.Stop();
+            }
+            else
+            {
+                if (avProPlayerB != null) avProPlayerB.Stop();
+                if (unityVideoPlayerB != null) unityVideoPlayerB.Stop();
+            }
+        }
+
+        private void PushDeckBTextureToScreenManager()
+        {
+            if (screenManager == null)
+            {
+                return;
+            }
+
+            bool isAvProB = (_activeDeckIndex == 1 && _activeBackend == VRVideoRules.BACKEND_AVPRO) ||
+                            (_pendingCrossfadeTargetDeck == 1 && _pendingCrossfadeBackend == VRVideoRules.BACKEND_AVPRO);
+            if (isAvProB && avProTextureProviderB != null)
+            {
+                if (_deckBReadMpb == null)
+                {
+                    _deckBReadMpb = new MaterialPropertyBlock();
+                    _propMainTexId = VRCShader.PropertyToID("_MainTex");
+                    _propMainTexStId = VRCShader.PropertyToID("_MainTex_ST");
+                }
+                avProTextureProviderB.GetPropertyBlock(_deckBReadMpb);
+                Texture texB = _deckBReadMpb.GetTexture(_propMainTexId);
+                Vector4 stB = _deckBReadMpb.GetVector(_propMainTexStId);
+                if (texB == null && avProTextureProviderB.sharedMaterial != null)
+                {
+                    texB = avProTextureProviderB.sharedMaterial.GetTexture(_propMainTexId);
+                    stB = avProTextureProviderB.sharedMaterial.GetVector(_propMainTexStId);
+                }
+                screenManager.SetSecondaryDeckTexture(texB, true, stB);
+            }
+            else if (unityRenderTextureB != null)
+            {
+                screenManager.SetSecondaryDeckTexture(unityRenderTextureB, false, new Vector4(1f, 1f, 0f, 0f));
+            }
+        }
+
+        private bool SyncShowDesignStateAsOwner()
+        {
+            if (remoteClient == null || _syncedRemoteRoom < 0) return false;
+            if (remoteClient.roomStateId != _syncedRemoteRoom) return false;
+
+            int nextCueSeq = remoteClient.roomStateCueSeq;
+            float nextFade = VRVideoRules.ClampFadeSeconds(remoteClient.roomStateFadeSeconds);
+            float nextLightInt = VRVideoRules.ClampLightIntensity(remoteClient.roomStateLightIntensity);
+            float nextLightSpd = VRVideoRules.ClampLightSpeed(remoteClient.roomStateLightSpeed);
+            float nextBpm = VRVideoRules.ClampShowBpm(remoteClient.roomStateShowBpm);
+            int nextMask = VRVideoRules.ClampFixtureMask(remoteClient.roomStateFixtureMask);
+            bool nextBlackout = remoteClient.roomStateBlackoutActive;
+            bool nextCurtain = remoteClient.roomStateCurtainActive;
+            float nextScreenBr = VRVideoRules.ClampScreenDimmer(remoteClient.roomStateScreenBrightness);
+            bool nextDucking = remoteClient.roomStateAudioDucking;
+            string nextCountdownTitle = remoteClient.roomStateCountdownTitle != null ? remoteClient.roomStateCountdownTitle : "";
+            double nextCountdownUntil = remoteClient.roomStateCountdownUntilUnix;
+            double nextServerNow = remoteClient.roomStateServerNowUnix;
+
+            string curCountdownTitle = _syncedShowCountdownTitle != null ? _syncedShowCountdownTitle : "";
+            bool changed = nextCueSeq != _syncedShowCueSeq ||
+                           !Mathf.Approximately(nextFade, _syncedShowFadeSeconds) ||
+                           !Mathf.Approximately(nextLightInt, _syncedShowLightIntensity) ||
+                           !Mathf.Approximately(nextLightSpd, _syncedShowLightSpeed) ||
+                           !Mathf.Approximately(nextBpm, _syncedShowBpm) ||
+                           nextMask != _syncedShowFixtureMask ||
+                           nextBlackout != _syncedShowBlackout ||
+                           nextCurtain != _syncedShowCurtain ||
+                           !Mathf.Approximately(nextScreenBr, _syncedShowScreenBrightness) ||
+                           nextDucking != _syncedShowAudioDucking ||
+                           nextCountdownTitle != curCountdownTitle ||
+                           nextCountdownUntil != _syncedShowCountdownUntilUnix;
+
+            if (!changed)
+            {
+                return false;
+            }
+
+            _syncedShowCueSeq = nextCueSeq;
+            _syncedShowFadeSeconds = nextFade;
+            _syncedShowLightIntensity = nextLightInt;
+            _syncedShowLightSpeed = nextLightSpd;
+            _syncedShowBpm = nextBpm;
+            _syncedShowFixtureMask = nextMask;
+            _syncedShowBlackout = nextBlackout;
+            _syncedShowCurtain = nextCurtain;
+            _syncedShowScreenBrightness = nextScreenBr;
+            _syncedShowAudioDucking = nextDucking;
+            _syncedShowCountdownTitle = nextCountdownTitle;
+            _syncedShowCountdownUntilUnix = nextCountdownUntil;
+            _syncedShowServerNowUnix = nextServerNow;
+            _syncedShowServerAnchorVrcTime = Networking.GetServerTimeInSeconds();
+            return true;
+        }
+
+        private void ApplyShowDesignLocally()
+        {
+            string curCountdownTitle = _syncedShowCountdownTitle != null ? _syncedShowCountdownTitle : "";
+            bool showChanged = _syncedShowCueSeq != _lastAppliedShowCueSeq ||
+                               !Mathf.Approximately(_syncedShowFadeSeconds, _lastAppliedShowFadeSeconds) ||
+                               !Mathf.Approximately(_syncedShowLightIntensity, _lastAppliedShowLightIntensity) ||
+                               !Mathf.Approximately(_syncedShowLightSpeed, _lastAppliedShowLightSpeed) ||
+                               !Mathf.Approximately(_syncedShowBpm, _lastAppliedShowBpm) ||
+                               _syncedShowFixtureMask != _lastAppliedShowFixtureMask ||
+                               _syncedShowBlackout != _lastAppliedShowBlackout ||
+                               _syncedShowCurtain != _lastAppliedShowCurtain ||
+                               !Mathf.Approximately(_syncedShowScreenBrightness, _lastAppliedShowScreenBrightness) ||
+                               _syncedShowAudioDucking != _lastAppliedShowAudioDucking ||
+                               curCountdownTitle != _lastAppliedShowCountdownTitle ||
+                               _syncedShowCountdownUntilUnix != _lastAppliedShowCountdownUntilUnix;
+
+            if (!showChanged)
+            {
+                return;
+            }
+
+            _lastAppliedShowCueSeq = _syncedShowCueSeq;
+            _lastAppliedShowFadeSeconds = _syncedShowFadeSeconds;
+            _lastAppliedShowLightIntensity = _syncedShowLightIntensity;
+            _lastAppliedShowLightSpeed = _syncedShowLightSpeed;
+            _lastAppliedShowBpm = _syncedShowBpm;
+            _lastAppliedShowFixtureMask = _syncedShowFixtureMask;
+            _lastAppliedShowBlackout = _syncedShowBlackout;
+            _lastAppliedShowCurtain = _syncedShowCurtain;
+            _lastAppliedShowScreenBrightness = _syncedShowScreenBrightness;
+            _lastAppliedShowAudioDucking = _syncedShowAudioDucking;
+            _lastAppliedShowCountdownTitle = curCountdownTitle;
+            _lastAppliedShowCountdownUntilUnix = _syncedShowCountdownUntilUnix;
+
+            if (screenManager != null)
+            {
+                screenManager.SetShowBrightnessMultiplier(_syncedShowScreenBrightness);
+                if (!_curtainBridgeActive)
+                {
+                    screenManager.SetCurtainActive(_syncedShowCurtain, _syncedShowFadeSeconds);
+                }
+            }
+
+            if (audioLinkBridge != null)
+            {
+                audioLinkBridge.SetHostDucking(_syncedShowAudioDucking);
+            }
+
+            if (subtitleController != null)
+            {
+                double currentServerUnix = _syncedShowServerNowUnix;
+                if (_syncedShowServerNowUnix > 0.0 && _syncedShowServerAnchorVrcTime > 0.0)
+                {
+                    double elapsed = Networking.GetServerTimeInSeconds() - _syncedShowServerAnchorVrcTime;
+                    if (elapsed > 0.0)
+                    {
+                        currentServerUnix += elapsed;
+                    }
+                }
+                subtitleController.SetEventCountdown(
+                    _syncedShowCountdownUntilUnix,
+                    curCountdownTitle,
+                    currentServerUnix);
+            }
+
+            if (lightshowDriver != null)
+            {
+                lightshowDriver.ApplyRemoteShowState(
+                    _syncedShowFadeSeconds,
+                    _syncedShowLightIntensity,
+                    _syncedShowLightSpeed,
+                    _syncedShowBpm,
+                    _syncedShowFixtureMask,
+                    _syncedShowBlackout);
+            }
+
+            NotifyCreatorEvent("OnVRVideoShowCueChanged");
         }
 
         private void ApplyPauseStateLocally()

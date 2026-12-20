@@ -47,6 +47,10 @@ namespace VRVideo
         public float hudDistance = 1.35f;
         public float hudVerticalOffset = 0.22f;
 
+        [Header("Show Event Countdown (v2.13.0)")]
+        public TextMeshProUGUI countdownText;
+        public GameObject countdownRoot;
+
         [Header("Local Defaults")]
         public bool defaultSubtitlesEnabled = false;
         public bool defaultKaraokeMode = false;
@@ -80,6 +84,14 @@ namespace VRVideo
         private bool _hudVisible = false;
         private float _hudHideAt = 0f;
 
+        // Local 1Hz event countdown ticker state (v2.13.0)
+        private bool _countdownActive = false;
+        private double _countdownUntilUnix = 0.0;
+        private string _countdownTitle = "";
+        private double _countdownClockOffset = 0.0;
+        private int _lastCountdownWholeSecond = -1;
+        private string _lastCountdownText = "";
+
         private void Start()
         {
             _subtitlesEnabled = defaultSubtitlesEnabled;
@@ -96,6 +108,7 @@ namespace VRVideo
             HideOverlay();
             HideNowPlayingToast();
             HideHudNotification();
+            HideCountdownDisplay();
 
             if (_subtitlesEnabled || _karaokeMode)
             {
@@ -117,6 +130,11 @@ namespace VRVideo
                 HandleToastExpired();
             }
 
+            if (_countdownActive)
+            {
+                TickCountdown();
+            }
+
             if (Time.time < _nextUpdateTime) return;
             _nextUpdateTime = Time.time + SUBTITLE_UPDATE_INTERVAL;
             RefreshDisplayedCue(false);
@@ -131,6 +149,117 @@ namespace VRVideo
                 return;
             }
             PositionHudAtLocalHead(false);
+        }
+
+        // ---- Show Event Countdown Ticker (v2.13.0, 0 extra network polls) ----
+
+        public void SetEventCountdown(double untilUnix, string title, double serverNowUnix)
+        {
+            _countdownUntilUnix = untilUnix;
+            _countdownTitle = !string.IsNullOrEmpty(title) ? VRVideoRules.TrimSyncedTitle(title, 60) : "";
+
+            if (untilUnix <= 0.0 || serverNowUnix <= 0.0 ||
+                double.IsNaN(untilUnix) || double.IsInfinity(untilUnix) ||
+                double.IsNaN(serverNowUnix) || double.IsInfinity(serverNowUnix) ||
+                untilUnix <= serverNowUnix)
+            {
+                _countdownActive = false;
+                _countdownUntilUnix = 0.0;
+                _lastCountdownWholeSecond = -1;
+                HideCountdownDisplay();
+                return;
+            }
+
+            _countdownClockOffset = serverNowUnix - (double)Time.realtimeSinceStartup;
+            _countdownActive = true;
+            _lastCountdownWholeSecond = -1;
+            TickCountdown();
+        }
+
+        public bool IsEventCountdownActive()
+        {
+            return _countdownActive;
+        }
+
+        public string GetEventCountdownText()
+        {
+            return _countdownActive ? _lastCountdownText : "";
+        }
+
+        private void TickCountdown()
+        {
+            double currentServerUnix = (double)Time.realtimeSinceStartup + _countdownClockOffset;
+            double remaining = _countdownUntilUnix - currentServerUnix;
+            if (remaining <= 0.0)
+            {
+                _countdownActive = false;
+                _countdownUntilUnix = 0.0;
+                _lastCountdownWholeSecond = -1;
+                HideCountdownDisplay();
+                return;
+            }
+
+            int wholeSecs = (int)System.Math.Ceiling(remaining);
+            if (wholeSecs == _lastCountdownWholeSecond)
+            {
+                return;
+            }
+
+            _lastCountdownWholeSecond = wholeSecs;
+            string formatted = VRVideoRules.FormatCountdownText(_countdownTitle, _countdownUntilUnix, currentServerUnix);
+            if (string.IsNullOrEmpty(formatted))
+            {
+                _countdownActive = false;
+                _countdownUntilUnix = 0.0;
+                HideCountdownDisplay();
+                return;
+            }
+
+            _lastCountdownText = formatted;
+            if (countdownText != null)
+            {
+                countdownText.text = formatted;
+                if (countdownRoot != null && !countdownRoot.activeSelf)
+                {
+                    countdownRoot.SetActive(true);
+                }
+            }
+            else if (!_toastVisible && !_persistentScreenActive)
+            {
+                ApplyScreenToastStyling(_defaultToastAccentColor, _defaultToastBgColor);
+                if (toastText != null)
+                {
+                    toastText.text = formatted;
+                }
+                if (toastBackground != null && !toastBackground.activeSelf)
+                {
+                    toastBackground.SetActive(true);
+                }
+            }
+        }
+
+        private void HideCountdownDisplay()
+        {
+            _lastCountdownText = "";
+            if (countdownText != null)
+            {
+                countdownText.text = "";
+            }
+            if (countdownRoot != null && countdownRoot.activeSelf)
+            {
+                countdownRoot.SetActive(false);
+            }
+            if (countdownText == null && !_toastVisible && !_persistentScreenActive)
+            {
+                if (toastText != null)
+                {
+                    toastText.text = "";
+                }
+                if (toastBackground != null && toastBackground.activeSelf)
+                {
+                    toastBackground.SetActive(false);
+                }
+            }
         }
 
         // ---- Now Playing / Up Next / Maintenance / Lobby Push Toasts ----
