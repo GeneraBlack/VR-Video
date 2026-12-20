@@ -340,12 +340,21 @@ def test_rooms_pin_protection_and_12h_inactivity_expiry() -> None:
     now = [100.0]
     mgr = RoomManager(inactivity_ttl_seconds=12 * 3600, clock=lambda: now[0])
 
-    # Invalid PIN format rejected
+    # Invalid PIN format rejected (non-alphanumeric / wrong length)
     with pytest.raises(RoomPinError) as exc_bad:
-        mgr.set_pin(3, "12a4")
+        mgr.set_pin(3, "12$4")
     assert exc_bad.value.status_code == 400
+    with pytest.raises(RoomPinError) as exc_short:
+        mgr.set_pin(3, "abc")
+    assert exc_short.value.status_code == 400
+    with pytest.raises(RoomPinError) as exc_long:
+        mgr.set_pin(3, "abcd12345")
+    assert exc_long.value.status_code == 400
 
-    assert mgr.set_pin(3, "4829") is True
+    # 4..8 alphanumeric PINs are accepted
+    assert mgr.set_pin(3, "Ab12Xy78") is True
+    assert mgr.verify_pin(3, "Ab12Xy78") is True
+    assert mgr.set_pin(3, "4829", current_pin="Ab12Xy78") is True
     state_locked = mgr.get_state(3)
     assert state_locked["pinProtected"] is True
     assert "4829" not in json.dumps(state_locked)

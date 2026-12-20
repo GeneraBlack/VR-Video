@@ -7,11 +7,12 @@ import random
 import re
 import secrets
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import segno
 from pydantic import BaseModel, Field, field_validator
@@ -60,10 +61,16 @@ MAX_ROOM_LABEL_LENGTH = 60
 MAX_QR_CACHE_ENTRIES = 128
 MAX_ROOM_STAFF = 32
 MAX_BROADCAST_TEXT_LEN = 120
+MAX_SESSION_HISTORY_ITEMS = 100
 ALLOWED_PLAYBACK_SPEEDS: tuple[float, ...] = (0.75, 1.0, 1.25, 1.5)
+ALLOWED_REACTIONS: tuple[str, ...] = ("applause", "heart", "star", "fire", "cheer")
 
-_PIN_PATTERN = re.compile(r"^\d{4}$")
+_PIN_PATTERN = re.compile(r"^[A-Za-z0-9]{4,8}$")
 _HEX_COLOR_PATTERN = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_SETLIST_REDACT_QUERY_KEYS: frozenset[str] = frozenset(
+    {"api_key", "apikey", "token", "x-emby-token", "x-plex-token", "password", "username"}
+)
+_SETLIST_SUBSONIC_AUTH_KEYS: frozenset[str] = frozenset({"u", "t", "s", "p"})
 VALID_MOD_TOGGLES: tuple[str, ...] = ("inherit", "on", "off")
 VALID_GROUP_CONTROL_MODES: tuple[str, ...] = ("inherit", "open", "staff_only", "lead_only")
 VALID_VENUE_MODES: tuple[str, ...] = (
@@ -260,6 +267,47 @@ def compute_room_pin_tag(room_id: int, seq: int, pin: str) -> str:
     return f"{h:08x}"
 
 
+def _redact_public_url(url: str) -> str:
+    """Strip userinfo, API keys, tokens, and passwords from a URL before exposing it publicly."""
+    raw = redact_api_key((url or "").replace("\r", "").replace("\n", "").strip())
+    if not raw:
+        return ""
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return ""
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = netloc.rsplit("@", 1)[-1]
+    query_str = ""
+    if parts.query:
+        params = parse_qsl(parts.query, keep_blank_values=True)
+        lower_keys = {k.lower() for k, _ in params}
+        is_subsonic_rest = "/rest/" in (parts.path or "").lower() and (
+            "u" in lower_keys and ("t" in lower_keys or "p" in lower_keys)
+        )
+        redact_keys = _SETLIST_REDACT_QUERY_KEYS | (
+            _SETLIST_SUBSONIC_AUTH_KEYS if is_subsonic_rest else frozenset()
+        )
+        kept = [(k, v) for k, v in params if k.lower() not in redact_keys]
+        query_str = urlencode(kept, doseq=True)
+    return urlunsplit((parts.scheme, netloc, parts.path, query_str, parts.fragment))[:2048]
+
+
+def normalize_channel2_url(value: str | None) -> str:
+    """Validate and sanitize an optional SecondaryScreen Channel 2 URL."""
+    clean = (value or "").strip()[:2048]
+    if not clean:
+        return ""
+    allowed_prefixes = tuple(f"{s}://" for s in ALLOWED_LIVE_SCHEMES)
+    if not clean.lower().startswith(allowed_prefixes):
+        raise RoomError(
+            "channel2Url must use http://, https://, or an allowed live stream scheme.",
+            status_code=400,
+        )
+    return _redact_public_url(clean)[:2048]
+
+
 class RoomError(RuntimeError):
     """Base error for Web-Remote room operations."""
 
@@ -338,6 +386,10 @@ class RoomMetaRequest(BaseModel):
     stereoMode: str | None = Field(default=None, max_length=24)
     aspectMode: str | None = Field(default=None, max_length=24)
     ambilightPreset: str | None = Field(default=None, max_length=24)
+    reactionsEnabled: bool | None = None
+    guestDspAllowed: bool | None = None
+    channel2Url: str | None = Field(default=None, max_length=2048)
+    channel2Title: str | None = Field(default=None, max_length=240)
     pin: str = Field(default="", max_length=16)
 
 
@@ -483,6 +535,18 @@ class _RoomChannel:
     room_broadcast_text: str = ""
     room_shutdown: bool = False
     room_shutdown_reason: str = ""
+    reactions_enabled: bool = True
+    guest_dsp_allowed: bool = True
+    reaction_seq: int = 0
+    last_reaction_kind: str = ""
+    last_reaction_by: str = ""
+    last_reaction_at: str = ""
+    channel2_url: str = ""
+    channel2_title: str = ""
+    session_history: deque[dict[str, Any]] = field(
+        default_factory=lambda: deque(maxlen=MAX_SESSION_HISTORY_ITEMS),
+        repr=False,
+    )
 
 
 def generate_room_qr_png(url: str, *, scale: int = 8, border: int = 2) -> bytes:
@@ -723,6 +787,11 @@ class RoomManager:
             or room.admin_room_staff
             or room.room_broadcast_text
             or room.room_shutdown
+            or (not room.reactions_enabled)
+            or (not room.guest_dsp_allowed)
+            or room.reaction_seq > 0
+            or room.channel2_url
+            or room.channel2_title
         )
 
     def _evict_room_branding_cache(self, room_id: int) -> None:
@@ -794,6 +863,15 @@ class RoomManager:
         room.ambilight_preset = "inherit"
         room.display_seq = 0
         room.display_pin_tag = ""
+        room.reactions_enabled = True
+        room.guest_dsp_allowed = True
+        room.reaction_seq = 0
+        room.last_reaction_kind = ""
+        room.last_reaction_by = ""
+        room.last_reaction_at = ""
+        room.channel2_url = ""
+        room.channel2_title = ""
+        room.session_history.clear()
         self._reset_room_moderation(room, keep_admin=False)
         self._reset_room_branding(room, reset_seq_and_pin=True)
 
@@ -854,6 +932,11 @@ class RoomManager:
             or room.room_blocked_users
             or room.admin_room_staff
             or room.room_broadcast_text
+            or (not room.reactions_enabled)
+            or (not room.guest_dsp_allowed)
+            or room.reaction_seq > 0
+            or room.channel2_url
+            or room.channel2_title
         )
         if room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS:
             if has_state:
@@ -912,6 +995,37 @@ class RoomManager:
             return True
         candidate = (pin or "").strip()
         return hmac.compare_digest(candidate, room.pin)
+
+    def verify_room_pin(
+        self,
+        room_id: int,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> bool:
+        """Verify room PIN using constant-time comparison, optionally requiring a PIN on open rooms."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if room.pin:
+            candidate = (pin or "").strip()
+            return hmac.compare_digest(candidate, room.pin)
+        return not require_pin_for_host_controls
+
+    @staticmethod
+    def _check_host_pin(
+        room: _RoomChannel,
+        pin: str,
+        require_pin_for_host_controls: bool,
+        *,
+        action_label: str = "host controls",
+    ) -> None:
+        candidate = (pin or "").strip()
+        if room.pin:
+            if not hmac.compare_digest(candidate, room.pin):
+                raise RoomPinError("Invalid room PIN.", status_code=403)
+            return
+        if require_pin_for_host_controls:
+            raise RoomPinError(f"Room PIN required for {action_label}.", status_code=403)
 
     def is_room_shutdown(self, room_id: int) -> tuple[bool, str]:
         rid = self.validate_room_id(room_id)
@@ -1299,7 +1413,7 @@ class RoomManager:
         return (room.branding_bytes, room.branding_version)
 
     def set_pin(self, room_id: int, new_pin: str, *, current_pin: str = "") -> bool:
-        """Set a 4-digit room PIN or clear it (empty string). Returns True if PIN is now active."""
+        """Set a 4-8 character alphanumeric room PIN or clear it (empty string). Returns True if PIN is now active."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
@@ -1310,7 +1424,10 @@ class RoomManager:
 
         cleaned = (new_pin or "").strip()
         if cleaned and not _PIN_PATTERN.match(cleaned):
-            raise RoomPinError("Room PIN must be exactly 4 numeric digits (0000-9999).", status_code=400)
+            raise RoomPinError(
+                "Room PIN must be 4 to 8 alphanumeric characters (A-Z, a-z, 0-9).",
+                status_code=400,
+            )
 
         room.pin = cleaned
         if not room.pin:
@@ -1326,14 +1443,25 @@ class RoomManager:
         room.updated_at = utc_now_iso()
         return bool(room.pin)
 
-    def set_room_label(self, room_id: int, label: str, *, pin: str = "") -> str:
+    def set_room_label(
+        self,
+        room_id: int,
+        label: str,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> str:
         """Set or clear an optional human-readable room label (max 60 chars, PIN-protected if locked)."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
         self._ensure_not_shutdown(room)
-        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
-            raise RoomPinError("Invalid room PIN.", status_code=403)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="room label",
+        )
         clean_label = sanitize_text(label, MAX_ROOM_LABEL_LENGTH)
         room.room_label = clean_label
         now = self._clock()
@@ -1354,15 +1482,24 @@ class RoomManager:
         auto_dj_mode: AutoDjMode | None = None,
         auto_dj_url: str | None = None,
         auto_dj_title: str | None = None,
+        reactions_enabled: bool | None = None,
+        guest_dsp_allowed: bool | None = None,
+        channel2_url: str | None = None,
+        channel2_title: str | None = None,
         pin: str = "",
+        require_pin_for_host_controls: bool = False,
     ) -> dict[str, Any]:
         """Configure Host/Guest policy, Watch-Party Event-Sync, Upvote Queue & 3-mode Auto-DJ on a room."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
         self._ensure_not_shutdown(room)
-        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
-            raise RoomPinError("Invalid room PIN.", status_code=403)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="room settings",
+        )
 
         if host_only_control is True and not room.pin:
             raise RoomError(
@@ -1379,7 +1516,10 @@ class RoomManager:
                     status_code=400,
                 )
 
-        # Validate Auto-DJ arguments before mutating any room fields
+        # Validate Auto-DJ & Channel 2 arguments before mutating any room fields
+        clean_ch2_url: str | None = None
+        if channel2_url is not None:
+            clean_ch2_url = normalize_channel2_url(channel2_url)
         clean_dj_url: str | None = None
         if auto_dj_url is not None:
             clean_dj_url = (auto_dj_url or "").strip()[:2048]
@@ -1414,6 +1554,15 @@ class RoomManager:
             room.upvote_queue_enabled = bool(upvote_queue_enabled)
             if room.upvote_queue_enabled:
                 self._apply_upvote_sort(room)
+
+        if reactions_enabled is not None:
+            room.reactions_enabled = bool(reactions_enabled)
+        if guest_dsp_allowed is not None:
+            room.guest_dsp_allowed = bool(guest_dsp_allowed)
+        if clean_ch2_url is not None:
+            room.channel2_url = clean_ch2_url
+        if channel2_title is not None:
+            room.channel2_title = sanitize_text(channel2_title, 120)
 
         if auto_dj_mode is not None:
             room.auto_dj_mode = auto_dj_mode
@@ -1454,6 +1603,10 @@ class RoomManager:
             "autoDjTitle": room.auto_dj_title,
             "autoDjActive": auto_dj_active,
             "autoDjEffectiveTitle": auto_dj_eff_title,
+            "reactionsEnabled": room.reactions_enabled,
+            "guestDspAllowed": room.guest_dsp_allowed,
+            "channel2Url": room.channel2_url,
+            "channel2Title": room.channel2_title,
         }
 
     def set_room_display_controls(
@@ -1466,14 +1619,19 @@ class RoomManager:
         aspect_mode: str | None = None,
         ambilight_preset: str | None = None,
         pin: str = "",
+        require_pin_for_host_controls: bool = False,
     ) -> dict[str, Any]:
         """Update synced display/show controls on a room and bump `displaySeq` when changed."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
         self._ensure_not_shutdown(room)
-        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
-            raise RoomPinError("Invalid room PIN.", status_code=403)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="display controls",
+        )
 
         next_vis = (
             normalize_visualizer_mode(visualizer_mode)
@@ -1581,14 +1739,25 @@ class RoomManager:
             "state": self.get_state(rid, mark_polled=False),
         }
 
-    def remove_item(self, room_id: int, seq: int, *, pin: str = "") -> bool:
+    def remove_item(
+        self,
+        room_id: int,
+        seq: int,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> bool:
         """Remove a single item by seq from the room queue, releasing its dynamic slot."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
         self._ensure_not_shutdown(room)
-        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
-            raise RoomPinError("Invalid room PIN.", status_code=403)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="queue removal",
+        )
 
         target_slot: int | None = None
         target_obj: RoomMediaTarget | None = None
@@ -1621,14 +1790,19 @@ class RoomManager:
         direction: Literal["up", "down", "next"],
         *,
         pin: str = "",
+        require_pin_for_host_controls: bool = False,
     ) -> bool:
         """Reorder an existing queue item ('up', 'down', or 'next' to top) and bump revision."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
         self._ensure_not_shutdown(room)
-        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
-            raise RoomPinError("Invalid room PIN.", status_code=403)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="queue reordering",
+        )
         if direction not in ("up", "down", "next"):
             raise RoomError("Move direction must be 'up', 'down', or 'next'.", status_code=400)
 
@@ -1673,14 +1847,19 @@ class RoomManager:
         room_blocked_users: Any = None,
         broadcast_text: str | None = None,
         pin: str = "",
+        require_pin_for_host_controls: bool = False,
     ) -> dict[str, Any]:
         """Update PIN-protected live room moderation, group control, rosters, and custom broadcast."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
         self._ensure_not_shutdown(room)
-        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
-            raise RoomPinError("Invalid room PIN.", status_code=403)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="room moderation",
+        )
 
         try:
             next_mode = (
@@ -1769,14 +1948,24 @@ class RoomManager:
             "revision": room.revision,
         }
 
-    def clear_room_moderation(self, room_id: int, *, pin: str = "") -> dict[str, Any]:
+    def clear_room_moderation(
+        self,
+        room_id: int,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> dict[str, Any]:
         """Clear temporary event moderation overrides (PIN-checked). Cannot lift admin roomShutdown."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
         self._ensure_not_shutdown(room)
-        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
-            raise RoomPinError("Invalid room PIN.", status_code=403)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="clearing room moderation",
+        )
 
         self._reset_room_moderation(room, keep_admin=True)
         room.moderation_seq += 1
@@ -1861,13 +2050,23 @@ class RoomManager:
             "revision": room.revision,
         }
 
-    def clear_room(self, room_id: int, *, pin: str = "") -> int:
+    def clear_room(
+        self,
+        room_id: int,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> int:
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
         self._ensure_not_shutdown(room)
-        if room.pin and not hmac.compare_digest((pin or "").strip(), room.pin):
-            raise RoomPinError("Invalid room PIN.", status_code=403)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="clearing the room",
+        )
         cleared = len(room.slots)
         self._reset_room_policy_and_queue(room, reset_guest_limit=False)
         room.revision += 1
@@ -2059,7 +2258,7 @@ class RoomManager:
         if clean_thumb and not clean_thumb.lower().startswith(("http://", "https://")):
             raise RoomError("Thumbnail URL must use http:// or https:// scheme.", status_code=400)
 
-        public_url = redact_api_key(public_source_url or clean_source)[:2048]
+        public_url = _redact_public_url(public_source_url or clean_source)[:2048]
         clean_title = sanitize_text(title, 160) or default_title_from_url(public_url)
         clean_artist = sanitize_text(artist, 120)
 
@@ -2069,6 +2268,13 @@ class RoomManager:
             norm_speed = normalize_playback_speed(playback_speed)
         except ValueError as exc:
             raise RoomError(str(exc), status_code=400) from exc
+
+        has_host_pin = bool(room.pin and hmac.compare_digest((pin or "").strip(), room.pin))
+        if not room.guest_dsp_allowed and not has_host_pin:
+            vocal_reduce = False
+            pitch_semitones = 0
+            norm_speed = 1.0
+            normalize_audio = False
 
         was_empty = len(room.slots) == 0
         seq = room.next_seq
@@ -2121,11 +2327,206 @@ class RoomManager:
         self._dyn_alloc_order[dyn_slot] = self._dyn_alloc_counter
         if room.event_sync_enabled and (bool(play_now) or was_empty):
             room.event_started_at_epoch = float(self._wall_clock())
+        room.session_history.append(
+            {
+                "seq": seq,
+                "title": clean_title,
+                "artist": clean_artist,
+                "duration": max(0.0, float(duration or 0.0)),
+                "submittedBy": clean_by,
+                "addedAt": now_iso,
+                "publicSourceUrl": public_url,
+            }
+        )
         room.revision += 1
         room.updated_at = now_iso
         room.last_activity_mono = now_mono
         room.has_activity = True
         return target
+
+    def add_reaction(
+        self,
+        room_id: int,
+        kind: str,
+        sender_name: str = "",
+        *,
+        global_enabled: bool = True,
+    ) -> dict[str, Any]:
+        """Record an allowlisted audience reaction on a room and bump reactionSeq."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+
+        if not global_enabled or not room.reactions_enabled:
+            raise RoomError("Audience reactions are disabled in this room.", status_code=403)
+
+        clean_kind = (kind or "").strip().lower()
+        if clean_kind not in ALLOWED_REACTIONS:
+            raise RoomError(
+                f"Reaction kind must be one of: {', '.join(ALLOWED_REACTIONS)}.",
+                status_code=400,
+            )
+
+        clean_by = sanitize_text(sender_name, 40)
+        now_iso = utc_now_iso()
+        room.reaction_seq += 1
+        room.last_reaction_kind = clean_kind
+        room.last_reaction_by = clean_by
+        room.last_reaction_at = now_iso
+        room.revision += 1
+        room.updated_at = now_iso
+        room.last_activity_mono = self._clock()
+        room.has_activity = True
+        return {
+            "ok": True,
+            "room": rid,
+            "reactionSeq": room.reaction_seq,
+            "kind": room.last_reaction_kind,
+            "by": room.last_reaction_by,
+            "at": room.last_reaction_at,
+            "revision": room.revision,
+        }
+
+    def export_session_setlist(
+        self,
+        room_id: int,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> dict[str, Any]:
+        """Export sanitized session history (max 100 entries) as M3U and JSON without credentials."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+
+        candidate = (pin or "").strip()
+        if room.pin and not hmac.compare_digest(candidate, room.pin):
+            raise RoomPinError("Invalid room PIN.", status_code=403)
+        if room.host_only_control and require_pin_for_host_controls and not room.pin:
+            raise RoomPinError("Room PIN required for setlist export.", status_code=403)
+
+        entries: list[dict[str, Any]] = []
+        lines: list[str] = ["#EXTM3U", f"#PLAYLIST:VR-Video Room {rid + 1}"]
+        for item in room.session_history:
+            safe_url = _redact_public_url(str(item.get("publicSourceUrl") or ""))
+            if not safe_url:
+                continue
+            safe_title = sanitize_text(str(item.get("title") or ""), 160) or default_title_from_url(safe_url)
+            safe_artist = sanitize_text(str(item.get("artist") or ""), 120)
+            dur_val = max(0.0, float(item.get("duration") or 0.0))
+            entries.append(
+                {
+                    "seq": int(item.get("seq") or 0),
+                    "title": safe_title,
+                    "artist": safe_artist,
+                    "duration": dur_val,
+                    "submittedBy": sanitize_text(str(item.get("submittedBy") or ""), 40),
+                    "addedAt": str(item.get("addedAt") or ""),
+                    "url": safe_url,
+                }
+            )
+            dur_int = int(round(dur_val)) if dur_val > 0 else -1
+            display_title = f"{safe_artist} - {safe_title}" if safe_artist else safe_title
+            display_title = display_title.replace("\r", " ").replace("\n", " ").strip()
+            lines.append(f"#EXTINF:{dur_int},{display_title}")
+            lines.append(safe_url)
+
+        return {
+            "room": rid,
+            "count": len(entries),
+            "entries": entries,
+            "m3u": "\n".join(lines) + "\n",
+        }
+
+    def system_apply_autopilot(
+        self,
+        room_id: int,
+        *,
+        venue_mode: str = "",
+        lightshow_preset: str = "",
+        brand_color_a: str = "",
+        brand_color_b: str = "",
+        event_title: str = "",
+        event_ticker: str = "",
+        broadcast_text: str = "",
+    ) -> dict[str, Any]:
+        """Trusted server-side Event-Autopilot update for scheduler rules (bypasses PIN)."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+
+        changed_theme = False
+        changed_display = False
+        changed_mod = False
+
+        clean_venue = (venue_mode or "").strip().lower()
+        if clean_venue:
+            room.venue_mode = normalize_venue_mode(clean_venue)
+            changed_theme = True
+
+        clean_color_a = (brand_color_a or "").strip()
+        if clean_color_a:
+            room.brand_color_a = normalize_hex_color(clean_color_a)
+            changed_theme = True
+
+        clean_color_b = (brand_color_b or "").strip()
+        if clean_color_b:
+            room.brand_color_b = normalize_hex_color(clean_color_b)
+            changed_theme = True
+
+        clean_title = sanitize_text(event_title or "", 80)
+        if clean_title:
+            room.event_title = clean_title
+            changed_theme = True
+
+        clean_ticker = sanitize_text(event_ticker or "", 160)
+        if clean_ticker:
+            room.event_ticker = clean_ticker
+            changed_theme = True
+
+        clean_light = (lightshow_preset or "").strip().lower()
+        if clean_light:
+            next_light = normalize_lightshow_preset(clean_light)
+            if next_light != room.lightshow_preset:
+                room.lightshow_preset = next_light
+                changed_display = True
+
+        clean_bc = sanitize_text(broadcast_text or "", MAX_BROADCAST_TEXT_LEN)
+        if clean_bc:
+            room.room_broadcast_text = clean_bc
+            room.room_broadcast_seq += 1
+            changed_mod = True
+
+        if changed_theme:
+            room.branding_seq += 1
+            room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, room.pin)
+        if changed_display:
+            room.display_seq += 1
+            room.display_pin_tag = compute_room_pin_tag(rid, room.display_seq, room.pin)
+        if changed_mod:
+            room.moderation_seq += 1
+            room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
+
+        if changed_theme or changed_display or changed_mod:
+            room.revision += 1
+            room.updated_at = utc_now_iso()
+            room.last_activity_mono = self._clock()
+            room.has_activity = self._compute_has_activity(room)
+
+        return {
+            "room": rid,
+            "venueMode": room.venue_mode,
+            "lightshowPreset": room.lightshow_preset,
+            "brandColorA": room.brand_color_a,
+            "brandColorB": room.brand_color_b,
+            "eventTitle": room.event_title,
+            "eventTicker": room.event_ticker,
+            "roomBroadcastSeq": room.room_broadcast_seq,
+            "roomBroadcastText": room.room_broadcast_text,
+            "revision": room.revision,
+        }
 
     def get_connected_rooms(
         self,
@@ -2240,6 +2641,7 @@ class RoomManager:
         global_auto_dj_url: str | None = None,
         global_auto_dj_title: str | None = None,
         maintenance_state: dict[str, Any] | None = None,
+        global_reactions_enabled: bool = True,
     ) -> dict[str, Any]:
         """Return Protocol v1 `room_state.schema.json` payload for the given room."""
         rid = self.validate_room_id(room_id)
@@ -2381,6 +2783,13 @@ class RoomManager:
             "roomBroadcastText": room.room_broadcast_text,
             "roomShutdown": room.room_shutdown,
             "roomShutdownReason": room.room_shutdown_reason,
+            "reactionsEnabled": bool(global_reactions_enabled and room.reactions_enabled),
+            "guestDspAllowed": room.guest_dsp_allowed,
+            "reactionSeq": room.reaction_seq,
+            "lastReactionKind": room.last_reaction_kind,
+            "lastReactionBy": room.last_reaction_by,
+            "channel2Url": room.channel2_url,
+            "channel2Title": room.channel2_title,
             "maintenanceActive": maint_active,
             "maintenanceMessage": maint_message,
             "maintenanceStartedAtUnix": maint_started,

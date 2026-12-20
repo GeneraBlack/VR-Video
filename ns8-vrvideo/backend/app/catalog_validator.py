@@ -591,6 +591,47 @@ class CatalogSourceValidator:
             self._failed_keys.add(key)
             self._passed_keys.discard(key)
 
+    def record_live_outcome(self, url: str, *, ok: bool, reason: str = "") -> bool:
+        """Record an internal server-side resolve/proxy outcome for a known catalog target."""
+        key = compute_validation_key(url)
+        if not key or key not in self._targets_by_key:
+            return False
+        target = self._targets_by_key[key]
+        now = float(self._clock())
+        existing = self._records.get(key)
+        safe_reason = ""
+        if not ok:
+            raw_reason = str(reason or "").replace("\r", " ").replace("\n", " ").strip()
+            safe_reason = redact_secrets(raw_reason, ServerSettings())[:120]
+            if not safe_reason:
+                safe_reason = "Live stream playback failed"
+
+        if ok:
+            has_video = existing.has_video if existing is not None else (target.media_type != "audio")
+            has_audio = existing.has_audio if existing is not None else True
+            video_codec = existing.video_codec if existing is not None else ""
+            audio_codec = existing.audio_codec if existing is not None else ""
+        else:
+            has_video = False
+            has_audio = False
+            video_codec = ""
+            audio_codec = ""
+
+        rec = SourceValidationRecord(
+            status="passed" if ok else "failed",
+            checked_at=now,
+            has_video=has_video,
+            has_audio=has_audio,
+            video_codec=video_codec,
+            audio_codec=audio_codec,
+            reason=safe_reason,
+        )
+        self._set_record(key, rec)
+        self._last_completed_at = now
+        self._dirty_count += 1
+        self._skip_until.pop(key, None)
+        return True
+
     def _trim_cache_if_needed(self) -> None:
         excess = len(self._records) - VALIDATION_MAX_CACHE_ENTRIES
         if excess <= 0:

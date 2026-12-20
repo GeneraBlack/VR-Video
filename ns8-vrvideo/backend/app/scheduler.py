@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 _TIME_HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 _SCHEDULE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _DAY_NAME_MAP: dict[str, int] = {
     "mon": 0,
     "monday": 0,
@@ -130,6 +131,13 @@ class ScheduleEntry(BaseModel):
     title: str = Field(default="", max_length=160)
     mediaType: MediaType = "video"
     enableEventSync: bool = False
+    venueMode: Literal["", "default", "club", "bar", "cinema", "karaoke", "panel", "expo"] = ""
+    lightshowPreset: Literal["", "inherit", "auto", "rave", "laser", "chill", "strobe", "off"] = ""
+    brandColorA: str = Field(default="", max_length=7)
+    brandColorB: str = Field(default="", max_length=7)
+    eventTitle: str = Field(default="", max_length=80)
+    eventTicker: str = Field(default="", max_length=160)
+    broadcastText: str = Field(default="", max_length=120)
 
     @field_validator("id", mode="before")
     @classmethod
@@ -198,6 +206,41 @@ class ScheduleEntry(BaseModel):
             src = str(info.data.get("sourceUrl") or "").strip()
             return infer_media_type_hint(src) if src else "video"
         return raw
+
+    @field_validator("venueMode", mode="before")
+    @classmethod
+    def _norm_venue_mode(cls, value: Any) -> str:
+        return str(value or "").strip().lower()
+
+    @field_validator("lightshowPreset", mode="before")
+    @classmethod
+    def _norm_lightshow_preset(cls, value: Any) -> str:
+        return str(value or "").strip().lower()
+
+    @field_validator("brandColorA", "brandColorB", mode="before")
+    @classmethod
+    def _norm_brand_color(cls, value: Any) -> str:
+        clean = str(value or "").strip()
+        if not clean:
+            return ""
+        if not _HEX_COLOR_RE.match(clean):
+            raise ValueError("Brand color must be empty or #RRGGBB.")
+        return clean.upper()
+
+    @field_validator("eventTitle", mode="before")
+    @classmethod
+    def _norm_event_title(cls, value: Any) -> str:
+        return sanitize_text(str(value or ""), 80)
+
+    @field_validator("eventTicker", mode="before")
+    @classmethod
+    def _norm_event_ticker(cls, value: Any) -> str:
+        return sanitize_text(str(value or ""), 160)
+
+    @field_validator("broadcastText", mode="before")
+    @classmethod
+    def _norm_broadcast_text(cls, value: Any) -> str:
+        return sanitize_text(str(value or ""), 120)
 
 
 class EventScheduler:

@@ -184,6 +184,8 @@ class RemoteConfigPayload(BaseModel):
     defaultEventTicker: str = Field(default="", max_length=160)
     roomBrandingEnabled: bool = True
     roomBrandingRequirePin: bool = False
+    requirePinForHostControls: bool = False
+    enableAudienceReactions: bool = True
     radioDirectoryEnabled: bool = True
     publishRadioCatalog: bool = True
     radioCatalogTitle: str = Field(default="Web Radio (24/7)", max_length=120)
@@ -358,6 +360,8 @@ class ServerSettings(BaseModel):
     preferredAudioLang: PreferredAudioLang = "auto"
     enablePublicSearch: bool = True
     enableWebRemoteRooms: bool = True
+    requirePinForHostControls: bool = False
+    enableAudienceReactions: bool = True
     enableRoomBranding: bool = True
     roomBrandingRequirePin: bool = False
     abandonedRoomClearMinutes: int = Field(default=15, ge=5, le=720)
