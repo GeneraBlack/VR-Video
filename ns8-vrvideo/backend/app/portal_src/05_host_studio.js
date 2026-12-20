@@ -46,6 +46,14 @@ function submitHostUnlock(pinValue) {
         renderRoomBrandingState();
         renderRoomDisplayControls();
         renderRoomModerationControls();
+        if (typeof renderShowDirectorControls === "function") renderShowDirectorControls();
+        if (typeof renderStageMonitorBar === "function") renderStageMonitorBar();
+        if (typeof renderProgramMixerState === "function") renderProgramMixerState();
+        if (typeof startStageMonitorTicker === "function") startStageMonitorTicker();
+        if (activeHostSubTab === "mixer" && programMixerAvailable && typeof loadMixerStatus === "function") {
+          loadMixerStatus({ silent: true });
+        }
+        if (typeof syncMixerPreviewPolling === "function") syncMixerPreviewPolling();
       } else {
         setHostGateMessage("err", extractErrorMsg(res.body, t("errHostUnlockFallback", { status: res.status })));
       }
@@ -112,6 +120,9 @@ if (hostLockOutBtn) {
     hostUnlocked = false;
     updateHostGateUi();
     updateDspLockUi();
+    if (typeof stopMixerPreviewPolling === "function") stopMixerPreviewPolling();
+    if (typeof stopMixerPfl === "function") stopMixerPfl(true);
+    if (typeof stopStageMonitorTicker === "function") stopStageMonitorTicker();
   });
 }
 
@@ -260,6 +271,14 @@ function submitRoomPin() {
         renderRoomBrandingState();
         renderRoomDisplayControls();
         renderRoomModerationControls();
+        if (typeof renderShowDirectorControls === "function") renderShowDirectorControls();
+        if (typeof renderStageMonitorBar === "function") renderStageMonitorBar();
+        if (typeof renderProgramMixerState === "function") renderProgramMixerState();
+        if (typeof startStageMonitorTicker === "function") startStageMonitorTicker();
+        if (activeHostSubTab === "mixer" && programMixerAvailable && typeof loadMixerStatus === "function") {
+          loadMixerStatus({ silent: true });
+        }
+        if (typeof syncMixerPreviewPolling === "function") syncMixerPreviewPolling();
         loadRoomState();
       } else {
         pinActionMsg.className = "msg err";
@@ -2562,3 +2581,1467 @@ if (roomPushBox) {
 if (modResetBtn) {
   modResetBtn.addEventListener("click", resetRoomModeration);
 }
+
+// ---- Wave 2: Live Stage Monitor Bar, Show Director & Cue Engine ----
+function setStageMonitorMessage(kind, text) {
+  if (!stageMonitorMsg) return;
+  if (!text) {
+    stageMonitorMsg.className = "msg hidden";
+    stageMonitorMsg.textContent = "";
+    return;
+  }
+  stageMonitorMsg.className = "msg " + (kind || "info");
+  stageMonitorMsg.classList.remove("hidden");
+  stageMonitorMsg.textContent = text;
+}
+
+function setShowDirectorMessage(kind, text) {
+  if (!showDirectorMsg) return;
+  if (!text) {
+    showDirectorMsg.className = "msg hidden";
+    showDirectorMsg.textContent = "";
+    return;
+  }
+  showDirectorMsg.className = "msg " + (kind || "info");
+  showDirectorMsg.classList.remove("hidden");
+  showDirectorMsg.textContent = text;
+}
+
+function formatHmsSeconds(totalSeconds) {
+  var sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  var hrs = Math.floor(sec / 3600);
+  var mins = Math.floor((sec % 3600) / 60);
+  var rem = sec % 60;
+  return pad2(hrs) + ":" + pad2(mins) + ":" + pad2(rem);
+}
+
+function getEffectiveServerNowUnix() {
+  return (Date.now() + serverClockOffsetMs) / 1000;
+}
+
+function updateStageClockReadout() {
+  var nowUnix = getEffectiveServerNowUnix();
+  if (stageTimecode) {
+    if (roomShowState.eventStartedAtUnix > 0) {
+      var elapsed = Math.max(0, Math.floor(nowUnix - roomShowState.eventStartedAtUnix));
+      stageTimecode.textContent = formatHmsSeconds(elapsed);
+    } else {
+      stageTimecode.textContent = "00:00:00";
+    }
+  }
+  if (showCountdownRemainingBadge) {
+    if (roomShowState.countdownUntilUnix > nowUnix) {
+      var remSec = Math.max(0, Math.ceil(roomShowState.countdownUntilUnix - nowUnix));
+      var prefix = roomShowState.countdownTitle ? (roomShowState.countdownTitle + " \u00b7 ") : "";
+      showCountdownRemainingBadge.textContent = prefix + formatHmsSeconds(remSec);
+      showCountdownRemainingBadge.classList.remove("hidden");
+    } else {
+      showCountdownRemainingBadge.classList.add("hidden");
+      showCountdownRemainingBadge.textContent = "00:00";
+    }
+  }
+}
+
+function stopStageMonitorTicker() {
+  if (stageTickerTimer && typeof clearInterval === "function") {
+    clearInterval(stageTickerTimer);
+    stageTickerTimer = null;
+  }
+}
+
+function startStageMonitorTicker() {
+  stopStageMonitorTicker();
+  updateStageClockReadout();
+  if (!hostUnlocked) return;
+  if (typeof setInterval === "function") {
+    stageTickerTimer = setInterval(function () {
+      if (!hostUnlocked) {
+        stopStageMonitorTicker();
+        return;
+      }
+      updateStageClockReadout();
+    }, 1000);
+  }
+}
+
+function normalizeShowCueEntry(rawCue, idx) {
+  var c = (rawCue && typeof rawCue === "object") ? rawCue : {};
+  var name = String(c.name || ("Cue " + String(idx + 1))).trim().slice(0, 40) || ("Cue " + String(idx + 1));
+  var out = { name: name };
+  if (typeof c.fadeSeconds === "number" && isFinite(c.fadeSeconds)) {
+    out.fadeSeconds = Math.max(0, Math.min(8, c.fadeSeconds));
+  }
+  if (typeof c.lightIntensity === "number" && isFinite(c.lightIntensity)) {
+    out.lightIntensity = Math.max(0, Math.min(2, c.lightIntensity));
+  }
+  if (typeof c.lightSpeed === "number" && isFinite(c.lightSpeed)) {
+    out.lightSpeed = Math.max(0.25, Math.min(3, c.lightSpeed));
+  }
+  if (typeof c.showBpm === "number" && isFinite(c.showBpm)) {
+    out.showBpm = c.showBpm <= 0 ? 0 : Math.max(40, Math.min(220, c.showBpm));
+  }
+  if (typeof c.fixtureMask === "number" && isFinite(c.fixtureMask)) {
+    out.fixtureMask = Math.max(0, Math.min(31, Math.floor(c.fixtureMask)));
+  }
+  if (typeof c.blackoutActive === "boolean") out.blackoutActive = c.blackoutActive;
+  if (typeof c.curtainActive === "boolean") out.curtainActive = c.curtainActive;
+  if (typeof c.screenBrightness === "number" && isFinite(c.screenBrightness)) {
+    out.screenBrightness = Math.max(0.1, Math.min(1.5, c.screenBrightness));
+  }
+  if (typeof c.audioDucking === "boolean") out.audioDucking = c.audioDucking;
+  var ca = normalizeHexColor(c.brandColorA);
+  var cb = normalizeHexColor(c.brandColorB);
+  if (ca) out.brandColorA = ca;
+  if (cb) out.brandColorB = cb;
+  return out;
+}
+
+function applyShowDirectorStateFromRoom(data, opts) {
+  if (!data || typeof data !== "object") return;
+  var isPartial = Boolean(opts && opts.partial);
+  if (Object.prototype.hasOwnProperty.call(data, "cueSeq")) {
+    roomShowState.cueSeq = Math.max(0, Math.floor(Number(data.cueSeq) || 0));
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "activeCueName")) {
+    roomShowState.activeCueName = String(data.activeCueName || "").trim().slice(0, 60);
+  }
+  if (typeof data.fadeSeconds === "number" && isFinite(data.fadeSeconds)) {
+    roomShowState.fadeSeconds = Math.max(0, Math.min(8, data.fadeSeconds));
+  }
+  if (typeof data.lightIntensity === "number" && isFinite(data.lightIntensity)) {
+    roomShowState.lightIntensity = Math.max(0, Math.min(2, data.lightIntensity));
+  }
+  if (typeof data.lightSpeed === "number" && isFinite(data.lightSpeed)) {
+    roomShowState.lightSpeed = Math.max(0.25, Math.min(3, data.lightSpeed));
+  }
+  if (typeof data.showBpm === "number" && isFinite(data.showBpm)) {
+    roomShowState.showBpm = data.showBpm <= 0 ? 0 : Math.max(40, Math.min(220, data.showBpm));
+  }
+  if (typeof data.fixtureMask === "number" && isFinite(data.fixtureMask)) {
+    roomShowState.fixtureMask = Math.max(0, Math.min(31, Math.floor(data.fixtureMask)));
+  }
+  if (typeof data.blackoutActive === "boolean") {
+    roomShowState.blackoutActive = data.blackoutActive;
+  }
+  if (typeof data.curtainActive === "boolean") {
+    roomShowState.curtainActive = data.curtainActive;
+  }
+  if (typeof data.screenBrightness === "number" && isFinite(data.screenBrightness)) {
+    roomShowState.screenBrightness = Math.max(0.1, Math.min(1.5, data.screenBrightness));
+  }
+  if (typeof data.audioDucking === "boolean") {
+    roomShowState.audioDucking = data.audioDucking;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "countdownTitle")) {
+    roomShowState.countdownTitle = String(data.countdownTitle || "").trim().slice(0, 60);
+  }
+  if (typeof data.countdownUntilUnix === "number" && isFinite(data.countdownUntilUnix)) {
+    roomShowState.countdownUntilUnix = Math.max(0, data.countdownUntilUnix);
+  }
+  if (Array.isArray(data.cues)) {
+    var nextCues = [];
+    for (var i = 0; i < data.cues.length && i < 6; i++) {
+      nextCues.push(normalizeShowCueEntry(data.cues[i], i));
+    }
+    roomShowState.cues = nextCues;
+  } else if (!isPartial && !Array.isArray(roomShowState.cues)) {
+    roomShowState.cues = [];
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "playbackTransport")) {
+    roomShowState.playbackTransport = String(data.playbackTransport || "playing").trim().toLowerCase() === "paused" ? "paused" : "playing";
+  }
+  if (typeof data.transportSeq === "number" && isFinite(data.transportSeq)) {
+    roomShowState.transportSeq = Math.max(0, Math.floor(data.transportSeq));
+  }
+  if (typeof data.nextSlot === "number" && isFinite(data.nextSlot)) {
+    roomShowState.nextSlot = Math.floor(data.nextSlot);
+  } else if (!isPartial) {
+    roomShowState.nextSlot = -1;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "nextTitle")) {
+    roomShowState.nextTitle = String(data.nextTitle || "").trim();
+  } else if (!isPartial) {
+    roomShowState.nextTitle = "";
+  }
+  if (data.nextPrewarmHint && typeof data.nextPrewarmHint === "object") {
+    roomShowState.nextPrewarmHint = data.nextPrewarmHint;
+  } else if (!isPartial) {
+    roomShowState.nextPrewarmHint = {};
+  }
+  if (typeof data.eventStartedAtUnix === "number" && isFinite(data.eventStartedAtUnix)) {
+    roomShowState.eventStartedAtUnix = Math.max(0, data.eventStartedAtUnix);
+  }
+  if (typeof data.serverNowUnix === "number" && isFinite(data.serverNowUnix) && data.serverNowUnix > 0) {
+    roomShowState.serverNowUnix = data.serverNowUnix;
+    serverClockOffsetMs = (data.serverNowUnix * 1000) - Date.now();
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "programMixerEnabled")) {
+    roomProgramMixerEnabled = Boolean(data.programMixerEnabled);
+    mixerState.enabled = roomProgramMixerEnabled;
+  }
+  if (Object.prototype.hasOwnProperty.call(data, "programMixerUrl")) {
+    roomProgramMixerUrl = String(data.programMixerUrl || "").trim();
+  }
+
+  renderStageMonitorBar();
+  renderShowDirectorControls();
+  renderProgramMixerState();
+  if (hostUnlocked) {
+    startStageMonitorTicker();
+  }
+}
+
+function isShowControlLockedByPin() {
+  return Boolean((roomPinProtected || roomHostOnlyControl) && getCleanPin().length < 4);
+}
+
+function submitShowUpdate(patchObj, okMsg, feedbackTarget) {
+  var roomId = getSelectedRoom();
+  var rLabel = formatRoomLabel(roomId);
+  var msgFn = feedbackTarget === "stage" ? setStageMonitorMessage : setShowDirectorMessage;
+  if (!roomsEnabled) {
+    msgFn("err", t("errRoomsDisabled"));
+    return;
+  }
+  if (roomShutdown) {
+    msgFn("err", t("errRoomShutdown"));
+    return;
+  }
+  if (isShowControlLockedByPin()) {
+    msgFn("err", t("roomDisplayPinNotice"));
+    return;
+  }
+  var payload = Object.assign({ pin: getCleanPin() }, patchObj || {});
+  showDirectorBusy = true;
+  renderStageMonitorBar();
+  renderShowDirectorControls();
+
+  fetch("/api/v1/rooms/" + roomId + "/show", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      showDirectorBusy = false;
+      if (res.status >= 200 && res.status < 300) {
+        msgFn("ok", okMsg || t("showSavedOk"));
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else if (res.body) {
+          applyShowDirectorStateFromRoom(res.body, { silent: true, partial: true });
+        } else {
+          loadRoomState();
+        }
+      } else {
+        renderStageMonitorBar();
+        renderShowDirectorControls();
+        msgFn("err", extractErrorMsg(res.body, t("errShowFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      showDirectorBusy = false;
+      renderStageMonitorBar();
+      renderShowDirectorControls();
+      msgFn("err", t("errShowNetwork"));
+    });
+}
+
+function submitRoomTransport(actionName) {
+  var roomId = getSelectedRoom();
+  var cleanAction = String(actionName || "").trim().toLowerCase();
+  if (!cleanAction) return;
+  if (!roomsEnabled) {
+    setStageMonitorMessage("err", t("errRoomsDisabled"));
+    return;
+  }
+  if (roomShutdown) {
+    setStageMonitorMessage("err", t("errRoomShutdown"));
+    return;
+  }
+  if (isShowControlLockedByPin()) {
+    setStageMonitorMessage("err", t("roomDisplayPinNotice"));
+    return;
+  }
+  showDirectorBusy = true;
+  renderStageMonitorBar();
+
+  fetch("/api/v1/rooms/" + roomId + "/transport", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: cleanAction, pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      showDirectorBusy = false;
+      if (res.status >= 200 && res.status < 300) {
+        setStageMonitorMessage("ok", t("stageTransportSent", { action: cleanAction.toUpperCase() }));
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          if (res.body && res.body.playbackTransport) {
+            roomShowState.playbackTransport = res.body.playbackTransport;
+          }
+          renderStageMonitorBar();
+          loadRoomState();
+        }
+      } else {
+        renderStageMonitorBar();
+        setStageMonitorMessage("err", extractErrorMsg(res.body, t("errTransportFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      showDirectorBusy = false;
+      renderStageMonitorBar();
+      setStageMonitorMessage("err", t("errTransportNetwork"));
+    });
+}
+
+function fireShowCueEntry(cueObj, sourceTarget) {
+  if (!cueObj || typeof cueObj !== "object") return;
+  var patch = { activeCueName: String(cueObj.name || "").trim().slice(0, 60) };
+  if (typeof cueObj.fadeSeconds === "number") patch.fadeSeconds = cueObj.fadeSeconds;
+  if (typeof cueObj.lightIntensity === "number") patch.lightIntensity = cueObj.lightIntensity;
+  if (typeof cueObj.lightSpeed === "number") patch.lightSpeed = cueObj.lightSpeed;
+  if (typeof cueObj.showBpm === "number") patch.showBpm = cueObj.showBpm;
+  if (typeof cueObj.fixtureMask === "number") patch.fixtureMask = cueObj.fixtureMask;
+  if (typeof cueObj.blackoutActive === "boolean") patch.blackoutActive = cueObj.blackoutActive;
+  if (typeof cueObj.curtainActive === "boolean") patch.curtainActive = cueObj.curtainActive;
+  if (typeof cueObj.screenBrightness === "number") patch.screenBrightness = cueObj.screenBrightness;
+  if (typeof cueObj.audioDucking === "boolean") patch.audioDucking = cueObj.audioDucking;
+  submitShowUpdate(patch, t("showCueFiredOk", { name: patch.activeCueName }), sourceTarget);
+}
+
+function readShowEngineInputs() {
+  var fadeVal = showFadeRange ? Number(showFadeRange.value) : roomShowState.fadeSeconds;
+  var intPct = showLightIntensityRange ? Number(showLightIntensityRange.value) : Math.round(roomShowState.lightIntensity * 100);
+  var spdPct = showLightSpeedRange ? Number(showLightSpeedRange.value) : Math.round(roomShowState.lightSpeed * 100);
+  var dimPct = showScreenDimmerRange ? Number(showScreenDimmerRange.value) : Math.round(roomShowState.screenBrightness * 100);
+  var bpmRaw = showBpmInput ? Number(showBpmInput.value) : roomShowState.showBpm;
+  return {
+    fadeSeconds: isFinite(fadeVal) ? Math.max(0, Math.min(8, fadeVal)) : 1.5,
+    lightIntensity: isFinite(intPct) ? Math.max(0, Math.min(2, Math.round((intPct / 100) * 100) / 100)) : 1.0,
+    lightSpeed: isFinite(spdPct) ? Math.max(0.25, Math.min(3, Math.round((spdPct / 100) * 100) / 100)) : 1.0,
+    screenBrightness: isFinite(dimPct) ? Math.max(0.1, Math.min(1.5, Math.round((dimPct / 100) * 100) / 100)) : 1.0,
+    showBpm: (isFinite(bpmRaw) && bpmRaw > 0) ? Math.max(40, Math.min(220, Math.round(bpmRaw))) : 0,
+    fixtureMask: roomShowState.fixtureMask,
+    blackoutActive: roomShowState.blackoutActive,
+    curtainActive: roomShowState.curtainActive,
+    audioDucking: roomShowState.audioDucking
+  };
+}
+
+function saveCurrentShowToCueSlot(slotIdx) {
+  var idx = Math.max(0, Math.min(5, Math.floor(Number(slotIdx) || 0)));
+  var rawName = showCueNameInput ? String(showCueNameInput.value || "").trim() : "";
+  var existingCue = roomShowState.cues[idx];
+  var cueName = rawName || (existingCue && existingCue.name) || ("Cue " + String(idx + 1));
+  var engineVals = readShowEngineInputs();
+  var newCue = Object.assign({ name: cueName.slice(0, 40) }, engineVals);
+  if (studioBrandColorA) newCue.brandColorA = studioBrandColorA;
+  if (studioBrandColorB) newCue.brandColorB = studioBrandColorB;
+
+  var nextCues = [];
+  var targetLen = Math.min(6, Math.max(roomShowState.cues.length, idx + 1));
+  for (var i = 0; i < targetLen; i++) {
+    if (i === idx) {
+      nextCues.push(newCue);
+    } else if (roomShowState.cues[i]) {
+      nextCues.push(normalizeShowCueEntry(roomShowState.cues[i], i));
+    } else {
+      nextCues.push({ name: "Cue " + String(i + 1) });
+    }
+  }
+  submitShowUpdate(
+    { cues: nextCues, activeCueName: newCue.name },
+    t("showCueSavedOk", { slot: idx + 1 }),
+    "show"
+  );
+}
+
+function syncShowRangeLabels() {
+  if (showFadeValue && showFadeRange) {
+    showFadeValue.textContent = String(Number(showFadeRange.value || 0)) + "s";
+  }
+  if (showLightIntensityValue && showLightIntensityRange) {
+    showLightIntensityValue.textContent = String(Math.round(Number(showLightIntensityRange.value || 0))) + "%";
+  }
+  if (showLightSpeedValue && showLightSpeedRange) {
+    var spd = (Number(showLightSpeedRange.value || 100) / 100).toFixed(2);
+    showLightSpeedValue.textContent = spd + "x";
+  }
+  if (showScreenDimmerValue && showScreenDimmerRange) {
+    showScreenDimmerValue.textContent = String(Math.round(Number(showScreenDimmerRange.value || 100))) + "%";
+  }
+}
+
+function renderShowCueDeck() {
+  var locked = isShowControlLockedByPin();
+  var blocked = isRoomControlBlocked() || locked || showDirectorBusy;
+  if (showCueDeckGrid) {
+    clearNode(showCueDeckGrid);
+    for (var i = 0; i < 6; i++) {
+      (function (slotIdx) {
+        var cueObj = roomShowState.cues[slotIdx] || null;
+        var hasCue = Boolean(cueObj && cueObj.name);
+        var isActive = Boolean(hasCue && roomShowState.activeCueName && cueObj.name === roomShowState.activeCueName);
+
+        var card = document.createElement("div");
+        card.className = "show-cue-card" + (isActive ? " is-active" : "");
+
+        var head = document.createElement("div");
+        head.className = "show-cue-card-head";
+        var numSpan = document.createElement("span");
+        numSpan.className = "show-cue-slot-num";
+        numSpan.textContent = "#" + String(slotIdx + 1);
+        head.appendChild(numSpan);
+
+        var nameSpan = document.createElement("span");
+        nameSpan.className = "show-cue-slot-name";
+        nameSpan.textContent = hasCue ? cueObj.name : t("showCueEmptySlot", { slot: slotIdx + 1 });
+        head.appendChild(nameSpan);
+        card.appendChild(head);
+
+        var acts = document.createElement("div");
+        acts.className = "show-cue-card-actions";
+
+        var fireBtn = document.createElement("button");
+        fireBtn.type = "button";
+        fireBtn.id = "showCueFireBtn" + String(slotIdx);
+        fireBtn.className = (isActive ? "play-now" : "primary") + " sm";
+        fireBtn.setAttribute("data-role", "cue-fire");
+        fireBtn.setAttribute("data-cue-slot", String(slotIdx));
+        fireBtn.textContent = t("showCueFireBtn");
+        fireBtn.disabled = blocked || !hasCue;
+        fireBtn.addEventListener("click", function () {
+          if (cueObj) fireShowCueEntry(cueObj, "show");
+        });
+        acts.appendChild(fireBtn);
+
+        var saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.id = "showCueSaveBtn" + String(slotIdx);
+        saveBtn.className = "sec sm";
+        saveBtn.setAttribute("data-role", "cue-save");
+        saveBtn.setAttribute("data-cue-slot", String(slotIdx));
+        saveBtn.textContent = t("showCueSaveBtn");
+        saveBtn.disabled = blocked;
+        saveBtn.addEventListener("click", function () {
+          saveCurrentShowToCueSlot(slotIdx);
+        });
+        acts.appendChild(saveBtn);
+
+        card.appendChild(acts);
+        showCueDeckGrid.appendChild(card);
+      })(i);
+    }
+  }
+
+  for (var q = 0; q < 6; q++) {
+    var qBtn = document.getElementById("stageQuickCue" + String(q));
+    if (!qBtn) continue;
+    var qCue = roomShowState.cues[q] || null;
+    var qHas = Boolean(qCue && qCue.name);
+    var qAct = Boolean(qHas && roomShowState.activeCueName && qCue.name === roomShowState.activeCueName);
+    qBtn.textContent = qHas ? (String(q + 1) + " \u00b7 " + qCue.name.slice(0, 12)) : String(q + 1);
+    qBtn.title = qHas ? qCue.name : t("showCueEmptySlot", { slot: q + 1 });
+    qBtn.classList.toggle("is-active", qAct);
+    qBtn.disabled = blocked || !qHas;
+  }
+}
+
+function renderStageMonitorBar() {
+  if (stageMonitorBar) {
+    stageMonitorBar.classList.toggle("hidden", !roomsEnabled);
+  }
+  updateStageClockReadout();
+  if (stageActiveCuePill) {
+    stageActiveCuePill.textContent = roomShowState.activeCueName || t("stageCueNone");
+  }
+  var isPaused = roomShowState.playbackTransport === "paused";
+  if (stageTransportPill) {
+    stageTransportPill.textContent = isPaused ? t("stageTransportPaused") : t("stageTransportPlaying");
+    stageTransportPill.classList.toggle("is-paused", isPaused);
+  }
+  var locked = isShowControlLockedByPin();
+  var disabled = isRoomControlBlocked() || locked || showDirectorBusy;
+
+  if (stageBlackoutBtn) {
+    stageBlackoutBtn.classList.toggle("is-active", roomShowState.blackoutActive);
+    stageBlackoutBtn.setAttribute("aria-pressed", roomShowState.blackoutActive ? "true" : "false");
+    stageBlackoutBtn.disabled = disabled;
+  }
+  if (stageCurtainBtn) {
+    stageCurtainBtn.classList.toggle("is-active-warn", roomShowState.curtainActive);
+    stageCurtainBtn.setAttribute("aria-pressed", roomShowState.curtainActive ? "true" : "false");
+    stageCurtainBtn.disabled = disabled;
+  }
+  if (stageDuckingBtn) {
+    stageDuckingBtn.classList.toggle("is-active-warn", roomShowState.audioDucking);
+    stageDuckingBtn.setAttribute("aria-pressed", roomShowState.audioDucking ? "true" : "false");
+    stageDuckingBtn.disabled = disabled;
+  }
+  if (stageTransportPlayBtn) {
+    stageTransportPlayBtn.classList.toggle("is-active", !isPaused);
+    stageTransportPlayBtn.disabled = disabled;
+  }
+  if (stageTransportPauseBtn) {
+    stageTransportPauseBtn.classList.toggle("is-active", isPaused);
+    stageTransportPauseBtn.disabled = disabled;
+  }
+  if (stageTransportSkipBtn) stageTransportSkipBtn.disabled = disabled;
+  if (stageTransportRestartBtn) stageTransportRestartBtn.disabled = disabled;
+  renderShowCueDeck();
+}
+
+function renderShowDirectorControls() {
+  if (showDirectorWrap) {
+    showDirectorWrap.classList.toggle("hidden", !roomsEnabled);
+  }
+  var locked = isShowControlLockedByPin();
+  var disabled = isRoomControlBlocked() || locked || showDirectorBusy;
+
+  if (showCueSeqBadge) {
+    if (roomShowState.cueSeq > 0) {
+      showCueSeqBadge.classList.remove("hidden");
+      showCueSeqBadge.textContent = t("showCueSeqBadge", { seq: roomShowState.cueSeq });
+    } else {
+      showCueSeqBadge.classList.add("hidden");
+      showCueSeqBadge.textContent = "";
+    }
+  }
+  if (showPrewarmBadge) {
+    if (roomShowState.nextSlot >= 0 && roomShowState.nextTitle) {
+      showPrewarmBadge.classList.remove("hidden");
+      showPrewarmBadge.textContent = t("showPrewarmNext", { title: roomShowState.nextTitle });
+    } else {
+      showPrewarmBadge.classList.add("hidden");
+      showPrewarmBadge.textContent = "";
+    }
+  }
+  if (showFadeRange && (!document.activeElement || document.activeElement !== showFadeRange)) {
+    showFadeRange.value = String(roomShowState.fadeSeconds);
+  }
+  if (showLightIntensityRange && (!document.activeElement || document.activeElement !== showLightIntensityRange)) {
+    showLightIntensityRange.value = String(Math.round(roomShowState.lightIntensity * 100));
+  }
+  if (showLightSpeedRange && (!document.activeElement || document.activeElement !== showLightSpeedRange)) {
+    showLightSpeedRange.value = String(Math.round(roomShowState.lightSpeed * 100));
+  }
+  if (showScreenDimmerRange && (!document.activeElement || document.activeElement !== showScreenDimmerRange)) {
+    showScreenDimmerRange.value = String(Math.round(roomShowState.screenBrightness * 100));
+  }
+  syncShowRangeLabels();
+
+  if (showBpmInput && (!document.activeElement || document.activeElement !== showBpmInput)) {
+    showBpmInput.value = String(roomShowState.showBpm > 0 ? Math.round(roomShowState.showBpm) : 0);
+  }
+  if (showFixtureChips && showFixtureChips.children) {
+    for (var fi = 0; fi < showFixtureChips.children.length; fi++) {
+      var fBtn = showFixtureChips.children[fi];
+      if (!fBtn || !fBtn.getAttribute) continue;
+      var bit = parseInt(fBtn.getAttribute("data-fixture-bit") || "0", 10);
+      if (!bit) continue;
+      var on = (roomShowState.fixtureMask & bit) !== 0;
+      fBtn.classList.toggle("active", on);
+      fBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      fBtn.disabled = disabled;
+    }
+  }
+  if (showBlackoutBtn) {
+    showBlackoutBtn.classList.toggle("is-active", roomShowState.blackoutActive);
+    showBlackoutBtn.setAttribute("aria-pressed", roomShowState.blackoutActive ? "true" : "false");
+    showBlackoutBtn.disabled = disabled;
+  }
+  if (showCurtainBtn) {
+    showCurtainBtn.classList.toggle("is-active-warn", roomShowState.curtainActive);
+    showCurtainBtn.setAttribute("aria-pressed", roomShowState.curtainActive ? "true" : "false");
+    showCurtainBtn.disabled = disabled;
+  }
+  if (showDuckingBtn) {
+    showDuckingBtn.classList.toggle("is-active-warn", roomShowState.audioDucking);
+    showDuckingBtn.setAttribute("aria-pressed", roomShowState.audioDucking ? "true" : "false");
+    showDuckingBtn.disabled = disabled;
+  }
+  if (showCountdownTitleInput && (!document.activeElement || document.activeElement !== showCountdownTitleInput)) {
+    showCountdownTitleInput.value = roomShowState.countdownTitle || "";
+  }
+  if (showFadeRange) showFadeRange.disabled = disabled;
+  if (showLightIntensityRange) showLightIntensityRange.disabled = disabled;
+  if (showLightSpeedRange) showLightSpeedRange.disabled = disabled;
+  if (showScreenDimmerRange) showScreenDimmerRange.disabled = disabled;
+  if (showCueNameInput) showCueNameInput.disabled = disabled;
+  if (showTapBpmBtn) showTapBpmBtn.disabled = disabled;
+  if (showBpmInput) showBpmInput.disabled = disabled;
+  if (showBpmApplyBtn) showBpmApplyBtn.disabled = disabled;
+  if (showBpmOffBtn) {
+    showBpmOffBtn.disabled = disabled;
+    showBpmOffBtn.textContent = t("showBpmOffBtn") + (roomShowState.showBpm <= 0 ? " (" + t("showBpmOffLabel") + ")" : "");
+  }
+  if (showApplyEngineBtn) showApplyEngineBtn.disabled = disabled;
+  if (showCountdownTitleInput) showCountdownTitleInput.disabled = disabled;
+  if (showCountdownSecondsInput) showCountdownSecondsInput.disabled = disabled;
+  if (showCountdownStartBtn) showCountdownStartBtn.disabled = disabled;
+  if (showCountdownClearBtn) showCountdownClearBtn.disabled = disabled;
+
+  updateStageClockReadout();
+  renderShowCueDeck();
+}
+
+function handleTapBpm() {
+  var nowMs = Date.now();
+  if (tapBpmTimestamps.length && (nowMs - tapBpmTimestamps[tapBpmTimestamps.length - 1]) > 2500) {
+    tapBpmTimestamps = [];
+  }
+  tapBpmTimestamps.push(nowMs);
+  if (tapBpmTimestamps.length > 6) {
+    tapBpmTimestamps.shift();
+  }
+  if (tapBpmTimestamps.length >= 2) {
+    var avgMs = (tapBpmTimestamps[tapBpmTimestamps.length - 1] - tapBpmTimestamps[0]) / (tapBpmTimestamps.length - 1);
+    if (avgMs > 0) {
+      var bpm = Math.max(40, Math.min(220, Math.round(60000 / avgMs)));
+      if (showBpmInput) showBpmInput.value = String(bpm);
+      submitShowUpdate({ showBpm: bpm }, null, "show");
+    }
+  }
+}
+
+if (stageBlackoutBtn) {
+  stageBlackoutBtn.addEventListener("click", function () {
+    submitShowUpdate({ blackoutActive: !roomShowState.blackoutActive }, null, "stage");
+  });
+}
+if (stageCurtainBtn) {
+  stageCurtainBtn.addEventListener("click", function () {
+    submitShowUpdate({ curtainActive: !roomShowState.curtainActive }, null, "stage");
+  });
+}
+if (stageDuckingBtn) {
+  stageDuckingBtn.addEventListener("click", function () {
+    submitShowUpdate({ audioDucking: !roomShowState.audioDucking }, null, "stage");
+  });
+}
+if (stageQuickCueBar) {
+  stageQuickCueBar.addEventListener("click", function (ev) {
+    var btn = ev && ev.target;
+    while (btn && btn !== stageQuickCueBar && (!btn.getAttribute || !btn.getAttribute("data-cue-idx"))) {
+      btn = btn.parentNode;
+    }
+    if (!btn || btn === stageQuickCueBar || !btn.getAttribute) return;
+    var idx = parseInt(btn.getAttribute("data-cue-idx") || "-1", 10);
+    if (idx >= 0 && idx < 6 && roomShowState.cues[idx]) {
+      fireShowCueEntry(roomShowState.cues[idx], "stage");
+    }
+  });
+}
+if (stageTransportBar) {
+  stageTransportBar.addEventListener("click", function (ev) {
+    var btn = ev && ev.target;
+    while (btn && btn !== stageTransportBar && (!btn.getAttribute || !btn.getAttribute("data-transport"))) {
+      btn = btn.parentNode;
+    }
+    if (!btn || btn === stageTransportBar || !btn.getAttribute) return;
+    var act = btn.getAttribute("data-transport");
+    if (act) submitRoomTransport(act);
+  });
+}
+
+if (showFadeRange) {
+  showFadeRange.addEventListener("input", syncShowRangeLabels);
+  showFadeRange.addEventListener("change", function () {
+    submitShowUpdate({ fadeSeconds: readShowEngineInputs().fadeSeconds }, null, "show");
+  });
+}
+if (showLightIntensityRange) {
+  showLightIntensityRange.addEventListener("input", syncShowRangeLabels);
+  showLightIntensityRange.addEventListener("change", function () {
+    submitShowUpdate({ lightIntensity: readShowEngineInputs().lightIntensity }, null, "show");
+  });
+}
+if (showLightSpeedRange) {
+  showLightSpeedRange.addEventListener("input", syncShowRangeLabels);
+  showLightSpeedRange.addEventListener("change", function () {
+    submitShowUpdate({ lightSpeed: readShowEngineInputs().lightSpeed }, null, "show");
+  });
+}
+if (showScreenDimmerRange) {
+  showScreenDimmerRange.addEventListener("input", syncShowRangeLabels);
+  showScreenDimmerRange.addEventListener("change", function () {
+    submitShowUpdate({ screenBrightness: readShowEngineInputs().screenBrightness }, null, "show");
+  });
+}
+if (showTapBpmBtn) {
+  showTapBpmBtn.addEventListener("click", handleTapBpm);
+}
+if (showBpmApplyBtn) {
+  showBpmApplyBtn.addEventListener("click", function () {
+    var raw = showBpmInput ? Number(showBpmInput.value) : 0;
+    var eff = (isFinite(raw) && raw > 0) ? Math.max(40, Math.min(220, Math.round(raw))) : 0;
+    if (showBpmInput) showBpmInput.value = String(eff);
+    submitShowUpdate({ showBpm: eff }, null, "show");
+  });
+}
+if (showBpmOffBtn) {
+  showBpmOffBtn.addEventListener("click", function () {
+    if (showBpmInput) showBpmInput.value = "0";
+    submitShowUpdate({ showBpm: 0 }, null, "show");
+  });
+}
+if (showFixtureChips) {
+  showFixtureChips.addEventListener("click", function (ev) {
+    var btn = ev && ev.target;
+    while (btn && btn !== showFixtureChips && (!btn.getAttribute || !btn.getAttribute("data-fixture-bit"))) {
+      btn = btn.parentNode;
+    }
+    if (!btn || btn === showFixtureChips || !btn.getAttribute) return;
+    var bit = parseInt(btn.getAttribute("data-fixture-bit") || "0", 10);
+    if (!bit) return;
+    var nextMask = (roomShowState.fixtureMask ^ bit) & 31;
+    submitShowUpdate({ fixtureMask: nextMask }, null, "show");
+  });
+}
+if (showBlackoutBtn) {
+  showBlackoutBtn.addEventListener("click", function () {
+    submitShowUpdate({ blackoutActive: !roomShowState.blackoutActive }, null, "show");
+  });
+}
+if (showCurtainBtn) {
+  showCurtainBtn.addEventListener("click", function () {
+    submitShowUpdate({ curtainActive: !roomShowState.curtainActive }, null, "show");
+  });
+}
+if (showDuckingBtn) {
+  showDuckingBtn.addEventListener("click", function () {
+    submitShowUpdate({ audioDucking: !roomShowState.audioDucking }, null, "show");
+  });
+}
+if (showApplyEngineBtn) {
+  showApplyEngineBtn.addEventListener("click", function () {
+    submitShowUpdate(readShowEngineInputs(), null, "show");
+  });
+}
+if (showCountdownStartBtn) {
+  showCountdownStartBtn.addEventListener("click", function () {
+    var titleVal = showCountdownTitleInput ? String(showCountdownTitleInput.value || "").trim().slice(0, 60) : "";
+    var secVal = showCountdownSecondsInput ? Number(showCountdownSecondsInput.value) : 300;
+    var cleanSec = isFinite(secVal) ? Math.max(5, Math.min(86400, Math.round(secVal))) : 300;
+    if (showCountdownSecondsInput) showCountdownSecondsInput.value = String(cleanSec);
+    submitShowUpdate(
+      { countdownTitle: titleVal, countdownSeconds: cleanSec },
+      t("showCountdownStartedOk"),
+      "show"
+    );
+  });
+}
+if (showCountdownClearBtn) {
+  showCountdownClearBtn.addEventListener("click", function () {
+    if (showCountdownTitleInput) showCountdownTitleInput.value = "";
+    submitShowUpdate(
+      { countdownTitle: "", countdownUntilUnix: 0 },
+      t("showCountdownClearedOk"),
+      "show"
+    );
+  });
+}
+
+// ---- Wave 2: Live A/B Program Mixer (Regie) ----
+function setMixerMessage(kind, text) {
+  if (!mixerMsg) return;
+  if (!text) {
+    mixerMsg.className = "msg hidden";
+    mixerMsg.textContent = "";
+    return;
+  }
+  mixerMsg.className = "msg " + (kind || "info");
+  mixerMsg.classList.remove("hidden");
+  mixerMsg.textContent = text;
+}
+
+function translateDeckStatus(rawStatus) {
+  var st = String(rawStatus || "empty").toLowerCase().trim();
+  if (st === "probing") return t("mixerDeckStatusProbing");
+  if (st === "ready") return t("mixerDeckStatusReady");
+  if (st === "live") return t("mixerDeckStatusLive");
+  if (st === "error") return t("mixerDeckStatusError");
+  return t("mixerDeckStatusEmpty");
+}
+
+function applyMixerStatePayload(mObj, programUrl) {
+  if (!mObj || typeof mObj !== "object") return;
+  mixerState.enabled = Boolean(mObj.enabled);
+  roomProgramMixerEnabled = mixerState.enabled;
+  if (typeof programUrl === "string" && programUrl) {
+    roomProgramMixerUrl = programUrl;
+  } else if (!mixerState.enabled) {
+    roomProgramMixerUrl = "";
+  }
+  mixerState.activeDeck = String(mObj.activeDeck || "A").toUpperCase() === "B" ? "B" : "A";
+  if (mObj.deckA && typeof mObj.deckA === "object") {
+    mixerState.deckA = Object.assign({}, mixerState.deckA, mObj.deckA);
+  }
+  if (mObj.deckB && typeof mObj.deckB === "object") {
+    mixerState.deckB = Object.assign({}, mixerState.deckB, mObj.deckB);
+  }
+  if (mObj.transitionStyle) {
+    mixerState.transitionStyle = String(mObj.transitionStyle).toLowerCase();
+  }
+  if (typeof mObj.transitionSeconds === "number" && isFinite(mObj.transitionSeconds)) {
+    mixerState.transitionSeconds = Math.max(0, Math.min(6, mObj.transitionSeconds));
+  }
+  if (typeof mObj.mixRatio === "number" && isFinite(mObj.mixRatio)) {
+    mixerState.mixRatio = Math.max(0, Math.min(1, mObj.mixRatio));
+  }
+  if (mObj.mixMode) {
+    mixerState.mixMode = String(mObj.mixMode).toLowerCase();
+  }
+  if (typeof mObj.afv === "boolean") mixerState.afv = mObj.afv;
+  if (typeof mObj.audioGainA === "number" && isFinite(mObj.audioGainA)) {
+    mixerState.audioGainA = Math.max(0, Math.min(1.5, mObj.audioGainA));
+  }
+  if (typeof mObj.audioGainB === "number" && isFinite(mObj.audioGainB)) {
+    mixerState.audioGainB = Math.max(0, Math.min(1.5, mObj.audioGainB));
+  }
+  if (typeof mObj.muteA === "boolean") mixerState.muteA = mObj.muteA;
+  if (typeof mObj.muteB === "boolean") mixerState.muteB = mObj.muteB;
+  if (typeof mObj.micDucking === "boolean") mixerState.micDucking = mObj.micDucking;
+  mixerState.inTransition = Boolean(mObj.inTransition);
+  mixerState.lastError = String(mObj.lastError || "").trim();
+
+  renderProgramMixerState();
+  syncMixerPreviewPolling();
+}
+
+function shouldPollMixerPreviews() {
+  var isHidden = typeof document !== "undefined" && Boolean(document.hidden);
+  return Boolean(
+    hostUnlocked
+    && activeNav === "host"
+    && activeHostSubTab === "mixer"
+    && programMixerAvailable
+    && mixerState.enabled
+    && !roomShutdown
+    && !isHidden
+  );
+}
+
+function clearMixerPreviewImages() {
+  var pairs = [
+    { img: mixerDeckAPreviewImg, empty: mixerDeckAPreviewEmpty },
+    { img: mixerDeckBPreviewImg, empty: mixerDeckBPreviewEmpty }
+  ];
+  for (var i = 0; i < pairs.length; i++) {
+    if (pairs[i].img) {
+      setPreviewImgSrc(pairs[i].img, "");
+      pairs[i].img.classList.add("hidden");
+    }
+    if (pairs[i].empty) {
+      pairs[i].empty.classList.remove("hidden");
+    }
+  }
+}
+
+function stopMixerPreviewPolling() {
+  if (mixerPreviewTimer && typeof clearInterval === "function") {
+    clearInterval(mixerPreviewTimer);
+    mixerPreviewTimer = null;
+  }
+  if (!mixerState.enabled || !hostUnlocked) {
+    clearMixerPreviewImages();
+  }
+}
+
+function refreshMixerPreviewsOnce() {
+  if (!shouldPollMixerPreviews()) return;
+  var roomId = getSelectedRoom();
+  var pinVal = getCleanPin();
+  var ts = Date.now();
+  var decks = [
+    { id: "A", data: mixerState.deckA, img: mixerDeckAPreviewImg, empty: mixerDeckAPreviewEmpty },
+    { id: "B", data: mixerState.deckB, img: mixerDeckBPreviewImg, empty: mixerDeckBPreviewEmpty }
+  ];
+  for (var i = 0; i < decks.length; i++) {
+    var d = decks[i];
+    var st = String((d.data && d.data.status) || "empty").toLowerCase();
+    var hasStream = Boolean(d.data && (st === "ready" || st === "live") && (d.data.resolvedUrl || d.data.url));
+    if (hasStream && d.img) {
+      var pUrl = "/api/v1/rooms/" + roomId + "/mixer/preview.jpg?deck=" + d.id
+        + "&pin=" + encodeURIComponent(pinVal)
+        + "&ts=" + String(ts);
+      setPreviewImgSrc(d.img, pUrl);
+      d.img.classList.remove("hidden");
+      if (d.empty) d.empty.classList.add("hidden");
+    } else if (d.img) {
+      setPreviewImgSrc(d.img, "");
+      d.img.classList.add("hidden");
+      if (d.empty) d.empty.classList.remove("hidden");
+    }
+  }
+}
+
+function syncMixerPreviewPolling() {
+  if (!shouldPollMixerPreviews()) {
+    stopMixerPreviewPolling();
+    return;
+  }
+  refreshMixerPreviewsOnce();
+  if (!mixerPreviewTimer && typeof setInterval === "function") {
+    mixerPreviewTimer = setInterval(function () {
+      if (!shouldPollMixerPreviews()) {
+        stopMixerPreviewPolling();
+        return;
+      }
+      refreshMixerPreviewsOnce();
+    }, 2500);
+  }
+}
+
+if (mixerDeckAPreviewImg) {
+  mixerDeckAPreviewImg.addEventListener("error", function () {
+    setPreviewImgSrc(mixerDeckAPreviewImg, "");
+    mixerDeckAPreviewImg.classList.add("hidden");
+    if (mixerDeckAPreviewEmpty) mixerDeckAPreviewEmpty.classList.remove("hidden");
+  });
+}
+if (mixerDeckBPreviewImg) {
+  mixerDeckBPreviewImg.addEventListener("error", function () {
+    setPreviewImgSrc(mixerDeckBPreviewImg, "");
+    mixerDeckBPreviewImg.classList.add("hidden");
+    if (mixerDeckBPreviewEmpty) mixerDeckBPreviewEmpty.classList.remove("hidden");
+  });
+}
+
+function stopMixerPfl(silent) {
+  mixerActivePflDeck = "";
+  if (mixerPflPlayer) {
+    if (typeof mixerPflPlayer.pause === "function") {
+      try { mixerPflPlayer.pause(); } catch (_pErr) {}
+    }
+    if (typeof mixerPflPlayer.removeAttribute === "function") {
+      mixerPflPlayer.removeAttribute("src");
+    }
+    if (typeof mixerPflPlayer.load === "function") {
+      try { mixerPflPlayer.load(); } catch (_lErr) {}
+    }
+  }
+  if (mixerPflWrap) mixerPflWrap.classList.add("hidden");
+  if (!silent) {
+    setMixerMessage("info", t("mixerPflStopped"));
+  }
+  renderProgramMixerState();
+}
+
+function triggerMixerPfl(deckId) {
+  var deck = String(deckId || "A").toUpperCase() === "B" ? "B" : "A";
+  if (mixerActivePflDeck === deck) {
+    stopMixerPfl(false);
+    return;
+  }
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled || roomShutdown || !programMixerAvailable) return;
+  if (isShowControlLockedByPin()) {
+    setMixerMessage("err", t("roomDisplayPinNotice"));
+    return;
+  }
+  var url = "/api/v1/rooms/" + roomId + "/mixer/pfl/" + deck + "?pin=" + encodeURIComponent(getCleanPin());
+  fetch(url, { cache: "no-store" })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (res.status >= 200 && res.status < 300 && res.body) {
+        var pflUrl = String(res.body.pflUrl || res.body.streamUrl || "").trim();
+        if (!pflUrl) return;
+        mixerActivePflDeck = deck;
+        if (mixerPflPlayer) {
+          mixerPflPlayer.src = pflUrl;
+          if (typeof mixerPflPlayer.play === "function") {
+            var playRes = mixerPflPlayer.play();
+            if (playRes && typeof playRes.catch === "function") {
+              playRes.catch(function () {});
+            }
+          }
+        }
+        if (mixerPflLabel) {
+          mixerPflLabel.textContent = t("mixerPflPlaying", {
+            deck: deck,
+            title: String(res.body.title || pflUrl)
+          });
+        }
+        if (mixerPflWrap) mixerPflWrap.classList.remove("hidden");
+        renderProgramMixerState();
+      } else {
+        setMixerMessage("err", extractErrorMsg(res.body, t("errMixerFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      setMixerMessage("err", t("errMixerNetwork"));
+    });
+}
+
+function syncMixerRangeLabels() {
+  if (mixerTBarValue && mixerTBarRange) {
+    var pct = Math.round(Number(mixerTBarRange.value || 0));
+    var side = pct <= 10 ? "A" : (pct >= 90 ? "B" : "A+B");
+    mixerTBarValue.textContent = String(pct) + "% (" + side + ")";
+  }
+  if (mixerAudioGainAVal && mixerAudioGainARange) {
+    mixerAudioGainAVal.textContent = String(Math.round(Number(mixerAudioGainARange.value || 100))) + "%";
+  }
+  if (mixerAudioGainBVal && mixerAudioGainBRange) {
+    mixerAudioGainBVal.textContent = String(Math.round(Number(mixerAudioGainBRange.value || 100))) + "%";
+  }
+}
+
+function renderMixerDeckCard(deckId, dState, els) {
+  var isProgram = mixerState.enabled && mixerState.activeDeck === deckId;
+  var st = String((dState && dState.status) || "empty").toLowerCase();
+  if (els.card) els.card.classList.toggle("is-program", isProgram);
+  if (els.roleBadge) {
+    els.roleBadge.textContent = isProgram ? t("mixerRoleProgram") : t("mixerRolePreview");
+    els.roleBadge.classList.toggle("is-program", isProgram);
+  }
+  if (els.statusBadge) {
+    els.statusBadge.textContent = translateDeckStatus(st);
+  }
+  if (els.codecBadge) {
+    var parts = [];
+    if (dState && dState.resolution) parts.push(dState.resolution);
+    if (dState && dState.videoCodec) parts.push(dState.videoCodec);
+    if (dState && dState.audioCodec) parts.push(dState.audioCodec);
+    if (parts.length) {
+      els.codecBadge.textContent = parts.join(" \u00b7 ");
+      els.codecBadge.classList.remove("hidden");
+    } else {
+      els.codecBadge.textContent = "";
+      els.codecBadge.classList.add("hidden");
+    }
+  }
+  if (els.title) {
+    els.title.textContent = (dState && (dState.title || dState.url)) ? String(dState.title || dState.url) : t("mixerDeckEmpty");
+  }
+  var hasStream = Boolean(dState && (st === "ready" || st === "live") && (dState.resolvedUrl || dState.url));
+  if (els.pflBtn) {
+    var pflActive = mixerActivePflDeck === deckId;
+    els.pflBtn.classList.toggle("is-active", pflActive);
+    els.pflBtn.setAttribute("aria-pressed", pflActive ? "true" : "false");
+    els.pflBtn.disabled = els.disabled || !mixerState.enabled || !hasStream;
+  }
+  if (els.urlInput) els.urlInput.disabled = els.disabled || !mixerState.enabled;
+  if (els.preloadBtn) els.preloadBtn.disabled = els.disabled || !mixerState.enabled;
+  if (els.preloadNextBtn) els.preloadNextBtn.disabled = els.disabled || !mixerState.enabled;
+}
+
+function renderProgramMixerState() {
+  var serverEnabled = Boolean(programMixerAvailable);
+  if (hostSubBtnMixer) {
+    hostSubBtnMixer.classList.toggle("hidden", !serverEnabled);
+  }
+  if (mixerDisabledNotice) {
+    mixerDisabledNotice.classList.toggle("hidden", serverEnabled);
+  }
+  if (mixerStudioWrap) {
+    mixerStudioWrap.classList.toggle("hidden", !serverEnabled);
+  }
+  if (!serverEnabled) return;
+
+  var locked = isShowControlLockedByPin();
+  var disabled = isRoomControlBlocked() || locked || mixerBusy;
+  var enabled = Boolean(mixerState.enabled);
+
+  if (mixerStatusPill) {
+    if (!enabled) {
+      mixerStatusPill.className = "pill";
+      mixerStatusPill.textContent = t("mixerStatusOffline");
+    } else if (mixerState.inTransition) {
+      mixerStatusPill.className = "pill audio";
+      mixerStatusPill.textContent = t("mixerStatusTransitioning");
+    } else {
+      mixerStatusPill.className = "pill live";
+      mixerStatusPill.textContent = t("mixerStatusLive");
+    }
+  }
+  if (mixerToggleBtn) {
+    mixerToggleBtn.textContent = enabled ? t("mixerDisableBtn") : t("mixerEnableBtn");
+    mixerToggleBtn.className = (enabled ? "sec danger" : "primary") + " sm";
+    mixerToggleBtn.disabled = disabled;
+  }
+
+  var effUrl = roomProgramMixerUrl || (enabled ? ("/api/v1/rooms/" + getSelectedRoom() + "/program.m3u8") : "");
+  if (mixerProgramUrlWrap) {
+    mixerProgramUrlWrap.classList.toggle("hidden", !enabled || !effUrl);
+  }
+  if (mixerProgramUrlInput) {
+    mixerProgramUrlInput.value = effUrl;
+  }
+  if (mixerCopyProgramUrlBtn) {
+    mixerCopyProgramUrlBtn.disabled = !enabled || !effUrl;
+  }
+
+  var errText = mixerState.lastError || (mixerState.deckA && mixerState.deckA.error) || (mixerState.deckB && mixerState.deckB.error) || "";
+  if (mixerLastErrorBar) {
+    if (errText) {
+      mixerLastErrorBar.textContent = errText;
+      mixerLastErrorBar.classList.remove("hidden");
+    } else {
+      mixerLastErrorBar.textContent = "";
+      mixerLastErrorBar.classList.add("hidden");
+    }
+  }
+
+  renderMixerDeckCard("A", mixerState.deckA, {
+    card: mixerDeckACard,
+    roleBadge: mixerDeckARoleBadge,
+    statusBadge: mixerDeckAStatusBadge,
+    codecBadge: mixerDeckACodecBadge,
+    title: mixerDeckATitle,
+    urlInput: mixerDeckAUrlInput,
+    preloadBtn: mixerDeckAPreloadBtn,
+    preloadNextBtn: mixerDeckAPreloadNextBtn,
+    pflBtn: mixerDeckAPflBtn,
+    disabled: disabled
+  });
+  renderMixerDeckCard("B", mixerState.deckB, {
+    card: mixerDeckBCard,
+    roleBadge: mixerDeckBRoleBadge,
+    statusBadge: mixerDeckBStatusBadge,
+    codecBadge: mixerDeckBCodecBadge,
+    title: mixerDeckBTitle,
+    urlInput: mixerDeckBUrlInput,
+    preloadBtn: mixerDeckBPreloadBtn,
+    preloadNextBtn: mixerDeckBPreloadNextBtn,
+    pflBtn: mixerDeckBPflBtn,
+    disabled: disabled
+  });
+
+  if (mixerTBarRange && (!document.activeElement || document.activeElement !== mixerTBarRange)) {
+    mixerTBarRange.value = String(Math.round((mixerState.mixRatio || 0) * 100));
+  }
+  if (mixerTBarRange) mixerTBarRange.disabled = disabled || !enabled;
+
+  if (mixerMixModeChips && mixerMixModeChips.children) {
+    for (var mi = 0; mi < mixerMixModeChips.children.length; mi++) {
+      var mBtn = mixerMixModeChips.children[mi];
+      if (!mBtn || !mBtn.getAttribute) continue;
+      var mm = mBtn.getAttribute("data-mix-mode");
+      if (!mm) continue;
+      var mAct = mm === mixerState.mixMode;
+      mBtn.classList.toggle("active", mAct);
+      mBtn.setAttribute("aria-pressed", mAct ? "true" : "false");
+      mBtn.disabled = disabled || !enabled;
+    }
+  }
+
+  if (mixerTransitionStyleSelect && (!document.activeElement || document.activeElement !== mixerTransitionStyleSelect)) {
+    mixerTransitionStyleSelect.value = mixerState.transitionStyle || "crossfade";
+  }
+  if (mixerTransitionStyleSelect) mixerTransitionStyleSelect.disabled = disabled || !enabled;
+  if (mixerTransitionSecInput && (!document.activeElement || document.activeElement !== mixerTransitionSecInput)) {
+    mixerTransitionSecInput.value = String(mixerState.transitionSeconds !== undefined ? mixerState.transitionSeconds : 2);
+  }
+  if (mixerTransitionSecInput) mixerTransitionSecInput.disabled = disabled || !enabled;
+
+  var standbyDeck = mixerState.activeDeck === "A" ? "B" : "A";
+  if (mixerTakeBtn) {
+    mixerTakeBtn.textContent = t("mixerTakeBtnDir", { from: mixerState.activeDeck, to: standbyDeck });
+    mixerTakeBtn.disabled = disabled || !enabled;
+  }
+
+  if (mixerAudioGainARange && (!document.activeElement || document.activeElement !== mixerAudioGainARange)) {
+    mixerAudioGainARange.value = String(Math.round((mixerState.audioGainA !== undefined ? mixerState.audioGainA : 1) * 100));
+  }
+  if (mixerAudioGainARange) mixerAudioGainARange.disabled = disabled || !enabled;
+  if (mixerAudioGainBRange && (!document.activeElement || document.activeElement !== mixerAudioGainBRange)) {
+    mixerAudioGainBRange.value = String(Math.round((mixerState.audioGainB !== undefined ? mixerState.audioGainB : 1) * 100));
+  }
+  if (mixerAudioGainBRange) mixerAudioGainBRange.disabled = disabled || !enabled;
+
+  if (mixerMuteABtn) {
+    mixerMuteABtn.classList.toggle("is-active", mixerState.muteA);
+    mixerMuteABtn.setAttribute("aria-pressed", mixerState.muteA ? "true" : "false");
+    mixerMuteABtn.disabled = disabled || !enabled;
+  }
+  if (mixerMuteBBtn) {
+    mixerMuteBBtn.classList.toggle("is-active", mixerState.muteB);
+    mixerMuteBBtn.setAttribute("aria-pressed", mixerState.muteB ? "true" : "false");
+    mixerMuteBBtn.disabled = disabled || !enabled;
+  }
+  if (mixerAfvToggle) {
+    mixerAfvToggle.checked = Boolean(mixerState.afv);
+    mixerAfvToggle.disabled = disabled || !enabled;
+  }
+  if (mixerMicDuckingBtn) {
+    mixerMicDuckingBtn.classList.toggle("is-active-warn", mixerState.micDucking);
+    mixerMicDuckingBtn.setAttribute("aria-pressed", mixerState.micDucking ? "true" : "false");
+    mixerMicDuckingBtn.disabled = disabled || !enabled;
+  }
+  syncMixerRangeLabels();
+}
+
+function postMixerAction(payload, okMsg, opts) {
+  var silent = Boolean(opts && opts.silent);
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled) {
+    if (!silent) setMixerMessage("err", t("errRoomsDisabled"));
+    return;
+  }
+  if (roomShutdown) {
+    if (!silent) setMixerMessage("err", t("errRoomShutdown"));
+    return;
+  }
+  if (!programMixerAvailable && payload && payload.action !== "status" && payload.action !== "disable") {
+    if (!silent) setMixerMessage("err", t("mixerDisabledNotice"));
+    return;
+  }
+  if (isShowControlLockedByPin()) {
+    if (!silent) setMixerMessage("err", t("roomDisplayPinNotice"));
+    return;
+  }
+  var body = Object.assign({ pin: getCleanPin() }, payload || {});
+  if (!silent) {
+    mixerBusy = true;
+    renderProgramMixerState();
+  }
+
+  fetch("/api/v1/rooms/" + roomId + "/mixer", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      mixerBusy = false;
+      if (res.status >= 200 && res.status < 300 && res.body) {
+        if (okMsg && !silent) setMixerMessage("ok", okMsg);
+        if (res.body.mixer) {
+          applyMixerStatePayload(res.body.mixer, res.body.programUrl);
+        } else {
+          renderProgramMixerState();
+        }
+      } else {
+        renderProgramMixerState();
+        if (!silent) {
+          setMixerMessage("err", extractErrorMsg(res.body, t("errMixerFallback", { status: res.status })));
+        }
+      }
+    })
+    .catch(function () {
+      mixerBusy = false;
+      renderProgramMixerState();
+      if (!silent) setMixerMessage("err", t("errMixerNetwork"));
+    });
+}
+
+function loadMixerStatus(opts) {
+  postMixerAction({ action: "status" }, "", { silent: Boolean(opts && opts.silent) });
+}
+
+function preloadDeckFromInput(deckId, urlInputEl) {
+  var rawUrl = urlInputEl ? String(urlInputEl.value || "").trim() : "";
+  var normUrl = normalizeMediaUrl(rawUrl) || rawUrl;
+  if (!normUrl) {
+    setMixerMessage("err", t("errMixerUrlRequired"));
+    return;
+  }
+  setMixerMessage("info", t("mixerPreloading", { deck: deckId }));
+  postMixerAction(
+    {
+      action: "preload",
+      deck: deckId,
+      url: normUrl,
+      title: "",
+      mediaType: "auto"
+    },
+    t("mixerPreloadedOk", { deck: deckId })
+  );
+}
+
+function preloadNextQueueToDeck(deckId, urlInputEl) {
+  var items = Array.isArray(lastRoomStateData && lastRoomStateData.items) ? lastRoomStateData.items : [];
+  var nextSeq = (roomShowState.nextPrewarmHint && typeof roomShowState.nextPrewarmHint.seq === "number")
+    ? roomShowState.nextPrewarmHint.seq
+    : -1;
+  var nextItem = null;
+  for (var i = 0; i < items.length; i++) {
+    if (nextSeq >= 0 && items[i] && items[i].seq === nextSeq) {
+      nextItem = items[i];
+      break;
+    }
+  }
+  if (!nextItem && items.length >= 2) {
+    nextItem = items[1];
+  }
+  if (!nextItem || !nextItem.url) {
+    setMixerMessage("err", t("mixerNoNextQueue"));
+    return;
+  }
+  if (urlInputEl) urlInputEl.value = nextItem.url;
+  setMixerMessage("info", t("mixerPreloading", { deck: deckId }));
+  postMixerAction(
+    {
+      action: "preload",
+      deck: deckId,
+      url: nextItem.url,
+      title: String(nextItem.title || ""),
+      mediaType: normalizeMediaType(nextItem.mediaType || "auto")
+    },
+    t("mixerPreloadedOk", { deck: deckId })
+  );
+}
+
+if (mixerToggleBtn) {
+  mixerToggleBtn.addEventListener("click", function () {
+    var nextAct = mixerState.enabled ? "disable" : "enable";
+    postMixerAction(
+      { action: nextAct },
+      nextAct === "enable" ? t("mixerEnabledOk") : t("mixerDisabledOk")
+    );
+  });
+}
+if (mixerCopyProgramUrlBtn) {
+  mixerCopyProgramUrlBtn.addEventListener("click", function () {
+    var u = mixerProgramUrlInput ? String(mixerProgramUrlInput.value || "").trim() : "";
+    if (!u) return;
+    copyText(u, mixerMsg, t("msgSlotLinkCopied", { url: u }));
+  });
+}
+if (mixerDeckAPreloadBtn) {
+  mixerDeckAPreloadBtn.addEventListener("click", function () { preloadDeckFromInput("A", mixerDeckAUrlInput); });
+}
+if (mixerDeckBPreloadBtn) {
+  mixerDeckBPreloadBtn.addEventListener("click", function () { preloadDeckFromInput("B", mixerDeckBUrlInput); });
+}
+if (mixerDeckAPreloadNextBtn) {
+  mixerDeckAPreloadNextBtn.addEventListener("click", function () { preloadNextQueueToDeck("A", mixerDeckAUrlInput); });
+}
+if (mixerDeckBPreloadNextBtn) {
+  mixerDeckBPreloadNextBtn.addEventListener("click", function () { preloadNextQueueToDeck("B", mixerDeckBUrlInput); });
+}
+if (mixerDeckAPflBtn) {
+  mixerDeckAPflBtn.addEventListener("click", function () { triggerMixerPfl("A"); });
+}
+if (mixerDeckBPflBtn) {
+  mixerDeckBPflBtn.addEventListener("click", function () { triggerMixerPfl("B"); });
+}
+if (mixerPflStopBtn) {
+  mixerPflStopBtn.addEventListener("click", function () { stopMixerPfl(false); });
+}
+if (mixerTBarRange) {
+  mixerTBarRange.addEventListener("input", syncMixerRangeLabels);
+  mixerTBarRange.addEventListener("change", function () {
+    var ratio = Math.max(0, Math.min(1, Number(mixerTBarRange.value || 0) / 100));
+    postMixerAction({ action: "mix", mixRatio: ratio }, t("mixerMixUpdatedOk"));
+  });
+}
+if (mixerMixModeChips) {
+  mixerMixModeChips.addEventListener("click", function (ev) {
+    var btn = ev && ev.target;
+    while (btn && btn !== mixerMixModeChips && (!btn.getAttribute || !btn.getAttribute("data-mix-mode"))) {
+      btn = btn.parentNode;
+    }
+    if (!btn || btn === mixerMixModeChips || !btn.getAttribute) return;
+    var mode = btn.getAttribute("data-mix-mode");
+    if (mode) {
+      postMixerAction({ action: "mix", mixMode: mode }, t("mixerMixUpdatedOk"));
+    }
+  });
+}
+if (mixerTakeBtn) {
+  mixerTakeBtn.addEventListener("click", function () {
+    var target = mixerState.activeDeck === "A" ? "B" : "A";
+    var style = mixerTransitionStyleSelect ? String(mixerTransitionStyleSelect.value || "crossfade") : "crossfade";
+    var durRaw = mixerTransitionSecInput ? Number(mixerTransitionSecInput.value) : 2;
+    var dur = isFinite(durRaw) ? Math.max(0, Math.min(6, durRaw)) : 2;
+    postMixerAction(
+      { action: "transition", targetDeck: target, style: style, duration: dur },
+      t("mixerTransitionOk", { deck: target })
+    );
+  });
+}
+if (mixerAudioGainARange) {
+  mixerAudioGainARange.addEventListener("input", syncMixerRangeLabels);
+  mixerAudioGainARange.addEventListener("change", function () {
+    var gainA = Math.max(0, Math.min(1.5, Number(mixerAudioGainARange.value || 100) / 100));
+    postMixerAction({ action: "mix", audioGainA: gainA }, t("mixerMixUpdatedOk"));
+  });
+}
+if (mixerAudioGainBRange) {
+  mixerAudioGainBRange.addEventListener("input", syncMixerRangeLabels);
+  mixerAudioGainBRange.addEventListener("change", function () {
+    var gainB = Math.max(0, Math.min(1.5, Number(mixerAudioGainBRange.value || 100) / 100));
+    postMixerAction({ action: "mix", audioGainB: gainB }, t("mixerMixUpdatedOk"));
+  });
+}
+if (mixerMuteABtn) {
+  mixerMuteABtn.addEventListener("click", function () {
+    postMixerAction({ action: "mix", muteA: !mixerState.muteA }, t("mixerMixUpdatedOk"));
+  });
+}
+if (mixerMuteBBtn) {
+  mixerMuteBBtn.addEventListener("click", function () {
+    postMixerAction({ action: "mix", muteB: !mixerState.muteB }, t("mixerMixUpdatedOk"));
+  });
+}
+if (mixerAfvToggle) {
+  mixerAfvToggle.addEventListener("change", function () {
+    postMixerAction({ action: "mix", afv: Boolean(mixerAfvToggle.checked) }, t("mixerMixUpdatedOk"));
+  });
+}
+if (mixerMicDuckingBtn) {
+  mixerMicDuckingBtn.addEventListener("click", function () {
+    postMixerAction({ action: "mix", micDucking: !mixerState.micDucking }, t("mixerMixUpdatedOk"));
+  });
+}
+
+// ---- Wave 2: Extend Fingerprint, Room Render & Language Re-render Hooks ----
+if (typeof buildRoomStateFingerprint === "function") {
+  var _baseBuildRoomStateFingerprint = buildRoomStateFingerprint;
+  buildRoomStateFingerprint = function (data) {
+    var base = _baseBuildRoomStateFingerprint(data);
+    if (!base || !data || typeof data !== "object") return base;
+    return base + "|" + JSON.stringify({
+      cs: data.cueSeq || 0,
+      acn: data.activeCueName || "",
+      fs: data.fadeSeconds !== undefined ? data.fadeSeconds : 1.5,
+      li: data.lightIntensity !== undefined ? data.lightIntensity : 1,
+      ls: data.lightSpeed !== undefined ? data.lightSpeed : 1,
+      bpm: data.showBpm || 0,
+      fm: data.fixtureMask !== undefined ? data.fixtureMask : 31,
+      bo: Boolean(data.blackoutActive),
+      cu: Boolean(data.curtainActive),
+      sb: data.screenBrightness !== undefined ? data.screenBrightness : 1,
+      ad: Boolean(data.audioDucking),
+      ct: data.countdownTitle || "",
+      cuu: data.countdownUntilUnix || 0,
+      pme: Boolean(data.programMixerEnabled),
+      pmu: data.programMixerUrl || "",
+      pt: data.playbackTransport || "",
+      tsq: data.transportSeq || 0,
+      ns: data.nextSlot !== undefined ? data.nextSlot : -1,
+      nt: data.nextTitle || "",
+      esu: data.eventStartedAtUnix || 0,
+      cues: Array.isArray(data.cues) ? data.cues : []
+    });
+  };
+}
+
+if (typeof renderRoomQueue === "function") {
+  var _baseRenderRoomQueue = renderRoomQueue;
+  renderRoomQueue = function (data, opts) {
+    _baseRenderRoomQueue(data, opts);
+    lastRoomStateFingerprint = buildRoomStateFingerprint(data);
+    applyShowDirectorStateFromRoom(data, opts);
+  };
+}
+
+if (typeof reRenderRoomState === "function") {
+  var _baseReRenderRoomState = reRenderRoomState;
+  reRenderRoomState = function () {
+    _baseReRenderRoomState();
+    renderStageMonitorBar();
+    renderShowDirectorControls();
+    renderProgramMixerState();
+  };
+}
+
+renderStageMonitorBar();
+renderShowDirectorControls();
+renderProgramMixerState();

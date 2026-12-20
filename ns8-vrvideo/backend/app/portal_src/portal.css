@@ -2884,7 +2884,7 @@ body {
 }
 .host-subtabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
   padding: 5px;
   margin-bottom: 14px;
@@ -2892,7 +2892,7 @@ body {
   background: var(--input-bg);
   border: 1px solid var(--border);
 }
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   .host-subtabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2975,4 +2975,447 @@ body {
   background: #ffffff;
   padding: 8px;
   object-fit: contain;
+}
+
+/* ---- Wave 2: Live Stage Monitor Bar ---- */
+.stage-monitor-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(15, 23, 42, 0.88));
+  border: 1px solid rgba(56, 189, 248, 0.32);
+}
+.stage-monitor-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.stage-monitor-readout {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.stage-timecode-lbl {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.stage-timecode {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+}
+.pill.stage-cue-pill {
+  background: rgba(139, 92, 246, 0.20);
+  border-color: rgba(167, 139, 250, 0.42);
+  color: #ddd6fe;
+}
+.pill.stage-transport-pill {
+  background: var(--green-soft);
+  border-color: rgba(52, 211, 153, 0.40);
+  color: var(--green-text);
+}
+.pill.stage-transport-pill.is-paused {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.44);
+  color: #fde68a;
+}
+.stage-monitor-toggles {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+button.stage-toggle-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+}
+button.stage-toggle-btn.is-active {
+  background: rgba(225, 29, 72, 0.26);
+  border-color: rgba(251, 113, 133, 0.72);
+  color: #ffe4e6;
+}
+button.stage-toggle-btn.is-active-warn {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(251, 191, 36, 0.70);
+  color: #fef3c7;
+}
+.stage-monitor-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.stage-quick-cues {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+button.stage-cue-swatch {
+  min-height: 32px;
+  padding: 4px 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.stage-cue-swatch.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(56, 189, 248, 0.68);
+  color: var(--accent-text);
+}
+.stage-transport-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  flex: 0 1 auto;
+}
+button.stage-transport-btn {
+  min-height: 32px;
+  padding: 4px 9px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+button.stage-transport-btn.is-active {
+  background: var(--green-soft);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: var(--green-text);
+}
+@media (max-width: 640px) {
+  .stage-quick-cues {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  .stage-transport-bar {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- Wave 2: Show Director & Cue Engine ---- */
+.show-director-wrap {
+  padding-top: 12px;
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pill.show-prewarm-pill {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.44);
+  color: var(--green-text);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.show-cue-name-row {
+  margin-bottom: 8px;
+}
+.show-cue-name-row input {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.84rem;
+}
+.show-cue-deck-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 720px) {
+  .show-cue-deck-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 420px) {
+  .show-cue-deck-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.show-cue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.show-cue-card.is-active {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(14, 165, 233, 0.12);
+}
+.show-cue-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.show-cue-slot-num {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--accent-text);
+}
+.show-cue-slot-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.show-cue-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.show-cue-card-actions button {
+  min-height: 30px;
+  padding: 4px 6px;
+  font-size: 0.74rem;
+}
+.show-sliders-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .show-sliders-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.show-range-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.show-range-card input[type="range"],
+.mixer-control-box input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.show-range-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.show-range-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+.show-bpm-row {
+  display: grid;
+  grid-template-columns: auto minmax(72px, 1fr) auto auto;
+  gap: 6px;
+  align-items: center;
+}
+.show-bpm-row input {
+  min-height: 36px;
+  padding: 5px 8px;
+  text-align: center;
+  font-weight: 700;
+}
+.show-instant-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+.show-countdown-box {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---- Wave 2: Live A/B Program Mixer (Regie) ---- */
+.mixer-program-url-wrap {
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(16, 185, 129, 0.10);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mixer-decks-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 720px) {
+  .mixer-decks-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.mixer-deck-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  min-width: 0;
+}
+.mixer-deck-card.is-program {
+  border-color: rgba(52, 211, 153, 0.65);
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.22);
+}
+.mixer-deck-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mixer-deck-name {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.mixer-deck-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.pill.mixer-role-pill.is-program {
+  background: rgba(225, 29, 72, 0.28);
+  border-color: rgba(251, 113, 133, 0.70);
+  color: #ffe4e6;
+}
+.mixer-preview-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-sm);
+  background: #060911;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.mixer-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.mixer-preview-empty {
+  font-size: 0.76rem;
+  color: var(--subtle);
+  padding: 6px;
+}
+.mixer-deck-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mixer-deck-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.mixer-deck-actions button {
+  min-height: 34px;
+  padding: 5px 6px;
+  font-size: 0.75rem;
+}
+.mixer-pfl-wrap {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(14, 165, 233, 0.10);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mixer-pfl-player {
+  width: 100%;
+  max-height: 220px;
+  border-radius: 6px;
+  background: #000000;
+}
+.mixer-control-box,
+.mixer-audio-box {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mixer-transition-row {
+  display: grid;
+  grid-template-columns: 1fr 110px auto;
+  gap: 8px;
+  align-items: end;
+}
+@media (max-width: 640px) {
+  .mixer-transition-row {
+    grid-template-columns: 1fr;
+  }
+}
+.mixer-take-btn {
+  min-height: 44px;
+  white-space: nowrap;
+}
+.mixer-audio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .mixer-audio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.mixer-audio-toggles {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }

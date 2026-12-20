@@ -692,11 +692,45 @@
         <button id="hostLockOutBtn" type="button" class="sec sm" data-i18n="hostLockOutBtn">Lock Host View</button>
       </div>
 
+      <div id="stageMonitorBar" class="stage-monitor-bar">
+        <div class="stage-monitor-top">
+          <div class="stage-monitor-readout">
+            <span class="stage-timecode-lbl" data-i18n="stageTimecodeLabel">Stage</span>
+            <span id="stageTimecode" class="stage-timecode">00:00:00</span>
+            <span id="stageActiveCuePill" class="pill stage-cue-pill">Default</span>
+            <span id="stageTransportPill" class="pill stage-transport-pill">PLAYING</span>
+          </div>
+          <div class="stage-monitor-toggles">
+            <button id="stageBlackoutBtn" type="button" class="sec sm stage-toggle-btn" aria-pressed="false" data-i18n="showBlackoutBtn">Blackout</button>
+            <button id="stageCurtainBtn" type="button" class="sec sm stage-toggle-btn" aria-pressed="false" data-i18n="showCurtainBtn">Curtain</button>
+            <button id="stageDuckingBtn" type="button" class="sec sm stage-toggle-btn" aria-pressed="false" data-i18n="showDuckingBtn">Mic Ducking</button>
+          </div>
+        </div>
+        <div class="stage-monitor-controls">
+          <div id="stageQuickCueBar" class="stage-quick-cues" role="group" aria-label="Quick Cues" data-i18n-aria="stageQuickCuesAria">
+            <button id="stageQuickCue0" type="button" class="sec sm stage-cue-swatch" data-cue-idx="0" disabled>1</button>
+            <button id="stageQuickCue1" type="button" class="sec sm stage-cue-swatch" data-cue-idx="1" disabled>2</button>
+            <button id="stageQuickCue2" type="button" class="sec sm stage-cue-swatch" data-cue-idx="2" disabled>3</button>
+            <button id="stageQuickCue3" type="button" class="sec sm stage-cue-swatch" data-cue-idx="3" disabled>4</button>
+            <button id="stageQuickCue4" type="button" class="sec sm stage-cue-swatch" data-cue-idx="4" disabled>5</button>
+            <button id="stageQuickCue5" type="button" class="sec sm stage-cue-swatch" data-cue-idx="5" disabled>6</button>
+          </div>
+          <div id="stageTransportBar" class="stage-transport-bar" role="group" aria-label="Playback Transport" data-i18n-aria="stageTransportAria">
+            <button id="stageTransportPlayBtn" type="button" class="sec sm stage-transport-btn" data-transport="play" data-i18n="transportPlayBtn" data-i18n-title="transportPlayTitle" title="Play">&#9654; Play</button>
+            <button id="stageTransportPauseBtn" type="button" class="sec sm stage-transport-btn" data-transport="pause" data-i18n="transportPauseBtn" data-i18n-title="transportPauseTitle" title="Pause">&#9208; Pause</button>
+            <button id="stageTransportSkipBtn" type="button" class="sec sm stage-transport-btn" data-transport="skip" data-i18n="transportSkipBtn" data-i18n-title="transportSkipTitle" title="Skip Next">&#9197; Skip</button>
+            <button id="stageTransportRestartBtn" type="button" class="sec sm stage-transport-btn" data-transport="restart" data-i18n="transportRestartBtn" data-i18n-title="transportRestartTitle" title="Restart">&#8634; Restart</button>
+          </div>
+        </div>
+        <div id="stageMonitorMsg" class="msg hidden" aria-live="polite"></div>
+      </div>
+
       <div id="hostSubTabs" class="host-subtabs" role="tablist">
         <button type="button" class="host-subtab-btn active" id="hostSubBtnRoom" data-host-sub="room" aria-selected="true" data-i18n="hostSubRoom">Room &amp; Auto-DJ</button>
         <button type="button" class="host-subtab-btn" id="hostSubBtnBranding" data-host-sub="branding" aria-selected="false" data-i18n="hostSubBranding">Branding</button>
         <button type="button" class="host-subtab-btn" id="hostSubBtnShow" data-host-sub="show" aria-selected="false" data-i18n="hostSubShow">Show &amp; Safety</button>
         <button type="button" class="host-subtab-btn" id="hostSubBtnMod" data-host-sub="mod" aria-selected="false" data-i18n="hostSubMod">Moderation &amp; Push</button>
+        <button type="button" class="host-subtab-btn" id="hostSubBtnMixer" data-host-sub="mixer" aria-selected="false" data-i18n="hostSubMixer">Mixer / Regie</button>
       </div>
 
       <!-- Sub-Tab 1: Room & Auto-DJ -->
@@ -1012,6 +1046,106 @@
           <div id="roomDisplayPinNote" class="pin-note hidden"></div>
           <div id="roomDisplayMsg" class="msg hidden" aria-live="polite"></div>
 
+          <div id="showDirectorWrap" class="show-director-wrap">
+            <div class="room-branding-head">
+              <span class="room-branding-title" data-i18n="showDirectorHeading">Show Director &amp; Cue Engine</span>
+              <div class="room-branding-badges">
+                <span id="showCueSeqBadge" class="pill studio-layout-pill hidden"></span>
+                <span id="showPrewarmBadge" class="pill show-prewarm-pill hidden"></span>
+              </div>
+            </div>
+
+            <div>
+              <span class="studio-subhead" data-i18n="showCueDeckLabel">6-Slot Cue Deck</span>
+              <div class="show-cue-name-row">
+                <input id="showCueNameInput" type="text" maxlength="40" placeholder="Cue name (e.g. Drop / Chorus)" data-i18n-placeholder="showCueNamePlaceholder" autocomplete="off" />
+              </div>
+              <div id="showCueDeckGrid" class="show-cue-deck-grid"></div>
+            </div>
+
+            <div class="show-sliders-grid">
+              <div class="show-range-card">
+                <div class="show-range-head">
+                  <label for="showFadeRange" style="margin:0" data-i18n="showFadeLabel">Fade Transition</label>
+                  <span id="showFadeValue" class="show-range-val">1.5s</span>
+                </div>
+                <input id="showFadeRange" type="range" min="0" max="8" step="0.5" value="1.5" />
+              </div>
+              <div class="show-range-card">
+                <div class="show-range-head">
+                  <label for="showLightIntensityRange" style="margin:0" data-i18n="showLightIntensityLabel">Light Intensity</label>
+                  <span id="showLightIntensityValue" class="show-range-val">100%</span>
+                </div>
+                <input id="showLightIntensityRange" type="range" min="0" max="200" step="5" value="100" />
+              </div>
+              <div class="show-range-card">
+                <div class="show-range-head">
+                  <label for="showLightSpeedRange" style="margin:0" data-i18n="showLightSpeedLabel">Light Speed</label>
+                  <span id="showLightSpeedValue" class="show-range-val">1.00x</span>
+                </div>
+                <input id="showLightSpeedRange" type="range" min="25" max="300" step="5" value="100" />
+              </div>
+              <div class="show-range-card">
+                <div class="show-range-head">
+                  <label for="showScreenDimmerRange" style="margin:0" data-i18n="showScreenDimmerLabel">Screen Dimmer</label>
+                  <span id="showScreenDimmerValue" class="show-range-val">100%</span>
+                </div>
+                <input id="showScreenDimmerRange" type="range" min="10" max="150" step="5" value="100" />
+              </div>
+            </div>
+
+            <div>
+              <label for="showBpmInput" data-i18n="showBpmLabel">Show BPM (40&ndash;220)</label>
+              <div class="show-bpm-row">
+                <button id="showTapBpmBtn" type="button" class="primary sm" data-i18n="showTapBpmBtn">Tap BPM</button>
+                <input id="showBpmInput" type="number" min="0" max="220" step="1" value="0" />
+                <button id="showBpmApplyBtn" type="button" class="sec sm" data-i18n="showBpmApplyBtn">Set</button>
+                <button id="showBpmOffBtn" type="button" class="sec sm" data-i18n="showBpmOffBtn">Off</button>
+              </div>
+            </div>
+
+            <div>
+              <span class="studio-subhead" data-i18n="showFixturesLabel">DMX Fixture Layers</span>
+              <div id="showFixtureChips" class="studio-chips" role="group" aria-label="DMX Fixture Layers" data-i18n-aria="showFixturesLabel">
+                <button type="button" class="chip studio-venue-chip active" id="fixtureChipSpots" data-fixture-bit="1" aria-pressed="true" data-i18n="fixtureSpots">Spots</button>
+                <button type="button" class="chip studio-venue-chip active" id="fixtureChipBeams" data-fixture-bit="2" aria-pressed="true" data-i18n="fixtureBeams">Beams</button>
+                <button type="button" class="chip studio-venue-chip active" id="fixtureChipLasers" data-fixture-bit="4" aria-pressed="true" data-i18n="fixtureLasers">Lasers</button>
+                <button type="button" class="chip studio-venue-chip active" id="fixtureChipLedBars" data-fixture-bit="8" aria-pressed="true" data-i18n="fixtureLedBars">LED Bars</button>
+                <button type="button" class="chip studio-venue-chip active" id="fixtureChipDancefloor" data-fixture-bit="16" aria-pressed="true" data-i18n="fixtureDancefloor">Dancefloor</button>
+              </div>
+            </div>
+
+            <div class="show-instant-row">
+              <button id="showBlackoutBtn" type="button" class="sec sm stage-toggle-btn" aria-pressed="false" data-i18n="showBlackoutBtn">Blackout</button>
+              <button id="showCurtainBtn" type="button" class="sec sm stage-toggle-btn" aria-pressed="false" data-i18n="showCurtainBtn">Curtain</button>
+              <button id="showDuckingBtn" type="button" class="sec sm stage-toggle-btn" aria-pressed="false" data-i18n="showDuckingBtn">Mic Ducking</button>
+              <button id="showApplyEngineBtn" type="button" class="primary sm" data-i18n="showApplyEngineBtn">Apply Show</button>
+            </div>
+
+            <div class="show-countdown-box">
+              <div class="room-branding-head">
+                <span class="studio-subhead" style="margin:0" data-i18n="showCountdownHeading">Intermission Countdown</span>
+                <span id="showCountdownRemainingBadge" class="pill hidden">00:00</span>
+              </div>
+              <div class="row">
+                <div>
+                  <label for="showCountdownTitleInput" data-i18n="showCountdownTitleLabel">Countdown Title</label>
+                  <input id="showCountdownTitleInput" type="text" maxlength="60" placeholder="e.g. Next DJ in..." data-i18n-placeholder="showCountdownTitlePlaceholder" autocomplete="off" />
+                </div>
+                <div>
+                  <label for="showCountdownSecondsInput" data-i18n="showCountdownSecondsLabel">Duration (sec)</label>
+                  <input id="showCountdownSecondsInput" type="number" min="5" max="86400" step="15" value="300" />
+                </div>
+              </div>
+              <div class="studio-actions-grid">
+                <button id="showCountdownStartBtn" type="button" class="primary sm" data-i18n="showCountdownStartBtn">Start Countdown</button>
+                <button id="showCountdownClearBtn" type="button" class="sec sm" data-i18n="showCountdownClearBtn">Clear Countdown</button>
+              </div>
+            </div>
+
+            <div id="showDirectorMsg" class="msg hidden" aria-live="polite"></div>
+          </div>
+
           <div class="show-safety-box">
             <span class="room-branding-title" data-i18n="showSafetyHeading">Audience &amp; Guest Permissions</span>
             <label class="check-row" for="reactionsEnabledToggle">
@@ -1119,6 +1253,149 @@
           </div>
           <div id="roomPushLastBar" class="mod-last-broadcast hidden"></div>
           <div id="roomPushMsg" class="msg hidden" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <!-- Sub-Tab 5: Live Program Mixer / Regie -->
+      <div id="hostSubPanelMixer" class="host-section-panel hidden">
+        <div id="mixerDisabledNotice" class="msg err hidden" data-i18n="mixerDisabledNotice">Server-side Program Mixer is disabled on this server.</div>
+        <div id="mixerStudioWrap" class="host-controls-body" style="border-top:0;margin-top:0;padding-top:0;">
+          <div class="room-branding-head">
+            <span class="room-branding-title" data-i18n="mixerHeading">Live A/B Program Mixer (Regie)</span>
+            <div class="room-branding-badges">
+              <span id="mixerStatusPill" class="pill">OFFLINE</span>
+              <button id="mixerToggleBtn" type="button" class="primary sm" data-i18n="mixerEnableBtn">Enable Mixer</button>
+            </div>
+          </div>
+
+          <div id="mixerProgramUrlWrap" class="mixer-program-url-wrap hidden">
+            <label for="mixerProgramUrlInput" style="margin-top:0" data-i18n="mixerProgramUrlLabel">Program HLS Output URL</label>
+            <div class="label-group">
+              <input id="mixerProgramUrlInput" type="text" readonly />
+              <button id="mixerCopyProgramUrlBtn" type="button" class="sec sm" data-i18n="btnCopyLink">Copy Link</button>
+            </div>
+          </div>
+
+          <div id="mixerLastErrorBar" class="msg err hidden" aria-live="polite"></div>
+
+          <div class="mixer-decks-grid">
+            <div id="mixerDeckACard" class="mixer-deck-card is-program">
+              <div class="mixer-deck-head">
+                <span class="mixer-deck-name" data-i18n="mixerDeckALabel">Deck A</span>
+                <div class="mixer-deck-badges">
+                  <span id="mixerDeckARoleBadge" class="pill mixer-role-pill">PROGRAM</span>
+                  <span id="mixerDeckAStatusBadge" class="pill">empty</span>
+                  <span id="mixerDeckACodecBadge" class="pill hidden"></span>
+                </div>
+              </div>
+              <div id="mixerDeckAPreviewBox" class="mixer-preview-box">
+                <img id="mixerDeckAPreviewImg" class="mixer-preview-img hidden" alt="" />
+                <span id="mixerDeckAPreviewEmpty" class="mixer-preview-empty" data-i18n="mixerPreviewEmpty">No active preview</span>
+              </div>
+              <div id="mixerDeckATitle" class="mixer-deck-title">-</div>
+              <input id="mixerDeckAUrlInput" type="url" maxlength="2048" placeholder="https://... or rtsp://..." data-i18n-placeholder="mixerDeckUrlPlaceholder" autocomplete="off" />
+              <div class="mixer-deck-actions">
+                <button id="mixerDeckAPreloadBtn" type="button" class="primary sm" data-i18n="mixerPreloadBtn">Preload</button>
+                <button id="mixerDeckAPreloadNextBtn" type="button" class="sec sm" data-i18n="mixerPreloadNextBtn">Preload Next</button>
+                <button id="mixerDeckAPflBtn" type="button" class="sec sm" aria-pressed="false" data-i18n="mixerPflBtn">PFL Cue</button>
+              </div>
+            </div>
+
+            <div id="mixerDeckBCard" class="mixer-deck-card">
+              <div class="mixer-deck-head">
+                <span class="mixer-deck-name" data-i18n="mixerDeckBLabel">Deck B</span>
+                <div class="mixer-deck-badges">
+                  <span id="mixerDeckBRoleBadge" class="pill mixer-role-pill">PREVIEW</span>
+                  <span id="mixerDeckBStatusBadge" class="pill">empty</span>
+                  <span id="mixerDeckBCodecBadge" class="pill hidden"></span>
+                </div>
+              </div>
+              <div id="mixerDeckBPreviewBox" class="mixer-preview-box">
+                <img id="mixerDeckBPreviewImg" class="mixer-preview-img hidden" alt="" />
+                <span id="mixerDeckBPreviewEmpty" class="mixer-preview-empty" data-i18n="mixerPreviewEmpty">No active preview</span>
+              </div>
+              <div id="mixerDeckBTitle" class="mixer-deck-title">-</div>
+              <input id="mixerDeckBUrlInput" type="url" maxlength="2048" placeholder="https://... or rtsp://..." data-i18n-placeholder="mixerDeckUrlPlaceholder" autocomplete="off" />
+              <div class="mixer-deck-actions">
+                <button id="mixerDeckBPreloadBtn" type="button" class="primary sm" data-i18n="mixerPreloadBtn">Preload</button>
+                <button id="mixerDeckBPreloadNextBtn" type="button" class="sec sm" data-i18n="mixerPreloadNextBtn">Preload Next</button>
+                <button id="mixerDeckBPflBtn" type="button" class="sec sm" aria-pressed="false" data-i18n="mixerPflBtn">PFL Cue</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="mixerPflWrap" class="mixer-pfl-wrap hidden">
+            <div class="room-branding-head">
+              <span id="mixerPflLabel" class="studio-subhead" style="margin:0">PFL</span>
+              <button id="mixerPflStopBtn" type="button" class="sec sm" data-i18n="mixerPflStopBtn">Stop PFL</button>
+            </div>
+            <video id="mixerPflPlayer" class="mixer-pfl-player" controls playsinline></video>
+          </div>
+
+          <div class="mixer-control-box">
+            <div class="show-range-head">
+              <label for="mixerTBarRange" style="margin:0" data-i18n="mixerTBarLabel">Manual T-Bar Crossfader (A &#8596; B)</label>
+              <span id="mixerTBarValue" class="show-range-val">0% (A)</span>
+            </div>
+            <input id="mixerTBarRange" type="range" min="0" max="100" step="1" value="0" />
+
+            <div>
+              <span class="studio-subhead" data-i18n="mixerMixModeLabel">Video Mixin Mode</span>
+              <div id="mixerMixModeChips" class="studio-chips" role="group" aria-label="Video Mixin Mode" data-i18n-aria="mixerMixModeLabel">
+                <button type="button" class="chip studio-venue-chip active" id="mixerModeFadeBtn" data-mix-mode="fade" aria-pressed="true" data-i18n="mixerModeFade">Fade</button>
+                <button type="button" class="chip studio-venue-chip" id="mixerModePipBrBtn" data-mix-mode="pip_br" aria-pressed="false" data-i18n="mixerModePipBr">PiP BR</button>
+                <button type="button" class="chip studio-venue-chip" id="mixerModePipBlBtn" data-mix-mode="pip_bl" aria-pressed="false" data-i18n="mixerModePipBl">PiP BL</button>
+                <button type="button" class="chip studio-venue-chip" id="mixerModeSplitBtn" data-mix-mode="split" aria-pressed="false" data-i18n="mixerModeSplit">Split</button>
+              </div>
+            </div>
+
+            <div class="mixer-transition-row">
+              <div>
+                <label for="mixerTransitionStyleSelect" style="margin-top:0" data-i18n="mixerTransStyleLabel">Transition Style</label>
+                <select id="mixerTransitionStyleSelect">
+                  <option value="crossfade" data-i18n="mixerStyleCrossfade">Crossfade</option>
+                  <option value="cut" data-i18n="mixerStyleCut">Cut</option>
+                  <option value="dip" data-i18n="mixerStyleDip">Dip to Black</option>
+                </select>
+              </div>
+              <div>
+                <label for="mixerTransitionSecInput" style="margin-top:0" data-i18n="mixerTransDurLabel">Duration (sec)</label>
+                <input id="mixerTransitionSecInput" type="number" min="0" max="6" step="0.5" value="2" />
+              </div>
+              <button id="mixerTakeBtn" type="button" class="play-now mixer-take-btn">TAKE A &#8594; B</button>
+            </div>
+          </div>
+
+          <div class="mixer-audio-box">
+            <span class="studio-subhead" data-i18n="mixerAudioHeading">Decoupled Audio Console</span>
+            <div class="mixer-audio-grid">
+              <div class="show-range-card">
+                <div class="show-range-head">
+                  <label for="mixerAudioGainARange" style="margin:0" data-i18n="mixerGainALabel">Deck A Gain</label>
+                  <span id="mixerAudioGainAVal" class="show-range-val">100%</span>
+                </div>
+                <input id="mixerAudioGainARange" type="range" min="0" max="150" step="5" value="100" />
+                <button id="mixerMuteABtn" type="button" class="sec sm stage-toggle-btn" aria-pressed="false" data-i18n="mixerMuteABtn">Mute A</button>
+              </div>
+              <div class="show-range-card">
+                <div class="show-range-head">
+                  <label for="mixerAudioGainBRange" style="margin:0" data-i18n="mixerGainBLabel">Deck B Gain</label>
+                  <span id="mixerAudioGainBVal" class="show-range-val">100%</span>
+                </div>
+                <input id="mixerAudioGainBRange" type="range" min="0" max="150" step="5" value="100" />
+                <button id="mixerMuteBBtn" type="button" class="sec sm stage-toggle-btn" aria-pressed="false" data-i18n="mixerMuteBBtn">Mute B</button>
+              </div>
+            </div>
+            <div class="mixer-audio-toggles">
+              <label class="check-row" for="mixerAfvToggle" style="margin:0">
+                <input id="mixerAfvToggle" type="checkbox" checked />
+                <span data-i18n="mixerAfvLabel">AFV (Audio Follows Video)</span>
+              </label>
+              <button id="mixerMicDuckingBtn" type="button" class="sec sm stage-toggle-btn" aria-pressed="false" data-i18n="showDuckingBtn">Mic Ducking</button>
+            </div>
+          </div>
+
+          <div id="mixerMsg" class="msg hidden" aria-live="polite"></div>
         </div>
       </div>
     </div>

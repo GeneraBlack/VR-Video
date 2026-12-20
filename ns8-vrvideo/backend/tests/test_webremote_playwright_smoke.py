@@ -480,3 +480,590 @@ def test_playwright_mobile_viewport_smoke(tmp_path: Path) -> None:
     finally:
         server.should_exit = True
         thread.join(timeout=5.0)
+
+
+def test_wave2_show_director_stage_monitor_and_live_mixer_node_vm(tmp_path: Path) -> None:
+    node_bin = shutil.which("node")
+    assert node_bin, "Node.js is required to validate Wave 2 PORTAL_HTML JS runtime"
+
+    script_match = re.search(r"<script>(.*?)</script>", PORTAL_HTML, re.S)
+    assert script_match is not None
+    js_src = script_match.group(1)
+
+    js_file = tmp_path / "portal_wave2_check.js"
+    js_file.write_text(js_src, encoding="utf-8")
+
+    harness = r"""
+const fs = require("fs");
+const vm = require("vm");
+
+const scriptSrc = fs.readFileSync(process.argv[2], "utf8");
+
+function assertEq(actual, expected, label) {
+  if (actual !== expected) {
+    console.error("FAIL [" + label + "]: expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
+    process.exit(1);
+  }
+}
+
+function assertTrue(cond, label) {
+  if (!cond) {
+    console.error("FAIL [" + label + "]: expected truthy");
+    process.exit(2);
+  }
+}
+
+function makeClassList(initial) {
+  const set = new Set(initial || []);
+  return {
+    add: (c) => set.add(c),
+    remove: (c) => set.delete(c),
+    toggle: (c, force) => {
+      if (force === undefined) {
+        if (set.has(c)) set.delete(c); else set.add(c);
+      } else if (force) set.add(c);
+      else set.delete(c);
+    },
+    contains: (c) => set.has(c),
+  };
+}
+
+function makeEl(id, tag, hidden) {
+  const listeners = {};
+  const el = {
+    id: id || "",
+    tagName: (tag || "div").toUpperCase(),
+    value: "",
+    textContent: "",
+    placeholder: "",
+    title: "",
+    src: "",
+    disabled: false,
+    checked: false,
+    style: {},
+    className: "",
+    classList: makeClassList(hidden ? ["hidden"] : []),
+    children: [],
+    parentNode: null,
+    attrs: {},
+    firstChild: null,
+    paused: true,
+    appendChild(child) {
+      child.parentNode = this;
+      this.children.push(child);
+      this.firstChild = this.children[0] || null;
+      if (child.id) elements.set(child.id, child);
+      return child;
+    },
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) this.children.splice(idx, 1);
+      child.parentNode = null;
+      this.firstChild = this.children[0] || null;
+      return child;
+    },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] !== undefined ? this.attrs[k] : null; },
+    hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) || (k === "src" && Boolean(this.src)); },
+    removeAttribute(k) { delete this.attrs[k]; if (k === "src") this.src = ""; },
+    addEventListener(evt, fn) { (listeners[evt] = listeners[evt] || []).push(fn); },
+    dispatch(evt, evObj) {
+      const ev = Object.assign({ target: el, preventDefault() {} }, evObj || {});
+      for (const fn of (listeners[evt] || [])) fn(ev);
+      if (this.parentNode && typeof this.parentNode.dispatch === "function") {
+        this.parentNode.dispatch(evt, ev);
+      }
+    },
+    querySelectorAll() { return []; },
+    play() { this.paused = false; return Promise.resolve(); },
+    pause() { this.paused = true; },
+    load() {},
+    click() {},
+  };
+  return el;
+}
+
+const hiddenDefaults = new Set([
+  "tabRadio", "tabLists", "tabCatalog", "tabRelay", "tabHost",
+  "hostStudioUnlockedWrap", "hostClaimBtn", "hostGateSetPinWrap",
+  "hostSubPanelBranding", "hostSubPanelShow", "hostSubPanelMod", "hostSubPanelMixer",
+  "channel2Card", "reactionBurstBanner", "reactionCooldownText",
+  "dspLockedHint", "audioDspWrap", "vocalReduceWrap",
+  "mixerDisabledNotice", "mixerProgramUrlWrap", "mixerPflWrap",
+  "mixerDeckAPreviewImg", "mixerDeckBPreviewImg", "showCountdownRemainingBadge"
+]);
+const elements = new Map();
+function getEl(id) {
+  if (!elements.has(id)) {
+    elements.set(id, makeEl(id, "div", hiddenDefaults.has(id)));
+  }
+  return elements.get(id);
+}
+
+// Wire reaction bar
+for (const rk of ["applause", "heart", "star", "fire", "cheer"]) {
+  const b = makeEl("", "button", false);
+  b.setAttribute("data-reaction", rk);
+  getEl("reactionsBar").appendChild(b);
+}
+getEl("reactionsBar").querySelectorAll = (sel) => sel === "button[data-reaction]" ? getEl("reactionsBar").children : [];
+
+// Wire Stage Quick Cue 1-6 buttons
+for (let i = 0; i < 6; i++) {
+  const qb = getEl("stageQuickCue" + i);
+  qb.setAttribute("data-cue-idx", String(i));
+  getEl("stageQuickCueBar").appendChild(qb);
+}
+
+// Wire Stage Transport buttons
+for (const [bid, act] of [
+  ["stageTransportPlayBtn", "play"],
+  ["stageTransportPauseBtn", "pause"],
+  ["stageTransportSkipBtn", "skip"],
+  ["stageTransportRestartBtn", "restart"]
+]) {
+  const tb = getEl(bid);
+  tb.setAttribute("data-transport", act);
+  getEl("stageTransportBar").appendChild(tb);
+}
+
+// Wire Fixture Layer chips
+for (const [fid, bit] of [
+  ["fixtureChipSpots", "1"],
+  ["fixtureChipBeams", "2"],
+  ["fixtureChipLasers", "4"],
+  ["fixtureChipLedBars", "8"],
+  ["fixtureChipDancefloor", "16"]
+]) {
+  const fb = getEl(fid);
+  fb.setAttribute("data-fixture-bit", bit);
+  getEl("showFixtureChips").appendChild(fb);
+}
+
+// Wire Mixer Mix Mode chips
+for (const [mid, mode] of [
+  ["mixerModeFadeBtn", "fade"],
+  ["mixerModePipBrBtn", "pip_br"],
+  ["mixerModePipBlBtn", "pip_bl"],
+  ["mixerModeSplitBtn", "split"]
+]) {
+  const mb = getEl(mid);
+  mb.setAttribute("data-mix-mode", mode);
+  getEl("mixerMixModeChips").appendChild(mb);
+}
+
+const eventSources = [];
+class FakeEventSource {
+  constructor(url) {
+    this.url = url;
+    this.readyState = 1;
+    this._listeners = {};
+    eventSources.push(this);
+  }
+  addEventListener(evt, fn) {
+    (this._listeners[evt] = this._listeners[evt] || []).push(fn);
+  }
+  emit(evt, dataObj) {
+    const ev = { data: dataObj === undefined ? "" : JSON.stringify(dataObj) };
+    for (const fn of (this._listeners[evt] || [])) fn(ev);
+  }
+  close() { this.readyState = 2; }
+}
+
+let fakeNowMs = 1700000000000;
+const RealDate = Date;
+class FakeDate extends RealDate {
+  constructor(...args) {
+    if (args.length === 0) super(fakeNowMs);
+    else super(...args);
+  }
+  static now() { return fakeNowMs; }
+}
+
+const fetchCalls = [];
+let roomState = {
+  protocolVersion: 1,
+  room: 0,
+  revision: 1,
+  pinProtected: true,
+  hostOnlyControl: false,
+  reactionsEnabled: true,
+  guestDspAllowed: true,
+  cueSeq: 1,
+  activeCueName: "Warmup",
+  fadeSeconds: 1.5,
+  lightIntensity: 1.0,
+  lightSpeed: 1.0,
+  showBpm: 120,
+  fixtureMask: 31,
+  blackoutActive: false,
+  curtainActive: false,
+  screenBrightness: 1.0,
+  audioDucking: false,
+  countdownTitle: "",
+  countdownUntilUnix: 0,
+  cues: [],
+  programMixerEnabled: false,
+  programMixerUrl: "",
+  playbackTransport: "playing",
+  transportSeq: 1,
+  nextSlot: 1,
+  nextTitle: "Afterparty Anthem",
+  nextPrewarmHint: { slot: 1, seq: 2, title: "Afterparty Anthem" },
+  eventStartedAtUnix: 1700000000 - 3725, // 01:02:05 ago
+  serverNowUnix: 1700000000,
+  items: [
+    { slot: 0, seq: 1, title: "Stage Opener", mediaType: "video", playNow: true, submittedBy: "DJHost", url: "https://example.com/1.mp4" },
+    { slot: 1, seq: 2, title: "Afterparty Anthem", mediaType: "video", playNow: false, submittedBy: "DJHost", url: "https://example.com/2.mp4" }
+  ]
+};
+
+let mixerState = {
+  room: 0,
+  enabled: false,
+  activeDeck: "A",
+  deckA: { status: "empty", url: "", resolvedUrl: "", title: "", mediaType: "video", duration: 0, videoCodec: "", audioCodec: "", resolution: "", error: "" },
+  deckB: { status: "empty", url: "", resolvedUrl: "", title: "", mediaType: "video", duration: 0, videoCodec: "", audioCodec: "", resolution: "", error: "" },
+  transitionStyle: "crossfade",
+  transitionSeconds: 2.0,
+  mixRatio: 0.0,
+  mixMode: "fade",
+  afv: true,
+  audioGainA: 1.0,
+  audioGainB: 1.0,
+  muteA: false,
+  muteB: false,
+  micDucking: false,
+  inTransition: false,
+  lastError: ""
+};
+
+const fakeFetch = (url, opts) => {
+  const method = (opts && opts.method) || "GET";
+  const body = opts && opts.body ? JSON.parse(opts.body) : null;
+  fetchCalls.push({ url: String(url), method, body });
+
+  if (String(url).includes("/api/v1/health")) {
+    return Promise.resolve({
+      status: 200,
+      json: () => Promise.resolve({
+        serverVersion: "2.12.0",
+        enablePublicSearch: true,
+        enableWebRemoteRooms: true,
+        requirePinForHostControls: true,
+        enableAudienceReactions: true,
+        enableProgramMixer: true,
+        maxProgramMixerRooms: 2
+      })
+    });
+  }
+  if (String(url).includes("/api/v1/rooms/0/unlock") && method === "POST") {
+    return Promise.resolve({
+      status: 200,
+      text: () => Promise.resolve(JSON.stringify({ ok: true, hostUnlocked: true, hasPin: true, requirePinForHostControls: true }))
+    });
+  }
+  if (String(url).includes("/api/v1/rooms/0/show") && method === "POST") {
+    roomState = Object.assign({}, roomState, body, { cueSeq: roomState.cueSeq + 1, revision: roomState.revision + 1 });
+    if (body && body.countdownSeconds) {
+      roomState.countdownUntilUnix = 1700000000 + body.countdownSeconds;
+    }
+    delete roomState.pin;
+    delete roomState.countdownSeconds;
+    return Promise.resolve({
+      status: 200,
+      text: () => Promise.resolve(JSON.stringify({ ok: true, state: roomState }))
+    });
+  }
+  if (String(url).includes("/api/v1/rooms/0/transport") && method === "POST") {
+    const act = body && body.action;
+    roomState = Object.assign({}, roomState, {
+      playbackTransport: act === "pause" ? "paused" : "playing",
+      transportSeq: roomState.transportSeq + 1,
+      revision: roomState.revision + 1
+    });
+    return Promise.resolve({
+      status: 200,
+      text: () => Promise.resolve(JSON.stringify({ ok: true, action: act, playbackTransport: roomState.playbackTransport, state: roomState }))
+    });
+  }
+  if (String(url).includes("/api/v1/rooms/0/mixer/pfl/")) {
+    const deck = String(url).includes("/pfl/B") ? "B" : "A";
+    return Promise.resolve({
+      status: 200,
+      text: () => Promise.resolve(JSON.stringify({ ok: true, room: 0, deck, pflUrl: "https://cdn.example.com/pfl_" + deck + ".mp4", streamUrl: "https://cdn.example.com/pfl_" + deck + ".mp4", title: "Deck " + deck + " PFL" }))
+    });
+  }
+  if (String(url).includes("/api/v1/rooms/0/mixer") && method === "POST") {
+    const act = body && body.action;
+    if (act === "enable") mixerState.enabled = true;
+    else if (act === "disable") mixerState.enabled = false;
+    else if (act === "preload") {
+      const target = body.deck === "B" ? mixerState.deckB : mixerState.deckA;
+      target.status = "ready";
+      target.url = body.url;
+      target.resolvedUrl = body.url;
+      target.title = body.title || ("Stream " + body.deck);
+      target.videoCodec = "h264";
+      target.audioCodec = "aac";
+      target.resolution = "1280x720";
+    } else if (act === "transition") {
+      mixerState.activeDeck = body.targetDeck || "B";
+      mixerState.transitionStyle = body.style || "crossfade";
+      mixerState.transitionSeconds = body.duration !== undefined ? body.duration : 2;
+      mixerState.mixRatio = mixerState.activeDeck === "B" ? 1 : 0;
+    } else if (act === "mix") {
+      if (body.mixRatio !== undefined) mixerState.mixRatio = body.mixRatio;
+      if (body.mixMode !== undefined) mixerState.mixMode = body.mixMode;
+      if (body.afv !== undefined) mixerState.afv = body.afv;
+      if (body.audioGainA !== undefined) mixerState.audioGainA = body.audioGainA;
+      if (body.audioGainB !== undefined) mixerState.audioGainB = body.audioGainB;
+      if (body.muteA !== undefined) mixerState.muteA = body.muteA;
+      if (body.muteB !== undefined) mixerState.muteB = body.muteB;
+      if (body.micDucking !== undefined) mixerState.micDucking = body.micDucking;
+    }
+    return Promise.resolve({
+      status: 200,
+      text: () => Promise.resolve(JSON.stringify({
+        ok: true,
+        room: 0,
+        action: act,
+        programUrl: mixerState.enabled ? "https://relay.example.com/api/v1/rooms/0/program.m3u8" : "",
+        mixer: mixerState
+      }))
+    });
+  }
+  if (String(url).includes("/state.json")) {
+    return Promise.resolve({ status: 200, text: () => Promise.resolve(JSON.stringify(roomState)) });
+  }
+  return Promise.resolve({ status: 200, ok: true, json: () => Promise.resolve({}), text: () => Promise.resolve("{}") });
+};
+
+const bodyAttrs = {};
+const sandbox = {
+  console,
+  Date: FakeDate,
+  Math,
+  JSON,
+  URL,
+  URLSearchParams,
+  encodeURIComponent,
+  decodeURIComponent,
+  setTimeout,
+  clearTimeout,
+  setInterval: () => 1,
+  clearInterval: () => {},
+  EventSource: FakeEventSource,
+  fetch: fakeFetch,
+  navigator: { language: "en-US", languages: ["en-US"] },
+  document: {
+    documentElement: { lang: "en" },
+    body: {
+      setAttribute(k, v) { bodyAttrs[k] = String(v); },
+      getAttribute(k) { return bodyAttrs[k] || null; },
+      appendChild() {},
+      removeChild() {},
+    },
+    title: "",
+    hidden: false,
+    activeElement: null,
+    getElementById: getEl,
+    createElement: (tag) => makeEl("", tag, false),
+    createTextNode: (txt) => ({ textContent: String(txt), children: [] }),
+    addEventListener() {},
+    querySelectorAll() { return []; },
+  },
+  window: {
+    location: { origin: "https://relay.example.com", pathname: "/r/1", search: "", hash: "" },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    addEventListener() {},
+  },
+};
+sandbox.window.document = sandbox.document;
+vm.createContext(sandbox);
+vm.runInContext(scriptSrc, sandbox);
+
+(async () => {
+  const flush = () => new Promise((r) => setTimeout(r, 25));
+  await flush();
+
+  // Unlock Host Studio
+  getEl("navBtnHost").dispatch("click");
+  getEl("hostUnlockPinInput").value = "Host99";
+  getEl("hostUnlockBtn").dispatch("click");
+  await flush();
+  assertTrue(!getEl("hostStudioUnlockedWrap").classList.contains("hidden"), "Host unlocked");
+
+  // 1. Live Stage Monitor Bar: timecode, active cue, blackout, transport
+  assertEq(getEl("stageTimecode").textContent, "01:02:05", "Stage Monitor elapsed timecode HH:MM:SS");
+  assertEq(getEl("stageActiveCuePill").textContent, "Warmup", "Stage Monitor active cue pill");
+  assertEq(getEl("stageTransportPill").textContent, "PLAYING", "Stage Monitor transport pill");
+
+  getEl("stageBlackoutBtn").dispatch("click");
+  await flush();
+  const boCall = fetchCalls.filter((c) => c.url.includes("/show")).pop();
+  assertEq(boCall.body.blackoutActive, true, "Stage Blackout toggle sends POST /show");
+  assertTrue(getEl("stageBlackoutBtn").classList.contains("is-active"), "Blackout button active");
+
+  getEl("stageTransportPauseBtn").dispatch("click");
+  await flush();
+  const trCall = fetchCalls.filter((c) => c.url.includes("/transport")).pop();
+  assertEq(trCall.body.action, "pause", "Transport Pause sends POST /transport");
+  assertEq(getEl("stageTransportPill").textContent, "PAUSED", "Transport pill updated to PAUSED");
+
+  // 2. Show Director Controls in hostSubPanelShow
+  getEl("hostSubBtnShow").dispatch("click");
+  assertTrue(!getEl("hostSubPanelShow").classList.contains("hidden"), "Show subtab visible");
+  assertTrue(!getEl("showPrewarmBadge").classList.contains("hidden"), "Next track prewarm badge visible");
+  assertTrue(getEl("showPrewarmBadge").textContent.includes("Afterparty Anthem"), "Prewarm badge shows nextTitle");
+
+  // Fixture Layer Chip toggle (Lasers bit 4: 31 -> 27)
+  getEl("fixtureChipLasers").dispatch("click");
+  await flush();
+  const fixCall = fetchCalls.filter((c) => c.url.includes("/show")).pop();
+  assertEq(fixCall.body.fixtureMask, 27, "Fixture Lasers toggle updates bitmask 31 -> 27");
+
+  // Tap BPM (two taps 500ms apart -> 120 BPM; 400ms apart -> 150 BPM)
+  getEl("showTapBpmBtn").dispatch("click");
+  fakeNowMs += 400;
+  getEl("showTapBpmBtn").dispatch("click");
+  await flush();
+  assertEq(getEl("showBpmInput").value, "150", "Tap BPM calculates 150 BPM for 400ms interval");
+  const bpmCall = fetchCalls.filter((c) => c.url.includes("/show")).pop();
+  assertEq(bpmCall.body.showBpm, 150, "Tap BPM posts showBpm=150");
+
+  // 6-Slot Cue Deck: Save current show to Slot 1 & fire via Stage Quick Cue
+  getEl("showCueNameInput").value = "Drop";
+  getEl("showCueSaveBtn0").dispatch("click");
+  await flush();
+  const saveCueCall = fetchCalls.filter((c) => c.url.includes("/show")).pop();
+  assertTrue(Array.isArray(saveCueCall.body.cues) && saveCueCall.body.cues.length === 1, "Cue saved to slot 0");
+  assertEq(saveCueCall.body.cues[0].name, "Drop", "Cue name saved");
+  assertTrue(!getEl("stageQuickCue0").disabled, "Quick Cue 1 enabled after saving");
+
+  getEl("stageQuickCue0").dispatch("click");
+  await flush();
+  const fireCueCall = fetchCalls.filter((c) => c.url.includes("/show")).pop();
+  assertEq(fireCueCall.body.activeCueName, "Drop", "Quick Cue 1 fires Drop cue");
+
+  // Intermission Countdown Start & Clear
+  getEl("showCountdownTitleInput").value = "Break";
+  getEl("showCountdownSecondsInput").value = "180";
+  getEl("showCountdownStartBtn").dispatch("click");
+  await flush();
+  const cdCall = fetchCalls.filter((c) => c.url.includes("/show")).pop();
+  assertEq(cdCall.body.countdownTitle, "Break", "Countdown title sent");
+  assertEq(cdCall.body.countdownSeconds, 180, "Countdown seconds sent");
+  assertTrue(!getEl("showCountdownRemainingBadge").classList.contains("hidden"), "Countdown badge visible");
+
+  // 3. 5th Host Sub-Tab: Mixer / Regie
+  getEl("hostSubBtnMixer").dispatch("click");
+  await flush();
+  assertTrue(!getEl("hostSubPanelMixer").classList.contains("hidden"), "Mixer subtab visible");
+  assertTrue(fetchCalls.some((c) => c.url.includes("/mixer") && c.body && c.body.action === "status"), "Mixer status loaded");
+
+  // Enable Mixer
+  getEl("mixerToggleBtn").dispatch("click");
+  await flush();
+  assertTrue(!getEl("mixerProgramUrlWrap").classList.contains("hidden"), "Program HLS URL visible when mixer enabled");
+  assertTrue(getEl("mixerProgramUrlInput").value.includes("/program.m3u8"), "Program HLS URL populated");
+
+  // Preload Deck A & Preload Next Queue on Deck B
+  getEl("mixerDeckAUrlInput").value = "https://cdn.example.com/setA.mp4";
+  getEl("mixerDeckAPreloadBtn").dispatch("click");
+  await flush();
+  assertEq(getEl("mixerDeckAStatusBadge").textContent, "ready", "Deck A status ready");
+  assertTrue(!getEl("mixerDeckAPreviewImg").classList.contains("hidden"), "Deck A preview img shown when mixer active + deck ready");
+  assertTrue(getEl("mixerDeckAPreviewImg").src.includes("/mixer/preview.jpg?deck=A"), "Deck A preview img URL points to preview.jpg");
+
+  getEl("mixerDeckBPreloadNextBtn").dispatch("click");
+  await flush();
+  const preloadBCall = fetchCalls.filter((c) => c.url.includes("/mixer") && c.body && c.body.action === "preload" && c.body.deck === "B").pop();
+  assertEq(preloadBCall.body.url, "https://example.com/2.mp4", "Preload Next preloads upcoming queue item onto Deck B");
+
+  // Browser PFL & Clean Stop (no .src = "")
+  getEl("mixerDeckAPflBtn").dispatch("click");
+  await flush();
+  assertTrue(!getEl("mixerPflWrap").classList.contains("hidden"), "PFL player visible");
+  assertEq(getEl("mixerPflPlayer").src, "https://cdn.example.com/pfl_A.mp4", "PFL URL loaded");
+  getEl("mixerPflStopBtn").dispatch("click");
+  assertTrue(getEl("mixerPflWrap").classList.contains("hidden"), "PFL player hidden on stop");
+  assertEq(getEl("mixerPflPlayer").hasAttribute("src"), false, "PFL src removed cleanly");
+
+  // Manual T-Bar, Mix Mode, AFV, Gain, Mute, Ducking, Auto Transition
+  getEl("mixerTBarRange").value = "40";
+  getEl("mixerTBarRange").dispatch("change");
+  await flush();
+  const tbarCall = fetchCalls.filter((c) => c.url.includes("/mixer") && c.body && c.body.action === "mix").pop();
+  assertEq(tbarCall.body.mixRatio, 0.4, "T-Bar sends mixRatio=0.4");
+
+  getEl("mixerModePipBrBtn").dispatch("click");
+  await flush();
+  const modeCall = fetchCalls.filter((c) => c.url.includes("/mixer") && c.body && c.body.action === "mix").pop();
+  assertEq(modeCall.body.mixMode, "pip_br", "Mix Mode chip sends pip_br");
+
+  getEl("mixerAudioGainARange").value = "125";
+  getEl("mixerAudioGainARange").dispatch("change");
+  await flush();
+  const gainCall = fetchCalls.filter((c) => c.url.includes("/mixer") && c.body && c.body.action === "mix").pop();
+  assertEq(gainCall.body.audioGainA, 1.25, "Deck A Gain sends 1.25");
+
+  getEl("mixerMuteBBtn").dispatch("click");
+  await flush();
+  const muteCall = fetchCalls.filter((c) => c.url.includes("/mixer") && c.body && c.body.action === "mix").pop();
+  assertEq(muteCall.body.muteB, true, "Mute B toggle sends muteB=true");
+
+  getEl("mixerAfvToggle").checked = false;
+  getEl("mixerAfvToggle").dispatch("change");
+  await flush();
+  const afvCall = fetchCalls.filter((c) => c.url.includes("/mixer") && c.body && c.body.action === "mix").pop();
+  assertEq(afvCall.body.afv, false, "AFV toggle sends afv=false");
+
+  getEl("mixerTransitionStyleSelect").value = "dip";
+  getEl("mixerTransitionSecInput").value = "3";
+  getEl("mixerTakeBtn").dispatch("click");
+  await flush();
+  const takeCall = fetchCalls.filter((c) => c.url.includes("/mixer") && c.body && c.body.action === "transition").pop();
+  assertEq(takeCall.body.targetDeck, "B", "TAKE transitions to Deck B");
+  assertEq(takeCall.body.style, "dip", "TAKE uses selected style dip");
+  assertEq(takeCall.body.duration, 3, "TAKE uses selected duration 3s");
+  assertEq(getEl("mixerDeckBRoleBadge").textContent, "PROGRAM", "Deck B becomes PROGRAM");
+  assertEq(getEl("mixerDeckARoleBadge").textContent, "PREVIEW", "Deck A becomes PREVIEW");
+
+  // 4. SSE "show" and "mixer" live sync events
+  eventSources[0].emit("show", Object.assign({}, roomState, {
+    cueSeq: 99,
+    revision: 50,
+    activeCueName: "Encore",
+    blackoutActive: false,
+    showBpm: 138
+  }));
+  assertEq(getEl("stageActiveCuePill").textContent, "Encore", "SSE show updates activeCueName");
+  assertEq(getEl("showBpmInput").value, "138", "SSE show updates showBpm");
+  assertTrue(!getEl("stageBlackoutBtn").classList.contains("is-active"), "SSE show clears blackout");
+
+  eventSources[0].emit("mixer", Object.assign({}, mixerState, {
+    activeDeck: "A",
+    mixMode: "split",
+    audioGainB: 0.8
+  }));
+  assertEq(getEl("mixerDeckARoleBadge").textContent, "PROGRAM", "SSE mixer swaps Deck A to PROGRAM");
+  assertTrue(getEl("mixerModeSplitBtn").classList.contains("active"), "SSE mixer highlights Split chip");
+  assertEq(getEl("mixerAudioGainBRange").value, "80", "SSE mixer updates Deck B Gain slider");
+
+  // Disabling mixer clears preview img src cleanly via removeAttribute
+  getEl("mixerToggleBtn").dispatch("click");
+  await flush();
+  assertEq(getEl("mixerDeckAPreviewImg").hasAttribute("src"), false, "Preview img src cleared on mixer disable");
+
+  console.log("WAVE2_VM_OK");
+})().catch((err) => {
+  console.error(err);
+  process.exit(99);
+});
+"""
+    harness_file = tmp_path / "wave2_harness.js"
+    harness_file.write_text(harness, encoding="utf-8")
+    run_proc = subprocess.run([node_bin, str(harness_file), str(js_file)], capture_output=True, text=True)
+    assert run_proc.returncode == 0, f"Wave 2 Node VM failed:\nSTDOUT:\n{run_proc.stdout}\nSTDERR:\n{run_proc.stderr}"
+    assert "WAVE2_VM_OK" in run_proc.stdout

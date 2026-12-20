@@ -80,10 +80,27 @@ var hostSubBtnRoom = document.getElementById("hostSubBtnRoom");
 var hostSubBtnBranding = document.getElementById("hostSubBtnBranding");
 var hostSubBtnShow = document.getElementById("hostSubBtnShow");
 var hostSubBtnMod = document.getElementById("hostSubBtnMod");
+var hostSubBtnMixer = document.getElementById("hostSubBtnMixer");
 var hostSubPanelRoom = document.getElementById("hostSubPanelRoom");
 var hostSubPanelBranding = document.getElementById("hostSubPanelBranding");
 var hostSubPanelShow = document.getElementById("hostSubPanelShow");
 var hostSubPanelMod = document.getElementById("hostSubPanelMod");
+var hostSubPanelMixer = document.getElementById("hostSubPanelMixer");
+
+var stageMonitorBar = document.getElementById("stageMonitorBar");
+var stageTimecode = document.getElementById("stageTimecode");
+var stageActiveCuePill = document.getElementById("stageActiveCuePill");
+var stageTransportPill = document.getElementById("stageTransportPill");
+var stageBlackoutBtn = document.getElementById("stageBlackoutBtn");
+var stageCurtainBtn = document.getElementById("stageCurtainBtn");
+var stageDuckingBtn = document.getElementById("stageDuckingBtn");
+var stageQuickCueBar = document.getElementById("stageQuickCueBar");
+var stageTransportBar = document.getElementById("stageTransportBar");
+var stageTransportPlayBtn = document.getElementById("stageTransportPlayBtn");
+var stageTransportPauseBtn = document.getElementById("stageTransportPauseBtn");
+var stageTransportSkipBtn = document.getElementById("stageTransportSkipBtn");
+var stageTransportRestartBtn = document.getElementById("stageTransportRestartBtn");
+var stageMonitorMsg = document.getElementById("stageMonitorMsg");
 
 var hostOnlyToggle = document.getElementById("hostOnlyToggle");
 var guestMaxInput = document.getElementById("guestMaxInput");
@@ -195,6 +212,87 @@ var displayAspectChips = document.getElementById("displayAspectChips");
 var roomDisplayResetBtn = document.getElementById("roomDisplayResetBtn");
 var roomDisplayPinNote = document.getElementById("roomDisplayPinNote");
 var roomDisplayMsg = document.getElementById("roomDisplayMsg");
+
+var showDirectorWrap = document.getElementById("showDirectorWrap");
+var showCueSeqBadge = document.getElementById("showCueSeqBadge");
+var showPrewarmBadge = document.getElementById("showPrewarmBadge");
+var showCueNameInput = document.getElementById("showCueNameInput");
+var showCueDeckGrid = document.getElementById("showCueDeckGrid");
+var showFadeRange = document.getElementById("showFadeRange");
+var showFadeValue = document.getElementById("showFadeValue");
+var showLightIntensityRange = document.getElementById("showLightIntensityRange");
+var showLightIntensityValue = document.getElementById("showLightIntensityValue");
+var showLightSpeedRange = document.getElementById("showLightSpeedRange");
+var showLightSpeedValue = document.getElementById("showLightSpeedValue");
+var showScreenDimmerRange = document.getElementById("showScreenDimmerRange");
+var showScreenDimmerValue = document.getElementById("showScreenDimmerValue");
+var showTapBpmBtn = document.getElementById("showTapBpmBtn");
+var showBpmInput = document.getElementById("showBpmInput");
+var showBpmApplyBtn = document.getElementById("showBpmApplyBtn");
+var showBpmOffBtn = document.getElementById("showBpmOffBtn");
+var showFixtureChips = document.getElementById("showFixtureChips");
+var showBlackoutBtn = document.getElementById("showBlackoutBtn");
+var showCurtainBtn = document.getElementById("showCurtainBtn");
+var showDuckingBtn = document.getElementById("showDuckingBtn");
+var showApplyEngineBtn = document.getElementById("showApplyEngineBtn");
+var showCountdownRemainingBadge = document.getElementById("showCountdownRemainingBadge");
+var showCountdownTitleInput = document.getElementById("showCountdownTitleInput");
+var showCountdownSecondsInput = document.getElementById("showCountdownSecondsInput");
+var showCountdownStartBtn = document.getElementById("showCountdownStartBtn");
+var showCountdownClearBtn = document.getElementById("showCountdownClearBtn");
+var showDirectorMsg = document.getElementById("showDirectorMsg");
+
+var mixerDisabledNotice = document.getElementById("mixerDisabledNotice");
+var mixerStudioWrap = document.getElementById("mixerStudioWrap");
+var mixerStatusPill = document.getElementById("mixerStatusPill");
+var mixerToggleBtn = document.getElementById("mixerToggleBtn");
+var mixerProgramUrlWrap = document.getElementById("mixerProgramUrlWrap");
+var mixerProgramUrlInput = document.getElementById("mixerProgramUrlInput");
+var mixerCopyProgramUrlBtn = document.getElementById("mixerCopyProgramUrlBtn");
+var mixerLastErrorBar = document.getElementById("mixerLastErrorBar");
+var mixerDeckACard = document.getElementById("mixerDeckACard");
+var mixerDeckARoleBadge = document.getElementById("mixerDeckARoleBadge");
+var mixerDeckAStatusBadge = document.getElementById("mixerDeckAStatusBadge");
+var mixerDeckACodecBadge = document.getElementById("mixerDeckACodecBadge");
+var mixerDeckAPreviewBox = document.getElementById("mixerDeckAPreviewBox");
+var mixerDeckAPreviewImg = document.getElementById("mixerDeckAPreviewImg");
+var mixerDeckAPreviewEmpty = document.getElementById("mixerDeckAPreviewEmpty");
+var mixerDeckATitle = document.getElementById("mixerDeckATitle");
+var mixerDeckAUrlInput = document.getElementById("mixerDeckAUrlInput");
+var mixerDeckAPreloadBtn = document.getElementById("mixerDeckAPreloadBtn");
+var mixerDeckAPreloadNextBtn = document.getElementById("mixerDeckAPreloadNextBtn");
+var mixerDeckAPflBtn = document.getElementById("mixerDeckAPflBtn");
+var mixerDeckBCard = document.getElementById("mixerDeckBCard");
+var mixerDeckBRoleBadge = document.getElementById("mixerDeckBRoleBadge");
+var mixerDeckBStatusBadge = document.getElementById("mixerDeckBStatusBadge");
+var mixerDeckBCodecBadge = document.getElementById("mixerDeckBCodecBadge");
+var mixerDeckBPreviewBox = document.getElementById("mixerDeckBPreviewBox");
+var mixerDeckBPreviewImg = document.getElementById("mixerDeckBPreviewImg");
+var mixerDeckBPreviewEmpty = document.getElementById("mixerDeckBPreviewEmpty");
+var mixerDeckBTitle = document.getElementById("mixerDeckBTitle");
+var mixerDeckBUrlInput = document.getElementById("mixerDeckBUrlInput");
+var mixerDeckBPreloadBtn = document.getElementById("mixerDeckBPreloadBtn");
+var mixerDeckBPreloadNextBtn = document.getElementById("mixerDeckBPreloadNextBtn");
+var mixerDeckBPflBtn = document.getElementById("mixerDeckBPflBtn");
+var mixerPflWrap = document.getElementById("mixerPflWrap");
+var mixerPflLabel = document.getElementById("mixerPflLabel");
+var mixerPflStopBtn = document.getElementById("mixerPflStopBtn");
+var mixerPflPlayer = document.getElementById("mixerPflPlayer");
+var mixerTBarRange = document.getElementById("mixerTBarRange");
+var mixerTBarValue = document.getElementById("mixerTBarValue");
+var mixerMixModeChips = document.getElementById("mixerMixModeChips");
+var mixerTransitionStyleSelect = document.getElementById("mixerTransitionStyleSelect");
+var mixerTransitionSecInput = document.getElementById("mixerTransitionSecInput");
+var mixerTakeBtn = document.getElementById("mixerTakeBtn");
+var mixerAudioGainARange = document.getElementById("mixerAudioGainARange");
+var mixerAudioGainAVal = document.getElementById("mixerAudioGainAVal");
+var mixerMuteABtn = document.getElementById("mixerMuteABtn");
+var mixerAudioGainBRange = document.getElementById("mixerAudioGainBRange");
+var mixerAudioGainBVal = document.getElementById("mixerAudioGainBVal");
+var mixerMuteBBtn = document.getElementById("mixerMuteBBtn");
+var mixerAfvToggle = document.getElementById("mixerAfvToggle");
+var mixerMicDuckingBtn = document.getElementById("mixerMicDuckingBtn");
+var mixerMsg = document.getElementById("mixerMsg");
 
 var roomMaintenanceBanner = document.getElementById("roomMaintenanceBanner");
 var roomMaintenanceMessageText = document.getElementById("roomMaintenanceMessageText");
@@ -396,6 +494,58 @@ var roomDisplayState = {
 };
 var roomDisplaySeq = 0;
 var roomDisplayBusy = false;
+var programMixerAvailable = true;
+var maxProgramMixerRooms = 2;
+var roomProgramMixerEnabled = false;
+var roomProgramMixerUrl = "";
+var serverClockOffsetMs = 0;
+var stageTickerTimer = null;
+var tapBpmTimestamps = [];
+var showDirectorBusy = false;
+var roomShowState = {
+  cueSeq: 0,
+  activeCueName: "",
+  fadeSeconds: 1.5,
+  lightIntensity: 1.0,
+  lightSpeed: 1.0,
+  showBpm: 0,
+  fixtureMask: 31,
+  blackoutActive: false,
+  curtainActive: false,
+  screenBrightness: 1.0,
+  audioDucking: false,
+  countdownTitle: "",
+  countdownUntilUnix: 0,
+  cues: [],
+  playbackTransport: "playing",
+  transportSeq: 0,
+  nextSlot: -1,
+  nextTitle: "",
+  nextPrewarmHint: {},
+  eventStartedAtUnix: 0,
+  serverNowUnix: 0
+};
+var mixerBusy = false;
+var mixerPreviewTimer = null;
+var mixerActivePflDeck = "";
+var mixerState = {
+  enabled: false,
+  activeDeck: "A",
+  deckA: { status: "empty", url: "", resolvedUrl: "", title: "", mediaType: "video", duration: 0, videoCodec: "", audioCodec: "", resolution: "", error: "" },
+  deckB: { status: "empty", url: "", resolvedUrl: "", title: "", mediaType: "video", duration: 0, videoCodec: "", audioCodec: "", resolution: "", error: "" },
+  transitionStyle: "crossfade",
+  transitionSeconds: 2.0,
+  mixRatio: 0,
+  mixMode: "fade",
+  afv: true,
+  audioGainA: 1.0,
+  audioGainB: 1.0,
+  muteA: false,
+  muteB: false,
+  micDucking: false,
+  inTransition: false,
+  lastError: ""
+};
 var roomShutdown = false;
 var roomShutdownReason = "";
 var maintenanceActive = false;
@@ -496,6 +646,7 @@ function setNav(navName) {
   } else if (next === "host") {
     setTab("host", { keepNav: true });
   }
+  if (typeof syncMixerPreviewPolling === "function") syncMixerPreviewPolling();
 }
 
 function setTab(which, opts) {
@@ -563,13 +714,14 @@ function setTab(which, opts) {
 }
 
 function setHostSubTab(subName) {
-  var next = (subName === "branding" || subName === "show" || subName === "mod") ? subName : "room";
+  var next = (subName === "branding" || subName === "show" || subName === "mod" || subName === "mixer") ? subName : "room";
   activeHostSubTab = next;
   var map = [
     { name: "room", btn: hostSubBtnRoom, panel: hostSubPanelRoom },
     { name: "branding", btn: hostSubBtnBranding, panel: hostSubPanelBranding },
     { name: "show", btn: hostSubBtnShow, panel: hostSubPanelShow },
-    { name: "mod", btn: hostSubBtnMod, panel: hostSubPanelMod }
+    { name: "mod", btn: hostSubBtnMod, panel: hostSubPanelMod },
+    { name: "mixer", btn: hostSubBtnMixer, panel: hostSubPanelMixer }
   ];
   for (var i = 0; i < map.length; i++) {
     var isAct = map[i].name === next;
@@ -580,6 +732,12 @@ function setHostSubTab(subName) {
     if (map[i].panel) {
       map[i].panel.classList.toggle("hidden", !isAct);
     }
+  }
+  if (next === "mixer" && hostUnlocked && programMixerAvailable && typeof loadMixerStatus === "function") {
+    loadMixerStatus({ silent: true });
+  }
+  if (typeof syncMixerPreviewPolling === "function") {
+    syncMixerPreviewPolling();
   }
 }
 
@@ -598,6 +756,7 @@ if (hostSubBtnRoom) hostSubBtnRoom.addEventListener("click", function () { setHo
 if (hostSubBtnBranding) hostSubBtnBranding.addEventListener("click", function () { setHostSubTab("branding"); });
 if (hostSubBtnShow) hostSubBtnShow.addEventListener("click", function () { setHostSubTab("show"); });
 if (hostSubBtnMod) hostSubBtnMod.addEventListener("click", function () { setHostSubTab("mod"); });
+if (hostSubBtnMixer) hostSubBtnMixer.addEventListener("click", function () { setHostSubTab("mixer"); });
 
 if (hostLockBtn) {
   hostLockBtn.addEventListener("click", function () {
@@ -1004,6 +1163,8 @@ if (roomPin) {
     updateQueueActionLockState();
     if (typeof renderRoomDisplayControls === "function") renderRoomDisplayControls();
     if (typeof renderRoomModerationControls === "function") renderRoomModerationControls();
+    if (typeof renderShowDirectorControls === "function") renderShowDirectorControls();
+    if (typeof renderProgramMixerState === "function") renderProgramMixerState();
   });
 }
 
@@ -1355,6 +1516,47 @@ function connectRoomEvents() {
     es.addEventListener("state", function (ev) {
       handleStatePayload(ev && ev.data);
     });
+    es.addEventListener("show", function (ev) {
+      if (sseSource !== es || getSelectedRoom() !== roomId) return;
+      lastSseEventAtMs = Date.now();
+      sseConnected = true;
+      updateSsePill();
+      try {
+        var sRaw = (ev && ev.data) || "{}";
+        var sParsed = JSON.parse(sRaw);
+        var sObj = (sParsed && sParsed.state && typeof sParsed.state === "object") ? sParsed.state : sParsed;
+        if (sObj && typeof sObj === "object" && (Array.isArray(sObj.items) || typeof sObj.revision === "number")) {
+          handleStatePayload(sRaw);
+        } else if (sObj && typeof sObj === "object") {
+          if (lastRoomStateData && typeof lastRoomStateData === "object") {
+            for (var sk in sObj) {
+              if (Object.prototype.hasOwnProperty.call(sObj, sk)) {
+                lastRoomStateData[sk] = sObj[sk];
+              }
+            }
+            if (typeof buildRoomStateFingerprint === "function") {
+              lastRoomStateFingerprint = buildRoomStateFingerprint(lastRoomStateData);
+            }
+          }
+          if (typeof applyShowDirectorStateFromRoom === "function") {
+            applyShowDirectorStateFromRoom(sObj, { silent: true, partial: true });
+          }
+        }
+      } catch (_sErr) {}
+    });
+    es.addEventListener("mixer", function (ev) {
+      if (sseSource !== es || getSelectedRoom() !== roomId) return;
+      lastSseEventAtMs = Date.now();
+      sseConnected = true;
+      updateSsePill();
+      try {
+        var mParsed = JSON.parse((ev && ev.data) || "{}");
+        var mObj = (mParsed && mParsed.mixer && typeof mParsed.mixer === "object") ? mParsed.mixer : mParsed;
+        if (mObj && typeof mObj === "object" && typeof applyMixerStatePayload === "function") {
+          applyMixerStatePayload(mObj);
+        }
+      } catch (_mErr) {}
+    });
     es.addEventListener("moderation", function (ev) {
       handleStatePayload(ev && ev.data);
     });
@@ -1440,6 +1642,10 @@ function loadRoomState(opts) {
         if (typeof renderRoomBrandingState === "function") renderRoomBrandingState();
         if (typeof renderRoomDisplayControls === "function") renderRoomDisplayControls();
         if (typeof renderRoomModerationControls === "function") renderRoomModerationControls();
+        if (typeof renderShowDirectorControls === "function") renderShowDirectorControls();
+        if (typeof renderStageMonitorBar === "function") renderStageMonitorBar();
+        if (typeof renderProgramMixerState === "function") renderProgramMixerState();
+        if (typeof stopMixerPreviewPolling === "function") stopMixerPreviewPolling();
         if (clearRoomBtn) clearRoomBtn.disabled = true;
         if (roomQueueItems) clearNode(roomQueueItems);
         return;
@@ -1504,6 +1710,9 @@ function startRoomLiveSync() {
         loadRoomState({ silent: true });
         connectRoomEvents();
       }
+      if (typeof syncMixerPreviewPolling === "function") {
+        syncMixerPreviewPolling();
+      }
     });
   }
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
@@ -1552,6 +1761,58 @@ function applyRoomSelection(nextRoomId) {
     ambilightPreset: "inherit"
   };
   roomDisplaySeq = 0;
+  roomProgramMixerEnabled = false;
+  roomProgramMixerUrl = "";
+  serverClockOffsetMs = 0;
+  tapBpmTimestamps = [];
+  roomShowState = {
+    cueSeq: 0,
+    activeCueName: "",
+    fadeSeconds: 1.5,
+    lightIntensity: 1.0,
+    lightSpeed: 1.0,
+    showBpm: 0,
+    fixtureMask: 31,
+    blackoutActive: false,
+    curtainActive: false,
+    screenBrightness: 1.0,
+    audioDucking: false,
+    countdownTitle: "",
+    countdownUntilUnix: 0,
+    cues: [],
+    playbackTransport: "playing",
+    transportSeq: 0,
+    nextSlot: -1,
+    nextTitle: "",
+    nextPrewarmHint: {},
+    eventStartedAtUnix: 0,
+    serverNowUnix: 0
+  };
+  mixerState = {
+    enabled: false,
+    activeDeck: "A",
+    deckA: { status: "empty", url: "", resolvedUrl: "", title: "", mediaType: "video", duration: 0, videoCodec: "", audioCodec: "", resolution: "", error: "" },
+    deckB: { status: "empty", url: "", resolvedUrl: "", title: "", mediaType: "video", duration: 0, videoCodec: "", audioCodec: "", resolution: "", error: "" },
+    transitionStyle: "crossfade",
+    transitionSeconds: 2.0,
+    mixRatio: 0,
+    mixMode: "fade",
+    afv: true,
+    audioGainA: 1.0,
+    audioGainB: 1.0,
+    muteA: false,
+    muteB: false,
+    micDucking: false,
+    inTransition: false,
+    lastError: ""
+  };
+  if (typeof stopMixerPreviewPolling === "function") stopMixerPreviewPolling();
+  if (typeof stopMixerPfl === "function") stopMixerPfl(true);
+  if (typeof stopStageMonitorTicker === "function") stopStageMonitorTicker();
+  if (showCueNameInput) showCueNameInput.value = "";
+  if (showCountdownTitleInput) showCountdownTitleInput.value = "";
+  if (mixerDeckAUrlInput) mixerDeckAUrlInput.value = "";
+  if (mixerDeckBUrlInput) mixerDeckBUrlInput.value = "";
   roomShutdown = false;
   roomShutdownReason = "";
   roomModerationSeq = 0;
@@ -1596,6 +1857,9 @@ function applyRoomSelection(nextRoomId) {
   if (typeof setRoomAutoDjMessage === "function") setRoomAutoDjMessage("", "");
   if (typeof setRoomPushMessage === "function") setRoomPushMessage("", "");
   if (typeof setModMessage === "function") setModMessage("", "");
+  if (typeof setShowDirectorMessage === "function") setShowDirectorMessage("", "");
+  if (typeof setStageMonitorMessage === "function") setStageMonitorMessage("", "");
+  if (typeof setMixerMessage === "function") setMixerMessage("", "");
   if (pinActionMsg) {
     pinActionMsg.className = "msg hidden";
     pinActionMsg.textContent = "";
@@ -1608,6 +1872,9 @@ function applyRoomSelection(nextRoomId) {
   if (typeof renderRoomBrandingState === "function") renderRoomBrandingState();
   if (typeof renderRoomDisplayControls === "function") renderRoomDisplayControls();
   if (typeof renderRoomModerationControls === "function") renderRoomModerationControls();
+  if (typeof renderShowDirectorControls === "function") renderShowDirectorControls();
+  if (typeof renderStageMonitorBar === "function") renderStageMonitorBar();
+  if (typeof renderProgramMixerState === "function") renderProgramMixerState();
   if (roomBadge) roomBadge.classList.remove("hidden");
   disconnectRoomEvents();
   loadRoomState();
@@ -1704,10 +1971,17 @@ function loadHealth() {
       roomBrandingEnabled = h.roomBrandingEnabled !== false;
       roomBrandingRequirePin = Boolean(h.roomBrandingRequirePin);
       globalIdleBrandingAvailable = Boolean(h.hasIdleBranding);
+      programMixerAvailable = (h.programMixerEnabled !== undefined)
+        ? Boolean(h.programMixerEnabled)
+        : (h.enableProgramMixer !== false);
+      if (typeof h.maxProgramMixerRooms === "number" && isFinite(h.maxProgramMixerRooms)) {
+        maxProgramMixerRooms = Math.max(1, Math.min(4, Math.floor(h.maxProgramMixerRooms)));
+      }
       updateHostGateUi();
       updateDspLockUi();
       if (typeof renderReactionsState === "function") renderReactionsState();
       if (typeof renderRoomBrandingState === "function") renderRoomBrandingState();
+      if (typeof renderProgramMixerState === "function") renderProgramMixerState();
       if (liveIngestEnabled) {
         if (typeof loadLiveChannels === "function") loadLiveChannels();
       } else {
