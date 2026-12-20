@@ -3386,4 +3386,3 @@ if (discoverQuickPills) {
     }
   });
 }
-
