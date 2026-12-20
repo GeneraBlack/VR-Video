@@ -400,6 +400,87 @@
               class="mg-bottom"
               ref="playlists"
             />
+
+            <h4 class="section-heading">
+              {{ $t("settings.val_section_title") }}
+            </h4>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.val_section_desc") }}
+            </p>
+            <NsToggle
+              value="validatorEnabled"
+              :label="$t('settings.val_enabled')"
+              v-model="validatorEnabled"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.val_enabled_hint") }}
+            </p>
+            <div class="form-grid-2">
+              <NsTextInput
+                type="number"
+                min="1"
+                max="8"
+                :label="$t('settings.val_workers')"
+                :helper-text="$t('settings.val_workers_hint')"
+                :invalid-message="error.validatorWorkers"
+                v-model.number="validatorWorkers"
+                :disabled="loading.getConfiguration || loading.configureModule"
+                ref="validatorWorkers"
+                class="mg-bottom"
+              />
+              <NsTextInput
+                type="number"
+                min="15"
+                max="300"
+                :label="$t('settings.val_hard_timeout')"
+                :helper-text="$t('settings.val_hard_timeout_hint')"
+                :invalid-message="error.validatorHardTimeoutSeconds"
+                v-model.number="validatorHardTimeoutSeconds"
+                :disabled="loading.getConfiguration || loading.configureModule"
+                ref="validatorHardTimeoutSeconds"
+                class="mg-bottom"
+              />
+            </div>
+            <NsInlineNotification
+              v-if="Number(validatorWorkers) > 4"
+              kind="warning"
+              :title="$t('settings.val_workers_cpu_title')"
+              :description="$t('settings.val_workers_cpu_notice')"
+              :showCloseButton="false"
+              class="mg-bottom"
+            />
+            <div class="form-grid-2">
+              <NsTextInput
+                type="number"
+                min="30"
+                max="900"
+                :label="$t('settings.val_stall_threshold')"
+                :helper-text="$t('settings.val_stall_threshold_hint')"
+                :invalid-message="error.validatorStallThresholdSeconds"
+                v-model.number="validatorStallThresholdSeconds"
+                :disabled="loading.getConfiguration || loading.configureModule"
+                ref="validatorStallThresholdSeconds"
+                class="mg-bottom"
+              />
+              <NsTextInput
+                type="number"
+                min="0"
+                max="5000"
+                :label="$t('settings.val_check_delay')"
+                :helper-text="$t('settings.val_check_delay_hint')"
+                :invalid-message="error.validatorCheckDelayMs"
+                v-model.number="validatorCheckDelayMs"
+                :disabled="loading.getConfiguration || loading.configureModule"
+                ref="validatorCheckDelayMs"
+                class="mg-bottom"
+              />
+            </div>
+
             <NsButton
               kind="primary"
               :icon="Save20"
@@ -2238,6 +2319,11 @@ export default {
       brandingSuccessMsg: "",
       notice: "",
       playlistsJson: "[]",
+      validatorEnabled: true,
+      validatorWorkers: 2,
+      validatorHardTimeoutSeconds: 45,
+      validatorStallThresholdSeconds: 120,
+      validatorCheckDelayMs: 250,
       loading: {
         getConfiguration: false,
         configureModule: false,
@@ -2264,6 +2350,10 @@ export default {
         donationUrl: "",
         playlists: "",
         radioCustom: "",
+        validatorWorkers: "",
+        validatorHardTimeoutSeconds: "",
+        validatorStallThresholdSeconds: "",
+        validatorCheckDelayMs: "",
       },
     };
   },
@@ -2518,6 +2608,40 @@ export default {
       }
       this.notice = cfg.notice || "";
       this.playlistsJson = JSON.stringify(cfg.playlists || [], null, 2);
+      this.validatorEnabled =
+        cfg.validatorEnabled !== undefined ? Boolean(cfg.validatorEnabled) : true;
+      const rawWorkers = Number(cfg.validatorWorkers);
+      this.validatorWorkers =
+        cfg.validatorWorkers !== undefined &&
+        cfg.validatorWorkers !== null &&
+        cfg.validatorWorkers !== "" &&
+        Number.isFinite(rawWorkers)
+          ? Math.max(1, Math.min(8, Math.round(rawWorkers)))
+          : 2;
+      const rawHardTimeout = Number(cfg.validatorHardTimeoutSeconds);
+      this.validatorHardTimeoutSeconds =
+        cfg.validatorHardTimeoutSeconds !== undefined &&
+        cfg.validatorHardTimeoutSeconds !== null &&
+        cfg.validatorHardTimeoutSeconds !== "" &&
+        Number.isFinite(rawHardTimeout)
+          ? Math.max(15, Math.min(300, Math.round(rawHardTimeout)))
+          : 45;
+      const rawStall = Number(cfg.validatorStallThresholdSeconds);
+      this.validatorStallThresholdSeconds =
+        cfg.validatorStallThresholdSeconds !== undefined &&
+        cfg.validatorStallThresholdSeconds !== null &&
+        cfg.validatorStallThresholdSeconds !== "" &&
+        Number.isFinite(rawStall)
+          ? Math.max(30, Math.min(900, Math.round(rawStall)))
+          : 120;
+      const rawDelay = Number(cfg.validatorCheckDelayMs);
+      this.validatorCheckDelayMs =
+        cfg.validatorCheckDelayMs !== undefined &&
+        cfg.validatorCheckDelayMs !== null &&
+        cfg.validatorCheckDelayMs !== "" &&
+        Number.isFinite(rawDelay)
+          ? Math.max(0, Math.min(5000, Math.round(rawDelay)))
+          : 250;
       this.loading.getConfiguration = false;
     },
     applyAutoDjPreset(selectedUrl) {
@@ -2614,6 +2738,10 @@ export default {
       this.error.notice = "";
       this.error.donationUrl = "";
       this.error.playlists = "";
+      this.error.validatorWorkers = "";
+      this.error.validatorHardTimeoutSeconds = "";
+      this.error.validatorStallThresholdSeconds = "";
+      this.error.validatorCheckDelayMs = "";
       this.error.configureModule = "";
       this.savedSuccess = false;
 
@@ -2642,6 +2770,58 @@ export default {
         }
       } catch (_e) {
         this.error.playlists = this.$t("settings.playlists_json_invalid");
+        return;
+      }
+
+      const isBlank = (v) => v === "" || v === null || v === undefined;
+      const valWorkers = Number(this.validatorWorkers);
+      if (
+        isBlank(this.validatorWorkers) ||
+        !Number.isFinite(valWorkers) ||
+        valWorkers < 1 ||
+        valWorkers > 8
+      ) {
+        this.error.validatorWorkers = this.$t("error.validator_workers_range");
+        this.focusElement("validatorWorkers");
+        return;
+      }
+      const valHardTimeout = Number(this.validatorHardTimeoutSeconds);
+      if (
+        isBlank(this.validatorHardTimeoutSeconds) ||
+        !Number.isFinite(valHardTimeout) ||
+        valHardTimeout < 15 ||
+        valHardTimeout > 300
+      ) {
+        this.error.validatorHardTimeoutSeconds = this.$t(
+          "error.validator_hard_timeout_range"
+        );
+        this.focusElement("validatorHardTimeoutSeconds");
+        return;
+      }
+      const valStallThreshold = Number(this.validatorStallThresholdSeconds);
+      if (
+        isBlank(this.validatorStallThresholdSeconds) ||
+        !Number.isFinite(valStallThreshold) ||
+        valStallThreshold < 30 ||
+        valStallThreshold > 900
+      ) {
+        this.error.validatorStallThresholdSeconds = this.$t(
+          "error.validator_stall_threshold_range"
+        );
+        this.focusElement("validatorStallThresholdSeconds");
+        return;
+      }
+      const valCheckDelay = Number(this.validatorCheckDelayMs);
+      if (
+        isBlank(this.validatorCheckDelayMs) ||
+        !Number.isFinite(valCheckDelay) ||
+        valCheckDelay < 0 ||
+        valCheckDelay > 5000
+      ) {
+        this.error.validatorCheckDelayMs = this.$t(
+          "error.validator_check_delay_range"
+        );
+        this.focusElement("validatorCheckDelayMs");
         return;
       }
 
@@ -2746,6 +2926,20 @@ export default {
         donationUrl: String(this.donationUrl || "").trim().slice(0, 512),
         notice: this.notice,
         playlists: parsedPlaylists,
+        validatorEnabled: Boolean(this.validatorEnabled),
+        validatorWorkers: Math.max(1, Math.min(8, Math.round(valWorkers))),
+        validatorHardTimeoutSeconds: Math.max(
+          15,
+          Math.min(300, Math.round(valHardTimeout))
+        ),
+        validatorStallThresholdSeconds: Math.max(
+          30,
+          Math.min(900, Math.round(valStallThreshold))
+        ),
+        validatorCheckDelayMs: Math.max(
+          0,
+          Math.min(5000, Math.round(valCheckDelay))
+        ),
       };
       if (this.clearDiscordWebhook) {
         payload.clearDiscordWebhook = true;
@@ -2787,6 +2981,22 @@ export default {
           this.error.notice = this.$t(`error.${err.error}`);
         } else if (err.field === "playlists") {
           this.error.playlists = this.$t(`error.${err.error}`);
+        } else if (err.field === "validatorWorkers") {
+          this.error.validatorWorkers =
+            this.$t(`error.${err.error}`) ||
+            this.$t("error.validator_workers_range");
+        } else if (err.field === "validatorHardTimeoutSeconds") {
+          this.error.validatorHardTimeoutSeconds =
+            this.$t(`error.${err.error}`) ||
+            this.$t("error.validator_hard_timeout_range");
+        } else if (err.field === "validatorStallThresholdSeconds") {
+          this.error.validatorStallThresholdSeconds =
+            this.$t(`error.${err.error}`) ||
+            this.$t("error.validator_stall_threshold_range");
+        } else if (err.field === "validatorCheckDelayMs") {
+          this.error.validatorCheckDelayMs =
+            this.$t(`error.${err.error}`) ||
+            this.$t("error.validator_check_delay_range");
         }
       }
     },

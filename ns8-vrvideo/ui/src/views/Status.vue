@@ -523,6 +523,332 @@
       </cv-column>
     </cv-row>
 
+    <!-- catalog & web radio validator -->
+    <cv-row>
+      <cv-column class="page-subtitle rooms-header-row">
+        <div class="val-header-title-wrap">
+          <h4>{{ $t("status.val_title") }}</h4>
+          <span class="room-pill" :class="validatorStatePillClass">
+            {{ validatorStateLabel }}
+          </span>
+          <span class="room-pill val-pill-workers">
+            {{
+              $t("status.val_workers_pill", {
+                active: validator.activeWorkers,
+                configured: validator.workers,
+              })
+            }}
+          </span>
+          <span
+            class="room-pill"
+            :class="validator.stalled ? 'val-pill-stalled' : 'val-pill-watchdog-ok'"
+          >
+            {{
+              validator.stalled
+                ? $t("status.val_watchdog_stalled")
+                : $t("status.val_watchdog_ok")
+            }}
+          </span>
+        </div>
+        <div class="val-header-actions">
+          <NsButton
+            kind="ghost"
+            size="small"
+            :icon="Settings20"
+            @click="goToAppPage(instanceName, 'settings')"
+          >
+            {{ $t("status.val_settings_btn") }}
+          </NsButton>
+          <NsButton
+            kind="ghost"
+            size="small"
+            :icon="Renew20"
+            :loading="loading.validatorStatus"
+            :disabled="loading.validatorStatus || loading.validatorAction"
+            @click="getValidatorStatus({ silent: false })"
+          >
+            {{ $t("status.val_refresh_btn") }}
+          </NsButton>
+        </div>
+      </cv-column>
+    </cv-row>
+    <cv-row>
+      <cv-column>
+        <cv-tile light class="val-tile">
+          <p class="hint-text mg-bottom-sm">
+            {{ $t("status.val_subtitle") }}
+          </p>
+          <NsInlineNotification
+            v-if="error.manageValidator"
+            kind="error"
+            :title="$t('action.manage-validator')"
+            :description="error.manageValidator"
+            :showCloseButton="true"
+            @close="error.manageValidator = ''"
+            class="mg-bottom-sm"
+          />
+          <NsInlineNotification
+            v-if="validatorFeedback"
+            kind="success"
+            :title="validatorFeedback"
+            :showCloseButton="true"
+            @close="validatorFeedback = ''"
+            class="mg-bottom-sm"
+          />
+          <NsInlineNotification
+            v-if="validatorOfflineMessage"
+            kind="info"
+            :title="$t('status.val_offline')"
+            :description="validatorOfflineMessage"
+            :showCloseButton="false"
+            class="mg-bottom-sm"
+          />
+          <NsInlineNotification
+            v-if="
+              !validatorOfflineMessage &&
+              (validator.stalled || validator.lastRestartReason || validator.lastError)
+            "
+            :kind="validator.stalled || validator.lastError ? 'warning' : 'info'"
+            :title="
+              validator.stalled
+                ? $t('status.val_stalled_banner_title')
+                : $t('status.val_restart_notice_title')
+            "
+            :description="validatorNoticeText"
+            :showCloseButton="false"
+            class="mg-bottom-sm"
+          />
+          <cv-skeleton-text
+            v-if="loading.validatorStatus && !validatorLoaded"
+            :paragraph="true"
+            :line-count="3"
+          />
+          <div v-else>
+            <div class="analytics-grid">
+              <div class="analytics-kpi">
+                <div class="analytics-kpi-label">
+                  {{ $t("status.val_kpi_checked") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{ validatorCheckedCount }} / {{ validator.total }}
+                </div>
+                <div class="analytics-kpi-sub">
+                  {{
+                    $t("status.val_kpi_session", {
+                      count: validator.checkedThisSession,
+                      cached: validator.cachedTotal,
+                    })
+                  }}
+                </div>
+              </div>
+              <div class="analytics-kpi">
+                <div class="analytics-kpi-label">
+                  {{ $t("status.val_kpi_results") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  <span class="val-kpi-pass">{{ validator.passed }}</span>
+                  /
+                  <span class="val-kpi-fail">{{ validator.failed }}</span>
+                </div>
+                <div class="analytics-kpi-sub">
+                  {{
+                    $t("status.val_kpi_results_sub", {
+                      passed: validator.passed,
+                      failed: validator.failed,
+                      waiting: validator.waiting,
+                    })
+                  }}
+                </div>
+              </div>
+              <div class="analytics-kpi">
+                <div class="analytics-kpi-label">
+                  {{ $t("status.val_kpi_speed_eta") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{
+                    $t("status.val_speed_per_min", {
+                      rate: formatChecksPerMinute(validator.checksPerMinute),
+                    })
+                  }}
+                </div>
+                <div class="analytics-kpi-sub">
+                  {{ validatorEtaText }}
+                </div>
+              </div>
+              <div
+                class="analytics-kpi"
+                :class="{
+                  'kpi-warn': validator.stalled || validator.watchdogRestarts > 0,
+                }"
+              >
+                <div class="analytics-kpi-label">
+                  {{ $t("status.val_kpi_watchdog") }}
+                </div>
+                <div class="analytics-kpi-value">
+                  {{ validator.activeWorkers }} / {{ validator.workers }}
+                </div>
+                <div class="analytics-kpi-sub">
+                  {{
+                    $t("status.val_kpi_watchdog_sub", {
+                      restarts: validator.watchdogRestarts,
+                      timeouts: validator.watchdogTimeouts,
+                    })
+                  }}
+                </div>
+              </div>
+            </div>
+
+            <!-- progress bar -->
+            <div class="val-progress-wrap">
+              <div class="val-progress-head">
+                <span class="val-progress-label">{{
+                  $t("status.val_progress_label")
+                }}</span>
+                <span class="val-progress-pct"
+                  >{{ validatorProgressPct.toFixed(1) }}%</span
+                >
+              </div>
+              <div class="val-progress-track">
+                <div
+                  class="val-progress-fill"
+                  :class="'val-progress-' + validatorEffectiveState"
+                  :style="{ width: validatorProgressPct.toFixed(1) + '%' }"
+                ></div>
+              </div>
+            </div>
+
+            <!-- live stream + heartbeat strip -->
+            <div class="val-live-strip">
+              <div class="val-live-current">
+                <template v-if="validator.currentTitle || validator.currentListId">
+                  <span class="val-live-label">{{
+                    $t("status.val_current_checking")
+                  }}</span>
+                  <strong class="val-live-stream">{{
+                    validator.currentTitle || validator.currentListId
+                  }}</strong>
+                  <span v-if="validator.currentListId" class="room-pill idle">
+                    {{ validator.currentListId }}
+                  </span>
+                  <span class="room-pill val-pill-elapsed">
+                    {{ validatorLiveElapsedSeconds }}s
+                  </span>
+                </template>
+                <span v-else class="hint-text">
+                  {{ $t("status.val_current_idle") }}
+                </span>
+              </div>
+              <div class="val-live-meta">
+                <span>{{ validatorLastHeartbeatLabel }}</span>
+                <span>&middot;</span>
+                <span>{{ validatorLastCompletedLabel }}</span>
+              </div>
+            </div>
+
+            <!-- per-catalog breakdown chips -->
+            <div
+              v-if="validator.listsBreakdown && validator.listsBreakdown.length"
+              class="analytics-sources-wrap mg-top-sm"
+            >
+              <span class="analytics-sources-label">{{
+                $t("status.val_catalogs_heading")
+              }}</span>
+              <div class="analytics-sources">
+                <span
+                  v-for="cat in validator.listsBreakdown"
+                  :key="cat.listId"
+                  class="room-pill val-catalog-chip"
+                  :class="
+                    cat.failed > 0
+                      ? 'val-catalog-warn'
+                      : cat.total > 0 && cat.passed === cat.total
+                        ? 'connected'
+                        : 'idle'
+                  "
+                  :title="`${cat.title || cat.listId}: ${cat.passed}/${cat.total} OK, ${cat.failed} failed, ${cat.waiting} waiting`"
+                >
+                  {{
+                    $t("status.val_catalog_chip", {
+                      title: cat.title || cat.listId,
+                      passed: cat.passed,
+                      total: cat.total,
+                    })
+                  }}
+                  <template v-if="cat.failed > 0">
+                    &middot;
+                    {{
+                      $t("status.val_catalog_chip_failed", {
+                        count: cat.failed,
+                      })
+                    }}
+                  </template>
+                </span>
+              </div>
+            </div>
+
+            <!-- control toolbar -->
+            <div class="val-controls-bar">
+              <NsButton
+                kind="primary"
+                size="small"
+                :icon="PlayOutline20"
+                :loading="loading.validatorAction && validatorActiveAction === 'sample'"
+                :disabled="loading.validatorAction"
+                @click="runValidatorControl('sample', { maxChecks: 25 })"
+              >
+                {{ $t("status.val_sample_btn") }}
+              </NsButton>
+              <NsButton
+                v-if="!validator.paused"
+                kind="secondary"
+                size="small"
+                :icon="PauseOutline20"
+                :loading="loading.validatorAction && validatorActiveAction === 'pause'"
+                :disabled="loading.validatorAction || !validator.enabled"
+                @click="runValidatorControl('pause')"
+              >
+                {{ $t("status.val_pause_btn") }}
+              </NsButton>
+              <NsButton
+                v-else
+                kind="secondary"
+                size="small"
+                :icon="PlayOutline20"
+                :loading="loading.validatorAction && validatorActiveAction === 'resume'"
+                :disabled="loading.validatorAction"
+                @click="runValidatorControl('resume')"
+              >
+                {{ $t("status.val_resume_btn") }}
+              </NsButton>
+              <NsButton
+                kind="tertiary"
+                size="small"
+                :icon="WarningAlt20"
+                :loading="
+                  loading.validatorAction &&
+                  validatorActiveAction === 'recheck-failed'
+                "
+                :disabled="loading.validatorAction"
+                @click="runValidatorControl('recheck-failed')"
+              >
+                {{ $t("status.val_recheck_failed_btn") }}
+              </NsButton>
+              <NsButton
+                kind="danger--ghost"
+                size="small"
+                :icon="Restart20"
+                :loading="loading.validatorAction && validatorActiveAction === 'restart'"
+                :disabled="loading.validatorAction"
+                @click="runValidatorControl('restart')"
+              >
+                {{ $t("status.val_restart_btn") }}
+              </NsButton>
+            </div>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
     <!-- active VRChat rooms -->
     <cv-row>
       <cv-column class="page-subtitle rooms-header-row">
@@ -955,6 +1281,10 @@ import Information20 from "@carbon/icons-vue/es/information/20";
 import Edit20 from "@carbon/icons-vue/es/edit/20";
 import Save20 from "@carbon/icons-vue/es/save/20";
 import CheckmarkOutline20 from "@carbon/icons-vue/es/checkmark--outline/20";
+import PauseOutline20 from "@carbon/icons-vue/es/pause--outline/20";
+import PlayOutline20 from "@carbon/icons-vue/es/play--outline/20";
+import Restart20 from "@carbon/icons-vue/es/restart/20";
+import WarningAlt20 from "@carbon/icons-vue/es/warning--alt/20";
 
 const DEFAULT_MAINTENANCE_MESSAGE =
   "Scheduled maintenance: VR-Video backend is updating (~2-5 min brief interruption). Currently playing videos continue; new links will work again shortly.";
@@ -987,6 +1317,10 @@ export default {
       Edit20,
       Save20,
       CheckmarkOutline20,
+      PauseOutline20,
+      PlayOutline20,
+      Restart20,
+      WarningAlt20,
       roomActionPanel: null,
       maintenanceEditorOpen: false,
       maintenanceFeedback: "",
@@ -1047,6 +1381,45 @@ export default {
       roomsOfflineMessage: "",
       analyticsLoaded: false,
       analyticsOfflineMessage: "",
+      validatorLoaded: false,
+      validatorOfflineMessage: "",
+      validatorFeedback: "",
+      validatorActiveAction: "",
+      validatorFetchedAtMs: 0,
+      validatorNowMs: Date.now(),
+      validatorRefreshInterval: null,
+      validatorClockInterval: null,
+      validator: {
+        total: 0,
+        passed: 0,
+        failed: 0,
+        waiting: 0,
+        running: false,
+        enabled: true,
+        workers: 2,
+        activeWorkers: 0,
+        loopState: "idle",
+        paused: false,
+        stalled: false,
+        hardTimeoutSeconds: 45,
+        stallThresholdSeconds: 120,
+        checkDelayMs: 250,
+        checksPerMinute: 0,
+        estimatedRemainingSeconds: 0,
+        currentTitle: "",
+        currentListId: "",
+        currentElapsedSeconds: 0,
+        lastHeartbeatAt: 0,
+        lastCompletedAt: 0,
+        checkedThisSession: 0,
+        cachedTotal: 0,
+        watchdogRestarts: 0,
+        watchdogTimeouts: 0,
+        lastRestartAt: 0,
+        lastRestartReason: "",
+        lastError: "",
+        listsBreakdown: [],
+      },
       analytics: {
         today: {
           totalResolves: 0,
@@ -1090,6 +1463,8 @@ export default {
         roomAction: false,
         getAnalytics: false,
         manageMaintenance: false,
+        validatorStatus: false,
+        validatorAction: false,
       },
       error: {
         getStatus: "",
@@ -1100,6 +1475,7 @@ export default {
         manageRooms: "",
         getAnalytics: "",
         manageMaintenance: "",
+        manageValidator: "",
       },
     };
   },
@@ -1160,6 +1536,115 @@ export default {
         time: this.formatDurationShort(rem),
       });
     },
+    validatorEffectiveState() {
+      const v = this.validator || {};
+      const explicit = String(v.loopState || "").trim().toLowerCase();
+      if (["running", "paused", "idle", "stalled", "disabled"].includes(explicit)) {
+        return explicit;
+      }
+      if (!v.enabled) return "disabled";
+      if (v.stalled) return "stalled";
+      if (v.paused) return "paused";
+      if (v.running || Number(v.activeWorkers || 0) > 0) return "running";
+      return "idle";
+    },
+    validatorStateLabel() {
+      return this.$t("status.val_state_" + this.validatorEffectiveState);
+    },
+    validatorStatePillClass() {
+      const map = {
+        running: "val-pill-running",
+        paused: "val-pill-paused",
+        stalled: "val-pill-stalled",
+        disabled: "val-pill-disabled",
+        idle: "val-pill-idle",
+      };
+      return map[this.validatorEffectiveState] || "val-pill-idle";
+    },
+    validatorCheckedCount() {
+      const v = this.validator || {};
+      return Math.max(0, Number(v.passed || 0) + Number(v.failed || 0));
+    },
+    validatorProgressPct() {
+      const total = Number((this.validator && this.validator.total) || 0);
+      if (!Number.isFinite(total) || total <= 0) return 0;
+      return Math.max(
+        0,
+        Math.min(100, (this.validatorCheckedCount / total) * 100)
+      );
+    },
+    validatorEtaText() {
+      const v = this.validator || {};
+      const total = Number(v.total || 0);
+      const waiting = Number(v.waiting || 0);
+      if (total > 0 && waiting === 0) {
+        return this.$t("status.val_eta_complete");
+      }
+      const eta = Number(v.estimatedRemainingSeconds || 0);
+      if (!Number.isFinite(eta) || eta <= 0) {
+        return this.$t("status.val_eta_unknown");
+      }
+      return this.$t("status.val_eta_remaining", {
+        time: this.formatDurationShort(eta),
+      });
+    },
+    validatorLiveElapsedSeconds() {
+      const v = this.validator || {};
+      if (!v.currentTitle && !v.currentListId && Number(v.activeWorkers || 0) <= 0) {
+        return 0;
+      }
+      const base = Number(v.currentElapsedSeconds || 0) || 0;
+      if (this.validatorEffectiveState !== "running" || !this.validatorFetchedAtMs) {
+        return Math.max(0, Math.round(base));
+      }
+      const delta = Math.max(0, (this.validatorNowMs - this.validatorFetchedAtMs) / 1000);
+      return Math.max(0, Math.round(base + delta));
+    },
+    validatorLastHeartbeatLabel() {
+      const ts = Number((this.validator && this.validator.lastHeartbeatAt) || 0);
+      if (!Number.isFinite(ts) || ts <= 0) {
+        return this.$t("status.val_last_heartbeat", {
+          time: this.$t("status.val_never"),
+        });
+      }
+      const age = Math.max(0, Math.round(this.validatorNowMs / 1000 - ts));
+      return this.$t("status.val_last_heartbeat", {
+        time: this.formatDurationShort(age),
+      });
+    },
+    validatorLastCompletedLabel() {
+      const ts = Number((this.validator && this.validator.lastCompletedAt) || 0);
+      if (!Number.isFinite(ts) || ts <= 0) {
+        return this.$t("status.val_last_completed", {
+          time: this.$t("status.val_never"),
+        });
+      }
+      const age = Math.max(0, Math.round(this.validatorNowMs / 1000 - ts));
+      return this.$t("status.val_last_completed", {
+        time: this.formatDurationShort(age),
+      });
+    },
+    validatorNoticeText() {
+      const v = this.validator || {};
+      const parts = [];
+      if (v.lastRestartReason) {
+        let restartPart = String(v.lastRestartReason);
+        if (Number(v.lastRestartAt || 0) > 0) {
+          const age = Math.max(
+            0,
+            Math.round(this.validatorNowMs / 1000 - Number(v.lastRestartAt))
+          );
+          restartPart += ` (${this.$t("status.val_last_restart_ago", {
+            time: this.formatDurationShort(age),
+          })})`;
+        }
+        parts.push(restartPart);
+      }
+      if (v.lastError) {
+        parts.push(`${this.$t("status.val_last_error_prefix")} ${v.lastError}`);
+      }
+      return parts.join(" · ");
+    },
   },
   beforeRouteEnter(toRoute, from, next) {
     next((vm) => {
@@ -1170,10 +1655,14 @@ export default {
   beforeRouteLeave(toRoute, from, next) {
     clearInterval(this.urlCheckInterval);
     clearInterval(this.roomsTickInterval);
+    clearInterval(this.validatorRefreshInterval);
+    clearInterval(this.validatorClockInterval);
     next();
   },
   beforeDestroy() {
     clearInterval(this.roomsTickInterval);
+    clearInterval(this.validatorRefreshInterval);
+    clearInterval(this.validatorClockInterval);
   },
   created() {
     this.getStatus();
@@ -1181,6 +1670,7 @@ export default {
     this.getMaintenance();
     this.listBackupRepositories();
     this.getAnalytics();
+    this.getValidatorStatus({ silent: true });
     this.listActiveRooms();
     this.roomsTickInterval = setInterval(() => {
       if (
@@ -1190,6 +1680,22 @@ export default {
         this.roomsNowMs = Date.now();
       }
     }, 5000);
+    this.validatorRefreshInterval = setInterval(() => {
+      if (!this.loading.validatorStatus && !this.loading.validatorAction) {
+        this.getValidatorStatus({ silent: true });
+      }
+    }, 5000);
+    this.validatorClockInterval = setInterval(() => {
+      if (
+        this.validatorLoaded &&
+        !this.validatorOfflineMessage &&
+        (this.validatorEffectiveState === "running" ||
+          Number(this.validator.lastHeartbeatAt || 0) > 0 ||
+          Number(this.validator.lastCompletedAt || 0) > 0)
+      ) {
+        this.validatorNowMs = Date.now();
+      }
+    }, 1000);
   },
   methods: {
     applyMaintenancePreset(preset) {
@@ -1343,6 +1849,216 @@ export default {
     formatPercent(val) {
       const num = Number(val || 0);
       return Number.isFinite(num) ? `${num.toFixed(1)}%` : "0.0%";
+    },
+    formatChecksPerMinute(val) {
+      const num = Number(val || 0);
+      return Number.isFinite(num) && num >= 0 ? num.toFixed(1) : "0.0";
+    },
+    applyValidatorPayload(out) {
+      const src =
+        out && out.summary && typeof out.summary === "object"
+          ? out.summary
+          : out || {};
+      const breakdown = Array.isArray(src.listsBreakdown)
+        ? src.listsBreakdown
+            .filter((item) => item && typeof item === "object")
+            .map((item) => ({
+              listId: String(item.listId || ""),
+              title: String(item.title || item.listId || ""),
+              total: Math.max(0, Number(item.total || 0) || 0),
+              passed: Math.max(0, Number(item.passed || 0) || 0),
+              failed: Math.max(0, Number(item.failed || 0) || 0),
+              waiting: Math.max(0, Number(item.waiting || 0) || 0),
+            }))
+        : [];
+      this.validator = {
+        total: Math.max(0, Number(src.total || 0) || 0),
+        passed: Math.max(0, Number(src.passed || 0) || 0),
+        failed: Math.max(0, Number(src.failed || 0) || 0),
+        waiting: Math.max(0, Number(src.waiting || 0) || 0),
+        running: Boolean(src.running),
+        enabled: src.enabled !== undefined ? Boolean(src.enabled) : true,
+        workers: Math.max(1, Number(src.workers || 2) || 2),
+        activeWorkers: Math.max(0, Number(src.activeWorkers || 0) || 0),
+        loopState: String(src.loopState || "").trim().toLowerCase(),
+        paused: Boolean(src.paused),
+        stalled: Boolean(src.stalled),
+        hardTimeoutSeconds: Math.max(
+          15,
+          Number(src.hardTimeoutSeconds || 45) || 45
+        ),
+        stallThresholdSeconds: Math.max(
+          30,
+          Number(src.stallThresholdSeconds || 120) || 120
+        ),
+        checkDelayMs: Math.max(0, Number(src.checkDelayMs || 0) || 0),
+        checksPerMinute: Math.max(0, Number(src.checksPerMinute || 0) || 0),
+        estimatedRemainingSeconds: Math.max(
+          0,
+          Number(src.estimatedRemainingSeconds || 0) || 0
+        ),
+        currentTitle: String(src.currentTitle || ""),
+        currentListId: String(src.currentListId || ""),
+        currentElapsedSeconds: Math.max(
+          0,
+          Number(src.currentElapsedSeconds || 0) || 0
+        ),
+        lastHeartbeatAt: Math.max(0, Number(src.lastHeartbeatAt || 0) || 0),
+        lastCompletedAt: Math.max(0, Number(src.lastCompletedAt || 0) || 0),
+        checkedThisSession: Math.max(
+          0,
+          Number(src.checkedThisSession || 0) || 0
+        ),
+        cachedTotal: Math.max(0, Number(src.cachedTotal || 0) || 0),
+        watchdogRestarts: Math.max(0, Number(src.watchdogRestarts || 0) || 0),
+        watchdogTimeouts: Math.max(0, Number(src.watchdogTimeouts || 0) || 0),
+        lastRestartAt: Math.max(0, Number(src.lastRestartAt || 0) || 0),
+        lastRestartReason: String(src.lastRestartReason || ""),
+        lastError: String(src.lastError || ""),
+        listsBreakdown: breakdown,
+      };
+      this.validatorLoaded = true;
+      this.validatorFetchedAtMs = Date.now();
+      this.validatorNowMs = this.validatorFetchedAtMs;
+    },
+    async getValidatorStatus(options = {}) {
+      if (this.loading.validatorStatus) return;
+      await this.runValidatorTask(
+        { action: "status" },
+        { isStatus: true, silent: options.silent !== false }
+      );
+    },
+    async runValidatorControl(actionName, extraPayload = {}) {
+      if (this.loading.validatorAction) return;
+      this.validatorActiveAction = actionName;
+      await this.runValidatorTask(
+        { action: actionName, ...extraPayload },
+        { isStatus: false, silent: false }
+      );
+    },
+    async runValidatorTask(payload, options = {}) {
+      const isStatus = Boolean(options.isStatus);
+      const silent = Boolean(options.silent);
+      if (isStatus) {
+        this.loading.validatorStatus = true;
+      } else {
+        this.loading.validatorAction = true;
+        this.validatorFeedback = "";
+      }
+      this.error.manageValidator = "";
+      const taskAction = "manage-validator";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(
+        `${taskAction}-aborted-${eventId}`,
+        (taskResult, taskContext) => {
+          console.error(`${taskContext.action} aborted`, taskResult);
+          this.error.manageValidator = this.$t("error.generic_error");
+          if (isStatus) {
+            this.loading.validatorStatus = false;
+            this.validatorLoaded = true;
+          } else {
+            this.loading.validatorAction = false;
+            this.validatorActiveAction = "";
+          }
+        }
+      );
+      this.core.$root.$once(
+        `${taskAction}-completed-${eventId}`,
+        (_ctx, taskResult) => {
+          if (isStatus) {
+            this.loading.validatorStatus = false;
+          } else {
+            this.loading.validatorAction = false;
+            this.validatorActiveAction = "";
+          }
+          const out = (taskResult && taskResult.output) || {};
+          if (out.ok === false && out.offline) {
+            this.validatorOfflineMessage =
+              out.error || this.$t("status.val_offline");
+            this.validatorLoaded = true;
+            return;
+          }
+          if (out.ok === false) {
+            this.error.manageValidator =
+              out.error || this.$t("error.generic_error");
+            this.validatorLoaded = true;
+            return;
+          }
+          this.validatorOfflineMessage = "";
+          const hasSummaryFields =
+            (out.summary && typeof out.summary === "object") ||
+            out.total !== undefined ||
+            out.loopState !== undefined;
+          if (hasSummaryFields) {
+            this.applyValidatorPayload(out);
+          } else {
+            this.validatorLoaded = true;
+          }
+
+          if (!isStatus) {
+            const act = payload && payload.action;
+            const resObj =
+              out.batchReport && typeof out.batchReport === "object"
+                ? out.batchReport
+                : out.result && typeof out.result === "object"
+                  ? out.result
+                  : out;
+            if (act === "sample") {
+              this.validatorFeedback = this.$t("status.val_feedback_sample", {
+                checked: Number(resObj.checked || 0),
+                passed: Number(resObj.passed || 0),
+                failed: Number(resObj.failed || 0),
+              });
+            } else if (act === "recheck-failed") {
+              this.validatorFeedback = this.$t("status.val_feedback_recheck", {
+                checked: Number(resObj.checked || 0),
+                passed: Number(resObj.passed || 0),
+                failed: Number(resObj.failed || 0),
+              });
+            } else if (act === "pause") {
+              this.validatorFeedback = this.$t("status.val_feedback_paused");
+            } else if (act === "resume") {
+              this.validatorFeedback = this.$t("status.val_feedback_resumed");
+            } else if (act === "restart") {
+              this.validatorFeedback = this.$t("status.val_feedback_restarted");
+            }
+            if (!hasSummaryFields) {
+              this.getValidatorStatus({ silent: true });
+            }
+          }
+        }
+      );
+
+      const extra = {
+        title: this.$t("action." + taskAction),
+        eventId,
+      };
+      if (silent || isStatus) {
+        extra.isNotificationHidden = true;
+      } else {
+        extra.description = this.$t("common.processing");
+      }
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data: payload,
+          extra,
+        })
+      );
+      const err = res[0];
+      if (err) {
+        console.error(`error creating task ${taskAction}`, err);
+        this.error.manageValidator = this.getErrorMessage(err);
+        if (isStatus) {
+          this.loading.validatorStatus = false;
+          this.validatorLoaded = true;
+        } else {
+          this.loading.validatorAction = false;
+          this.validatorActiveAction = "";
+        }
+      }
     },
     async getAnalytics() {
       this.loading.getAnalytics = true;
@@ -2173,6 +2889,173 @@ export default {
   font-size: 0.78rem;
   color: #a8a8a8;
   margin-top: $spacing-02;
+}
+
+.val-header-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+}
+
+.val-header-actions {
+  display: flex;
+  align-items: center;
+  gap: $spacing-02;
+  flex-wrap: wrap;
+}
+
+.val-pill-running {
+  background: #198038;
+  color: #ffffff;
+}
+
+.val-pill-paused {
+  background: #f1c21b;
+  color: #161616;
+}
+
+.val-pill-stalled {
+  background: #da1e28;
+  color: #ffffff;
+}
+
+.val-pill-idle {
+  background: #007d79;
+  color: #ffffff;
+}
+
+.val-pill-disabled {
+  background: #393939;
+  color: #c6c6c6;
+  border: 1px solid #6f6f6f;
+}
+
+.val-pill-workers {
+  background: #0043ce;
+  color: #ffffff;
+}
+
+.val-pill-watchdog-ok {
+  background: #393939;
+  color: #a7f0ba;
+  border: 1px solid #24a148;
+}
+
+.val-pill-elapsed {
+  background: #0f62fe;
+  color: #ffffff;
+}
+
+.val-kpi-pass {
+  color: #42be65;
+}
+
+.val-kpi-fail {
+  color: #ff8389;
+}
+
+.val-progress-wrap {
+  margin-bottom: $spacing-04;
+}
+
+.val-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: $spacing-02;
+  font-size: 0.82rem;
+  color: #c6c6c6;
+}
+
+.val-progress-pct {
+  font-weight: 600;
+  color: #f4f4f4;
+}
+
+.val-progress-track {
+  width: 100%;
+  height: 8px;
+  background: #393939;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.val-progress-fill {
+  height: 100%;
+  background: #0f62fe;
+  transition: width 0.35s ease;
+}
+
+.val-progress-fill.val-progress-running {
+  background: #24a148;
+}
+
+.val-progress-fill.val-progress-paused {
+  background: #f1c21b;
+}
+
+.val-progress-fill.val-progress-stalled {
+  background: #da1e28;
+}
+
+.val-progress-fill.val-progress-disabled {
+  background: #6f6f6f;
+}
+
+.val-live-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+  padding: $spacing-03 $spacing-04;
+  background: #161616;
+  border: 1px solid #393939;
+  margin-bottom: $spacing-04;
+}
+
+.val-live-current {
+  display: flex;
+  align-items: center;
+  gap: $spacing-02;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.val-live-label {
+  font-size: 0.8rem;
+  color: #a8a8a8;
+}
+
+.val-live-stream {
+  color: #f4f4f4;
+  font-size: 0.86rem;
+  word-break: break-word;
+}
+
+.val-live-meta {
+  display: flex;
+  align-items: center;
+  gap: $spacing-02;
+  flex-wrap: wrap;
+  font-size: 0.78rem;
+  color: #a8a8a8;
+}
+
+.val-catalog-warn {
+  background: #8e6a00;
+  color: #ffffff;
+}
+
+.val-controls-bar {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+  margin-top: $spacing-04;
+  padding-top: $spacing-04;
+  border-top: 1px solid #393939;
 }
 
 .maint-card {
