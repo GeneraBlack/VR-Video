@@ -399,12 +399,33 @@ class _ValidatorStubServer:
                     self.send_response(404)
                     self.end_headers()
                     return
-                resp_payload = {
+                resp_payload: dict[str, Any] = {
                     "ok": True,
                     "loopState": "paused" if parsed_body.get("action") == "pause" else "running",
                     "workers": 2,
                     "lastAction": parsed_body.get("action", "status"),
                 }
+                if parsed_body.get("action") == "export-report":
+                    fmt = parsed_body.get("reportFormat", "markdown")
+                    ext = "md" if fmt == "markdown" else fmt
+                    mime_types = {
+                        "markdown": "text/markdown",
+                        "csv": "text/csv",
+                        "json": "application/json",
+                    }
+                    resp_payload.update(
+                        {
+                            "listId": parsed_body.get("listId", "all"),
+                            "status": parsed_body.get("reportStatus", "failed"),
+                            "format": fmt,
+                            "filename": f"vrvideo-validator-report.{ext}",
+                            "mimeType": mime_types.get(fmt, "text/markdown"),
+                            "content": f"mock-{fmt}-report",
+                            "limit": parsed_body.get("limit", 1000),
+                            "offset": parsed_body.get("offset", 0),
+                            "truncated": False,
+                        }
+                    )
                 resp_bytes = json.dumps(resp_payload).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -569,3 +590,139 @@ def test_manage_validator_online_actions_and_offline_fail_open(tmp_path: Path) -
     bad_max = _run_action(tmp_home, shim_dir, "manage-validator/10run", stdin_data={"action": "sample", "maxChecks": True})
     assert bad_max.returncode == 0
     assert json.loads(bad_max.stdout)["ok"] is False
+
+
+def test_manage_validator_export_report_e2e(tmp_path: Path) -> None:
+    tmp_home, shim_dir = _setup_shim(tmp_path)
+    data_dir = tmp_home / ".config" / "state" / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Offline fail-open without token
+    no_token_res = _run_action(
+        tmp_home,
+        shim_dir,
+        "manage-validator/10run",
+        stdin_data={"action": "export-report", "reportFormat": "csv", "listId": "iptv-de"},
+    )
+    assert no_token_res.returncode == 0
+    no_token_json = json.loads(no_token_res.stdout)
+    assert no_token_json["ok"] is False
+    assert no_token_json["offline"] is True
+
+    (data_dir / ".internal-token").write_text("validator-secret-token\n", encoding="utf-8")
+
+    # 2. Online export-report forwarding and payload round-trip
+    with _ValidatorStubServer(expected_token="validator-secret-token") as stub:
+        csv_res = _run_action(
+            tmp_home,
+            shim_dir,
+            "manage-validator/10run",
+            stdin_data={
+                "action": "export-report",
+                "reportFormat": "csv",
+                "reportStatus": "failed",
+                "listId": "iptv-de",
+                "limit": 250,
+                "offset": 10,
+            },
+            extra_env={"TCP_PORT": str(stub.port)},
+        )
+        assert csv_res.returncode == 0, csv_res.stderr
+        csv_json = json.loads(csv_res.stdout)
+        assert csv_json["ok"] is True
+        assert csv_json["offline"] is False
+        assert csv_json["lastAction"] == "export-report"
+        assert csv_json["format"] == "csv"
+        assert csv_json["status"] == "failed"
+        assert csv_json["listId"] == "iptv-de"
+        assert csv_json["filename"] == "vrvideo-validator-report.csv"
+        assert csv_json["mimeType"] == "text/csv"
+        assert csv_json["content"] == "mock-csv-report"
+        assert csv_json["limit"] == 250
+        assert csv_json["offset"] == 10
+        assert csv_json["truncated"] is False
+
+        # Clamping, normalization, and falsy offset=0 preservation
+        clamped_res = _run_action(
+            tmp_home,
+            shim_dir,
+            "manage-validator/10run",
+            stdin_data={
+                "action": "export-report",
+                "reportFormat": " JSON ",
+                "reportStatus": " ALL ",
+                "listId": "all",
+                "limit": 99999,
+                "offset": -5,
+            },
+            extra_env={"TCP_PORT": str(stub.port)},
+        )
+        assert clamped_res.returncode == 0, clamped_res.stderr
+        clamped_json = json.loads(clamped_res.stdout)
+        assert clamped_json["ok"] is True
+        assert clamped_json["format"] == "json"
+        assert clamped_json["limit"] == 5000
+        assert clamped_json["offset"] == 0
+
+        min_limit_res = _run_action(
+            tmp_home,
+            shim_dir,
+            "manage-validator/10run",
+            stdin_data={"action": "export-report", "limit": 0},
+            extra_env={"TCP_PORT": str(stub.port)},
+        )
+        assert min_limit_res.returncode == 0, min_limit_res.stderr
+        assert json.loads(min_limit_res.stdout)["limit"] == 1
+
+        # Validation errors must fail cleanly before calling the backend
+        invalid_cases = [
+            {"action": "export-report", "reportFormat": "xml"},
+            {"action": "export-report", "reportFormat": 123},
+            {"action": "export-report", "reportFormat": ""},
+            {"action": "export-report", "reportStatus": "unknown"},
+            {"action": "export-report", "reportStatus": False},
+            {"action": "export-report", "limit": True},
+            {"action": "export-report", "limit": "abc"},
+            {"action": "export-report", "limit": 1.5},
+            {"action": "export-report", "offset": False},
+            {"action": "export-report", "offset": "xyz"},
+            {"action": "export-report", "offset": 2.5},
+        ]
+        for bad_payload in invalid_cases:
+            bad_res = _run_action(
+                tmp_home,
+                shim_dir,
+                "manage-validator/10run",
+                stdin_data=bad_payload,
+                extra_env={"TCP_PORT": str(stub.port)},
+            )
+            assert bad_res.returncode == 0
+            bad_json = json.loads(bad_res.stdout)
+            assert bad_json["ok"] is False
+            assert bad_json["offline"] is False
+            assert bad_json["error"]
+
+        assert len(stub.requests) == 3
+        assert all(req["method"] == "POST" for req in stub.requests)
+        assert all(req["path"] == "/api/v1/internal/validator" for req in stub.requests)
+        assert all(req["token"] == "validator-secret-token" for req in stub.requests)
+        assert stub.requests[0]["body"] == {
+            "action": "export-report",
+            "listId": "iptv-de",
+            "reportFormat": "csv",
+            "reportStatus": "failed",
+            "limit": 250,
+            "offset": 10,
+        }
+        assert stub.requests[1]["body"] == {
+            "action": "export-report",
+            "listId": "all",
+            "reportFormat": "json",
+            "reportStatus": "all",
+            "limit": 5000,
+            "offset": 0,
+        }
+        assert stub.requests[2]["body"] == {
+            "action": "export-report",
+            "limit": 1,
+        }

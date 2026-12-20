@@ -12,8 +12,18 @@ from pathlib import Path
 STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
 TOKEN_FILE = STATE_DATA_DIR / ".internal-token"
 
-VALID_ACTIONS = ("status", "pause", "resume", "restart", "sample", "recheck-failed")
-LONG_TIMEOUT_ACTIONS = ("sample", "recheck-failed")
+VALID_ACTIONS = (
+    "status",
+    "pause",
+    "resume",
+    "restart",
+    "sample",
+    "recheck-failed",
+    "export-report",
+)
+LONG_TIMEOUT_ACTIONS = ("sample", "recheck-failed", "export-report")
+VALID_REPORT_FORMATS = ("markdown", "csv", "json")
+VALID_REPORT_STATUSES = ("failed", "passed", "waiting", "all")
 
 
 def _emit(payload: dict) -> None:
@@ -98,6 +108,47 @@ def _call_internal_api(
         return False, None, "Invalid JSON response from VR-Video backend.", False
 
 
+def _parse_int_param(
+    data: dict,
+    key: str,
+    *,
+    minimum: int,
+    maximum: int | None = None,
+) -> tuple[int | None, str | None]:
+    """Parse and clamp an optional integer parameter, rejecting booleans and non-integers."""
+    if key not in data or data[key] is None:
+        return None, None
+    raw_val = data[key]
+    if isinstance(raw_val, (bool, float)):
+        return None, f"Invalid {key}."
+    try:
+        parsed = int(raw_val)
+    except (TypeError, ValueError):
+        return None, f"Invalid {key}."
+    if parsed < minimum:
+        parsed = minimum
+    if maximum is not None and parsed > maximum:
+        parsed = maximum
+    return parsed, None
+
+
+def _parse_choice_param(
+    data: dict,
+    key: str,
+    allowed: tuple[str, ...],
+) -> tuple[str | None, str | None]:
+    """Parse and validate an optional case-insensitive string choice parameter."""
+    if key not in data or data[key] is None:
+        return None, None
+    raw_val = data[key]
+    if not isinstance(raw_val, str):
+        return None, f"Invalid {key}."
+    cleaned = raw_val.strip().lower()
+    if cleaned not in allowed:
+        return None, f"Invalid {key}: {cleaned or raw_val!r}."
+    return cleaned, None
+
+
 def main() -> int:
     raw_in = sys.stdin.read().strip()
     try:
@@ -113,23 +164,36 @@ def main() -> int:
         _emit({"ok": False, "offline": False, "error": f"Unsupported manage-validator action: {action}"})
         return 0
 
-    max_checks: int | None = None
-    if "maxChecks" in data and data["maxChecks"] is not None:
-        raw_max = data["maxChecks"]
-        if isinstance(raw_max, bool):
-            _emit({"ok": False, "offline": False, "error": "Invalid maxChecks."})
-            return 0
-        try:
-            max_checks = max(1, min(200, int(raw_max)))
-        except (TypeError, ValueError):
-            _emit({"ok": False, "offline": False, "error": "Invalid maxChecks."})
-            return 0
+    max_checks, err = _parse_int_param(data, "maxChecks", minimum=1, maximum=200)
+    if err:
+        _emit({"ok": False, "offline": False, "error": err})
+        return 0
 
     list_id: str | None = None
     if "listId" in data and data["listId"] is not None:
         cleaned_list_id = str(data["listId"]).strip()
         if cleaned_list_id:
             list_id = cleaned_list_id
+
+    report_format, err = _parse_choice_param(data, "reportFormat", VALID_REPORT_FORMATS)
+    if err:
+        _emit({"ok": False, "offline": False, "error": err})
+        return 0
+
+    report_status, err = _parse_choice_param(data, "reportStatus", VALID_REPORT_STATUSES)
+    if err:
+        _emit({"ok": False, "offline": False, "error": err})
+        return 0
+
+    limit, err = _parse_int_param(data, "limit", minimum=1, maximum=5000)
+    if err:
+        _emit({"ok": False, "offline": False, "error": err})
+        return 0
+
+    offset, err = _parse_int_param(data, "offset", minimum=0)
+    if err:
+        _emit({"ok": False, "offline": False, "error": err})
+        return 0
 
     port = _parse_tcp_port()
     if not port:
@@ -148,10 +212,17 @@ def main() -> int:
         ok, payload, err, offline = _call_internal_api("GET", endpoint, token, timeout=timeout)
     else:
         body: dict[str, object] = {"action": action}
-        if max_checks is not None:
-            body["maxChecks"] = max_checks
-        if list_id is not None:
-            body["listId"] = list_id
+        optional_fields: dict[str, object | None] = {
+            "maxChecks": max_checks,
+            "listId": list_id,
+            "reportFormat": report_format,
+            "reportStatus": report_status,
+            "limit": limit,
+            "offset": offset,
+        }
+        for field_name, field_value in optional_fields.items():
+            if field_value is not None:
+                body[field_name] = field_value
         ok, payload, err, offline = _call_internal_api("POST", endpoint, token, body_dict=body, timeout=timeout)
 
     if ok and payload is not None:
