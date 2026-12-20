@@ -47,6 +47,7 @@ from .moderation_store import (
     normalize_moderation_names,
 )
 from .search import redact_api_key
+from .security import ALLOWED_LIVE_SCHEMES
 
 MAX_ROOMS = 512
 SLOTS_PER_ROOM = 16
@@ -2045,12 +2046,12 @@ class RoomManager:
         elif not pin_ok:
             raise RoomPinError("Invalid room PIN.", status_code=403)
 
+        allowed_prefixes = tuple(f"{s}://" for s in ALLOWED_LIVE_SCHEMES)
         clean_source = (source_url or "").strip()
-        if not clean_source or not clean_source.lower().startswith(
-            ("http://", "https://", "rtsp://", "rtsps://", "rtmp://", "rtmps://")
-        ):
+        if not clean_source or not clean_source.lower().startswith(allowed_prefixes):
+            allowed_list = ", ".join(allowed_prefixes[:-1]) + f", or {allowed_prefixes[-1]}"
             raise RoomError(
-                "Source URL must use http://, https://, rtsp://, rtsps://, rtmp://, or rtmps:// scheme.",
+                f"Source URL must use {allowed_list} scheme.",
                 status_code=400,
             )
 

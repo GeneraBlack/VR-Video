@@ -23,6 +23,7 @@ from app.models import (
 )
 from app.portal_html import PORTAL_HTML
 from app.resolver import ExtractionError, MediaResolver
+from app.rooms import RoomError
 from app.server_lists import ServerListManager, parse_m3u_catalog, parse_playlist_catalog
 from app.store import StateStore
 from app.transcoder import TranscodeJob, TranscodeManager
@@ -919,3 +920,61 @@ run().catch((e) => { console.error(e); process.exit(1); });
     proc = subprocess.run([node_bin, str(h_file), str(js_file)], capture_output=True, text=True)
     assert proc.returncode == 0, f"{proc.stderr}\n{proc.stdout}"
     assert "OK" in proc.stdout
+
+
+def test_room_enqueue_extended_live_schemes_and_invalid_rejections(tmp_path: Path) -> None:
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(ServerSettings(enableLiveRestream=True, enableWebRemoteRooms=True))
+
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _req: httpx.Response(404)))
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = _NoYtdlpResolver(updater, dns_resolver=lambda _: ["93.184.216.34"], http_client=http_client)
+    tc = TranscodeManager(
+        work_dir=tmp_path / "tc",
+        ffmpeg_path="ffmpeg",
+        ffprobe_path="ffprobe",
+        dns_resolver=lambda _: ["93.184.216.34"],
+    )
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        transcode_manager=tc,
+        http_client=http_client,
+        enable_background_tasks=False,
+        room_rate_limit_per_min=60,
+        relay_rate_limit_per_min=60,
+    )
+
+    with TestClient(app, base_url="https://relay.example.com") as client:
+        for stream_url, title in (
+            ("srt://ingest.example.com:9000", "SRT Feed"),
+            ("udp://relay.example.com:5000", "UDP Feed"),
+            ("rtp://relay.example.com:5004", "RTP Feed"),
+            ("mms://radio.example.com/live", "MMS Radio"),
+            ("mmsh://radio.example.com/live", "MMSH Radio"),
+        ):
+            res = client.post("/api/v1/rooms/1/enqueue", json={"url": stream_url, "title": title})
+            assert res.status_code == 201, res.text
+            payload = res.json()
+            assert payload["item"]["sourceUrl"] == stream_url
+            assert payload["item"]["mediaType"] == "live"
+            assert payload["item"]["preferredBackend"] == "avpro"
+
+        for invalid_url in (
+            "ftp://files.example.com/video.mp4",
+            "javascript:alert(1)",
+        ):
+            bad_res = client.post("/api/v1/rooms/1/enqueue", json={"url": invalid_url})
+            assert bad_res.status_code == 400, bad_res.text
+
+        # Direct RoomManager.enqueue check ensures rooms.py validates ALLOWED_LIVE_SCHEMES itself
+        rm = app.state.runtime.room_manager
+        for invalid_direct in ("", "ftp://files.example.com/video.mp4", "javascript:alert(1)"):
+            with pytest.raises(RoomError) as exc_info:
+                rm.enqueue(1, source_url=invalid_direct)
+            assert exc_info.value.status_code == 400
+            assert "srt://" in str(exc_info.value)
