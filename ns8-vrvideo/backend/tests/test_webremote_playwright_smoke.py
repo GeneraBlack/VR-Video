@@ -230,7 +230,7 @@ const fakeFetch = (url, opts) => {
     return Promise.resolve({
       status: 200,
       json: () => Promise.resolve({
-        serverVersion: "2.13.1",
+        serverVersion: "2.13.2",
         enablePublicSearch: true,
         enableWebRemoteRooms: true,
         requirePinForHostControls: true,
@@ -747,7 +747,7 @@ const fakeFetch = (url, opts) => {
     return Promise.resolve({
       status: 200,
       json: () => Promise.resolve({
-        serverVersion: "2.13.1",
+        serverVersion: "2.13.2",
         enablePublicSearch: true,
         enableWebRemoteRooms: true,
         requirePinForHostControls: true,

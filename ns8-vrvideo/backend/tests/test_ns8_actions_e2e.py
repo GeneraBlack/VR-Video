@@ -773,12 +773,22 @@ def test_validate_input_schema_accepts_all_12_server_list_kinds(tmp_path: Path) 
 
     tmp_home, shim_dir = _setup_shim(tmp_path)
     assert _run_action(tmp_home, shim_dir, "create-module/20initialize").returncode == 0
+    val_res = _run_action(tmp_home, shim_dir, "configure-module/01hostname-validation", stdin_data=payload)
+    assert val_res.returncode == 0, f"01hostname-validation failed: {val_res.stdout} {val_res.stderr}"
     cfg_res = _run_action(tmp_home, shim_dir, "configure-module/20configure", stdin_data=payload)
     assert cfg_res.returncode == 0, cfg_res.stderr
     read_res = _run_action(tmp_home, shim_dir, "get-configuration/20read")
     assert read_res.returncode == 0, read_res.stderr
     saved_lists = json.loads(read_res.stdout)["serverLists"]
     assert [sl["kind"] for sl in saved_lists] == expected_kinds
+
+    bad_payload = {
+        "host": "lists.example.com",
+        "serverLists": [{"id": "bad-kind", "title": "Bad Kind", "kind": "unknown_kind"}],
+    }
+    bad_res = _run_action(tmp_home, shim_dir, "configure-module/01hostname-validation", stdin_data=bad_payload)
+    assert bad_res.returncode == 2
+    assert json.loads(bad_res.stdout)[0]["error"] == "server_lists_invalid"
 
 
 def test_webremote_security_settings_roundtrip(tmp_path: Path) -> None:

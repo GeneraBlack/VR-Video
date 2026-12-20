@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.13.2] - 2026-12-21
+- **NS8 `configure-module` Validation Fix for New Catalog Adapters (`ns8-vrvideo/imageroot/actions/configure-module/01hostname-validation`):**
+  - Updated `ALLOWED_SERVER_LIST_KINDS` in `01hostname-validation` to accept all 12 supported catalog adapter kinds (`rss_feed`, `archive_org`, `http_index`, `peertube`, `funkwhale`, `xtream` alongside `jellyfin`, `plex`, `subsonic`, `json_catalog`, `m3u_catalog`, `manual`), matching `validate-input.json`, `models.py`, and `ServerLists.vue`.
+  - Extended `test_ns8_actions_e2e.py` to execute `configure-module/01hostname-validation` directly on all 12 adapter kinds plus invalid-kind rejection.
+
 ## [2.13.1] - 2026-12-20
 - **Dual-Deck B AVPro AudioSource & Edge-Triggered AudioLink Switching (`VRVideoAudioLinkBridge`, `VRVideoPlayerCore`):**
   - Added optional `public AudioSource avProAudioSourceDeckB` to `VRVideoAudioLinkBridge` alongside `audioSourceDeckB` so equal-power Cos/Sin crossfading and `ApplySpatialAudio()` handle both UnityVideo and AVPro (`VRCAVProVideoSpeaker`) on Deck B while remaining 100% backwards-compatible with single-deck and Quest setups.

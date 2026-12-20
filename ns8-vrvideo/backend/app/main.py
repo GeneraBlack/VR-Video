@@ -349,8 +349,8 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.1 Offline Shell Service Worker */
-const CACHE_NAME = 'vrvideo-shell-v2131';
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.2 Offline Shell Service Worker */
+const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
 self.addEventListener('install', (event) => {
