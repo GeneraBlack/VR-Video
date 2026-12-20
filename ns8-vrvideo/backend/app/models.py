@@ -330,6 +330,11 @@ class ServerSettings(BaseModel):
     enableMobileTranscode: bool = False
     enableLiveRestream: bool = True
     maxConcurrentTranscodes: int = Field(default=2, ge=1, le=4)
+    validatorEnabled: bool = True
+    validatorWorkers: int = Field(default=2, ge=1, le=8)
+    validatorHardTimeoutSeconds: int = Field(default=45, ge=15, le=300)
+    validatorStallThresholdSeconds: int = Field(default=120, ge=30, le=900)
+    validatorCheckDelayMs: int = Field(default=250, ge=0, le=5000)
     preferredAudioLang: PreferredAudioLang = "auto"
     enablePublicSearch: bool = True
     enableWebRemoteRooms: bool = True

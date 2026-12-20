@@ -6,11 +6,14 @@ import json
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.catalog_validator import (
     VALIDATION_CACHE_FILENAME,
@@ -20,7 +23,7 @@ from app.catalog_validator import (
     compute_validation_key,
     evaluate_probe_streams,
 )
-from app.main import create_app
+from app.main import AppRuntime, create_app
 from app.models import (
     CustomRadioStation,
     ServerListEntrySource,
@@ -647,3 +650,483 @@ def test_portal_html_renders_source_test_statuses_safely() -> None:
             check=False,
         )
         assert proc.returncode == 0, f"Portal JS syntax error: {proc.stderr}"
+
+
+def test_server_settings_validator_defaults_and_bounds() -> None:
+    defaults = ServerSettings()
+    assert defaults.validatorEnabled is True
+    assert defaults.validatorWorkers == 2
+    assert defaults.validatorHardTimeoutSeconds == 45
+    assert defaults.validatorStallThresholdSeconds == 120
+    assert defaults.validatorCheckDelayMs == 250
+
+    custom = ServerSettings(
+        validatorEnabled=False,
+        validatorWorkers=8,
+        validatorHardTimeoutSeconds=300,
+        validatorStallThresholdSeconds=900,
+        validatorCheckDelayMs=5000,
+    )
+    assert custom.validatorEnabled is False
+    assert custom.validatorWorkers == 8
+
+    for bad_kwargs in (
+        {"validatorWorkers": 0},
+        {"validatorWorkers": 9},
+        {"validatorHardTimeoutSeconds": 14},
+        {"validatorHardTimeoutSeconds": 301},
+        {"validatorStallThresholdSeconds": 29},
+        {"validatorStallThresholdSeconds": 901},
+        {"validatorCheckDelayMs": -1},
+        {"validatorCheckDelayMs": 5001},
+    ):
+        with pytest.raises(ValidationError):
+            ServerSettings(**bad_kwargs)
+
+
+def test_hard_per_stream_timeout_marks_failed_and_increments_watchdog_timeouts(tmp_path: Path) -> None:
+    class _SlowProbeTranscodeManager(TranscodeManager):
+        def __init__(self, work_dir: Path) -> None:
+            super().__init__(
+                work_dir=work_dir,
+                ffprobe_path="ffprobe",
+                ffmpeg_path="ffmpeg",
+                dns_resolver=lambda _: ["93.184.216.34"],
+            )
+
+        async def probe_url(
+            self,
+            url: str,
+            settings: ServerSettings | None = None,
+            *,
+            allow_live_schemes: bool = False,
+            http_headers: dict[str, str] | None = None,
+        ) -> MediaProbeResult:
+            await asyncio.sleep(5.0)
+            raise AssertionError("Should have timed out before returning")
+
+    store = StateStore(tmp_path / "state")
+    updater = YtdlpUpdater(tmp_path / "ytdlp")
+    resolver = _StubResolver(updater)
+    tc = _SlowProbeTranscodeManager(tmp_path / "tc")
+    validator = CatalogSourceValidator(
+        store,
+        resolver,
+        tc,
+        check_delay_seconds=0.0,
+        max_concurrency=1,
+        hard_timeout_seconds=0.1,
+    )
+    settings = ServerSettings(allowedDomains=["cdn.example.com"])
+    target = ValidationTarget(
+        key=compute_validation_key("https://cdn.example.com/hung.mp4"),
+        url="https://cdn.example.com/hung.mp4",
+        title="Hung Stream",
+        list_id="vod-list",
+        media_type="video",
+        source_kind="manual",
+    )
+    validator.sync_catalog([target])
+
+    report = asyncio.run(validator.run_batch(settings, max_checks=5))
+    assert report == {"checked": 1, "passed": 0, "failed": 1, "skipped": 0}
+
+    fields = validator.get_item_fields("https://cdn.example.com/hung.mp4")
+    assert fields["validationStatus"] == "failed"
+    assert fields["validationReason"] == "validation timeout after 0.1s"
+
+    status = validator.get_status("all")
+    assert status["watchdogTimeouts"] == 1
+    assert status["lastError"] == "validation timeout after 0.1s"
+    assert status["lastHeartbeatAt"] > 0.0
+    assert status["lastCompletedAt"] > 0.0
+    assert status["activeWorkers"] == 0
+
+
+def test_parallel_workers_run_concurrently_without_duplicate_items(tmp_path: Path) -> None:
+    class _ConcurrentProbeTranscodeManager(TranscodeManager):
+        def __init__(self, work_dir: Path) -> None:
+            super().__init__(
+                work_dir=work_dir,
+                ffprobe_path="ffprobe",
+                ffmpeg_path="ffmpeg",
+                dns_resolver=lambda _: ["93.184.216.34"],
+            )
+            self.in_flight = 0
+            self.max_in_flight = 0
+            self.probed_urls: list[str] = []
+            self.observed_active_workers: list[int] = []
+            self.validator_ref: CatalogSourceValidator | None = None
+
+        async def probe_url(
+            self,
+            url: str,
+            settings: ServerSettings | None = None,
+            *,
+            allow_live_schemes: bool = False,
+            http_headers: dict[str, str] | None = None,
+        ) -> MediaProbeResult:
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+            self.probed_urls.append(url)
+            if self.validator_ref is not None:
+                self.observed_active_workers.append(self.validator_ref.get_status()["activeWorkers"])
+            try:
+                await asyncio.sleep(0.06)
+                return MediaProbeResult(
+                    container="mp4",
+                    video_codec="h264",
+                    video_profile="High",
+                    pix_fmt="yuv420p",
+                    width=1280,
+                    height=720,
+                    audio_codec="aac",
+                    audio_channels=2,
+                    duration=30.0,
+                    audio_streams=(AudioTrackInfo(index=0, codec="aac", lang="en", is_default=True),),
+                )
+            finally:
+                self.in_flight -= 1
+
+    store = StateStore(tmp_path / "state")
+    updater = YtdlpUpdater(tmp_path / "ytdlp")
+    resolver = _StubResolver(updater)
+    tc = _ConcurrentProbeTranscodeManager(tmp_path / "tc")
+    validator = CatalogSourceValidator(
+        store,
+        resolver,
+        tc,
+        check_delay_seconds=0.0,
+        max_concurrency=3,
+    )
+    tc.validator_ref = validator
+    settings = ServerSettings(allowedDomains=["cdn.example.com"], validatorWorkers=3, validatorCheckDelayMs=0)
+
+    targets = [
+        ValidationTarget(
+            key=compute_validation_key(f"https://cdn.example.com/item-{i}.mp4"),
+            url=f"https://cdn.example.com/item-{i}.mp4",
+            title=f"Item {i}",
+            list_id="parallel-list",
+            media_type="video",
+            source_kind="manual",
+        )
+        for i in range(6)
+    ]
+    validator.sync_catalog(targets)
+
+    report = asyncio.run(validator.run_batch(settings, max_checks=6))
+    assert report == {"checked": 6, "passed": 6, "failed": 0, "skipped": 0}
+    assert tc.max_in_flight == 3
+    assert max(tc.observed_active_workers) == 3
+    assert len(tc.probed_urls) == 6
+    assert len(set(tc.probed_urls)) == 6
+
+    # Also verify run_forever with live apply_config scaling to 4 workers
+    tc2 = _ConcurrentProbeTranscodeManager(tmp_path / "tc2")
+    validator2 = CatalogSourceValidator(store, resolver, tc2, check_delay_seconds=0.0, max_concurrency=1)
+    tc2.validator_ref = validator2
+    more_targets = [
+        ValidationTarget(
+            key=compute_validation_key(f"https://cdn.example.com/forever-{i}.mp4"),
+            url=f"https://cdn.example.com/forever-{i}.mp4",
+            title=f"Forever {i}",
+            list_id="parallel-list",
+            media_type="video",
+            source_kind="manual",
+        )
+        for i in range(8)
+    ]
+    validator2.sync_catalog(more_targets)
+    validator2.apply_config(workers=4, check_delay_ms=0)
+
+    async def _run_forever_briefly() -> None:
+        task = asyncio.create_task(validator2.run_forever(lambda: settings, startup_delay=0.0))
+        try:
+            deadline = time.monotonic() + 3.0
+            while len(tc2.probed_urls) < 8 and time.monotonic() < deadline:
+                await asyncio.sleep(0.02)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(_run_forever_briefly())
+    assert len(tc2.probed_urls) == 8
+    assert len(set(tc2.probed_urls)) == 8
+    assert tc2.max_in_flight >= 2
+
+
+def test_watchdog_supervisor_restarts_crashed_and_stalled_tasks(tmp_path: Path) -> None:
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(ServerSettings(validatorWorkers=2, validatorStallThresholdSeconds=30, validatorCheckDelayMs=0))
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = _StubResolver(updater)
+    tc = _StubTranscodeManager(tmp_path / "tc", {})
+
+    async def _exercise_watchdog() -> None:
+        runtime = AppRuntime(
+            data_dir,
+            ytdlp_dir,
+            resolver=resolver,
+            updater=updater,
+            transcode_manager=tc,
+            enable_background_tasks=False,
+        )
+        await runtime.startup()
+        try:
+            # 1. Crash respawn
+            async def _crashing_worker() -> None:
+                raise RuntimeError("boom-worker-crash")
+
+            runtime._validator_task = asyncio.create_task(_crashing_worker(), name="crashed-validator")
+            await asyncio.sleep(0.02)
+            assert runtime._validator_task.done()
+
+            restarted = await runtime._validator_watchdog_step()
+            assert restarted is True
+            assert runtime.is_validator_task_alive() is True
+            st1 = runtime.catalog_validator.get_status()
+            assert st1["watchdogRestarts"] == 1
+            assert "boom-worker-crash" in st1["lastRestartReason"]
+            assert "boom-worker-crash" in st1["lastError"]
+            assert st1["lastRestartAt"] > 0.0
+
+            # 2. Stalled heartbeat respawn
+            runtime.catalog_validator.apply_config(stall_threshold_seconds=0.1, hard_timeout_seconds=10.0)
+            stuck_target = ValidationTarget(
+                key="stuck-key-1",
+                url="https://cdn.example.com/stuck.mp4",
+                title="Stuck Video",
+                list_id="vod-list",
+                media_type="video",
+                source_kind="manual",
+            )
+            runtime.catalog_validator.sync_catalog([stuck_target])
+            runtime.catalog_validator._running = True
+            runtime.catalog_validator._active_items["stuck-key-1"] = (
+                time.time() - 5.0,
+                time.monotonic() - 5.0,
+                "Stuck Video",
+                "vod-list",
+            )
+            runtime.catalog_validator._last_heartbeat_at = time.time() - 5.0
+            assert runtime.catalog_validator.is_stalled() is True
+            assert runtime.catalog_validator.get_status()["loopState"] == "stalled"
+
+            restarted2 = await runtime._validator_watchdog_step()
+            assert restarted2 is True
+            assert runtime.is_validator_task_alive() is True
+            st2 = runtime.catalog_validator.get_status()
+            assert st2["watchdogRestarts"] == 2
+            assert "stalled" in st2["lastRestartReason"].lower()
+            assert st2["stalled"] is False
+            assert runtime.catalog_validator._skip_until.get("stuck-key-1", 0.0) > time.time()
+        finally:
+            await runtime.shutdown()
+
+    asyncio.run(_exercise_watchdog())
+
+
+def test_internal_validator_api_auth_actions_pause_disabled_and_eta(tmp_path: Path) -> None:
+    data_dir = tmp_path / "state"
+    ytdlp_dir = tmp_path / "ytdlp"
+    store = StateStore(data_dir)
+    store.save_settings(
+        ServerSettings(
+            allowedDomains=["cdn.example.com"],
+            validatorEnabled=True,
+            validatorWorkers=2,
+            validatorHardTimeoutSeconds=45,
+            validatorStallThresholdSeconds=120,
+            validatorCheckDelayMs=0,
+        )
+    )
+    store.save_server_list_sources(
+        [
+            ServerListSourceConfig(
+                id="vod-alpha",
+                title="Alpha Catalog",
+                kind="manual",
+                maxItems=50,
+                entries=[
+                    ServerListEntrySource(url="https://cdn.example.com/v1.mp4", title="V1", mediaType="video"),
+                    ServerListEntrySource(url="https://cdn.example.com/v2.mp4", title="V2", mediaType="video"),
+                    ServerListEntrySource(url="https://cdn.example.com/v3.mp4", title="V3", mediaType="video"),
+                    ServerListEntrySource(url="https://cdn.example.com/v4.mp4", title="V4", mediaType="video"),
+                ],
+            )
+        ]
+    )
+
+    ok_probe = MediaProbeResult(
+        container="mp4",
+        video_codec="h264",
+        video_profile="High",
+        pix_fmt="yuv420p",
+        width=1280,
+        height=720,
+        audio_codec="aac",
+        audio_channels=2,
+        duration=60.0,
+        audio_streams=(AudioTrackInfo(index=0, codec="aac", lang="en", is_default=True),),
+    )
+    probes: dict[str, MediaProbeResult | Exception] = {
+        "https://cdn.example.com/v1.mp4": ok_probe,
+        "https://cdn.example.com/v2.mp4": TranscodeError("502 Bad Gateway", status_code=502),
+        "https://cdn.example.com/v3.mp4": ok_probe,
+        "https://cdn.example.com/v4.mp4": ok_probe,
+    }
+
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = _StubResolver(updater)
+    tc = _StubTranscodeManager(tmp_path / "tc", probes)
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        transcode_manager=tc,
+        enable_background_tasks=False,
+    )
+
+    expected_keys = {
+        "ok",
+        "listId",
+        "total",
+        "passed",
+        "failed",
+        "waiting",
+        "running",
+        "taskAlive",
+        "enabled",
+        "workers",
+        "activeWorkers",
+        "loopState",
+        "paused",
+        "stalled",
+        "hardTimeoutSeconds",
+        "stallThresholdSeconds",
+        "checkDelayMs",
+        "checksPerMinute",
+        "estimatedRemainingSeconds",
+        "currentTitle",
+        "currentListId",
+        "currentStartedAt",
+        "currentElapsedSeconds",
+        "lastHeartbeatAt",
+        "lastCompletedAt",
+        "checkedThisSession",
+        "cachedTotal",
+        "watchdogRestarts",
+        "watchdogTimeouts",
+        "lastRestartAt",
+        "lastRestartReason",
+        "lastError",
+        "listsBreakdown",
+    }
+
+    with TestClient(app, base_url="https://relay.example.com") as client:
+        tok = (data_dir / ".internal-token").read_text(encoding="utf-8").strip()
+        hdrs = {"X-VRVideo-Internal-Token": tok}
+
+        # Auth check
+        assert client.get("/api/v1/internal/validator").status_code == 403
+        assert client.get("/api/v1/internal/validator", headers={"X-VRVideo-Internal-Token": "wrong"}).status_code == 403
+        assert client.post("/api/v1/internal/validator", json={"action": "status"}).status_code == 403
+
+        # Unsupported action -> 400
+        bad = client.post("/api/v1/internal/validator", headers=hdrs, json={"action": "bogus"})
+        assert bad.status_code == 400
+
+        # GET status & contract keys
+        st0 = client.get("/api/v1/internal/validator", headers=hdrs)
+        assert st0.status_code == 200
+        d0 = st0.json()
+        assert expected_keys.issubset(d0.keys())
+        assert d0["ok"] is True
+        assert d0["total"] == 4
+        assert d0["waiting"] == 4
+        assert d0["loopState"] == "idle"
+        assert d0["checksPerMinute"] == 0.0
+        assert d0["estimatedRemainingSeconds"] is None
+        assert any(row["listId"] == "vod-alpha" and row["title"] == "Alpha Catalog" for row in d0["listsBreakdown"])
+
+        # Sample 2 items -> 1 passed, 1 failed, 2 waiting, non-zero speed & ETA
+        smp = client.post(
+            "/api/v1/internal/validator",
+            headers=hdrs,
+            json={"action": "sample", "maxChecks": 2, "listId": "vod-alpha"},
+        )
+        assert smp.status_code == 200
+        sd = smp.json()
+        assert sd["ok"] is True
+        assert sd["action"] == "sample"
+        assert sd["batchReport"] == {"checked": 2, "passed": 1, "failed": 1, "skipped": 0}
+        assert sd["passed"] == 1
+        assert sd["failed"] == 1
+        assert sd["waiting"] == 2
+        assert sd["checksPerMinute"] > 0.0
+        assert isinstance(sd["estimatedRemainingSeconds"], int)
+        assert sd["estimatedRemainingSeconds"] >= 1
+
+        # Pause -> loopState == "paused", estimatedRemainingSeconds is None
+        p_resp = client.post("/api/v1/internal/validator", headers=hdrs, json={"action": "pause"})
+        assert p_resp.status_code == 200
+        pd = p_resp.json()
+        assert pd["paused"] is True
+        assert pd["loopState"] == "paused"
+        assert pd["estimatedRemainingSeconds"] is None
+
+        # Resume
+        r_resp = client.post("/api/v1/internal/validator", headers=hdrs, json={"action": "resume"})
+        assert r_resp.status_code == 200
+        rd = r_resp.json()
+        assert rd["paused"] is False
+        assert rd["loopState"] == "idle"
+
+        # Recheck-failed: fix v2.mp4 upstream and verify it re-probes specifically the failed item
+        probes["https://cdn.example.com/v2.mp4"] = ok_probe
+        rc_resp = client.post(
+            "/api/v1/internal/validator",
+            headers=hdrs,
+            json={"action": "recheck-failed", "maxChecks": 25, "listId": "vod-alpha"},
+        )
+        assert rc_resp.status_code == 200
+        rcd = rc_resp.json()
+        assert rcd["action"] == "recheck-failed"
+        assert rcd["batchReport"]["checked"] == 1
+        assert rcd["batchReport"]["passed"] == 1
+        assert rcd["batchReport"]["failed"] == 0
+        assert rcd["passed"] == 2
+        assert rcd["failed"] == 0
+        assert rcd["waiting"] == 2
+
+        # Manual restart
+        rst = client.post("/api/v1/internal/validator", headers=hdrs, json={"action": "restart"})
+        assert rst.status_code == 200
+        rstd = rst.json()
+        assert rstd["watchdogRestarts"] == 1
+        assert rstd["lastRestartReason"] == "manual restart"
+
+        # Disabled state via settings hot-reload
+        store.save_settings(
+            ServerSettings(
+                allowedDomains=["cdn.example.com"],
+                validatorEnabled=False,
+                validatorWorkers=5,
+                validatorHardTimeoutSeconds=60,
+                validatorStallThresholdSeconds=180,
+                validatorCheckDelayMs=500,
+            )
+        )
+        asyncio.run(app.state.runtime.reload_from_disk())
+        dis = client.post("/api/v1/internal/validator", headers=hdrs, json={"action": "status"}).json()
+        assert dis["enabled"] is False
+        assert dis["loopState"] == "disabled"
+        assert dis["workers"] == 5
+        assert dis["hardTimeoutSeconds"] == 60
+        assert dis["stallThresholdSeconds"] == 180
+        assert dis["checkDelayMs"] == 500
+        assert dis["estimatedRemainingSeconds"] is None

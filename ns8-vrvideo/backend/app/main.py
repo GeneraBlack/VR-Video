@@ -816,7 +816,14 @@ class AppRuntime:
             self.resolver,
             self.transcode_manager,
             http_client=http_client,
+            max_concurrency=self.settings.validatorWorkers,
+            check_delay_seconds=self.settings.validatorCheckDelayMs / 1000.0,
+            hard_timeout_seconds=self.settings.validatorHardTimeoutSeconds,
+            stall_threshold_seconds=self.settings.validatorStallThresholdSeconds,
+            enabled=self.settings.validatorEnabled,
         )
+        self.catalog_validator.set_task_alive_getter(self.is_validator_task_alive)
+        self.catalog_validator.set_list_titles_getter(self._get_validator_list_titles)
         self.radio_directory = radio_directory or RadioDirectoryManager(
             self.store.data_dir,
             http_client=http_client,
@@ -877,6 +884,10 @@ class AppRuntime:
         self.community_lock = asyncio.Lock()
         self.community_entries: list[CommunitySubmission] = []
         self._tasks: list[asyncio.Task[None]] = []
+        self._validator_task: asyncio.Task[None] | None = None
+        self._validator_watchdog_task: asyncio.Task[None] | None = None
+        self._validator_watchdog_interval_seconds: float = 30.0
+        self._last_validator_stats_log_mono: float = time.monotonic()
         self._prewarm_semaphore: asyncio.Semaphore = asyncio.Semaphore(MAX_CONCURRENT_PREWARMS)
         self._active_prewarm_keys: set[tuple[str, str]] = set()
         self._prewarm_tasks: set[asyncio.Task[None]] = set()
@@ -1146,12 +1157,109 @@ class AppRuntime:
             self._tasks.append(asyncio.create_task(self._room_cleanup_loop(), name="room-cleanup"))
             self._tasks.append(asyncio.create_task(self._ytdlp_update_loop(), name="ytdlp-auto-update"))
             self._tasks.append(asyncio.create_task(self._scheduler_loop(), name="event-scheduler"))
-            self._tasks.append(
-                asyncio.create_task(
-                    self.catalog_validator.run_forever(lambda: self.settings),
-                    name="catalog-validator",
-                )
+            self._spawn_validator_task(startup_delay=5.0)
+            self._validator_watchdog_task = asyncio.create_task(
+                self._validator_watchdog_loop(),
+                name="validator-watchdog",
             )
+
+    def is_validator_task_alive(self) -> bool:
+        return self._validator_task is not None and not self._validator_task.done()
+
+    def _get_validator_list_titles(self) -> dict[str, str]:
+        titles: dict[str, str] = {
+            "web-radio": self.settings.radioCatalogTitle or "Web Radio (24/7)",
+        }
+        for src in self.server_list_sources:
+            if src.id and src.title:
+                titles[src.id] = src.title
+        for item in self.server_list_manager.index.lists:
+            if item.id and item.title:
+                titles[item.id] = item.title
+        return titles
+
+    def _spawn_validator_task(self, *, startup_delay: float = 5.0) -> asyncio.Task[None]:
+        self._validator_task = asyncio.create_task(
+            self.catalog_validator.run_forever(
+                lambda: self.settings,
+                startup_delay=startup_delay,
+            ),
+            name="catalog-validator",
+        )
+        return self._validator_task
+
+    async def restart_validator_worker(
+        self,
+        *,
+        reason: str = "manual restart",
+        spawn_if_disabled: bool = False,
+    ) -> None:
+        old_task = self._validator_task
+        if old_task is not None and not old_task.done():
+            old_task.cancel()
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(old_task, return_exceptions=True),
+                    timeout=2.0,
+                )
+            except asyncio.TimeoutError:
+                logger.warning("Timed out waiting for cancelled catalog-validator task to exit.")
+        self._validator_task = None
+        self.catalog_validator.handle_watchdog_restart(reason=reason)
+        if self.enable_background_tasks or spawn_if_disabled:
+            self._spawn_validator_task(startup_delay=0.0)
+
+    async def _validator_watchdog_step(self) -> bool:
+        task = self._validator_task
+        if task is None or task.done():
+            if task is None:
+                reason = "validator task missing"
+            elif task.cancelled():
+                reason = "validator task cancelled unexpectedly"
+            else:
+                exc = task.exception()
+                reason = f"validator task crashed: {exc}" if exc else "validator task exited unexpectedly"
+                if exc is not None:
+                    self.catalog_validator.record_error(reason)
+            logger.warning("Validator watchdog restarting task (%s).", reason)
+            await self.restart_validator_worker(reason=reason, spawn_if_disabled=True)
+            return True
+
+        if self.catalog_validator.is_stalled():
+            reason = f"stalled heartbeat (> {int(self.catalog_validator.stall_threshold_seconds)}s)"
+            logger.warning("Validator watchdog detected stall (%s); cancelling and respawning worker.", reason)
+            await self.restart_validator_worker(reason=reason, spawn_if_disabled=True)
+            return True
+
+        now_mono = time.monotonic()
+        if (now_mono - self._last_validator_stats_log_mono) >= 300.0:
+            summary = self.catalog_validator.get_status()
+            if summary["loopState"] == "running":
+                self._last_validator_stats_log_mono = now_mono
+                logger.info(
+                    "Validator watchdog heartbeat: state=%s workers=%d/%d checked=%d passed=%d failed=%d waiting=%d speed=%.1f/min restarts=%d timeouts=%d",
+                    summary["loopState"],
+                    summary["activeWorkers"],
+                    summary["workers"],
+                    summary["checkedThisSession"],
+                    summary["passed"],
+                    summary["failed"],
+                    summary["waiting"],
+                    summary["checksPerMinute"],
+                    summary["watchdogRestarts"],
+                    summary["watchdogTimeouts"],
+                )
+        return False
+
+    async def _validator_watchdog_loop(self) -> None:
+        while True:
+            await asyncio.sleep(max(0.02, float(self._validator_watchdog_interval_seconds)))
+            try:
+                await self._validator_watchdog_step()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.exception("Error in validator watchdog loop: %s", exc)
 
     def make_client_key(self, client_ip: str) -> str:
         """Compute an ephemeral salted RAM-only short hash of client IP (never persisted or exposed)."""
@@ -1234,11 +1342,18 @@ class AppRuntime:
             return False
 
     async def shutdown(self) -> None:
-        for task in self._tasks:
+        bg_tasks = list(self._tasks)
+        if self._validator_watchdog_task is not None:
+            bg_tasks.append(self._validator_watchdog_task)
+        if self._validator_task is not None:
+            bg_tasks.append(self._validator_task)
+        for task in bg_tasks:
             task.cancel()
-        if self._tasks:
-            await asyncio.gather(*self._tasks, return_exceptions=True)
+        if bg_tasks:
+            await asyncio.gather(*bg_tasks, return_exceptions=True)
         self._tasks.clear()
+        self._validator_watchdog_task = None
+        self._validator_task = None
         pending_prewarms = list(self._prewarm_tasks)
         for prewarm_task in pending_prewarms:
             prewarm_task.cancel()
@@ -1309,6 +1424,8 @@ class AppRuntime:
         self.transcode_manager.configure_concurrency(self.settings.maxConcurrentTranscodes)
         self.room_manager.configure_abandoned_clear_minutes(self.settings.abandonedRoomClearMinutes)
         self.sync_room_auto_dj_defaults()
+        self.catalog_validator.apply_settings(self.settings)
+        self.catalog_validator.set_list_titles(self._get_validator_list_titles())
         loaded_community = self.store.load_community_entries()
         if self.settings.communityMaxEntries > 0:
             cap = min(self.settings.communityMaxEntries, self.community_hard_storage_cap)
@@ -4629,6 +4746,80 @@ def create_app(
             },
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.get("/api/v1/internal/validator")
+    async def internal_get_validator_status(
+        request: Request,
+        listId: str = Query(default="all", max_length=64),
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        return JSONResponse(
+            content=runtime.catalog_validator.get_status(list_id=listId),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/validator")
+    async def internal_manage_validator(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+
+        action = "status"
+        max_checks = 25
+        list_id = "all"
+        try:
+            raw_body = await request.body()
+            if raw_body.strip():
+                body = json.loads(raw_body)
+                if not isinstance(body, dict):
+                    return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+                if body.get("action") is not None:
+                    action = str(body["action"]).strip().lower()
+                raw_max = body.get("maxChecks")
+                if raw_max is not None and not isinstance(raw_max, bool):
+                    if not isinstance(raw_max, int):
+                        try:
+                            raw_max = int(raw_max)
+                        except (TypeError, ValueError):
+                            return _error_response(400, "INVALID_URL", "Invalid maxChecks parameter.")
+                    max_checks = max(1, min(int(raw_max), 200))
+                if isinstance(body.get("listId"), str) and body["listId"].strip():
+                    list_id = body["listId"].strip()[:64]
+        except ValueError:
+            return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+
+        if action not in ("status", "pause", "resume", "restart", "sample", "recheck-failed"):
+            return _error_response(400, "INVALID_URL", f"Unsupported validator action: {action}")
+
+        batch_report: dict[str, int] | None = None
+        scoped_list = None if list_id == "all" else list_id
+        if action == "pause":
+            runtime.catalog_validator.pause()
+        elif action == "resume":
+            runtime.catalog_validator.resume()
+        elif action == "restart":
+            await runtime.restart_validator_worker(reason="manual restart")
+        elif action == "sample":
+            batch_report = await runtime.catalog_validator.run_batch(
+                runtime.settings,
+                max_checks=max_checks,
+                list_id=scoped_list,
+            )
+        elif action == "recheck-failed":
+            batch_report = await runtime.catalog_validator.recheck_failed(
+                runtime.settings,
+                max_checks=max_checks,
+                list_id=scoped_list,
+            )
+
+        payload: dict[str, Any] = {
+            **runtime.catalog_validator.get_status(list_id=list_id),
+            "ok": True,
+            "action": action,
+        }
+        if batch_report is not None:
+            payload["batchReport"] = batch_report
+        return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/v1/internal/server-lists/validate")
     async def internal_validate_server_lists(request: Request) -> JSONResponse:

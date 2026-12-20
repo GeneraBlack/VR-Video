@@ -8,6 +8,7 @@ import logging
 import os
 import tempfile
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,12 +35,18 @@ VALIDATION_CACHE_VERSION = 1
 VALIDATION_PASSED_RECHECK_SECONDS = 7 * 24 * 3600.0
 VALIDATION_FAILED_RECHECK_SECONDS = 24 * 3600.0
 VALIDATION_CHECK_CONCURRENCY = 2
+VALIDATION_MAX_WORKERS = 8
+VALIDATION_HARD_TIMEOUT_SECONDS = 45.0
+VALIDATION_STALL_THRESHOLD_SECONDS = 120.0
 VALIDATION_LOOP_IDLE_SLEEP_SECONDS = 30.0
 VALIDATION_POLITE_DELAY_SECONDS = 0.25
 VALIDATION_FLUSH_EVERY_N = 20
 VALIDATION_FLUSH_INTERVAL_SECONDS = 45.0
 VALIDATION_MAX_CACHE_ENTRIES = 150_000
 VALIDATION_RESOLVE_TIMEOUT_SECONDS = 25.0
+VALIDATION_RATE_WINDOW_SECONDS = 300.0
+VALIDATION_LOG_EVERY_N = 50
+VALIDATION_LOG_INTERVAL_SECONDS = 300.0
 _REDACTED_QUERY_KEYS: frozenset[str] = frozenset(
     {"api_key", "apikey", "token", "x-emby-token", "x-plex-token", "password"}
 )
@@ -192,6 +199,9 @@ class CatalogSourceValidator:
         failed_ttl_seconds: float = VALIDATION_FAILED_RECHECK_SECONDS,
         check_delay_seconds: float = VALIDATION_POLITE_DELAY_SECONDS,
         max_concurrency: int = VALIDATION_CHECK_CONCURRENCY,
+        hard_timeout_seconds: float = VALIDATION_HARD_TIMEOUT_SECONDS,
+        stall_threshold_seconds: float = VALIDATION_STALL_THRESHOLD_SECONDS,
+        enabled: bool = True,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.store = store
@@ -200,11 +210,16 @@ class CatalogSourceValidator:
         self._http_client = http_client
         self._passed_ttl_seconds = max(60.0, float(passed_ttl_seconds))
         self._failed_ttl_seconds = max(30.0, float(failed_ttl_seconds))
-        self._check_delay_seconds = max(0.0, float(check_delay_seconds))
-        self._max_concurrency = max(1, min(int(max_concurrency), 4))
+        self._check_delay_seconds = max(0.0, min(5.0, float(check_delay_seconds)))
+        self._workers = max(1, min(int(max_concurrency), VALIDATION_MAX_WORKERS))
+        self._max_concurrency = self._workers
+        self._hard_timeout_seconds = max(0.05, float(hard_timeout_seconds))
+        self._stall_threshold_seconds = max(0.05, float(stall_threshold_seconds))
+        self._enabled = bool(enabled)
+        self._paused = False
         self._clock = clock
 
-        self._semaphore = asyncio.Semaphore(self._max_concurrency)
+        self._semaphore = asyncio.Semaphore(self._workers)
         self._records: dict[str, SourceValidationRecord] = {}
         self._passed_keys: set[str] = set()
         self._failed_keys: set[str] = set()
@@ -217,6 +232,7 @@ class CatalogSourceValidator:
         self._rr_cursor: int = 0
 
         self._inflight_keys: set[str] = set()
+        self._active_items: dict[str, tuple[float, float, str, str]] = {}
         self._skip_until: dict[str, float] = {}
         self._dirty_count: int = 0
         self._last_flush_monotonic: float = time.monotonic()
@@ -224,11 +240,279 @@ class CatalogSourceValidator:
         self._running: bool = False
         self._current_title: str = ""
         self._current_list_id: str = ""
+        self._started_at: float = 0.0
+        self._last_heartbeat_at: float = 0.0
+        self._last_heartbeat_mono: float = 0.0
         self._last_completed_at: float = 0.0
         self._checked_this_session: int = 0
+        self._watchdog_restarts: int = 0
+        self._watchdog_timeouts: int = 0
+        self._last_restart_at: float = 0.0
+        self._last_restart_reason: str = ""
+        self._last_error: str = ""
+
+        self._recent_check_monos: deque[float] = deque()
+        self._rate_window_start_mono: float = time.monotonic()
+        self._last_progress_log_mono: float = time.monotonic()
+
+        self._task_alive_getter: Callable[[], bool] | None = None
+        self._list_titles: dict[str, str] = {}
+        self._list_titles_getter: Callable[[], dict[str, str]] | None = None
+        self._wakeup_event: asyncio.Event | None = None
+        self._wakeup_loop: asyncio.AbstractEventLoop | None = None
+        self._idle_waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
 
     def set_http_client(self, client: httpx.AsyncClient | None) -> None:
         self._http_client = client
+
+    def set_task_alive_getter(self, getter: Callable[[], bool] | None) -> None:
+        self._task_alive_getter = getter
+
+    def set_list_titles_getter(self, getter: Callable[[], dict[str, str]] | None) -> None:
+        self._list_titles_getter = getter
+
+    def set_list_titles(self, titles: dict[str, str]) -> None:
+        self._list_titles = {str(k): str(v) for k, v in titles.items() if k and v}
+
+    @property
+    def paused(self) -> bool:
+        return self._paused
+
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
+
+    @property
+    def workers(self) -> int:
+        return self._workers
+
+    @property
+    def hard_timeout_seconds(self) -> float:
+        return self._hard_timeout_seconds
+
+    @property
+    def stall_threshold_seconds(self) -> float:
+        return self._stall_threshold_seconds
+
+    def _get_wakeup_event(self) -> asyncio.Event:
+        loop = asyncio.get_running_loop()
+        if self._wakeup_event is None or self._wakeup_loop is not loop:
+            self._wakeup_event = asyncio.Event()
+            self._wakeup_loop = loop
+        return self._wakeup_event
+
+    def _notify_wakeup(self) -> None:
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if self._wakeup_event is not None and self._wakeup_loop is not None:
+            if running is self._wakeup_loop:
+                self._wakeup_event.set()
+            elif not self._wakeup_loop.is_closed():
+                self._wakeup_loop.call_soon_threadsafe(self._wakeup_event.set)
+        for loop, ev in list(self._idle_waiters):
+            if loop.is_closed():
+                continue
+            if running is loop:
+                ev.set()
+            else:
+                loop.call_soon_threadsafe(ev.set)
+
+    async def _sleep_interruptible(self, timeout: float) -> None:
+        loop = asyncio.get_running_loop()
+        ev = asyncio.Event()
+        entry = (loop, ev)
+        self._idle_waiters.add(entry)
+        try:
+            await asyncio.wait_for(ev.wait(), timeout=max(0.01, float(timeout)))
+        except asyncio.TimeoutError:
+            pass
+        finally:
+            self._idle_waiters.discard(entry)
+
+    def _touch_heartbeat(self) -> None:
+        self._last_heartbeat_at = float(self._clock())
+        self._last_heartbeat_mono = time.monotonic()
+
+    def _refresh_current_item_fields(self) -> None:
+        if not self._active_items:
+            self._current_title = ""
+            self._current_list_id = ""
+            return
+        oldest = min(self._active_items.values(), key=lambda item: item[1])
+        self._current_title = oldest[2]
+        self._current_list_id = oldest[3]
+
+    def _record_check_timestamp(self) -> None:
+        now_mono = time.monotonic()
+        self._recent_check_monos.append(now_mono)
+        cutoff = now_mono - VALIDATION_RATE_WINDOW_SECONDS
+        while self._recent_check_monos and self._recent_check_monos[0] < cutoff:
+            self._recent_check_monos.popleft()
+
+    def _compute_rate_and_eta(self, waiting: int) -> tuple[float, int | None]:
+        now_mono = time.monotonic()
+        cutoff = now_mono - VALIDATION_RATE_WINDOW_SECONDS
+        while self._recent_check_monos and self._recent_check_monos[0] < cutoff:
+            self._recent_check_monos.popleft()
+        if not self._recent_check_monos:
+            return 0.0, None
+        elapsed = min(VALIDATION_RATE_WINDOW_SECONDS, max(1.0, now_mono - self._rate_window_start_mono))
+        rate = round(len(self._recent_check_monos) / (elapsed / 60.0), 1)
+        if not self._enabled or self._paused or rate <= 0.0:
+            return (0.0 if (not self._enabled or self._paused) else rate), None
+        if waiting <= 0:
+            return rate, 0
+        eta_seconds = max(1, int(round((waiting / rate) * 60.0)))
+        return rate, eta_seconds
+
+    def apply_config(
+        self,
+        enabled: bool | None = None,
+        workers: int | None = None,
+        hard_timeout_seconds: float | None = None,
+        stall_threshold_seconds: float | None = None,
+        check_delay_ms: int | None = None,
+    ) -> None:
+        if enabled is not None:
+            new_enabled = bool(enabled)
+            if new_enabled and not self._enabled:
+                self._rate_window_start_mono = time.monotonic()
+                self._touch_heartbeat()
+            self._enabled = new_enabled
+        if workers is not None:
+            self._workers = max(1, min(int(workers), VALIDATION_MAX_WORKERS))
+            self._max_concurrency = self._workers
+            if not self._active_items:
+                self._semaphore = asyncio.Semaphore(self._workers)
+        if hard_timeout_seconds is not None:
+            self._hard_timeout_seconds = max(0.05, float(hard_timeout_seconds))
+        if stall_threshold_seconds is not None:
+            self._stall_threshold_seconds = max(0.05, float(stall_threshold_seconds))
+        if check_delay_ms is not None:
+            clamped_ms = max(0, min(int(check_delay_ms), 5000))
+            self._check_delay_seconds = float(clamped_ms) / 1000.0
+        self._notify_wakeup()
+
+    configure = apply_config
+
+    def apply_settings(self, settings: ServerSettings) -> None:
+        self.apply_config(
+            enabled=settings.validatorEnabled,
+            workers=settings.validatorWorkers,
+            hard_timeout_seconds=settings.validatorHardTimeoutSeconds,
+            stall_threshold_seconds=settings.validatorStallThresholdSeconds,
+            check_delay_ms=settings.validatorCheckDelayMs,
+        )
+
+    def pause(self) -> None:
+        self._paused = True
+        self._notify_wakeup()
+
+    def resume(self) -> None:
+        if self._paused:
+            self._rate_window_start_mono = time.monotonic()
+        self._paused = False
+        self._touch_heartbeat()
+        self._notify_wakeup()
+
+    def record_error(self, message: str) -> None:
+        clean = str(message or "").strip()
+        if clean:
+            self._last_error = clean[:200]
+
+    def is_stalled(self, now: float | None = None) -> bool:
+        if not self._enabled or self._paused:
+            return False
+        if not self._running and not self._active_items:
+            return False
+        if self._last_heartbeat_at <= 0.0:
+            return False
+        curr = float(self._clock()) if now is None else float(now)
+        return (curr - self._last_heartbeat_at) > self._stall_threshold_seconds
+
+    def handle_watchdog_restart(
+        self,
+        *,
+        reason: str = "manual restart",
+        cooldown_seconds: float = 3600.0,
+    ) -> None:
+        now = float(self._clock())
+        for key in list(self._active_items.keys()) + list(self._inflight_keys):
+            if key:
+                self._skip_until[key] = now + max(10.0, float(cooldown_seconds))
+        self._active_items.clear()
+        self._inflight_keys.clear()
+        self._running = False
+        self._refresh_current_item_fields()
+        self._watchdog_restarts += 1
+        self._last_restart_at = now
+        self._last_restart_reason = str(reason or "manual restart")[:200]
+        self._touch_heartbeat()
+        self._rate_window_start_mono = time.monotonic()
+        self.flush_to_disk(force=False)
+        self._notify_wakeup()
+
+    def _collect_failed_keys(self, list_id: str | None = None) -> list[str]:
+        clean_list = str(list_id or "").strip()
+        if clean_list and clean_list != "all":
+            scope = self._keys_by_list.get(clean_list, set())
+        else:
+            scope = self._active_keys if self._active_keys else set(self._failed_keys)
+        return [key for key in self._round_robin_keys if key in scope and key in self._failed_keys]
+
+    def _reset_keys_to_waiting(self, keys: list[str]) -> int:
+        reset_count = 0
+        for key in keys:
+            removed = self._records.pop(key, None)
+            self._failed_keys.discard(key)
+            self._passed_keys.discard(key)
+            self._skip_until.pop(key, None)
+            if removed is not None:
+                reset_count += 1
+        if reset_count > 0:
+            self._dirty_count += reset_count
+            self.flush_to_disk(force=False)
+            self._notify_wakeup()
+        return reset_count
+
+    def reset_failed_to_waiting(self, list_id: str | None = None) -> int:
+        """Reset failed verdicts back to `waiting` (optionally scoped to one `list_id`)."""
+        clean_list = str(list_id or "").strip()
+        if clean_list and clean_list != "all":
+            scope = self._keys_by_list.get(clean_list, set())
+            keys = [k for k in scope if k in self._failed_keys]
+        else:
+            keys = list(self._failed_keys)
+        return self._reset_keys_to_waiting(keys)
+
+    async def recheck_failed(
+        self,
+        settings: ServerSettings,
+        *,
+        max_checks: int = 25,
+        list_id: str | None = None,
+    ) -> dict[str, int]:
+        """Reset failed entries to waiting and immediately re-probe up to `max_checks` of them."""
+        failed_keys = self._collect_failed_keys(list_id)
+        if not failed_keys:
+            clean_list = str(list_id or "").strip()
+            if clean_list and clean_list != "all":
+                scope = self._keys_by_list.get(clean_list, set())
+                failed_keys = [k for k in scope if k in self._failed_keys]
+            else:
+                failed_keys = list(self._failed_keys)
+        reset_count = self._reset_keys_to_waiting(failed_keys)
+        if not failed_keys:
+            return {"checked": 0, "passed": 0, "failed": 0, "skipped": 0, "reset": 0}
+        report = await self.run_batch(
+            settings,
+            max_checks=max_checks,
+            list_id=list_id,
+            priority_keys=failed_keys,
+        )
+        return {**report, "reset": reset_count}
 
     def _cache_file_path(self) -> Path:
         return self.store.data_dir / VALIDATION_CACHE_FILENAME
@@ -343,6 +627,7 @@ class CatalogSourceValidator:
         clean_group = str(group_name or "default").strip() or "default"
         self._targets_by_group[clean_group] = list(targets)
         self._rebuild_schedule()
+        self._notify_wakeup()
 
     def sync_catalog(self, targets: list[ValidationTarget]) -> None:
         """Update server-list catalog targets while preserving other registered source groups."""
@@ -389,11 +674,33 @@ class CatalogSourceValidator:
         if self._rr_cursor >= len(self._round_robin_keys):
             self._rr_cursor = 0
 
-    def get_status(self, url: str) -> SourceValidationStatus:
+    def get_url_status(self, url: str) -> SourceValidationStatus:
         """Return cached validation status (`passed` | `failed` | `waiting`) for one URL."""
         key = compute_validation_key(url)
         rec = self._records.get(key) if key else None
         return rec.status if rec is not None else "waiting"
+
+    def get_status(
+        self,
+        target_or_list_id: str | None = None,
+        *,
+        list_id: str | None = None,
+        task_alive: bool | None = None,
+        list_titles: dict[str, str] | None = None,
+    ) -> Any:
+        """Return dashboard status dict (`list_id="all"`), or single-URL verdict when given a URL."""
+        if (
+            list_id is None
+            and target_or_list_id is not None
+            and ("://" in target_or_list_id or target_or_list_id == "")
+        ):
+            return self.get_url_status(target_or_list_id)
+        effective_list_id = list_id if list_id is not None else (target_or_list_id or "all")
+        return self.get_summary(
+            effective_list_id,
+            task_alive=task_alive,
+            list_titles=list_titles,
+        )
 
     def get_item_fields(self, url: str) -> dict[str, Any]:
         """Return Web Remote status fields (`waiting` / `passed` / `failed`) for one stream URL."""
@@ -426,29 +733,138 @@ class CatalogSourceValidator:
         out.update(self.get_item_fields(lookup_url))
         return out
 
-    def get_summary(self, list_id: str = "all") -> dict[str, Any]:
-        """Compute fast O(N) set-intersection counts across active server-list targets."""
+    @staticmethod
+    def _format_seconds_num(value: float) -> int | float:
+        return int(value) if float(value).is_integer() else round(float(value), 2)
+
+    def _build_lists_breakdown(self, titles: dict[str, str]) -> list[dict[str, Any]]:
+        breakdown: list[dict[str, Any]] = []
+        for lid in sorted(self._keys_by_list.keys()):
+            keys = self._keys_by_list[lid]
+            l_total = len(keys)
+            l_passed = len(keys & self._passed_keys)
+            l_failed = len(keys & self._failed_keys)
+            l_waiting = max(0, l_total - l_passed - l_failed)
+            default_title = "Web Radio (24/7)" if lid == "web-radio" else lid
+            breakdown.append(
+                {
+                    "listId": lid,
+                    "title": titles.get(lid) or default_title,
+                    "total": l_total,
+                    "passed": l_passed,
+                    "failed": l_failed,
+                    "waiting": l_waiting,
+                }
+            )
+        breakdown.sort(key=lambda item: (-int(item["total"]), str(item["listId"])))
+        return breakdown
+
+    def get_summary(
+        self,
+        list_id: str = "all",
+        *,
+        task_alive: bool | None = None,
+        list_titles: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Compute fast O(N) set-intersection counts and watchdog telemetry."""
         clean_list = str(list_id or "all").strip() or "all"
         scope = self._active_keys if clean_list == "all" else self._keys_by_list.get(clean_list, set())
         total = len(scope)
         passed = len(scope & self._passed_keys)
         failed = len(scope & self._failed_keys)
         waiting = max(0, total - passed - failed)
+
+        active_workers = len(self._active_items)
+        is_running = bool(self._running or active_workers > 0)
+        stalled = self.is_stalled()
+
+        if not self._enabled:
+            loop_state = "disabled"
+        elif self._paused:
+            loop_state = "paused"
+        elif stalled:
+            loop_state = "stalled"
+        elif is_running:
+            loop_state = "running"
+        else:
+            loop_state = "idle"
+
+        if task_alive is not None:
+            resolved_task_alive = bool(task_alive)
+        elif self._task_alive_getter is not None:
+            resolved_task_alive = bool(self._task_alive_getter())
+        else:
+            resolved_task_alive = is_running
+
+        if self._active_items:
+            oldest = min(self._active_items.values(), key=lambda item: item[1])
+            current_started_at = oldest[0]
+            current_elapsed = round(max(0.0, time.monotonic() - oldest[1]), 2)
+            current_title = oldest[2]
+            current_list_id = oldest[3]
+        else:
+            current_started_at = 0.0
+            current_elapsed = 0.0
+            current_title = self._current_title
+            current_list_id = self._current_list_id
+
+        checks_per_min, eta_seconds = self._compute_rate_and_eta(waiting)
+
+        merged_titles = dict(self._list_titles)
+        if self._list_titles_getter is not None:
+            try:
+                merged_titles.update(self._list_titles_getter())
+            except Exception:
+                pass
+        if list_titles:
+            merged_titles.update(list_titles)
+
         return {
+            "ok": True,
             "listId": clean_list,
             "total": total,
             "passed": passed,
             "failed": failed,
             "waiting": waiting,
-            "running": self._running,
-            "currentTitle": self._current_title,
-            "currentListId": self._current_list_id,
+            "running": is_running,
+            "taskAlive": resolved_task_alive,
+            "enabled": self._enabled,
+            "workers": self._workers,
+            "activeWorkers": active_workers,
+            "loopState": loop_state,
+            "paused": self._paused,
+            "stalled": stalled,
+            "hardTimeoutSeconds": self._format_seconds_num(self._hard_timeout_seconds),
+            "stallThresholdSeconds": self._format_seconds_num(self._stall_threshold_seconds),
+            "checkDelayMs": int(round(self._check_delay_seconds * 1000)),
+            "checksPerMinute": checks_per_min,
+            "estimatedRemainingSeconds": eta_seconds,
+            "currentTitle": current_title,
+            "currentListId": current_list_id,
+            "currentStartedAt": current_started_at,
+            "currentElapsedSeconds": current_elapsed,
+            "lastHeartbeatAt": self._last_heartbeat_at,
             "lastCompletedAt": self._last_completed_at,
             "checkedThisSession": self._checked_this_session,
             "cachedTotal": len(self._records),
+            "watchdogRestarts": self._watchdog_restarts,
+            "watchdogTimeouts": self._watchdog_timeouts,
+            "lastRestartAt": self._last_restart_at,
+            "lastRestartReason": self._last_restart_reason,
+            "lastError": self._last_error,
+            "listsBreakdown": self._build_lists_breakdown(merged_titles),
         }
 
-    def _is_eligible(self, key: str, now: float, *, include_list_keys: set[str] | None) -> bool:
+    def _is_eligible(
+        self,
+        key: str,
+        now: float,
+        *,
+        include_list_keys: set[str] | None,
+        exclude_keys: set[str] | None = None,
+    ) -> bool:
+        if exclude_keys is not None and key in exclude_keys:
+            return False
         if include_list_keys is not None and key not in include_list_keys:
             return False
         if key in self._inflight_keys:
@@ -463,6 +879,7 @@ class CatalogSourceValidator:
         *,
         list_id: str | None = None,
         force_recheck_failed: bool = False,
+        exclude_keys: set[str] | None = None,
     ) -> ValidationTarget | None:
         """Select the next untested (`waiting`) entry round-robin, or oldest stale entry when caught up."""
         total = len(self._round_robin_keys)
@@ -483,7 +900,9 @@ class CatalogSourceValidator:
         for offset in range(total):
             pos = (start + offset) % total
             key = self._round_robin_keys[pos]
-            if key not in self._records and self._is_eligible(key, curr, include_list_keys=include_keys):
+            if key not in self._records and self._is_eligible(
+                key, curr, include_list_keys=include_keys, exclude_keys=exclude_keys
+            ):
                 self._rr_cursor = (pos + 1) % total
                 return self._targets_by_key.get(key)
 
@@ -491,7 +910,9 @@ class CatalogSourceValidator:
         best_key = ""
         best_checked_at = float("inf")
         for key in self._round_robin_keys:
-            if not self._is_eligible(key, curr, include_list_keys=include_keys):
+            if not self._is_eligible(
+                key, curr, include_list_keys=include_keys, exclude_keys=exclude_keys
+            ):
                 continue
             rec = self._records.get(key)
             if rec is None:
@@ -507,38 +928,127 @@ class CatalogSourceValidator:
 
         return self._targets_by_key.get(best_key) if best_key else None
 
+    def _pick_and_reserve_target(
+        self,
+        *,
+        list_id: str | None = None,
+        force_recheck_failed: bool = False,
+        exclude_keys: set[str] | None = None,
+    ) -> ValidationTarget | None:
+        tgt = self.pick_next_target(
+            list_id=list_id,
+            force_recheck_failed=force_recheck_failed,
+            exclude_keys=exclude_keys,
+        )
+        if tgt is not None:
+            self._inflight_keys.add(tgt.key)
+        return tgt
+
+    def _maybe_flush_and_log(self) -> None:
+        now_mono = time.monotonic()
+        if (
+            self._dirty_count >= VALIDATION_FLUSH_EVERY_N
+            or (now_mono - self._last_flush_monotonic) >= VALIDATION_FLUSH_INTERVAL_SECONDS
+        ):
+            self.flush_to_disk(force=False)
+        if (
+            self._checked_this_session > 0
+            and (
+                self._checked_this_session % VALIDATION_LOG_EVERY_N == 0
+                or (now_mono - self._last_progress_log_mono) >= VALIDATION_LOG_INTERVAL_SECONDS
+            )
+        ):
+            self._last_progress_log_mono = now_mono
+            total = len(self._active_keys)
+            passed = len(self._active_keys & self._passed_keys)
+            failed = len(self._active_keys & self._failed_keys)
+            waiting = max(0, total - passed - failed)
+            rate, _ = self._compute_rate_and_eta(waiting)
+            logger.info(
+                "Catalog validator progress: session=%d total=%d passed=%d failed=%d waiting=%d speed=%.1f/min workers=%d/%d timeouts=%d restarts=%d",
+                self._checked_this_session,
+                total,
+                passed,
+                failed,
+                waiting,
+                rate,
+                len(self._active_items),
+                self._workers,
+                self._watchdog_timeouts,
+                self._watchdog_restarts,
+            )
+
     async def validate_target(
         self,
         target: ValidationTarget,
         settings: ServerSettings,
+        *,
+        use_semaphore: bool = True,
     ) -> SourceValidationRecord | None:
-        """Resolve & ffprobe one catalog target to verify it delivers valid video & audio (or audio-only)."""
+        """Resolve & ffprobe one catalog target under a hard per-item timeout."""
         self._inflight_keys.add(target.key)
         try:
-            async with self._semaphore:
-                self._current_title = target.title[:80]
-                self._current_list_id = target.list_id
-                try:
-                    rec = await self._probe_target_once(target, settings)
-                except _TransientValidationSkip as skip_exc:
-                    self._skip_until[target.key] = self._clock() + skip_exc.cooldown_seconds
-                    return None
-                self._set_record(target.key, rec)
-                self._last_completed_at = rec.checked_at
-                self._checked_this_session += 1
-                self._dirty_count += 1
-                self._skip_until.pop(target.key, None)
-                if (
-                    self._dirty_count >= VALIDATION_FLUSH_EVERY_N
-                    or (time.monotonic() - self._last_flush_monotonic) >= VALIDATION_FLUSH_INTERVAL_SECONDS
-                ):
-                    self.flush_to_disk(force=False)
-                return rec
+            if use_semaphore:
+                async with self._semaphore:
+                    return await self._validate_target_inner(target, settings)
+            return await self._validate_target_inner(target, settings)
         finally:
             self._inflight_keys.discard(target.key)
-            if self._current_title == target.title[:80]:
-                self._current_title = ""
-                self._current_list_id = ""
+
+    async def _validate_target_inner(
+        self,
+        target: ValidationTarget,
+        settings: ServerSettings,
+    ) -> SourceValidationRecord | None:
+        wall_now = float(self._clock())
+        mono_now = time.monotonic()
+        self._active_items[target.key] = (wall_now, mono_now, target.title[:80], target.list_id)
+        self._refresh_current_item_fields()
+        self._touch_heartbeat()
+        hard_timeout = self._hard_timeout_seconds
+        try:
+            try:
+                rec = await asyncio.wait_for(
+                    self._probe_target_once(target, settings),
+                    timeout=hard_timeout,
+                )
+            except asyncio.TimeoutError:
+                self._watchdog_timeouts += 1
+                timeout_label = self._format_seconds_num(hard_timeout)
+                err_msg = f"validation timeout after {timeout_label}s"
+                self._last_error = err_msg[:200]
+                rec = SourceValidationRecord(
+                    status="failed",
+                    checked_at=float(self._clock()),
+                    has_video=False,
+                    has_audio=False,
+                    reason=err_msg[:120],
+                )
+            except _TransientValidationSkip as skip_exc:
+                self._skip_until[target.key] = float(self._clock()) + skip_exc.cooldown_seconds
+                self._touch_heartbeat()
+                return None
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                safe_msg = redact_secrets(str(exc), settings) or type(exc).__name__
+                self._last_error = safe_msg[:200]
+                self._touch_heartbeat()
+                logger.warning("Unexpected validation error for %s: %s", target.title[:60], safe_msg)
+                return None
+
+            self._set_record(target.key, rec)
+            self._last_completed_at = rec.checked_at
+            self._touch_heartbeat()
+            self._checked_this_session += 1
+            self._record_check_timestamp()
+            self._dirty_count += 1
+            self._skip_until.pop(target.key, None)
+            self._maybe_flush_and_log()
+            return rec
+        finally:
+            self._active_items.pop(target.key, None)
+            self._refresh_current_item_fields()
 
     async def _probe_target_once(
         self,
@@ -658,76 +1168,190 @@ class CatalogSourceValidator:
         max_checks: int = 25,
         list_id: str | None = None,
         force_recheck_failed: bool = False,
+        priority_keys: list[str] | None = None,
     ) -> dict[str, int]:
-        """Synchronously check up to `max_checks` due catalog entries and persist the results."""
+        """Concurrently check up to `max_checks` catalog entries using configured worker count."""
         cap = max(0, min(int(max_checks), 500))
+        if cap == 0:
+            return {"checked": 0, "passed": 0, "failed": 0, "skipped": 0}
+
         checked = 0
         passed = 0
         failed = 0
         skipped = 0
+        claimed = 0
+        attempted_keys: set[str] = set()
+        priority_queue = deque(priority_keys) if priority_keys is not None else None
+        worker_count = max(1, min(self._workers, cap))
+
         self._running = True
-        try:
-            while checked + skipped < cap:
-                batch_targets: list[ValidationTarget] = []
-                remaining = cap - (checked + skipped)
-                for _ in range(min(self._max_concurrency, remaining)):
+        self._touch_heartbeat()
+
+        async def _batch_worker() -> None:
+            nonlocal claimed, checked, passed, failed, skipped
+            while True:
+                if claimed >= cap:
+                    return
+                tgt: ValidationTarget | None = None
+                if priority_queue is not None:
+                    while priority_queue:
+                        cand_key = priority_queue.popleft()
+                        if cand_key in attempted_keys or cand_key in self._inflight_keys:
+                            continue
+                        cand_tgt = self._targets_by_key.get(cand_key)
+                        if cand_tgt is not None:
+                            tgt = cand_tgt
+                            break
+                else:
                     tgt = self.pick_next_target(
                         list_id=list_id,
-                        force_recheck_failed=force_recheck_failed and checked == 0 and len(batch_targets) == 0,
+                        force_recheck_failed=force_recheck_failed,
+                        exclude_keys=attempted_keys,
                     )
-                    if tgt is None:
-                        break
-                    self._inflight_keys.add(tgt.key)
-                    batch_targets.append(tgt)
-                if not batch_targets:
-                    break
+                if tgt is None:
+                    return
+                claimed += 1
+                attempted_keys.add(tgt.key)
+                self._inflight_keys.add(tgt.key)
                 try:
-                    results = await asyncio.gather(
-                        *(self.validate_target(t, settings) for t in batch_targets),
-                        return_exceptions=True,
-                    )
+                    res = await self.validate_target(tgt, settings, use_semaphore=False)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    res = None
                 finally:
-                    for tgt in batch_targets:
-                        self._inflight_keys.discard(tgt.key)
-                for res in results:
-                    if isinstance(res, SourceValidationRecord):
-                        checked += 1
-                        if res.status == "passed":
-                            passed += 1
-                        else:
-                            failed += 1
+                    self._inflight_keys.discard(tgt.key)
+                if isinstance(res, SourceValidationRecord):
+                    checked += 1
+                    if res.status == "passed":
+                        passed += 1
                     else:
-                        skipped += 1
+                        failed += 1
+                else:
+                    skipped += 1
+                if claimed < cap and self._check_delay_seconds > 0.0:
+                    await asyncio.sleep(self._check_delay_seconds)
+
+        try:
+            await asyncio.gather(*(_batch_worker() for _ in range(worker_count)))
             self.flush_to_disk(force=False)
         finally:
-            self._running = False
-            self._current_title = ""
-            self._current_list_id = ""
+            self._running = bool(self._active_items)
+            self._refresh_current_item_fields()
         return {"checked": checked, "passed": passed, "failed": failed, "skipped": skipped}
 
-    async def run_forever(self, settings_getter: Callable[[], ServerSettings]) -> None:
-        """Continuous low-priority background validation loop (interleaved across all catalogs)."""
-        await asyncio.sleep(5.0)
+    async def _worker_loop(self, settings_getter: Callable[[], ServerSettings]) -> None:
+        while True:
+            if not self._enabled or self._paused:
+                return
+            target = self._pick_and_reserve_target()
+            if target is None:
+                if not self._active_items:
+                    self._running = False
+                    self._touch_heartbeat()
+                    self.flush_to_disk(force=False)
+                sleep_s = VALIDATION_LOOP_IDLE_SLEEP_SECONDS if not self._active_items else 0.5
+                await self._sleep_interruptible(sleep_s)
+                continue
+
+            self._running = True
+            self._touch_heartbeat()
+            settings = settings_getter()
+            try:
+                res = await self.validate_target(target, settings, use_semaphore=False)
+            finally:
+                self._inflight_keys.discard(target.key)
+            if not self._enabled or self._paused:
+                return
+            if res is None:
+                await self._sleep_interruptible(min(2.0, max(0.05, self._check_delay_seconds)))
+            elif self._check_delay_seconds > 0.0:
+                await asyncio.sleep(self._check_delay_seconds)
+
+    async def run_forever(
+        self,
+        settings_getter: Callable[[], ServerSettings],
+        *,
+        startup_delay: float = 5.0,
+    ) -> None:
+        """Continuous multi-worker background validation loop with live config reload & pause support."""
+        self._started_at = float(self._clock())
+        self._rate_window_start_mono = time.monotonic()
+        self._touch_heartbeat()
+
+        ev = self._get_wakeup_event()
+        if startup_delay > 0.0:
+            ev.clear()
+            try:
+                await asyncio.wait_for(ev.wait(), timeout=float(startup_delay))
+            except asyncio.TimeoutError:
+                pass
+
+        worker_tasks: list[asyncio.Task[None]] = []
+
+        async def _stop_workers() -> None:
+            if not worker_tasks:
+                return
+            for task in worker_tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*worker_tasks, return_exceptions=True)
+            worker_tasks.clear()
+
         try:
             while True:
-                target = self.pick_next_target()
-                if target is None:
+                ev.clear()
+
+                surviving: list[asyncio.Task[None]] = []
+                for task in worker_tasks:
+                    if task.done():
+                        if not task.cancelled():
+                            exc = task.exception()
+                            if exc is not None:
+                                self.record_error(str(exc))
+                                logger.warning("Validator worker slot exited with error: %s", exc)
+                    else:
+                        surviving.append(task)
+                worker_tasks = surviving
+
+                if not self._enabled or self._paused:
+                    await _stop_workers()
                     self._running = False
+                    self._touch_heartbeat()
                     self.flush_to_disk(force=False)
-                    await asyncio.sleep(VALIDATION_LOOP_IDLE_SLEEP_SECONDS)
+                    try:
+                        await asyncio.wait_for(ev.wait(), timeout=VALIDATION_LOOP_IDLE_SLEEP_SECONDS)
+                    except asyncio.TimeoutError:
+                        pass
                     continue
 
-                self._running = True
-                settings = settings_getter()
-                res = await self.validate_target(target, settings)
-                if res is None:
-                    await asyncio.sleep(min(15.0, VALIDATION_LOOP_IDLE_SLEEP_SECONDS))
-                elif self._check_delay_seconds > 0.0:
-                    await asyncio.sleep(self._check_delay_seconds)
+                desired = max(1, min(self._workers, VALIDATION_MAX_WORKERS))
+                if len(worker_tasks) > desired:
+                    excess = worker_tasks[desired:]
+                    worker_tasks = worker_tasks[:desired]
+                    for task in excess:
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(*excess, return_exceptions=True)
+                while len(worker_tasks) < desired:
+                    idx = len(worker_tasks) + 1
+                    worker_tasks.append(
+                        asyncio.create_task(
+                            self._worker_loop(settings_getter),
+                            name=f"catalog-validator-worker-{idx}",
+                        )
+                    )
+
+                try:
+                    await asyncio.wait_for(ev.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    pass
         except asyncio.CancelledError:
+            await _stop_workers()
             self.flush_to_disk(force=False)
             raise
         finally:
+            await _stop_workers()
+            self._active_items.clear()
             self._running = False
-            self._current_title = ""
-            self._current_list_id = ""
+            self._refresh_current_item_fields()
