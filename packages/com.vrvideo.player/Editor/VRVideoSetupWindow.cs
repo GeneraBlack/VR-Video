@@ -3422,19 +3422,26 @@ namespace VRVideo.Editor
             Renderer unusedR;
             GameObject uOn, uOff, spawnIndOn, spawnIndOff, pensIndOn, pensIndOff, duckIndOn, duckIndOff, panicIndOn, panicIndOff;
 
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_PrevPlr", new Vector3(-0.092f, 0.022f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Prev Plr", "Previous Player", VRVideoModerationManager.ACTION_SELECT_PREV_PLAYER, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_NextPlr", new Vector3(0.092f, 0.022f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Next Plr", "Next Player", VRVideoModerationManager.ACTION_SELECT_NEXT_PLAYER, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_Approve", new Vector3(-0.092f, -0.023f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Approve", "Approve Selected Guest", VRVideoModerationManager.ACTION_APPROVE_SELECTED, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_ToSpawn", new Vector3(0.092f, -0.023f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "To Spawn", "Return Guest To Spawn", VRVideoModerationManager.ACTION_RETURN_SELECTED_TO_SPAWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_SpawnProt", new Vector3(-0.092f, -0.068f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Spawn Prot", "Toggle Spawn Protection", VRVideoModerationManager.ACTION_TOGGLE_SPAWN_PROTECTION, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matPrimary, false, out spawnIndOn, out spawnIndOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_LockPens", new Vector3(0.092f, -0.068f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Lock Pens", "Toggle QvPens Lock", VRVideoModerationManager.ACTION_TOGGLE_PENS_LOCK, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, false, out pensIndOn, out pensIndOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_CrowdDuck", new Vector3(-0.092f, -0.113f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Crowd Duck", "Toggle Crowd Ducking", VRVideoModerationManager.ACTION_TOGGLE_CROWD_DUCKING, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matPrimary, false, out duckIndOn, out duckIndOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_Panic", new Vector3(0.092f, -0.113f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Panic Lock", "Trigger Panic Lockdown", VRVideoModerationManager.ACTION_TRIGGER_PANIC_LOCKDOWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, false, out panicIndOn, out panicIndOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_BonkWarn", new Vector3(-0.092f, -0.158f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Bonk Warn", "Comic BONK Warning (Selected Player)", VRVideoModerationManager.ACTION_WARN_BONK, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_BanThreat", new Vector3(0.092f, -0.158f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Ban Threat", "Comic BAN THREAT Animation (Selected Player)", VRVideoModerationManager.ACTION_WARN_BAN_THREAT, 0, null, matSecondary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_EditPerm", new Vector3(-0.092f, -0.203f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Edit Perm", "Edit Selected Player Permissions (DJ / Staff / Lock)", VRVideoModerationManager.ACTION_CYCLE_SELECTED_PERMISSION, 0, null, matPrimary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_TeleportTo", new Vector3(0.092f, -0.203f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Teleport To", "Teleport To Selected Player", VRVideoModerationManager.ACTION_TELEPORT_TO_SELECTED, 0, null, matPrimary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
-            CreateModActionButton(clipboardGo.transform, "ClipBtn_Hide", new Vector3(0.132f, 0.230f, -0.008f), new Vector3(0.088f, 0.024f, 0.018f), "Hide", "Stow / Hide Mod Clipboard", VRVideoModerationManager.ACTION_STOW_CLIPBOARD, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            GameObject clipCanvasObj = CreateVrcUiCanvasOverlay(
+                clipboardGo.transform,
+                "Clipboard_UICanvas",
+                new Vector3(0.0f, 0.0f, -0.0285f),
+                Quaternion.identity,
+                new Vector2(370.0f, 520.0f));
+
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_PrevPlr", new Vector3(-0.092f, 0.022f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Prev Plr", "Previous Player", VRVideoModerationManager.ACTION_SELECT_PREV_PLAYER, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_NextPlr", new Vector3(0.092f, 0.022f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Next Plr", "Next Player", VRVideoModerationManager.ACTION_SELECT_NEXT_PLAYER, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_Approve", new Vector3(-0.092f, -0.023f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Approve", "Approve Selected Guest", VRVideoModerationManager.ACTION_APPROVE_SELECTED, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_ToSpawn", new Vector3(0.092f, -0.023f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "To Spawn", "Return Guest To Spawn", VRVideoModerationManager.ACTION_RETURN_SELECTED_TO_SPAWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_SpawnProt", new Vector3(-0.092f, -0.068f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Spawn Prot", "Toggle Spawn Protection", VRVideoModerationManager.ACTION_TOGGLE_SPAWN_PROTECTION, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matPrimary, false, out spawnIndOn, out spawnIndOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_LockPens", new Vector3(0.092f, -0.068f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Lock Pens", "Toggle QvPens Lock", VRVideoModerationManager.ACTION_TOGGLE_PENS_LOCK, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, false, out pensIndOn, out pensIndOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_CrowdDuck", new Vector3(-0.092f, -0.113f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Crowd Duck", "Toggle Crowd Ducking", VRVideoModerationManager.ACTION_TOGGLE_CROWD_DUCKING, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matPrimary, false, out duckIndOn, out duckIndOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_Panic", new Vector3(0.092f, -0.113f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Panic Lock", "Trigger Panic Lockdown", VRVideoModerationManager.ACTION_TRIGGER_PANIC_LOCKDOWN, 0, null, matSlate, matBrass, out unusedT, out unusedR, true, matDark, matSecondary, false, out panicIndOn, out panicIndOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_BonkWarn", new Vector3(-0.092f, -0.158f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Bonk Warn", "Comic BONK Warning (Selected Player)", VRVideoModerationManager.ACTION_WARN_BONK, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_BanThreat", new Vector3(0.092f, -0.158f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Ban Threat", "Comic BAN THREAT Animation (Selected Player)", VRVideoModerationManager.ACTION_WARN_BAN_THREAT, 0, null, matSecondary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_EditPerm", new Vector3(-0.092f, -0.203f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Edit Perm", "Edit Selected Player Permissions (DJ / Staff / Lock)", VRVideoModerationManager.ACTION_CYCLE_SELECTED_PERMISSION, 0, null, matPrimary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_TeleportTo", new Vector3(0.092f, -0.203f, -0.018f), new Vector3(0.170f, 0.038f, 0.018f), "Teleport To", "Teleport To Selected Player", VRVideoModerationManager.ACTION_TELEPORT_TO_SELECTED, 0, null, matPrimary, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
+            AddClipboardActionButton(clipboardGo.transform, clipCanvasObj.transform, "ClipBtn_Hide", new Vector3(0.132f, 0.230f, -0.008f), new Vector3(0.088f, 0.024f, 0.018f), "Hide", "Stow / Hide Mod Clipboard", VRVideoModerationManager.ACTION_STOW_CLIPBOARD, 0, null, matSlate, matBrass, out unusedT, out unusedR, false, null, null, false, out uOn, out uOff);
 
             VRVideoModerationConsoleView clipView = clipboardGo.AddUdonSharpComponent<VRVideoModerationConsoleView>();
             clipView.headerStatusText = clipHeader;
@@ -3491,7 +3498,7 @@ namespace VRVideo.Editor
             DisableShadows(badgeFace);
 
             // TMP front faces -Z; +90 deg X rotates -Z to +Y outward from forearm!
-            CreateModWorldText(
+            TMP_Text badgeModTmp = CreateModWorldText(
                 wristVisual.transform,
                 "Badge_MOD_TMP",
                 new Vector3(0.0f, 0.056f, 0.004f),
@@ -3515,25 +3522,25 @@ namespace VRVideo.Editor
             DisableShadows(ledStowed);
             ledStowed.SetActive(true);
 
+            GameObject ledArmed = AddModStyledBox(wristVisual.transform, "WristLed_Armed", new Vector3(0.0f, 0.055f, 0.013f), new Vector3(0.036f, 0.005f, 0.005f), matPrimary, false, false);
+            DisableShadows(ledArmed);
+            ledArmed.SetActive(false);
+
             GameObject interactZone = new GameObject("Wristband_InteractZone");
             interactZone.transform.SetParent(wristVisual.transform, false);
-            BoxCollider wristCol = interactZone.AddComponent<BoxCollider>();
-            wristCol.isTrigger = true;
-            wristCol.center = new Vector3(0.0f, 0.046f, 0.0f);
-            wristCol.size = new Vector3(0.11f, 0.10f, 0.11f);
-
             VRVideoModerationActionButton wristBtn = interactZone.AddUdonSharpComponent<VRVideoModerationActionButton>();
             wristBtn.actionCode = VRVideoModerationManager.ACTION_TOGGLE_CLIPBOARD;
             wristBtn.actionArg = 0;
             wristBtn.promptText = "Toggle Mod Clipboard (Wristband)";
             wristBtn.InteractionText = "Toggle Mod Clipboard (Wristband)";
-            UdonBehaviour wristBacking = UdonSharpEditorUtility.GetBackingUdonBehaviour(wristBtn);
-            if (wristBacking != null)
-            {
-                wristBacking.interactText = "Toggle Mod Clipboard (Wristband)";
-                wristBacking.proximity = 1.6f;
-                EditorUtility.SetDirty(wristBacking);
-            }
+
+            GameObject wristUiCanvas = CreateVrcUiCanvasOverlay(
+                wristVisual.transform,
+                "Wristband_UICanvas",
+                new Vector3(0.0f, 0.0585f, 0.0f),
+                Quaternion.Euler(90.0f, 0.0f, 0.0f),
+                new Vector2(50.0f, 38.0f));
+            wristUiCanvas.SetActive(false);
 
             wristVisual.SetActive(false);
 
@@ -3542,7 +3549,23 @@ namespace VRVideo.Editor
             tracker.wristbandFollowTransform = wristVisual.transform;
             tracker.ledOpenIndicator = ledOpen;
             tracker.ledStowedIndicator = ledStowed;
+            tracker.ledArmedIndicator = ledArmed;
+            tracker.wristbandInteractRoot = wristUiCanvas;
+            tracker.badgeLabelText = badgeModTmp;
             tracker.desktopToggleKey = KeyCode.M;
+            tracker.requireDoubleTapInVr = true;
+            tracker.doubleTapWindowSeconds = 2.0f;
+            tracker.toggleCooldownSeconds = 0.85f;
+
+            CreateVrcUiActionHitButton(
+                wristUiCanvas.transform,
+                "Wristband_ToggleBtn",
+                Vector2.zero,
+                new Vector2(50.0f, 38.0f),
+                tracker,
+                "OnWristbandButtonPressed",
+                new Color(0.10f, 0.65f, 0.90f, 0.06f),
+                new Color(0.16f, 0.82f, 1.00f, 0.34f));
 
             SyncAllUdonProxies(root);
             return root;
@@ -4289,8 +4312,74 @@ namespace VRVideo.Editor
             return tmp;
         }
 
-        private static GameObject CreateModActionButton(
+        private static GameObject CreateVrcUiCanvasOverlay(
             Transform parent,
+            string name,
+            Vector3 localPos,
+            Quaternion localRot,
+            Vector2 uiSize)
+        {
+            GameObject canvasObj = new GameObject(name);
+            canvasObj.transform.SetParent(parent, false);
+            canvasObj.transform.localPosition = localPos;
+            canvasObj.transform.localRotation = localRot;
+            canvasObj.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform rt = canvasObj.GetComponent<RectTransform>();
+            rt.sizeDelta = uiSize;
+            canvasObj.AddComponent<GraphicRaycaster>();
+            canvasObj.AddComponent<VRCUiShape>();
+            return canvasObj;
+        }
+
+        private static Button CreateVrcUiActionHitButton(
+            Transform uiCanvasParent,
+            string name,
+            Vector2 uiPos,
+            Vector2 uiSize,
+            UdonSharpBehaviour targetBehaviour,
+            string customEventName,
+            Color normalTint,
+            Color highlightTint)
+        {
+            GameObject btnObj = new GameObject(name);
+            btnObj.transform.SetParent(uiCanvasParent, false);
+            RectTransform rt = btnObj.AddComponent<RectTransform>();
+            rt.anchoredPosition = uiPos;
+            rt.sizeDelta = uiSize;
+
+            Image img = btnObj.AddComponent<Image>();
+            img.color = Color.white;
+            img.raycastTarget = true;
+
+            Button uiBtn = btnObj.AddComponent<Button>();
+            uiBtn.targetGraphic = img;
+            ColorBlock colors = uiBtn.colors;
+            colors.normalColor = normalTint;
+            colors.highlightedColor = highlightTint;
+            colors.pressedColor = new Color(highlightTint.r, highlightTint.g, highlightTint.b, Mathf.Clamp01(highlightTint.a + 0.22f));
+            colors.selectedColor = highlightTint;
+            colors.colorMultiplier = 1.0f;
+            colors.fadeDuration = 0.08f;
+            uiBtn.colors = colors;
+
+            UdonBehaviour backing = UdonSharpEditorUtility.GetBackingUdonBehaviour(targetBehaviour);
+            if (backing != null && !string.IsNullOrEmpty(customEventName))
+            {
+                UnityEventTools.AddStringPersistentListener(
+                    uiBtn.onClick,
+                    new UnityAction<string>(backing.SendCustomEvent),
+                    customEventName);
+            }
+
+            return uiBtn;
+        }
+
+        private static GameObject AddClipboardActionButton(
+            Transform boardParent,
+            Transform uiCanvasParent,
             string name,
             Vector3 localPos,
             Vector3 buttonSize,
@@ -4310,6 +4399,64 @@ namespace VRVideo.Editor
             out GameObject ledOnObj,
             out GameObject ledOffObj)
         {
+            GameObject btnRoot = CreateModActionButton(
+                boardParent,
+                name,
+                localPos,
+                buttonSize,
+                labelText,
+                promptText,
+                actionCode,
+                actionArg,
+                manager,
+                matFace,
+                matBrassRim,
+                out labelTmp,
+                out faceRenderer,
+                addStatusLed,
+                matLedOff,
+                matLedOn,
+                initialLedOn,
+                out ledOnObj,
+                out ledOffObj,
+                false);
+
+            VRVideoModerationActionButton actionComp = btnRoot.GetComponent<VRVideoModerationActionButton>();
+            CreateVrcUiActionHitButton(
+                uiCanvasParent,
+                name + "_UiHit",
+                new Vector2(localPos.x * 1000.0f, localPos.y * 1000.0f),
+                new Vector2(buttonSize.x * 1000.0f, buttonSize.y * 1000.0f),
+                actionComp,
+                "OnUiButtonClicked",
+                new Color(0.14f, 0.72f, 0.98f, 0.04f),
+                new Color(0.18f, 0.84f, 1.00f, 0.28f));
+
+            return btnRoot;
+        }
+
+        private static GameObject CreateModActionButton(
+            Transform parent,
+            string name,
+            Vector3 localPos,
+            Vector3 buttonSize,
+            string labelText,
+            string promptText,
+            int actionCode,
+            int actionArg,
+            VRVideoModerationManager manager,
+            Material matFace,
+            Material matBrassRim,
+            out TMP_Text labelTmp,
+            out Renderer faceRenderer,
+            bool addStatusLed,
+            Material matLedOff,
+            Material matLedOn,
+            bool initialLedOn,
+            out GameObject ledOnObj,
+            out GameObject ledOffObj,
+            bool addInteractCollider = true)
+        {
             ledOnObj = null;
             ledOffObj = null;
 
@@ -4319,10 +4466,13 @@ namespace VRVideo.Editor
             btnRoot.transform.localRotation = Quaternion.identity;
             btnRoot.transform.localScale = Vector3.one;
 
-            BoxCollider col = btnRoot.AddComponent<BoxCollider>();
-            col.center = Vector3.zero;
-            col.size = buttonSize;
-            col.isTrigger = true;
+            if (addInteractCollider)
+            {
+                BoxCollider col = btnRoot.AddComponent<BoxCollider>();
+                col.center = Vector3.zero;
+                col.size = buttonSize;
+                col.isTrigger = true;
+            }
 
             float rimZ = buttonSize.z * 0.16f;
             AddModStyledBox(

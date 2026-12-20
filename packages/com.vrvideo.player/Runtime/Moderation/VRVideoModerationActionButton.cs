@@ -35,5 +35,14 @@ namespace VRVideo
                 manager.HandleButtonAction(actionCode, actionArg);
             }
         }
+
+        /// <summary>
+        /// Entry point invoked by World-Space VRCUiShape Canvas Buttons so VRChat renders
+        /// its native hand pointer guide line and hover highlight on moderation controls.
+        /// </summary>
+        public void OnUiButtonClicked()
+        {
+            Interact();
+        }
     }
 }

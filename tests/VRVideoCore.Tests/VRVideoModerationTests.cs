@@ -222,6 +222,9 @@ namespace VRVideoCore.Tests
             Assert.Contains("public KeyCode desktopToggleKey = KeyCode.M;", wristSrc);
             Assert.Contains("_nextHotkeyTime = Time.time + 0.35f;", wristSrc);
             Assert.Contains("if (!_isStaffActive)", wristSrc);
+            Assert.Contains("public void OnWristbandButtonPressed()", wristSrc);
+            Assert.Contains("private void UpdateWristInteractGate(", wristSrc);
+            Assert.Contains("public bool requireDoubleTapInVr = true;", wristSrc);
 
             string viewSrc = File.ReadAllText(Path.Combine(modDir, "VRVideoModerationConsoleView.cs"));
             Assert.Contains("[UdonBehaviourSyncMode(BehaviourSyncMode.None)]", viewSrc);
@@ -233,6 +236,7 @@ namespace VRVideoCore.Tests
             string btnSrc = File.ReadAllText(Path.Combine(modDir, "VRVideoModerationActionButton.cs"));
             Assert.Contains("[UdonBehaviourSyncMode(BehaviourSyncMode.None)]", btnSrc);
             Assert.Contains("manager.HandleButtonAction(actionCode, actionArg);", btnSrc);
+            Assert.Contains("public void OnUiButtonClicked()", btnSrc);
         }
 
         [Fact]

@@ -1,3 +1,4 @@
+using TMPro;
 using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
@@ -35,12 +36,35 @@ namespace VRVideo
         [Tooltip("Status LED active when the local Staff member's Mod Clipboard is currently STOWED.")]
         public GameObject ledStowedIndicator;
 
+        [Tooltip("Optional status LED active while VR wristband double-tap arming window is open.")]
+        public GameObject ledArmedIndicator;
+
+        [Tooltip("Interactive VRCUiShape Canvas root enabled in VR only when the user raises and looks at their left wrist.")]
+        public GameObject wristbandInteractRoot;
+
+        [Tooltip("Optional badge TMP_Text updated between 'MOD' and 'TAP 2x' during the VR arming window.")]
+        public TMP_Text badgeLabelText;
+
         [Tooltip("Desktop keyboard shortcut for verified Staff to spawn/stow the Mod Clipboard.")]
         public KeyCode desktopToggleKey = KeyCode.M;
 
+        [Tooltip("When enabled in VR, requires raising/looking at the wrist and double-tapping within the arming window to prevent accidental opens.")]
+        public bool requireDoubleTapInVr = true;
+
+        [Tooltip("Duration in seconds that a first VR tap keeps the wristband armed for confirmation.")]
+        public float doubleTapWindowSeconds = 2.0f;
+
+        [Tooltip("Cooldown in seconds between completed clipboard toggles.")]
+        public float toggleCooldownSeconds = 0.85f;
+
         private bool _isStaffActive;
         private bool _clipboardOpen;
+        private bool _interactGateOpen;
+        private bool _lastGateSet;
         private float _nextHotkeyTime;
+        private float _nextToggleAllowedTime;
+        private float _vrArmedUntil;
+        private bool _armedVisualActive;
 
         private void Start()
         {
@@ -86,6 +110,11 @@ namespace VRVideo
                 return;
             }
 
+            if (_armedVisualActive && Time.time > _vrArmedUntil)
+            {
+                ClearArmedState();
+            }
+
             VRCPlayerApi localPlayer = Networking.LocalPlayer;
             if (!Utilities.IsValid(localPlayer))
             {
@@ -103,6 +132,49 @@ namespace VRVideo
                     moderationManager.TogglePortableClipboard();
                 }
             }
+        }
+
+        /// <summary>
+        /// Called by the Wristband VRCUiShape Canvas button (OnClick -> SendCustomEvent).
+        /// Enforces cooldown and optional VR double-tap confirmation to prevent accidental opens.
+        /// </summary>
+        public void OnWristbandButtonPressed()
+        {
+            if (!_isStaffActive || moderationManager == null)
+            {
+                return;
+            }
+
+            VRCPlayerApi localPlayer = Networking.LocalPlayer;
+            if (!Utilities.IsValid(localPlayer))
+            {
+                return;
+            }
+
+            if (Time.time < _nextToggleAllowedTime)
+            {
+                return;
+            }
+
+            if (requireDoubleTapInVr && localPlayer.IsUserInVR())
+            {
+                if (!_interactGateOpen)
+                {
+                    return;
+                }
+
+                if (Time.time > _vrArmedUntil)
+                {
+                    _vrArmedUntil = Time.time + Mathf.Max(0.8f, doubleTapWindowSeconds);
+                    _armedVisualActive = true;
+                    ApplyArmedVisuals(true);
+                    return;
+                }
+            }
+
+            ClearArmedState();
+            _nextToggleAllowedTime = Time.time + Mathf.Max(0.35f, toggleCooldownSeconds);
+            moderationManager.TogglePortableClipboard();
         }
 
         /// <summary>
@@ -148,6 +220,12 @@ namespace VRVideo
                 wristbandVisualRoot.SetActive(_isStaffActive);
             }
 
+            if (!_isStaffActive)
+            {
+                ClearArmedState();
+                SetInteractGate(false);
+            }
+
             if (ledOpenIndicator != null)
             {
                 ledOpenIndicator.SetActive(_isStaffActive && _clipboardOpen);
@@ -157,6 +235,72 @@ namespace VRVideo
             {
                 ledStowedIndicator.SetActive(_isStaffActive && !_clipboardOpen);
             }
+        }
+
+        private void ClearArmedState()
+        {
+            _vrArmedUntil = 0.0f;
+            _armedVisualActive = false;
+            ApplyArmedVisuals(false);
+        }
+
+        private void ApplyArmedVisuals(bool isArmed)
+        {
+            if (ledArmedIndicator != null)
+            {
+                ledArmedIndicator.SetActive(_isStaffActive && isArmed);
+            }
+
+            if (badgeLabelText != null)
+            {
+                badgeLabelText.text = isArmed ? "TAP 2x" : "MOD";
+            }
+        }
+
+        private void SetInteractGate(bool allowInteract)
+        {
+            _interactGateOpen = allowInteract;
+            if (!allowInteract && _armedVisualActive)
+            {
+                ClearArmedState();
+            }
+
+            if (wristbandInteractRoot != null && (!_lastGateSet || wristbandInteractRoot.activeSelf != allowInteract))
+            {
+                _lastGateSet = true;
+                wristbandInteractRoot.SetActive(allowInteract);
+            }
+        }
+
+        private void UpdateWristInteractGate(VRCPlayerApi localPlayer, Vector3 wristPos, Vector3 chestPos, Vector3 badgeUp, bool hasBadgeUp)
+        {
+            if (!_isStaffActive || !localPlayer.IsUserInVR())
+            {
+                SetInteractGate(false);
+                return;
+            }
+
+            VRCPlayerApi.TrackingData headData = localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
+            Vector3 toWrist = wristPos - headData.position;
+            float distSqr = toWrist.sqrMagnitude;
+            if (distSqr < 0.01f || distSqr > 0.90f)
+            {
+                SetInteractGate(false);
+                return;
+            }
+
+            bool armRaised = wristPos.y > (chestPos.y - 0.14f);
+            if (!armRaised)
+            {
+                SetInteractGate(false);
+                return;
+            }
+
+            Vector3 dirToWrist = toWrist / Mathf.Sqrt(distSqr);
+            Vector3 headFwd = headData.rotation * Vector3.forward;
+            bool lookingAtWrist = Vector3.Dot(headFwd, dirToWrist) > 0.35f;
+            bool badgeFacingHead = !hasBadgeUp || Vector3.Dot(badgeUp, -dirToWrist) > 0.05f;
+            SetInteractGate(lookingAtWrist && badgeFacingHead);
         }
 
         private void ApplyTargetWorldScale(float targetWorldScale)
@@ -274,6 +418,7 @@ namespace VRVideo
                     wristPos,
                     Quaternion.LookRotation(forearmDir, badgeUp));
                 ApplyTargetWorldScale(Mathf.Clamp(forearmLen / 0.25f, 0.45f, 1.85f));
+                UpdateWristInteractGate(localPlayer, wristPos, chestPos, badgeUp, true);
                 return;
             }
 
@@ -285,8 +430,12 @@ namespace VRVideo
                 Vector3 fallbackPos = lh.position - (lh.rotation * Vector3.forward) * 0.06f;
                 wristbandFollowTransform.SetPositionAndRotation(fallbackPos, lh.rotation);
                 ApplyTargetWorldScale(1.0f);
+                VRCPlayerApi.TrackingData headFb = localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
+                UpdateWristInteractGate(localPlayer, fallbackPos, headFb.position - Vector3.up * 0.35f, Vector3.zero, false);
                 return;
             }
+
+            SetInteractGate(false);
 
             VRCPlayerApi.TrackingData desktopHead = localPlayer.GetTrackingData(VRCPlayerApi.TrackingDataType.Head);
             Vector3 headFwd = desktopHead.rotation * Vector3.forward;
