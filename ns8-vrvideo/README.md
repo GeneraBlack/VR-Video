@@ -1,4 +1,4 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.11.3`)
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.11.4`)
 
 Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
@@ -6,7 +6,11 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ---
 
-## Key Features (`v2.11.3`)
+## Key Features (`v2.11.4`)
+
+- **Self-Healing Validator Watchdog, Worker Config & NS8 Admin Dashboard (`v2.11.4`):**
+  - **Self-Healing Watchdog & Hard Timeout:** 30s supervisor loop (`_validator_watchdog_loop`) auto-respawns crashed or stalled workers (`validatorStallThresholdSeconds`, default `120s`), enforces hard per-stream `asyncio.wait_for` timeouts (`validatorHardTimeoutSeconds`, default `45s`), and allows `1–8` parallel validator workers (`validatorWorkers`, default `2`) with live hot-reload.
+  - **NS8 Cockpit Validator Monitor (`Status.vue` + `Settings.vue` + `manage-validator`):** Real-time KPIs (`Checked/Total`, `Passed/Failed/Waiting`, throughput `checks/min`, ETA, watchdog restarts & timeouts), progress bar, live checking stream ticker, per-catalog breakdown chips, worker/timeout settings, and manual controls (`Refresh`, `Run Sample +25`, `Pause/Resume`, `Recheck Failed`, `Restart Worker`).
 
 - **40,000+ Web Radio Directory Validator & Status Search/Filter Chips (`v2.11.3`):**
   - **40,000+ Web Radio Caching & Audio Probing (`RadioDirectoryManager`):** Caches up to `50,000` playable Radio-Browser stations (`radio-directory-cache.json.gz` under `/data/state`, 12h auto-refresh) alongside curated & custom 24/7 stations (`media_type="audio"`) and interleaves them fairly in `CatalogSourceValidator` alongside server-list catalogs.
@@ -92,7 +96,7 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
    ```
    Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
    ```bash
-   add-module ghcr.io/generablack/vrvideo:2.11.3 1
+   add-module ghcr.io/generablack/vrvideo:2.11.4 1
    ```
 3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
    - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
@@ -104,10 +108,10 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.11.3 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:2.11.3
-podman push ghcr.io/generablack/vrvideo:2.11.3
-add-module ghcr.io/generablack/vrvideo:2.11.3 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.11.4 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.11.4
+podman push ghcr.io/generablack/vrvideo:2.11.4
+add-module ghcr.io/generablack/vrvideo:2.11.4 1
 ```
 
 ## Updating Without VRChat World Re-Uploads
@@ -117,9 +121,9 @@ add-module ghcr.io/generablack/vrvideo:2.11.3 1
   api-cli run module/vrvideo1/update-ytdlp
   ```
 - **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
-- **Full NS8 Module Upgrade to `2.11.3`:**
+- **Full NS8 Module Upgrade to `2.11.4`:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.11.3","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.11.4","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Local Development & Testing (Windows / Linux Without NS8)
