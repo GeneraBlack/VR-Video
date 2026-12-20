@@ -8,7 +8,11 @@ Update-stable, cross-platform **VRChat World Video, Live-Stream, Web Radio, Kara
 
 ---
 
-## Highlights (`v2.11.0`)
+## Highlights (`v2.11.1`)
+
+### VR Wristband Laser Guide & Anti-Accidental Trigger (`v2.11.1`)
+- **Native VRChat Controller Pointer (`VRCUiShape`):** Both `Mod_StaffWristband_Visual` (`Wristband_UICanvas`) and `Mod_PortableClipboard` (`Clipboard_UICanvas`) use Quest-safe World-Space `VRCUiShape` UI buttons so VRChat automatically draws its native laser line and hover highlight from the other hand.
+- **Gaze/Posture Gate & Double-Tap Confirmation:** `VRVideoStaffWristbandTracker` keeps the wristband UI button disabled when your arm is down or out of view, and requires a 2x confirmation tap within `2.0s` (`TAP 2x` prompt + `WristLed_Armed`) in VR to eliminate accidental clicks.
 
 ### 1-Click Maintenance Mode, Live Banner & Double-Sided Spawn Barrier (`v2.11.0`)
 - **Instant `state.json` & `config.json` Maintenance Display (`VRVideoRemoteClient` / `VRVideoPlayerCore` / `VRVideoUIController`):** Additive Protocol `v1` maintenance notices sync across instances (`[UdonSynced]`), surface `[MAINTENANCE]` banners immediately on the in-world UI and 5-language Web Remote (via 5s live polling + non-blocking reconnect banner), and auto-clear after NS8 module updates.
@@ -87,7 +91,7 @@ Built from **26 Quest-safe, MIT-licensed Blender 5.3 PBR `.fbx` models** (`15` p
 
 ## 60-Second Unity Setup (VCC / ALCOM)
 
-1. Add the repository via **[https://generablack.github.io/VR-Video/](https://generablack.github.io/VR-Video/)** (1-Click VCC link) or add `https://generablack.github.io/VR-Video/index.json` in VCC / ALCOM, then install **`VR-Video Player`** (`com.vrvideo.player` `v2.11.0`) into your VRChat Worlds project (`Unity 2022.3`, VRChat Worlds SDK `>= 3.7.0`).
+1. Add the repository via **[https://generablack.github.io/VR-Video/](https://generablack.github.io/VR-Video/)** (1-Click VCC link) or add `https://generablack.github.io/VR-Video/index.json` in VCC / ALCOM, then install **`VR-Video Player`** (`com.vrvideo.player` `v2.11.1`) into your VRChat Worlds project (`Unity 2022.3`, VRChat Worlds SDK `>= 3.7.0`).
 2. Either drag any of the 4 All-In-One Prefabs from `Packages/com.vrvideo.player/Runtime/Prefabs/` directly into your scene (**already pre-baked with the free public community relay `https://vrvideo.bls-isp.net`!**) **or** open **`Tools -> VR-Video -> Player Setup & NS8 Baker`** (`VR-Video -> Setup Wizard` / `VRVideoSetupWindow`).
 3. Choose a 3D rig (`ModernGlass`, `CinemaConsole`, `ClubDJDeck`, or `WallMountTV`) and click **Create Complete 3D VR-Video Player Rig in Scene**. Optionally click **1-Click Auto-Attach** to wire **Modular Add-Ons** (Portable Remotes, Secondary TVs, Speaker Towers, Tabletop QR Stands), **Club & Disco Lightshow Prefabs** (6m Truss Rig, Moving Heads, Laser Array Bar, LED Strobe Bars, 4m × 4m Dancefloor), and **Live Branding & Venue Theme Prefabs** (`VRVideo_EventBrand_WallSign`, `VRVideo_EventBrand_StageBanner`, `VRVideo_VenueTheme_Controller`) automatically.
 4. *(Optional — Self-Hosting or Standalone Only)* Under **NethServer 8 v1 Slot Baker**, leave the pre-baked community relay (`https://vrvideo.bls-isp.net`) for instant zero-config operation, override it with your own self-hosted NS8 relay URL (`ns8-vrvideo` `v2.11.0`, e.g. `https://media.example.com`) + optional **World Profile Slug** and click **Bake NS8 v1 Endpoints**, or click **Clear NS8 Endpoints (Standalone / Direct-First Only)** for pure standalone playback.
@@ -97,7 +101,7 @@ Built from **26 Quest-safe, MIT-licensed Blender 5.3 PBR `.fbx` models** (`15` p
 
 ## Optional NethServer 8 (`v2.11.0`) Zero-Reupload Relay
 
-The player runs 100% standalone in Direct-First mode without any server. When paired with the optional self-hosted **[NethServer 8 module (`ns8-vrvideo` `v2.11.0`, 100% Protocol `v1` compatible with Unity VPM `v2.11.0`)](https://github.com/GeneraBlack/VR-Video/blob/main/ns8-vrvideo/README.md)**, your uploaded worlds gain — **without ever re-uploading Unity scenes**:
+The player runs 100% standalone in Direct-First mode without any server. When paired with the optional self-hosted **[NethServer 8 module (`ns8-vrvideo` `v2.11.0`, 100% Protocol `v1` compatible with Unity VPM `v2.11.1`)](https://github.com/GeneraBlack/VR-Video/blob/main/ns8-vrvideo/README.md)**, your uploaded worlds gain — **without ever re-uploading Unity scenes**:
 
 - **Global & World Profile Default Branding Studio (`v2.7.3`):** Configure persistent `2048x2048` Logo + Poster + `2:1` Banner Atlases, Venue Modes, dual Brand Colors, and Event Title/Ticker server-wide or per World Profile in the NS8 Cockpit (`Room -> Profile/Global -> Default` inheritance)
 - **60-Second Event Studio & `2048x2048` Atlas Compositor (`v2.6.0`):** Upload Logo + Poster + `2:1` Banner, 2 Brand Colors, Event Title/Ticker, and 6 Venue Modes (`Club / Bar / Cinema / Karaoke / Panel / Expo`) live from the smartphone PWA

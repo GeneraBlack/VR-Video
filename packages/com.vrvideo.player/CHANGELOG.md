@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.11.1] - 2026-12-20
+- **VR Wristband Laser Guide & Anti-Accidental Trigger UX (`VRVideoStaffWristbandTracker`, `VRVideoModerationActionButton`, `VRVideoSetupWindow`):**
+  - Replaced the oversized `11 x 10 x 11 cm` blind trigger collider on `Wristband_InteractZone` with a compact `5.0 x 3.8 cm` World-Space `Wristband_UICanvas` (`VRCUiShape` + `Wristband_ToggleBtn`) and added `Clipboard_UICanvas` (`VRCUiShape` + 13 `*_UiHit` buttons wired to `OnUiButtonClicked()`) on `Mod_PortableClipboard`, so VRChat automatically renders its native controller pointer laser and cyan hover highlight from the other hand.
+  - Added arm-raised, reach, and headset-gaze gating (`UpdateWristInteractGate`) plus configurable VR double-tap confirmation (`requireDoubleTapInVr = true`, `2.0s` arming window with `"TAP 2x"` badge prompt and `WristLed_Armed`, `0.85s` toggle cooldown) while keeping desktop `KeyCode.M` instant.
+
 ## [2.11.0] - 2026-12-18
 - **Live Restreamer, M3U/IPTV, RTSP/RTMP, MPEG-TS & Webstream Support (`ns8-vrvideo` `v2.11.0`):**
   - Added backend live HLS restreamer, M3U playlist/IPTV ingestion, RTSP/RTMP & MPEG-TS stream handling, and webstream peek routing (`resolver.py`, `transcoder.py`, `server_lists.py`, `live_ingest.py`, `security.py`) while remaining 100% Protocol `v1` compatible with Unity VPM `v2.11.0`.
