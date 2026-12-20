@@ -100,6 +100,17 @@
                     <span v-if="item.username"> · {{ item.username }}</span>
                     <span v-if="item.apiKey"> · {{ $t("server_lists.token_configured") }}</span>
                   </span>
+                  <span v-else-if="item.kind === 'xtream'">
+                    {{ item.baseUrl }}
+                    <span v-if="item.username"> · {{ item.username }}</span>
+                    <span v-if="item.itemTypes"> · {{ item.itemTypes }}</span>
+                    <span v-if="item.sectionId"> · {{ $t("server_lists.xtream_category_prefix", { id: item.sectionId }) }}</span>
+                    <span v-if="item.apiKey"> · <span class="meta-chip">{{ $t("server_lists.password_masked_chip") }}</span></span>
+                  </span>
+                  <span v-else-if="isSourceUrlCatalogKind(item.kind)">
+                    {{ item.sourceUrl }}
+                    <span v-if="item.itemTypes && item.itemTypes !== 'Movie'"> · {{ item.itemTypes }}</span>
+                  </span>
                   <span v-else-if="item.kind === 'json_catalog' || item.kind === 'm3u_catalog'">
                     {{ item.sourceUrl || ((item.entries || []).length + " imported entries") }}
                   </span>
@@ -247,6 +258,24 @@
               <cv-select-option value="m3u_catalog">
                 {{ $t("server_lists.kind_m3u_catalog") }}
               </cv-select-option>
+              <cv-select-option value="rss_feed">
+                {{ $t("server_lists.kind_rss_feed") }}
+              </cv-select-option>
+              <cv-select-option value="archive_org">
+                {{ $t("server_lists.kind_archive_org") }}
+              </cv-select-option>
+              <cv-select-option value="http_index">
+                {{ $t("server_lists.kind_http_index") }}
+              </cv-select-option>
+              <cv-select-option value="peertube">
+                {{ $t("server_lists.kind_peertube") }}
+              </cv-select-option>
+              <cv-select-option value="funkwhale">
+                {{ $t("server_lists.kind_funkwhale") }}
+              </cv-select-option>
+              <cv-select-option value="xtream">
+                {{ $t("server_lists.kind_xtream") }}
+              </cv-select-option>
               <cv-select-option value="manual">
                 {{ $t("server_lists.kind_manual") }}
               </cv-select-option>
@@ -364,6 +393,63 @@
                 />
                 <p class="hint-text" v-if="importSummary">{{ importSummary }}</p>
               </div>
+            </template>
+
+            <!-- Source-URL-based catalog adapters (RSS, Archive.org, HTTP Index, PeerTube, Funkwhale) -->
+            <template v-else-if="isSourceUrlCatalogKind(draft.kind)">
+              <NsTextInput
+                :label="sourceUrlLabel(draft.kind)"
+                :placeholder="sourceUrlPlaceholder(draft.kind)"
+                v-model.trim="draft.sourceUrl"
+                :invalid-message="draftError.source"
+              />
+              <p class="hint-text mg-bottom">
+                {{ sourceUrlHint(draft.kind) }}
+              </p>
+            </template>
+
+            <!-- Xtream Codes Live / VOD / Series -->
+            <template v-else-if="draft.kind === 'xtream'">
+              <NsTextInput
+                :label="$t('server_lists.xtream_url')"
+                placeholder="https://iptv.example.com:8080"
+                v-model.trim="draft.baseUrl"
+                :invalid-message="draftError.source"
+              />
+              <NsTextInput
+                :label="$t('server_lists.xtream_username')"
+                placeholder="username"
+                v-model.trim="draft.username"
+              />
+              <NsTextInput
+                type="password"
+                :label="$t('server_lists.xtream_password')"
+                :placeholder="$t('server_lists.xtream_password_placeholder')"
+                v-model.trim="draft.apiKey"
+              />
+              <cv-select
+                :label="$t('server_lists.xtream_types')"
+                v-model="draft.itemTypes"
+                class="mg-bottom"
+              >
+                <cv-select-option value="Live">
+                  {{ $t("server_lists.xtream_type_live") }}
+                </cv-select-option>
+                <cv-select-option value="VOD">
+                  {{ $t("server_lists.xtream_type_vod") }}
+                </cv-select-option>
+                <cv-select-option value="Series">
+                  {{ $t("server_lists.xtream_type_series") }}
+                </cv-select-option>
+                <cv-select-option value="Live,VOD">
+                  {{ $t("server_lists.xtream_type_live_vod") }}
+                </cv-select-option>
+              </cv-select>
+              <NsTextInput
+                :label="$t('server_lists.xtream_section_id')"
+                :placeholder="$t('server_lists.xtream_section_placeholder')"
+                v-model.trim="draft.sectionId"
+              />
             </template>
 
             <!-- Manual URLs -->
@@ -503,7 +589,33 @@ const PUBLIC_CDN_PRESETS = [
     maxItems: 64,
     recommended: true,
   },
+  {
+    id: "peertube-blender",
+    title: "PeerTube: Blender Open Movies",
+    kind: "peertube",
+    sourceUrl: "https://video.blender.org",
+    maxItems: 50,
+    recommended: false,
+  },
+  {
+    id: "archive-classic-cinema",
+    title: "Internet Archive: Classic Cinema",
+    kind: "archive_org",
+    sourceUrl: "https://archive.org/details/feature_films",
+    maxItems: 100,
+    recommended: false,
+  },
 ];
+
+const SOURCE_URL_CATALOG_KINDS = [
+  "rss_feed",
+  "archive_org",
+  "http_index",
+  "peertube",
+  "funkwhale",
+];
+const JELLYFIN_ITEM_TYPES = ["Movie", "Episode", "Audio", "Movie,Episode"];
+const XTREAM_ITEM_TYPES = ["Live", "VOD", "Series", "Live,VOD"];
 
 function emptyDraft() {
   return {
@@ -534,6 +646,16 @@ export default {
   },
   computed: {
     ...mapState(["instanceName", "core", "appName"]),
+  },
+  watch: {
+    "draft.kind"(nextKind) {
+      this.draftError.source = "";
+      if (nextKind === "xtream" && !XTREAM_ITEM_TYPES.includes(this.draft.itemTypes)) {
+        this.draft.itemTypes = "Live";
+      } else if (nextKind === "jellyfin" && !JELLYFIN_ITEM_TYPES.includes(this.draft.itemTypes)) {
+        this.draft.itemTypes = "Movie";
+      }
+    },
   },
   data() {
     return {
@@ -581,6 +703,18 @@ export default {
     this.getConfiguration();
   },
   methods: {
+    isSourceUrlCatalogKind(kind) {
+      return SOURCE_URL_CATALOG_KINDS.includes(kind);
+    },
+    sourceUrlLabel(kind) {
+      return this.$t(`server_lists.${kind}_url`);
+    },
+    sourceUrlPlaceholder(kind) {
+      return this.$t(`server_lists.${kind}_url_placeholder`);
+    },
+    sourceUrlHint(kind) {
+      return this.$t(`server_lists.${kind}_hint`);
+    },
     slugify(text) {
       return String(text || "")
         .toLowerCase()
@@ -792,6 +926,32 @@ export default {
           this.draftError.source = this.$t("common.required");
           return;
         }
+      } else if (this.isSourceUrlCatalogKind(this.draft.kind)) {
+        if (!this.draft.sourceUrl) {
+          this.draftError.source = this.$t("common.required");
+          return;
+        }
+        if (!/^https?:\/\//i.test(this.draft.sourceUrl)) {
+          this.draftError.source = this.$t("server_lists.invalid_http_url");
+          return;
+        }
+        obj.sourceUrl = this.draft.sourceUrl;
+      } else if (this.draft.kind === "xtream") {
+        if (!this.draft.baseUrl) {
+          this.draftError.source = this.$t("common.required");
+          return;
+        }
+        if (!/^https?:\/\//i.test(this.draft.baseUrl)) {
+          this.draftError.source = this.$t("server_lists.invalid_http_url");
+          return;
+        }
+        obj.baseUrl = this.draft.baseUrl.replace(/\/+$/, "");
+        obj.itemTypes = XTREAM_ITEM_TYPES.includes(this.draft.itemTypes)
+          ? this.draft.itemTypes
+          : "Live";
+        if (this.draft.username) obj.username = this.draft.username;
+        if (this.draft.apiKey) obj.apiKey = this.draft.apiKey;
+        if (this.draft.sectionId) obj.sectionId = this.draft.sectionId;
       } else {
         const lines = String(this.draft.manualLines || "")
           .split(/\r?\n/)
@@ -824,6 +984,7 @@ export default {
       const item = this.serverLists[idx];
       if (!item) return;
       this.editingIndex = idx;
+      this.draftError = { id: "", title: "", source: "" };
       this.draft = {
         ...emptyDraft(),
         ...item,
@@ -831,6 +992,11 @@ export default {
           .map((e) => (e.title && e.title !== e.url ? `${e.title} | ${e.url}` : e.url))
           .join("\n"),
       };
+      if (item.kind === "xtream" && !XTREAM_ITEM_TYPES.includes(this.draft.itemTypes)) {
+        this.draft.itemTypes = "Live";
+      } else if (item.kind === "jellyfin" && !JELLYFIN_ITEM_TYPES.includes(this.draft.itemTypes)) {
+        this.draft.itemTypes = "Movie";
+      }
       this.importSummary =
         (item.kind === "json_catalog" || item.kind === "m3u_catalog") && item.entries && item.entries.length
           ? `${item.entries.length} Einträge geladen.`

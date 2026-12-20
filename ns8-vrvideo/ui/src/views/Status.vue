@@ -1429,6 +1429,33 @@ import Copy20 from "@carbon/icons-vue/es/copy/20";
 const DEFAULT_MAINTENANCE_MESSAGE =
   "Scheduled maintenance: VR-Video backend is updating (~2-5 min brief interruption). Currently playing videos continue; new links will work again shortly.";
 
+const CORE_ANALYTICS_SOURCES = [
+  "youtube",
+  "twitch",
+  "jellyfin",
+  "soundcloud",
+  "spotify",
+  "radio",
+  "direct",
+];
+
+const EXTRA_ANALYTICS_SOURCES = [
+  "peertube",
+  "bandcamp",
+  "mixcloud",
+  "archive_org",
+  "podcast",
+  "kick",
+  "live_restream",
+];
+
+function emptyAnalyticsSources() {
+  const sources = {};
+  for (const name of CORE_ANALYTICS_SOURCES) sources[name] = 0;
+  for (const name of EXTRA_ANALYTICS_SOURCES) sources[name] = 0;
+  return sources;
+}
+
 export default {
   name: "Status",
   mixins: [TaskService, QueryParamService, UtilService, PageTitleService],
@@ -1586,15 +1613,7 @@ export default {
         },
         cacheHitRatePct: 0,
         ytdlpErrorRatePct: 0,
-        sources: {
-          youtube: 0,
-          twitch: 0,
-          jellyfin: 0,
-          soundcloud: 0,
-          spotify: 0,
-          radio: 0,
-          direct: 0,
-        },
+        sources: emptyAnalyticsSources(),
       },
       updateMessage: "",
       loading: {
@@ -1642,21 +1661,44 @@ export default {
       return "";
     },
     analyticsSourceList() {
-      const order = [
-        { name: "youtube", label: "YouTube" },
-        { name: "twitch", label: "Twitch" },
-        { name: "jellyfin", label: "Jellyfin" },
-        { name: "soundcloud", label: "SoundCloud" },
-        { name: "spotify", label: "Spotify" },
-        { name: "radio", label: "Radio" },
-        { name: "direct", label: "Direct" },
-      ];
+      const coreLabels = {
+        youtube: "YouTube",
+        twitch: "Twitch",
+        jellyfin: "Jellyfin",
+        soundcloud: "SoundCloud",
+        spotify: "Spotify",
+        radio: "Radio",
+        direct: "Direct",
+      };
       const src = (this.analytics && this.analytics.sources) || {};
-      return order.map((item) => ({
-        name: item.name,
-        label: item.label,
-        count: Math.max(0, Number(src[item.name] || 0) || 0),
+      const items = CORE_ANALYTICS_SOURCES.map((name) => ({
+        name,
+        label: coreLabels[name] || name,
+        count: Math.max(0, Number(src[name] || 0) || 0),
       }));
+      const known = new Set([...CORE_ANALYTICS_SOURCES, ...EXTRA_ANALYTICS_SOURCES]);
+      for (const name of EXTRA_ANALYTICS_SOURCES) {
+        const count = Math.max(0, Number(src[name] || 0) || 0);
+        if (count > 0) {
+          items.push({
+            name,
+            label: this.$t(`status.source_${name}`),
+            count,
+          });
+        }
+      }
+      for (const [name, rawVal] of Object.entries(src)) {
+        if (known.has(name)) continue;
+        const count = Math.max(0, Number(rawVal || 0) || 0);
+        if (count > 0) {
+          items.push({
+            name,
+            label: name,
+            count,
+          });
+        }
+      }
+      return items;
     },
     customMaintenanceExpireOption() {
       const val = String(this.maintenanceForm.autoExpireMinutes || "30");
@@ -2446,18 +2488,7 @@ export default {
         last7Days: Object.assign({}, emptyBucket, out.last7Days || {}),
         cacheHitRatePct: Number(out.cacheHitRatePct || 0) || 0,
         ytdlpErrorRatePct: Number(out.ytdlpErrorRatePct || 0) || 0,
-        sources: Object.assign(
-          {
-            youtube: 0,
-            twitch: 0,
-            jellyfin: 0,
-            soundcloud: 0,
-            spotify: 0,
-            radio: 0,
-            direct: 0,
-          },
-          out.sources || {}
-        ),
+        sources: Object.assign(emptyAnalyticsSources(), out.sources || {}),
       };
       if (out.ok === false && out.offline) {
         this.analyticsOfflineMessage =
