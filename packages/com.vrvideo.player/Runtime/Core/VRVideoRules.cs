@@ -115,6 +115,20 @@ namespace VRVideo
         public const int GROUP_CONTROL_STAFF_ONLY = 1;
         public const int GROUP_CONTROL_LEAD_ONLY = 2;
 
+        // ---- v2.12.0 Local Quality/Eco-Mode & Audience Reactions Constants ----
+        public const int QUALITY_AUTO = 0;
+        public const int QUALITY_720P = 1;
+        public const int QUALITY_480P = 2;
+        public const int QUALITY_AUDIO_ONLY = 3;
+        public const int QUALITY_MODE_COUNT = 4;
+
+        public const int REACTION_NONE = 0;
+        public const int REACTION_APPLAUSE = 1;
+        public const int REACTION_HEART = 2;
+        public const int REACTION_STAR = 3;
+        public const int REACTION_FIRE = 4;
+        public const int REACTION_CHEER = 5;
+
         public static string[] GetDefaultAudioExtensions()
         {
             return new string[]
@@ -2724,6 +2738,184 @@ namespace VRVideo
                 start = nl + 1;
             }
             return false;
+        }
+
+        // ---- v2.12.0 Quality/Eco-Mode, Room PIN Validation & Audience Reaction Helpers ----
+
+        /// <summary>
+        /// Clamps a local Quality/Eco-Mode ID strictly into [QUALITY_AUTO..QUALITY_AUDIO_ONLY] (0..3).
+        /// </summary>
+        public static int ClampQualityMode(int mode)
+        {
+            if (mode < QUALITY_AUTO) return QUALITY_AUTO;
+            if (mode >= QUALITY_MODE_COUNT) return QUALITY_MODE_COUNT - 1;
+            return mode;
+        }
+
+        /// <summary>
+        /// Cycles local Quality/Eco-Mode cleanly through [0..QUALITY_MODE_COUNT - 1].
+        /// </summary>
+        public static int CycleQualityMode(int mode)
+        {
+            return (ClampQualityMode(mode) + 1) % QUALITY_MODE_COUNT;
+        }
+
+        /// <summary>
+        /// Returns the pure-ASCII display label for a local Quality/Eco-Mode.
+        /// </summary>
+        public static string GetQualityModeLabel(int mode)
+        {
+            int m = ClampQualityMode(mode);
+            if (m == QUALITY_720P) return "720p";
+            if (m == QUALITY_480P) return "480p";
+            if (m == QUALITY_AUDIO_ONLY) return "Audio-Only";
+            return "Auto";
+        }
+
+        /// <summary>
+        /// Returns the target maximum vertical resolution for a Quality/Eco-Mode
+        /// (720 for QUALITY_720P, 480 for QUALITY_480P, 0 for Auto / Audio-Only).
+        /// </summary>
+        public static int GetQualityMaxHeight(int mode)
+        {
+            int m = ClampQualityMode(mode);
+            if (m == QUALITY_720P) return 720;
+            if (m == QUALITY_480P) return 480;
+            return 0;
+        }
+
+        /// <summary>
+        /// Returns true if the URL targets an NS8 relay /api/v1/r or /api/v1/s/ media endpoint
+        /// eligible for per-player maxHeight/audioOnly query parameters.
+        /// </summary>
+        public static bool IsRelayQualityUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url))
+            {
+                return false;
+            }
+
+            string path = ExtractPathLower(url);
+            if (path == "/api/v1/r" || path.StartsWith("/api/v1/r/") || path.StartsWith("/api/v1/s/"))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Idempotently appends or updates maxHeight=720|480 or audioOnly=1 ONLY for NS8 relay
+        /// /api/v1/r or /api/v1/s/ URLs when qualityMode != QUALITY_AUTO (0).
+        /// Non-relay URLs and QUALITY_AUTO return the input URL unchanged.
+        /// </summary>
+        public static string AppendRelayQualityQuery(string url, int qualityMode)
+        {
+            if (string.IsNullOrEmpty(url))
+            {
+                return "";
+            }
+
+            int mode = ClampQualityMode(qualityMode);
+            if (mode == QUALITY_AUTO || !IsRelayQualityUrl(url))
+            {
+                return url;
+            }
+
+            string param = mode == QUALITY_AUDIO_ONLY
+                ? "audioOnly=1"
+                : ("maxHeight=" + GetQualityMaxHeight(mode).ToString());
+
+            int hashIdx = url.IndexOf('#');
+            string baseAndQuery = hashIdx >= 0 ? url.Substring(0, hashIdx) : url;
+            string fragment = hashIdx >= 0 ? url.Substring(hashIdx) : "";
+
+            int qIdx = baseAndQuery.IndexOf('?');
+            string basePath = qIdx >= 0 ? baseAndQuery.Substring(0, qIdx) : baseAndQuery;
+            string existingQuery = qIdx >= 0 ? baseAndQuery.Substring(qIdx + 1) : "";
+
+            string rebuilt = "";
+            if (!string.IsNullOrEmpty(existingQuery))
+            {
+                int pos = 0;
+                int len = existingQuery.Length;
+                while (pos <= len)
+                {
+                    int amp = existingQuery.IndexOf('&', pos);
+                    int end = amp >= 0 ? amp : len;
+                    if (end > pos)
+                    {
+                        string seg = existingQuery.Substring(pos, end - pos);
+                        string segLower = seg.ToLower();
+                        bool isQualityParam = segLower == "maxheight" ||
+                                              segLower.StartsWith("maxheight=") ||
+                                              segLower == "audioonly" ||
+                                              segLower.StartsWith("audioonly=");
+                        if (!isQualityParam)
+                        {
+                            rebuilt = rebuilt.Length == 0 ? seg : (rebuilt + "&" + seg);
+                        }
+                    }
+                    if (amp < 0)
+                    {
+                        break;
+                    }
+                    pos = amp + 1;
+                }
+            }
+
+            string finalQuery = rebuilt.Length == 0 ? param : (rebuilt + "&" + param);
+            return basePath + "?" + finalQuery + fragment;
+        }
+
+        /// <summary>
+        /// Validates a Web-Remote room PIN: 4 to 8 ASCII alphanumeric characters ([A-Za-z0-9]{4,8}).
+        /// </summary>
+        public static bool IsValidRoomPin(string pin)
+        {
+            if (string.IsNullOrEmpty(pin))
+            {
+                return false;
+            }
+
+            string clean = pin.Trim();
+            if (clean.Length < 4 || clean.Length > 8)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < clean.Length; i++)
+            {
+                char c = clean[i];
+                bool isDigit = c >= '0' && c <= '9';
+                bool isUpper = c >= 'A' && c <= 'Z';
+                bool isLower = c >= 'a' && c <= 'z';
+                if (!isDigit && !isUpper && !isLower)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Parses an audience reaction keyword ("applause", "heart", "star", "fire", "cheer")
+        /// into REACTION_* constants, returning REACTION_NONE (0) for blank or unknown values.
+        /// </summary>
+        public static int ParseAudienceReactionKind(string raw)
+        {
+            if (string.IsNullOrEmpty(raw))
+            {
+                return REACTION_NONE;
+            }
+
+            string lower = raw.Trim().ToLower();
+            if (lower == "applause") return REACTION_APPLAUSE;
+            if (lower == "heart") return REACTION_HEART;
+            if (lower == "star") return REACTION_STAR;
+            if (lower == "fire") return REACTION_FIRE;
+            if (lower == "cheer") return REACTION_CHEER;
+            return REACTION_NONE;
         }
     }
 }

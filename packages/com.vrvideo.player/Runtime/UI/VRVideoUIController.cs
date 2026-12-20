@@ -96,6 +96,7 @@ namespace VRVideo
         public TextMeshProUGUI ccFontSizeLabel;
         public TextMeshProUGUI karaokeModeLabel;
         public TextMeshProUGUI lyricsOffsetLabel;
+        public TextMeshProUGUI qualityModeButtonLabel;
         public Slider brightnessSlider;
         public Slider gammaSlider;
         public TextMeshProUGUI remoteRoomLabel;
@@ -499,6 +500,15 @@ namespace VRVideo
             if (audioLinkBridge == null) return;
             audioLinkBridge.ToggleSpatialAudio();
             RefreshDisplayAndRemoteUI();
+        }
+
+        public void OnQualityModeClicked()
+        {
+            if (core != null)
+            {
+                core.CycleLocalQualityMode();
+            }
+            RefreshQualityModeLabel();
         }
 
         public void OnToggleSubtitlesPressed()
@@ -1209,6 +1219,8 @@ namespace VRVideo
                     : "Sync: 0.00s";
             }
 
+            RefreshQualityModeLabel();
+
             if (screenManager != null)
             {
                 _updatingSliders = true;
@@ -1480,6 +1492,13 @@ namespace VRVideo
                 ? core.GetVisualizerMode()
                 : (screenManager != null ? screenManager.GetVisualizerMode() : _visualizerMode);
             visualizerModeLabel.text = "Vis: " + VRVideoRules.GetVisualizerModeLabel(mode);
+        }
+
+        private void RefreshQualityModeLabel()
+        {
+            if (qualityModeButtonLabel == null) return;
+            int mode = core != null ? core.GetLocalQualityMode() : VRVideoRules.QUALITY_AUTO;
+            qualityModeButtonLabel.text = "Quality: " + VRVideoRules.GetQualityModeLabel(mode);
         }
 
         private void ApplyVisualizerModeToScreens()

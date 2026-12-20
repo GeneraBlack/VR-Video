@@ -258,6 +258,16 @@ namespace VRVideo
         private bool _lastCreatorMaintenanceActive = false;
         private string _lastCreatorMaintenanceMessage = "";
 
+        // Local per-player Quality/Eco-Mode, Audience Reactions & Channel 2 state (NEVER [UdonSynced])
+        private int _localQualityMode = VRVideoRules.QUALITY_AUTO;
+        private string _activeEffectivePlaybackUrl = "";
+        private int _lastReactionRoomId = -2;
+        private int _lastHandledReactionSeq = -1;
+        private int _lastReactionKind = VRVideoRules.REACTION_NONE;
+        private string _lastReactionKindRaw = "";
+        private string _roomChannel2Url = "";
+        private string _roomChannel2Title = "";
+
         // Preallocated buffers for zero-GC active voter counting
         private VRCPlayerApi[] _playerCache;
         private int[] _activePlayerIdCache;
@@ -345,10 +355,12 @@ namespace VRVideo
 
                 if (screenManager != null)
                 {
+                    bool effectiveAudioOnly = _localQualityMode == VRVideoRules.QUALITY_AUDIO_ONLY ||
+                        _syncedMediaType == VRVideoRules.MEDIA_AUDIO;
                     screenManager.SetPlaybackVisualState(
                         _activeBackend,
                         !_syncedPaused,
-                        _syncedMediaType == VRVideoRules.MEDIA_AUDIO,
+                        effectiveAudioOnly,
                         progress);
                 }
 
@@ -1086,6 +1098,82 @@ namespace VRVideo
         public int GetPendingWebRemoteLightshowPreset()
         {
             return _pendingWebRemoteLightshowPreset;
+        }
+
+        // ---- Local Per-Player Quality/Eco-Mode, Audience Reactions & Channel 2 API (v2.12.0) ----
+
+        public int GetLocalQualityMode()
+        {
+            return VRVideoRules.ClampQualityMode(_localQualityMode);
+        }
+
+        public void SetLocalQualityMode(int mode)
+        {
+            int clamped = VRVideoRules.ClampQualityMode(mode);
+            if (clamped == _localQualityMode)
+            {
+                return;
+            }
+
+            _localQualityMode = clamped;
+
+            if (screenManager != null)
+            {
+                bool effectiveAudioOnly = _localQualityMode == VRVideoRules.QUALITY_AUDIO_ONLY ||
+                    _syncedMediaType == VRVideoRules.MEDIA_AUDIO;
+                float duration = GetDuration();
+                float current = GetCurrentTime();
+                float progress = (duration > 0.01f && !float.IsInfinity(duration))
+                    ? Mathf.Clamp01(current / duration)
+                    : 0f;
+                screenManager.SetPlaybackVisualState(
+                    _activeBackend,
+                    IsPlaying(),
+                    effectiveAudioOnly,
+                    progress);
+            }
+
+            NotifyUiStateChanged();
+
+            if (_isReady || _isLoading)
+            {
+                VRCUrl activeUrl = ResolveEffectiveUrl();
+                string raw = activeUrl != null ? activeUrl.Get() : "";
+                if (VRVideoRules.IsRelayQualityUrl(raw))
+                {
+                    ReloadLocal();
+                }
+            }
+        }
+
+        public void CycleLocalQualityMode()
+        {
+            SetLocalQualityMode(VRVideoRules.CycleQualityMode(_localQualityMode));
+        }
+
+        public string GetEffectivePlaybackUrl()
+        {
+            return _activeEffectivePlaybackUrl != null ? _activeEffectivePlaybackUrl : "";
+        }
+
+        public int GetLastReactionKind()
+        {
+            return _lastReactionKind;
+        }
+
+        public string GetLastReactionKindRaw()
+        {
+            return _lastReactionKindRaw != null ? _lastReactionKindRaw : "";
+        }
+
+        public string GetRoomChannel2Url()
+        {
+            return _roomChannel2Url != null ? _roomChannel2Url : "";
+        }
+
+        public string GetRoomChannel2Title()
+        {
+            return _roomChannel2Title != null ? _roomChannel2Title : "";
         }
 
         public void MarkAbLoopPoint()
@@ -2459,6 +2547,41 @@ namespace VRVideo
                 }
             }
 
+            // Audience Reactions (live increment only; ignore initial bootstrap)
+            if (_syncedRemoteRoom != _lastReactionRoomId)
+            {
+                _lastReactionRoomId = _syncedRemoteRoom;
+                _lastHandledReactionSeq = -1;
+            }
+            int remoteReactionSeq = remoteClient.roomStateReactionSeq;
+            if (_lastHandledReactionSeq < 0 || remoteReactionSeq < _lastHandledReactionSeq)
+            {
+                _lastHandledReactionSeq = remoteReactionSeq;
+            }
+            else if (remoteReactionSeq > _lastHandledReactionSeq)
+            {
+                _lastHandledReactionSeq = remoteReactionSeq;
+                _lastReactionKindRaw = remoteClient.roomStateLastReactionKind != null
+                    ? remoteClient.roomStateLastReactionKind
+                    : "";
+                _lastReactionKind = VRVideoRules.ParseAudienceReactionKind(_lastReactionKindRaw);
+                NotifyCreatorEvent("OnVRVideoAudienceReactionReceived");
+            }
+
+            // Secondary Screen Channel 2 feed
+            string nextCh2Url = remoteClient.roomStateChannel2Url != null ? remoteClient.roomStateChannel2Url : "";
+            string nextCh2Title = remoteClient.roomStateChannel2Title != null ? remoteClient.roomStateChannel2Title : "";
+            if (nextCh2Url != _roomChannel2Url || nextCh2Title != _roomChannel2Title)
+            {
+                _roomChannel2Url = nextCh2Url;
+                _roomChannel2Title = nextCh2Title;
+                if (screenManager != null)
+                {
+                    screenManager.SetChannel2Configured(!string.IsNullOrEmpty(_roomChannel2Url));
+                }
+                NotifyCreatorEvent("OnVRVideoChannel2Changed");
+            }
+
             ApplyIdleBrandingLocally();
             EvaluateLobbyShutdownAndModerationEvents(true);
             NotifyUiStateChanged();
@@ -2545,6 +2668,17 @@ namespace VRVideo
                 _activeBackend,
                 _activeFallbackSlot,
                 _activeFallbackIsServerList);
+
+            if (screenManager != null)
+            {
+                bool effectiveAudioOnly = _localQualityMode == VRVideoRules.QUALITY_AUDIO_ONLY ||
+                    _syncedMediaType == VRVideoRules.MEDIA_AUDIO;
+                screenManager.SetPlaybackVisualState(
+                    _activeBackend,
+                    !_syncedPaused,
+                    effectiveAudioOnly,
+                    0f);
+            }
 
             ApplyLoopLocally();
             if (_syncedPaused)
@@ -3992,6 +4126,23 @@ namespace VRVideo
             if (_syncedRemoteRoom != _localRemoteRoom)
             {
                 _localRemoteRoom = _syncedRemoteRoom;
+                _lastReactionRoomId = _syncedRemoteRoom;
+                _lastHandledReactionSeq = -1;
+                if (_syncedRemoteRoom < 0)
+                {
+                    _lastReactionKind = VRVideoRules.REACTION_NONE;
+                    _lastReactionKindRaw = "";
+                    if (!string.IsNullOrEmpty(_roomChannel2Url) || !string.IsNullOrEmpty(_roomChannel2Title))
+                    {
+                        _roomChannel2Url = "";
+                        _roomChannel2Title = "";
+                        if (screenManager != null)
+                        {
+                            screenManager.SetChannel2Configured(false);
+                        }
+                        NotifyCreatorEvent("OnVRVideoChannel2Changed");
+                    }
+                }
 
                 if (remoteClient != null && (_syncedRemoteRoom < 0 || remoteClient.roomStateId != _syncedRemoteRoom))
                 {
@@ -4392,9 +4543,13 @@ namespace VRVideo
                 _syncedPlaybackNonce,
                 _syncedResolvedFallbackNonce);
 
+            int effectiveMediaTypeForBackend = (_localQualityMode == VRVideoRules.QUALITY_AUDIO_ONLY)
+                ? VRVideoRules.MEDIA_AUDIO
+                : _syncedMediaType;
+
             int chosenBackend = VRVideoRules.ResolveBackend(
                 effectiveBackendRequest,
-                _syncedMediaType,
+                effectiveMediaTypeForBackend,
                 targetUrl.Get(),
                 platformDefault,
                 remoteClient != null ? remoteClient.domainOverrideKeys : null,
@@ -4477,6 +4632,8 @@ namespace VRVideo
             }
 
             ApplyLoopLocally();
+            string rawUrl = targetUrl != null ? targetUrl.Get() : "";
+            _activeEffectivePlaybackUrl = VRVideoRules.AppendRelayQualityQuery(rawUrl, _localQualityMode);
             _lastLoadUrlTime = Time.realtimeSinceStartup;
             _activePlayer.LoadURL(targetUrl);
         }

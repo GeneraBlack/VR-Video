@@ -303,6 +303,12 @@ namespace VRVideo
         [HideInInspector] public bool roomShutdown = false;
         [HideInInspector] public string roomShutdownReason = "";
 
+        // Additive Audience Reactions & Secondary Channel 2 feed (v2.12.0, Protocol v1)
+        [HideInInspector] public int roomStateReactionSeq = 0;
+        [HideInInspector] public string roomStateLastReactionKind = "";
+        [HideInInspector] public string roomStateChannel2Url = "";
+        [HideInInspector] public string roomStateChannel2Title = "";
+
         // Active track subtitle cues (parsed from /api/v1/subs/{slot}.json, /api/v1/server-lists/subs/{slot}.json, or /api/v1/dyn/subs/{slot}.json)
         [HideInInspector] public string activeSubLang = "";
         [HideInInspector] public int activeSubSlot = -1;
@@ -1028,6 +1034,10 @@ namespace VRVideo
             roomBroadcastText = "";
             roomShutdown = false;
             roomShutdownReason = "";
+            roomStateReactionSeq = 0;
+            roomStateLastReactionKind = "";
+            roomStateChannel2Url = "";
+            roomStateChannel2Title = "";
         }
 
         // ---- Public Image-Download Request APIs (Routed Through 5.2s Image Queue) ----
@@ -2759,6 +2769,10 @@ namespace VRVideo
             string nextMaintMsg = nextMaintActive
                 ? VRVideoRules.TrimSyncedTitle(ReadString(root, "maintenanceMessage", ""), 240)
                 : "";
+            int reactionSeq = ReadInt(root, "reactionSeq", 0, 0, 2000000000);
+            string lastReactionKind = ReadString(root, "lastReactionKind", "").Trim();
+            string channel2Url = ReadString(root, "channel2Url", "").Trim();
+            string channel2Title = VRVideoRules.TrimSyncedTitle(ReadString(root, "channel2Title", ""), 80);
 
             DataToken itemsTok;
             if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
@@ -2873,6 +2887,10 @@ namespace VRVideo
             roomBroadcastText = broadcastText;
             roomShutdown = rShutdown;
             roomShutdownReason = rShutdownReason;
+            roomStateReactionSeq = reactionSeq;
+            roomStateLastReactionKind = lastReactionKind;
+            roomStateChannel2Url = channel2Url;
+            roomStateChannel2Title = channel2Title;
             bool prevMaintActive = remoteMaintenanceActive;
             remoteMaintenanceActive = nextMaintActive;
             remoteMaintenanceMessage = nextMaintMsg;

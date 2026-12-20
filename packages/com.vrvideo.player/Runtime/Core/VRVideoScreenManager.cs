@@ -29,6 +29,9 @@ namespace VRVideo
 
         public const int VIS_MODE_COUNT = 5;
 
+        public const int SECONDARY_MODE_MIRROR_MAIN = 0;
+        public const int SECONDARY_MODE_CHANNEL2_WHEN_CONFIGURED = 1;
+
         [Header("Target World Screens")]
         [Tooltip("All display MeshRenderers sharing this player (using VRVideo/ScreenVisualizer shader).")]
         public Renderer[] screenRenderers;
@@ -42,6 +45,9 @@ namespace VRVideo
 
         [Tooltip("Per-secondary-screen aspect override (-1 inherits main screen aspect, 0..5 overrides: Auto/16:9/21:9/4:3/9:16/Fill).")]
         public int[] secondaryScreenAspectModes;
+
+        [Tooltip("Secondary screen routing mode: 0 = MirrorMain (default), 1 = Channel2WhenConfigured.")]
+        public int secondaryChannelMode = 0;
 
         [Header("Video Texture Sources")]
         [Tooltip("RenderTexture assigned to VRCUnityVideoPlayer.targetTexture.")]
@@ -103,6 +109,9 @@ namespace VRVideo
         private float _brightness = 1.0f;
         private float _gamma = 1.0f;
         private int _visualizerMode = 0;
+        private bool _hasChannel2Override = false;
+        private Texture _channel2Texture;
+        private bool _channel2Configured = false;
 
         private int _propMainTex;
         private int _propMainTexST;
@@ -196,6 +205,51 @@ namespace VRVideo
         public bool IsPlaying()
         {
             return _isPlaying;
+        }
+
+        public bool IsExplicitAudioOnly()
+        {
+            return _explicitAudioOnly;
+        }
+
+        public void SetChannel2Configured(bool configured)
+        {
+            EnsureInitialized();
+            _channel2Configured = configured;
+            _dirty = true;
+        }
+
+        public void SetChannel2Texture(Texture tex)
+        {
+            EnsureInitialized();
+            _channel2Texture = tex;
+            _hasChannel2Override = tex != null;
+            if (tex != null)
+            {
+                _channel2Configured = true;
+            }
+            _dirty = true;
+        }
+
+        public void ClearChannel2Texture()
+        {
+            EnsureInitialized();
+            _channel2Texture = null;
+            _hasChannel2Override = false;
+            _channel2Configured = false;
+            _dirty = true;
+        }
+
+        public bool IsChannel2Configured()
+        {
+            return _channel2Configured;
+        }
+
+        public bool IsSecondaryChannel2Active()
+        {
+            return secondaryChannelMode == SECONDARY_MODE_CHANNEL2_WHEN_CONFIGURED &&
+                   _hasChannel2Override &&
+                   _channel2Texture != null;
         }
 
         public bool HasVisualizerOnlyRenderers()
@@ -617,6 +671,7 @@ namespace VRVideo
 
             if (secondaryScreens != null)
             {
+                bool useChannel2 = IsSecondaryChannel2Active();
                 for (int i = 0; i < secondaryScreens.Length; i++)
                 {
                     Renderer sr = secondaryScreens[i];
@@ -627,28 +682,49 @@ namespace VRVideo
                     int effectiveAspect = GetEffectiveSecondaryAspectMode(i);
 
                     sr.GetPropertyBlock(_mpb);
-                    if (activeTex != null)
+                    if (useChannel2)
                     {
-                        _mpb.SetTexture(_propMainTex, activeTex);
+                        _mpb.SetTexture(_propMainTex, _channel2Texture);
+                        _mpb.SetFloat(_propHasCoverTex, 0f);
+                        _mpb.SetFloat(_propHasIdleTex, 0f);
+                        _mpb.SetVector(_propIdleBrandingST, new Vector4(1f, 1f, 0f, 0f));
+                        _mpb.SetFloat(_propIsAvPro, 0f);
+                        _mpb.SetVector(_propAvProTexST, new Vector4(1f, 1f, 0f, 0f));
+                        _mpb.SetFloat(_propScreenAspect, screenAspect);
+                        _mpb.SetFloat(_propVisualizerMix, 0f);
+                        _mpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
+                        _mpb.SetFloat(_propStereoMode, (float)STEREO_2D);
+                        _mpb.SetFloat(_propAspectMode, (float)effectiveAspect);
+                        _mpb.SetFloat(_propBrightness, _brightness);
+                        _mpb.SetFloat(_propGamma, _gamma);
+                        _mpb.SetFloat(_propIsPlaying, 1f);
+                        _mpb.SetFloat(_propProgress, 0f);
                     }
-                    if (hasCover)
+                    else
                     {
-                        _mpb.SetTexture(_propCoverTex, _coverTexture);
+                        if (activeTex != null)
+                        {
+                            _mpb.SetTexture(_propMainTex, activeTex);
+                        }
+                        if (hasCover)
+                        {
+                            _mpb.SetTexture(_propCoverTex, _coverTexture);
+                        }
+                        _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
+                        _mpb.SetFloat(_propHasIdleTex, hasIdleTexFlag);
+                        _mpb.SetVector(_propIdleBrandingST, idleBrandingSt);
+                        _mpb.SetFloat(_propIsAvPro, isAvProFlag);
+                        _mpb.SetVector(_propAvProTexST, avProTexSt);
+                        _mpb.SetFloat(_propScreenAspect, screenAspect);
+                        _mpb.SetFloat(_propVisualizerMix, _currentVisualizerMix);
+                        _mpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
+                        _mpb.SetFloat(_propStereoMode, (float)_stereoMode);
+                        _mpb.SetFloat(_propAspectMode, (float)effectiveAspect);
+                        _mpb.SetFloat(_propBrightness, _brightness);
+                        _mpb.SetFloat(_propGamma, _gamma);
+                        _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
+                        _mpb.SetFloat(_propProgress, _playbackProgress);
                     }
-                    _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
-                    _mpb.SetFloat(_propHasIdleTex, hasIdleTexFlag);
-                    _mpb.SetVector(_propIdleBrandingST, idleBrandingSt);
-                    _mpb.SetFloat(_propIsAvPro, isAvProFlag);
-                    _mpb.SetVector(_propAvProTexST, avProTexSt);
-                    _mpb.SetFloat(_propScreenAspect, screenAspect);
-                    _mpb.SetFloat(_propVisualizerMix, _currentVisualizerMix);
-                    _mpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
-                    _mpb.SetFloat(_propStereoMode, (float)_stereoMode);
-                    _mpb.SetFloat(_propAspectMode, (float)effectiveAspect);
-                    _mpb.SetFloat(_propBrightness, _brightness);
-                    _mpb.SetFloat(_propGamma, _gamma);
-                    _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
-                    _mpb.SetFloat(_propProgress, _playbackProgress);
                     sr.SetPropertyBlock(_mpb);
                 }
             }

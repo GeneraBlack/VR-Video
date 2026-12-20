@@ -23,6 +23,7 @@ namespace VRVideo
         private const int BRIGHTNESS_STEP_COUNT = 4;
 
         private const float INTENSITY_FADE_SPEED = 3.5f;
+        private const float REACTION_BURST_DURATION = 0.6f;
 
         [Header("Connected Subsystems")]
         [Tooltip("Optional VRVideoPlayerCore for automatic cinema dimming vs audio club energy.")]
@@ -82,6 +83,7 @@ namespace VRVideo
         private bool _isActive = false;
         private bool _pendingOwnershipSerialization = false;
         private bool _pendingRetryScheduled = false;
+        private float _reactionBurstTimer = 0f;
 
         private int _propClubIntensity;
         private int _propClubMode;
@@ -111,12 +113,34 @@ namespace VRVideo
             }
 
             // Fast zero-CPU exit when lightshow is turned Off or local brightness is Off and settled
-            if (!_isActive && !_shaderDirty && _headsParked)
+            if (!_isActive && !_shaderDirty && _headsParked && _reactionBurstTimer <= 0f)
             {
                 return;
             }
 
             float now = Time.time;
+            int preset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            bool burstAllowed = !_localStrobeSafe &&
+                                _localBrightnessStep != BRIGHTNESS_STEP_OFF &&
+                                preset != VRVideoRules.LIGHTSHOW_OFF;
+            if (_reactionBurstTimer > 0f)
+            {
+                if (!burstAllowed)
+                {
+                    _reactionBurstTimer = 0f;
+                    _shaderDirty = true;
+                }
+                else
+                {
+                    _reactionBurstTimer -= Time.deltaTime;
+                    if (_reactionBurstTimer < 0f)
+                    {
+                        _reactionBurstTimer = 0f;
+                    }
+                    _shaderDirty = true;
+                }
+            }
+
             bool fading = !Mathf.Approximately(_currentIntensity, _targetIntensity);
             if (fading)
             {
@@ -137,7 +161,6 @@ namespace VRVideo
                 _shaderDirty = false;
             }
 
-            int preset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
             bool turnedOff = preset == VRVideoRules.LIGHTSHOW_OFF ||
                              _localBrightnessStep == BRIGHTNESS_STEP_OFF ||
                              (_targetIntensity <= 0.001f && _currentIntensity <= 0.001f);
@@ -247,6 +270,22 @@ namespace VRVideo
             RefreshLighting();
         }
 
+        public void OnVRVideoAudienceReactionReceived()
+        {
+            EnsureInitialized();
+            int preset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            if (_localStrobeSafe ||
+                _localBrightnessStep == BRIGHTNESS_STEP_OFF ||
+                preset == VRVideoRules.LIGHTSHOW_OFF)
+            {
+                _reactionBurstTimer = 0f;
+                return;
+            }
+
+            _reactionBurstTimer = REACTION_BURST_DURATION;
+            _shaderDirty = true;
+        }
+
         // ---- Public UI & Trigger API ----
 
         public void CyclePreset()
@@ -290,6 +329,10 @@ namespace VRVideo
         {
             EnsureInitialized();
             _localStrobeSafe = !_localStrobeSafe;
+            if (_localStrobeSafe)
+            {
+                _reactionBurstTimer = 0f;
+            }
             _shaderDirty = true;
             UpdateStatusLabels();
             if (!_isActive)
@@ -303,6 +346,10 @@ namespace VRVideo
         {
             EnsureInitialized();
             _localBrightnessStep = (_localBrightnessStep + 1) % BRIGHTNESS_STEP_COUNT;
+            if (_localBrightnessStep == BRIGHTNESS_STEP_OFF)
+            {
+                _reactionBurstTimer = 0f;
+            }
             RefreshLighting();
         }
 
@@ -425,6 +472,10 @@ namespace VRVideo
             if (instant || explicitOff)
             {
                 _currentIntensity = explicitOff ? 0f : _targetIntensity;
+                if (explicitOff)
+                {
+                    _reactionBurstTimer = 0f;
+                }
             }
 
             bool shouldBeActive = !explicitOff &&
@@ -526,6 +577,30 @@ namespace VRVideo
             _headsParked = forcePark || preset == VRVideoRules.LIGHTSHOW_OFF;
         }
 
+        private float GetReactionBurst01()
+        {
+            int preset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            if (_localStrobeSafe ||
+                _localBrightnessStep == BRIGHTNESS_STEP_OFF ||
+                preset == VRVideoRules.LIGHTSHOW_OFF ||
+                _reactionBurstTimer <= 0f)
+            {
+                return 0f;
+            }
+            return Mathf.Clamp01(_reactionBurstTimer / REACTION_BURST_DURATION);
+        }
+
+        private Color GetReactionAccentColor()
+        {
+            int kind = core != null ? core.GetLastReactionKind() : VRVideoRules.REACTION_NONE;
+            if (kind == VRVideoRules.REACTION_APPLAUSE) return new Color(1.00f, 0.84f, 0.28f, 1.0f);
+            if (kind == VRVideoRules.REACTION_HEART) return new Color(1.00f, 0.25f, 0.58f, 1.0f);
+            if (kind == VRVideoRules.REACTION_STAR) return new Color(0.25f, 0.88f, 1.00f, 1.0f);
+            if (kind == VRVideoRules.REACTION_FIRE) return new Color(1.00f, 0.45f, 0.12f, 1.0f);
+            if (kind == VRVideoRules.REACTION_CHEER) return new Color(0.22f, 0.95f, 0.62f, 1.0f);
+            return Color.Lerp(colorA, Color.white, 0.35f);
+        }
+
         private void ApplyAllShaders()
         {
             if (_mpb == null)
@@ -534,17 +609,29 @@ namespace VRVideo
             }
 
             int preset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            float brightnessMult = GetBrightnessMultiplierForStep(_localBrightnessStep);
+            float burst01 = GetReactionBurst01();
+            float burstBoost = burst01 * 0.35f * brightnessMult;
             float effectiveIntensity = (preset == VRVideoRules.LIGHTSHOW_OFF || _localBrightnessStep == BRIGHTNESS_STEP_OFF)
                 ? 0f
-                : Mathf.Clamp(_currentIntensity, 0f, 2.0f);
+                : Mathf.Clamp(_currentIntensity + burstBoost, 0f, 2.0f);
             float modeFloat = (float)preset;
             float strobeSafeFloat = _localStrobeSafe ? 1.0f : 0.0f;
             float clampedSpeed = Mathf.Clamp(baseSpeed, 0.1f, 4.0f);
 
-            PushClubGroup(beamRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, true);
-            PushClubGroup(laserRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, false);
-            PushClubGroup(ledBarRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, false);
-            PushClubGroup(dancefloorRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, false);
+            Color effColorA = colorA;
+            Color effColorB = colorB;
+            if (burst01 > 0f)
+            {
+                Color accent = GetReactionAccentColor();
+                effColorA = Color.Lerp(colorA, accent, burst01 * 0.55f);
+                effColorB = Color.Lerp(colorB, accent, burst01 * 0.45f);
+            }
+
+            PushClubGroup(beamRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, effColorA, effColorB, true);
+            PushClubGroup(laserRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, effColorA, effColorB, false);
+            PushClubGroup(ledBarRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, effColorA, effColorB, false);
+            PushClubGroup(dancefloorRenderers, effectiveIntensity, modeFloat, strobeSafeFloat, clampedSpeed, effColorA, effColorB, false);
             ApplyFixtureLensEmission(Time.time);
         }
 
@@ -554,6 +641,8 @@ namespace VRVideo
             float modeFloat,
             float strobeSafeFloat,
             float speed,
+            Color activeColorA,
+            Color activeColorB,
             bool useMovingHeadPhases)
         {
             if (renderers == null || renderers.Length == 0)
@@ -572,8 +661,8 @@ namespace VRVideo
                 _mpb.SetFloat(_propClubMode, modeFloat);
                 _mpb.SetFloat(_propStrobeSafe, strobeSafeFloat);
                 _mpb.SetFloat(_propPhaseOffset, phase);
-                _mpb.SetColor(_propColorA, colorA);
-                _mpb.SetColor(_propColorB, colorB);
+                _mpb.SetColor(_propColorA, activeColorA);
+                _mpb.SetColor(_propColorB, activeColorB);
                 _mpb.SetFloat(_propSpeed, speed);
                 r.SetPropertyBlock(_mpb);
             }
@@ -587,10 +676,22 @@ namespace VRVideo
             }
 
             int preset = VRVideoRules.ClampLightshowPreset(_syncedPreset);
+            float brightnessMult = GetBrightnessMultiplierForStep(_localBrightnessStep);
+            float burst01 = GetReactionBurst01();
+            float burstBoost = burst01 * 0.35f * brightnessMult;
             float effective = (preset == VRVideoRules.LIGHTSHOW_OFF || _localBrightnessStep == BRIGHTNESS_STEP_OFF)
                 ? 0f
-                : Mathf.Clamp(_currentIntensity, 0f, 2.0f);
+                : Mathf.Clamp(_currentIntensity + burstBoost, 0f, 2.0f);
             float speed = Mathf.Clamp(baseSpeed, 0.1f, 4.0f);
+
+            Color effColorA = colorA;
+            Color effColorB = colorB;
+            if (burst01 > 0f)
+            {
+                Color accent = GetReactionAccentColor();
+                effColorA = Color.Lerp(colorA, accent, burst01 * 0.55f);
+                effColorB = Color.Lerp(colorB, accent, burst01 * 0.45f);
+            }
 
             for (int i = 0; i < fixtureLensRenderers.Length; i++)
             {
@@ -602,7 +703,7 @@ namespace VRVideo
                 {
                     float phase = GetFixturePhase(i);
                     float mix = 0.5f + 0.5f * Mathf.Sin(now * speed * 0.85f + phase);
-                    Color tint = Color.Lerp(colorA, colorB, mix);
+                    Color tint = Color.Lerp(effColorA, effColorB, mix);
                     float gain = effective * (_localStrobeSafe ? 1.15f : 1.55f);
                     emission = new Color(tint.r * gain, tint.g * gain, tint.b * gain, 1.0f);
                 }
