@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import quote, urlencode, urlparse
 
 from .models import Platform, ServerSettings
-from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
+from .security import DnsResolver, LIVE_STREAM_SCHEMES, UnsafeUrlError, validate_external_url_async
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ HLS_READY_TIMEOUT_SECONDS = 20.0
 HLS_ACQUIRE_TIMEOUT_SECONDS = 1.0
 DEFAULT_MAX_JOB_RUNTIME_SECONDS = 3600.0
 SAFE_FFMPEG_PROTOCOL_WHITELIST = "http,https,tcp,tls,crypto"
-SAFE_FFMPEG_LIVE_PROTOCOL_WHITELIST = "http,https,rtmp,rtmps,rtmpt,rtmpts,rtsp,rtsps,rtp,udp,tcp,tls,crypto"
+SAFE_FFMPEG_LIVE_PROTOCOL_WHITELIST = "http,https,rtmp,rtmps,rtmpt,rtmpts,rtsp,rtsps,srt,mms,mmsh,rtp,udp,tcp,tls,crypto"
 SAFE_FFMPEG_RW_TIMEOUT_US = "15000000"
 LIVE_HLS_SEGMENT_SECONDS = 2
 LIVE_HLS_LIST_SIZE = 6
@@ -49,13 +49,33 @@ COMPATIBLE_MOBILE_CONTAINERS: frozenset[str] = frozenset({"mp4", "mov", "m4v", "
 SAFE_STATIC_AUDIO_CONTAINERS: frozenset[str] = frozenset({"mp3", "m4a", "aac", "mp4"})
 SAFE_STATIC_AUDIO_CODECS: frozenset[str] = frozenset({"mp3", "aac", "mp4a", ""})
 INCOMPATIBLE_CONTAINERS: frozenset[str] = frozenset(
-    {"mkv", "matroska", "avi", "wmv", "flv", "ts", "mpegts", "webm", "ogv", "ogg"}
+    {"mkv", "matroska", "avi", "wmv", "flv", "ts", "mpegts", "webm", "ogv", "ogg", "3gp", "mka", "wma", "aiff", "asf"}
 )
 INCOMPATIBLE_VIDEO_CODECS: frozenset[str] = frozenset(
     {"hevc", "h265", "vp9", "vp8", "av1", "mpeg2video", "mpeg4", "vc1", "wmv3", "theora"}
 )
 INCOMPATIBLE_AUDIO_CODECS: frozenset[str] = frozenset(
-    {"ac3", "eac3", "dts", "dca", "truehd", "mlp", "flac", "vorbis", "opus", "pcm_s16le", "pcm_s24le", "pcm_s32le"}
+    {
+        "ac3",
+        "eac3",
+        "dts",
+        "dca",
+        "truehd",
+        "mlp",
+        "flac",
+        "vorbis",
+        "opus",
+        "pcm_s16le",
+        "pcm_s24le",
+        "pcm_s32le",
+        "pcm_s16be",
+        "pcm_s24be",
+        "wmav1",
+        "wmav2",
+        "wmalossless",
+        "wmavoice",
+        "alac",
+    }
 )
 
 _SAFE_JOB_KEY_RE = re.compile(r"^[a-f0-9]{16,64}$")
@@ -212,7 +232,11 @@ def _container_tokens(container: str) -> set[str]:
 def is_mobile_compatible_probe(probe: MediaProbeResult, *, max_height: int = 1080) -> bool:
     """Return True if a probed stream can play on Quest/Android/iOS with 0% CPU passthrough."""
     tokens = _container_tokens(probe.container)
-    if tokens & INCOMPATIBLE_CONTAINERS:
+    incompat_tokens = tokens & INCOMPATIBLE_CONTAINERS
+    if tokens & COMPATIBLE_MOBILE_CONTAINERS:
+        # ffprobe reports all MP4/MOV/M4A files as "mov,mp4,m4a,3gp,3g2,mj2"
+        incompat_tokens.discard("3gp")
+    if incompat_tokens:
         return False
     if tokens and not (tokens & COMPATIBLE_MOBILE_CONTAINERS):
         return False
@@ -380,7 +404,10 @@ def decide_jellyfin_mobile_strategy(
 
     if platform in ("android", "ios"):
         tokens = _container_tokens(container)
-        if tokens & INCOMPATIBLE_CONTAINERS:
+        incompat_tokens = tokens & INCOMPATIBLE_CONTAINERS
+        if tokens & COMPATIBLE_MOBILE_CONTAINERS:
+            incompat_tokens.discard("3gp")
+        if incompat_tokens:
             reasons.append(f"container:{container}")
         if vcodec and (vcodec in INCOMPATIBLE_VIDEO_CODECS or vcodec not in COMPATIBLE_MOBILE_VIDEO_CODECS):
             reasons.append(f"vcodec:{vcodec}")
@@ -630,7 +657,7 @@ class TranscodeManager:
         parsed = urlparse(validated_url)
         scheme = parsed.scheme.lower()
         path_low = (parsed.path or "").lower()
-        is_live_proto = scheme in ("rtsp", "rtsps", "rtmp", "rtmps")
+        is_live_proto = scheme in LIVE_STREAM_SCHEMES
         is_ts_path = path_low.endswith((".ts", ".m2ts", ".mts"))
         use_live_wl = allow_live_schemes or is_live_proto or is_ts_path
         whitelist = SAFE_FFMPEG_LIVE_PROTOCOL_WHITELIST if use_live_wl else SAFE_FFMPEG_PROTOCOL_WHITELIST
@@ -1041,6 +1068,8 @@ class TranscodeManager:
                     str(HLS_SEGMENT_SECONDS),
                     "-hls_list_size",
                     "0",
+                    "-hls_playlist_type",
+                    "vod",
                     "-hls_segment_filename",
                     seg_pattern,
                     playlist_path,
@@ -1298,11 +1327,12 @@ class TranscodeManager:
         *,
         target_height: int = DEFAULT_TARGET_HEIGHT,
         is_ts_source: bool = False,
+        is_dash_source: bool = False,
         settings: ServerSettings | None = None,
         wait_for_playlist_seconds: float = HLS_READY_TIMEOUT_SECONDS,
         acquire_timeout_seconds: float = HLS_ACQUIRE_TIMEOUT_SECONDS,
     ) -> TranscodeJob:
-        """Start or reuse a live rolling HLS restream (or VOD HLS for finite `.ts` files)."""
+        """Start or reuse a live rolling HLS restream (or VOD HLS for finite `.ts`/`.mpd` files)."""
         active_settings = settings or ServerSettings()
         try:
             validated = await validate_external_url_async(
@@ -1335,7 +1365,10 @@ class TranscodeManager:
         is_ts_vod_candidate = scheme in ("http", "https") and (
             is_ts_source or path_low.endswith((".ts", ".m2ts", ".mts"))
         )
-        is_vod = bool(is_ts_vod_candidate and probe is not None and probe.duration > 0.0)
+        is_dash_vod_candidate = scheme in ("http", "https") and (
+            is_dash_source or path_low.endswith(".mpd") or "/manifest(format=mpd" in validated.lower()
+        )
+        is_vod = bool((is_ts_vod_candidate or is_dash_vod_candidate) and probe is not None and probe.duration > 0.0)
 
         job_key = self.compute_live_restream_job_key(
             validated,

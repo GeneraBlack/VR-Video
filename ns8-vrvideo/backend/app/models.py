@@ -17,7 +17,20 @@ PreferredBackend = Literal["auto", "avpro", "unity"]
 PreferredAudioLang = Literal["auto", "deu", "eng"]
 MediaType = Literal["video", "audio", "live"]
 PlaylistKind = Literal["playlist", "live", "radio"]
-ServerListKind = Literal["jellyfin", "plex", "subsonic", "json_catalog", "m3u_catalog", "manual"]
+ServerListKind = Literal[
+    "jellyfin",
+    "plex",
+    "subsonic",
+    "json_catalog",
+    "m3u_catalog",
+    "rss_feed",
+    "archive_org",
+    "http_index",
+    "peertube",
+    "funkwhale",
+    "xtream",
+    "manual",
+]
 RoomBrandingMode = Literal["global", "custom", "none"]
 BrandingLayout = Literal["single", "atlas2048"]
 BrandingSlotName = Literal["logo", "poster", "banner"]
@@ -71,7 +84,14 @@ DEFAULT_AUDIO_EXTENSIONS: list[str] = [
     ".aac",
     ".m4a",
     ".opus",
+    ".wma",
+    ".alac",
+    ".aiff",
+    ".aif",
+    ".mka",
 ]
+
+DEFAULT_SUBTITLE_EXTENSIONS: tuple[str, ...] = (".vtt", ".srt", ".ass", ".ssa")
 
 
 def utc_now_iso() -> str:
@@ -396,6 +416,7 @@ class ResolvedSlotTarget(BaseModel):
     sourceId: str = ""
     thumbnailUrl: str = ""
     hasSubtitles: bool = False
+    subtitleUrl: str = ""
     jellyfinItemId: str = ""
     jellyfinBaseUrl: str = ""
     jellyfinApiKey: str = ""
@@ -411,6 +432,7 @@ class ServerListEntrySource(BaseModel):
     preferredBackend: PreferredBackend = "auto"
     thumbnailUrl: str = ""
     hasSubtitles: bool = False
+    subtitleUrl: str = ""
     jellyfinItemId: str = ""
     jellyfinBaseUrl: str = ""
     jellyfinApiKey: str = ""
@@ -502,6 +524,7 @@ class ServerListItem(BaseModel):
     sourceUrl: str = Field(default="", max_length=2048)
     hasThumbnail: bool = False
     hasSubtitles: bool = False
+    subtitleUrl: str = Field(default="", max_length=2048)
     seriesName: str = ""
     seasonNumber: int = 0
     episodeNumber: int = 0
@@ -530,6 +553,7 @@ class ResolvedServerListTarget(BaseModel):
     preferredBackend: PreferredBackend = "auto"
     thumbnailUrl: str = ""
     hasSubtitles: bool = False
+    subtitleUrl: str = ""
     jellyfinItemId: str = ""
     jellyfinBaseUrl: str = ""
     jellyfinApiKey: str = ""

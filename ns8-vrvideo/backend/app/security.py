@@ -61,7 +61,17 @@ def _domain_matches(hostname: str, pattern: str) -> bool:
     return host == pat or host.endswith(f".{pat}")
 
 
-LIVE_STREAM_SCHEMES: tuple[str, ...] = ("rtsp", "rtsps", "rtmp", "rtmps")
+LIVE_STREAM_SCHEMES: tuple[str, ...] = (
+    "rtsp",
+    "rtsps",
+    "rtmp",
+    "rtmps",
+    "srt",
+    "udp",
+    "rtp",
+    "mms",
+    "mmsh",
+)
 ALLOWED_HTTP_SCHEMES: tuple[str, ...] = ("http", "https")
 ALLOWED_LIVE_SCHEMES: tuple[str, ...] = (*ALLOWED_HTTP_SCHEMES, *LIVE_STREAM_SCHEMES)
 

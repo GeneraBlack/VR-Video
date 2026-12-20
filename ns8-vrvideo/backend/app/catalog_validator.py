@@ -59,7 +59,7 @@ _SUBSONIC_AUTH_KEYS: frozenset[str] = frozenset({"u", "t", "s", "p"})
 SourceValidationStatus = Literal["waiting", "passed", "failed"]
 VALID_REPORT_STATUSES: tuple[str, ...] = ("failed", "passed", "waiting", "all")
 VALID_REPORT_FORMATS: tuple[str, ...] = ("markdown", "csv", "json")
-_PRIVATE_SERVER_KINDS: frozenset[str] = frozenset({"jellyfin", "plex", "subsonic"})
+_PRIVATE_SERVER_KINDS: frozenset[str] = frozenset({"jellyfin", "plex", "subsonic", "xtream"})
 _STATUS_SORT_ORDER: dict[str, int] = {"failed": 0, "waiting": 1, "passed": 2}
 _REPORT_MIME_TYPES: dict[str, str] = {
     "markdown": "text/markdown; charset=utf-8",
@@ -133,7 +133,12 @@ def canonicalize_validation_url(url: str) -> str:
         is_subsonic_rest = "/rest/" in path.lower() and (
             "u" in lower_keys and ("t" in lower_keys or "p" in lower_keys)
         )
-        redact_keys = _REDACTED_QUERY_KEYS | (_SUBSONIC_AUTH_KEYS if is_subsonic_rest else frozenset())
+        has_user_pass_query = "username" in lower_keys and "password" in lower_keys
+        redact_keys = (
+            _REDACTED_QUERY_KEYS
+            | (_SUBSONIC_AUTH_KEYS if is_subsonic_rest else frozenset())
+            | ({"username"} if has_user_pass_query else frozenset())
+        )
         kept = [(k, v) for k, v in params if k.lower() not in redact_keys]
         query_str = urlencode(kept, doseq=True)
     return urlunsplit((scheme, netloc, path, query_str, ""))[:2048]
@@ -1119,12 +1124,16 @@ class CatalogSourceValidator:
                 "Web Radio (24/7)" if entry_list_id == "web-radio" else entry_list_id
             )
             checked_at = float(rec.checked_at) if rec is not None else 0.0
+            if target.source_kind == "xtream":
+                reported_url = ""
+            else:
+                reported_url = canonicalize_validation_url(target.url)
             entries.append(
                 {
                     "listId": entry_list_id,
                     "listTitle": entry_list_title,
                     "title": target.title,
-                    "url": canonicalize_validation_url(target.url),
+                    "url": reported_url,
                     "mediaType": target.media_type,
                     "sourceKind": target.source_kind,
                     "status": entry_status,
@@ -1452,7 +1461,7 @@ class CatalogSourceValidator:
             or ("/audio/" in url_path_low and ("/universal" in url_path_low or "/stream" in url_path_low))
         )
         needs_resolve = (
-            target.source_kind not in ("jellyfin", "plex", "subsonic")
+            target.source_kind not in _PRIVATE_SERVER_KINDS
             and not is_direct_media_url(validated, settings.defaults.audioExtensions)
             and not is_media_server_direct
         )

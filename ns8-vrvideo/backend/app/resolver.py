@@ -26,12 +26,78 @@ from .models import (
     PlaylistEntrySource,
     ServerSettings,
 )
-from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
+from .security import DnsResolver, LIVE_STREAM_SCHEMES, UnsafeUrlError, validate_external_url_async
 from .updater import YtdlpUpdater
 
 logger = logging.getLogger(__name__)
 
 DIRECT_VIDEO_EXTENSIONS = (".mp4", ".m4v", ".webm", ".m3u8")
+EXTENDED_VIDEO_EXTENSIONS = (
+    ".mp4",
+    ".m4v",
+    ".webm",
+    ".mkv",
+    ".mov",
+    ".avi",
+    ".flv",
+    ".wmv",
+    ".ogv",
+    ".3gp",
+    ".m3u8",
+    ".mpd",
+)
+_VIDEO_CONTENT_TYPES: dict[str, str] = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".webm": "video/webm",
+    ".mkv": "video/x-matroska",
+    ".mov": "video/quicktime",
+    ".avi": "video/x-msvideo",
+    ".flv": "video/x-flv",
+    ".wmv": "video/x-ms-wmv",
+    ".ogv": "video/ogg",
+    ".3gp": "video/3gpp",
+}
+_AUDIO_CONTENT_TYPES: dict[str, str] = {
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".alac": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".wav": "audio/wav",
+    ".flac": "audio/flac",
+    ".aac": "audio/aac",
+    ".wma": "audio/x-ms-wma",
+    ".aiff": "audio/aiff",
+    ".aif": "audio/aiff",
+    ".mka": "audio/x-matroska",
+}
+_PEEK_VIDEO_CONTENT_TYPES: frozenset[str] = frozenset(
+    {
+        "video/mp4",
+        "video/webm",
+        "video/x-matroska",
+        "video/quicktime",
+        "video/x-msvideo",
+        "video/x-ms-wmv",
+        "video/ogg",
+        "video/3gpp",
+    }
+)
+_PLAYLIST_WRAPPER_EXTENSIONS: tuple[str, ...] = (".pls", ".xspf", ".asx")
+_PLAYLIST_WRAPPER_CONTENT_TYPES: frozenset[str] = frozenset(
+    {
+        "audio/x-scpls",
+        "audio/scpls",
+        "application/pls+xml",
+        "application/xspf+xml",
+        "video/x-ms-asf",
+        "video/x-ms-asx",
+        "audio/x-ms-wax",
+        "video/x-ms-wvx",
+        "application/x-ms-asx",
+    }
+)
 MAX_CACHE_ENTRIES = 1024
 MAX_CONCURRENT_EXTRACTIONS = 4
 MAX_CHAPTERS_PER_TRACK = 24
@@ -242,6 +308,9 @@ class ResolvedStream:
 
 _RTSP_SCHEMES: frozenset[str] = frozenset({"rtsp", "rtsps"})
 _RTMP_SCHEMES: frozenset[str] = frozenset({"rtmp", "rtmps"})
+_SRT_SCHEMES: frozenset[str] = frozenset({"srt"})
+_UDP_RTP_SCHEMES: frozenset[str] = frozenset({"udp", "rtp"})
+_MMS_SCHEMES: frozenset[str] = frozenset({"mms", "mmsh"})
 _MPEGTS_EXTENSIONS: tuple[str, ...] = (".ts", ".m2ts", ".mts")
 _YTDLP_SKIP_PEEK_DOMAINS: tuple[str, ...] = (
     "youtube.com",
@@ -255,6 +324,12 @@ _YTDLP_SKIP_PEEK_DOMAINS: tuple[str, ...] = (
     "b23.tv",
     "nicovideo.jp",
     "nico.ms",
+    "bandcamp.com",
+    "mixcloud.com",
+    "rumble.com",
+    "odysee.com",
+    "dailymotion.com",
+    "archive.org",
 )
 _ANTIBOT_HTML_MARKERS: tuple[str, ...] = (
     "cf-turnstile",
@@ -298,7 +373,7 @@ _JS_PLAYER_KEY_RE = re.compile(
     re.IGNORECASE,
 )
 _RAW_MEDIA_URL_RE = re.compile(
-    r"""((?:https?:\\?/\\?/|rtsps?:\\?/\\?/|rtmps?:\\?/\\?/)[^\s"'<>`\\]*(?:\.m3u8|\.mp4|\.m4v|\.webm|\.ts|\.m2ts|\.mts|\.mp3|\.aac|\.m4a|\.ogg|\.flac)(?:\?[^\s"'<>`]*)?|(?:rtsps?|rtmps?):\\?/\\?/[^\s"'<>`]+)""",
+    r"""((?:https?:\\?/\\?/|rtsps?:\\?/\\?/|rtmps?:\\?/\\?/|srt:\\?/\\?/|udp:\\?/\\?/|rtp:\\?/\\?/|mmsh?:\\?/\\?/)[^\s"'<>`\\]*(?:\.m3u8|\.mpd|\.mp4|\.m4v|\.webm|\.mkv|\.mov|\.avi|\.flv|\.wmv|\.ogv|\.3gp|\.ts|\.m2ts|\.mts|\.mp3|\.aac|\.m4a|\.ogg|\.wav|\.flac|\.opus|\.wma|\.alac|\.aiff|\.aif|\.mka)(?:\?[^\s"'<>`]*)?|(?:rtsps?|rtmps?|srt|udp|rtp|mmsh?):\\?/\\?/[^\s"'<>`]+)""",
     re.IGNORECASE,
 )
 _SKIP_CANDIDATE_EXTENSIONS: tuple[str, ...] = (
@@ -328,9 +403,39 @@ def is_rtmp_url(url: str) -> bool:
     return urlparse((url or "").strip()).scheme.lower() in _RTMP_SCHEMES
 
 
+def is_srt_url(url: str) -> bool:
+    """Return True for srt:// URLs."""
+    return urlparse((url or "").strip()).scheme.lower() in _SRT_SCHEMES
+
+
+def is_udp_rtp_url(url: str) -> bool:
+    """Return True for udp:// and rtp:// URLs."""
+    return urlparse((url or "").strip()).scheme.lower() in _UDP_RTP_SCHEMES
+
+
+def is_mms_url(url: str) -> bool:
+    """Return True for mms:// and mmsh:// URLs."""
+    return urlparse((url or "").strip()).scheme.lower() in _MMS_SCHEMES
+
+
+def is_dash_url(url: str) -> bool:
+    """Return True when the URL points to an MPEG-DASH (.mpd) manifest."""
+    raw = (url or "").strip()
+    if not raw:
+        return False
+    path = (urlparse(raw).path or "").lower()
+    return path.endswith(".mpd") or "/manifest(format=mpd" in raw.lower()
+
+
 def is_live_protocol_url(url: str) -> bool:
-    """Return True for rtsp(s):// and rtmp(s):// live stream URLs."""
-    return is_rtsp_url(url) or is_rtmp_url(url)
+    """Return True for rtsp(s), rtmp(s), srt, udp, rtp, and mms(h) live stream URLs."""
+    return (
+        is_rtsp_url(url)
+        or is_rtmp_url(url)
+        or is_srt_url(url)
+        or is_udp_rtp_url(url)
+        or is_mms_url(url)
+    )
 
 
 def is_mpegts_url(url: str) -> bool:
@@ -345,10 +450,18 @@ def is_m3u_playlist_url(url: str) -> bool:
     return path.endswith(".m3u")
 
 
+def is_playlist_wrapper_url(url: str) -> bool:
+    """Return True when the URL path ends with .pls, .xspf, or .asx."""
+    path = (urlparse((url or "").strip()).path or "").lower()
+    return path.endswith(_PLAYLIST_WRAPPER_EXTENSIONS)
+
+
 def _is_known_ytdlp_host(url: str) -> bool:
     host = (urlparse((url or "").strip()).hostname or "").lower().rstrip(".")
     if not host:
         return False
+    if host == "archive.org" or host.endswith(".archive.org"):
+        return detect_media_type_from_url(url) is None
     return any(host == dom or host.endswith(f".{dom}") for dom in _YTDLP_SKIP_PEEK_DOMAINS)
 
 
@@ -356,7 +469,9 @@ def _should_peek_http(url: str) -> bool:
     parsed = urlparse((url or "").strip())
     if parsed.scheme.lower() not in ("http", "https"):
         return False
-    if is_m3u_playlist_url(url):
+    if is_m3u_playlist_url(url) or is_playlist_wrapper_url(url) or is_dash_url(url):
+        return False
+    if detect_media_type_from_url(url) is not None:
         return False
     return not _is_known_ytdlp_host(url)
 
@@ -391,37 +506,65 @@ def _unescape_extracted_url(raw: str, base_url: str = "") -> str:
     return cleaned
 
 
+def _video_content_type_for_path(path: str) -> str:
+    for ext, ct in _VIDEO_CONTENT_TYPES.items():
+        if path.endswith(ext):
+            return ct
+    return "video/mp4"
+
+
+def _audio_content_type_for_path(path: str) -> str:
+    for ext, ct in _AUDIO_CONTENT_TYPES.items():
+        if path.endswith(ext):
+            return ct
+    return "audio/mpeg"
+
+
+def _live_protocol_content_type(url: str) -> str:
+    if is_mpegts_url(url):
+        return "video/mp2t"
+    if is_rtsp_url(url):
+        return "application/x-rtsp"
+    if is_rtmp_url(url):
+        return "application/x-rtmp"
+    if is_srt_url(url):
+        return "application/x-srt"
+    if is_udp_rtp_url(url):
+        return "application/x-rtp"
+    if is_mms_url(url):
+        return "video/x-ms-asf"
+    return "application/x-rtmp"
+
+
 def _classify_webstream_candidate(
     url: str,
 ) -> tuple[int, MediaType, str, bool] | None:
     """Return `(priority_rank, media_type, content_type, is_live)` or None if not a stream URL."""
     parsed = urlparse((url or "").strip())
     scheme = parsed.scheme.lower()
-    if scheme not in ("http", "https", "rtsp", "rtsps", "rtmp", "rtmps"):
+    if scheme not in ("http", "https", *LIVE_STREAM_SCHEMES):
         return None
     path = (parsed.path or "").lower()
     if any(path.endswith(ext) for ext in _SKIP_CANDIDATE_EXTENSIONS):
         return None
     is_https = scheme == "https"
 
-    if path.endswith(".m3u8") or "/hls" in path and path.endswith(".m3u"):
+    if path.endswith(".m3u8") or ("/hls" in path and path.endswith(".m3u")):
         return (0 if is_https else 1, "live", "application/vnd.apple.mpegurl", True)
+    if is_dash_url(url):
+        return (0 if is_https else 1, "live", "application/dash+xml", True)
     if path.endswith((".mp4", ".m4v", ".webm")):
-        ct = "video/webm" if path.endswith(".webm") else "video/mp4"
-        return (2 if is_https else 3, "video", ct, False)
+        return (2 if is_https else 3, "video", _video_content_type_for_path(path), False)
+    if any(path.endswith(ext) for ext in EXTENDED_VIDEO_EXTENSIONS):
+        return (3 if is_https else 4, "video", _video_content_type_for_path(path), False)
     if is_live_protocol_url(url) or is_mpegts_url(url):
-        if is_mpegts_url(url):
-            ct = "video/mp2t"
-        elif is_rtsp_url(url):
-            ct = "application/x-rtsp"
-        else:
-            ct = "application/x-rtmp"
-        return (4, "live", ct, True)
+        return (4, "live", _live_protocol_content_type(url), True)
     if path.endswith(tuple(DEFAULT_AUDIO_EXTENSIONS)):
-        ct = "audio/mp4" if path.endswith(".m4a") else "audio/mpeg"
-        return (5 if is_https else 6, "audio", ct, False)
+        return (5 if is_https else 6, "audio", _audio_content_type_for_path(path), False)
     if ".m3u8" in url.lower():
         return (1 if is_https else 2, "live", "application/vnd.apple.mpegurl", True)
+    if ".mpd" in url.lower():
+        return (1 if is_https else 2, "live", "application/dash+xml", True)
     return None
 
 
@@ -582,9 +725,9 @@ def detect_media_type_from_url(
     exts = tuple(audio_extensions or DEFAULT_AUDIO_EXTENSIONS)
     if any(path.endswith(ext) for ext in exts):
         return "audio"
-    if path.endswith(".m3u8") or is_mpegts_url(url):
+    if path.endswith(".m3u8") or is_mpegts_url(url) or is_dash_url(url):
         return "live"
-    if any(path.endswith(ext) for ext in DIRECT_VIDEO_EXTENSIONS):
+    if any(path.endswith(ext) for ext in EXTENDED_VIDEO_EXTENSIONS):
         return "video"
     return None
 
@@ -643,7 +786,7 @@ def infer_media_type_hint(
     path = (parsed.path or "").lower()
     norm_path = path.rstrip("/")
 
-    if host in _SOUNDCLOUD_HOSTS:
+    if host in _SOUNDCLOUD_HOSTS or host == "bandcamp.com" or host.endswith(".bandcamp.com") or host == "mixcloud.com" or host.endswith(".mixcloud.com"):
         return "audio"
 
     if host == "clips.twitch.tv":
@@ -1240,7 +1383,11 @@ class MediaResolver:
 
                     raw_ct = hdrs.get("content-type", "")
                     ct_clean = raw_ct.split(";", 1)[0].strip().lower()
-                    should_read = read_all_text or ct_clean in ("text/html", "application/xhtml+xml")
+                    should_read = (
+                        read_all_text
+                        or ct_clean in ("text/html", "application/xhtml+xml")
+                        or ct_clean in _PLAYLIST_WRAPPER_CONTENT_TYPES
+                    )
                     body_text = ""
                     if should_read:
                         chunks: list[bytes] = []
@@ -1309,6 +1456,17 @@ class MediaResolver:
                 http_headers={},
             )
 
+        if ct_clean == "application/dash+xml":
+            return ResolvedStream(
+                stream_url=final_url,
+                media_type="audio" if audio_only else "live",
+                content_type="application/dash+xml",
+                is_live=True,
+                title=title[:160],
+                expires_at=time.monotonic() + ttl,
+                http_headers={},
+            )
+
         if ct_clean in ("video/mp2t", "video/x-flv"):
             return ResolvedStream(
                 stream_url=final_url,
@@ -1333,7 +1491,7 @@ class MediaResolver:
                 http_headers={},
             )
 
-        if ct_clean in ("video/mp4", "video/webm"):
+        if ct_clean in _PEEK_VIDEO_CONTENT_TYPES:
             if require_https and not is_https:
                 return None
             return ResolvedStream(
@@ -1345,6 +1503,20 @@ class MediaResolver:
                 expires_at=time.monotonic() + settings.streamCacheTtlSeconds,
                 http_headers={},
             )
+
+        if ct_clean in _PLAYLIST_WRAPPER_CONTENT_TYPES and body_text:
+            try:
+                return await self._resolve_playlist_wrapper_body(
+                    final_url,
+                    body_text,
+                    ct_clean,
+                    platform,
+                    settings,
+                    audio_only=audio_only,
+                    http_client=http_client,
+                )
+            except ExtractionError:
+                return None
 
         if ct_clean in ("text/html", "application/xhtml+xml") and body_text:
             return final_url, body_text
@@ -1371,7 +1543,8 @@ class MediaResolver:
             is_restreamable = (
                 is_live_protocol_url(cand_url)
                 or is_mpegts_url(cand_url)
-                or c_type == "application/vnd.apple.mpegurl"
+                or is_dash_url(cand_url)
+                or c_type in ("application/vnd.apple.mpegurl", "application/dash+xml")
             )
             try:
                 validated_cand = await validate_external_url_async(
@@ -1480,6 +1653,190 @@ class MediaResolver:
                 return resolved_if
         return None
 
+    def _parse_playlist_wrapper_entries(
+        self,
+        url_or_ct: str,
+        body_text: str,
+        settings: ServerSettings,
+        *,
+        base_url: str,
+        max_items: int,
+    ) -> list[Any]:
+        from .playlist_parsers import (
+            detect_playlist_format,
+            parse_asx_entries,
+            parse_pls_entries,
+            parse_xspf_entries,
+        )
+
+        fmt = detect_playlist_format(url_or_ct, body_text)
+        kwargs = {
+            "audio_extensions": settings.defaults.audioExtensions,
+            "max_items": max_items,
+            "allow_live_schemes": True,
+            "base_url": base_url,
+            "resolve_dns": self._resolve_dns,
+            "dns_resolver": self._dns_resolver,
+            "allowed_domains": settings.allowedDomains or None,
+            "blocked_domains": settings.blockedDomains or None,
+        }
+        try:
+            if fmt == "pls":
+                return parse_pls_entries(body_text, **kwargs)
+            if fmt == "xspf":
+                return parse_xspf_entries(body_text, **kwargs)
+            if fmt == "asx":
+                return parse_asx_entries(body_text, **kwargs)
+        except ValueError as exc:
+            raise ExtractionError(str(exc)) from exc
+        return []
+
+    async def _resolve_playlist_wrapper_body(
+        self,
+        wrapper_url: str,
+        body_text: str,
+        content_type: str,
+        platform: Platform,
+        settings: ServerSettings,
+        *,
+        audio_only: bool = False,
+        http_client: httpx.AsyncClient | None = None,
+        _wrapper_depth: int = 0,
+    ) -> ResolvedStream:
+        entries = self._parse_playlist_wrapper_entries(
+            wrapper_url if is_playlist_wrapper_url(wrapper_url) else content_type,
+            body_text,
+            settings,
+            base_url=wrapper_url,
+            max_items=20,
+        )
+        if not entries:
+            raise ExtractionError("Playlist wrapper contained no playable entries.")
+
+        require_https = platform in ("android", "ios")
+        last_error: ExtractionError | None = None
+        for entry in entries:
+            if _wrapper_depth >= 1 and is_playlist_wrapper_url(entry.url):
+                continue
+            direct_type = detect_media_type_from_url(entry.url, settings.defaults.audioExtensions)
+            is_restream_source = (
+                is_live_protocol_url(entry.url)
+                or is_mpegts_url(entry.url)
+                or is_dash_url(entry.url)
+            )
+            if direct_type is not None:
+                if require_https and not is_restream_source and not entry.url.lower().startswith("https://"):
+                    last_error = ExtractionError("Direct media URL must use HTTPS on Android/Quest and iOS.")
+                    continue
+                resolved = await self.resolve_stream(
+                    entry.url,
+                    platform,
+                    settings,
+                    audio_only=audio_only,
+                    http_client=http_client,
+                    _wrapper_depth=_wrapper_depth + 1,
+                )
+                nice_title = entry.title if (entry.title and entry.title != entry.url) else resolved.title
+                nice_thumb = resolved.thumbnail_url or entry.thumbnailUrl
+                return replace(resolved, title=nice_title[:160], thumbnail_url=nice_thumb)
+
+            if _is_known_ytdlp_host(entry.url):
+                try:
+                    resolved = await self.resolve_stream(
+                        entry.url,
+                        platform,
+                        settings,
+                        audio_only=audio_only,
+                        http_client=http_client,
+                        _wrapper_depth=_wrapper_depth + 1,
+                    )
+                    nice_title = entry.title if (entry.title and entry.title != entry.url) else resolved.title
+                    return replace(resolved, title=nice_title[:160], thumbnail_url=resolved.thumbnail_url or entry.thumbnailUrl)
+                except ExtractionError as exc:
+                    last_error = exc
+                    continue
+
+            if require_https and not is_restream_source and not entry.url.lower().startswith("https://"):
+                last_error = ExtractionError("Direct media URL must use HTTPS on Android/Quest and iOS.")
+                continue
+
+            if _should_peek_http(entry.url):
+                peek_res = await self._peek_http_stream(
+                    entry.url,
+                    platform,
+                    settings,
+                    audio_only=audio_only,
+                    http_client=http_client,
+                )
+                if isinstance(peek_res, ResolvedStream):
+                    nice_title = entry.title if (entry.title and entry.title != entry.url) else peek_res.title
+                    return replace(peek_res, title=nice_title[:160], thumbnail_url=peek_res.thumbnail_url or entry.thumbnailUrl)
+
+            eff_type: MediaType = "audio" if audio_only else (entry.mediaType or "live")
+            ttl = min(settings.streamCacheTtlSeconds, 60 if eff_type == "live" else settings.streamCacheTtlSeconds)
+            return ResolvedStream(
+                stream_url=entry.url,
+                media_type=eff_type,
+                content_type="audio/mpeg" if eff_type == "audio" else "application/octet-stream",
+                is_live=(eff_type == "live"),
+                title=(entry.title or urlparse(entry.url).path.rsplit("/", 1)[-1] or entry.url)[:160],
+                expires_at=time.monotonic() + ttl,
+                http_headers={},
+                thumbnail_url=entry.thumbnailUrl,
+            )
+
+        if last_error is not None:
+            raise last_error
+        raise ExtractionError("Playlist wrapper contained no playable entries for target platform.")
+
+    async def _resolve_playlist_wrapper_url(
+        self,
+        wrapper_url: str,
+        platform: Platform,
+        settings: ServerSettings,
+        *,
+        audio_only: bool = False,
+        http_client: httpx.AsyncClient | None = None,
+        _wrapper_depth: int = 0,
+    ) -> ResolvedStream:
+        res = await self._fetch_http_peek_or_text(
+            wrapper_url,
+            settings,
+            http_client=http_client,
+            timeout_s=10.0,
+            max_bytes=MAX_M3U_PLAYLIST_BYTES,
+            read_all_text=True,
+        )
+        if res is None or res[1] >= 400:
+            raise ExtractionError("Failed to fetch playlist wrapper.")
+        final_url, _status, hdrs, body_text = res
+        ct_clean = hdrs.get("content-type", "").split(";", 1)[0].strip().lower()
+        return await self._resolve_playlist_wrapper_body(
+            final_url,
+            body_text,
+            ct_clean,
+            platform,
+            settings,
+            audio_only=audio_only,
+            http_client=http_client,
+            _wrapper_depth=_wrapper_depth,
+        )
+
+    @staticmethod
+    def _direct_content_type(url: str, direct_type: MediaType) -> str:
+        path = (urlparse(url).path or "").lower()
+        if is_mpegts_url(url):
+            return "video/mp2t"
+        if is_dash_url(url):
+            return "application/dash+xml"
+        if is_live_protocol_url(url):
+            return _live_protocol_content_type(url)
+        if direct_type == "audio":
+            return _audio_content_type_for_path(path)
+        if direct_type == "live":
+            return "application/vnd.apple.mpegurl"
+        return _video_content_type_for_path(path)
+
     async def resolve_stream(
         self,
         source_url: str,
@@ -1489,6 +1846,7 @@ class MediaResolver:
         audio_only: bool = False,
         direct_passthrough: bool = False,
         http_client: httpx.AsyncClient | None = None,
+        _wrapper_depth: int = 0,
     ) -> ResolvedStream:
         require_https = platform in ("android", "ios")
         validated = await validate_external_url_async(
@@ -1501,26 +1859,19 @@ class MediaResolver:
             allow_live_schemes=True,
         )
 
-        # Direct media files & live protocols (RTSP/RTMP/MPEG-TS/HLS) pass through without yt-dlp
+        # Direct media files & live protocols (RTSP/RTMP/SRT/UDP/RTP/MMS/MPEG-TS/HLS/DASH) pass through without yt-dlp
         direct_type = detect_media_type_from_url(validated, settings.defaults.audioExtensions)
         if direct_type is None and direct_passthrough:
             direct_type = "audio" if audio_only else "video"
         if direct_type is not None:
-            is_restream_source = is_live_protocol_url(validated) or is_mpegts_url(validated)
+            is_restream_source = (
+                is_live_protocol_url(validated)
+                or is_mpegts_url(validated)
+                or is_dash_url(validated)
+            )
             if require_https and not is_restream_source and not validated.lower().startswith("https://"):
                 raise ExtractionError("Direct media URL must use HTTPS on Android/Quest and iOS.")
-            if is_mpegts_url(validated):
-                content_type = "video/mp2t"
-            elif is_rtsp_url(validated):
-                content_type = "application/x-rtsp"
-            elif is_rtmp_url(validated):
-                content_type = "application/x-rtmp"
-            elif direct_type == "audio":
-                content_type = "audio/mpeg"
-            elif direct_type == "live":
-                content_type = "application/vnd.apple.mpegurl"
-            else:
-                content_type = "video/mp4"
+            content_type = self._direct_content_type(validated, direct_type)
             return ResolvedStream(
                 stream_url=validated,
                 media_type="audio" if audio_only else direct_type,
@@ -1549,7 +1900,16 @@ class MediaResolver:
             peeked_html = ""
             resolved: ResolvedStream | None = None
 
-            if _should_peek_http(validated):
+            if is_playlist_wrapper_url(validated) and _wrapper_depth == 0:
+                resolved = await self._resolve_playlist_wrapper_url(
+                    validated,
+                    platform,
+                    settings,
+                    audio_only=audio_only,
+                    http_client=http_client,
+                    _wrapper_depth=_wrapper_depth,
+                )
+            elif _should_peek_http(validated):
                 peek_result = await self._peek_http_stream(
                     validated,
                     platform,
@@ -2031,6 +2391,42 @@ class MediaResolver:
             ]
 
         path_low = (urlparse(validated).path or "").lower()
+        if is_playlist_wrapper_url(validated):
+            res = await self._fetch_http_peek_or_text(
+                validated,
+                settings,
+                http_client=http_client,
+                timeout_s=10.0,
+                max_bytes=MAX_M3U_PLAYLIST_BYTES,
+                read_all_text=True,
+            )
+            if res is None or res[1] >= 400:
+                raise ExtractionError("Failed to fetch playlist wrapper.")
+            final_url, _status, hdrs, body_text = res
+            ct_clean = hdrs.get("content-type", "").split(";", 1)[0].strip().lower()
+            wrapper_entries = self._parse_playlist_wrapper_entries(
+                final_url if is_playlist_wrapper_url(final_url) else ct_clean,
+                body_text,
+                settings,
+                base_url=final_url,
+                max_items=max_items,
+            )
+            if not wrapper_entries:
+                raise ExtractionError("Playlist wrapper contained no playable entries.")
+            return [
+                PlaylistEntrySource(
+                    url=entry.url,
+                    title=entry.title,
+                    artist=entry.subtitle,
+                    duration=entry.duration,
+                    mediaType=entry.mediaType,
+                    preferredBackend=entry.preferredBackend,
+                    thumbnailUrl=entry.thumbnailUrl,
+                    hasSubtitles=entry.hasSubtitles,
+                )
+                for entry in wrapper_entries
+            ]
+
         is_m3u = is_m3u_playlist_url(validated)
         is_m3u8 = path_low.endswith(".m3u8")
         if is_m3u or is_m3u8:

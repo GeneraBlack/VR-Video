@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 from collections.abc import Callable
@@ -24,8 +25,34 @@ ALLOWED_SOURCES: tuple[str, ...] = (
     "spotify",
     "radio",
     "direct",
+    "peertube",
+    "bandcamp",
+    "mixcloud",
+    "archive_org",
+    "podcast",
+    "kick",
+    "live_restream",
 )
 _ALLOWED_SOURCES_SET: frozenset[str] = frozenset(ALLOWED_SOURCES)
+_PEERTUBE_WATCH_PATH_RE = re.compile(r"^/(?:w/[A-Za-z0-9]{6,32}|videos/watch/[A-Za-z0-9-]{6,64})(?:/|$)")
+_PEERTUBE_KNOWN_HOSTS: frozenset[str] = frozenset(
+    {"video.blender.org", "framatube.org", "peertube.tv", "tilvids.com"}
+)
+_PODCAST_KNOWN_HOSTS: frozenset[str] = frozenset(
+    {
+        "podcasts.apple.com",
+        "anchor.fm",
+        "podbean.com",
+        "buzzsprout.com",
+        "transistor.fm",
+        "spreaker.com",
+        "feeds.simplecast.com",
+        "feeds.megaphone.fm",
+    }
+)
+_LIVE_RESTREAM_SCHEMES: frozenset[str] = frozenset(
+    {"rtsp", "rtsps", "rtmp", "rtmps", "srt", "udp", "rtp", "mms", "mmsh"}
+)
 
 _COUNTER_KEYS: tuple[str, ...] = (
     "totalResolves",
@@ -76,19 +103,36 @@ def classify_media_source(
     jellyfin_base_url: str = "",
     spotify_bridged: bool = False,
     is_radio: bool = False,
+    is_live_restream: bool = False,
+    is_podcast: bool = False,
+    server_list_kind: str = "",
 ) -> str:
-    """Classify a media request into one of the 7 aggregate source categories (never persists URLs)."""
+    """Classify a media request into one of the allowlisted aggregate source categories (never persists URLs)."""
     if spotify_bridged:
         return "spotify"
     if is_radio:
         return "radio"
+    if is_live_restream:
+        return "live_restream"
+    kind = (server_list_kind or "").strip().lower()
+    if is_podcast or kind == "rss_feed":
+        return "podcast"
+    if kind == "peertube":
+        return "peertube"
+    if kind == "archive_org":
+        return "archive_org"
     raw = (url or "").strip()
     if jellyfin_base_url or any(marker in raw for marker in ("/Videos/", "/Audio/", "/Items/")):
         return "jellyfin"
     try:
-        host = (urlparse(raw).hostname or "").lower().rstrip(".")
+        parsed = urlparse(raw)
+        scheme = (parsed.scheme or "").lower()
+        host = (parsed.hostname or "").lower().rstrip(".")
+        path = (parsed.path or "").lower()
     except ValueError:
         return "direct"
+    if scheme in _LIVE_RESTREAM_SCHEMES or path.endswith(".mpd") or "/manifest(format=mpd" in raw.lower():
+        return "live_restream"
     if host in ("youtu.be", "www.youtu.be") or host == "youtube.com" or host.endswith(".youtube.com"):
         return "youtube"
     if (
@@ -97,12 +141,32 @@ def classify_media_source(
         or host.endswith(".ttvnw.net")
     ):
         return "twitch"
+    if host == "kick.com" or host.endswith(".kick.com"):
+        return "kick"
     if host in ("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "on.soundcloud.com"):
         return "soundcloud"
+    if host == "bandcamp.com" or host.endswith(".bandcamp.com") or host == "bcbits.com" or host.endswith(".bcbits.com"):
+        return "bandcamp"
+    if host == "mixcloud.com" or host.endswith(".mixcloud.com"):
+        return "mixcloud"
+    if host == "archive.org" or host.endswith(".archive.org"):
+        return "archive_org"
     if host == "open.spotify.com":
         return "spotify"
     if host.endswith(".api.radio-browser.info"):
         return "radio"
+    if (
+        host in _PEERTUBE_KNOWN_HOSTS
+        or host.startswith("peertube.")
+        or _PEERTUBE_WATCH_PATH_RE.match(parsed.path or "")
+    ):
+        return "peertube"
+    if (
+        host in _PODCAST_KNOWN_HOSTS
+        or any(host.endswith(f".{dom}") for dom in _PODCAST_KNOWN_HOSTS)
+        or path.endswith((".rss", "/feed.xml", "/podcast.xml"))
+    ):
+        return "podcast"
     return "direct"
 
 

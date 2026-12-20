@@ -16,7 +16,7 @@ from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 import httpx
 
-from .models import ServerSettings
+from .models import DEFAULT_SUBTITLE_EXTENSIONS, ServerSettings
 from .resolver import detect_media_type_from_url, is_soundcloud_url, ytdlp_js_runtime_args
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
 from .updater import YtdlpUpdater
@@ -184,9 +184,53 @@ def sanitize_subtitle_text(raw: str) -> str:
     return joined
 
 
+def _extract_ass_cues(content: str) -> list[tuple[float, float, str]]:
+    """Parse ASS/SSA `[Events]` `Dialogue:` lines into (start, end, sanitized_text) tuples."""
+    cues: list[tuple[float, float, str]] = []
+    start_idx = 1
+    end_idx = 2
+    text_idx = 9
+    in_events = False
+
+    for raw_line in content.split("\n"):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            in_events = line.lower() == "[events]"
+            continue
+        low = line.lower()
+        if in_events and low.startswith("format:"):
+            cols = [c.strip().lower() for c in line[7:].split(",")]
+            if "start" in cols and "end" in cols and "text" in cols:
+                start_idx = cols.index("start")
+                end_idx = cols.index("end")
+                text_idx = cols.index("text")
+            continue
+        if low.startswith("dialogue:"):
+            payload = line[9:].lstrip()
+            parts = payload.split(",", text_idx)
+            if len(parts) <= max(start_idx, end_idx, text_idx):
+                continue
+            start = _parse_timestamp_seconds(parts[start_idx])
+            end = _parse_timestamp_seconds(parts[end_idx])
+            if start is None or end is None or end <= start:
+                continue
+            raw_dialogue = parts[text_idx].replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
+            cleaned = sanitize_subtitle_text(raw_dialogue)
+            if cleaned:
+                cues.append((start, end, cleaned))
+    return cues
+
+
 def _extract_raw_cues(raw_text: str) -> list[tuple[float, float, str]]:
-    """Parse VTT or SRT cue blocks into (start, end, sanitized_text) tuples."""
+    """Parse VTT, SRT, or ASS/SSA cue blocks into (start, end, sanitized_text) tuples."""
     content = (raw_text or "").lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    low_content = content.lower()
+    if "dialogue:" in low_content and ("[events]" in low_content or "[script info]" in low_content or "format:" in low_content):
+        ass_cues = _extract_ass_cues(content)
+        if ass_cues:
+            return ass_cues
     lines = content.split("\n")
     cues: list[tuple[float, float, str]] = []
 
@@ -840,6 +884,100 @@ class SubtitleManager:
                     raise primary_err
                 else:
                     raise SubtitleError("No subtitles available for this media URL.", status_code=404)
+
+            self._prune_cache(self._clock())
+            self._cache[full_key] = (self._clock() + self._cache_ttl_seconds, payload)
+            self._cache.move_to_end(full_key)
+            return payload
+
+        task = asyncio.create_task(_run())
+        self._inflight[full_key] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if self._inflight.get(full_key) is task:
+                self._inflight.pop(full_key, None)
+
+    @staticmethod
+    def _infer_sidecar_lang(subtitle_url: str, preferred_lang: str) -> str:
+        path = urlsplit(subtitle_url).path.lower()
+        base_name = path.rsplit("/", 1)[-1]
+        for ext in DEFAULT_SUBTITLE_EXTENSIONS:
+            if base_name.endswith(ext):
+                stem = base_name[: -len(ext)]
+                parts = stem.split(".")
+                if len(parts) >= 2:
+                    cand = _normalize_lang_code(parts[-1])
+                    if cand != "und":
+                        return cand
+                break
+        if preferred_lang and preferred_lang not in ("", "auto"):
+            return _normalize_lang_code(preferred_lang)
+        return "und"
+
+    async def extract_from_sidecar_url(
+        self,
+        subtitle_url: str,
+        settings: ServerSettings | None = None,
+        *,
+        preferred_lang: str = "auto",
+        label: str = "",
+        source: str = "direct",
+    ) -> dict[str, Any]:
+        """Fetch and parse a `.vtt`/`.srt`/`.ass`/`.ssa` sidecar subtitle URL with SSRF & 4 MB caps."""
+        active_settings = settings or ServerSettings()
+        try:
+            validated = await validate_external_url_async(
+                subtitle_url,
+                allowed_domains=active_settings.allowedDomains or None,
+                blocked_domains=active_settings.blockedDomains or None,
+                dns_resolver=self._dns_resolver,
+                resolve_dns=self._resolve_dns,
+                allow_live_schemes=False,
+            )
+        except UnsafeUrlError as exc:
+            raise SubtitleError(str(exc), status_code=400) from exc
+
+        inferred_lang = self._infer_sidecar_lang(validated, preferred_lang)
+        key_basis = hashlib.sha256(validated.encode("utf-8")).hexdigest()[:24]
+        full_key = f"sidecar|{key_basis}|{inferred_lang}"
+
+        now = self._clock()
+        self._prune_cache(now)
+        hit = self._cache.get(full_key)
+        if hit is not None and hit[0] > now:
+            self._cache.move_to_end(full_key)
+            return hit[1]
+
+        existing = self._inflight.get(full_key)
+        if existing is not None:
+            return await asyncio.shield(existing)
+
+        async def _run() -> dict[str, Any]:
+            own_client = self._http_client is None
+            client = self._http_client or httpx.AsyncClient(
+                follow_redirects=False,
+                timeout=httpx.Timeout(12.0, read=25.0),
+            )
+            try:
+                raw_text = await self._download_text_bounded(
+                    client,
+                    validated,
+                    headers={"Accept": "text/vtt, text/plain, application/x-subrip, text/x-ssa, */*"},
+                    settings=active_settings,
+                )
+            finally:
+                if own_client:
+                    await client.aclose()
+
+            payload = parse_subtitles(
+                raw_text,
+                lang=inferred_lang,
+                label=label,
+                source=source,
+            )
+            if not payload["cues"]:
+                raise SubtitleError("Sidecar subtitle file contained no valid cues.", status_code=404)
 
             self._prune_cache(self._clock())
             self._cache[full_key] = (self._clock() + self._cache_ttl_seconds, payload)
