@@ -123,7 +123,7 @@ def _make_app(
 
 
 def test_v210_version_constants_settings_health_and_config(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.12.0"
+    assert SERVER_VERSION == "2.13.0"
     assert PROTOCOL_VERSION == 1
     assert MAX_ROOM_BRANDING_CACHE_BYTES == 64 * 1024 * 1024
     assert ROOM_BRANDING_UPLOAD_LIMIT_PER_10MIN == 6
@@ -141,14 +141,14 @@ def test_v210_version_constants_settings_health_and_config(tmp_path: Path) -> No
 
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "2.12.0"
+        assert health["serverVersion"] == "2.13.0"
         assert health["protocolVersion"] == 1
         assert health["roomBrandingEnabled"] is True
         assert health["roomBrandingRequirePin"] is True
 
         cfg = client.get("/api/v1/config.json").json()
         cfg_validator.validate(cfg)
-        assert cfg["serverVersion"] == "2.12.0"
+        assert cfg["serverVersion"] == "2.13.0"
         assert cfg["roomBrandingEnabled"] is True
         assert cfg["roomBrandingRequirePin"] is True
 

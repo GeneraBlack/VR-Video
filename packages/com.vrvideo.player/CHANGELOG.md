@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.13.0] - 2026-12-20
+- **Seamless Dual-Deck Playback & Shader Curtain-Bridge (`VRVideoScreenVisualizer.shader`, `VRVideoPlayerCore`, `VRVideoScreenManager`, `VRVideoAudioLinkBridge`, `VRVideoRules`):**
+  - Added dual-deck GPU shader crossfading (`_SecondaryTex`, `_CrossfadeMix`, `_CurtainMix`, `_ShowDimmer`) so track transitions blend smoothly when a secondary deck is wired, and automatically engage a soft Curtain-Bridge fade across standard single-deck rigs with zero hard black cuts.
+  - Added Show-Design & Transport state synchronization (`cueSeq`, `fadeSeconds`, `lightIntensity`, `lightSpeed`, `showBpm`, `fixtureMask`, `blackoutActive`, `curtainActive`, `screenBrightness`, `audioDucking`, `countdownTitle`, `countdownUntilUnix`, `playbackTransport`) across `VRVideoRemoteClient`, `VRVideoPlayerCore`, `VRVideoClubLightshowDriver`, and `VRVideoSubtitleController`.
+- **Server-Side A/B Program-Out HLS Mixer & Host Studio Show Director (`ns8-vrvideo` `v2.13.0`, `portal_src/`):**
+  - Added bounded per-room FFmpeg A/B Program-Out HLS Mixer (`program_mixer.py`, `/api/v1/rooms/{room}/program.m3u8`, `302` slot redirects when enabled, `enableProgramMixer` / `maxProgramMixerRooms` `1..4` settings in NS8 Cockpit `Settings.vue`), auto-queue prewarm hooks, decoupled audio mixing (`AFV`, `audioGainA`/`audioGainB`, `muteA`/`muteB`, `micDucking`), manual visual mixins (`fade`, `pip_br`, `pip_bl`, `split`), `2.0s`-cached `/mixer/preview.jpg` thumbnails, and Browser PFL (`/mixer/pfl/{deck}`).
+  - Added the Web Remote Stage Monitor Bar (live `HH:MM:SS` timecode, 1-click Cue 1–6 swatches, Blackout/Curtain/Mic Ducking, Transport buttons), 6-Slot Cue Deck + Tap BPM + 5 Fixture Layer Chips + Intermission Countdown, and the 5th Host Sub-Tab `Mixer / Regie` with real-time SSE `"show"` and `"mixer"` sync.
+
 ## [2.12.0] - 2026-12-20
 - **Client Quality/Eco-Mode, Audience Reactions & Secondary Dual-Channel (`VRVideoRules`, `VRVideoRemoteClient`, `VRVideoPlayerCore`, `VRVideoScreenManager`, `VRVideoClubLightshowDriver`, `VRVideoUIController`):**
   - Added strictly non-synced, local per-player **Quality/Eco-Mode** (`Auto` / `720p` / `480p` / `Audio-Only`) with UI button cycling (`OnQualityModeClicked`), idempotent relay URL query helpers (`VRVideoRules.AppendRelayQualityQuery`), and `effectiveAudioOnly` routing into `VRVideoScreenManager`.
