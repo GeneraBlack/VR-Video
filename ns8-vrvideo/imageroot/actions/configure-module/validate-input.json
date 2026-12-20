@@ -85,6 +85,11 @@
     "discordNotifyCommunity": { "type": "boolean" },
     "discordNotifyAlerts": { "type": "boolean" },
     "donationUrl": { "type": "string", "maxLength": 512 },
+    "validatorEnabled": { "type": "boolean" },
+    "validatorWorkers": { "type": "integer", "minimum": 1, "maximum": 8 },
+    "validatorHardTimeoutSeconds": { "type": "integer", "minimum": 15, "maximum": 300 },
+    "validatorStallThresholdSeconds": { "type": "integer", "minimum": 30, "maximum": 900 },
+    "validatorCheckDelayMs": { "type": "integer", "minimum": 0, "maximum": 5000 },
     "playlists": {
       "type": "array",
       "items": {

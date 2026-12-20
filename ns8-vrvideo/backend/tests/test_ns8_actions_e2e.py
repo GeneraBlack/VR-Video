@@ -1,8 +1,13 @@
+import http.server
 import json
 import os
+import socket
+import socketserver
 import subprocess
 import sys
+import threading
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -233,3 +238,332 @@ def test_ns8_action_lifecycle_end_to_end_with_backend(tmp_path: Path) -> None:
     rest_env = _run_action(tmp_home, shim_dir, "restore-module/06copyenv")
     assert rest_env.returncode == 0, rest_env.stderr
     assert "TRAEFIK_HOST=media.example.com" in env_file.read_text(encoding="utf-8")
+
+
+def _setup_shim(tmp_path: Path) -> tuple[Path, Path]:
+    tmp_home = tmp_path / "home"
+    shim_dir = tmp_path / "shim"
+    agent_pkg = shim_dir / "agent"
+    agent_pkg.mkdir(parents=True, exist_ok=True)
+    (agent_pkg / "__init__.py").write_text(AGENT_SHIM_CODE, encoding="utf-8")
+    (agent_pkg / "tasks.py").write_text("from . import tasks as _t\nrun = _t.run\n", encoding="utf-8")
+    return tmp_home, shim_dir
+
+
+def test_validator_settings_roundtrip_and_clamping(tmp_path: Path) -> None:
+    tmp_home, shim_dir = _setup_shim(tmp_path)
+
+    init_res = _run_action(tmp_home, shim_dir, "create-module/20initialize")
+    assert init_res.returncode == 0, init_res.stderr
+
+    # 1. Defaults returned by get-configuration before explicit validator settings
+    default_read = _run_action(tmp_home, shim_dir, "get-configuration/20read")
+    assert default_read.returncode == 0, default_read.stderr
+    default_cfg = json.loads(default_read.stdout)
+    assert default_cfg["validatorEnabled"] is True
+    assert default_cfg["validatorWorkers"] == 2
+    assert default_cfg["validatorHardTimeoutSeconds"] == 45
+    assert default_cfg["validatorStallThresholdSeconds"] == 120
+    assert default_cfg["validatorCheckDelayMs"] == 250
+
+    # 2. Schema defines the 5 fields with expected draft-07 bounds
+    schema = json.loads((IMAGEROOT / "actions" / "configure-module" / "validate-input.json").read_text(encoding="utf-8"))
+    props = schema["properties"]
+    assert props["validatorEnabled"] == {"type": "boolean"}
+    assert props["validatorWorkers"] == {"type": "integer", "minimum": 1, "maximum": 8}
+    assert props["validatorHardTimeoutSeconds"] == {"type": "integer", "minimum": 15, "maximum": 300}
+    assert props["validatorStallThresholdSeconds"] == {"type": "integer", "minimum": 30, "maximum": 900}
+    assert props["validatorCheckDelayMs"] == {"type": "integer", "minimum": 0, "maximum": 5000}
+
+    # 3. Valid round-trip (including validatorCheckDelayMs=0 falsy zero preservation)
+    valid_payload = {
+        "host": "validator.example.com",
+        "validatorEnabled": False,
+        "validatorWorkers": 6,
+        "validatorHardTimeoutSeconds": 90,
+        "validatorStallThresholdSeconds": 300,
+        "validatorCheckDelayMs": 0,
+    }
+    cfg_res = _run_action(tmp_home, shim_dir, "configure-module/20configure", stdin_data=valid_payload)
+    assert cfg_res.returncode == 0, cfg_res.stderr
+
+    read_res = _run_action(tmp_home, shim_dir, "get-configuration/20read")
+    assert read_res.returncode == 0, read_res.stderr
+    read_cfg = json.loads(read_res.stdout)
+    assert read_cfg["validatorEnabled"] is False
+    assert read_cfg["validatorWorkers"] == 6
+    assert read_cfg["validatorHardTimeoutSeconds"] == 90
+    assert read_cfg["validatorStallThresholdSeconds"] == 300
+    assert read_cfg["validatorCheckDelayMs"] == 0
+
+    # 4. Out-of-range values are clamped low and high on configure
+    low_payload = {
+        "host": "validator.example.com",
+        "validatorEnabled": True,
+        "validatorWorkers": 0,
+        "validatorHardTimeoutSeconds": 5,
+        "validatorStallThresholdSeconds": 10,
+        "validatorCheckDelayMs": -25,
+    }
+    assert _run_action(tmp_home, shim_dir, "configure-module/20configure", stdin_data=low_payload).returncode == 0
+    low_cfg = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+    assert low_cfg["validatorEnabled"] is True
+    assert low_cfg["validatorWorkers"] == 1
+    assert low_cfg["validatorHardTimeoutSeconds"] == 15
+    assert low_cfg["validatorStallThresholdSeconds"] == 30
+    assert low_cfg["validatorCheckDelayMs"] == 0
+
+    high_payload = {
+        "host": "validator.example.com",
+        "validatorWorkers": 99,
+        "validatorHardTimeoutSeconds": 999,
+        "validatorStallThresholdSeconds": 5000,
+        "validatorCheckDelayMs": 12000,
+    }
+    assert _run_action(tmp_home, shim_dir, "configure-module/20configure", stdin_data=high_payload).returncode == 0
+    high_cfg = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+    assert high_cfg["validatorWorkers"] == 8
+    assert high_cfg["validatorHardTimeoutSeconds"] == 300
+    assert high_cfg["validatorStallThresholdSeconds"] == 900
+    assert high_cfg["validatorCheckDelayMs"] == 5000
+
+    # 5. Out-of-range / invalid values on disk are also clamped by get-configuration/20read
+    settings_file = tmp_home / ".config" / "state" / "data" / "settings.json"
+    raw_settings = json.loads(settings_file.read_text(encoding="utf-8"))
+    raw_settings["validatorWorkers"] = "bad"
+    raw_settings["validatorHardTimeoutSeconds"] = 9999
+    raw_settings["validatorStallThresholdSeconds"] = 1
+    raw_settings["validatorCheckDelayMs"] = True
+    settings_file.write_text(json.dumps(raw_settings), encoding="utf-8")
+
+    clamped_read = json.loads(_run_action(tmp_home, shim_dir, "get-configuration/20read").stdout)
+    assert clamped_read["validatorWorkers"] == 2
+    assert clamped_read["validatorHardTimeoutSeconds"] == 300
+    assert clamped_read["validatorStallThresholdSeconds"] == 30
+    assert clamped_read["validatorCheckDelayMs"] == 250
+
+
+class _ValidatorStubServer:
+    """Minimal localhost HTTP stub for /api/v1/internal/validator."""
+
+    def __init__(self, expected_token: str = "validator-secret-token") -> None:
+        self.expected_token = expected_token
+        self.requests: list[dict[str, Any]] = []
+        self.forced_status: int | None = None
+        self._server: socketserver.TCPServer | None = None
+        self._thread: threading.Thread | None = None
+        self.port: int = 0
+
+    def __enter__(self) -> _ValidatorStubServer:
+        parent = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self._handle("GET")
+
+            def do_POST(self) -> None:
+                self._handle("POST")
+
+            def _handle(self, method: str) -> None:
+                token = self.headers.get("X-VRVideo-Internal-Token", "")
+                length = int(self.headers.get("Content-Length") or 0)
+                raw_body = self.rfile.read(length).decode("utf-8") if length > 0 else ""
+                parsed_body = json.loads(raw_body) if raw_body.strip() else {}
+                parent.requests.append(
+                    {
+                        "method": method,
+                        "path": self.path,
+                        "token": token,
+                        "body": parsed_body,
+                    }
+                )
+                if parent.forced_status is not None:
+                    body = json.dumps({"detail": "Forced error"}).encode("utf-8")
+                    self.send_response(parent.forced_status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if token != parent.expected_token:
+                    body = json.dumps({"detail": "Forbidden"}).encode("utf-8")
+                    self.send_response(403)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if self.path != "/api/v1/internal/validator":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                resp_payload = {
+                    "ok": True,
+                    "loopState": "paused" if parsed_body.get("action") == "pause" else "running",
+                    "workers": 2,
+                    "lastAction": parsed_body.get("action", "status"),
+                }
+                resp_bytes = json.dumps(resp_payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(resp_bytes)))
+                self.end_headers()
+                self.wfile.write(resp_bytes)
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        class ReusableServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            allow_reuse_address = True
+
+        self._server = ReusableServer(("127.0.0.1", 0), Handler)
+        self.port = int(self._server.server_address[1])
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+
+
+def _unused_local_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def test_manage_validator_online_actions_and_offline_fail_open(tmp_path: Path) -> None:
+    script_path = IMAGEROOT / "actions" / "manage-validator" / "10run"
+    assert b"\r\n" not in script_path.read_bytes(), "manage-validator/10run must use LF line endings"
+
+    tmp_home, shim_dir = _setup_shim(tmp_path)
+    data_dir = tmp_home / ".config" / "state" / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Missing token -> fail-open offline=True, exit 0
+    no_token_res = _run_action(tmp_home, shim_dir, "manage-validator/10run", stdin_data={"action": "status"})
+    assert no_token_res.returncode == 0
+    no_token_json = json.loads(no_token_res.stdout)
+    assert no_token_json["ok"] is False
+    assert no_token_json["offline"] is True
+
+    # Write internal token
+    (data_dir / ".internal-token").write_text("validator-secret-token\n", encoding="utf-8")
+
+    # 2. Missing TCP_PORT -> fail-open offline=True, exit 0
+    no_port_res = _run_action(
+        tmp_home,
+        shim_dir,
+        "manage-validator/10run",
+        stdin_data={"action": "status"},
+        extra_env={"TCP_PORT": ""},
+    )
+    assert no_port_res.returncode == 0
+    no_port_json = json.loads(no_port_res.stdout)
+    assert no_port_json["ok"] is False
+    assert no_port_json["offline"] is True
+
+    # 3. Unreachable port -> fail-open offline=True, exit 0
+    dead_port = _unused_local_port()
+    dead_res = _run_action(
+        tmp_home,
+        shim_dir,
+        "manage-validator/10run",
+        stdin_data={"action": "status"},
+        extra_env={"TCP_PORT": str(dead_port)},
+    )
+    assert dead_res.returncode == 0
+    dead_json = json.loads(dead_res.stdout)
+    assert dead_json["ok"] is False
+    assert dead_json["offline"] is True
+    assert dead_json["error"]
+
+    # 4. Online stub tests for all actions
+    with _ValidatorStubServer(expected_token="validator-secret-token") as stub:
+        # Default empty stdin -> status GET
+        status_res = _run_action(
+            tmp_home,
+            shim_dir,
+            "manage-validator/10run",
+            stdin_data=None,
+            extra_env={"TCP_PORT": str(stub.port)},
+        )
+        assert status_res.returncode == 0, status_res.stderr
+        status_json = json.loads(status_res.stdout)
+        assert status_json["ok"] is True
+        assert status_json["offline"] is False
+        assert status_json["lastAction"] == "status"
+
+        # pause / resume / restart
+        for act in ("pause", "resume", "restart"):
+            res = _run_action(
+                tmp_home,
+                shim_dir,
+                "manage-validator/10run",
+                stdin_data={"action": act},
+                extra_env={"TCP_PORT": str(stub.port)},
+            )
+            assert res.returncode == 0, res.stderr
+            body = json.loads(res.stdout)
+            assert body["ok"] is True
+            assert body["lastAction"] == act
+
+        # sample with maxChecks (clamped to 200) and listId
+        sample_res = _run_action(
+            tmp_home,
+            shim_dir,
+            "manage-validator/10run",
+            stdin_data={"action": "sample", "maxChecks": 500, "listId": "radio-1"},
+            extra_env={"TCP_PORT": str(stub.port)},
+        )
+        assert sample_res.returncode == 0, sample_res.stderr
+        assert json.loads(sample_res.stdout)["lastAction"] == "sample"
+
+        # recheck-failed with listId
+        recheck_res = _run_action(
+            tmp_home,
+            shim_dir,
+            "manage-validator/10run",
+            stdin_data={"action": "recheck-failed", "listId": "karamoe"},
+            extra_env={"TCP_PORT": str(stub.port)},
+        )
+        assert recheck_res.returncode == 0, recheck_res.stderr
+        assert json.loads(recheck_res.stdout)["lastAction"] == "recheck-failed"
+
+        assert len(stub.requests) == 6
+        assert all(req["token"] == "validator-secret-token" for req in stub.requests)
+        assert all(req["path"] == "/api/v1/internal/validator" for req in stub.requests)
+        assert stub.requests[0]["method"] == "GET"
+        assert stub.requests[1]["method"] == "POST"
+        assert stub.requests[1]["body"] == {"action": "pause"}
+        assert stub.requests[2]["body"] == {"action": "resume"}
+        assert stub.requests[3]["body"] == {"action": "restart"}
+        assert stub.requests[4]["body"] == {"action": "sample", "maxChecks": 200, "listId": "radio-1"}
+        assert stub.requests[5]["body"] == {"action": "recheck-failed", "listId": "karamoe"}
+
+        # 503 -> offline=True, exit 0
+        stub.forced_status = 503
+        unavailable_res = _run_action(
+            tmp_home,
+            shim_dir,
+            "manage-validator/10run",
+            stdin_data={"action": "status"},
+            extra_env={"TCP_PORT": str(stub.port)},
+        )
+        assert unavailable_res.returncode == 0
+        unavailable_json = json.loads(unavailable_res.stdout)
+        assert unavailable_json["ok"] is False
+        assert unavailable_json["offline"] is True
+
+    # Invalid action / invalid maxChecks return ok=False cleanly
+    bad_action = _run_action(tmp_home, shim_dir, "manage-validator/10run", stdin_data={"action": "bogus"})
+    assert bad_action.returncode == 0
+    assert json.loads(bad_action.stdout)["ok"] is False
+
+    bad_max = _run_action(tmp_home, shim_dir, "manage-validator/10run", stdin_data={"action": "sample", "maxChecks": True})
+    assert bad_max.returncode == 0
+    assert json.loads(bad_max.stdout)["ok"] is False

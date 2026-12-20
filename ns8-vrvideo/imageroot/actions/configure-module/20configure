@@ -7,6 +7,8 @@ import sys
 import agent
 import agent.tasks
 from vrvideo_config import (
+    VALIDATOR_INT_FIELDS,
+    clamp_int_setting,
     hash_community_passcode,
     read_playlists,
     read_server_lists,
@@ -76,6 +78,7 @@ for bool_key in (
     "discordNotifyEvents",
     "discordNotifyCommunity",
     "discordNotifyAlerts",
+    "validatorEnabled",
 ):
     if bool_key in data:
         settings[bool_key] = bool(data[bool_key])
@@ -124,6 +127,10 @@ if "maxConcurrentTranscodes" in data:
 if "preferredAudioLang" in data:
     lang = str(data["preferredAudioLang"]).strip().lower()
     settings["preferredAudioLang"] = lang if lang in ("auto", "deu", "eng") else "auto"
+
+for int_key, (min_val, max_val, default_val) in VALIDATOR_INT_FIELDS.items():
+    if int_key in data:
+        settings[int_key] = clamp_int_setting(data[int_key], min_val, max_val, default_val)
 
 if data.get("clearCommunityPasscode"):
     settings["communityPasscodeHash"] = ""

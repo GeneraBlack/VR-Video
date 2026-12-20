@@ -10,6 +10,8 @@ from pathlib import Path
 
 from vrvideo_config import (
     STATE_DATA_DIR,
+    VALIDATOR_INT_FIELDS,
+    clamp_int_setting,
     read_community_entries,
     read_playlists,
     read_server_lists,
@@ -198,6 +200,11 @@ config = {
     "discordNotifyCommunity": bool(settings.get("discordNotifyCommunity", False)),
     "discordNotifyAlerts": bool(settings.get("discordNotifyAlerts", True)),
     "donationUrl": str(settings.get("donationUrl", "") or ""),
+    "validatorEnabled": bool(settings.get("validatorEnabled", True)),
+    **{
+        int_key: clamp_int_setting(settings.get(int_key, default_val), min_val, max_val, default_val)
+        for int_key, (min_val, max_val, default_val) in VALIDATOR_INT_FIELDS.items()
+    },
     "hasYtdlpCookies": has_ytdlp_cookies,
     "hasIdleBranding": global_branding["hasIdleBranding"],
     "globalBranding": global_branding,

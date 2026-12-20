@@ -76,7 +76,30 @@ DEFAULT_SETTINGS = {
     "discordNotifyCommunity": False,
     "discordNotifyAlerts": True,
     "donationUrl": "https://www.paypal.com/donate/?hosted_button_id=55M7ZPQVFKV76",
+    "validatorEnabled": True,
+    "validatorWorkers": 2,
+    "validatorHardTimeoutSeconds": 45,
+    "validatorStallThresholdSeconds": 120,
+    "validatorCheckDelayMs": 250,
 }
+
+VALIDATOR_INT_FIELDS: dict[str, tuple[int, int, int]] = {
+    "validatorWorkers": (1, 8, 2),
+    "validatorHardTimeoutSeconds": (15, 300, 45),
+    "validatorStallThresholdSeconds": (30, 900, 120),
+    "validatorCheckDelayMs": (0, 5000, 250),
+}
+
+
+def clamp_int_setting(value: object, minimum: int, maximum: int, default: int) -> int:
+    """Coerce an integer setting value and clamp it within [minimum, maximum]."""
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, min(maximum, parsed))
 
 
 def sanitize_radio_custom_stations(raw_list: object, max_items: int = 32) -> list:
