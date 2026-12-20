@@ -117,7 +117,7 @@ def _make_app(
 
 
 def test_v240_version_fast_sync_defaults_health_config_and_sw(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.13.0"
+    assert SERVER_VERSION == "2.13.1"
     assert PROTOCOL_VERSION == 1
     assert MAX_CONCURRENT_PREWARMS == 2
 
@@ -141,20 +141,20 @@ def test_v240_version_fast_sync_defaults_health_config_and_sw(tmp_path: Path) ->
     app, _ = _make_app(tmp_path, settings=ServerSettings(notice="Fast Sync v2.4.0"))
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "2.13.0"
+        assert health["serverVersion"] == "2.13.1"
         assert health["protocolVersion"] == 1
         assert health["crossPlatformPrewarmEnabled"] is True
 
         cfg = client.get("/api/v1/config.json").json()
         _validator("config").validate(cfg)
-        assert cfg["serverVersion"] == "2.13.0"
+        assert cfg["serverVersion"] == "2.13.1"
         assert cfg["defaults"]["syncIntervalSeconds"] == 2.0
         assert cfg["defaults"]["syncDriftThresholdSeconds"] == 1.0
         assert cfg["crossPlatformPrewarmEnabled"] is True
 
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "vrvideo-shell-v2130" in sw.text
+        assert "vrvideo-shell-v2131" in sw.text
 
     # Disabled pre-warm reflects accurately in both health and config.json
     app_off, _ = _make_app(

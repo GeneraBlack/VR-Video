@@ -1,4 +1,4 @@
-# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.13.0`)
+# `ns8-vrvideo` — NethServer 8 Media Relay Module (`v2.13.1`)
 
 Self-hosted rootless Podman module for **NethServer 8 (NS8)** implementing the update-stable, backwards-compatible **`v1` protocol contract** for the **[VR-Video Player (`com.vrvideo.player`)](../packages/com.vrvideo.player/README.md)** VRChat world plugin.
 
@@ -6,9 +6,9 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ---
 
-## Key Features (`v2.13.0`)
+## Key Features (`v2.13.1`)
 
-- **Server-Side A/B Program-Out HLS Mixer, Show-Design State & Host Studio `Mixer / Regie` (`v2.13.0`):**
+- **Server-Side A/B Program-Out HLS Mixer, Show-Design State & Host Studio `Mixer / Regie` (`v2.13.1`):**
   - Added bounded per-room FFmpeg A/B Program-Out HLS Mixer (`program_mixer.py`, `/api/v1/rooms/{room}/program.m3u8`, `302` slot redirects when enabled, `enableProgramMixer` + `maxProgramMixerRooms` `1..4` settings in NS8 Cockpit `Settings.vue`), auto-queue prewarm hooks, decoupled audio (`AFV`, `audioGainA`/`B`, `muteA`/`B`, `micDucking`), visual mixins (`fade`, `pip_br`, `pip_bl`, `split`), `/mixer/preview.jpg` captures, Browser PFL (`/mixer/pfl/{deck}`), Show-Design Cue/DMX/BPM/Blackout/Curtain/Countdown state (`/show`, `/transport`, SSE `"show"` & `"mixer"`), and the Web Remote Stage Monitor Bar + 6-Slot Cue Deck + 5th Host Sub-Tab `Mixer / Regie`.
 
 ## Key Features (`v2.12.0`)
@@ -108,7 +108,7 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
    ```
    Install **VR-Video** directly from the Software Center — or install via the NS8 CLI:
    ```bash
-   add-module ghcr.io/generablack/vrvideo:2.13.0 1
+   add-module ghcr.io/generablack/vrvideo:2.13.1 1
    ```
 3. In **NS8 Cockpit -> Apps -> VR-Video -> Settings**:
    - Configure your **Hostname (FQDN)** (e.g. `media.example.com`), enable **Let's Encrypt**, and enable **Force HTTPS**.
@@ -120,10 +120,10 @@ Roll out `yt-dlp` extractor updates, faster live-sync tuning, Cross-Platform Cac
 
 ```bash
 cd ns8-vrvideo
-REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.13.0 ./build-images.sh
-podman push ghcr.io/generablack/vrvideo-app:2.13.0
-podman push ghcr.io/generablack/vrvideo:2.13.0
-add-module ghcr.io/generablack/vrvideo:2.13.0 1
+REPO_PREFIX=ghcr.io/generablack IMAGETAG=2.13.1 ./build-images.sh
+podman push ghcr.io/generablack/vrvideo-app:2.13.1
+podman push ghcr.io/generablack/vrvideo:2.13.1
+add-module ghcr.io/generablack/vrvideo:2.13.1 1
 ```
 
 ## Updating Without VRChat World Re-Uploads
@@ -133,9 +133,9 @@ add-module ghcr.io/generablack/vrvideo:2.13.0 1
   api-cli run module/vrvideo1/update-ytdlp
   ```
 - **Playlists, Radio, Auto-DJ, Live Channels, Profiles & Idle Branding:** Save changes in the NS8 Cockpit — running VRChat worlds automatically pick up updates on their next poll.
-- **Full NS8 Module Upgrade to `2.13.0`:**
+- **Full NS8 Module Upgrade to `2.13.1`:**
   ```bash
-  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.13.0","instances":["vrvideo1"]}'
+  api-cli run update-module --data '{"module_url":"ghcr.io/generablack/vrvideo:2.13.1","instances":["vrvideo1"]}'
   ```
 
 ## Option C: Local Development & Testing (Windows / Linux Without NS8)

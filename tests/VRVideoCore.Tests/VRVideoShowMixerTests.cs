@@ -181,12 +181,17 @@ namespace VRVideoCore.Tests
             Assert.Contains("VRCShader.PropertyToID(\"_CrossfadeMix\")", screenMgr);
             Assert.Contains("VRCShader.PropertyToID(\"_CurtainMix\")", screenMgr);
 
-            // 3. VRVideoAudioLinkBridge ducking (-12 dB = 0.25f) & Deck B crossfade
+            // 3. VRVideoAudioLinkBridge ducking (-12 dB = 0.25f) & Dual-Deck B AVPro/UnityAudio crossfade
             Assert.Contains("public AudioSource audioSourceDeckB;", audioBridge);
+            Assert.Contains("public AudioSource avProAudioSourceDeckB;", audioBridge);
+            Assert.Contains("public void SetDeckBackends(int deckABackend, int deckBBackend)", audioBridge);
+            Assert.Contains("public void SetActiveDeckAndBackend(int deckIndex, int backendId)", audioBridge);
+            Assert.Contains("public int GetActiveDeckIndex()", audioBridge);
+            Assert.Contains("_lastSyncedAudioSource", audioBridge);
             Assert.Contains("public void SetHostDucking(bool active)", audioBridge);
             Assert.Contains("public void SetCrossfadeMix(float mix)", audioBridge);
             Assert.Contains("0.25f", audioBridge);
-            Assert.Contains("audioSourceDeckB != null", audioBridge);
+            Assert.Contains("audioSourceDeckB != null || avProAudioSourceDeckB != null", audioBridge);
 
             // 4. VRVideoPlayerCore dual-deck Inspector refs, Curtain-Bridge & show forwarding
             Assert.Contains("public VRCAVProVideoPlayer avProPlayerB;", playerCore);
@@ -195,11 +200,20 @@ namespace VRVideoCore.Tests
             Assert.Contains("public RenderTexture unityRenderTextureB;", playerCore);
             Assert.Contains("public bool allowDualDeckCrossfade = true;", playerCore);
             Assert.Contains("public bool allowDualDeckOnAndroid = false;", playerCore);
+            Assert.Contains("private int _deckABackend", playerCore);
+            Assert.Contains("private int _deckBBackend", playerCore);
+            Assert.Contains("!_crossfadeTransitionActive", playerCore);
+            Assert.Contains("audioLinkBridge.SetDeckBackends(", playerCore);
+            Assert.Contains("audioLinkBridge.SetActiveDeckAndBackend(", playerCore);
             Assert.Contains("screenManager.SetCurtainActive(true", playerCore);
             Assert.Contains("audioLinkBridge.SetHostDucking(", playerCore);
             Assert.Contains("subtitleController.SetEventCountdown(", playerCore);
             Assert.Contains("lightshowDriver.ApplyRemoteShowState(", playerCore);
             Assert.Contains("NotifyCreatorEvent(\"OnVRVideoShowCueChanged\")", playerCore);
+
+            // 5b. VRVideoVenueThemeDriver pushes live show colors via SetShowColors
+            string venueDriver = File.ReadAllText(Path.Combine(runtimeDir, "Visualizer", "VRVideoVenueThemeDriver.cs"));
+            Assert.Contains("lightshowDriver.SetShowColors(colA, colB);", venueDriver);
 
             // 5. VRVideoClubLightshowDriver smooth show interpolation, BPM sync & in-world DMX controls
             Assert.Contains("public void ApplyRemoteShowState(", lightshow);

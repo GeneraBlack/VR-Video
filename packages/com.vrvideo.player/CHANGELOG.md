@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.13.1] - 2026-12-20
+- **Dual-Deck B AVPro AudioSource & Edge-Triggered AudioLink Switching (`VRVideoAudioLinkBridge`, `VRVideoPlayerCore`):**
+  - Added optional `public AudioSource avProAudioSourceDeckB` to `VRVideoAudioLinkBridge` alongside `audioSourceDeckB` so equal-power Cos/Sin crossfading and `ApplySpatialAudio()` handle both UnityVideo and AVPro (`VRCAVProVideoSpeaker`) on Deck B while remaining 100% backwards-compatible with single-deck and Quest setups.
+  - Added `SetDeckBackends(int, int)`, `SetActiveDeckAndBackend(int, int)`, and `GetActiveDeckIndex()` on `VRVideoAudioLinkBridge`, plus edge-triggered `AudioLink` source switching at the `0.5f` crossfade midpoint guarded by `_lastSyncedAudioSource` so `UpdateSettings()` is invoked once per crossover rather than per frame.
+  - Updated `VRVideoPlayerCore` to track `_deckABackend` and `_deckBBackend` across standby preloads, ready/start transitions (with `!_crossfadeTransitionActive` guard preventing spurious `TriggerFadeIn()` dips mid-crossfade), and `StopAllBackends`.
+- **Live Brand & Theme Colors in `VRVideoClubLightshowDriver` (`VRVideoVenueThemeDriver`):**
+  - Called `lightshowDriver.SetShowColors(colA, colB)` before `lightshowDriver.RefreshLighting()` so live color/theme changes update interpolated `_currentColorA`/`_currentColorB` fixture colors after `Start()`.
+
 ## [2.13.0] - 2026-12-20
 - **Seamless Dual-Deck Playback & Shader Curtain-Bridge (`VRVideoScreenVisualizer.shader`, `VRVideoPlayerCore`, `VRVideoScreenManager`, `VRVideoAudioLinkBridge`, `VRVideoRules`):**
   - Added dual-deck GPU shader crossfading (`_SecondaryTex`, `_CrossfadeMix`, `_CurtainMix`, `_ShowDimmer`) so track transitions blend smoothly when a secondary deck is wired, and automatically engage a soft Curtain-Bridge fade across standard single-deck rigs with zero hard black cuts.
