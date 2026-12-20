@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.12.0] - 2026-12-20
+- **Client Quality/Eco-Mode, Audience Reactions & Secondary Dual-Channel (`VRVideoRules`, `VRVideoRemoteClient`, `VRVideoPlayerCore`, `VRVideoScreenManager`, `VRVideoClubLightshowDriver`, `VRVideoUIController`):**
+  - Added strictly non-synced, local per-player **Quality/Eco-Mode** (`Auto` / `720p` / `480p` / `Audio-Only`) with UI button cycling (`OnQualityModeClicked`), idempotent relay URL query helpers (`VRVideoRules.AppendRelayQualityQuery`), and `effectiveAudioOnly` routing into `VRVideoScreenManager`.
+  - Added additive `reactionSeq` / `lastReactionKind` state parsing, `OnVRVideoAudienceReactionReceived` creator events, and a strobe-safe `0.6s` glow/color accent burst in `VRVideoClubLightshowDriver` respecting `_localStrobeSafe` and `_localBrightnessStep`.
+  - Added additive `channel2Url` / `channel2Title` state parsing, `OnVRVideoChannel2Changed` events, and `VRVideoScreenManager.secondaryChannelMode` (`MirrorMain` vs `Channel2WhenConfigured`).
+  - Expanded Room PIN format validation (`VRVideoRules.IsValidRoomPin`) to 4–8 alphanumeric characters (`[A-Za-z0-9]{4,8}`).
+- **NS8 `v2.12.0` Mobile-First 4-Tab Web Remote, Role Security, Media Adapters & Validator Ops:**
+  - Modularized the Web Remote into `portal_src/` (4-Tab bottom nav, PIN-gated Host Studio, SSE `<100ms` sync + GZip/ETag, allowlisted Audience Reactions, `.m3u` Session Setlist export, per-track Singer & DSP controls).
+  - Added per-list Validator Error Report export (Markdown/CSV/JSON), MPEG-DASH (`.mpd`), `srt://`/`udp://`/`rtp://`/`mms://`, `.pls`/`.xspf`/`.asx` playlist wrappers, extended containers/audio/sidecar `.vtt`/`.srt`/`.ass` subtitles, 6 new `ServerListKind` adapters (`rss_feed`, `archive_org`, `http_index`, `peertube`, `funkwhale`, `xtream`), Event Autopilot (`scheduler.py`), NS8 Cache/Storage Inspector (`manage-cache`), and Prometheus `/api/v1/internal/metrics`.
+
 ## [2.11.1] - 2026-12-20
 - **VR Wristband Laser Guide & Anti-Accidental Trigger UX (`VRVideoStaffWristbandTracker`, `VRVideoModerationActionButton`, `VRVideoSetupWindow`):**
   - Replaced the oversized `11 x 10 x 11 cm` blind trigger collider on `Wristband_InteractZone` with a compact `5.0 x 3.8 cm` World-Space `Wristband_UICanvas` (`VRCUiShape` + `Wristband_ToggleBtn`) and added `Clipboard_UICanvas` (`VRCUiShape` + 13 `*_UiHit` buttons wired to `OnUiButtonClicked()`) on `Mod_PortableClipboard`, so VRChat automatically renders its native controller pointer laser and cyan hover highlight from the other hand.

@@ -115,11 +115,11 @@ class _HlsRoutingResolver(MediaResolver):
 
 
 def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.11.4"
+    assert SERVER_VERSION == "2.12.0"
     assert PROTOCOL_VERSION == 1
 
     ui_pkg = json.loads((NS8_ROOT / "ui" / "package.json").read_text(encoding="utf-8"))
-    assert ui_pkg["version"] == "2.11.4"
+    assert ui_pkg["version"] == "2.12.0"
 
     data_dir = tmp_path / "state"
     ytdlp_dir = tmp_path / "ytdlp"
@@ -132,12 +132,12 @@ def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
         enable_background_tasks=False,
     )
     with TestClient(app) as client:
-        assert client.get("/api/v1/health").json()["serverVersion"] == "2.11.4"
-        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.11.4"
+        assert client.get("/api/v1/health").json()["serverVersion"] == "2.12.0"
+        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.12.0"
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "VR-Video v2.11.4" in sw.text
-        assert "vrvideo-shell-v2114" in sw.text
+        assert "VR-Video v2.12.0" in sw.text
+        assert "vrvideo-shell-v2120" in sw.text
 
 
 # ---------------------------------------------------------------------------
