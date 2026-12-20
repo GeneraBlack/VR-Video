@@ -713,8 +713,8 @@ let roomState = {
   eventStartedAtUnix: 1700000000 - 3725, // 01:02:05 ago
   serverNowUnix: 1700000000,
   items: [
-    { slot: 0, seq: 1, title: "Stage Opener", mediaType: "video", playNow: true, submittedBy: "DJHost", url: "https://example.com/1.mp4" },
-    { slot: 1, seq: 2, title: "Afterparty Anthem", mediaType: "video", playNow: false, submittedBy: "DJHost", url: "https://example.com/2.mp4" }
+    { slot: 0, seq: 1, title: "Stage Opener", mediaType: "video", playNow: true, submittedBy: "DJHost", sourceUrl: "https://example.com/1.mp4" },
+    { slot: 1, seq: 2, title: "Afterparty Anthem", mediaType: "video", playNow: false, submittedBy: "DJHost", sourceUrl: "https://example.com/2.mp4" }
   ]
 };
 

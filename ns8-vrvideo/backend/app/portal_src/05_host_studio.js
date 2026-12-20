@@ -3869,17 +3869,18 @@ function preloadNextQueueToDeck(deckId, urlInputEl) {
   if (!nextItem && items.length >= 2) {
     nextItem = items[1];
   }
-  if (!nextItem || !nextItem.url) {
+  var nextUrl = String((nextItem && (nextItem.sourceUrl || nextItem.url)) || "").trim();
+  if (!nextItem || !nextUrl) {
     setMixerMessage("err", t("mixerNoNextQueue"));
     return;
   }
-  if (urlInputEl) urlInputEl.value = nextItem.url;
+  if (urlInputEl) urlInputEl.value = nextUrl;
   setMixerMessage("info", t("mixerPreloading", { deck: deckId }));
   postMixerAction(
     {
       action: "preload",
       deck: deckId,
-      url: nextItem.url,
+      url: nextUrl,
       title: String(nextItem.title || ""),
       mediaType: normalizeMediaType(nextItem.mediaType || "auto")
     },
