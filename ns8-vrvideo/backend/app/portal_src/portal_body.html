@@ -1,0 +1,1142 @@
+<main class="wrap">
+  <header class="hero compact-header">
+    <div class="hero-brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="2" y="4" width="20" height="14" rx="3" />
+          <polygon points="10 8.5 15.5 11 10 13.5 10 8.5" fill="currentColor" stroke="none" />
+          <path d="M7 21h10" />
+        </svg>
+      </div>
+      <div class="hero-title">
+        <h1 data-i18n="heroTitle">VR-Video — Global Catalog</h1>
+        <p class="hero-sub" data-i18n="heroSub">Live search, smartphone remote for VRChat rooms &amp; community catalog</p>
+      </div>
+      <div class="header-room-wrap">
+        <button id="headerRoomBtn" type="button" class="header-room-btn" aria-expanded="false" aria-controls="roomQuickPopover">
+          <span class="badge room hidden" id="roomBadge">Room 01</span>
+          <span id="headerRoomQuickText">01 &#9662;</span>
+        </button>
+        <div id="roomQuickPopover" class="room-quick-popover hidden" role="dialog" aria-label="Room switcher" data-i18n-aria="roomQuickTitle">
+          <span class="room-quick-title" data-i18n="roomQuickTitle">Quick Switch Room (1&ndash;512)</span>
+          <div class="room-quick-row">
+            <input id="roomQuickInput" type="number" inputmode="numeric" min="1" max="512" value="1" aria-label="Room number 1 to 512" data-i18n-aria="roomNumberAria" />
+            <button id="roomQuickGoBtn" type="button" class="primary sm" data-i18n="roomQuickGoBtn">Go</button>
+          </div>
+          <div class="room-quick-presets">
+            <button type="button" class="chip" data-quick-room="1">01</button>
+            <button type="button" class="chip" data-quick-room="2">02</button>
+            <button type="button" class="chip" data-quick-room="3">03</button>
+            <button type="button" class="chip" data-quick-room="5">05</button>
+            <button type="button" class="chip" data-quick-room="10">10</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="hero-badges">
+      <button id="hostLockBtn" type="button" class="host-lock-btn" data-i18n-title="hostLockBtnTitle" title="Host Mode / Security Gate">
+        <span id="hostLockIcon" aria-hidden="true">&#128274;</span>
+        <span id="hostLockLabel" data-i18n="hostRoleGuest">Guest</span>
+      </button>
+      <button id="infoToggleBtn" type="button" class="sec info-toggle-btn" aria-expanded="false" aria-controls="universalInfoBanner" data-i18n-title="infoToggleTitle" title="Info">i</button>
+      <div class="lang-wrap">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="2" y1="12" x2="22" y2="12" />
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+        </svg>
+        <select id="langSelect" class="lang-select" aria-label="Language" data-i18n-aria="langSelectAria">
+          <option value="en">EN (English)</option>
+          <option value="de">DE (Deutsch)</option>
+          <option value="ja">JA (日本語)</option>
+          <option value="fr">FR (Fran&ccedil;ais)</option>
+          <option value="es">ES (Espa&ntilde;ol)</option>
+        </select>
+      </div>
+      <span class="badge" id="verBadge">NS8 Relay</span>
+      <a
+        id="donateLinkHeader"
+        class="donate-pill"
+        href="https://www.paypal.com/donate/?hosted_button_id=55M7ZPQVFKV76"
+        target="_blank"
+        rel="noopener noreferrer"
+        data-i18n-title="donateTooltip"
+        title="Support server hosting &amp; ongoing VR-Video development via PayPal"
+      >
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+        </svg>
+        <span data-i18n="donateBtnLabel">Support / PayPal</span>
+      </a>
+    </div>
+  </header>
+
+  <nav class="nav-4tab" role="navigation" aria-label="Primary navigation" data-i18n-aria="primaryNavAria">
+    <button type="button" class="nav-4tab-btn active" id="navBtnStage" data-nav="stage">
+      <span class="nav-4tab-icon" aria-hidden="true">&#127908;</span>
+      <span class="nav-4tab-label" data-i18n="navStage">Queue &amp; Stage</span>
+    </button>
+    <button type="button" class="nav-4tab-btn" id="navBtnDiscover" data-nav="discover">
+      <span class="nav-4tab-icon" aria-hidden="true">&#128269;</span>
+      <span class="nav-4tab-label" data-i18n="navDiscover">Discover</span>
+    </button>
+    <button type="button" class="nav-4tab-btn" id="navBtnDirect" data-nav="direct">
+      <span class="nav-4tab-icon" aria-hidden="true">&#128279;</span>
+      <span class="nav-4tab-label" data-i18n="navDirect">Direct</span>
+    </button>
+    <button type="button" class="nav-4tab-btn" id="navBtnHost" data-nav="host">
+      <span class="nav-4tab-icon" id="navHostIcon" aria-hidden="true">&#128274;</span>
+      <span class="nav-4tab-label" data-i18n="navHost">Host Studio</span>
+    </button>
+  </nav>
+
+  <nav class="tabs discover-subtabs" id="discoverSubTabs" role="tablist">
+    <button type="button" class="tab-btn active" id="tabBtnRemote" role="tab" aria-selected="true" data-i18n="tabRemote">Live Search &amp; Remote</button>
+    <button type="button" class="tab-btn" id="tabBtnRadio" role="tab" aria-selected="false" data-i18n="tabRadio">Web Radio</button>
+    <button type="button" class="tab-btn" id="tabBtnLists" role="tab" aria-selected="false" data-i18n="tabLists">Server Catalogs</button>
+    <button type="button" class="tab-btn" id="tabBtnCatalog" role="tab" aria-selected="false" data-i18n="tabCatalog">Global Catalog</button>
+    <button type="button" class="tab-btn" id="tabBtnRelay" role="tab" aria-selected="false" data-i18n="tabRelay">Direct Fallback Link</button>
+  </nav>
+
+  <!-- TAB 1: Queue & Stage + Discover Search -->
+  <section id="tabRemote" role="tabpanel">
+    <div id="universalInfoBanner" class="info-banner hidden">
+      <svg class="info-banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5z" /><path d="M2 17l10 5 10-5" /><path d="M2 12l10 5 10-5" /></svg>
+      <div>
+        <strong data-i18n="bannerUniversalLead">Universal for PC, Quest &amp; iOS:</strong>
+        <span data-i18n="bannerUniversalMid1">Play</span>
+        <strong data-i18n="bannerUniversalSources">YouTube VOD/Live &amp; Twitch Livestreams</strong>
+        <span data-i18n="bannerUniversalMid2">and media server content directly in your VRChat room with 1 click &mdash; no local</span>
+        <code>yt-dlp</code>
+        <span data-i18n="bannerUniversalTail">needed on PC or headset.</span>
+      </div>
+    </div>
+
+    <div id="roomBoundBanner" class="room-banner hidden">
+      <span><span data-i18n="roomBoundPrefix">QR Remote active: connected to</span> <strong id="roomBoundLabel">Room 01</strong></span>
+      <span id="roomBoundHint" data-i18n="roomBoundHint">Results arrive directly in your VRChat instance within seconds.</span>
+    </div>
+
+    <div id="sharedLinkBanner" class="shared-banner hidden" role="status">
+      <div class="shared-banner-info">
+        <span class="pill play-now" data-i18n="sharedLinkReadyBadge">Shared Link Ready</span>
+        <strong id="sharedLinkPreview"></strong>
+      </div>
+      <div class="shared-banner-actions">
+        <button id="sharedPlayNowBtn" type="button" class="play-now sm">Play Now in Room 01</button>
+        <button id="sharedQueueBtn" type="button" class="primary sm">+ Queue in Room 01</button>
+        <button id="sharedDismissBtn" type="button" class="sec sm queue-act-btn" aria-label="Dismiss shared link" data-i18n-aria="btnDismissSharedAria">&times;</button>
+      </div>
+    </div>
+
+    <div class="remote-workspace">
+      <aside class="remote-room-col" id="stagePane">
+        <div id="portalPushToast" class="portal-push-toast hidden" role="status" aria-live="polite">
+          <span id="portalPushToastText"></span>
+          <button id="portalPushToastCloseBtn" type="button" class="sec sm" aria-label="Dismiss">&times;</button>
+        </div>
+        <div id="roomMaintenanceBanner" class="maintenance-banner hidden" role="status" aria-live="polite">
+          <div class="maintenance-banner-title">
+            <span class="maintenance-banner-badge" data-i18n="roomMaintenanceBadge">MAINTENANCE</span>
+            <span id="roomMaintenanceTitleText" data-i18n="roomMaintenanceTitle">Scheduled Maintenance</span>
+          </div>
+          <div id="roomMaintenanceMessageText" class="maintenance-banner-message"></div>
+          <div id="roomMaintenanceReconnectText" class="maintenance-banner-reconnect hidden"></div>
+        </div>
+        <div class="card" id="stageCard">
+          <div id="roomsDisabledNotice" class="msg err hidden" data-i18n="roomsDisabledNotice">Web Remote rooms are currently disabled by the administrator.</div>
+          <div id="roomShutdownBanner" class="shutdown-banner hidden" role="alert">
+            <div class="shutdown-banner-title" data-i18n="roomShutdownTitle">Creator Lockdown Active</div>
+            <div id="roomShutdownReasonText" class="shutdown-banner-reason"></div>
+          </div>
+
+          <div class="room-status-strip">
+            <span id="roomLivePill" class="live-pill offline">No world connected</span>
+            <span id="roomSsePill" class="sse-pill" data-i18n="ssePollingLabel">Poll</span>
+            <span id="roomShutdownBadge" class="room-label-tag room-shutdown-badge hidden" data-i18n="roomShutdownBadge">LOCKDOWN</span>
+            <span id="roomPanicBadge" class="room-label-tag room-panic-badge hidden" data-i18n="roomPanicBadge">Panic Lockdown</span>
+            <span id="roomLabelTag" class="room-label-tag hidden"></span>
+            <span id="roomHostBadge" class="room-label-tag room-host-badge hidden" data-i18n="roomHostModeBadge">Host Mode</span>
+            <span id="roomEventSyncBadge" class="room-label-tag room-sync-badge hidden" data-i18n="roomEventSyncBadge">Event-Sync</span>
+            <span id="roomUpvoteBadge" class="room-label-tag room-upvote-badge hidden" data-i18n="roomUpvoteBadge">Upvote Queue</span>
+            <span id="roomAutoDjBadge" class="room-label-tag room-autodj-badge hidden"></span>
+          </div>
+
+          <div class="row-3">
+            <div>
+              <label for="roomNumberInput" data-i18n="roomTargetLabel">Target room in VRChat (Room 01&ndash;512)</label>
+              <div class="room-picker">
+                <button id="roomPrevBtn" type="button" class="sec sm" aria-label="Previous room" data-i18n-aria="roomPrevAria">&lt;</button>
+                <input id="roomNumberInput" type="number" inputmode="numeric" min="1" max="512" value="1" aria-label="Room number 1 to 512" data-i18n-aria="roomNumberAria" />
+                <button id="roomNextBtn" type="button" class="sec sm" aria-label="Next room" data-i18n-aria="roomNextAria">&gt;</button>
+                <button id="refreshRoomBtn" type="button" class="sec sm" data-i18n="refreshRoomBtn">Refresh</button>
+              </div>
+            </div>
+          </div>
+          <div id="pinRequiredNote" class="pin-note hidden" data-i18n="pinRequiredNote">This room requires a 4-8 character PIN from the in-world panel.</div>
+          <div id="pinActionMsg" class="msg hidden" aria-live="polite"></div>
+
+          <div id="nowPlayingCard" class="now-playing-card">
+            <div class="now-playing-head">
+              <span class="now-playing-label" data-i18n="nowPlayingHeading">Now Playing on Stage</span>
+              <span id="nowPlayingStatusBadge" class="pill play-now hidden" data-i18n="pillPlayNow">NOW</span>
+            </div>
+            <div id="nowPlayingTitle" class="now-playing-title" data-i18n="nowPlayingIdle">Stage idle &mdash; pick a track in Discover</div>
+            <div id="nowPlayingMeta" class="now-playing-meta"></div>
+          </div>
+
+          <div id="channel2Card" class="channel2-card hidden">
+            <div class="channel2-info">
+              <div class="channel2-label" data-i18n="channel2Label">Channel 2 Stream</div>
+              <div id="channel2TitleText" class="channel2-title"></div>
+            </div>
+            <button id="channel2CopyBtn" type="button" class="sec sm" data-i18n="btnCopyUrl">Copy URL</button>
+          </div>
+
+          <div id="reactionsBarWrap" class="reactions-bar-wrap">
+            <div class="reactions-bar-head">
+              <span class="reactions-bar-title" data-i18n="reactionsHeading">Audience Reactions</span>
+              <span id="reactionCooldownText" class="sse-pill hidden"></span>
+            </div>
+            <div class="reactions-bar" id="reactionsBar" role="group" aria-label="Audience Reactions" data-i18n-aria="reactionsHeading">
+              <button type="button" class="reaction-btn" data-reaction="applause" aria-label="Applause" data-i18n-aria="reactApplause">
+                <span aria-hidden="true">&#128079;</span>
+                <span class="reaction-btn-lbl" data-i18n="reactApplause">Clap</span>
+              </button>
+              <button type="button" class="reaction-btn" data-reaction="heart" aria-label="Heart" data-i18n-aria="reactHeart">
+                <span aria-hidden="true">&#10084;&#65039;</span>
+                <span class="reaction-btn-lbl" data-i18n="reactHeart">Love</span>
+              </button>
+              <button type="button" class="reaction-btn" data-reaction="star" aria-label="Star" data-i18n-aria="reactStar">
+                <span aria-hidden="true">&#11088;</span>
+                <span class="reaction-btn-lbl" data-i18n="reactStar">Star</span>
+              </button>
+              <button type="button" class="reaction-btn" data-reaction="fire" aria-label="Fire" data-i18n-aria="reactFire">
+                <span aria-hidden="true">&#128293;</span>
+                <span class="reaction-btn-lbl" data-i18n="reactFire">Fire</span>
+              </button>
+              <button type="button" class="reaction-btn" data-reaction="cheer" aria-label="Cheer" data-i18n-aria="reactCheer">
+                <span aria-hidden="true">&#127881;</span>
+                <span class="reaction-btn-lbl" data-i18n="reactCheer">Cheer</span>
+              </button>
+            </div>
+            <div id="reactionBurstBanner" class="reaction-burst-banner hidden" role="status" aria-live="polite"></div>
+            <div id="reactionMsg" class="msg hidden" aria-live="polite"></div>
+          </div>
+
+          <div class="room-queue">
+            <div class="room-queue-head">
+              <span id="roomStatusText">Checking room status&hellip;</span>
+              <div class="queue-head-actions">
+                <button id="exportSetlistBtn" type="button" class="sec sm setlist-export-btn" data-i18n="btnExportSetlist" data-i18n-title="exportSetlistTitle" title="Download Session Setlist (.m3u)">&#11015; Setlist .m3u</button>
+                <span id="roomRevText"></span>
+              </div>
+            </div>
+            <div id="roomQueueItems" class="queue-chips"></div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="remote-search-col" id="discoverPane">
+        <div id="liveChannelsCard" class="card live-channels-card hidden">
+          <div class="live-channels-head">
+            <div class="card-title-row">
+              <span class="pill live-on-air" aria-hidden="true">LIVE</span>
+              <h2 data-i18n="liveChannelsHeading">Live DJ Channels</h2>
+            </div>
+            <button id="refreshLiveChannelsBtn" type="button" class="sec sm" data-i18n="liveChannelsRefreshBtn">Refresh</button>
+          </div>
+          <div id="liveChannelsList" class="live-channels-strip"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-row">
+              <span class="card-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+              </span>
+              <h2 data-i18n="liveSearchHeading">Live Search (Media Server, YouTube &amp; Twitch)</h2>
+            </div>
+          </div>
+          <p class="sub" data-i18n="liveSearchDesc">Search connected Jellyfin/catalog libraries, YouTube, Twitch, SoundCloud and Karaoke directly from your phone or PC, or paste a Spotify/YouTube/Twitch/RTSP/RTMP/SRT/.mpd/.ts/.m3u/.pls/webstream link to play immediately in the selected VRChat room.</p>
+
+          <div id="discoverQuickPills" class="discover-quick-pills" role="group" aria-label="Discover sources" data-i18n-aria="discoverSourcesAria">
+            <button type="button" class="chip active" id="qPillAll" data-qsrc="all" data-i18n="filterAll">All</button>
+            <button type="button" class="chip" id="qPillRadio" data-qsrc="radio" data-i18n="qPillRadio">Radio 40k+</button>
+            <button type="button" class="chip" id="qPillCatalogs" data-qsrc="lists" data-i18n="tabLists">Server Catalogs</button>
+            <button type="button" class="chip" id="qPillKaraoke" data-qsrc="karaoke" data-i18n="filterKaraoke">Karaoke</button>
+            <button type="button" class="chip" id="qPillImport" data-qsrc="import" data-i18n="btnM3uImportChip">M3U / IPTV</button>
+            <button type="button" class="chip" id="qPillFavs" data-qsrc="favs" data-i18n="personalLibFavsTab">Favorites</button>
+          </div>
+
+          <div id="searchDisabledNotice" class="msg err hidden" data-i18n="searchDisabledNotice">Public live search is currently disabled by the administrator.</div>
+
+          <form id="liveSearchForm">
+            <div class="search-bar">
+              <svg class="search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+              <input id="liveQuery" type="search" maxlength="2048" placeholder="Title, YouTube, Twitch or paste RTSP / RTMP / SRT / .mpd / .ts / .m3u / .pls / URL&hellip;" data-i18n-placeholder="liveQueryPlaceholder" autocomplete="off" />
+              <button id="liveSearchBtn" type="submit" class="primary" data-i18n="searchBtn">Search</button>
+            </div>
+            <div class="chips" role="group" aria-label="Search filters" data-i18n-aria="filterChipsAria" id="filterChips">
+              <button type="button" class="chip active" data-filter="all" aria-pressed="true" data-i18n="filterAll">All</button>
+              <button type="button" class="chip" data-filter="movies" aria-pressed="false" data-i18n="filterMovies">Movies</button>
+              <button type="button" class="chip" data-filter="series" aria-pressed="false" data-i18n="filterSeries">Series</button>
+              <button type="button" class="chip" data-filter="music" aria-pressed="false" data-i18n="filterMusic">Music</button>
+              <button type="button" class="chip" data-filter="youtube" aria-pressed="false" data-i18n="filterYoutube">YouTube</button>
+              <button type="button" class="chip" data-filter="twitch" aria-pressed="false" data-i18n="filterTwitch">Twitch</button>
+              <button type="button" class="chip" data-filter="soundcloud" aria-pressed="false" data-i18n="filterSoundcloud">SoundCloud</button>
+              <button type="button" class="chip" data-filter="karaoke" aria-pressed="false" data-i18n="filterKaraoke">Karaoke</button>
+              <button type="button" class="chip" data-filter="karamoe" aria-pressed="false" data-i18n="filterKaramoe">Karaoke Catalog (24k+)</button>
+              <button type="button" class="chip" id="filterChipRadio" data-filter="radio" aria-pressed="false" data-i18n="filterRadio">Radio</button>
+              <button type="button" class="chip" id="m3uImportToggleBtn" aria-expanded="false" data-i18n="btnM3uImportChip">M3U / IPTV</button>
+            </div>
+            <details id="statusFilterDetails" class="status-filter-details">
+              <summary data-i18n="statusFilterHeading">Source Test Status Filter</summary>
+              <div class="chips" role="group" aria-label="Source test status filter" data-i18n-aria="statusFilterChipsAria" id="searchValidationChips">
+                <button type="button" class="chip active" data-search-status="all" aria-pressed="true" data-i18n="statusFilterAll">All Statuses</button>
+                <button type="button" class="chip" data-search-status="passed" aria-pressed="false" data-i18n="statusFilterPassed">Passed</button>
+                <button type="button" class="chip" data-search-status="failed" aria-pressed="false" data-i18n="statusFilterFailed">Failed / Broken</button>
+                <button type="button" class="chip" data-search-status="waiting" aria-pressed="false" data-i18n="statusFilterWaiting">Waiting</button>
+              </div>
+            </details>
+          </form>
+
+          <div style="margin-top:10px;">
+            <label for="singerNameInput" data-i18n="singerNameLabel">Your Name / Singer (optional)</label>
+            <input id="singerNameInput" type="text" maxlength="40" placeholder="e.g. Alice" data-i18n-placeholder="singerNamePlaceholder" autocomplete="nickname" />
+          </div>
+
+          <div id="vocalReduceWrap" class="vocal-opt-bar hidden">
+            <label class="check-row" for="vocalReduceToggle">
+              <input id="vocalReduceToggle" type="checkbox" />
+              <span data-i18n="vocalReduceLabel">Instrumental (Beta) &mdash; reduce vocals on audio/karaoke tracks</span>
+            </label>
+          </div>
+
+          <div id="audioDspWrap" class="dsp-opt-bar hidden">
+            <div class="dsp-controls-row">
+              <span class="pill dsp-pitch" data-i18n="dspControlsLabel">Audio DSP</span>
+              <div class="dsp-field">
+                <label for="dspPitchSelect" data-i18n="dspPitchLabel">Pitch</label>
+                <select id="dspPitchSelect" class="dsp-select">
+                  <option value="-4">-4 st</option>
+                  <option value="-3">-3 st</option>
+                  <option value="-2">-2 st</option>
+                  <option value="-1">-1 st</option>
+                  <option value="0" selected>0 st</option>
+                  <option value="1">+1 st</option>
+                  <option value="2">+2 st</option>
+                  <option value="3">+3 st</option>
+                  <option value="4">+4 st</option>
+                </select>
+              </div>
+              <div class="dsp-field">
+                <label for="dspSpeedSelect" data-i18n="dspSpeedLabel">Speed</label>
+                <select id="dspSpeedSelect" class="dsp-select">
+                  <option value="0.75">0.75x</option>
+                  <option value="1" selected>1.0x</option>
+                  <option value="1.25">1.25x</option>
+                  <option value="1.5">1.5x</option>
+                </select>
+              </div>
+              <label class="check-row" for="dspNormalizeToggle">
+                <input id="dspNormalizeToggle" type="checkbox" />
+                <span data-i18n="dspNormalizeLabel">Loudness Norm</span>
+              </label>
+            </div>
+          </div>
+          <div id="dspLockedHint" class="dsp-locked-hint hidden" data-i18n="dspLockedByHostHint">Audio DSP &amp; Key/Speed controls are restricted to Host Mode in this room.</div>
+
+          <div id="directUrlBar" class="direct-bar hidden">
+            <div class="direct-bar-text"><span id="directTwitchBadge" class="pill twitch hidden">TWITCH LIVE</span><span id="directSoundcloudBadge" class="pill soundcloud hidden">SOUNDCLOUD</span><span id="directSpotifyBadge" class="pill spotify hidden">SPOTIFY</span><span id="directRtspBadge" class="pill live hidden">RTSP</span><span id="directRtmpBadge" class="pill live hidden">RTMP</span><span id="directTsBadge" class="pill live hidden">TS</span><span id="directM3uBadge" class="pill m3u hidden">M3U</span><span id="directWebBadge" class="pill web hidden">WEB</span><span id="directPlaylistBadge" class="pill youtube hidden" data-i18n="pillPlaylist">PLAYLIST</span><span data-i18n="directUrlDetected">Direct URL detected:</span> <strong id="directUrlPreview"></strong></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="directSpotifyResolveBtn" type="button" class="play-now sm hidden" data-i18n="btnResolveSpotify">Resolve / Import Spotify</button>
+              <button id="directPlaylistResolveBtn" type="button" class="play-now sm hidden" data-i18n="btnImportPlaylist">Import Playlist</button>
+              <button id="directPlayNowBtn" type="button" class="play-now sm">Play Now in Room 01</button>
+              <button id="directSendRoomBtn" type="button" class="primary sm">+ Queue</button>
+              <button id="directAddCatalogBtn" type="button" class="sec sm" data-i18n="btnAddCatalog">+ Catalog</button>
+            </div>
+          </div>
+
+          <div id="m3uImportPanel" class="m3u-import-panel hidden">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <strong data-i18n="m3uImportTitle">M3U / IPTV Playlist Import</strong>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <input id="m3uFileInput" type="file" accept=".m3u,.m3u8,.pls,.xspf,.asx,audio/x-mpegurl,application/vnd.apple.mpegurl,audio/x-scpls,application/xspf+xml,video/x-ms-asf" class="hidden" />
+                <button id="m3uFileBtn" type="button" class="sec sm" data-i18n="btnUploadM3uFile">Upload .m3u / .pls / .xspf / .asx</button>
+                <button id="m3uResolveTextBtn" type="button" class="play-now sm" data-i18n="btnImportM3uText">Import Playlist</button>
+                <button id="m3uClearTextBtn" type="button" class="sec sm" data-i18n="btnClear">Clear</button>
+              </div>
+            </div>
+            <p class="sub" style="margin:0 0 8px 0;" data-i18n="m3uImportDesc">Paste an #EXTM3U, .pls, .xspf, or .asx playlist or upload a local .m3u / .m3u8 / .pls / .xspf / .asx file to browse channels and send them to your VRChat room.</p>
+            <textarea id="m3uTextInput" class="m3u-textarea" rows="4" placeholder="#EXTM3U&#10;#EXTINF:-1 group-title=&quot;Live&quot;,Channel 1&#10;https://example.com/live.m3u8" data-i18n-placeholder="m3uTextPlaceholder"></textarea>
+          </div>
+
+          <div id="remoteMsg" class="msg" aria-live="polite"></div>
+          <div id="searchResults" class="results-grid"></div>
+        </div>
+
+        <div id="personalLibraryCard" class="card personal-lib-card">
+          <details id="personalLibraryDetails">
+            <summary class="personal-lib-summary">
+              <span class="card-title-row">
+                <span class="card-icon emerald" aria-hidden="true">&#9733;</span>
+                <span class="personal-lib-summary-title" data-i18n="personalLibHeading">Favorites &amp; History</span>
+              </span>
+              <span id="personalLibSummaryCount" class="count-chip">0</span>
+            </summary>
+            <div class="personal-lib-body">
+              <div class="personal-lib-bar">
+                <div class="personal-lib-tabs" role="tablist">
+                  <button type="button" id="libTabFavs" class="chip active" aria-pressed="true" data-i18n="personalLibFavsTab">Favorites</button>
+                  <button type="button" id="libTabHist" class="chip" aria-pressed="false" data-i18n="personalLibHistTab">Recent History</button>
+                </div>
+                <button type="button" id="clearHistoryBtn" class="sec danger sm hidden" data-i18n="btnClearHistory">Clear History</button>
+              </div>
+              <div id="personalLibList" class="personal-lib-list"></div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2a: Dedicated 24/7 Web Radio Browser -->
+  <section id="tabRadio" class="hidden" role="tabpanel">
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title-row">
+          <span class="card-icon teal" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2" /><path d="M16.24 7.76a6 6 0 0 1 0 8.49" /><path d="M7.76 16.24a6 6 0 0 1 0-8.49" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" /><path d="M4.93 19.07a10 10 0 0 1 0-14.14" /></svg>
+          </span>
+          <h2 data-i18n="radioTabHeading">24/7 Web Radio</h2>
+        </div>
+        <div class="radio-head-badges">
+          <span id="radioInWorldBadge" class="pill radio">In-World Playlists: 24 stations</span>
+          <span id="radioValidationBadge" class="pill source-test source-test-waiting hidden"></span>
+          <span id="radioTargetRoomBadge" class="room-label-tag">Target: Room 01</span>
+        </div>
+      </div>
+      <p class="sub" data-i18n="radioTabDesc">Browse curated 24/7 HTTPS stations and 40,000+ live streams. Play immediately in your VRChat room with automatic AudioLink &amp; GPU Visualizer, or set any station as your room's 24/7 Auto-DJ.</p>
+
+      <form id="radioSearchForm">
+        <div class="search-bar">
+          <svg class="search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+          <input id="radioSearchInput" type="search" maxlength="120" placeholder="Search 40,000+ radio stations (station name, genre, city)&hellip;" data-i18n-placeholder="radioSearchPlaceholder" autocomplete="off" />
+          <button id="radioSearchBtn" type="submit" class="primary" data-i18n="radioSearchBtn">Search</button>
+        </div>
+        <div class="chips" role="group" aria-label="Radio genre filters" data-i18n-aria="radioGenreChipsAria" id="radioGenreChips">
+          <button type="button" class="chip active" data-radio-genre="top" aria-pressed="true" data-i18n="radioGenreTop">Top</button>
+          <button type="button" class="chip" data-radio-genre="lofi" aria-pressed="false" data-i18n="radioGenreLofi">Lo-Fi</button>
+          <button type="button" class="chip" data-radio-genre="synthwave" aria-pressed="false" data-i18n="radioGenreSynthwave">Synthwave</button>
+          <button type="button" class="chip" data-radio-genre="edm" aria-pressed="false" data-i18n="radioGenreEdm">EDM / Club</button>
+          <button type="button" class="chip" data-radio-genre="chillout" aria-pressed="false" data-i18n="radioGenreChillout">Chillout</button>
+          <button type="button" class="chip" data-radio-genre="pop" aria-pressed="false" data-i18n="radioGenrePop">Pop</button>
+          <button type="button" class="chip" data-radio-genre="rock" aria-pressed="false" data-i18n="radioGenreRock">Rock</button>
+          <button type="button" class="chip" data-radio-genre="jazz" aria-pressed="false" data-i18n="radioGenreJazz">Jazz</button>
+          <button type="button" class="chip" data-radio-genre="anime" aria-pressed="false" data-i18n="radioGenreAnime">Anime / J-Pop</button>
+          <button type="button" class="chip" data-radio-genre="german" aria-pressed="false" data-i18n="radioGenreGerman">German</button>
+        </div>
+        <div class="chips" role="group" aria-label="Source test status filter" data-i18n-aria="statusFilterChipsAria" id="radioValidationChips">
+          <button type="button" class="chip active" data-radio-status="all" aria-pressed="true" data-i18n="statusFilterAll">All Statuses</button>
+          <button type="button" class="chip" data-radio-status="passed" aria-pressed="false" data-i18n="statusFilterPassed">Passed</button>
+          <button type="button" class="chip" data-radio-status="failed" aria-pressed="false" data-i18n="statusFilterFailed">Failed / Broken</button>
+          <button type="button" class="chip" data-radio-status="waiting" aria-pressed="false" data-i18n="statusFilterWaiting">Waiting</button>
+        </div>
+      </form>
+
+      <div id="radioMsg" class="msg" aria-live="polite"></div>
+      <div id="radioResults" class="results-grid"></div>
+      <div id="radioPager" class="lists-pager hidden">
+        <button type="button" id="radioPrevBtn" class="sec sm" data-i18n="listsPrevPage">&lsaquo; Prev</button>
+        <span id="radioPageInfo" class="lists-page-info">Page 1 / 1</span>
+        <button type="button" id="radioNextBtn" class="sec sm" data-i18n="listsNextPage">Next &rsaquo;</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2b: Configured Server Catalogs Browser -->
+  <section id="tabLists" class="hidden" role="tabpanel">
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title-row">
+          <span class="card-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="1.5" /><rect x="3" y="14" width="18" height="6" rx="1.5" /><circle cx="7" cy="7" r="1" /><circle cx="7" cy="17" r="1" /></svg>
+          </span>
+          <h2 data-i18n="listsTabHeading">Server Catalogs</h2>
+        </div>
+        <div class="radio-head-badges">
+          <span id="listsCountBadge" class="pill jellyfin">0 items</span>
+          <span id="listsValidationBadge" class="pill source-test source-test-waiting hidden"></span>
+          <span id="listsTargetRoomBadge" class="room-label-tag">Target: Room 01</span>
+        </div>
+      </div>
+      <p class="sub" data-i18n="listsTabDesc">Browse all media catalogs configured on this server (Karaoke Mugen, IPTV/M3U, Movies, Audio &amp; Jellyfin/Plex/Subsonic) directly from your phone.</p>
+
+      <form id="listsSearchForm">
+        <div class="search-bar">
+          <svg class="search-bar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+          <input id="listsSearchInput" type="search" maxlength="120" placeholder="Filter server catalogs (title, channel, genre)&hellip;" data-i18n-placeholder="listsSearchPlaceholder" autocomplete="off" />
+          <button id="listsSearchBtn" type="submit" class="primary" data-i18n="listsSearchBtn">Filter</button>
+          <button id="listsRefreshBtn" type="button" class="sec" data-i18n="listsRefreshBtn">Refresh</button>
+        </div>
+        <div class="chips" role="group" aria-label="Server catalog selector" data-i18n-aria="listsSourceChipsAria" id="listsSourceChips"></div>
+        <div class="chips" role="group" aria-label="Source test status filter" data-i18n-aria="statusFilterChipsAria" id="listsValidationChips">
+          <button type="button" class="chip active" data-list-status="all" aria-pressed="true" data-i18n="statusFilterAll">All Statuses</button>
+          <button type="button" class="chip" data-list-status="passed" aria-pressed="false" data-i18n="statusFilterPassed">Passed</button>
+          <button type="button" class="chip" data-list-status="failed" aria-pressed="false" data-i18n="statusFilterFailed">Failed / Broken</button>
+          <button type="button" class="chip" data-list-status="waiting" aria-pressed="false" data-i18n="statusFilterWaiting">Waiting</button>
+        </div>
+      </form>
+
+      <div id="listsMsg" class="msg" aria-live="polite"></div>
+      <div id="listsResults" class="results-grid"></div>
+      <div id="listsPager" class="lists-pager hidden">
+        <button type="button" id="listsPrevBtn" class="sec sm" data-i18n="listsPrevPage">&lsaquo; Prev</button>
+        <span id="listsPageInfo" class="lists-page-info">Page 1 / 1</span>
+        <button type="button" id="listsNextBtn" class="sec sm" data-i18n="listsNextPage">Next &rsaquo;</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2c: Community Catalog Submission & Live Browser -->
+  <section id="tabCatalog" class="hidden" role="tabpanel">
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title-row">
+          <span class="card-icon emerald" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          </span>
+          <h2 data-i18n="submitBtn">Add to Global Catalog</h2>
+        </div>
+      </div>
+      <p class="sub"><span data-i18n="catalogDescBefore">Add YouTube videos &amp; livestreams, Twitch livestreams (twitch.tv/channel), audio (MP3/OGG/WAV/FLAC with automatic visualizer) or video URLs here. Submitted links immediately appear in the global catalog and can be played in all VRChat worlds with the VR-Video Player (PC, Quest &amp; iOS) under</span> <strong><span data-i18n="catalogPlaylistsLabel">Playlists</span> &rarr; <span id="plTitleSpan">Community (Global)</span></strong><span data-i18n="catalogDescAfter">.</span></p>
+
+      <div id="disabledNotice" class="msg err hidden" data-i18n="catalogDisabledNotice">Public submissions are currently disabled by the administrator.</div>
+
+      <form id="submitForm">
+        <label for="subUrl" data-i18n="subUrlLabel">Media URL (YouTube, Twitch livestream, MP3, MP4 &hellip;) *</label>
+        <input id="subUrl" type="text" inputmode="url" required placeholder="https://www.youtube.com/watch?v=... or twitch.tv/channel or https://.../song.mp3" data-i18n-placeholder="subUrlPlaceholder" autocomplete="off" />
+
+        <div class="row">
+          <div>
+            <label for="subTitle" data-i18n="subTitleLabel">Title (optional &mdash; derived from URL if omitted)</label>
+            <input id="subTitle" type="text" maxlength="120" placeholder="e.g. Lo-Fi Beats Mix" data-i18n-placeholder="subTitlePlaceholder" />
+          </div>
+          <div>
+            <label for="subArtist" data-i18n="subArtistLabel">Artist / Channel (optional)</label>
+            <input id="subArtist" type="text" maxlength="80" placeholder="e.g. Synthwave Radio" data-i18n-placeholder="subArtistPlaceholder" />
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label for="subMedia" data-i18n="subMediaLabel">Media type</label>
+            <select id="subMedia">
+              <option value="auto" data-i18n="mediaOptAuto">Auto detect</option>
+              <option value="video" data-i18n="mediaOptVideo">Video</option>
+              <option value="audio" data-i18n="mediaOptAudio">Audio only (Screen Visualizer)</option>
+              <option value="live" data-i18n="mediaOptLive">Livestream</option>
+            </select>
+          </div>
+          <div>
+            <label for="subBy" data-i18n="subByLabel">Your name / nickname (optional)</label>
+            <input id="subBy" type="text" maxlength="40" placeholder="VRChat Name" data-i18n-placeholder="subByPlaceholder" />
+          </div>
+        </div>
+
+        <div id="passcodeWrap" class="hidden">
+          <label for="subPasscode" data-i18n="subPasscodeLabel">Community passcode *</label>
+          <input id="subPasscode" type="password" maxlength="128" placeholder="Passcode from server admin" data-i18n-placeholder="subPasscodePlaceholder" autocomplete="off" />
+        </div>
+
+        <div class="actions">
+          <button id="submitBtn" type="submit" class="primary" data-i18n="submitBtn">Add to Global Catalog</button>
+          <button id="refreshBtn" type="button" class="sec" data-i18n="refreshCatalogBtn">Refresh Catalog</button>
+        </div>
+        <div id="subMsg" class="msg" aria-live="polite"></div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="list-head">
+        <h2><span data-i18n="catalogHeading">Current Community Catalog</span> <span class="count-chip"><span id="countSpan">0</span>/<span id="maxSpan">&infin;</span></span></h2>
+        <div class="catalog-controls">
+          <select id="catalogSortSelect" class="catalog-sort-select" aria-label="Sort catalog" data-i18n-aria="catalogSortAria">
+            <option value="recent" data-i18n="catalogSortRecent">Newest</option>
+            <option value="popular" data-i18n="catalogSortPopular">Top Charts</option>
+          </select>
+          <input id="searchBox" class="search-box" type="text" placeholder="Search..." data-i18n-placeholder="catalogSearchPlaceholder" />
+        </div>
+      </div>
+      <div id="catalogSafetyInfo" class="catalog-safety-meta hidden"></div>
+      <div id="itemsContainer" class="items"></div>
+    </div>
+  </section>
+
+  <!-- TAB 3: Direct & Share (URL / Live-Stream + Fallback Link + Lobby QR) -->
+  <section id="tabRelay" class="hidden" role="tabpanel">
+    <div class="direct-share-grid">
+      <div>
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title-row">
+              <span class="card-icon emerald" aria-hidden="true">&#9889;</span>
+              <h2 data-i18n="directTabHeading">Direct Stream / URL</h2>
+            </div>
+          </div>
+          <p class="sub" data-i18n="directTabDesc">Send any YouTube, Twitch, SRT, .mpd, RTSP, RTMP or direct media URL straight to the active VRChat room.</p>
+          <form id="directTabForm">
+            <label for="directTabUrlInput" data-i18n="relayUrlLabel">Media URL (YouTube, Twitch, RTSP, RTMP, SRT, .mpd, .ts or webstream)</label>
+            <input id="directTabUrlInput" type="text" inputmode="url" placeholder="https://www.youtube.com/watch?v=... or rtsp://... or srt://... or https://.../live.mpd" data-i18n-placeholder="relayUrlPlaceholder" autocomplete="off" />
+            <div class="actions">
+              <button id="directTabPlayNowBtn" type="button" class="play-now" data-i18n="btnPlayNow">Play Now</button>
+              <button id="directTabQueueBtn" type="button" class="primary" data-i18n="btnQueue">+ Queue</button>
+            </div>
+            <div id="directTabMsg" class="msg" aria-live="polite"></div>
+          </form>
+        </div>
+
+        <div class="card relay-card">
+          <div class="card-head">
+            <div class="card-title-row">
+              <span class="card-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
+              </span>
+              <h2 data-i18n="tabRelay">Direct Fallback Link</h2>
+            </div>
+          </div>
+          <p class="sub" data-i18n="relayDesc">For one-off links without adding to the global catalog: convert a YouTube, Twitch livestream or media URL into a direct VRChat fallback link and paste it straight into the player URL field.</p>
+
+          <label for="srcUrl" data-i18n="relayUrlLabel">Media URL (YouTube, Twitch livestream, direct link)</label>
+          <input id="srcUrl" type="text" inputmode="url" placeholder="https://www.youtube.com/watch?v=... or twitch.tv/channel" data-i18n-placeholder="relayUrlPlaceholder" autocomplete="off" />
+
+          <div class="row">
+            <div>
+              <label for="platform" data-i18n="relayPlatformLabel">Target platform</label>
+              <select id="platform">
+                <option value="pc" data-i18n="platformPc">PC (Standard / 1080p)</option>
+                <option value="android" data-i18n="platformAndroid">Quest / Android (HTTPS H.264)</option>
+                <option value="ios" data-i18n="platformIos">iOS (HTTPS H.264 / HLS)</option>
+              </select>
+            </div>
+            <div>
+              <label for="media" data-i18n="relayModeLabel">Mode</label>
+              <select id="media">
+                <option value="auto" data-i18n="relayModeAuto">Auto (Video / Audio Visualizer)</option>
+                <option value="audio" data-i18n="relayModeAudio">Audio only (Force Visualizer)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="out-wrap">
+            <label for="outUrl" style="margin-top:0" data-i18n="relayOutputLabel">Ready VRChat Fallback Link</label>
+            <input id="outUrl" type="text" readonly placeholder="Paste URL above..." data-i18n-placeholder="relayOutputPlaceholder" />
+            <div class="actions">
+              <button id="copyBtn" type="button" class="primary" data-i18n="btnCopyLink">Copy Link</button>
+              <button id="clearBtn" type="button" class="sec" data-i18n="btnClear">Clear</button>
+            </div>
+            <div id="msg" class="msg" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="roomQrShareCard" class="card">
+        <div class="card-head">
+          <div class="card-title-row">
+            <span class="card-icon" aria-hidden="true">&#128241;</span>
+            <h2 data-i18n="qrShareHeading">Lobby QR Share</h2>
+          </div>
+        </div>
+        <p class="sub" data-i18n="qrShareDesc">Scan with any phone to open this room's Web Remote directly.</p>
+        <div class="qr-share-box">
+          <img id="roomQrImg" class="qr-share-img" src="/api/v1/rooms/0/qr.png" alt="Room QR Code" />
+          <input id="roomShareUrlInput" type="text" readonly aria-label="Room share link" data-i18n-aria="qrShareUrlAria" />
+          <button id="copyRoomShareLinkBtn" type="button" class="primary sm" data-i18n="btnCopyLink">Copy Link</button>
+          <div id="qrShareMsg" class="msg hidden" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: Host Studio (Role Security Gate + 4 Sub-Tabs) -->
+  <section id="tabHost" class="hidden" role="tabpanel">
+    <div id="hostGateWrap" class="card host-gate-card">
+      <div class="host-gate-icon" aria-hidden="true">&#128274;</div>
+      <h2 data-i18n="hostGateHeading">Host / Moderator Unlock</h2>
+      <p class="sub" id="hostGateDesc" data-i18n="hostGateDesc">Enter the room PIN (4&ndash;8 characters) to unlock Host Studio controls for Room, Branding, Show &amp; Moderation.</p>
+      <div class="host-gate-form">
+        <label for="hostUnlockPinInput" data-i18n="hostUnlockPinLabel">Room PIN (4&ndash;8 alphanumeric chars)</label>
+        <div class="pin-group">
+          <input id="hostUnlockPinInput" type="password" maxlength="8" placeholder="4-8 chars" data-i18n-placeholder="roomPinPlaceholder" autocomplete="off" />
+          <button id="hostUnlockBtn" type="button" class="primary" data-i18n="hostUnlockBtn">Unlock Host</button>
+        </div>
+        <button id="hostClaimBtn" type="button" class="sec hidden" data-i18n="hostClaimBtn">Claim Host Mode (No PIN Set)</button>
+        <div id="hostGateSetPinWrap" class="hidden">
+          <label for="hostGateNewPinInput" data-i18n="hostGateSetPinLabel">Admin requires a Room PIN before Host controls unlock:</label>
+          <div class="pin-group">
+            <input id="hostGateNewPinInput" type="password" maxlength="8" placeholder="Set 4-8 char PIN" data-i18n-placeholder="roomPinPlaceholder" autocomplete="off" />
+            <button id="hostGateSetPinBtn" type="button" class="primary sm" data-i18n="hostGateSetPinBtn">Set PIN &amp; Unlock</button>
+          </div>
+        </div>
+        <div id="hostGateMsg" class="msg hidden" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div id="hostStudioUnlockedWrap" class="card hidden">
+      <div class="host-topbar">
+        <div class="card-title-row">
+          <span class="card-icon emerald" aria-hidden="true">&#128275;</span>
+          <h2 data-i18n="hostStudioHeading">Host Studio</h2>
+        </div>
+        <button id="hostLockOutBtn" type="button" class="sec sm" data-i18n="hostLockOutBtn">Lock Host View</button>
+      </div>
+
+      <div id="hostSubTabs" class="host-subtabs" role="tablist">
+        <button type="button" class="host-subtab-btn active" id="hostSubBtnRoom" data-host-sub="room" aria-selected="true" data-i18n="hostSubRoom">Room &amp; Auto-DJ</button>
+        <button type="button" class="host-subtab-btn" id="hostSubBtnBranding" data-host-sub="branding" aria-selected="false" data-i18n="hostSubBranding">Branding</button>
+        <button type="button" class="host-subtab-btn" id="hostSubBtnShow" data-host-sub="show" aria-selected="false" data-i18n="hostSubShow">Show &amp; Safety</button>
+        <button type="button" class="host-subtab-btn" id="hostSubBtnMod" data-host-sub="mod" aria-selected="false" data-i18n="hostSubMod">Moderation &amp; Push</button>
+      </div>
+
+      <!-- Sub-Tab 1: Room & Auto-DJ -->
+      <div id="hostSubPanelRoom" class="host-section-panel">
+        <div id="hostControlsWrap" class="host-controls-body" style="border-top:0;margin-top:0;padding-top:0;">
+          <span class="studio-subhead" data-i18n="hostControlsHeading">Host &amp; Event Controls</span>
+          <div class="row">
+            <div>
+              <label for="roomPin" data-i18n="roomPinLabel">Room PIN (optional, 4&ndash;8 chars)</label>
+              <div class="pin-group">
+                <input id="roomPin" type="password" maxlength="8" placeholder="e.g. 1234" data-i18n-placeholder="roomPinPlaceholder" autocomplete="off" />
+                <button id="setPinBtn" type="button" class="sec sm" title="Enter 4-8 chars to lock, leave empty to remove" data-i18n-title="setPinTitle" data-i18n="setPinBtn">Set / Remove PIN</button>
+              </div>
+            </div>
+            <div>
+              <label for="roomLabelInput" data-i18n="roomLabelFieldLabel">Room label (optional)</label>
+              <div class="label-group">
+                <input id="roomLabelInput" type="text" maxlength="60" placeholder="e.g. Movie Night &middot; Club" data-i18n-placeholder="roomLabelPlaceholder" autocomplete="off" />
+                <button id="saveRoomLabelBtn" type="button" class="sec sm" data-i18n="saveRoomLabelBtn">Save</button>
+              </div>
+            </div>
+          </div>
+
+          <label class="check-row" for="hostOnlyToggle">
+            <input id="hostOnlyToggle" type="checkbox" />
+            <span data-i18n="hostOnlyLabel">Host-Only Control (guests can queue only; requires Room PIN)</span>
+          </label>
+          <div class="host-limit-row">
+            <label for="guestMaxInput" data-i18n="guestMaxLabel">Guest Queue Limit (1&ndash;16)</label>
+            <input id="guestMaxInput" type="number" inputmode="numeric" min="1" max="16" value="2" />
+          </div>
+          <label class="check-row" for="eventSyncToggle">
+            <input id="eventSyncToggle" type="checkbox" />
+            <span data-i18n="eventSyncLabel">Watch-Party Event-Sync (syncs all VRChat instances)</span>
+          </label>
+          <label class="check-row" for="upvoteQueueToggle">
+            <input id="upvoteQueueToggle" type="checkbox" />
+            <span data-i18n="upvoteQueueLabel">Democratic Upvote Queue (guests vote upcoming tracks up)</span>
+          </label>
+          <div class="room-action-row">
+            <button id="saveHostPolicyBtn" type="button" class="primary sm" data-i18n="saveHostPolicyBtn">Save Host &amp; Event Settings</button>
+            <button id="clearRoomBtn" type="button" class="sec danger sm" disabled data-i18n="clearRoomBtn">Clear Queue</button>
+          </div>
+
+          <div class="channel2-admin-box">
+            <span class="room-branding-title" data-i18n="channel2Heading">Channel 2 Screen Stream</span>
+            <div class="row">
+              <div>
+                <label for="channel2UrlInput" data-i18n="channel2UrlLabel">Channel 2 Stream URL</label>
+                <input id="channel2UrlInput" type="url" maxlength="2048" placeholder="https://stream.example.com/ch2.m3u8" data-i18n-placeholder="roomAutoDjUrlPlaceholder" autocomplete="off" />
+              </div>
+              <div>
+                <label for="channel2TitleInput" data-i18n="channel2TitleLabel">Channel 2 Title</label>
+                <input id="channel2TitleInput" type="text" maxlength="120" placeholder="e.g. Side Stage Cam" data-i18n-placeholder="channel2TitlePlaceholder" autocomplete="off" />
+              </div>
+            </div>
+            <button id="saveChannel2Btn" type="button" class="sec sm" data-i18n="saveChannel2Btn">Save Channel 2</button>
+            <div id="channel2Msg" class="msg hidden" aria-live="polite"></div>
+          </div>
+
+          <div id="roomAutoDjWrap" class="room-autodj-wrap">
+            <div class="room-branding-head">
+              <span class="room-branding-title" data-i18n="roomAutoDjHeading">24/7 Auto-DJ</span>
+              <span id="roomAutoDjStatePill" class="pill">STANDBY</span>
+            </div>
+            <div>
+              <label for="roomAutoDjModeSelect" data-i18n="roomAutoDjModeLabel">Auto-DJ mode</label>
+              <select id="roomAutoDjModeSelect" aria-label="Auto-DJ mode" data-i18n-aria="roomAutoDjModeLabel">
+                <option value="global" data-i18n="roomAutoDjOptGlobal">Global Default (Server)</option>
+                <option value="custom" data-i18n="roomAutoDjOptCustom">Custom Station / Stream</option>
+                <option value="off" data-i18n="roomAutoDjOptOff">Off (Disabled for this room)</option>
+              </select>
+            </div>
+            <div>
+              <label for="roomAutoDjPresetSelect" data-i18n="roomAutoDjPresetLabel">Quick Radio Preset</label>
+              <select id="roomAutoDjPresetSelect" aria-label="Quick Radio Preset" data-i18n-aria="roomAutoDjPresetLabel">
+                <option value="" data-i18n="roomAutoDjPresetPlaceholder">Choose a 24/7 radio preset&hellip;</option>
+              </select>
+            </div>
+            <div id="roomAutoDjCustomFields" class="room-autodj-custom-fields hidden">
+              <div>
+                <label for="roomAutoDjUrlInput" data-i18n="roomAutoDjUrlLabel">Custom stream URL</label>
+                <input id="roomAutoDjUrlInput" type="url" maxlength="2048" placeholder="https://stream.example.com/radio.mp3" data-i18n-placeholder="roomAutoDjUrlPlaceholder" autocomplete="off" />
+              </div>
+              <div>
+                <label for="roomAutoDjTitleInput" data-i18n="roomAutoDjTitleLabel">Station / track title</label>
+                <input id="roomAutoDjTitleInput" type="text" maxlength="160" placeholder="e.g. Nightride FM" data-i18n-placeholder="roomAutoDjTitlePlaceholder" autocomplete="off" />
+              </div>
+            </div>
+            <div class="room-branding-actions">
+              <button id="roomAutoDjSaveBtn" type="button" class="primary sm" data-i18n="roomAutoDjSaveBtn">Save &amp; Start Auto-DJ</button>
+              <button id="roomAutoDjOffBtn" type="button" class="sec danger sm" data-i18n="roomAutoDjOffBtn">Turn Off</button>
+            </div>
+            <div id="roomAutoDjMsg" class="msg hidden" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-Tab 2: Branding -->
+      <div id="hostSubPanelBranding" class="host-section-panel hidden">
+        <div id="roomBrandingWrap" class="room-branding-wrap" style="border-top:0;margin-top:0;padding-top:0;">
+          <div class="room-branding-head">
+            <span class="room-branding-title" data-i18n="roomBrandingHeading">Event Studio (60s Branding)</span>
+            <span class="room-branding-badges">
+              <span id="studioLayoutBadge" class="pill studio-layout-pill hidden">Atlas 2048</span>
+              <span id="roomBrandingBadge" class="pill">Global</span>
+            </span>
+          </div>
+          <div>
+            <label for="roomBrandingModeSelect" data-i18n="roomBrandingModeLabel">Idle screen mode</label>
+            <select id="roomBrandingModeSelect" aria-label="Idle screen mode" data-i18n-aria="roomBrandingModeLabel">
+              <option value="global" data-i18n="roomBrandingOptGlobal">Global (Server Default)</option>
+              <option value="custom" data-i18n="roomBrandingOptCustom">Room Custom Poster</option>
+              <option value="none" data-i18n="roomBrandingOptNone">Hidden (Blank Idle Screen)</option>
+            </select>
+          </div>
+          <div id="roomBrandingPreviewBox" class="room-branding-preview">
+            <img id="roomBrandingPreviewImg" class="room-branding-preview-img hidden" alt="" />
+            <span id="roomBrandingPreviewEmpty" class="room-branding-preview-empty"></span>
+          </div>
+          <div id="studioLiveThemeBar" class="studio-live-bar hidden">
+            <div class="studio-live-bar-top">
+              <span id="studioLiveTitleText" class="studio-live-title"></span>
+              <span id="studioLiveVenuePill" class="pill studio-live-venue"></span>
+            </div>
+            <div id="studioLiveTickerText" class="studio-live-ticker hidden"></div>
+          </div>
+          <div id="studioAtlasWrap">
+            <span class="studio-subhead" data-i18n="studioAtlasHeading">Stage Atlas (Logo &middot; Poster &middot; Banner)</span>
+            <div id="studioAtlasGrid" class="studio-atlas-grid">
+              <div id="studioTileLogo" class="studio-tile" data-slot="logo">
+                <div class="studio-tile-top">
+                  <span class="studio-tile-label" data-i18n="studioSlotLogo">Logo</span>
+                  <button id="studioClearLogoBtn" type="button" class="studio-tile-clear hidden" data-slot="logo" title="Clear image slot" data-i18n-title="studioClearSlotTitle" aria-label="Clear logo slot" data-i18n-aria="studioClearLogoAria">&times;</button>
+                </div>
+                <label for="studioFileLogo" class="studio-tile-drop">
+                  <img id="studioPreviewLogo" class="studio-tile-img hidden" alt="" />
+                  <span id="studioEmptyLogo" class="studio-tile-empty" data-i18n="studioSlotLogoHint">PNG / JPG</span>
+                </label>
+                <input id="studioFileLogo" type="file" accept="image/png,image/jpeg" class="studio-tile-file" aria-label="Choose Logo image" data-i18n-aria="studioSlotLogoAria" />
+              </div>
+              <div id="studioTilePoster" class="studio-tile" data-slot="poster">
+                <div class="studio-tile-top">
+                  <span class="studio-tile-label" data-i18n="studioSlotPoster">Poster</span>
+                  <button id="studioClearPosterBtn" type="button" class="studio-tile-clear hidden" data-slot="poster" title="Clear image slot" data-i18n-title="studioClearSlotTitle" aria-label="Clear poster slot" data-i18n-aria="studioClearPosterAria">&times;</button>
+                </div>
+                <label for="studioFilePoster" class="studio-tile-drop">
+                  <img id="studioPreviewPoster" class="studio-tile-img hidden" alt="" />
+                  <span id="studioEmptyPoster" class="studio-tile-empty" data-i18n="studioSlotPosterHint">1:1 / 16:9</span>
+                </label>
+                <input id="studioFilePoster" type="file" accept="image/png,image/jpeg" class="studio-tile-file" aria-label="Choose Poster image" data-i18n-aria="studioSlotPosterAria" />
+              </div>
+              <div id="studioTileBanner" class="studio-tile" data-slot="banner">
+                <div class="studio-tile-top">
+                  <span class="studio-tile-label" data-i18n="studioSlotBanner">Stage Banner</span>
+                  <button id="studioClearBannerBtn" type="button" class="studio-tile-clear hidden" data-slot="banner" title="Clear image slot" data-i18n-title="studioClearSlotTitle" aria-label="Clear stage banner slot" data-i18n-aria="studioClearBannerAria">&times;</button>
+                </div>
+                <label for="studioFileBanner" class="studio-tile-drop">
+                  <img id="studioPreviewBanner" class="studio-tile-img hidden" alt="" />
+                  <span id="studioEmptyBanner" class="studio-tile-empty" data-i18n="studioSlotBannerHint">2:1 Banner</span>
+                </label>
+                <input id="studioFileBanner" type="file" accept="image/png,image/jpeg" class="studio-tile-file" aria-label="Choose Stage Banner image" data-i18n-aria="studioSlotBannerAria" />
+              </div>
+            </div>
+          </div>
+          <div id="studioVenueSection">
+            <span class="studio-subhead" data-i18n="studioVenueModeLabel">Venue Mode</span>
+            <div id="studioVenueChips" class="studio-chips" role="group" aria-label="Venue Mode" data-i18n-aria="studioVenueModeLabel">
+              <button type="button" class="chip studio-venue-chip active" data-venue-mode="default" aria-pressed="true" data-i18n="venueModeDefault">Default</button>
+              <button type="button" class="chip studio-venue-chip" data-venue-mode="club" aria-pressed="false" data-i18n="venueModeClub">Club</button>
+              <button type="button" class="chip studio-venue-chip" data-venue-mode="bar" aria-pressed="false" data-i18n="venueModeBar">Bar</button>
+              <button type="button" class="chip studio-venue-chip" data-venue-mode="cinema" aria-pressed="false" data-i18n="venueModeCinema">Cinema</button>
+              <button type="button" class="chip studio-venue-chip" data-venue-mode="karaoke" aria-pressed="false" data-i18n="venueModeKaraoke">Karaoke</button>
+              <button type="button" class="chip studio-venue-chip" data-venue-mode="panel" aria-pressed="false" data-i18n="venueModePanel">Panel</button>
+              <button type="button" class="chip studio-venue-chip" data-venue-mode="expo" aria-pressed="false" data-i18n="venueModeExpo">Expo</button>
+            </div>
+          </div>
+          <div id="studioColorSection">
+            <span class="studio-subhead" data-i18n="studioColorsLabel">Brand Colors &amp; Palettes</span>
+            <div class="studio-color-row">
+              <label class="studio-color-picker" for="studioColorAInput">
+                <span data-i18n="studioColorALabel">Color A</span>
+                <span class="studio-color-ctrl">
+                  <input id="studioColorAInput" type="color" value="#00E5FF" />
+                  <code id="studioColorAHex">Auto</code>
+                </span>
+              </label>
+              <label class="studio-color-picker" for="studioColorBInput">
+                <span data-i18n="studioColorBLabel">Color B</span>
+                <span class="studio-color-ctrl">
+                  <input id="studioColorBInput" type="color" value="#FF1FAD" />
+                  <code id="studioColorBHex">Auto</code>
+                </span>
+              </label>
+              <button id="studioClearColorsBtn" type="button" class="sec sm studio-clear-colors-btn" title="Reset brand colors to automatic" data-i18n-title="studioClearColorsTitle" data-i18n="studioClearColorsBtn">Auto</button>
+            </div>
+            <div id="studioPaletteChips" class="studio-palette-row">
+              <button type="button" class="studio-palette-btn" data-color-a="#00E5FF" data-color-b="#FF1FAD">
+                <span class="studio-swatch-pair" aria-hidden="true"><span class="studio-swatch sw-cyber-a"></span><span class="studio-swatch sw-cyber-b"></span></span>
+                <span data-i18n="paletteCyberNeon">Cyber Neon</span>
+              </button>
+              <button type="button" class="studio-palette-btn" data-color-a="#F59E0B" data-color-b="#FDE68A">
+                <span class="studio-swatch-pair" aria-hidden="true"><span class="studio-swatch sw-gala-a"></span><span class="studio-swatch sw-gala-b"></span></span>
+                <span data-i18n="paletteGoldGala">Gold Gala</span>
+              </button>
+              <button type="button" class="studio-palette-btn" data-color-a="#10B981" data-color-b="#06B6D4">
+                <span class="studio-swatch-pair" aria-hidden="true"><span class="studio-swatch sw-emerald-a"></span><span class="studio-swatch sw-emerald-b"></span></span>
+                <span data-i18n="paletteClubEmerald">Club Emerald</span>
+              </button>
+              <button type="button" class="studio-palette-btn" data-color-a="#E11D48" data-color-b="#F59E0B">
+                <span class="studio-swatch-pair" aria-hidden="true"><span class="studio-swatch sw-crimson-a"></span><span class="studio-swatch sw-crimson-b"></span></span>
+                <span data-i18n="paletteCrimsonTheater">Crimson Theater</span>
+              </button>
+              <button type="button" class="studio-palette-btn" data-color-a="#38BDF8" data-color-b="#A855F7">
+                <span class="studio-swatch-pair" aria-hidden="true"><span class="studio-swatch sw-arctic-a"></span><span class="studio-swatch sw-arctic-b"></span></span>
+                <span data-i18n="paletteArcticHolo">Arctic Holo</span>
+              </button>
+            </div>
+          </div>
+          <div class="studio-text-fields">
+            <div>
+              <label for="studioEventTitleInput" data-i18n="studioEventTitleLabel">Event Title (max 80)</label>
+              <input id="studioEventTitleInput" type="text" maxlength="80" placeholder="e.g. Midnight Rooftop Party" data-i18n-placeholder="studioEventTitlePlaceholder" autocomplete="off" />
+            </div>
+            <div>
+              <label for="studioEventTickerInput" data-i18n="studioEventTickerLabel">Live Ticker (max 160)</label>
+              <input id="studioEventTickerInput" type="text" maxlength="160" placeholder="e.g. DJ Sets 22:00 UTC &middot; Song requests open!" data-i18n-placeholder="studioEventTickerPlaceholder" autocomplete="off" />
+            </div>
+          </div>
+          <div class="studio-actions-grid">
+            <button id="studioSaveThemeBtn" type="button" class="primary sm" data-i18n="studioSaveThemeBtn">Instant Theme Save</button>
+            <button id="studioApplyAtlasBtn" type="button" class="sec sm" data-i18n="studioApplyAtlasBtn">Apply Studio Atlas &amp; Theme</button>
+          </div>
+          <div class="studio-reset-row">
+            <button id="roomBrandingResetBtn" type="button" class="sec sm studio-reset-btn" data-i18n="roomBrandingResetBtn">Reset to Global</button>
+          </div>
+          <details id="roomBrandingLegacyWrap" class="studio-legacy-wrap">
+            <summary data-i18n="studioLegacySummary">Single Poster Quick Upload (Legacy)</summary>
+            <div class="studio-legacy-body">
+              <label for="roomBrandingFileInput" data-i18n="roomBrandingFileLabel">Room poster image (PNG / JPEG, max. 2 MB)</label>
+              <input id="roomBrandingFileInput" type="file" accept="image/png,image/jpeg" class="room-branding-file" />
+              <button id="roomBrandingUploadBtn" type="button" class="sec sm" data-i18n="roomBrandingUploadBtn">Upload Room Poster</button>
+            </div>
+          </details>
+          <div id="roomBrandingPinNote" class="pin-note hidden"></div>
+          <div id="roomBrandingMsg" class="msg hidden" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <!-- Sub-Tab 3: Show & Safety -->
+      <div id="hostSubPanelShow" class="host-section-panel hidden">
+        <div id="roomDisplayStudioWrap" class="host-controls-body" style="border-top:0;margin-top:0;padding-top:0;">
+          <div class="room-branding-head">
+            <span class="room-branding-title" data-i18n="roomDisplayHeading">Room Display &amp; Show Controls</span>
+            <span id="roomDisplaySeqBadge" class="pill studio-layout-pill hidden"></span>
+          </div>
+          <div>
+            <span class="studio-subhead" data-i18n="displayVisLabel">Visualizer Style</span>
+            <div id="displayVisChips" class="studio-chips" role="group" aria-label="Visualizer Style" data-i18n-aria="displayVisLabel">
+              <button type="button" class="chip studio-venue-chip active" data-display-field="visualizerMode" data-display-val="inherit" aria-pressed="true" data-i18n="displayOptInherit">Keep In-World</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="visualizerMode" data-display-val="spectrum" aria-pressed="false" data-i18n="displayVisSpectrum">Spectrum</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="visualizerMode" data-display-val="radial" aria-pressed="false" data-i18n="displayVisRadial">Radial</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="visualizerMode" data-display-val="wave" aria-pressed="false" data-i18n="displayVisWave">Wave</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="visualizerMode" data-display-val="synthwave" aria-pressed="false" data-i18n="displayVisSynthwave">Synthwave</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="visualizerMode" data-display-val="plasma" aria-pressed="false" data-i18n="displayVisPlasma">Plasma</button>
+            </div>
+          </div>
+          <div>
+            <span class="studio-subhead" data-i18n="displayLightshowLabel">Club Lightshow DMX</span>
+            <div id="displayLightshowChips" class="studio-chips" role="group" aria-label="Club Lightshow DMX" data-i18n-aria="displayLightshowLabel">
+              <button type="button" class="chip studio-venue-chip active" data-display-field="lightshowPreset" data-display-val="inherit" aria-pressed="true" data-i18n="displayOptInherit">Keep In-World</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="auto" aria-pressed="false" data-i18n="displayLightAuto">Auto</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="rave" aria-pressed="false" data-i18n="displayLightRave">Rave</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="laser" aria-pressed="false" data-i18n="displayLightLaser">Laser</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="chill" aria-pressed="false" data-i18n="displayLightChill">Chill</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="strobe" aria-pressed="false" data-i18n="displayLightStrobe">Strobe</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="lightshowPreset" data-display-val="off" aria-pressed="false" data-i18n="displayLightOff">Off</button>
+            </div>
+          </div>
+          <div>
+            <span class="studio-subhead" data-i18n="displayAmbilightLabel">Screen Ambilight</span>
+            <div id="displayAmbilightChips" class="studio-chips" role="group" aria-label="Screen Ambilight" data-i18n-aria="displayAmbilightLabel">
+              <button type="button" class="chip studio-venue-chip active" data-display-field="ambilightPreset" data-display-val="inherit" aria-pressed="true" data-i18n="displayOptInherit">Keep In-World</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="ambilightPreset" data-display-val="off" aria-pressed="false" data-i18n="displayAmbiOff">Off</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="ambilightPreset" data-display-val="subtle" aria-pressed="false" data-i18n="displayAmbiSubtle">Subtle</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="ambilightPreset" data-display-val="vivid" aria-pressed="false" data-i18n="displayAmbiVivid">Vivid</button>
+            </div>
+          </div>
+          <div>
+            <span class="studio-subhead" data-i18n="displayStereoLabel">3D Stereo Mode</span>
+            <div id="displayStereoChips" class="studio-chips" role="group" aria-label="3D Stereo Mode" data-i18n-aria="displayStereoLabel">
+              <button type="button" class="chip studio-venue-chip active" data-display-field="stereoMode" data-display-val="inherit" aria-pressed="true" data-i18n="displayOptInherit">Keep In-World</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="stereoMode" data-display-val="2d" aria-pressed="false" data-i18n="displayStereo2d">2D</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="stereoMode" data-display-val="sbs" aria-pressed="false" data-i18n="displayStereoSbs">SBS</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="stereoMode" data-display-val="over_under" aria-pressed="false" data-i18n="displayStereoOu">Over-Under</button>
+            </div>
+          </div>
+          <div>
+            <span class="studio-subhead" data-i18n="displayAspectLabel">Aspect Ratio</span>
+            <div id="displayAspectChips" class="studio-chips" role="group" aria-label="Aspect Ratio" data-i18n-aria="displayAspectLabel">
+              <button type="button" class="chip studio-venue-chip active" data-display-field="aspectMode" data-display-val="inherit" aria-pressed="true" data-i18n="displayOptInherit">Keep In-World</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="auto" aria-pressed="false" data-i18n="displayAspectAuto">Auto</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="16:9" aria-pressed="false">16:9</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="21:9" aria-pressed="false">21:9</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="4:3" aria-pressed="false">4:3</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="9:16" aria-pressed="false">9:16</button>
+              <button type="button" class="chip studio-venue-chip" data-display-field="aspectMode" data-display-val="fill" aria-pressed="false" data-i18n="displayAspectFill">Fill</button>
+            </div>
+          </div>
+          <div class="studio-reset-row">
+            <button id="roomDisplayResetBtn" type="button" class="sec sm studio-reset-btn" data-i18n="roomDisplayResetBtn">Reset All to In-World</button>
+          </div>
+          <div id="roomDisplayPinNote" class="pin-note hidden"></div>
+          <div id="roomDisplayMsg" class="msg hidden" aria-live="polite"></div>
+
+          <div class="show-safety-box">
+            <span class="room-branding-title" data-i18n="showSafetyHeading">Audience &amp; Guest Permissions</span>
+            <label class="check-row" for="reactionsEnabledToggle">
+              <input id="reactionsEnabledToggle" type="checkbox" checked />
+              <span data-i18n="reactionsEnabledLabel">Enable Audience Reactions in this room</span>
+            </label>
+            <label class="check-row" for="guestDspAllowedToggle">
+              <input id="guestDspAllowedToggle" type="checkbox" checked />
+              <span data-i18n="guestDspAllowedLabel">Allow guests to adjust Pitch / Speed / Audio DSP</span>
+            </label>
+            <button id="saveShowSafetyBtn" type="button" class="primary sm" data-i18n="saveShowSafetyBtn">Save Show Safety Settings</button>
+            <div id="showSafetyMsg" class="msg hidden" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-Tab 4: Moderation & Push -->
+      <div id="hostSubPanelMod" class="host-section-panel hidden">
+        <div id="roomModerationWrap" class="host-controls-body" style="border-top:0;margin-top:0;padding-top:0;">
+          <div class="room-branding-head">
+            <span class="room-branding-title" data-i18n="roomModHeading">Event Moderation &amp; Group Rights</span>
+            <span id="roomModSeqBadge" class="pill studio-layout-pill hidden"></span>
+          </div>
+          <div class="mod-meta-strip">
+            <span id="roomModMatchBadge" class="pill">Hash</span>
+            <span id="roomModRosterCountBadge" class="pill hidden"></span>
+          </div>
+          <div>
+            <label for="modGroupControlSelect" data-i18n="modGroupControlLabel">Group Control Rights</label>
+            <select id="modGroupControlSelect" aria-label="Group Control Rights" data-i18n-aria="modGroupControlLabel">
+              <option value="inherit" data-i18n="modOptInherit">Inherit</option>
+              <option value="open" data-i18n="modGroupOpen">Everyone</option>
+              <option value="staff_only" data-i18n="modGroupStaffOnly">Staff Only</option>
+              <option value="lead_only" data-i18n="modGroupLeadOnly">Lead Staff Only</option>
+            </select>
+          </div>
+          <div class="mod-toggles-grid">
+            <div>
+              <label for="modSpawnProtectionSelect" data-i18n="modSpawnProtectionLabel">Spawn Protection</label>
+              <select id="modSpawnProtectionSelect" aria-label="Spawn Protection" data-i18n-aria="modSpawnProtectionLabel">
+                <option value="inherit" data-i18n="modOptInherit">Inherit</option>
+                <option value="on" data-i18n="modOptOn">ON</option>
+                <option value="off" data-i18n="modOptOff">OFF</option>
+              </select>
+            </div>
+            <div>
+              <label for="modControlBoothSelect" data-i18n="modControlBoothLabel">Control Booth Lock</label>
+              <select id="modControlBoothSelect" aria-label="Control Booth Lock" data-i18n-aria="modControlBoothLabel">
+                <option value="inherit" data-i18n="modOptInherit">Inherit</option>
+                <option value="on" data-i18n="modOptOn">ON</option>
+                <option value="off" data-i18n="modOptOff">OFF</option>
+              </select>
+            </div>
+            <div>
+              <label for="modPanicLockdownSelect" data-i18n="modPanicLockdownLabel">Panic Lockdown</label>
+              <select id="modPanicLockdownSelect" aria-label="Panic Lockdown" data-i18n-aria="modPanicLockdownLabel">
+                <option value="inherit" data-i18n="modOptInherit">Inherit</option>
+                <option value="on" data-i18n="modOptOn">ON</option>
+                <option value="off" data-i18n="modOptOff">OFF</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label for="modStaffInput" data-i18n="modStaffListLabel">Event Staff / Mods (1 DisplayName per line)</label>
+            <textarea id="modStaffInput" rows="3" maxlength="2048" placeholder="One VRChat DisplayName per line" data-i18n-placeholder="modNamesPlaceholder" autocomplete="off"></textarea>
+          </div>
+          <div>
+            <label for="modVipInput" data-i18n="modVipListLabel">VIP / DJ Guest List (1 DisplayName per line)</label>
+            <textarea id="modVipInput" rows="3" maxlength="2048" placeholder="One VRChat DisplayName per line" data-i18n-placeholder="modNamesPlaceholder" autocomplete="off"></textarea>
+          </div>
+          <div>
+            <label for="modBlockedInput" data-i18n="modBlockedListLabel">Room Blocklist (1 DisplayName per line)</label>
+            <textarea id="modBlockedInput" rows="3" maxlength="2048" placeholder="One VRChat DisplayName per line" data-i18n-placeholder="modNamesPlaceholder" autocomplete="off"></textarea>
+          </div>
+          <div class="mod-broadcast-wrap">
+            <label for="modBroadcastInput" data-i18n="modBroadcastLabel">Live World Broadcast (max 120 chars)</label>
+            <div class="label-group">
+              <input id="modBroadcastInput" type="text" maxlength="120" placeholder="e.g. DJ Set starts in 5 minutes!" data-i18n-placeholder="modBroadcastPlaceholder" autocomplete="off" />
+              <button id="modBroadcastBtn" type="button" class="primary sm" data-i18n="modBroadcastBtn">Send</button>
+            </div>
+            <div id="modLastBroadcastBar" class="mod-last-broadcast hidden"></div>
+          </div>
+          <div class="studio-actions-grid">
+            <button id="modSaveBtn" type="button" class="primary sm" data-i18n="modSaveBtn">Save Moderation</button>
+            <button id="modResetBtn" type="button" class="sec danger sm" data-i18n="modResetBtn">Reset Moderation</button>
+          </div>
+          <div id="modPinNote" class="pin-note hidden"></div>
+          <div id="modMsg" class="msg hidden" aria-live="polite"></div>
+        </div>
+
+        <div id="roomPushBox" class="room-push-box">
+          <div class="room-push-head">
+            <span class="room-push-title" data-i18n="roomPushTitle">Lobby Push Notification (All Players)</span>
+            <span id="roomPushSeqBadge" class="pill studio-layout-pill hidden"></span>
+          </div>
+          <div class="room-push-hint" data-i18n="roomPushHint">Appears on every player's VR HUD, screens &amp; plays a chime in this lobby.</div>
+          <div class="label-group">
+            <input id="roomPushInput" type="text" maxlength="120" placeholder="e.g. DJ set starts in 5 minutes!" data-i18n-placeholder="roomPushPlaceholder" autocomplete="off" />
+            <button id="roomPushBtn" type="button" class="primary sm" data-i18n="roomPushBtn">Send Push</button>
+          </div>
+          <div class="room-push-presets">
+            <button type="button" class="room-push-chip" data-push-preset-idx="0" data-i18n="roomPushPreset0">Show starts in 5 min!</button>
+            <button type="button" class="room-push-chip" data-push-preset-idx="1" data-i18n="roomPushPreset1">Short break (5 min)</button>
+            <button type="button" class="room-push-chip" data-push-preset-idx="2" data-i18n="roomPushPreset2">New DJ live on stage!</button>
+          </div>
+          <div id="roomPushLastBar" class="mod-last-broadcast hidden"></div>
+          <div id="roomPushMsg" class="msg hidden" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span id="srvInfo">Checking server status&hellip;</span>
+    <span id="donateFooterWrap" class="footer-donate">
+      <span data-i18n="donateFooterHint">Support server hosting &amp; ongoing development:</span>
+      <a
+        id="donateLinkFooter"
+        class="footer-donate-link"
+        href="https://www.paypal.com/donate/?hosted_button_id=55M7ZPQVFKV76"
+        target="_blank"
+        rel="noopener noreferrer"
+        data-i18n="donateFooterLink"
+      >Donate via PayPal</a>
+    </span>
+    <span data-i18n="footerTagline">Protocol v1 &middot; Syncs directly into VRChat</span>
+  </footer>
+</main>
