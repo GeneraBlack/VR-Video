@@ -55,9 +55,6 @@ var roomAutoDjBadge = document.getElementById("roomAutoDjBadge");
 var nowPlayingTitle = document.getElementById("nowPlayingTitle");
 var nowPlayingStatusBadge = document.getElementById("nowPlayingStatusBadge");
 var nowPlayingMeta = document.getElementById("nowPlayingMeta");
-var channel2Card = document.getElementById("channel2Card");
-var channel2TitleText = document.getElementById("channel2TitleText");
-var channel2CopyBtn = document.getElementById("channel2CopyBtn");
 var reactionsBarWrap = document.getElementById("reactionsBarWrap");
 var reactionsBar = document.getElementById("reactionsBar");
 var reactionCooldownText = document.getElementById("reactionCooldownText");
@@ -107,10 +104,6 @@ var guestMaxInput = document.getElementById("guestMaxInput");
 var eventSyncToggle = document.getElementById("eventSyncToggle");
 var upvoteQueueToggle = document.getElementById("upvoteQueueToggle");
 var saveHostPolicyBtn = document.getElementById("saveHostPolicyBtn");
-var channel2UrlInput = document.getElementById("channel2UrlInput");
-var channel2TitleInput = document.getElementById("channel2TitleInput");
-var saveChannel2Btn = document.getElementById("saveChannel2Btn");
-var channel2Msg = document.getElementById("channel2Msg");
 var reactionsEnabledToggle = document.getElementById("reactionsEnabledToggle");
 var guestDspAllowedToggle = document.getElementById("guestDspAllowedToggle");
 var saveShowSafetyBtn = document.getElementById("saveShowSafetyBtn");
@@ -418,8 +411,6 @@ var requirePinForHostControls = false;
 var enableAudienceReactions = true;
 var roomReactionsEnabled = true;
 var roomGuestDspAllowed = true;
-var roomChannel2Url = "";
-var roomChannel2Title = "";
 var reactionCooldownUntilMs = 0;
 var reactionCooldownTimer = null;
 var reactionBurstTimer = null;
@@ -1828,8 +1819,6 @@ function applyRoomSelection(nextRoomId) {
   roomBroadcastText = "";
   roomReactionsEnabled = true;
   roomGuestDspAllowed = true;
-  roomChannel2Url = "";
-  roomChannel2Title = "";
   lastReactionSeq = -1;
   lastSeenPushToastSeq = -1;
   if (pushToastTimer) {
@@ -1844,8 +1833,6 @@ function applyRoomSelection(nextRoomId) {
   if (modBroadcastInput) modBroadcastInput.value = "";
   if (roomPushInput) roomPushInput.value = "";
   if (roomLabelInput) roomLabelInput.value = "";
-  if (channel2UrlInput) channel2UrlInput.value = "";
-  if (channel2TitleInput) channel2TitleInput.value = "";
   if (hostUnlockPinInput) hostUnlockPinInput.value = "";
   if (hostGateMsg) {
     hostGateMsg.className = "msg hidden";

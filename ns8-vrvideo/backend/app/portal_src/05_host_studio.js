@@ -1,5 +1,5 @@
 
-// ---- Host Security Gate, Channel 2, & Show Safety ----
+// ---- Host Security Gate & Show Safety ----
 function setHostGateMessage(kind, text) {
   if (!hostGateMsg) return;
   if (!text) {
@@ -124,54 +124,6 @@ if (hostLockOutBtn) {
     if (typeof stopMixerPfl === "function") stopMixerPfl(true);
     if (typeof stopStageMonitorTicker === "function") stopStageMonitorTicker();
   });
-}
-
-function submitChannel2Settings() {
-  var roomId = getSelectedRoom();
-  var rLabel = formatRoomLabel(roomId);
-  if (isRoomControlBlocked()) return;
-  var ch2Url = String((channel2UrlInput && channel2UrlInput.value) || "").trim();
-  var ch2Title = String((channel2TitleInput && channel2TitleInput.value) || "").trim().slice(0, 120);
-  if (saveChannel2Btn) saveChannel2Btn.disabled = true;
-  if (channel2Msg) {
-    channel2Msg.className = "msg info";
-    channel2Msg.classList.remove("hidden");
-    channel2Msg.textContent = t("channel2Saving", { room: rLabel });
-  }
-  fetch("/api/v1/rooms/" + roomId + "/meta", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      channel2Url: ch2Url,
-      channel2Title: ch2Title,
-      pin: getCleanPin()
-    })
-  })
-    .then(readJsonSafe)
-    .then(function (res) {
-      if (saveChannel2Btn) saveChannel2Btn.disabled = false;
-      if (res.status >= 200 && res.status < 300) {
-        if (channel2Msg) {
-          channel2Msg.className = "msg ok";
-          channel2Msg.textContent = t("channel2SavedOk");
-        }
-        loadRoomState();
-      } else if (channel2Msg) {
-        channel2Msg.className = "msg err";
-        channel2Msg.textContent = extractErrorMsg(res.body, t("errChannel2Fallback", { status: res.status }));
-      }
-    })
-    .catch(function () {
-      if (saveChannel2Btn) saveChannel2Btn.disabled = false;
-      if (channel2Msg) {
-        channel2Msg.className = "msg err";
-        channel2Msg.textContent = t("errChannel2Network");
-      }
-    });
-}
-
-if (saveChannel2Btn) {
-  saveChannel2Btn.addEventListener("click", submitChannel2Settings);
 }
 
 function submitShowSafetySettings() {

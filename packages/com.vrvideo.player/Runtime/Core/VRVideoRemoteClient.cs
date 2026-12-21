@@ -303,11 +303,9 @@ namespace VRVideo
         [HideInInspector] public bool roomShutdown = false;
         [HideInInspector] public string roomShutdownReason = "";
 
-        // Additive Audience Reactions & Secondary Channel 2 feed (v2.12.0, Protocol v1)
+        // Additive Audience Reactions (v2.12.0, Protocol v1)
         [HideInInspector] public int roomStateReactionSeq = 0;
         [HideInInspector] public string roomStateLastReactionKind = "";
-        [HideInInspector] public string roomStateChannel2Url = "";
-        [HideInInspector] public string roomStateChannel2Title = "";
 
         // Additive Show-Design & Live Program Mixer state (v2.13.0, Protocol v1)
         [HideInInspector] public int roomStateCueSeq = 0;
@@ -1052,8 +1050,6 @@ namespace VRVideo
             roomShutdownReason = "";
             roomStateReactionSeq = 0;
             roomStateLastReactionKind = "";
-            roomStateChannel2Url = "";
-            roomStateChannel2Title = "";
             roomStateCueSeq = 0;
             roomStateFadeSeconds = 1.5f;
             roomStateLightIntensity = 1.0f;
@@ -2818,8 +2814,6 @@ namespace VRVideo
                 : "";
             int reactionSeq = ReadInt(root, "reactionSeq", 0, 0, 2000000000);
             string lastReactionKind = ReadString(root, "lastReactionKind", "").Trim();
-            string channel2Url = ReadString(root, "channel2Url", "").Trim();
-            string channel2Title = VRVideoRules.TrimSyncedTitle(ReadString(root, "channel2Title", ""), 80);
 
             int cueSeq = ReadInt(root, "cueSeq", 0, 0, 2000000000);
             float fadeSeconds = VRVideoRules.ClampFadeSeconds(ReadFloat(root, "fadeSeconds", 1.5f, 0f, 8.0f));
@@ -2964,8 +2958,6 @@ namespace VRVideo
             roomShutdownReason = rShutdownReason;
             roomStateReactionSeq = reactionSeq;
             roomStateLastReactionKind = lastReactionKind;
-            roomStateChannel2Url = channel2Url;
-            roomStateChannel2Title = channel2Title;
             roomStateCueSeq = cueSeq;
             roomStateFadeSeconds = fadeSeconds;
             roomStateLightIntensity = lightIntensity;

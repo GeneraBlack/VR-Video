@@ -29,9 +29,6 @@ namespace VRVideo
 
         public const int VIS_MODE_COUNT = 5;
 
-        public const int SECONDARY_MODE_MIRROR_MAIN = 0;
-        public const int SECONDARY_MODE_CHANNEL2_WHEN_CONFIGURED = 1;
-
         [Header("Target World Screens")]
         [Tooltip("All display MeshRenderers sharing this player (using VRVideo/ScreenVisualizer shader).")]
         public Renderer[] screenRenderers;
@@ -45,9 +42,6 @@ namespace VRVideo
 
         [Tooltip("Per-secondary-screen aspect override (-1 inherits main screen aspect, 0..5 overrides: Auto/16:9/21:9/4:3/9:16/Fill).")]
         public int[] secondaryScreenAspectModes;
-
-        [Tooltip("Secondary screen routing mode: 0 = MirrorMain (default), 1 = Channel2WhenConfigured.")]
-        public int secondaryChannelMode = 0;
 
         [Header("Video Texture Sources")]
         [Tooltip("RenderTexture assigned to VRCUnityVideoPlayer.targetTexture.")]
@@ -109,22 +103,13 @@ namespace VRVideo
         private float _brightness = 1.0f;
         private float _gamma = 1.0f;
         private int _visualizerMode = 0;
-        private bool _hasChannel2Override = false;
-        private Texture _channel2Texture;
-        private bool _channel2Configured = false;
 
-        // Dual-deck crossfade, curtain overlay & show-design dimmer state (v2.13.0)
-        private float _currentCrossfadeMix = 0f;
-        private float _targetCrossfadeMix = 0f;
-        private float _crossfadeSpeed = 2.0f;
+        // Curtain-bridge overlay & show-design dimmer state (v2.13.0)
         private float _currentCurtainMix = 0f;
         private float _targetCurtainMix = 0f;
         private float _curtainFadeSpeed = 1.6667f;
         private bool _curtainActive = false;
         private float _showBrightnessMultiplier = 1.0f;
-        private Texture _secondaryDeckTexture;
-        private bool _secondaryDeckIsAvPro = false;
-        private Vector4 _secondaryDeckTexST = new Vector4(1f, 1f, 0f, 0f);
 
         private int _propMainTex;
         private int _propMainTexST;
@@ -143,10 +128,6 @@ namespace VRVideo
         private int _propAspectMode;
         private int _propBrightness;
         private int _propGamma;
-        private int _propSecondaryTex;
-        private int _propSecondaryIsAvPro;
-        private int _propSecondaryTexST;
-        private int _propCrossfadeMix;
         private int _propCurtainMix;
 
         private void Start()
@@ -183,10 +164,6 @@ namespace VRVideo
             _propAspectMode = VRCShader.PropertyToID("_AspectMode");
             _propBrightness = VRCShader.PropertyToID("_Brightness");
             _propGamma = VRCShader.PropertyToID("_Gamma");
-            _propSecondaryTex = VRCShader.PropertyToID("_SecondaryTex");
-            _propSecondaryIsAvPro = VRCShader.PropertyToID("_SecondaryIsAVPro");
-            _propSecondaryTexST = VRCShader.PropertyToID("_SecondaryTexST");
-            _propCrossfadeMix = VRCShader.PropertyToID("_CrossfadeMix");
             _propCurtainMix = VRCShader.PropertyToID("_CurtainMix");
 
             _brightness = Mathf.Clamp(defaultBrightness, 0f, 2f);
@@ -233,46 +210,6 @@ namespace VRVideo
         public bool IsExplicitAudioOnly()
         {
             return _explicitAudioOnly;
-        }
-
-        public void SetChannel2Configured(bool configured)
-        {
-            EnsureInitialized();
-            _channel2Configured = configured;
-            _dirty = true;
-        }
-
-        public void SetChannel2Texture(Texture tex)
-        {
-            EnsureInitialized();
-            _channel2Texture = tex;
-            _hasChannel2Override = tex != null;
-            if (tex != null)
-            {
-                _channel2Configured = true;
-            }
-            _dirty = true;
-        }
-
-        public void ClearChannel2Texture()
-        {
-            EnsureInitialized();
-            _channel2Texture = null;
-            _hasChannel2Override = false;
-            _channel2Configured = false;
-            _dirty = true;
-        }
-
-        public bool IsChannel2Configured()
-        {
-            return _channel2Configured;
-        }
-
-        public bool IsSecondaryChannel2Active()
-        {
-            return secondaryChannelMode == SECONDARY_MODE_CHANNEL2_WHEN_CONFIGURED &&
-                   _hasChannel2Override &&
-                   _channel2Texture != null;
         }
 
         public bool HasVisualizerOnlyRenderers()
@@ -448,40 +385,6 @@ namespace VRVideo
             return _currentCurtainMix;
         }
 
-        public void SetSecondaryDeckTexture(Texture tex, bool isAvPro, Vector4 st)
-        {
-            EnsureInitialized();
-            _secondaryDeckTexture = tex;
-            _secondaryDeckIsAvPro = isAvPro;
-            _secondaryDeckTexST = (Mathf.Abs(st.x) > 0.001f && Mathf.Abs(st.y) > 0.001f)
-                ? st
-                : new Vector4(1f, 1f, 0f, 0f);
-            _dirty = true;
-        }
-
-        public void BeginDeckCrossfade(float targetMix, float durationSeconds)
-        {
-            EnsureInitialized();
-            float clampedTarget = Mathf.Clamp01(targetMix);
-            _targetCrossfadeMix = clampedTarget;
-            float clampedDur = VRVideoRules.ClampFadeSeconds(durationSeconds);
-            if (clampedDur <= 0.01f)
-            {
-                _currentCrossfadeMix = clampedTarget;
-                _crossfadeSpeed = 100.0f;
-            }
-            else
-            {
-                _crossfadeSpeed = 1.0f / clampedDur;
-            }
-            _dirty = true;
-        }
-
-        public float GetCrossfadeMix()
-        {
-            return _currentCrossfadeMix;
-        }
-
         public void SetBrightness(float val)
         {
             EnsureInitialized();
@@ -566,10 +469,7 @@ namespace VRVideo
             EnsureInitialized();
             Texture activeTex = ResolveActiveTexture();
             _activeVideoTexture = activeTex;
-            Texture visCheckTex = (_currentCrossfadeMix > 0.5f && _secondaryDeckTexture != null)
-                ? _secondaryDeckTexture
-                : activeTex;
-            UpdateTargetMix(visCheckTex);
+            UpdateTargetMix(activeTex);
 
             bool animatingMix = !Mathf.Approximately(_currentVisualizerMix, _targetVisualizerMix);
             if (animatingMix)
@@ -578,19 +478,6 @@ namespace VRVideo
                     _currentVisualizerMix,
                     _targetVisualizerMix,
                     Time.deltaTime * visualizerFadeSpeed);
-                _dirty = true;
-            }
-
-            if (!Mathf.Approximately(_currentCrossfadeMix, _targetCrossfadeMix))
-            {
-                _currentCrossfadeMix = Mathf.MoveTowards(
-                    _currentCrossfadeMix,
-                    _targetCrossfadeMix,
-                    Time.deltaTime * _crossfadeSpeed);
-                if (Mathf.Abs(_currentCrossfadeMix - _targetCrossfadeMix) <= 0.001f)
-                {
-                    _currentCrossfadeMix = _targetCrossfadeMix;
-                }
                 _dirty = true;
             }
 
@@ -607,10 +494,10 @@ namespace VRVideo
                 _dirty = true;
             }
 
-            if (_dirty || _isPlaying || _currentCrossfadeMix > 0.001f || _currentCurtainMix > 0.001f)
+            if (_dirty || _isPlaying || _currentCurtainMix > 0.001f)
             {
                 ApplyToAllScreensWithTexture(activeTex);
-                UpdateAmbilightDriver(visCheckTex);
+                UpdateAmbilightDriver(activeTex);
                 _dirty = false;
             }
         }
@@ -747,7 +634,6 @@ namespace VRVideo
             bool hasCover = _coverTexture != null;
             Vector4 avProTexSt = ResolveAvProTexST();
             float effectiveBrightness = Mathf.Clamp(_brightness * _showBrightnessMultiplier, 0f, 2f);
-            float secondaryAvProFlag = _secondaryDeckIsAvPro ? 1f : 0f;
 
             Vector4 idleBrandingSt = new Vector4(1f, 1f, 0f, 0f);
             if (_customIdleTexture != null && _idleBrandingLayout == VRVideoRules.BRANDING_LAYOUT_ATLAS_2048)
@@ -799,13 +685,6 @@ namespace VRVideo
                     _mpb.SetFloat(_propGamma, _gamma);
                     _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
                     _mpb.SetFloat(_propProgress, _playbackProgress);
-                    if (_secondaryDeckTexture != null)
-                    {
-                        _mpb.SetTexture(_propSecondaryTex, _secondaryDeckTexture);
-                    }
-                    _mpb.SetFloat(_propSecondaryIsAvPro, secondaryAvProFlag);
-                    _mpb.SetVector(_propSecondaryTexST, _secondaryDeckTexST);
-                    _mpb.SetFloat(_propCrossfadeMix, _currentCrossfadeMix);
                     _mpb.SetFloat(_propCurtainMix, _currentCurtainMix);
                     r.SetPropertyBlock(_mpb);
                 }
@@ -813,7 +692,6 @@ namespace VRVideo
 
             if (secondaryScreens != null)
             {
-                bool useChannel2 = IsSecondaryChannel2Active();
                 for (int i = 0; i < secondaryScreens.Length; i++)
                 {
                     Renderer sr = secondaryScreens[i];
@@ -824,59 +702,29 @@ namespace VRVideo
                     int effectiveAspect = GetEffectiveSecondaryAspectMode(i);
 
                     sr.GetPropertyBlock(_mpb);
-                    if (useChannel2)
+                    if (activeTex != null)
                     {
-                        _mpb.SetTexture(_propMainTex, _channel2Texture);
-                        _mpb.SetFloat(_propHasCoverTex, 0f);
-                        _mpb.SetFloat(_propHasIdleTex, 0f);
-                        _mpb.SetVector(_propIdleBrandingST, new Vector4(1f, 1f, 0f, 0f));
-                        _mpb.SetFloat(_propIsAvPro, 0f);
-                        _mpb.SetVector(_propAvProTexST, new Vector4(1f, 1f, 0f, 0f));
-                        _mpb.SetFloat(_propScreenAspect, screenAspect);
-                        _mpb.SetFloat(_propVisualizerMix, 0f);
-                        _mpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
-                        _mpb.SetFloat(_propStereoMode, (float)STEREO_2D);
-                        _mpb.SetFloat(_propAspectMode, (float)effectiveAspect);
-                        _mpb.SetFloat(_propBrightness, effectiveBrightness);
-                        _mpb.SetFloat(_propGamma, _gamma);
-                        _mpb.SetFloat(_propIsPlaying, 1f);
-                        _mpb.SetFloat(_propProgress, 0f);
-                        _mpb.SetFloat(_propCrossfadeMix, 0f);
-                        _mpb.SetFloat(_propCurtainMix, _currentCurtainMix);
+                        _mpb.SetTexture(_propMainTex, activeTex);
                     }
-                    else
+                    if (hasCover)
                     {
-                        if (activeTex != null)
-                        {
-                            _mpb.SetTexture(_propMainTex, activeTex);
-                        }
-                        if (hasCover)
-                        {
-                            _mpb.SetTexture(_propCoverTex, _coverTexture);
-                        }
-                        _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
-                        _mpb.SetFloat(_propHasIdleTex, hasIdleTexFlag);
-                        _mpb.SetVector(_propIdleBrandingST, idleBrandingSt);
-                        _mpb.SetFloat(_propIsAvPro, isAvProFlag);
-                        _mpb.SetVector(_propAvProTexST, avProTexSt);
-                        _mpb.SetFloat(_propScreenAspect, screenAspect);
-                        _mpb.SetFloat(_propVisualizerMix, _currentVisualizerMix);
-                        _mpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
-                        _mpb.SetFloat(_propStereoMode, (float)_stereoMode);
-                        _mpb.SetFloat(_propAspectMode, (float)effectiveAspect);
-                        _mpb.SetFloat(_propBrightness, effectiveBrightness);
-                        _mpb.SetFloat(_propGamma, _gamma);
-                        _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
-                        _mpb.SetFloat(_propProgress, _playbackProgress);
-                        if (_secondaryDeckTexture != null)
-                        {
-                            _mpb.SetTexture(_propSecondaryTex, _secondaryDeckTexture);
-                        }
-                        _mpb.SetFloat(_propSecondaryIsAvPro, secondaryAvProFlag);
-                        _mpb.SetVector(_propSecondaryTexST, _secondaryDeckTexST);
-                        _mpb.SetFloat(_propCrossfadeMix, _currentCrossfadeMix);
-                        _mpb.SetFloat(_propCurtainMix, _currentCurtainMix);
+                        _mpb.SetTexture(_propCoverTex, _coverTexture);
                     }
+                    _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
+                    _mpb.SetFloat(_propHasIdleTex, hasIdleTexFlag);
+                    _mpb.SetVector(_propIdleBrandingST, idleBrandingSt);
+                    _mpb.SetFloat(_propIsAvPro, isAvProFlag);
+                    _mpb.SetVector(_propAvProTexST, avProTexSt);
+                    _mpb.SetFloat(_propScreenAspect, screenAspect);
+                    _mpb.SetFloat(_propVisualizerMix, _currentVisualizerMix);
+                    _mpb.SetFloat(_propVisualizerMode, (float)_visualizerMode);
+                    _mpb.SetFloat(_propStereoMode, (float)_stereoMode);
+                    _mpb.SetFloat(_propAspectMode, (float)effectiveAspect);
+                    _mpb.SetFloat(_propBrightness, effectiveBrightness);
+                    _mpb.SetFloat(_propGamma, _gamma);
+                    _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
+                    _mpb.SetFloat(_propProgress, _playbackProgress);
+                    _mpb.SetFloat(_propCurtainMix, _currentCurtainMix);
                     sr.SetPropertyBlock(_mpb);
                 }
             }
@@ -906,7 +754,6 @@ namespace VRVideo
                     _mpb.SetFloat(_propGamma, _gamma);
                     _mpb.SetFloat(_propIsPlaying, isPlayingFlag);
                     _mpb.SetFloat(_propProgress, _playbackProgress);
-                    _mpb.SetFloat(_propCrossfadeMix, 0f);
                     _mpb.SetFloat(_propCurtainMix, 0f);
                     vr.SetPropertyBlock(_mpb);
                 }

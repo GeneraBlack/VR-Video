@@ -29,14 +29,6 @@ namespace VRVideo
         public VRVideoAmbilightDriver ambilightDriver;
         public VRVideoClubLightshowDriver lightshowDriver;
 
-        [Header("Optional Dual-Deck Seamless Crossfade (v2.13.0)")]
-        public VRCAVProVideoPlayer avProPlayerB;
-        public VRCUnityVideoPlayer unityVideoPlayerB;
-        public Renderer avProTextureProviderB;
-        public RenderTexture unityRenderTextureB;
-        public bool allowDualDeckCrossfade = true;
-        public bool allowDualDeckOnAndroid = false;
-
         [Header("Editor-Baked Local Playlist (Works 100% Without Server)")]
         public VRCUrl[] localPlaylistUrls;
         public string[] localPlaylistTitles;
@@ -283,17 +275,15 @@ namespace VRVideo
         private bool _lastCreatorMaintenanceActive = false;
         private string _lastCreatorMaintenanceMessage = "";
 
-        // Local per-player Quality/Eco-Mode, Audience Reactions & Channel 2 state (NEVER [UdonSynced])
+        // Local per-player Quality/Eco-Mode & Audience Reactions state (NEVER [UdonSynced])
         private int _localQualityMode = VRVideoRules.QUALITY_AUTO;
         private string _activeEffectivePlaybackUrl = "";
         private int _lastReactionRoomId = -2;
         private int _lastHandledReactionSeq = -1;
         private int _lastReactionKind = VRVideoRules.REACTION_NONE;
         private string _lastReactionKindRaw = "";
-        private string _roomChannel2Url = "";
-        private string _roomChannel2Title = "";
 
-        // Local Show-Design edge detection & Dual-Deck Crossfade / Curtain-Bridge state (v2.13.0)
+        // Local Show-Design edge detection & Curtain-Bridge state (v2.13.0)
         private int _lastAppliedShowCueSeq = -1;
         private float _lastAppliedShowFadeSeconds = -1f;
         private float _lastAppliedShowLightIntensity = -1f;
@@ -307,26 +297,7 @@ namespace VRVideo
         private string _lastAppliedShowCountdownTitle = "";
         private double _lastAppliedShowCountdownUntilUnix = -1.0;
 
-        private const int BACKEND_DECK_B_OFFSET = 100;
-        private const float DECK_B_READY_TIMEOUT_SECONDS = 4.0f;
         private bool _curtainBridgeActive = false;
-        private int _activeDeckIndex = 0;
-        private int _deckABackend = VRVideoRules.BACKEND_AVPRO;
-        private int _deckBBackend = VRVideoRules.BACKEND_AVPRO;
-        private bool _deckBPreloadPending = false;
-        private bool _deckAPreloadPending = false;
-        private int _crossfadeLoadToken = 0;
-        private int _pendingCrossfadeTargetDeck = -1;
-        private int _pendingCrossfadeBackend = VRVideoRules.BACKEND_AVPRO;
-        private BaseVRCVideoPlayer _pendingCrossfadePlayer;
-        private bool _crossfadeTransitionActive = false;
-        private float _audioCrossfadeMix = 0f;
-        private float _targetAudioCrossfadeMix = 0f;
-        private float _audioCrossfadeSpeed = 1f;
-        private int _stopOldDeckToken = 0;
-        private MaterialPropertyBlock _deckBReadMpb;
-        private int _propMainTexId = 0;
-        private int _propMainTexStId = 0;
 
         // Preallocated buffers for zero-GC active voter counting
         private VRCPlayerApi[] _playerCache;
@@ -406,26 +377,6 @@ namespace VRVideo
 
         private void Update()
         {
-            if (_crossfadeTransitionActive && audioLinkBridge != null)
-            {
-                _audioCrossfadeMix = Mathf.MoveTowards(
-                    _audioCrossfadeMix,
-                    _targetAudioCrossfadeMix,
-                    Time.deltaTime * _audioCrossfadeSpeed);
-                audioLinkBridge.SetCrossfadeMix(_audioCrossfadeMix);
-                if (Mathf.Approximately(_audioCrossfadeMix, _targetAudioCrossfadeMix))
-                {
-                    _audioCrossfadeMix = _targetAudioCrossfadeMix;
-                    _crossfadeTransitionActive = false;
-                    audioLinkBridge.SetActiveDeckAndBackend(_activeDeckIndex, _activeBackend);
-                }
-            }
-
-            if (_activeDeckIndex == 1 || _crossfadeTransitionActive)
-            {
-                PushDeckBTextureToScreenManager();
-            }
-
             if (_activePlayer != null && _isReady)
             {
                 float duration = GetDuration();
@@ -1181,7 +1132,7 @@ namespace VRVideo
             return _pendingWebRemoteLightshowPreset;
         }
 
-        // ---- Local Per-Player Quality/Eco-Mode, Audience Reactions & Channel 2 API (v2.12.0) ----
+        // ---- Local Per-Player Quality/Eco-Mode & Audience Reactions API (v2.12.0) ----
 
         public int GetLocalQualityMode()
         {
@@ -1245,16 +1196,6 @@ namespace VRVideo
         public string GetLastReactionKindRaw()
         {
             return _lastReactionKindRaw != null ? _lastReactionKindRaw : "";
-        }
-
-        public string GetRoomChannel2Url()
-        {
-            return _roomChannel2Url != null ? _roomChannel2Url : "";
-        }
-
-        public string GetRoomChannel2Title()
-        {
-            return _roomChannel2Title != null ? _roomChannel2Title : "";
         }
 
         public void MarkAbLoopPoint()
@@ -2039,19 +1980,6 @@ namespace VRVideo
         public bool IsShowAudioDucking() { return _syncedShowAudioDucking; }
         public string GetShowCountdownTitle() { return _syncedShowCountdownTitle != null ? _syncedShowCountdownTitle : ""; }
         public double GetShowCountdownUntilUnix() { return _syncedShowCountdownUntilUnix; }
-        public int GetActiveDeckIndex() { return _activeDeckIndex; }
-        public bool IsDeckCrossfading() { return _crossfadeTransitionActive || _deckBPreloadPending || _deckAPreloadPending; }
-
-        public bool CanUseDualDeckCrossfade()
-        {
-            if (!allowDualDeckCrossfade) return false;
-#if UNITY_ANDROID || UNITY_IOS
-            if (!allowDualDeckOnAndroid) return false;
-#endif
-            bool hasAvProB = avProPlayerB != null && avProTextureProviderB != null;
-            bool hasUnityB = unityVideoPlayerB != null && unityRenderTextureB != null;
-            return hasAvProB || hasUnityB;
-        }
 
         public float GetCurrentTime()
         {
@@ -2684,20 +2612,6 @@ namespace VRVideo
                 NotifyCreatorEvent("OnVRVideoAudienceReactionReceived");
             }
 
-            // Secondary Screen Channel 2 feed
-            string nextCh2Url = remoteClient.roomStateChannel2Url != null ? remoteClient.roomStateChannel2Url : "";
-            string nextCh2Title = remoteClient.roomStateChannel2Title != null ? remoteClient.roomStateChannel2Title : "";
-            if (nextCh2Url != _roomChannel2Url || nextCh2Title != _roomChannel2Title)
-            {
-                _roomChannel2Url = nextCh2Url;
-                _roomChannel2Title = nextCh2Title;
-                if (screenManager != null)
-                {
-                    screenManager.SetChannel2Configured(!string.IsNullOrEmpty(_roomChannel2Url));
-                }
-                NotifyCreatorEvent("OnVRVideoChannel2Changed");
-            }
-
             ApplyIdleBrandingLocally();
             EvaluateLobbyShutdownAndModerationEvents(true);
             NotifyUiStateChanged();
@@ -2721,18 +2635,7 @@ namespace VRVideo
 
         public void HandleBackendReady(int backendId)
         {
-            bool isDeckBEvent = backendId >= BACKEND_DECK_B_OFFSET;
-            int rawBackend = isDeckBEvent ? (backendId - BACKEND_DECK_B_OFFSET) : backendId;
-
-            if ((_deckBPreloadPending && isDeckBEvent && rawBackend == _pendingCrossfadeBackend) ||
-                (_deckAPreloadPending && !isDeckBEvent && rawBackend == _pendingCrossfadeBackend))
-            {
-                CompleteCrossfadeStandbyReady(rawBackend, isDeckBEvent ? 1 : 0);
-                return;
-            }
-
-            bool matchesActiveDeck = (isDeckBEvent && _activeDeckIndex == 1) || (!isDeckBEvent && _activeDeckIndex == 0);
-            if (!matchesActiveDeck || rawBackend != _activeBackend || _activePlayer == null) return;
+            if (backendId != _activeBackend || _activePlayer == null) return;
 
             if (_curtainBridgeActive)
             {
@@ -2884,22 +2787,9 @@ namespace VRVideo
                 RequestCompactSerialization();
             }
 
-            if (_activeDeckIndex == 1)
-            {
-                _deckBBackend = _activeBackend;
-            }
-            else
-            {
-                _deckABackend = _activeBackend;
-            }
-
             if (audioLinkBridge != null)
             {
-                audioLinkBridge.SetDeckBackends(_deckABackend, _deckBBackend);
-                if (!_crossfadeTransitionActive)
-                {
-                    audioLinkBridge.SetActiveDeckAndBackend(_activeDeckIndex, _activeBackend);
-                }
+                audioLinkBridge.SetActiveBackend(_activeBackend);
             }
 
             EvaluateAndDispatchCreatorStateEvents();
@@ -2908,10 +2798,7 @@ namespace VRVideo
 
         public void HandleBackendStart(int backendId)
         {
-            bool isDeckBEvent = backendId >= BACKEND_DECK_B_OFFSET;
-            int rawBackend = isDeckBEvent ? (backendId - BACKEND_DECK_B_OFFSET) : backendId;
-            bool matchesActiveDeck = (isDeckBEvent && _activeDeckIndex == 1) || (!isDeckBEvent && _activeDeckIndex == 0);
-            if (!matchesActiveDeck || rawBackend != _activeBackend) return;
+            if (backendId != _activeBackend) return;
             if (_curtainBridgeActive)
             {
                 _curtainBridgeActive = false;
@@ -2922,11 +2809,11 @@ namespace VRVideo
             }
             _isReady = true;
             _trackEnded = false;
-            if (audioLinkBridge != null && !_crossfadeTransitionActive)
+            if (audioLinkBridge != null)
             {
-                audioLinkBridge.SetActiveDeckAndBackend(_activeDeckIndex, _activeBackend);
+                audioLinkBridge.SetActiveBackend(_activeBackend);
             }
-            if (!_syncedPaused && !_crossfadeTransitionActive && audioLinkBridge != null && _lastFadeInNonce != _syncedPlaybackNonce)
+            if (!_syncedPaused && audioLinkBridge != null && _lastFadeInNonce != _syncedPlaybackNonce)
             {
                 _lastFadeInNonce = _syncedPlaybackNonce;
                 audioLinkBridge.TriggerFadeIn();
@@ -2991,10 +2878,7 @@ namespace VRVideo
 
         public void HandleBackendEnd(int backendId)
         {
-            bool isDeckBEvent = backendId >= BACKEND_DECK_B_OFFSET;
-            int rawBackend = isDeckBEvent ? (backendId - BACKEND_DECK_B_OFFSET) : backendId;
-            bool matchesActiveDeck = (isDeckBEvent && _activeDeckIndex == 1) || (!isDeckBEvent && _activeDeckIndex == 0);
-            if (!matchesActiveDeck || rawBackend != _activeBackend) return;
+            if (backendId != _activeBackend) return;
             if ((_syncedLoopMode == VRVideoRules.LOOP_SINGLE || _syncedLoop) && _syncedMediaType != VRVideoRules.MEDIA_LIVE) return;
 
             _isReady = false;
@@ -3035,10 +2919,7 @@ namespace VRVideo
 
         public void HandleBackendLoop(int backendId)
         {
-            bool isDeckBEvent = backendId >= BACKEND_DECK_B_OFFSET;
-            int rawBackend = isDeckBEvent ? (backendId - BACKEND_DECK_B_OFFSET) : backendId;
-            bool matchesActiveDeck = (isDeckBEvent && _activeDeckIndex == 1) || (!isDeckBEvent && _activeDeckIndex == 0);
-            if (!matchesActiveDeck || rawBackend != _activeBackend) return;
+            if (backendId != _activeBackend) return;
             _lastAutoSkippedEnd = -1f;
             if (Networking.IsOwner(gameObject))
             {
@@ -3052,18 +2933,7 @@ namespace VRVideo
 
         public void HandleBackendError(int backendId, VideoError error)
         {
-            bool isDeckBEvent = backendId >= BACKEND_DECK_B_OFFSET;
-            int rawBackend = isDeckBEvent ? (backendId - BACKEND_DECK_B_OFFSET) : backendId;
-
-            if ((_deckBPreloadPending && isDeckBEvent && rawBackend == _pendingCrossfadeBackend) ||
-                (_deckAPreloadPending && !isDeckBEvent && rawBackend == _pendingCrossfadeBackend))
-            {
-                FallbackFromCrossfadeStandby("Crossfade preload error (" + error.ToString() + ")");
-                return;
-            }
-
-            bool matchesActiveDeck = (isDeckBEvent && _activeDeckIndex == 1) || (!isDeckBEvent && _activeDeckIndex == 0);
-            if (!matchesActiveDeck || rawBackend != _activeBackend) return;
+            if (backendId != _activeBackend) return;
             _isLoading = false;
             _isReady = false;
             if (_curtainBridgeActive)
@@ -4322,16 +4192,6 @@ namespace VRVideo
                 {
                     _lastReactionKind = VRVideoRules.REACTION_NONE;
                     _lastReactionKindRaw = "";
-                    if (!string.IsNullOrEmpty(_roomChannel2Url) || !string.IsNullOrEmpty(_roomChannel2Title))
-                    {
-                        _roomChannel2Url = "";
-                        _roomChannel2Title = "";
-                        if (screenManager != null)
-                        {
-                            screenManager.SetChannel2Configured(false);
-                        }
-                        NotifyCreatorEvent("OnVRVideoChannel2Changed");
-                    }
                     if (Networking.IsOwner(gameObject))
                     {
                         _syncedShowCueSeq = 0;
@@ -4684,8 +4544,6 @@ namespace VRVideo
             _trackEnded = false;
             _hasPlaybackFailed = false;
             _lastAutoSkippedEnd = -1f;
-            _deckBPreloadPending = false;
-            _deckAPreloadPending = false;
 
             if (subtitleController != null)
             {
@@ -4748,11 +4606,6 @@ namespace VRVideo
 
             RequestActiveTrackMediaAssets();
 
-            bool canDualDeckTransition = CanUseDualDeckCrossfade() &&
-                _isReady &&
-                !_syncedPaused &&
-                _syncedShowFadeSeconds > 0.05f;
-
             int platformDefault = remoteClient != null
                 ? remoteClient.GetPlatformDefaultBackend()
                 : VRVideoRules.BACKEND_AVPRO;
@@ -4766,27 +4619,6 @@ namespace VRVideo
             int effectiveMediaTypeForBackend = (_localQualityMode == VRVideoRules.QUALITY_AUDIO_ONLY)
                 ? VRVideoRules.MEDIA_AUDIO
                 : _syncedMediaType;
-
-            if (canDualDeckTransition)
-            {
-                int targetDeck = _activeDeckIndex == 0 ? 1 : 0;
-                bool hasStandbyAvPro = targetDeck == 1 ? (avProPlayerB != null) : (avProPlayer != null);
-                bool hasStandbyUnity = targetDeck == 1 ? (unityVideoPlayerB != null) : (unityVideoPlayer != null);
-                if (hasStandbyAvPro || hasStandbyUnity)
-                {
-                    int standbyBackend = VRVideoRules.ResolveBackend(
-                        effectiveBackendRequest,
-                        effectiveMediaTypeForBackend,
-                        targetUrl.Get(),
-                        platformDefault,
-                        remoteClient != null ? remoteClient.domainOverrideKeys : null,
-                        remoteClient != null ? remoteClient.domainOverrideBackends : null,
-                        hasStandbyAvPro,
-                        hasStandbyUnity);
-                    LoadOrDeferCrossfadeStandby(targetUrl, standbyBackend, targetDeck);
-                    return;
-                }
-            }
 
             if (_isReady && screenManager != null)
             {
@@ -4863,7 +4695,6 @@ namespace VRVideo
             StopAllBackends();
 
             _activeBackend = backendId;
-            _deckABackend = backendId;
             _activePlayer = (backendId == VRVideoRules.BACKEND_UNITY && unityVideoPlayer != null)
                 ? (BaseVRCVideoPlayer)unityVideoPlayer
                 : (BaseVRCVideoPlayer)avProPlayer;
@@ -4882,8 +4713,7 @@ namespace VRVideo
 
             if (audioLinkBridge != null)
             {
-                audioLinkBridge.SetDeckBackends(_deckABackend, _deckBBackend);
-                audioLinkBridge.SetActiveDeckAndBackend(0, _activeBackend);
+                audioLinkBridge.SetActiveBackend(_activeBackend);
             }
 
             ApplyLoopLocally();
@@ -4897,285 +4727,8 @@ namespace VRVideo
         {
             _isLoading = false;
             _isReady = false;
-            _activeDeckIndex = 0;
-            _deckABackend = _activeBackend;
-            _deckBBackend = _activeBackend;
-            _deckBPreloadPending = false;
-            _deckAPreloadPending = false;
-            _pendingCrossfadeTargetDeck = -1;
-            _pendingCrossfadePlayer = null;
-            _crossfadeTransitionActive = false;
-            _audioCrossfadeMix = 0f;
-            _targetAudioCrossfadeMix = 0f;
-            _stopOldDeckToken++;
             if (avProPlayer != null) avProPlayer.Stop();
             if (unityVideoPlayer != null) unityVideoPlayer.Stop();
-            if (avProPlayerB != null) avProPlayerB.Stop();
-            if (unityVideoPlayerB != null) unityVideoPlayerB.Stop();
-            if (screenManager != null)
-            {
-                screenManager.BeginDeckCrossfade(0f, 0f);
-            }
-            if (audioLinkBridge != null)
-            {
-                audioLinkBridge.SetDeckBackends(_deckABackend, _deckBBackend);
-                audioLinkBridge.SetActiveDeckAndBackend(0, _activeBackend);
-                audioLinkBridge.SetCrossfadeMix(0f);
-            }
-        }
-
-        private void LoadOrDeferCrossfadeStandby(VRCUrl targetUrl, int backendId, int targetDeck)
-        {
-            float wait = ComputeLoadCooldownRemaining();
-            _pendingCrossfadeTargetDeck = targetDeck;
-            _pendingCrossfadeBackend = backendId;
-            _crossfadeLoadToken = _loadToken;
-            if (wait > 0.1f)
-            {
-                _deferredUrl = targetUrl;
-                _deferredBackend = backendId;
-                _deferredLoadToken = _loadToken;
-                _statusMessage = "Preloading next deck...";
-                SendCustomEventDelayedSeconds(nameof(_ExecuteDeferredCrossfadeLoad), wait);
-                NotifyUiStateChanged();
-                return;
-            }
-
-            StartCrossfadeStandbyLoad(targetUrl, backendId, targetDeck);
-        }
-
-        public void _ExecuteDeferredCrossfadeLoad()
-        {
-            if (_deferredLoadToken != _loadToken) return;
-            _deferredLoadToken = -1;
-            if (_deferredUrl == null || string.IsNullOrEmpty(_deferredUrl.Get())) return;
-            StartCrossfadeStandbyLoad(_deferredUrl, _deferredBackend, _pendingCrossfadeTargetDeck);
-        }
-
-        private void StartCrossfadeStandbyLoad(VRCUrl targetUrl, int backendId, int targetDeck)
-        {
-            BaseVRCVideoPlayer standby = null;
-            if (targetDeck == 1)
-            {
-                standby = (backendId == VRVideoRules.BACKEND_UNITY && unityVideoPlayerB != null)
-                    ? (BaseVRCVideoPlayer)unityVideoPlayerB
-                    : (BaseVRCVideoPlayer)avProPlayerB;
-            }
-            else
-            {
-                standby = (backendId == VRVideoRules.BACKEND_UNITY && unityVideoPlayer != null)
-                    ? (BaseVRCVideoPlayer)unityVideoPlayer
-                    : (BaseVRCVideoPlayer)avProPlayer;
-            }
-
-            if (standby == null)
-            {
-                StopAllBackends();
-                LoadWithSpecificBackend(targetUrl, backendId);
-                return;
-            }
-
-            _pendingCrossfadeTargetDeck = targetDeck;
-            _pendingCrossfadeBackend = backendId;
-            _pendingCrossfadePlayer = standby;
-            _crossfadeLoadToken = _loadToken;
-            _deckBPreloadPending = (targetDeck == 1);
-            _deckAPreloadPending = (targetDeck == 0);
-            if (targetDeck == 1)
-            {
-                _deckBBackend = backendId;
-            }
-            else
-            {
-                _deckABackend = backendId;
-            }
-            if (audioLinkBridge != null)
-            {
-                audioLinkBridge.SetDeckBackends(_deckABackend, _deckBBackend);
-            }
-            _statusMessage = "Crossfade preload...";
-
-            bool singleLoop = (_syncedLoopMode == VRVideoRules.LOOP_SINGLE) || (_syncedLoopMode == VRVideoRules.LOOP_OFF && _syncedLoop);
-            standby.Loop = (_syncedMediaType != VRVideoRules.MEDIA_LIVE) && singleLoop;
-
-            string rawUrl = targetUrl != null ? targetUrl.Get() : "";
-            _activeEffectivePlaybackUrl = VRVideoRules.AppendRelayQualityQuery(rawUrl, _localQualityMode);
-            _lastLoadUrlTime = Time.realtimeSinceStartup;
-            standby.LoadURL(targetUrl);
-            SendCustomEventDelayedSeconds(nameof(_CheckDeckCrossfadeTimeout), DECK_B_READY_TIMEOUT_SECONDS);
-        }
-
-        public void _CheckDeckCrossfadeTimeout()
-        {
-            if ((!_deckBPreloadPending && !_deckAPreloadPending) || _crossfadeLoadToken != _loadToken)
-            {
-                return;
-            }
-
-            if (_pendingCrossfadePlayer != null && _pendingCrossfadePlayer.IsPlaying)
-            {
-                CompleteCrossfadeStandbyReady(_pendingCrossfadeBackend, _pendingCrossfadeTargetDeck);
-                return;
-            }
-
-            FallbackFromCrossfadeStandby("Crossfade timeout");
-        }
-
-        private void FallbackFromCrossfadeStandby(string reason)
-        {
-            int fallbackBackend = _pendingCrossfadeBackend;
-            _deckBPreloadPending = false;
-            _deckAPreloadPending = false;
-            _pendingCrossfadeTargetDeck = -1;
-            _pendingCrossfadePlayer = null;
-            _statusMessage = reason;
-
-            if (screenManager != null)
-            {
-                _curtainBridgeActive = true;
-                screenManager.SetCurtainActive(true, 0.45f);
-            }
-            if (audioLinkBridge != null)
-            {
-                audioLinkBridge.TriggerFadeOut();
-            }
-
-            StopAllBackends();
-            LoadOrDeferBackend(ResolveEffectiveUrl(), fallbackBackend, "Fallback load...");
-        }
-
-        private void CompleteCrossfadeStandbyReady(int rawBackend, int targetDeck)
-        {
-            _deckBPreloadPending = false;
-            _deckAPreloadPending = false;
-            _activeDeckIndex = targetDeck;
-            _activeBackend = rawBackend;
-            if (targetDeck == 1)
-            {
-                _deckBBackend = rawBackend;
-            }
-            else
-            {
-                _deckABackend = rawBackend;
-            }
-            _activePlayer = _pendingCrossfadePlayer;
-            _pendingCrossfadePlayer = null;
-            _isLoading = false;
-            _isReady = true;
-            _trackEnded = false;
-            _hasPlaybackFailed = false;
-            _lastFadeInNonce = _syncedPlaybackNonce;
-            _errorMessage = "";
-            _statusMessage = "Playing (Crossfade)";
-
-            if (_activePlayer != null)
-            {
-                ApplyLoopLocally();
-                if (_syncedPaused)
-                {
-                    _activePlayer.SetTime(_syncedPauseTime);
-                    _activePlayer.Pause();
-                }
-                else
-                {
-                    _activePlayer.Play();
-                    EnforceTimeSync(false);
-                }
-            }
-
-            float fadeDur = VRVideoRules.ClampFadeSeconds(_syncedShowFadeSeconds);
-            if (fadeDur < 0.25f) fadeDur = 0.25f;
-
-            if (targetDeck == 1)
-            {
-                PushDeckBTextureToScreenManager();
-            }
-
-            if (screenManager != null)
-            {
-                bool effectiveAudioOnly = _localQualityMode == VRVideoRules.QUALITY_AUDIO_ONLY ||
-                    _syncedMediaType == VRVideoRules.MEDIA_AUDIO;
-                screenManager.SetPlaybackVisualState(_activeBackend, !_syncedPaused, effectiveAudioOnly, 0f);
-                screenManager.BeginDeckCrossfade(targetDeck == 1 ? 1.0f : 0.0f, fadeDur);
-            }
-
-            if (audioLinkBridge != null)
-            {
-                audioLinkBridge.SetDeckBackends(_deckABackend, _deckBBackend);
-                if (audioLinkBridge.HasDualDeckAudioSources())
-                {
-                    _crossfadeTransitionActive = true;
-                    _targetAudioCrossfadeMix = targetDeck == 1 ? 1.0f : 0.0f;
-                    _audioCrossfadeSpeed = 1.0f / fadeDur;
-                }
-                else
-                {
-                    _crossfadeTransitionActive = false;
-                    _audioCrossfadeMix = 0f;
-                    _targetAudioCrossfadeMix = 0f;
-                    audioLinkBridge.SetActiveDeckAndBackend(targetDeck, rawBackend);
-                }
-            }
-
-            _stopOldDeckToken = _loadToken;
-            SendCustomEventDelayedSeconds(nameof(_FinishCrossfadeStopOldDeck), fadeDur + 0.1f);
-
-            TriggerNowPlayingToastIfNewTrack();
-            DispatchCreatorTrackStartedIfNewTrack();
-            EvaluateAndDispatchCreatorStateEvents();
-            NotifyUiStateChanged();
-        }
-
-        public void _FinishCrossfadeStopOldDeck()
-        {
-            if (_stopOldDeckToken != _loadToken)
-            {
-                return;
-            }
-
-            if (_activeDeckIndex == 1)
-            {
-                if (avProPlayer != null) avProPlayer.Stop();
-                if (unityVideoPlayer != null) unityVideoPlayer.Stop();
-            }
-            else
-            {
-                if (avProPlayerB != null) avProPlayerB.Stop();
-                if (unityVideoPlayerB != null) unityVideoPlayerB.Stop();
-            }
-        }
-
-        private void PushDeckBTextureToScreenManager()
-        {
-            if (screenManager == null)
-            {
-                return;
-            }
-
-            bool isAvProB = (_activeDeckIndex == 1 && _activeBackend == VRVideoRules.BACKEND_AVPRO) ||
-                            (_pendingCrossfadeTargetDeck == 1 && _pendingCrossfadeBackend == VRVideoRules.BACKEND_AVPRO);
-            if (isAvProB && avProTextureProviderB != null)
-            {
-                if (_deckBReadMpb == null)
-                {
-                    _deckBReadMpb = new MaterialPropertyBlock();
-                    _propMainTexId = VRCShader.PropertyToID("_MainTex");
-                    _propMainTexStId = VRCShader.PropertyToID("_MainTex_ST");
-                }
-                avProTextureProviderB.GetPropertyBlock(_deckBReadMpb);
-                Texture texB = _deckBReadMpb.GetTexture(_propMainTexId);
-                Vector4 stB = _deckBReadMpb.GetVector(_propMainTexStId);
-                if (texB == null && avProTextureProviderB.sharedMaterial != null)
-                {
-                    texB = avProTextureProviderB.sharedMaterial.GetTexture(_propMainTexId);
-                    stB = avProTextureProviderB.sharedMaterial.GetVector(_propMainTexStId);
-                }
-                screenManager.SetSecondaryDeckTexture(texB, true, stB);
-            }
-            else if (unityRenderTextureB != null)
-            {
-                screenManager.SetSecondaryDeckTexture(unityRenderTextureB, false, new Vector4(1f, 1f, 0f, 0f));
-            }
         }
 
         private bool SyncShowDesignStateAsOwner()

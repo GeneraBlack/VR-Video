@@ -228,24 +228,6 @@ function renderNowPlayingStage(data) {
       }
     }
   }
-
-  if (channel2Card) {
-    var hasCh2 = Boolean(roomChannel2Url || roomChannel2Title);
-    channel2Card.classList.toggle("hidden", !hasCh2);
-    if (channel2TitleText) {
-      channel2TitleText.textContent = roomChannel2Title || roomChannel2Url || "";
-    }
-    if (channel2CopyBtn) {
-      channel2CopyBtn.disabled = !roomChannel2Url;
-    }
-  }
-}
-
-if (channel2CopyBtn) {
-  channel2CopyBtn.addEventListener("click", function () {
-    if (!roomChannel2Url) return;
-    copyText(roomChannel2Url, pinActionMsg, t("msgSlotLinkCopied", { url: roomChannel2Url }));
-  });
 }
 
 // ---- Audience Reactions Bar ----
@@ -590,8 +572,6 @@ function buildRoomStateFingerprint(data) {
     gm: data.guestMaxItems || 2,
     re: data.reactionsEnabled !== false,
     gd: data.guestDspAllowed !== false,
-    c2u: data.channel2Url || "",
-    c2t: data.channel2Title || "",
     bm: data.brandingMode || "",
     bl: data.brandingLayout || "",
     bv: data.brandingVersion || "",
@@ -645,17 +625,9 @@ function renderRoomQueue(data, opts) {
   roomUpvoteQueueEnabled = Boolean(data && data.upvoteQueueEnabled);
   roomReactionsEnabled = !data || data.reactionsEnabled !== false;
   roomGuestDspAllowed = !data || data.guestDspAllowed !== false;
-  roomChannel2Url = String((data && data.channel2Url) || "").trim();
-  roomChannel2Title = String((data && data.channel2Title) || "").trim();
 
   if (reactionsEnabledToggle) reactionsEnabledToggle.checked = roomReactionsEnabled;
   if (guestDspAllowedToggle) guestDspAllowedToggle.checked = roomGuestDspAllowed;
-  if (channel2UrlInput && (!document.activeElement || document.activeElement !== channel2UrlInput)) {
-    channel2UrlInput.value = roomChannel2Url;
-  }
-  if (channel2TitleInput && (!document.activeElement || document.activeElement !== channel2TitleInput)) {
-    channel2TitleInput.value = roomChannel2Title;
-  }
 
   if (roomHostBadge) roomHostBadge.classList.toggle("hidden", !roomHostOnlyControl);
   if (roomEventSyncBadge) roomEventSyncBadge.classList.toggle("hidden", !roomEventSyncEnabled);

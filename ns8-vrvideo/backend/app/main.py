@@ -349,7 +349,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.2 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.3 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -4681,20 +4681,6 @@ def create_app(
             except UnsafeUrlError as exc:
                 return _error_response(400, "INVALID_URL", str(exc))
 
-        validated_channel2_url: str | None = body.channel2Url
-        if validated_channel2_url is not None and validated_channel2_url.strip():
-            try:
-                validated_channel2_url = await validate_external_url_async(
-                    validated_channel2_url.strip(),
-                    allowed_domains=runtime.settings.allowedDomains or None,
-                    blocked_domains=runtime.settings.blockedDomains or None,
-                    dns_resolver=runtime.resolver._dns_resolver,
-                    resolve_dns=runtime.resolver._resolve_dns,
-                    allow_live_schemes=True,
-                )
-            except UnsafeUrlError as exc:
-                return _error_response(400, "INVALID_URL", str(exc))
-
         if body.brandingMode is not None and not runtime.settings.enableRoomBranding:
             return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
 
@@ -4719,8 +4705,6 @@ def create_app(
                 or body.autoDjTitle is not None
                 or body.reactionsEnabled is not None
                 or body.guestDspAllowed is not None
-                or validated_channel2_url is not None
-                or body.channel2Title is not None
             )
             has_theme_fields = (
                 body.venueMode is not None
@@ -4756,8 +4740,6 @@ def create_app(
                     auto_dj_title=body.autoDjTitle,
                     reactions_enabled=body.reactionsEnabled,
                     guest_dsp_allowed=body.guestDspAllowed,
-                    channel2_url=validated_channel2_url,
-                    channel2_title=body.channel2Title,
                     pin=body.pin,
                     require_pin_for_host_controls=require_host_pin,
                 )
@@ -4882,20 +4864,14 @@ def create_app(
         has_room_extras = (
             body.reactionsEnabled is not None
             or body.guestDspAllowed is not None
-            or validated_channel2_url is not None
-            or body.channel2Title is not None
             or (not state["reactionsEnabled"])
             or (not state["guestDspAllowed"])
-            or bool(state["channel2Url"])
-            or bool(state["channel2Title"])
         )
         if has_room_extras:
             response_content.update(
                 {
                     "reactionsEnabled": state["reactionsEnabled"],
                     "guestDspAllowed": state["guestDspAllowed"],
-                    "channel2Url": state["channel2Url"],
-                    "channel2Title": state["channel2Title"],
                 }
             )
         if has_display_fields or state["displaySeq"] > 0:

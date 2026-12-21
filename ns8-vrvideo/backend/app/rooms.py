@@ -295,20 +295,6 @@ def _redact_public_url(url: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, query_str, parts.fragment))[:2048]
 
 
-def normalize_channel2_url(value: str | None) -> str:
-    """Validate and sanitize an optional SecondaryScreen Channel 2 URL."""
-    clean = (value or "").strip()[:2048]
-    if not clean:
-        return ""
-    allowed_prefixes = tuple(f"{s}://" for s in ALLOWED_LIVE_SCHEMES)
-    if not clean.lower().startswith(allowed_prefixes):
-        raise RoomError(
-            "channel2Url must use http://, https://, or an allowed live stream scheme.",
-            status_code=400,
-        )
-    return _redact_public_url(clean)[:2048]
-
-
 class RoomError(RuntimeError):
     """Base error for Web-Remote room operations."""
 
@@ -389,8 +375,6 @@ class RoomMetaRequest(BaseModel):
     ambilightPreset: str | None = Field(default=None, max_length=24)
     reactionsEnabled: bool | None = None
     guestDspAllowed: bool | None = None
-    channel2Url: str | None = Field(default=None, max_length=2048)
-    channel2Title: str | None = Field(default=None, max_length=240)
     pin: str = Field(default="", max_length=16)
 
 
@@ -565,8 +549,6 @@ class _RoomChannel:
     last_reaction_kind: str = ""
     last_reaction_by: str = ""
     last_reaction_at: str = ""
-    channel2_url: str = ""
-    channel2_title: str = ""
     cue_seq: int = 0
     active_cue_name: str = ""
     fade_seconds: float = 1.5
@@ -832,8 +814,6 @@ class RoomManager:
             or (not room.reactions_enabled)
             or (not room.guest_dsp_allowed)
             or room.reaction_seq > 0
-            or room.channel2_url
-            or room.channel2_title
             or room.cue_seq > 0
             or room.active_cue_name
             or abs(room.fade_seconds - 1.5) > 1e-6
@@ -927,8 +907,6 @@ class RoomManager:
         room.last_reaction_kind = ""
         room.last_reaction_by = ""
         room.last_reaction_at = ""
-        room.channel2_url = ""
-        room.channel2_title = ""
         room.cue_seq = 0
         room.active_cue_name = ""
         room.fade_seconds = 1.5
@@ -1011,8 +989,6 @@ class RoomManager:
             or (not room.reactions_enabled)
             or (not room.guest_dsp_allowed)
             or room.reaction_seq > 0
-            or room.channel2_url
-            or room.channel2_title
             or room.cue_seq > 0
             or room.active_cue_name
             or room.blackout_active
@@ -1570,8 +1546,6 @@ class RoomManager:
         auto_dj_title: str | None = None,
         reactions_enabled: bool | None = None,
         guest_dsp_allowed: bool | None = None,
-        channel2_url: str | None = None,
-        channel2_title: str | None = None,
         pin: str = "",
         require_pin_for_host_controls: bool = False,
     ) -> dict[str, Any]:
@@ -1602,10 +1576,7 @@ class RoomManager:
                     status_code=400,
                 )
 
-        # Validate Auto-DJ & Channel 2 arguments before mutating any room fields
-        clean_ch2_url: str | None = None
-        if channel2_url is not None:
-            clean_ch2_url = normalize_channel2_url(channel2_url)
+        # Validate Auto-DJ arguments before mutating any room fields
         clean_dj_url: str | None = None
         if auto_dj_url is not None:
             clean_dj_url = (auto_dj_url or "").strip()[:2048]
@@ -1645,10 +1616,6 @@ class RoomManager:
             room.reactions_enabled = bool(reactions_enabled)
         if guest_dsp_allowed is not None:
             room.guest_dsp_allowed = bool(guest_dsp_allowed)
-        if clean_ch2_url is not None:
-            room.channel2_url = clean_ch2_url
-        if channel2_title is not None:
-            room.channel2_title = sanitize_text(channel2_title, 120)
 
         if auto_dj_mode is not None:
             room.auto_dj_mode = auto_dj_mode
@@ -1691,8 +1658,6 @@ class RoomManager:
             "autoDjEffectiveTitle": auto_dj_eff_title,
             "reactionsEnabled": room.reactions_enabled,
             "guestDspAllowed": room.guest_dsp_allowed,
-            "channel2Url": room.channel2_url,
-            "channel2Title": room.channel2_title,
         }
 
     def set_room_display_controls(
@@ -3159,8 +3124,6 @@ class RoomManager:
             "reactionSeq": room.reaction_seq,
             "lastReactionKind": room.last_reaction_kind,
             "lastReactionBy": room.last_reaction_by,
-            "channel2Url": room.channel2_url,
-            "channel2Title": room.channel2_title,
             "cueSeq": room.cue_seq,
             "activeCueName": room.active_cue_name,
             "fadeSeconds": room.fade_seconds,

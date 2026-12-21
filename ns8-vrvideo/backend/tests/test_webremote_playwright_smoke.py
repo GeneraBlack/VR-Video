@@ -166,7 +166,7 @@ function makeEl(id, tag, hidden) {
 const hiddenDefaults = new Set([
   "tabRadio", "tabLists", "tabCatalog", "tabRelay", "tabHost",
   "hostStudioUnlockedWrap", "hostClaimBtn", "hostGateSetPinWrap",
-  "channel2Card", "reactionBurstBanner", "reactionCooldownText",
+  "reactionBurstBanner", "reactionCooldownText",
   "dspLockedHint", "audioDspWrap", "vocalReduceWrap"
 ]);
 const elements = new Map();
@@ -216,8 +216,6 @@ let roomState = {
   hostOnlyControl: false,
   reactionsEnabled: true,
   guestDspAllowed: true,
-  channel2Url: "",
-  channel2Title: "",
   items: [{ slot: 0, seq: 1, title: "Stage Opener", mediaType: "video", playNow: true, submittedBy: "DJHost", url: "https://example.com/1.mp4" }]
 };
 
@@ -230,7 +228,7 @@ const fakeFetch = (url, opts) => {
     return Promise.resolve({
       status: 200,
       json: () => Promise.resolve({
-        serverVersion: "2.13.2",
+        serverVersion: "2.13.3",
         enablePublicSearch: true,
         enableWebRemoteRooms: true,
         requirePinForHostControls: true,
@@ -368,7 +366,7 @@ vm.runInContext(scriptSrc, sandbox);
   assertEq(reactCall.body.kind, "fire", "fire reaction sent");
   assertTrue(reactionBtns[3].disabled, "3s client cooldown disables reaction buttons");
 
-  // 6. SSE pushes Channel 2, locked DSP, and live reaction burst
+  // 6. SSE pushes locked DSP and live reaction burst
   eventSources[0].emit("reaction", { reactionSeq: 5, kind: "heart", by: "Alice" });
   assertTrue(!getEl("reactionBurstBanner").classList.contains("hidden"), "SSE reaction burst displayed");
   assertTrue(getEl("reactionBurstBanner").textContent.includes("Alice"), "Reaction sender shown");
@@ -377,12 +375,8 @@ vm.runInContext(scriptSrc, sandbox);
     revision: 2,
     reactionsEnabled: false,
     guestDspAllowed: false,
-    channel2Url: "https://stream.example.com/ch2.m3u8",
-    channel2Title: "Side Stage Cam",
   });
   eventSources[0].emit("state", updatedState);
-  assertTrue(!getEl("channel2Card").classList.contains("hidden"), "Channel 2 card visible via SSE");
-  assertEq(getEl("channel2TitleText").textContent, "Side Stage Cam", "Channel 2 title updated");
   assertTrue(getEl("reactionsBarWrap").classList.contains("hidden"), "Reactions bar hidden when room reactionsEnabled=false");
 
   // Lock host view -> DSP locked hint shown for guest
@@ -587,7 +581,7 @@ const hiddenDefaults = new Set([
   "tabRadio", "tabLists", "tabCatalog", "tabRelay", "tabHost",
   "hostStudioUnlockedWrap", "hostClaimBtn", "hostGateSetPinWrap",
   "hostSubPanelBranding", "hostSubPanelShow", "hostSubPanelMod", "hostSubPanelMixer",
-  "channel2Card", "reactionBurstBanner", "reactionCooldownText",
+  "reactionBurstBanner", "reactionCooldownText",
   "dspLockedHint", "audioDspWrap", "vocalReduceWrap",
   "mixerDisabledNotice", "mixerProgramUrlWrap", "mixerPflWrap",
   "mixerDeckAPreviewImg", "mixerDeckBPreviewImg", "showCountdownRemainingBadge"
@@ -747,7 +741,7 @@ const fakeFetch = (url, opts) => {
     return Promise.resolve({
       status: 200,
       json: () => Promise.resolve({
-        serverVersion: "2.13.2",
+        serverVersion: "2.13.3",
         enablePublicSearch: true,
         enableWebRemoteRooms: true,
         requirePinForHostControls: true,

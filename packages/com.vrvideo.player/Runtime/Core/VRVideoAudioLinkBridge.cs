@@ -24,12 +24,6 @@ namespace VRVideo
         [Tooltip("Primary AudioSource fed by VRCAVProVideoSpeaker (if assigned).")]
         public AudioSource avProAudioSource;
 
-        [Tooltip("Optional AudioSource for UnityVideo Dual-Deck B seamless crossfading (or single-source Deck B setup).")]
-        public AudioSource audioSourceDeckB;
-
-        [Tooltip("Optional AudioSource fed by VRCAVProVideoSpeaker for AVPro Dual-Deck B seamless crossfading.")]
-        public AudioSource avProAudioSourceDeckB;
-
         [Tooltip("Additional world speaker AudioSources controlled by player volume/mute.")]
         public AudioSource[] extraSpeakers;
 
@@ -53,9 +47,7 @@ namespace VRVideo
 
         private AudioSource _activeSource;
         private AudioSource _lastSyncedAudioSource;
-        private int _deckABackend = VRVideoRules.BACKEND_AVPRO;
-        private int _deckBBackend = VRVideoRules.BACKEND_AVPRO;
-        private int _activeDeckIndex = 0;
+        private int _activeBackend = VRVideoRules.BACKEND_AVPRO;
         private float _fadeGain = 1.0f;
         private float _targetFadeGain = 1.0f;
         private float _zoneVolumeMultiplier = 1.0f;
@@ -64,14 +56,12 @@ namespace VRVideo
         private float _duckGain = 1.0f;
         private float _targetDuckGain = 1.0f;
         private bool _isDuckFading = false;
-        private float _crossfadeMix = 0.0f;
 
         private void Start()
         {
             if (_activeSource == null)
             {
-                int currentBackend = _activeDeckIndex == 1 ? _deckBBackend : _deckABackend;
-                _activeSource = ResolveSourceForDeck(_activeDeckIndex, currentBackend);
+                _activeSource = ResolveSourceForBackend(_activeBackend);
             }
             ApplyVolume();
             ApplySpatialAudio();
@@ -113,16 +103,6 @@ namespace VRVideo
             return _activeSource;
         }
 
-        public int GetActiveDeckIndex()
-        {
-            return _activeDeckIndex;
-        }
-
-        public bool HasDualDeckAudioSources()
-        {
-            return audioSourceDeckB != null || avProAudioSourceDeckB != null;
-        }
-
         public bool HasActiveAudioLink()
         {
             return audioLinkBehaviour != null && audioLinkBehaviour.gameObject.activeInHierarchy && audioLinkBehaviour.enabled;
@@ -133,58 +113,15 @@ namespace VRVideo
             return isMuted || volume <= 0.001f;
         }
 
-        public void SetDeckBackends(int deckABackend, int deckBBackend)
-        {
-            _deckABackend = deckABackend;
-            _deckBBackend = deckBBackend;
-            int activeBackend = _activeDeckIndex == 1 ? _deckBBackend : _deckABackend;
-            _activeSource = ResolveSourceForDeck(_activeDeckIndex, activeBackend);
-            SyncAudioLinkSource();
-        }
-
-        public void SetActiveDeckAndBackend(int deckIndex, int backendId)
-        {
-            _activeDeckIndex = deckIndex == 1 ? 1 : 0;
-            if (_activeDeckIndex == 1)
-            {
-                _deckBBackend = backendId;
-            }
-            else
-            {
-                _deckABackend = backendId;
-            }
-
-            _activeSource = ResolveSourceForDeck(_activeDeckIndex, backendId);
-            SyncAudioLinkSource();
-        }
-
         public void SetActiveBackend(int backendId)
         {
-            SetActiveDeckAndBackend(_activeDeckIndex, backendId);
+            _activeBackend = backendId;
+            _activeSource = ResolveSourceForBackend(backendId);
+            SyncAudioLinkSource();
         }
 
-        private AudioSource ResolveSourceForDeck(int deckIndex, int backendId)
+        private AudioSource ResolveSourceForBackend(int backendId)
         {
-            if (deckIndex == 1)
-            {
-                if (backendId == VRVideoRules.BACKEND_AVPRO && avProAudioSourceDeckB != null)
-                {
-                    return avProAudioSourceDeckB;
-                }
-                if (backendId == VRVideoRules.BACKEND_UNITY && audioSourceDeckB != null)
-                {
-                    return audioSourceDeckB;
-                }
-                if (avProAudioSourceDeckB != null)
-                {
-                    return avProAudioSourceDeckB;
-                }
-                if (audioSourceDeckB != null)
-                {
-                    return audioSourceDeckB;
-                }
-            }
-
             if (backendId == VRVideoRules.BACKEND_UNITY && unityVideoAudioSource != null)
             {
                 return unityVideoAudioSource;
@@ -305,62 +242,20 @@ namespace VRVideo
             return _duckGain;
         }
 
-        public void SetCrossfadeMix(float mix)
-        {
-            float clamped = Mathf.Clamp01(mix);
-            if (!Mathf.Approximately(_crossfadeMix, clamped))
-            {
-                _crossfadeMix = clamped;
-                ApplyVolume();
-            }
-
-            int midpointDeck = (HasDualDeckAudioSources() && clamped >= 0.5f) ? 1 : 0;
-            int midpointBackend = midpointDeck == 1 ? _deckBBackend : _deckABackend;
-            AudioSource targetSource = ResolveSourceForDeck(midpointDeck, midpointBackend);
-            if (midpointDeck != _activeDeckIndex || targetSource != _activeSource)
-            {
-                _activeDeckIndex = midpointDeck;
-                _activeSource = targetSource;
-                SyncAudioLinkSource();
-            }
-        }
-
-        public float GetCrossfadeMix()
-        {
-            return _crossfadeMix;
-        }
-
         private void ApplyVolume()
         {
-            bool hasDeckB = HasDualDeckAudioSources();
-            float baseEffective = isMuted ? 0f : VRVideoRules.ClampVolume(volume * _zoneVolumeMultiplier * _fadeGain * _duckGain);
-            float deckAGain = hasDeckB ? Mathf.Cos(_crossfadeMix * (Mathf.PI * 0.5f)) : 1.0f;
-            float deckBGain = hasDeckB ? Mathf.Sin(_crossfadeMix * (Mathf.PI * 0.5f)) : 0.0f;
-            float effectiveA = isMuted ? 0f : VRVideoRules.ClampVolume(baseEffective * deckAGain);
-            float effectiveB = isMuted ? 0f : VRVideoRules.ClampVolume(baseEffective * deckBGain);
+            float effective = isMuted ? 0f : VRVideoRules.ClampVolume(volume * _zoneVolumeMultiplier * _fadeGain * _duckGain);
 
             if (unityVideoAudioSource != null)
             {
-                unityVideoAudioSource.volume = effectiveA;
+                unityVideoAudioSource.volume = effective;
                 unityVideoAudioSource.mute = isMuted;
             }
 
             if (avProAudioSource != null)
             {
-                avProAudioSource.volume = effectiveA;
+                avProAudioSource.volume = effective;
                 avProAudioSource.mute = isMuted;
-            }
-
-            if (audioSourceDeckB != null)
-            {
-                audioSourceDeckB.volume = effectiveB;
-                audioSourceDeckB.mute = isMuted;
-            }
-
-            if (avProAudioSourceDeckB != null)
-            {
-                avProAudioSourceDeckB.volume = effectiveB;
-                avProAudioSourceDeckB.mute = isMuted;
             }
 
             if (extraSpeakers != null)
@@ -369,7 +264,7 @@ namespace VRVideo
                 {
                     if (extraSpeakers[i] != null)
                     {
-                        extraSpeakers[i].volume = baseEffective;
+                        extraSpeakers[i].volume = effective;
                         extraSpeakers[i].mute = isMuted;
                     }
                 }
@@ -388,16 +283,6 @@ namespace VRVideo
             if (avProAudioSource != null)
             {
                 avProAudioSource.spatialBlend = blend;
-            }
-
-            if (audioSourceDeckB != null)
-            {
-                audioSourceDeckB.spatialBlend = blend;
-            }
-
-            if (avProAudioSourceDeckB != null)
-            {
-                avProAudioSourceDeckB.spatialBlend = blend;
             }
 
             if (extraSpeakers != null)

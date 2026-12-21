@@ -118,29 +118,27 @@ namespace VRVideoCore.Tests
         }
 
         [Fact]
-        public void ScreenVisualizerShaderExposesDualDeckCrossfadeAndCurtainProperties()
+        public void ScreenVisualizerShaderExposesCurtainAndSinglePlayerProperties()
         {
             string repoRoot = VRVideoRulesTests.FindRepoRoot();
             string shaderPath = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Shaders", "VRVideoScreenVisualizer.shader");
             string shader = File.ReadAllText(shaderPath);
 
             Assert.False(Regex.IsMatch(shader, @"[^\x00-\x7F]"), "VRVideoScreenVisualizer.shader must stay pure ASCII");
-            Assert.Contains("_SecondaryTex (\"Secondary Deck Video Texture\", 2D) = \"black\" {}", shader);
-            Assert.Contains("[Toggle] _SecondaryIsAVPro (\"Secondary AVPro Active\", Float) = 0", shader);
-            Assert.Contains("_SecondaryTexST (\"Secondary Texture ST\", Vector) = (1, 1, 0, 0)", shader);
-            Assert.Contains("_CrossfadeMix (\"Deck A to B Mix\", Range(0, 1)) = 0", shader);
             Assert.Contains("_CurtainMix (\"Curtain Poster Overlay\", Range(0, 1)) = 0", shader);
-
             Assert.Contains("UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);", shader);
-            Assert.Contains("if (crossfadeMix > 0.001)", shader);
-            Assert.Contains("tex2D(_SecondaryTex,", shader);
-            Assert.Contains("lerp(colA, colB, (half)crossfadeMix)", shader);
             Assert.Contains("if (curtainMix > 0.001)", shader);
             Assert.Contains("curtainPosterCol", shader);
+
+            // In-world Dual-Deck B shader properties must remain removed (single continuous stream philosophy)
+            Assert.DoesNotContain("_SecondaryTex", shader);
+            Assert.DoesNotContain("_SecondaryIsAVPro", shader);
+            Assert.DoesNotContain("_SecondaryTexST", shader);
+            Assert.DoesNotContain("_CrossfadeMix", shader);
         }
 
         [Fact]
-        public void UnityShowMixerAndDualDeckContractsAreWiredAndPureAscii()
+        public void UnityShowMixerAndSingleStreamContractsAreWiredAndPureAscii()
         {
             string repoRoot = VRVideoRulesTests.FindRepoRoot();
             string runtimeDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime");
@@ -152,7 +150,7 @@ namespace VRVideoCore.Tests
             string lightshow = File.ReadAllText(Path.Combine(runtimeDir, "Visualizer", "VRVideoClubLightshowDriver.cs"));
             string subtitleCtrl = File.ReadAllText(Path.Combine(runtimeDir, "UI", "VRVideoSubtitleController.cs"));
 
-            // 1. VRVideoRemoteClient additive fields & resets
+            // 1. VRVideoRemoteClient additive fields & resets (server-side Program Mixer + Show-Design)
             string[] remoteFields = new string[]
             {
                 "cueSeq", "fadeSeconds", "lightIntensity", "lightSpeed", "showBpm",
@@ -169,42 +167,38 @@ namespace VRVideoCore.Tests
             Assert.Contains("public int roomStateNextSlot = -1;", remoteClient);
             Assert.Contains("public bool roomStateProgramMixerEnabled = false;", remoteClient);
 
-            // 2. VRVideoScreenManager crossfade, curtain, dimmer & MPB properties
+            // 2. VRVideoScreenManager curtain, dimmer & zero-copy secondary screen mirroring (no Dual-Deck / no Channel 2)
             Assert.Contains("public void SetCurtainActive(bool active, float fadeSeconds = 0.6f)", screenMgr);
             Assert.Contains("public void SetShowBrightnessMultiplier(float mult)", screenMgr);
-            Assert.Contains("public void SetSecondaryDeckTexture(Texture tex, bool isAvPro, Vector4 st)", screenMgr);
-            Assert.Contains("public void BeginDeckCrossfade(float targetMix, float durationSeconds)", screenMgr);
-            Assert.Contains("public float GetCrossfadeMix()", screenMgr);
-            Assert.Contains("VRCShader.PropertyToID(\"_SecondaryTex\")", screenMgr);
-            Assert.Contains("VRCShader.PropertyToID(\"_SecondaryIsAVPro\")", screenMgr);
-            Assert.Contains("VRCShader.PropertyToID(\"_SecondaryTexST\")", screenMgr);
-            Assert.Contains("VRCShader.PropertyToID(\"_CrossfadeMix\")", screenMgr);
             Assert.Contains("VRCShader.PropertyToID(\"_CurtainMix\")", screenMgr);
+            Assert.DoesNotContain("SetSecondaryDeckTexture", screenMgr);
+            Assert.DoesNotContain("BeginDeckCrossfade", screenMgr);
+            Assert.DoesNotContain("GetCrossfadeMix", screenMgr);
+            Assert.DoesNotContain("_SecondaryTex", screenMgr);
+            Assert.DoesNotContain("_CrossfadeMix", screenMgr);
+            Assert.DoesNotContain("secondaryChannelMode", screenMgr);
 
-            // 3. VRVideoAudioLinkBridge ducking (-12 dB = 0.25f) & Dual-Deck B AVPro/UnityAudio crossfade
-            Assert.Contains("public AudioSource audioSourceDeckB;", audioBridge);
-            Assert.Contains("public AudioSource avProAudioSourceDeckB;", audioBridge);
-            Assert.Contains("public void SetDeckBackends(int deckABackend, int deckBBackend)", audioBridge);
-            Assert.Contains("public void SetActiveDeckAndBackend(int deckIndex, int backendId)", audioBridge);
-            Assert.Contains("public int GetActiveDeckIndex()", audioBridge);
+            // 3. VRVideoAudioLinkBridge single-player backend switching, deduped AudioLink & host ducking (-12 dB = 0.25f)
+            Assert.Contains("public void SetActiveBackend(int backendId)", audioBridge);
             Assert.Contains("_lastSyncedAudioSource", audioBridge);
             Assert.Contains("public void SetHostDucking(bool active)", audioBridge);
-            Assert.Contains("public void SetCrossfadeMix(float mix)", audioBridge);
             Assert.Contains("0.25f", audioBridge);
-            Assert.Contains("audioSourceDeckB != null || avProAudioSourceDeckB != null", audioBridge);
+            Assert.DoesNotContain("audioSourceDeckB", audioBridge);
+            Assert.DoesNotContain("avProAudioSourceDeckB", audioBridge);
+            Assert.DoesNotContain("SetDeckBackends", audioBridge);
+            Assert.DoesNotContain("SetActiveDeckAndBackend", audioBridge);
+            Assert.DoesNotContain("SetCrossfadeMix", audioBridge);
+            Assert.DoesNotContain("HasDualDeckAudioSources", audioBridge);
 
-            // 4. VRVideoPlayerCore dual-deck Inspector refs, Curtain-Bridge & show forwarding
-            Assert.Contains("public VRCAVProVideoPlayer avProPlayerB;", playerCore);
-            Assert.Contains("public VRCUnityVideoPlayer unityVideoPlayerB;", playerCore);
-            Assert.Contains("public Renderer avProTextureProviderB;", playerCore);
-            Assert.Contains("public RenderTexture unityRenderTextureB;", playerCore);
-            Assert.Contains("public bool allowDualDeckCrossfade = true;", playerCore);
-            Assert.Contains("public bool allowDualDeckOnAndroid = false;", playerCore);
-            Assert.Contains("private int _deckABackend", playerCore);
-            Assert.Contains("private int _deckBBackend", playerCore);
-            Assert.Contains("!_crossfadeTransitionActive", playerCore);
-            Assert.Contains("audioLinkBridge.SetDeckBackends(", playerCore);
-            Assert.Contains("audioLinkBridge.SetActiveDeckAndBackend(", playerCore);
+            // 4. VRVideoPlayerCore single-player Curtain-Bridge & show forwarding (no Dual-Deck B)
+            Assert.DoesNotContain("avProPlayerB", playerCore);
+            Assert.DoesNotContain("unityVideoPlayerB", playerCore);
+            Assert.DoesNotContain("avProTextureProviderB", playerCore);
+            Assert.DoesNotContain("unityRenderTextureB", playerCore);
+            Assert.DoesNotContain("allowDualDeckCrossfade", playerCore);
+            Assert.DoesNotContain("CanUseDualDeckCrossfade", playerCore);
+            Assert.DoesNotContain("_deckBBackend", playerCore);
+            Assert.Contains("audioLinkBridge.SetActiveBackend(_activeBackend);", playerCore);
             Assert.Contains("screenManager.SetCurtainActive(true", playerCore);
             Assert.Contains("audioLinkBridge.SetHostDucking(", playerCore);
             Assert.Contains("subtitleController.SetEventCountdown(", playerCore);

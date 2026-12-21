@@ -144,17 +144,17 @@ namespace VRVideoCore.Tests
             string lightshow = File.ReadAllText(Path.Combine(visDir, "VRVideoClubLightshowDriver.cs"));
             string uiCtrl = File.ReadAllText(Path.Combine(uiDir, "VRVideoUIController.cs"));
 
-            // 1. VRVideoRemoteClient additive state.json fields
+            // 1. VRVideoRemoteClient additive state.json fields (no Channel 2 second stream)
             Assert.Contains("public int roomStateReactionSeq = 0;", remoteClient);
             Assert.Contains("public string roomStateLastReactionKind = \"\";", remoteClient);
-            Assert.Contains("public string roomStateChannel2Url = \"\";", remoteClient);
-            Assert.Contains("public string roomStateChannel2Title = \"\";", remoteClient);
             Assert.Contains("ReadInt(root, \"reactionSeq\",", remoteClient);
             Assert.Contains("ReadString(root, \"lastReactionKind\",", remoteClient);
-            Assert.Contains("ReadString(root, \"channel2Url\",", remoteClient);
-            Assert.Contains("ReadString(root, \"channel2Title\",", remoteClient);
+            Assert.DoesNotContain("roomStateChannel2Url", remoteClient);
+            Assert.DoesNotContain("roomStateChannel2Title", remoteClient);
+            Assert.DoesNotContain("channel2Url", remoteClient);
+            Assert.DoesNotContain("channel2Title", remoteClient);
 
-            // 2. VRVideoPlayerCore local Quality/Eco-Mode (never [UdonSynced]), reactions & channel2
+            // 2. VRVideoPlayerCore local Quality/Eco-Mode (never [UdonSynced]) & reactions (no Channel 2)
             Assert.Contains("private int _localQualityMode = VRVideoRules.QUALITY_AUTO;", playerCore);
             Assert.DoesNotContain("[UdonSynced] private int _localQualityMode", playerCore);
             Assert.Contains("public void CycleLocalQualityMode()", playerCore);
@@ -162,15 +162,15 @@ namespace VRVideoCore.Tests
             Assert.Contains("public int GetLocalQualityMode()", playerCore);
             Assert.Contains("VRVideoRules.AppendRelayQualityQuery(", playerCore);
             Assert.Contains("public int GetLastReactionKind()", playerCore);
-            Assert.Contains("public string GetRoomChannel2Url()", playerCore);
-            Assert.Contains("public string GetRoomChannel2Title()", playerCore);
             Assert.Contains("NotifyCreatorEvent(\"OnVRVideoAudienceReactionReceived\")", playerCore);
-            Assert.Contains("NotifyCreatorEvent(\"OnVRVideoChannel2Changed\")", playerCore);
+            Assert.DoesNotContain("GetRoomChannel2Url", playerCore);
+            Assert.DoesNotContain("GetRoomChannel2Title", playerCore);
+            Assert.DoesNotContain("OnVRVideoChannel2Changed", playerCore);
 
-            // 3. VRVideoScreenManager secondaryChannelMode & Channel 2 support
-            Assert.Contains("public int secondaryChannelMode = 0;", screenMgr);
-            Assert.Contains("_hasChannel2Override", screenMgr);
-            Assert.Contains("_channel2Texture", screenMgr);
+            // 3. VRVideoScreenManager zero-copy main-stream mirroring (no Channel 2 override)
+            Assert.DoesNotContain("secondaryChannelMode", screenMgr);
+            Assert.DoesNotContain("_hasChannel2Override", screenMgr);
+            Assert.DoesNotContain("_channel2Texture", screenMgr);
             Assert.Contains("public void SetPlaybackVisualState(", screenMgr);
 
             // 4. VRVideoClubLightshowDriver reaction burst respects _localStrobeSafe & _localBrightnessStep

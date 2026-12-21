@@ -153,29 +153,19 @@ def test_pin_4_to_8_alphanumeric_and_unlock_and_require_pin_host_controls(tmp_pa
         }
         assert "Host42" not in json.dumps(unlock_data)
 
-        # Host ops succeed with PIN
+        # Host ops succeed with PIN (single-stream room state exposes no channel2 fields)
         r_meta = client.post(
             "/api/v1/rooms/1/meta",
             json={
                 "pin": "Host42",
                 "label": "VIP Lounge",
-                "channel2Url": "https://cdn.example.com/signage.m3u8?apiKey=SECRET123",
-                "channel2Title": "Lobby Signage " + ("X" * 130),
             },
         )
         assert r_meta.status_code == 200
         meta_state = r_meta.json()["state"]
         assert meta_state["roomLabel"] == "VIP Lounge"
-        assert meta_state["channel2Url"] == "https://cdn.example.com/signage.m3u8"
-        assert "SECRET123" not in meta_state["channel2Url"]
-        assert len(meta_state["channel2Title"]) <= 120
-
-        # SSRF-blocked channel2Url rejected with 400
-        r_ssrf_ch2 = client.post(
-            "/api/v1/rooms/1/meta",
-            json={"pin": "Host42", "channel2Url": "http://127.0.0.1/secret.m3u8"},
-        )
-        assert r_ssrf_ch2.status_code == 400
+        assert "channel2Url" not in meta_state
+        assert "channel2Title" not in meta_state
 
         # Push broadcast & clear work with PIN
         r_mod = client.post(

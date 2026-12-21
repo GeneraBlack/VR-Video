@@ -2705,7 +2705,7 @@ body {
   }
 }
 
-/* ---- Phase 2: Now Playing Stage & Channel 2 & Reactions & Setlist ---- */
+/* ---- Phase 2: Now Playing Stage & Reactions & Setlist ---- */
 .now-playing-card {
   margin: 10px 0 12px;
   padding: 12px 13px;
@@ -2741,34 +2741,6 @@ body {
   flex-wrap: wrap;
   gap: 5px;
   align-items: center;
-}
-.channel2-card {
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background: rgba(139, 92, 246, 0.12);
-  border: 1px solid rgba(167, 139, 250, 0.34);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.channel2-info {
-  min-width: 0;
-  flex: 1;
-}
-.channel2-label {
-  font-size: 0.7rem;
-  font-weight: 800;
-  color: #ddd6fe;
-  text-transform: uppercase;
-}
-.channel2-title {
-  font-size: 0.86rem;
-  font-weight: 600;
-  color: #f8fafc;
-  word-break: break-word;
 }
 
 .reactions-bar-wrap {
@@ -2926,7 +2898,6 @@ body {
   flex-direction: column;
   gap: 12px;
 }
-.channel2-admin-box,
 .show-safety-box {
   padding-top: 12px;
   margin-top: 6px;

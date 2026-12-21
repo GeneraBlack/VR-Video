@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.13.3] - 2026-12-21
+- **Single-Continuous-Stream Architecture Restoration (Removed In-World Dual-Deck B & Channel 2 Secondary Streams):**
+  - Removed the in-world Dual-Deck B multi-player crossfade code from `VRVideoPlayerCore`, `VRVideoAudioLinkBridge`, `VRVideoScreenManager`, and `VRVideoScreenVisualizer.shader` (`avProPlayerB`, `unityVideoPlayerB`, `audioSourceDeckB`, `avProAudioSourceDeckB`, `_SecondaryTex`, `_CrossfadeMix`) after real-world VRChat multi-client tests showed inconsistent/broken playback with two concurrent in-world players.
+  - Removed the secondary-display second stream (`channel2Url` / `channel2Title` / `secondaryChannelMode`) across Unity (`VRVideoPlayerCore`, `VRVideoRemoteClient`, `VRVideoScreenManager`) and NethServer 8 (`rooms.py`, `main.py`, `portal_src/*`), restoring zero-copy GPU mirroring of the single main stream across all `secondaryScreens[]`.
+  - Preserved NethServer 8's server-side A/B Program-Out HLS Mixer (`program_mixer.py` outputting one continuous `/api/v1/rooms/{room}/program.m3u8` stream to the world), single-player GPU Curtain-Bridge transitions (`_CurtainMix`), Show-Design DMX/BPM/Blackout/Curtain/Dimmer/Ducking/Countdown sync, Local Quality/Eco-Mode, and Audience Reaction lightshow bursts.
+
 ## [2.13.2] - 2026-12-21
 - **NS8 `configure-module` Validation Fix for New Catalog Adapters (`ns8-vrvideo/imageroot/actions/configure-module/01hostname-validation`):**
   - Updated `ALLOWED_SERVER_LIST_KINDS` in `01hostname-validation` to accept all 12 supported catalog adapter kinds (`rss_feed`, `archive_org`, `http_index`, `peertube`, `funkwhale`, `xtream` alongside `jellyfin`, `plex`, `subsonic`, `json_catalog`, `m3u_catalog`, `manual`), matching `validate-input.json`, `models.py`, and `ServerLists.vue`.
