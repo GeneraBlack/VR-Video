@@ -54,16 +54,23 @@ class YtdlpUpdater:
 
     def build_ytdlp_command(self, args: list[str]) -> tuple[list[str], dict[str, str]]:
         env = os.environ.copy()
+        effective_args = list(args)
+        if "--no-check-certificates" not in effective_args and "--no-check-certificate" not in effective_args:
+            if "--" in effective_args:
+                idx = effective_args.index("--")
+                effective_args.insert(idx, "--no-check-certificates")
+            else:
+                effective_args.insert(0, "--no-check-certificates")
         if (self.site_dir / "yt_dlp").exists():
             existing_pp = env.get("PYTHONPATH", "")
             env["PYTHONPATH"] = (
                 f"{self.site_dir}{os.pathsep}{existing_pp}" if existing_pp else str(self.site_dir)
             )
-            return [sys.executable, "-m", "yt_dlp", *args], env
+            return [sys.executable, "-m", "yt_dlp", *effective_args], env
         exe = shutil.which("yt-dlp")
         if exe:
-            return [exe, *args], env
-        return [sys.executable, "-m", "yt_dlp", *args], env
+            return [exe, *effective_args], env
+        return [sys.executable, "-m", "yt_dlp", *effective_args], env
 
     def detect_version_sync(self) -> str:
         """Read yt-dlp version with mtime caching to avoid disk reads on every HTTP request."""

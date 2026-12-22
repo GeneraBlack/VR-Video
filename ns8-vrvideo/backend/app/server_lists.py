@@ -2180,7 +2180,7 @@ class ServerListManager:
             headers["X-Emby-Token"] = source.apiKey
 
         own_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(20.0, read=45.0))
         results: list[ServerListEntrySource] = []
         start_index = 0
         limit_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
@@ -2329,7 +2329,7 @@ class ServerListManager:
 
         provided_client = http_client or self._http_client
         own_client = provided_client is None
-        client = provided_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        client = provided_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(20.0, read=45.0))
         headers = {**_CATALOG_FETCH_HEADERS, "Accept": accept}
         if extra_headers:
             headers.update(extra_headers)
@@ -2357,7 +2357,7 @@ class ServerListManager:
         assert source.sourceUrl is not None
         target_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
         own_client = self._http_client is None
-        shared_client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        shared_client = self._http_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(20.0, read=45.0))
         try:
             validated, body = await self._fetch_remote_catalog_text(
                 source.sourceUrl,
@@ -2812,7 +2812,7 @@ class ServerListManager:
                 raise ValueError("Unsupported archive.org URL; expected /details/<id>, /metadata/<id>, or collection:<slug>.")
 
         own_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(20.0, read=45.0))
         try:
             # Single item or ambiguous /details/<slug> -> probe /metadata/<id> first
             if item_id and not explicit_search_url:
@@ -3086,7 +3086,7 @@ class ServerListManager:
         sub_prio = {ext: idx for idx, ext in enumerate(DEFAULT_SUBTITLE_EXTENSIONS)}
 
         own_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(20.0, read=45.0))
         results: list[ServerListEntrySource] = []
         seen_media_urls: set[str] = set()
         visited_dirs: set[str] = set()
@@ -3287,7 +3287,7 @@ class ServerListManager:
 
         limit_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
         own_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(20.0, read=45.0))
         results: list[ServerListEntrySource] = []
         seen_urls: set[str] = set()
         start = 0
@@ -3449,7 +3449,7 @@ class ServerListManager:
         limit_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
         auth_headers = {"Authorization": f"Bearer {source.apiKey.strip()}"} if source.apiKey.strip() else None
         own_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(20.0, read=45.0))
         results: list[ServerListEntrySource] = []
         seen_urls: set[str] = set()
         visited_pages: set[str] = set()
@@ -3575,7 +3575,7 @@ class ServerListManager:
             want_vod = True
 
         own_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(20.0, read=45.0))
         results: list[ServerListEntrySource] = []
         seen_urls: set[str] = set()
 
@@ -3800,7 +3800,7 @@ class ServerListManager:
         req_url = f"{endpoint}?{urlencode(params)}"
 
         own_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(20.0, read=45.0))
         try:
             resp = await client.get(req_url, headers=headers)
             if resp.status_code != 200:
@@ -3964,7 +3964,7 @@ class ServerListManager:
         limit_cap = min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)
 
         own_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(20.0, read=45.0))
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(20.0, read=45.0))
         results: list[ServerListEntrySource] = []
         album_offset = 0
         album_batch_size = 50

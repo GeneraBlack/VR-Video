@@ -374,6 +374,7 @@ async def fetch_spotify_metadata(
     own_client = http_client is None
     client = http_client or httpx.AsyncClient(
         follow_redirects=False,
+        verify=False,
         timeout=httpx.Timeout(SPOTIFY_TIMEOUT_SECONDS, read=SPOTIFY_TIMEOUT_SECONDS),
     )
 

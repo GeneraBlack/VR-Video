@@ -968,6 +968,7 @@ async def search_radio_stations(
     own_client = http_client is None
     client = http_client or httpx.AsyncClient(
         follow_redirects=False,
+        verify=False,
         timeout=httpx.Timeout(RADIO_TIMEOUT_SECONDS, read=RADIO_TIMEOUT_SECONDS),
     )
 
@@ -1358,6 +1359,7 @@ class RadioDirectoryManager:
             own_client = self._http_client is None
             client = self._http_client or httpx.AsyncClient(
                 follow_redirects=False,
+                verify=False,
                 timeout=httpx.Timeout(RADIO_TIMEOUT_SECONDS, read=12.0),
             )
             collected: list[RadioStation] = []

@@ -192,6 +192,7 @@ async def check_community_links(
     own_client = http_client is None
     client = http_client or httpx.AsyncClient(
         follow_redirects=False,
+        verify=False,
         timeout=httpx.Timeout(LINK_CHECK_TIMEOUT_SECONDS, read=LINK_CHECK_TIMEOUT_SECONDS),
     )
     sem = asyncio.Semaphore(MAX_CONCURRENT_LINK_CHECKS)

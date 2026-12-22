@@ -115,11 +115,11 @@ class _HlsRoutingResolver(MediaResolver):
 
 
 def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.13.5"
+    assert SERVER_VERSION == "2.13.6"
     assert PROTOCOL_VERSION == 1
 
     ui_pkg = json.loads((NS8_ROOT / "ui" / "package.json").read_text(encoding="utf-8"))
-    assert ui_pkg["version"] == "2.13.5"
+    assert ui_pkg["version"] == "2.13.6"
 
     data_dir = tmp_path / "state"
     ytdlp_dir = tmp_path / "ytdlp"
@@ -132,11 +132,11 @@ def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
         enable_background_tasks=False,
     )
     with TestClient(app) as client:
-        assert client.get("/api/v1/health").json()["serverVersion"] == "2.13.5"
-        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.13.5"
+        assert client.get("/api/v1/health").json()["serverVersion"] == "2.13.6"
+        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.13.6"
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "VR-Video v2.13.5" in sw.text
+        assert "VR-Video v2.13.6" in sw.text
         assert "vrvideo-shell-v2132" in sw.text
 
 
@@ -976,6 +976,37 @@ def test_jellyfin_hls_forwards_emby_token_same_origin_only_and_head_omits_zero_c
         assert r_vod_head.status_code == 200
         assert r_vod_head.headers.get("content-length") == "987654321"
         assert any(ua == DEFAULT_RELAY_USER_AGENT for _, u, _, ua in seen_auth if "/Videos/mov1/stream.mp4" in u)
+
+
+def test_upstream_ssl_verification_disabled_for_ytdlp_and_runtime_http_client(tmp_path: Path) -> None:
+    """Verify upstream source TLS certificates are ignored by yt-dlp (--no-check-certificates) and AppRuntime._http_client."""
+    import ssl
+
+    updater = YtdlpUpdater(tmp_path / "ytdlp")
+    cmd1, _ = updater.build_ytdlp_command(["--no-config", "--", "https://broken-cert.example.org/stream3"])
+    assert "--no-check-certificates" in cmd1
+    assert cmd1.index("--no-check-certificates") < cmd1.index("--")
+
+    # Never duplicate when caller already passes --no-check-certificates
+    cmd2, _ = updater.build_ytdlp_command(["--no-config", "--no-check-certificates", "--", "https://broken-cert.example.org/stream3"])
+    assert cmd2.count("--no-check-certificates") == 1
+
+    # Default AppRuntime._http_client uses verify=False (ssl.CERT_NONE) so incomplete cert chains never block streams
+    data_dir = tmp_path / "state_nossl"
+    ytdlp_dir = tmp_path / "ytdlp_nossl"
+    StateStore(data_dir).save_settings(ServerSettings(publishRadioCatalog=False, enableCrossPlatformPrewarm=False))
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        enable_background_tasks=False,
+    )
+    with TestClient(app):
+        client = app.state.runtime._http_client
+        assert client is not None
+        ssl_ctx = getattr(client._transport._pool, "_ssl_context", None)
+        assert ssl_ctx is not None
+        assert ssl_ctx.verify_mode == ssl.CERT_NONE
+
 
 
 

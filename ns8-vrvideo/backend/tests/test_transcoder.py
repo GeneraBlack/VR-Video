@@ -479,6 +479,10 @@ def test_build_live_restream_hls_command_smart_copy_vs_transcode_and_rtsp_tcp(tm
     assert "+genpts" in cmd_vod_hls
     assert "-user_agent" in cmd_vod_hls
     assert cmd_vod_hls[cmd_vod_hls.index("-user_agent") + 1].startswith("Mozilla/5.0 ")
+    assert "-tls_verify" in cmd_vod_hls and cmd_vod_hls[cmd_vod_hls.index("-tls_verify") + 1] == "0"
+    assert cmd_vod_hls.index("-tls_verify") < cmd_vod_hls.index("-i")
+    cmd_http_vod = mgr.build_ffmpeg_hls_command("http://cdn.example.com/movie.mkv", tmp_path / "out_http")
+    assert "-tls_verify" not in cmd_http_vod
     assert "aresample=async=1:first_pts=0" in cmd_vod_hls[cmd_vod_hls.index("-af") + 1]
     assert cmd_vod_hls[cmd_vod_hls.index("-avoid_negative_ts") + 1] == "make_zero"
 

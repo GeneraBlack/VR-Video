@@ -677,6 +677,8 @@ class TranscodeManager:
                 cmd.extend(["-headers", formatted_headers])
             if "user-agent:" not in formatted_headers.lower():
                 cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        if scheme == "https":
+            cmd.extend(["-tls_verify", "0"])
         if use_live_wl:
             cmd.extend(["-analyzeduration", "3000000", "-probesize", "3000000"])
         cmd.extend(
@@ -798,6 +800,8 @@ class TranscodeManager:
         ]
         if scheme in ("http", "https"):
             cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        if scheme == "https":
+            cmd.extend(["-tls_verify", "0"])
         cmd.extend(["-i", input_url])
         if audio_stream_index is not None:
             cmd.extend(["-map", "0:v:0", "-map", f"0:{int(audio_stream_index)}"])
@@ -902,6 +906,8 @@ class TranscodeManager:
         ]
         if scheme in ("http", "https"):
             cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        if scheme == "https":
+            cmd.extend(["-tls_verify", "0"])
         cmd.extend(["-i", input_url])
         if is_video and not vocal_reduce:
             if vf_chain:
@@ -975,6 +981,8 @@ class TranscodeManager:
         ]
         if scheme in ("http", "https"):
             cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        if scheme == "https":
+            cmd.extend(["-tls_verify", "0"])
         cmd.extend(
             [
                 "-i",
@@ -1045,6 +1053,8 @@ class TranscodeManager:
             cmd.extend(["-rtsp_transport", "tcp"])
         if scheme in ("http", "https"):
             cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        if scheme == "https":
+            cmd.extend(["-tls_verify", "0"])
         if not is_vod:
             cmd.extend(["-fflags", "+genpts"])
         cmd.extend(["-i", input_url])

@@ -511,6 +511,7 @@ class LiveSearchService:
         own_client = self._http_client is None
         client = self._http_client or httpx.AsyncClient(
             follow_redirects=False,
+            verify=False,
             timeout=httpx.Timeout(10.0, read=20.0),
         )
         items_out: list[SearchResultItem] = []
@@ -886,6 +887,7 @@ class LiveSearchService:
         args = [
             "--no-config",
             "--no-warnings",
+            "--no-check-certificates",
             "--flat-playlist",
             "--dump-single-json",
             *ytdlp_js_runtime_args(),
@@ -997,7 +999,7 @@ class LiveSearchService:
 
         cap = max(1, min(int(limit), DEFAULT_YOUTUBE_LIMIT))
         own_client = self._http_client is None
-        client = self._http_client or httpx.AsyncClient(follow_redirects=False, timeout=httpx.Timeout(3.5, read=5.0))
+        client = self._http_client or httpx.AsyncClient(follow_redirects=False, verify=False, timeout=httpx.Timeout(3.5, read=5.0))
         try:
             resp = await client.get(
                 target_url,
@@ -1073,6 +1075,7 @@ class LiveSearchService:
         args = [
             "--no-config",
             "--no-warnings",
+            "--no-check-certificates",
             "--flat-playlist",
             "--dump-single-json",
             *ytdlp_js_runtime_args(),
@@ -1204,6 +1207,7 @@ class LiveSearchService:
         args = [
             "--no-config",
             "--no-warnings",
+            "--no-check-certificates",
             "--no-playlist",
             "--skip-download",
             "--dump-single-json",

@@ -710,6 +710,7 @@ class SubtitleManager:
         own_client = self._http_client is None
         client = self._http_client or httpx.AsyncClient(
             follow_redirects=False,
+            verify=False,
             timeout=httpx.Timeout(LRCLIB_TIMEOUT_SECONDS, read=LRCLIB_TIMEOUT_SECONDS),
         )
         result_payload: dict[str, Any] | None = None
@@ -957,6 +958,7 @@ class SubtitleManager:
             own_client = self._http_client is None
             client = self._http_client or httpx.AsyncClient(
                 follow_redirects=False,
+                verify=False,
                 timeout=httpx.Timeout(12.0, read=25.0),
             )
             try:
@@ -1035,6 +1037,7 @@ class SubtitleManager:
         own_client = self._http_client is None
         client = self._http_client or httpx.AsyncClient(
             follow_redirects=False,
+            verify=False,
             timeout=httpx.Timeout(12.0, read=25.0),
         )
 
@@ -1196,6 +1199,7 @@ class SubtitleManager:
             args = [
                 "--no-config",
                 "--no-warnings",
+                "--no-check-certificates",
                 "--no-playlist",
                 "--skip-download",
                 "--write-subs",

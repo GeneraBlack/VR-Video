@@ -353,7 +353,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.5 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.6 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -1517,9 +1517,11 @@ class AppRuntime:
         self._init_internal_token()
         if self._http_client is None:
             # Never auto-follow redirects — every redirect hop is SSRF-validated manually.
-            # Always send an explicit relay User-Agent (Icecast hosts like SomaFM drop python-httpx).
+            # Always send a browser-standard User-Agent and ignore upstream source TLS cert errors
+            # (many radio/IPTV/self-hosted Jellyfin servers have incomplete intermediate chains or self-signed certs).
             self._http_client = httpx.AsyncClient(
                 follow_redirects=False,
+                verify=False,
                 timeout=httpx.Timeout(20.0, read=60.0),
                 headers={"User-Agent": DEFAULT_RELAY_USER_AGENT},
             )

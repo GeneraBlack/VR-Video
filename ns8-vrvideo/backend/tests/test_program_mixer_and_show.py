@@ -119,7 +119,7 @@ def test_server_settings_program_mixer_defaults_and_bounds() -> None:
     with pytest.raises(Exception):
         ServerSettings(maxProgramMixerRooms=5)
 
-    cfg = RemoteConfigPayload(serverVersion="2.13.5")
+    cfg = RemoteConfigPayload(serverVersion="2.13.6")
     assert cfg.programMixerEnabled is True
     assert cfg.maxProgramMixerRooms == 2
 
@@ -263,6 +263,10 @@ def test_program_mixer_filtergraphs_and_decoupled_audio(tmp_path: Path) -> None:
     assert "-max_interleave_delta 0" in single_str
     assert "-user_agent" in single_cmd
     assert single_cmd[single_cmd.index("-user_agent") + 1].startswith("Mozilla/5.0 ")
+    assert "-tls_verify" in single_cmd and single_cmd[single_cmd.index("-tls_verify") + 1] == "0"
+    assert single_cmd.index("-tls_verify") < single_cmd.index("-i")
+    http_only_cmd = mgr.build_single_deck_hls_command(0, "http://broadcast.example.org/live.m3u8", start_number=1)
+    assert "-tls_verify" not in http_only_cmd
     assert "seg_%06d.ts" in single_str
 
     # Transition bridge commands: crossfade & dip

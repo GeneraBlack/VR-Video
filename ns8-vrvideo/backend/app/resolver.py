@@ -1283,6 +1283,7 @@ class MediaResolver:
         own_client = self._http_client is None
         client = self._http_client or httpx.AsyncClient(
             follow_redirects=False,
+            verify=False,
             timeout=httpx.Timeout(SPONSORBLOCK_TIMEOUT_SECONDS, read=SPONSORBLOCK_TIMEOUT_SECONDS),
         )
         segments: list[list[float]] = []
@@ -1351,6 +1352,7 @@ class MediaResolver:
         own_client = provided_client is None
         client = provided_client or httpx.AsyncClient(
             follow_redirects=False,
+            verify=False,
             timeout=httpx.Timeout(timeout_s, read=timeout_s),
             headers={"User-Agent": DEFAULT_RELAY_USER_AGENT},
         )
@@ -2062,6 +2064,7 @@ class MediaResolver:
         args = [
             "--no-config",
             "--no-warnings",
+            "--no-check-certificates",
             "--no-playlist",
             "--skip-download",
             *ytdlp_js_runtime_args(),
@@ -2128,6 +2131,7 @@ class MediaResolver:
         base_args = [
             "--no-config",
             "--no-warnings",
+            "--no-check-certificates",
             "--no-playlist",
             "--skip-download",
             *ytdlp_js_runtime_args(),
@@ -2489,6 +2493,7 @@ class MediaResolver:
         args = [
             "--no-config",
             "--no-warnings",
+            "--no-check-certificates",
             "--flat-playlist",
             "--dump-single-json",
             *ytdlp_js_runtime_args(),

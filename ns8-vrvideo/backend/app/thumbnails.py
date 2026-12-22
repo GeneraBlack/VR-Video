@@ -344,6 +344,7 @@ class ThumbnailProxy:
         own_client = self._http_client is None
         client = self._http_client or httpx.AsyncClient(
             follow_redirects=False,
+            verify=False,
             timeout=httpx.Timeout(10.0, read=20.0),
         )
         req_headers = {"Accept": "image/jpeg,image/png,image/webp,*/*;q=0.1"}

@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.13.6] - 2026-12-22
+- **Ignore Upstream Source SSL Certificate Errors (`ns8-vrvideo` `v2.13.6`):**
+  - Enforced `--no-check-certificates` across all `yt-dlp` invocations (`updater.py`, `resolver.py`, `search.py`, `subtitles.py`) so radio/IPTV/media sources with incomplete intermediate certificate chains (`unable to get local issuer certificate`), expired, or self-signed certificates extract cleanly instead of failing with `SSL: CERTIFICATE_VERIFY_FAILED`.
+  - Configured `verify=False` across `AppRuntime._http_client` and all outbound fallback `httpx.AsyncClient` instances (`main.py`, `resolver.py`, `server_lists.py`, `search.py`, `subtitles.py`, `thumbnails.py`, `radio.py`, `link_checker.py`, `spotify_bridge.py`) while keeping full SSRF host/IP validation untouched.
+  - Added `-tls_verify 0` for `https://` inputs in `ffprobe`/`ffmpeg` (`transcoder.py`, `program_mixer.py`, including preview thumbnails) without passing `tls_verify` on cleartext `http://` inputs.
+
 ## [2.13.5] - 2026-12-22
 - **Browser-Standard Relay User-Agent, Jellyfin HLS Auth & Stream `HEAD` Fix (`ns8-vrvideo` `v2.13.5`):**
   - Switched `DEFAULT_RELAY_USER_AGENT` from custom `VRVideoNS8/...` to a standard desktop Chrome browser User-Agent (`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36`) across the stream proxy, HLS proxy, HTTP peek resolver, link checker, `ffprobe`/`ffmpeg` transcoder, and Program Mixer — preventing WAF/Cloudflare/CDN/Icecast bot rejections while verifying 20/20 curated radio stations (11/11 SomaFM).

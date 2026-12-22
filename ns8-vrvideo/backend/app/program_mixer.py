@@ -489,6 +489,8 @@ class ProgramMixerManager:
         ]
         if scheme in ("http", "https"):
             args.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        if scheme == "https":
+            args.extend(["-tls_verify", "0"])
         elif scheme in ("rtsp", "rtsps"):
             args.extend(["-rtsp_transport", "tcp"])
         args.extend(["-fflags", "+genpts", "-i", url])
@@ -1046,7 +1048,8 @@ class ProgramMixerManager:
 
     def build_preview_jpeg_command(self, input_url: str) -> list[str]:
         """Build a deterministic FFmpeg single-frame JPEG preview extraction command."""
-        return [
+        scheme = urlparse((input_url or "").strip()).scheme.lower()
+        cmd = [
             self._ffmpeg_bin(),
             "-hide_banner",
             "-loglevel",
@@ -1055,18 +1058,27 @@ class ProgramMixerManager:
             _protocol_whitelist_for_url(input_url),
             "-rw_timeout",
             SAFE_FFMPEG_RW_TIMEOUT_US,
-            "-i",
-            input_url,
-            "-frames:v",
-            "1",
-            "-q:v",
-            "6",
-            "-f",
-            "image2pipe",
-            "-vcodec",
-            "mjpeg",
-            "pipe:1",
         ]
+        if scheme in ("http", "https"):
+            cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        if scheme == "https":
+            cmd.extend(["-tls_verify", "0"])
+        cmd.extend(
+            [
+                "-i",
+                input_url,
+                "-frames:v",
+                "1",
+                "-q:v",
+                "6",
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "mjpeg",
+                "pipe:1",
+            ]
+        )
+        return cmd
 
     async def capture_preview_jpeg(
         self,
