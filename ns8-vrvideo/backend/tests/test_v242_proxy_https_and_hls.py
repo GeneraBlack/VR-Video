@@ -115,11 +115,11 @@ class _HlsRoutingResolver(MediaResolver):
 
 
 def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.13.4"
+    assert SERVER_VERSION == "2.13.5"
     assert PROTOCOL_VERSION == 1
 
     ui_pkg = json.loads((NS8_ROOT / "ui" / "package.json").read_text(encoding="utf-8"))
-    assert ui_pkg["version"] == "2.13.4"
+    assert ui_pkg["version"] == "2.13.5"
 
     data_dir = tmp_path / "state"
     ytdlp_dir = tmp_path / "ytdlp"
@@ -132,11 +132,11 @@ def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
         enable_background_tasks=False,
     )
     with TestClient(app) as client:
-        assert client.get("/api/v1/health").json()["serverVersion"] == "2.13.4"
-        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.13.4"
+        assert client.get("/api/v1/health").json()["serverVersion"] == "2.13.5"
+        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.13.5"
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "VR-Video v2.13.4" in sw.text
+        assert "VR-Video v2.13.5" in sw.text
         assert "vrvideo-shell-v2132" in sw.text
 
 
@@ -616,12 +616,15 @@ def test_icecast_somafm_proxy_user_agent_head_keepalive_and_range_fallback(tmp_p
     )
 
     with TestClient(app) as client:
-        # 1. HEAD must send explicit relay User-Agent and Connection: close so httpx never pools the HEAD socket
+        # 1. HEAD must send browser-standard relay User-Agent, Connection: close, and NEVER synthesize Content-Length: 0
         r_head = client.head("/api/v1/m/pc/0")
         assert r_head.status_code == 200
         assert r_head.headers["content-type"].startswith("audio/mpeg")
+        assert "content-length" not in r_head.headers
         assert seen_requests[-1][0] == "HEAD"
         assert seen_requests[-1][1] == DEFAULT_RELAY_USER_AGENT
+        assert DEFAULT_RELAY_USER_AGENT.startswith("Mozilla/5.0 (")
+        assert "Chrome/" in DEFAULT_RELAY_USER_AGENT
         assert seen_requests[-1][2].lower() == "close"
 
         # 2. GET after stale keep-alive disconnect retries once with Connection: close and succeeds
@@ -637,4 +640,342 @@ def test_icecast_somafm_proxy_user_agent_head_keepalive_and_range_fallback(tmp_p
         assert r_rng.status_code == 200
         assert r_rng.content == b"\xff\xfb\x90\x04SOMAFM_MP3_STREAM"
         assert seen_requests[-1][3] == ""
+
+
+def test_hls_proxy_vtt_subtitles_rfc8216_default_dedupe_http_quest_and_validator_feedback(tmp_path: Path) -> None:
+    """Verify Free-TV broadcast HLS fixes: .vtt text/vtt, single DEFAULT=YES per group, http:// on Quest in proxyMode, and 404 validator feedback."""
+    from app.catalog_validator import ValidationTarget, compute_validation_key
+
+    data_dir = tmp_path / "state_freetv"
+    ytdlp_dir = tmp_path / "ytdlp_freetv"
+    store = StateStore(data_dir)
+    store.save_settings(
+        ServerSettings(
+            proxyMode=True,
+            relayEnabled=True,
+            publishRadioCatalog=False,
+            enableCrossPlatformPrewarm=False,
+        )
+    )
+    zdf_http_url = "http://zdf-hls.example.org/de/master.m3u8"
+    dead_hls_url = "https://dead-tv.example.org/live/stream.m3u8"
+    store.save_playlist_sources(
+        [
+            PlaylistSourceConfig(
+                id="freetv-de",
+                title="Free-TV DE",
+                entries=[
+                    PlaylistEntrySource(url=zdf_http_url, title="ZDF HTTP", mediaType="live"),
+                    PlaylistEntrySource(url=dead_hls_url, title="Dead TV", mediaType="live"),
+                ],
+            )
+        ]
+    )
+
+    master_manifest = (
+        "#EXTM3U\n"
+        "#EXT-X-VERSION:4\n"
+        '#EXT-X-MEDIA:TYPE=AUDIO,LANGUAGE="de",NAME="Deutsch",AUTOSELECT=YES,DEFAULT=YES,GROUP-ID="program_audio",URI="audio1.m3u8"\n'
+        '#EXT-X-MEDIA:TYPE=AUDIO,LANGUAGE="de",NAME="Hoerfilm",AUTOSELECT=YES,DEFAULT=YES,GROUP-ID="program_audio",URI="audio2.m3u8"\n'
+        '#EXT-X-MEDIA:TYPE=AUDIO,LANGUAGE="de",NAME="Klare Sprache",AUTOSELECT=YES,DEFAULT=YES,GROUP-ID="program_audio",URI="audio3.m3u8"\n'
+        '#EXT-X-MEDIA:TYPE=SUBTITLES,LANGUAGE="de",NAME="Deutsch",DEFAULT=YES,AUTOSELECT=YES,GROUP-ID="subs",URI="subs.m3u8"\n'
+        '#EXT-X-STREAM-INF:BANDWIDTH=3200000,CODECS="avc1.640020,mp4a.40.2",AUDIO="program_audio",SUBTITLES="subs"\n'
+        "720p.m3u8\n"
+    )
+    subs_manifest = (
+        "#EXTM3U\n"
+        "#EXT-X-TARGETDURATION:2\n"
+        '#EXT-X-PART:DURATION=1.0,URI="part_01.ts"\n'
+        '#EXT-X-PRELOAD-HINT:TYPE=PART,URI="part_02.ts"\n'
+        "#EXTINF:2.0,\n"
+        "sub_001.vtt\n"
+    )
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        u = str(req.url)
+        if u == zdf_http_url:
+            return httpx.Response(200, text=master_manifest, headers={"Content-Type": "application/vnd.apple.mpegurl"})
+        if u == "http://zdf-hls.example.org/de/subs.m3u8":
+            return httpx.Response(200, text=subs_manifest, headers={"Content-Type": "application/vnd.apple.mpegurl"})
+        if u == "http://zdf-hls.example.org/de/sub_001.vtt":
+            return httpx.Response(200, text="WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nHallo Welt\n", headers={"Content-Type": "text/vtt"})
+        if u == dead_hls_url:
+            return httpx.Response(404, text="Not Found")
+        return httpx.Response(200, content=b"TS_DATA", headers={"Content-Type": "video/mp2t"})
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = MediaResolver(updater, resolve_dns=False)
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        enable_background_tasks=False,
+        http_client=mock_client,
+    )
+    traefik = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "vrvideo.bls-isp.net"}
+
+    with TestClient(app, client=("10.88.0.1", 40000)) as client:
+        # Register targets in validator so live-outcome feedback can be verified
+        rt = app.state.runtime
+        rt.catalog_validator.sync_source(
+            "freetv",
+            [
+                ValidationTarget(
+                    key=compute_validation_key(zdf_http_url),
+                    url=zdf_http_url,
+                    title="ZDF HTTP",
+                    list_id="freetv-de",
+                    media_type="live",
+                    source_kind="m3u_catalog",
+                ),
+                ValidationTarget(
+                    key=compute_validation_key(dead_hls_url),
+                    url=dead_hls_url,
+                    title="Dead TV",
+                    list_id="freetv-de",
+                    media_type="live",
+                    source_kind="m3u_catalog",
+                ),
+            ],
+        )
+
+        # 1. Quest/Android with proxyMode=True proxies http:// ZDF cleanly over HTTPS!
+        r_q = client.get("/api/v1/m/android/0", headers=traefik, follow_redirects=False)
+        assert r_q.status_code == 302
+        assert r_q.headers["location"].startswith("https://vrvideo.bls-isp.net/api/v1/hls/")
+
+        # 2. Quest/Android with explicit mode=redirect MUST still reject cleartext http://
+        r_redir = client.get("/api/v1/m/android/0?mode=redirect", headers=traefik, follow_redirects=False)
+        assert r_redir.status_code == 400
+
+        # 3. Master manifest deduplicates multiple DEFAULT=YES in same GROUP-ID (RFC 8216)
+        m_resp = client.get(r_q.headers["location"].replace("https://vrvideo.bls-isp.net", ""), headers=traefik)
+        assert m_resp.status_code == 200
+        audio_lines = [ln for ln in m_resp.text.splitlines() if ln.startswith("#EXT-X-MEDIA:TYPE=AUDIO")]
+        assert sum("DEFAULT=YES" in ln for ln in audio_lines) == 1
+        assert sum("DEFAULT=NO" in ln for ln in audio_lines) == 2
+
+        # 4. Subtitle playlist rewrites .vtt to .vtt (text/vtt) and rewrites LL-HLS #EXT-X-PART / #EXT-X-PRELOAD-HINT
+        sub_m = re.search(r'#EXT-X-MEDIA:TYPE=SUBTITLES[^\r\n]*URI="https://vrvideo\.bls-isp\.net([^"]+)"', m_resp.text)
+        assert sub_m is not None
+        sub_resp = client.get(sub_m.group(1), headers=traefik)
+        assert sub_resp.status_code == 200
+        assert "part_01.ts" not in sub_resp.text
+        assert "part_02.ts" not in sub_resp.text
+        vtt_m = re.search(r"https://vrvideo\.bls-isp\.net(/api/v1/hls/[A-Za-z0-9_-]+\.vtt)", sub_resp.text)
+        assert vtt_m is not None
+        vtt_resp = client.get(vtt_m.group(1), headers=traefik)
+        assert vtt_resp.status_code == 200
+        assert vtt_resp.headers["content-type"].startswith("text/vtt")
+        assert "WEBVTT" in vtt_resp.text
+
+        # 5. Dead HLS upstream (404 inside /api/v1/hls/...) records failed verdict in catalog_validator
+        r_dead = client.get("/api/v1/m/pc/1", headers=traefik, follow_redirects=False)
+        assert r_dead.status_code == 302
+        m_dead = client.get(r_dead.headers["location"].replace("https://vrvideo.bls-isp.net", ""), headers=traefik)
+        assert m_dead.status_code == 502
+        dead_rec = rt.catalog_validator._records.get(compute_validation_key(dead_hls_url))
+        assert dead_rec is not None and dead_rec.status == "failed" and "404" in dead_rec.reason
+
+
+def test_jellyfin_hls_forwards_emby_token_same_origin_only_and_head_omits_zero_content_length(tmp_path: Path) -> None:
+    """Verify Jellyfin native HLS sub-playlists/segments receive X-Emby-Token (fixing 401), strip it cross-origin, and HEAD never emits Content-Length: 0."""
+    from app.models import ServerListSourceConfig
+
+    data_dir = tmp_path / "state_jf_hls"
+    ytdlp_dir = tmp_path / "ytdlp_jf_hls"
+    store = StateStore(data_dir)
+    store.save_settings(
+        ServerSettings(
+            proxyMode=True,
+            relayEnabled=True,
+            publishRadioCatalog=False,
+            enableCrossPlatformPrewarm=False,
+        )
+    )
+    store.save_server_list_sources(
+        [
+            ServerListSourceConfig(
+                id="jf-movies",
+                title="JF Movies",
+                kind="jellyfin",
+                baseUrl="https://jf.example.org",
+                apiKey="SECRET_JF_TOKEN_999",
+                itemTypes="Movie",
+                maxItems=10,
+            ),
+            ServerListSourceConfig(
+                id="jf-music",
+                title="JF Music",
+                kind="jellyfin",
+                baseUrl="https://jf.example.org",
+                apiKey="SECRET_JF_TOKEN_999",
+                itemTypes="Audio",
+                maxItems=10,
+            ),
+        ]
+    )
+
+    seen_auth: list[tuple[str, str, str, str]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        token_hdr = req.headers.get("x-emby-token", "")
+        ua_hdr = req.headers.get("user-agent", "")
+        seen_auth.append((req.method, url, token_hdr, ua_hdr))
+
+        if "/Items?" in url and "includeItemTypes=Movie" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "Items": [
+                        {
+                            "Id": "mov1",
+                            "Name": "Dual Audio HEVC Film",
+                            "Type": "Movie",
+                            "MediaSources": [
+                                {
+                                    "Id": "ms1",
+                                    "Container": "mkv",
+                                    "MediaStreams": [
+                                        {"Index": 0, "Type": "Video", "Codec": "hevc", "Height": 1080},
+                                        {"Index": 1, "Type": "Audio", "Codec": "dts", "Language": "eng", "IsDefault": True},
+                                    ],
+                                }
+                            ],
+                        }
+                    ]
+                },
+            )
+        if "/Items?" in url and "includeItemTypes=Audio" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "Items": [
+                        {
+                            "Id": "aud1",
+                            "Name": "FLAC Track",
+                            "Type": "Audio",
+                            "MediaSources": [
+                                {
+                                    "Id": "msa1",
+                                    "Container": "flac",
+                                    "MediaStreams": [{"Index": 0, "Type": "Audio", "Codec": "flac"}],
+                                }
+                            ],
+                        }
+                    ]
+                },
+            )
+        if "/Videos/mov1/master.m3u8" in url:
+            if token_hdr != "SECRET_JF_TOKEN_999":
+                return httpx.Response(401, text="Unauthorized master")
+            return httpx.Response(
+                200,
+                text=(
+                    "#EXTM3U\n"
+                    '#EXT-X-STREAM-INF:BANDWIDTH=4128000,CODECS="avc1.424029,mp4a.40.2"\n'
+                    "main.m3u8?MediaSourceId=ms1&VideoCodec=h264\n"
+                ),
+                headers={"Content-Type": "application/vnd.apple.mpegurl"},
+            )
+        if "/Videos/mov1/main.m3u8" in url:
+            # Jellyfin 10.10+ omits api_key in master.m3u8's relative URI and requires X-Emby-Token
+            if token_hdr != "SECRET_JF_TOKEN_999":
+                return httpx.Response(401, text="Unauthorized main")
+            return httpx.Response(
+                200,
+                text=(
+                    "#EXTM3U\n"
+                    "#EXT-X-TARGETDURATION:4\n"
+                    "#EXTINF:4.0,\n"
+                    "hls1/main/0.ts\n"
+                    "#EXTINF:4.0,\n"
+                    "https://external-cdn.example.net/ads/1.ts\n"
+                ),
+                headers={"Content-Type": "application/vnd.apple.mpegurl"},
+            )
+        if "/Videos/mov1/hls1/main/0.ts" in url:
+            if token_hdr != "SECRET_JF_TOKEN_999":
+                return httpx.Response(401, text="Unauthorized segment")
+            return httpx.Response(200, content=b"TS_OK_SEGMENT", headers={"Content-Type": "video/mp2t"})
+        if url == "https://external-cdn.example.net/ads/1.ts":
+            # Cross-origin segment MUST NEVER receive Jellyfin X-Emby-Token!
+            assert token_hdr == ""
+            return httpx.Response(200, content=b"EXT_OK", headers={"Content-Type": "video/mp2t"})
+        if "/Audio/aud1/stream.mp3" in url:
+            # Jellyfin transcoded audio streams omit Content-Length (chunked / unknown duration)
+            assert token_hdr == "SECRET_JF_TOKEN_999"
+            if req.method == "HEAD":
+                return httpx.Response(200, headers={"Content-Type": "audio/mpeg"})
+            return httpx.Response(200, content=b"\xff\xfb\x90\x04MP3_DATA", headers={"Content-Type": "audio/mpeg"})
+        if "/Videos/mov1/stream.mp4" in url:
+            assert token_hdr == "SECRET_JF_TOKEN_999"
+            return httpx.Response(
+                200,
+                content=b"MP4_BYTES",
+                headers={"Content-Type": "video/mp4", "Content-Length": "987654321"},
+            )
+        return httpx.Response(404)
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = MediaResolver(updater, resolve_dns=False)
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        enable_background_tasks=False,
+        http_client=mock_client,
+    )
+    traefik = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "vrvideo.bls-isp.net"}
+
+    with TestClient(app, client=("10.88.0.1", 40000)) as client:
+        # 1. Quest/Android Jellyfin HEVC movie -> 302 -> proxied master.m3u8 -> main.m3u8 -> 0.ts all 200!
+        r_and = client.get("/api/v1/s/android/0", headers=traefik, follow_redirects=False)
+        assert r_and.status_code == 302
+        assert r_and.headers.get("x-vrvideo-transcode") == "jellyfin-hls"
+        master_path = r_and.headers["location"].replace("https://vrvideo.bls-isp.net", "")
+
+        # HEAD on proxied HLS .m3u8 MUST NOT synthesize Content-Length: 0
+        r_m3u8_head = client.head(master_path, headers=traefik)
+        assert r_m3u8_head.status_code == 200
+        assert "content-length" not in r_m3u8_head.headers
+
+        r_master = client.get(master_path, headers=traefik)
+        assert r_master.status_code == 200
+        assert "SECRET_JF_TOKEN_999" not in r_master.text
+        main_url = [ln.strip() for ln in r_master.text.splitlines() if ln.strip().startswith("https://")][0]
+        r_main = client.get(main_url.replace("https://vrvideo.bls-isp.net", ""), headers=traefik)
+        assert r_main.status_code == 200
+        assert "SECRET_JF_TOKEN_999" not in r_main.text
+
+        seg_urls = [ln.strip() for ln in r_main.text.splitlines() if ln.strip().startswith("https://")]
+        assert len(seg_urls) == 2
+        r_seg0 = client.get(seg_urls[0].replace("https://vrvideo.bls-isp.net", ""), headers=traefik)
+        assert r_seg0.status_code == 200
+        assert r_seg0.content == b"TS_OK_SEGMENT"
+        r_seg1 = client.get(seg_urls[1].replace("https://vrvideo.bls-isp.net", ""), headers=traefik)
+        assert r_seg1.status_code == 200
+        assert r_seg1.content == b"EXT_OK"
+
+        # 2. Jellyfin transcoded FLAC->MP3 audio HEAD MUST NOT emit Content-Length: 0
+        idx = client.get("/api/v1/server-lists/index.json").json()
+        music_list = next(item for item in idx["lists"] if item["id"] == "jf-music")
+        music_slot = int(music_list["startSlot"])
+        r_aud_head = client.head(f"/api/v1/s/pc/{music_slot}", headers=traefik)
+        assert r_aud_head.status_code == 200
+        assert r_aud_head.headers["content-type"].startswith("audio/mpeg")
+        assert "content-length" not in r_aud_head.headers
+
+        # 3. Direct VOD MP4 HEAD MUST preserve real positive Content-Length & send browser UA + X-Emby-Token
+        r_vod_head = client.head("/api/v1/s/pc/0", headers=traefik)
+        assert r_vod_head.status_code == 200
+        assert r_vod_head.headers.get("content-length") == "987654321"
+        assert any(ua == DEFAULT_RELAY_USER_AGENT for _, u, _, ua in seen_auth if "/Videos/mov1/stream.mp4" in u)
+
+
 

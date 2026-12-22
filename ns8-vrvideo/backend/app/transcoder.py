@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode, urlparse
 
+from . import DEFAULT_RELAY_USER_AGENT
 from .models import Platform, ServerSettings
 from .security import DnsResolver, LIVE_STREAM_SCHEMES, UnsafeUrlError, validate_external_url_async
 
@@ -577,7 +578,7 @@ class TranscodeManager:
     def _format_safe_probe_headers(http_headers: dict[str, str] | None) -> str:
         if not http_headers:
             return ""
-        allowed = {"user-agent", "referer", "origin"}
+        allowed = {"user-agent", "referer", "origin", "x-emby-token", "x-plex-token"}
         lines: list[str] = []
         for k, v in http_headers.items():
             key_clean = str(k or "").strip()
@@ -671,8 +672,11 @@ class TranscodeManager:
         ]
         if scheme in ("rtsp", "rtsps"):
             cmd.extend(["-rtsp_transport", "tcp"])
-        if scheme in ("http", "https") and formatted_headers:
-            cmd.extend(["-headers", formatted_headers])
+        if scheme in ("http", "https"):
+            if formatted_headers:
+                cmd.extend(["-headers", formatted_headers])
+            if "user-agent:" not in formatted_headers.lower():
+                cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
         if use_live_wl:
             cmd.extend(["-analyzeduration", "3000000", "-probesize", "3000000"])
         cmd.extend(
@@ -778,6 +782,7 @@ class TranscodeManager:
         seg_pattern = str(output_dir / "seg_%05d.ts")
         playlist_path = str(output_dir / "index.m3u8")
 
+        scheme = urlparse((input_url or "").strip()).scheme.lower()
         cmd = [
             self._ffmpeg_path,
             "-hide_banner",
@@ -788,9 +793,12 @@ class TranscodeManager:
             SAFE_FFMPEG_PROTOCOL_WHITELIST,
             "-rw_timeout",
             SAFE_FFMPEG_RW_TIMEOUT_US,
-            "-i",
-            input_url,
+            "-fflags",
+            "+genpts",
         ]
+        if scheme in ("http", "https"):
+            cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        cmd.extend(["-i", input_url])
         if audio_stream_index is not None:
             cmd.extend(["-map", "0:v:0", "-map", f"0:{int(audio_stream_index)}"])
         cmd.extend(
@@ -805,6 +813,8 @@ class TranscodeManager:
                 "yuv420p",
                 "-vf",
                 f"scale=-2:{clamped_h}",
+                "-af",
+                "aresample=async=1:first_pts=0",
                 "-c:a",
                 "aac",
                 "-ar",
@@ -813,6 +823,8 @@ class TranscodeManager:
                 "2",
                 "-b:a",
                 "128k",
+                "-avoid_negative_ts",
+                "make_zero",
                 "-f",
                 "hls",
                 "-hls_time",
@@ -876,6 +888,7 @@ class TranscodeManager:
         seg_pattern = str(output_dir / "seg_%05d.ts")
         playlist_path = str(output_dir / "index.m3u8")
 
+        scheme = urlparse((input_url or "").strip()).scheme.lower()
         cmd = [
             self._ffmpeg_path,
             "-hide_banner",
@@ -886,9 +899,10 @@ class TranscodeManager:
             SAFE_FFMPEG_PROTOCOL_WHITELIST,
             "-rw_timeout",
             SAFE_FFMPEG_RW_TIMEOUT_US,
-            "-i",
-            input_url,
         ]
+        if scheme in ("http", "https"):
+            cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        cmd.extend(["-i", input_url])
         if is_video and not vocal_reduce:
             if vf_chain:
                 cmd.extend(
@@ -910,10 +924,11 @@ class TranscodeManager:
         else:
             cmd.append("-vn")
 
+        eff_af_chain = f"{af_chain},aresample=async=1:first_pts=0" if (is_video and not vocal_reduce) else af_chain
         cmd.extend(
             [
                 "-af",
-                af_chain,
+                eff_af_chain,
                 "-c:a",
                 "aac",
                 "-ar",
@@ -922,6 +937,8 @@ class TranscodeManager:
                 "192k",
                 "-ac",
                 "2",
+                "-avoid_negative_ts",
+                "make_zero",
                 "-f",
                 "hls",
                 "-hls_time",
@@ -944,7 +961,8 @@ class TranscodeManager:
             raise TranscodeError("ffmpeg binary is not available.", status_code=503)
         seg_pattern = str(output_dir / "seg_%05d.ts")
         playlist_path = str(output_dir / "index.m3u8")
-        return [
+        scheme = urlparse((input_url or "").strip()).scheme.lower()
+        cmd = [
             self._ffmpeg_path,
             "-hide_banner",
             "-loglevel",
@@ -954,29 +972,36 @@ class TranscodeManager:
             SAFE_FFMPEG_PROTOCOL_WHITELIST,
             "-rw_timeout",
             SAFE_FFMPEG_RW_TIMEOUT_US,
-            "-i",
-            input_url,
-            "-vn",
-            "-af",
-            VOCAL_REDUCTION_AUDIO_FILTER,
-            "-c:a",
-            "aac",
-            "-ar",
-            "48000",
-            "-b:a",
-            "192k",
-            "-ac",
-            "2",
-            "-f",
-            "hls",
-            "-hls_time",
-            str(HLS_SEGMENT_SECONDS),
-            "-hls_list_size",
-            "0",
-            "-hls_segment_filename",
-            seg_pattern,
-            playlist_path,
         ]
+        if scheme in ("http", "https"):
+            cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        cmd.extend(
+            [
+                "-i",
+                input_url,
+                "-vn",
+                "-af",
+                VOCAL_REDUCTION_AUDIO_FILTER,
+                "-c:a",
+                "aac",
+                "-ar",
+                "48000",
+                "-b:a",
+                "192k",
+                "-ac",
+                "2",
+                "-f",
+                "hls",
+                "-hls_time",
+                str(HLS_SEGMENT_SECONDS),
+                "-hls_list_size",
+                "0",
+                "-hls_segment_filename",
+                seg_pattern,
+                playlist_path,
+            ]
+        )
+        return cmd
 
     @staticmethod
     def compute_live_restream_job_key(
@@ -1018,6 +1043,8 @@ class TranscodeManager:
         ]
         if scheme in ("rtsp", "rtsps"):
             cmd.extend(["-rtsp_transport", "tcp"])
+        if scheme in ("http", "https"):
+            cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
         if not is_vod:
             cmd.extend(["-fflags", "+genpts"])
         cmd.extend(["-i", input_url])
@@ -1057,7 +1084,24 @@ class TranscodeManager:
         elif probe is not None and acodec in ("aac", "mp3"):
             cmd.extend(["-c:a", "copy"])
         else:
-            cmd.extend(["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k"])
+            cmd.extend(
+                [
+                    "-af",
+                    "aresample=async=1:first_pts=0",
+                    "-c:a",
+                    "aac",
+                    "-ar",
+                    "48000",
+                    "-ac",
+                    "2",
+                    "-b:a",
+                    "128k",
+                ]
+            )
+
+        cmd.extend(["-avoid_negative_ts", "make_zero"])
+        if not is_vod:
+            cmd.extend(["-max_interleave_delta", "0"])
 
         if is_vod:
             cmd.extend(

@@ -1355,7 +1355,7 @@ class MediaResolver:
             headers={"User-Agent": DEFAULT_RELAY_USER_AGENT},
         )
         req_headers = {
-            "User-Agent": f"Mozilla/5.0 (compatible; VR-Video/{SERVER_VERSION})",
+            "User-Agent": DEFAULT_RELAY_USER_AGENT,
             "Accept": "*/*",
             **(extra_headers or {}),
         }
@@ -1439,7 +1439,7 @@ class MediaResolver:
         raw_ct = hdrs.get("content-type", "")
         ct_clean = raw_ct.split(";", 1)[0].strip().lower()
         has_icy = any(k.startswith("icy-") for k in hdrs)
-        require_https = platform in ("android", "ios")
+        require_https = platform in ("android", "ios") and not settings.proxyMode
         is_https = final_url.lower().startswith("https://")
         ttl = min(settings.streamCacheTtlSeconds, 60)
         title = sanitize_text(hdrs.get("icy-name", ""), 160) or (
@@ -1533,7 +1533,7 @@ class MediaResolver:
         title: str,
         audio_only: bool,
     ) -> ResolvedStream | None:
-        require_https = platform in ("android", "ios")
+        require_https = platform in ("android", "ios") and not settings.proxyMode
         parsed_page = urlparse(page_url)
         headers: dict[str, str] = {}
         if parsed_page.scheme.lower() in ("http", "https") and parsed_page.netloc:
@@ -1714,7 +1714,7 @@ class MediaResolver:
         if not entries:
             raise ExtractionError("Playlist wrapper contained no playable entries.")
 
-        require_https = platform in ("android", "ios")
+        require_https = platform in ("android", "ios") and not settings.proxyMode
         last_error: ExtractionError | None = None
         for entry in entries:
             if _wrapper_depth >= 1 and is_playlist_wrapper_url(entry.url):
@@ -1849,7 +1849,7 @@ class MediaResolver:
         http_client: httpx.AsyncClient | None = None,
         _wrapper_depth: int = 0,
     ) -> ResolvedStream:
-        require_https = platform in ("android", "ios")
+        require_https = platform in ("android", "ios") and not settings.proxyMode
         validated = await validate_external_url_async(
             source_url,
             allowed_domains=settings.allowedDomains or None,

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
 
+from . import DEFAULT_RELAY_USER_AGENT
 from .models import ServerSettings
 from .security import DnsResolver, LIVE_STREAM_SCHEMES, UnsafeUrlError, validate_external_url_async
 from .transcoder import (
@@ -486,7 +487,9 @@ class ProgramMixerManager:
             "-rw_timeout",
             SAFE_FFMPEG_RW_TIMEOUT_US,
         ]
-        if scheme in ("rtsp", "rtsps"):
+        if scheme in ("http", "https"):
+            args.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+        elif scheme in ("rtsp", "rtsps"):
             args.extend(["-rtsp_transport", "tcp"])
         args.extend(["-fflags", "+genpts", "-i", url])
         return args
@@ -523,10 +526,15 @@ class ProgramMixerManager:
             eff_gain *= MIC_DUCKING_MULTIPLIER
         eff_gain = round(eff_gain, 4)
 
+        will_copy_video = has_video and copy_video
+        will_copy_audio = has_audio and copy_audio and abs(eff_gain - 1.0) < 1e-6
+        both_transcoded = has_video and has_audio and (not will_copy_video) and (not will_copy_audio)
+
         if has_video:
-            if copy_video:
+            if will_copy_video:
                 cmd.extend(["-c:v", "copy"])
             else:
+                vf_prefix = "setpts=PTS-STARTPTS," if both_transcoded else ""
                 cmd.extend(
                     [
                         "-c:v",
@@ -538,7 +546,7 @@ class ProgramMixerManager:
                         "-pix_fmt",
                         "yuv420p",
                         "-vf",
-                        f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1",
+                        f"{vf_prefix}scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1",
                         "-g",
                         "48",
                     ]
@@ -547,15 +555,21 @@ class ProgramMixerManager:
             cmd.append("-vn")
 
         if has_audio:
-            if copy_audio and abs(eff_gain - 1.0) < 1e-6:
+            if will_copy_audio:
                 cmd.extend(["-c:a", "copy"])
             else:
+                af_parts: list[str] = []
+                if both_transcoded:
+                    af_parts.append("asetpts=PTS-STARTPTS")
+                af_parts.append("aresample=async=1:first_pts=0")
                 if abs(eff_gain - 1.0) >= 1e-6:
-                    cmd.extend(["-af", f"volume={eff_gain:g}"])
+                    af_parts.append(f"volume={eff_gain:g}")
+                cmd.extend(["-af", ",".join(af_parts)])
                 cmd.extend(["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "128k"])
         else:
             cmd.append("-an")
 
+        cmd.extend(["-avoid_negative_ts", "make_zero", "-max_interleave_delta", "0"])
         cmd.extend(self._hls_output_args(rdir, start_number=start_number))
         return cmd
 
@@ -588,13 +602,13 @@ class ProgramMixerManager:
         xfade_name = "fadeblack" if norm_style == "dip" else "fade"
         duck_filter = f",volume={MIC_DUCKING_MULTIPLIER:g}" if mic_ducking else ""
         filter_complex = (
-            f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
+            f"[0:v]setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease,"
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v0];"
-            f"[1:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
+            f"[1:v]setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease,"
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v1];"
             f"[v0][v1]xfade=transition={xfade_name}:duration={dur:g}:offset=0[vout];"
-            f"[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a0];"
-            f"[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a1];"
+            f"[0:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo[a0];"
+            f"[1:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo[a1];"
             f"[a0][a1]acrossfade=d={dur:g}{duck_filter}[aout]"
         )
 
@@ -635,6 +649,10 @@ class ProgramMixerManager:
                 "2",
                 "-b:a",
                 "128k",
+                "-avoid_negative_ts",
+                "make_zero",
+                "-max_interleave_delta",
+                "0",
             ]
         )
         cmd.extend(self._hls_output_args(rdir, start_number=start_number))
@@ -663,42 +681,42 @@ class ProgramMixerManager:
 
         if mode == "pip_br":
             video_graph = (
-                f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[va];"
-                f"[1:v]scale={pip_w}:{pip_h}:force_original_aspect_ratio=decrease,"
-                f"pad={pip_w}:{pip_h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[vb];"
+                f"[0:v]setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[va];"
+                f"[1:v]setpts=PTS-STARTPTS,scale={pip_w}:{pip_h}:force_original_aspect_ratio=decrease,"
+                f"pad={pip_w}:{pip_h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[vb];"
                 "[va][vb]overlay=W-w-24:H-h-24[vout]"
             )
         elif mode == "pip_bl":
             video_graph = (
-                f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[va];"
-                f"[1:v]scale={pip_w}:{pip_h}:force_original_aspect_ratio=decrease,"
-                f"pad={pip_w}:{pip_h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[vb];"
+                f"[0:v]setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[va];"
+                f"[1:v]setpts=PTS-STARTPTS,scale={pip_w}:{pip_h}:force_original_aspect_ratio=decrease,"
+                f"pad={pip_w}:{pip_h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[vb];"
                 "[va][vb]overlay=24:H-h-24[vout]"
             )
         elif mode == "split":
             video_graph = (
-                f"[0:v]scale={half_w}:{h}:force_original_aspect_ratio=decrease,"
-                f"pad={half_w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[va];"
-                f"[1:v]scale={half_w}:{h}:force_original_aspect_ratio=decrease,"
-                f"pad={half_w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[vb];"
+                f"[0:v]setpts=PTS-STARTPTS,scale={half_w}:{h}:force_original_aspect_ratio=decrease,"
+                f"pad={half_w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[va];"
+                f"[1:v]setpts=PTS-STARTPTS,scale={half_w}:{h}:force_original_aspect_ratio=decrease,"
+                f"pad={half_w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[vb];"
                 "[va][vb]hstack=inputs=2[vout]"
             )
         else:
             inv_ratio = round(1.0 - ratio, 4)
             r_clean = round(ratio, 4)
             video_graph = (
-                f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[va];"
-                f"[1:v]scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[vb];"
+                f"[0:v]setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[va];"
+                f"[1:v]setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=decrease,"
+                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[vb];"
                 f"[va][vb]blend=all_expr='A*{inv_ratio:g}+B*{r_clean:g}'[vout]"
             )
 
         audio_graph = (
-            "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[aa];"
-            "[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[ab];"
+            "[0:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo[aa];"
+            "[1:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo[ab];"
             f"[aa][ab]amix=inputs=2:duration=longest:weights='{w_a:g} {w_b:g}':normalize=0[aout]"
         )
         filter_complex = f"{video_graph};{audio_graph}"
@@ -738,6 +756,10 @@ class ProgramMixerManager:
                 "2",
                 "-b:a",
                 "128k",
+                "-avoid_negative_ts",
+                "make_zero",
+                "-max_interleave_delta",
+                "0",
             ]
         )
         cmd.extend(self._hls_output_args(rdir, start_number=start_number))

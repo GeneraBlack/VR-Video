@@ -119,7 +119,7 @@ def test_server_settings_program_mixer_defaults_and_bounds() -> None:
     with pytest.raises(Exception):
         ServerSettings(maxProgramMixerRooms=5)
 
-    cfg = RemoteConfigPayload(serverVersion="2.13.4")
+    cfg = RemoteConfigPayload(serverVersion="2.13.5")
     assert cfg.programMixerEnabled is True
     assert cfg.maxProgramMixerRooms == 2
 
@@ -257,6 +257,12 @@ def test_program_mixer_filtergraphs_and_decoupled_audio(tmp_path: Path) -> None:
     assert "-hls_start_number 14" in single_str
     assert "discont_start" in single_str
     assert "volume=0.25" in single_str
+    assert "setpts=PTS-STARTPTS" in single_str
+    assert "asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0" in single_str
+    assert "-avoid_negative_ts make_zero" in single_str
+    assert "-max_interleave_delta 0" in single_str
+    assert "-user_agent" in single_cmd
+    assert single_cmd[single_cmd.index("-user_agent") + 1].startswith("Mozilla/5.0 ")
     assert "seg_%06d.ts" in single_str
 
     # Transition bridge commands: crossfade & dip
@@ -270,9 +276,15 @@ def test_program_mixer_filtergraphs_and_decoupled_audio(tmp_path: Path) -> None:
         mic_ducking=True,
     )
     xfade_fc = xfade_cmd[xfade_cmd.index("-filter_complex") + 1]
+    assert "[0:v]setpts=PTS-STARTPTS," in xfade_fc
+    assert "[1:v]setpts=PTS-STARTPTS," in xfade_fc
+    assert "[0:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0," in xfade_fc
+    assert "[1:a]asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0," in xfade_fc
     assert "xfade=transition=fade:duration=2.5:offset=0" in xfade_fc
     assert "acrossfade=d=2.5" in xfade_fc
     assert "volume=0.25" in xfade_fc
+    assert xfade_cmd[xfade_cmd.index("-avoid_negative_ts") + 1] == "make_zero"
+    assert xfade_cmd[xfade_cmd.index("-max_interleave_delta") + 1] == "0"
     assert "15" in xfade_cmd
 
     dip_cmd = mgr.build_transition_hls_command(

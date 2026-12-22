@@ -1,7 +1,11 @@
 """VR-Video NethServer 8 media relay backend."""
 
-SERVER_VERSION = "2.13.4"
-DEFAULT_RELAY_USER_AGENT = f"VRVideoNS8/{SERVER_VERSION}"
+SERVER_VERSION = "2.13.5"
+DEFAULT_RELAY_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
+)
 PROTOCOL_VERSION = 1
 MAX_SLOTS = 256
 MAX_SERVER_LIST_SLOTS = 2048

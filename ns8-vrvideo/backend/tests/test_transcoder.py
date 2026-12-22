@@ -470,6 +470,26 @@ def test_build_live_restream_hls_command_smart_copy_vs_transcode_and_rtsp_tcp(tm
     assert cmd_rtmp_trans[cmd_rtmp_trans.index("-c:v") + 1] == "libx264"
     assert cmd_rtmp_trans[cmd_rtmp_trans.index("-c:a") + 1] == "aac"
     assert cmd_rtmp_trans[cmd_rtmp_trans.index("-ar") + 1] == "48000"
+    assert "aresample=async=1:first_pts=0" in cmd_rtmp_trans[cmd_rtmp_trans.index("-af") + 1]
+    assert cmd_rtmp_trans[cmd_rtmp_trans.index("-avoid_negative_ts") + 1] == "make_zero"
+    assert cmd_rtmp_trans[cmd_rtmp_trans.index("-max_interleave_delta") + 1] == "0"
+
+    # Mobile VOD HLS transcode and video Audio-DSP also enforce A/V timestamp alignment
+    cmd_vod_hls = mgr.build_ffmpeg_hls_command("https://cdn.example.com/movie.mkv", tmp_path / "out_vod")
+    assert "+genpts" in cmd_vod_hls
+    assert "-user_agent" in cmd_vod_hls
+    assert cmd_vod_hls[cmd_vod_hls.index("-user_agent") + 1].startswith("Mozilla/5.0 ")
+    assert "aresample=async=1:first_pts=0" in cmd_vod_hls[cmd_vod_hls.index("-af") + 1]
+    assert cmd_vod_hls[cmd_vod_hls.index("-avoid_negative_ts") + 1] == "make_zero"
+
+    cmd_dsp = mgr.build_audio_dsp_hls_command(
+        "https://cdn.example.com/movie.mp4",
+        tmp_path / "out_dsp",
+        normalize_audio=True,
+        is_video=True,
+    )
+    assert "aresample=async=1:first_pts=0" in cmd_dsp[cmd_dsp.index("-af") + 1]
+    assert cmd_dsp[cmd_dsp.index("-avoid_negative_ts") + 1] == "make_zero"
 
     # Finite .ts VOD -> standard VOD HLS (-hls_list_size 0, no rolling omit_endlist)
     ts_vod = MediaProbeResult(

@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.13.5] - 2026-12-22
+- **Browser-Standard Relay User-Agent, Jellyfin HLS Auth & Stream `HEAD` Fix (`ns8-vrvideo` `v2.13.5`):**
+  - Switched `DEFAULT_RELAY_USER_AGENT` from custom `VRVideoNS8/...` to a standard desktop Chrome browser User-Agent (`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36`) across the stream proxy, HLS proxy, HTTP peek resolver, link checker, `ffprobe`/`ffmpeg` transcoder, and Program Mixer — preventing WAF/Cloudflare/CDN/Icecast bot rejections while verifying 20/20 curated radio stations (11/11 SomaFM).
+  - Fixed Jellyfin native HLS transcoding (`HTTP 401` on `main.m3u8` and `hls1/main/*.ts` for Quest/Android and dual-audio PC streams) by forwarding `X-Emby-Token` strictly on same-origin upstream hops (automatically stripped on cross-origin manifest URIs and cross-origin HTTP redirects, never leaked into manifests or client responses).
+  - Fixed Starlette `HEAD` responses synthesizing `Content-Length: 0` on unknown-length streams (Jellyfin transcoded MP3 audio, SomaFM/Icecast live radio, and proxied HLS `.m3u8` playlists), which caused Windows MediaFoundation / AVPro / ExoPlayer `3/3 PlayerError`, and added `HTTP 400` to `HEAD -> GET` fallback for Shoutcast/Icecast stations.
+- **Free-TV Broadcast HLS Compatibility & Validator Feedback (`hls_proxy.py`, `resolver.py`, `main.py`):**
+  - Added `.vtt` / `.webvtt` WebVTT subtitle segment proxying (`text/vtt`), LL-HLS `#EXT-X-PART:` / `#EXT-X-PRELOAD-HINT:` URI rewriting, RFC 8216 §4.3.4.1 deduplication of multiple `DEFAULT=YES` tracks per `(TYPE, GROUP-ID)` (fixes KiKa), and raised `MAX_HLS_PROXY_ENTRIES` from `4096` to `16384`.
+  - Allowed configured `http://` broadcast HLS streams (e.g. ZDF Akamai) on Quest/Android and iOS when proxied over HTTPS (`proxyMode=True`), while keeping strict HTTPS→HTTP downgrade redirect blocking (`400 INVALID_URL`).
+  - Wired dead HLS manifest/segment HTTP errors (`404`/`410`/`5xx`) inside `/api/v1/hls/` back into `catalog_validator.record_live_outcome()` so dead channels are flagged immediately.
+- **FFmpeg A/V Sync Hardening Across Restreamer, Transcoder & Program Mixer (`transcoder.py`, `program_mixer.py`):**
+  - Added `-fflags +genpts`, `aresample=async=1:first_pts=0`, `setpts=PTS-STARTPTS` / `asetpts=PTS-STARTPTS`, `-avoid_negative_ts make_zero`, and `-max_interleave_delta 0` across VOD HLS transcode, Video Audio-DSP, Live Restreamer, and Program Mixer single-deck / transition / composite pipelines so audio and video remain tightly lip-synced without drift.
+
 ## [2.13.4] - 2026-12-22
 - **Double-Sided Barrier Signage Fix & Depth-Tested Single-Sided World Text (`VRVideoWorldTextSDF.shader`, `VRV_Mat_WorldText_SingleSided.mat`, `VRVideoSetupWindow`, 6 Moderation Prefabs):**
   - Added Quest/PCVR/iOS-safe `VRVideo/WorldTextSDF` shader enforcing `ZTest LEqual` (immune to VRChat Screen-Space Overlay HUD setting `unity_GUIZTestMode = Always`) and hardware backface culling (`Cull Back`, `_CullMode = 2`) with Single-Pass Instanced Stereo support.

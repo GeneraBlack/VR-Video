@@ -13,12 +13,12 @@ from .models import Platform
 from .resolver import ResolvedStream
 from .security import UnsafeUrlError
 
-MAX_HLS_PROXY_ENTRIES = 4096
+MAX_HLS_PROXY_ENTRIES = 16384
 HLS_PLAYLIST_TTL_SECONDS = 1800.0
 HLS_SEGMENT_TTL_SECONDS = 180.0
 MAX_HLS_MANIFEST_BYTES = 2 * 1024 * 1024  # 2 MB cap to prevent memory abuse
 
-ALLOWED_HLS_EXTENSIONS: frozenset[str] = frozenset({"m3u8", "ts", "m4s", "mp4", "aac", "key"})
+ALLOWED_HLS_EXTENSIONS: frozenset[str] = frozenset({"m3u8", "ts", "m4s", "mp4", "aac", "key", "vtt"})
 HLS_EXT_CONTENT_TYPES: dict[str, str] = {
     "m3u8": "application/vnd.apple.mpegurl",
     "ts": "video/mp2t",
@@ -26,6 +26,7 @@ HLS_EXT_CONTENT_TYPES: dict[str, str] = {
     "mp4": "video/mp4",
     "aac": "audio/aac",
     "key": "application/octet-stream",
+    "vtt": "text/vtt",
 }
 SAFE_HLS_SEGMENT_CONTENT_TYPES: frozenset[str] = frozenset(
     {
@@ -34,6 +35,7 @@ SAFE_HLS_SEGMENT_CONTENT_TYPES: frozenset[str] = frozenset(
         "audio/mp4",
         "audio/aac",
         "audio/mpeg",
+        "text/vtt",
         "application/octet-stream",
     }
 )
@@ -47,7 +49,40 @@ _HLS_CONTENT_TYPES: frozenset[str] = frozenset(
     }
 )
 _URI_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])URI="([^"]*)"')
-_ALLOWED_FORWARD_HEADERS: frozenset[str] = frozenset({"user-agent", "referer", "origin"})
+_MEDIA_TYPE_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])TYPE=([A-Z-]+)')
+_MEDIA_GROUP_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])GROUP-ID="([^"]*)"')
+_MEDIA_DEFAULT_YES_RE = re.compile(r'(?<![A-Za-z0-9_-])DEFAULT=YES\b')
+_ALLOWED_FORWARD_HEADERS: frozenset[str] = frozenset(
+    {"user-agent", "referer", "origin", "x-emby-token", "x-plex-token"}
+)
+_AUTH_FORWARD_HEADERS: frozenset[str] = frozenset({"x-emby-token", "x-plex-token"})
+
+
+def url_origin(url: str) -> tuple[str, str, int]:
+    """Return normalized (scheme, hostname, port) for same-origin header scoping."""
+    parsed = urlparse((url or "").strip())
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    if port is None:
+        port = 443 if scheme == "https" else (80 if scheme == "http" else 0)
+    return (scheme, host, port)
+
+
+def strip_cross_origin_auth_headers(
+    headers: dict[str, str] | None,
+    from_url: str,
+    to_url: str,
+) -> dict[str, str]:
+    """Keep server-side media auth tokens (e.g. X-Emby-Token) only on same-origin hops."""
+    if not headers:
+        return {}
+    if url_origin(from_url) == url_origin(to_url):
+        return dict(headers)
+    return {k: v for k, v in headers.items() if k.lower() not in _AUTH_FORWARD_HEADERS}
 
 
 def is_ip_bound_stream_url(url: str) -> bool:
@@ -67,7 +102,7 @@ def is_hls_resolved(resolved: ResolvedStream) -> bool:
 
 
 def sanitize_hls_headers(headers: dict[str, str] | None) -> dict[str, str]:
-    """Keep only safe outbound headers (User-Agent, Referer, Origin) without CRLF/control chars."""
+    """Keep only safe outbound headers (User-Agent, Referer, Origin, media auth tokens) without CRLF/control chars."""
     if not headers:
         return {}
     clean: dict[str, str] = {}
@@ -84,11 +119,13 @@ def sanitize_hls_headers(headers: dict[str, str] | None) -> dict[str, str]:
 
 
 def sanitize_hls_segment_content_type(raw_ct: str | None, ext: str) -> str:
-    """Return a safe Content-Type for proxied HLS segments or encryption keys."""
+    """Return a safe Content-Type for proxied HLS segments, subtitles, or encryption keys."""
     ext_low = (ext or "").lower()
     fallback = HLS_EXT_CONTENT_TYPES.get(ext_low, "application/octet-stream")
     if ext_low == "key":
         return "application/octet-stream"
+    if ext_low == "vtt":
+        return "text/vtt"
     ct = (raw_ct or "").split(";", 1)[0].strip().lower()
     if ct in SAFE_HLS_SEGMENT_CONTENT_TYPES:
         return ct
@@ -104,6 +141,7 @@ class HlsProxyEntry:
     headers: dict[str, str]
     platform: Platform
     expires_at: float
+    catalog_url: str = ""
 
 
 class HlsProxyStore:
@@ -143,6 +181,7 @@ class HlsProxyStore:
         ext: str | None = None,
         headers: dict[str, str] | None = None,
         platform: Platform = "pc",
+        catalog_url: str = "",
     ) -> HlsProxyEntry:
         clean_url = (url or "").strip()
         parsed = urlparse(clean_url)
@@ -171,6 +210,8 @@ class HlsProxyStore:
                     existing.headers = sanitized_headers
                 if platform in ("android", "ios") and existing.platform == "pc":
                     existing.platform = platform
+                if catalog_url and not existing.catalog_url:
+                    existing.catalog_url = catalog_url
                 self._entries.move_to_end(existing_token)
                 return existing
             self._by_key.pop(dedupe_key, None)
@@ -192,6 +233,7 @@ class HlsProxyStore:
             headers=sanitized_headers,
             platform=platform,
             expires_at=now + ttl,
+            catalog_url=catalog_url,
         )
         self._entries[token] = entry
         self._entries.move_to_end(token)
@@ -224,6 +266,8 @@ class HlsProxyStore:
 
 def _infer_segment_ext_from_url(url: str, *, default: str = "ts") -> str:
     path = (urlparse(url).path or "").lower()
+    if path.endswith((".vtt", ".webvtt")):
+        return "vtt"
     if path.endswith(".m4s"):
         return "m4s"
     if path.endswith((".mp4", ".m4v", ".m4a")):
@@ -241,7 +285,7 @@ def _infer_bare_uri_kind_and_ext(url: str) -> tuple[HlsAssetKind, str]:
     path = (urlparse(url).path or "").lower()
     if path.endswith(".m3u8") or (
         ("/hls_playlist/" in path or "/hls_variant/" in path)
-        and not path.endswith((".ts", ".m4s", ".mp4", ".aac", ".key"))
+        and not path.endswith((".ts", ".m4s", ".mp4", ".aac", ".key", ".vtt", ".webvtt"))
     ):
         return "playlist", "m3u8"
     return "segment", _infer_segment_ext_from_url(url, default="ts")
@@ -278,21 +322,27 @@ def rewrite_hls_manifest(
     *,
     headers: dict[str, str] | None = None,
     platform: Platform = "pc",
+    catalog_url: str = "",
 ) -> str:
-    """Rewrite all playlist/segment/map/key URIs in an HLS manifest to opaque server proxy tokens."""
+    """Rewrite all playlist/segment/map/key/part URIs in an HLS manifest to opaque server proxy tokens."""
     clean_public_base = public_base.rstrip("/")
     lines = manifest_text.splitlines()
     out_lines: list[str] = []
     next_uri_is_playlist = False
+    # RFC 8216 section 4.3.4.1 forbids more than one DEFAULT=YES rendition per (TYPE, GROUP-ID);
+    # some broadcast streams (e.g. KiKa) set DEFAULT=YES on multiple audio tracks, tripping strict AVPro/MF parsers.
+    seen_default_media_groups: set[tuple[str, str]] = set()
 
     def _register_and_format(raw_uri: str, *, kind: HlsAssetKind, ext: str) -> str:
         resolved = _resolve_manifest_uri(raw_uri, base_url)
+        scoped_headers = strip_cross_origin_auth_headers(headers, base_url, resolved)
         entry = store.register(
             resolved,
             kind=kind,
             ext=ext,
-            headers=headers,
+            headers=scoped_headers,
             platform=platform,
+            catalog_url=catalog_url,
         )
         return f"{clean_public_base}/api/v1/hls/{entry.token}.{entry.ext}"
 
@@ -307,10 +357,29 @@ def rewrite_hls_manifest(
                 next_uri_is_playlist = True
                 out_lines.append(stripped)
             elif stripped.startswith(
-                ("#EXT-X-MAP:", "#EXT-X-KEY:", "#EXT-X-MEDIA:", "#EXT-X-I-FRAME-STREAM-INF:")
+                (
+                    "#EXT-X-MAP:",
+                    "#EXT-X-KEY:",
+                    "#EXT-X-MEDIA:",
+                    "#EXT-X-I-FRAME-STREAM-INF:",
+                    "#EXT-X-PART:",
+                    "#EXT-X-PRELOAD-HINT:",
+                )
             ):
                 is_playlist_tag = stripped.startswith(("#EXT-X-MEDIA:", "#EXT-X-I-FRAME-STREAM-INF:"))
                 is_key_tag = stripped.startswith("#EXT-X-KEY:")
+                is_map_tag = stripped.startswith("#EXT-X-MAP:")
+
+                line_to_rewrite = stripped
+                if stripped.startswith("#EXT-X-MEDIA:") and _MEDIA_DEFAULT_YES_RE.search(stripped):
+                    m_type = _MEDIA_TYPE_ATTR_RE.search(stripped)
+                    m_grp = _MEDIA_GROUP_ATTR_RE.search(stripped)
+                    if m_type and m_grp:
+                        group_key = (m_type.group(1), m_grp.group(1))
+                        if group_key in seen_default_media_groups:
+                            line_to_rewrite = _MEDIA_DEFAULT_YES_RE.sub("DEFAULT=NO", stripped)
+                        else:
+                            seen_default_media_groups.add(group_key)
 
                 def _replace_uri(match: re.Match[str]) -> str:
                     raw_val = match.group(1)
@@ -321,13 +390,16 @@ def rewrite_hls_manifest(
                     elif is_key_tag:
                         tag_kind = "segment"
                         tag_ext = "key"
-                    else:
+                    elif is_map_tag:
                         tag_kind = "segment"
                         tag_ext = _infer_segment_ext_from_url(resolved, default="mp4")
+                    else:
+                        tag_kind = "segment"
+                        tag_ext = _infer_segment_ext_from_url(resolved, default="ts")
                     proxied = _register_and_format(resolved, kind=tag_kind, ext=tag_ext)
                     return f'URI="{proxied}"'
 
-                out_lines.append(_URI_ATTR_RE.sub(_replace_uri, stripped))
+                out_lines.append(_URI_ATTR_RE.sub(_replace_uri, line_to_rewrite))
             else:
                 out_lines.append(stripped)
             continue

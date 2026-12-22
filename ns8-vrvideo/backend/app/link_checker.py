@@ -7,7 +7,7 @@ from urllib.parse import quote, urljoin
 
 import httpx
 
-from . import SERVER_VERSION
+from . import DEFAULT_RELAY_USER_AGENT
 from .models import CommunitySubmission, ServerSettings, utc_now_iso
 from .resolver import extract_youtube_video_id
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
@@ -49,7 +49,7 @@ async def _check_youtube_oembed(
                 oembed_url,
                 headers={
                     "Accept": "application/json",
-                    "User-Agent": f"VRVideoNS8/{SERVER_VERSION}",
+                    "User-Agent": DEFAULT_RELAY_USER_AGENT,
                 },
             ),
             timeout=LINK_CHECK_TIMEOUT_SECONDS,
@@ -87,7 +87,7 @@ async def _check_direct_url(
                 return None
 
             headers = {
-                "User-Agent": f"VRVideoNS8/{SERVER_VERSION}",
+                "User-Agent": DEFAULT_RELAY_USER_AGENT,
                 **extra_headers,
             }
             try:

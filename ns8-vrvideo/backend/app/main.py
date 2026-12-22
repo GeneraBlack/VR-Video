@@ -23,9 +23,10 @@ import zlib
 from collections import OrderedDict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace as dc_replace
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urljoin, urlparse
 
 import httpx
 from fastapi import FastAPI, Query, Request
@@ -87,6 +88,8 @@ from .hls_proxy import (
     rewrite_hls_manifest,
     sanitize_hls_headers,
     sanitize_hls_segment_content_type,
+    strip_cross_origin_auth_headers,
+    url_origin,
 )
 from .link_checker import check_community_links
 from .live_ingest import (
@@ -350,7 +353,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.4 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.5 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -1981,10 +1984,71 @@ class AppRuntime:
                 logger.exception("Error running event scheduler / Auto-DJ tick: %s", exc)
 
 
+async def _empty_head_body() -> AsyncIterator[bytes]:
+    if False:
+        yield b""
+
+
+def _head_response(
+    status_code: int,
+    *,
+    media_type: str,
+    headers: dict[str, str],
+) -> Response:
+    """Return a HEAD response without synthesizing Content-Length: 0 for unknown-length streams.
+
+    Windows MediaFoundation / AVPro / ExoPlayer treat `Content-Length: 0` on HEAD as an empty
+    0-byte file and fail with PlayerError on live radio, Jellyfin transcoded MP3, and HLS playlists.
+    """
+    has_content_length = any(k.lower() == "content-length" and str(v).strip() for k, v in headers.items())
+    if has_content_length:
+        return Response(status_code=status_code, media_type=media_type, headers=headers)
+    return StreamingResponse(
+        _empty_head_body(),
+        status_code=status_code,
+        media_type=media_type,
+        headers=headers,
+    )
+
+
+def _extract_jellyfin_api_key_from_url(url: str) -> str:
+    """Extract api_key query param when a URL targets Jellyfin media endpoints."""
+    raw = (url or "").strip()
+    if not raw or not any(marker in raw for marker in ("/Videos/", "/Audio/", "/Items/")):
+        return ""
+    parsed = urlparse(raw)
+    if not parsed.query:
+        return ""
+    for k, v in parse_qsl(parsed.query, keep_blank_values=False):
+        if k.lower() in ("api_key", "apikey") and v.strip():
+            return v.strip()
+    return ""
+
+
+def _attach_same_origin_jellyfin_token(
+    resolved: ResolvedStream,
+    *,
+    source_url: str,
+    jellyfin_token: str,
+) -> ResolvedStream:
+    """Attach X-Emby-Token for outbound same-origin Jellyfin fetches without mutating cached entries."""
+    token = (jellyfin_token or "").strip()
+    if not token:
+        return resolved
+    if url_origin(resolved.stream_url) != url_origin(source_url):
+        return resolved
+    if any(k.lower() == "x-emby-token" for k in resolved.http_headers):
+        return resolved
+    return dc_replace(
+        resolved,
+        http_headers={**resolved.http_headers, "X-Emby-Token": token},
+    )
+
+
 def _build_upstream_proxy_headers(
     extra_headers: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    """Build safe outbound stream proxy headers with a non-bot default User-Agent."""
+    """Build safe outbound stream proxy headers with a browser-standard default User-Agent."""
     req_headers: dict[str, str] = {"Accept-Encoding": "identity"}
     clean_extra = sanitize_hls_headers(extra_headers)
     req_headers.update(clean_extra)
@@ -2013,6 +2077,7 @@ async def _fetch_upstream_with_redirects(
     if method == "HEAD" and not any(k.lower() == "connection" for k in effective_headers):
         effective_headers["Connection"] = "close"
     current_url = url
+    initial_is_https = (url or "").strip().lower().startswith("https://")
     for _hop in range(MAX_PROXY_REDIRECTS + 1):
         try:
             await validate_external_url_async(
@@ -2021,7 +2086,13 @@ async def _fetch_upstream_with_redirects(
                 blocked_domains=runtime.settings.blockedDomains or None,
                 dns_resolver=runtime.resolver._dns_resolver,
                 resolve_dns=runtime.resolver._resolve_dns,
-                require_https=(platform in ("android", "ios")),
+                # Clients connect to NS8 over HTTPS when proxied, so server-side proxy hops may
+                # safely fetch configured http:// broadcast upstreams (e.g. ZDF Akamai HLS) on Quest/iOS,
+                # while still blocking HTTPS -> HTTP downgrade redirects on mobile platforms.
+                require_https=(
+                    platform in ("android", "ios")
+                    and (not runtime.settings.proxyMode or (_hop > 0 and initial_is_https))
+                ),
             )
         except UnsafeUrlError as exc:
             return None, current_url, _error_response(400, "INVALID_URL", str(exc))
@@ -2057,7 +2128,9 @@ async def _fetch_upstream_with_redirects(
             await upstream_resp.aclose()
             if not location:
                 return None, current_url, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream redirect missing Location header.")
-            current_url = urljoin(current_url, location)
+            next_url = urljoin(current_url, location)
+            effective_headers = strip_cross_origin_auth_headers(effective_headers, current_url, next_url)
+            current_url = next_url
             continue
         return upstream_resp, current_url, None
 
@@ -2091,6 +2164,7 @@ def _respond_hls_stream(
     platform: Platform,
     mode: Literal["auto", "redirect", "proxy"],
     transcode_tag: str = "",
+    catalog_url: str = "",
 ) -> Response:
     """Route HLS streams: direct 302 for non-IP-bound VRChat-trusted hosts (e.g. Twitch), token proxy otherwise when proxyMode is enabled."""
     out_headers: dict[str, str] = {
@@ -2100,11 +2174,15 @@ def _respond_hls_stream(
     if transcode_tag:
         out_headers["X-VRVideo-Transcode"] = transcode_tag
 
+    is_cleartext_http = resolved.stream_url.lower().startswith("http://")
     if mode == "redirect":
+        if platform in ("android", "ios") and is_cleartext_http:
+            return _error_response(400, "INVALID_URL", "Direct media URL must use HTTPS on Android/Quest and iOS.")
         return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
 
     should_proxy = runtime.settings.proxyMode and (
         mode == "proxy"
+        or is_cleartext_http
         or is_ip_bound_stream_url(resolved.stream_url)
         or not _is_vrchat_trusted_hls_host(resolved.stream_url)
     )
@@ -2116,12 +2194,15 @@ def _respond_hls_stream(
                 ext="m3u8",
                 headers=resolved.http_headers,
                 platform=platform,
+                catalog_url=catalog_url,
             )
         except UnsafeUrlError as exc:
             return _error_response(400, "INVALID_URL", str(exc))
         hls_proxy_url = f"{_get_public_base_url(request)}/api/v1/hls/{entry.token}.m3u8"
         return RedirectResponse(url=hls_proxy_url, status_code=302, headers=out_headers)
 
+    if platform in ("android", "ios") and is_cleartext_http:
+        return _error_response(400, "INVALID_URL", "Direct media URL must use HTTPS on Android/Quest and iOS.")
     return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
 
 
@@ -2250,7 +2331,7 @@ async def _proxy_stream_response(
     assert upstream_resp is not None
 
     used_head_range_fallback = False
-    if head_only and upstream_resp.status_code in (403, 405, 501):
+    if head_only and upstream_resp.status_code in (400, 403, 405, 501):
         await upstream_resp.aclose()
         fallback_headers = dict(req_headers) if resolved.is_live else {**req_headers, "Range": "bytes=0-0"}
         upstream_resp, _final_url, err_resp = await _fetch_upstream_with_redirects(
@@ -2322,24 +2403,24 @@ async def _proxy_stream_response(
         if m_cr:
             out_headers["Content-Length"] = m_cr.group(1)
         elif upstream_resp.status_code == 200 and not has_encoding:
-            cl = upstream_resp.headers.get("content-length")
-            if cl:
+            cl = (upstream_resp.headers.get("content-length") or "").strip()
+            if cl.isdigit() and int(cl) > 0:
                 out_headers["Content-Length"] = cl
         await upstream_resp.aclose()
-        return Response(status_code=200, media_type=safe_ct, headers=out_headers)
+        return _head_response(200, media_type=safe_ct, headers=out_headers)
 
     for h in ("content-range", "accept-ranges"):
         val = upstream_resp.headers.get(h)
         if val:
             out_headers[h.title()] = val
     if not has_encoding:
-        cl = upstream_resp.headers.get("content-length")
-        if cl:
+        cl = (upstream_resp.headers.get("content-length") or "").strip()
+        if cl.isdigit() and int(cl) > 0:
             out_headers["Content-Length"] = cl
 
     if head_only:
         await upstream_resp.aclose()
-        return Response(status_code=upstream_resp.status_code, media_type=safe_ct, headers=out_headers)
+        return _head_response(upstream_resp.status_code, media_type=safe_ct, headers=out_headers)
 
     async def body_iter() -> AsyncIterator[bytes]:
         try:
@@ -2378,6 +2459,7 @@ async def _resolve_and_respond_media(
     server_list_kind: str = "",
 ) -> Response:
     eff_lang = audio_lang if audio_lang and audio_lang != "auto" else runtime.settings.preferredAudioLang
+    eff_jf_token = (jellyfin_api_key or "").strip() or _extract_jellyfin_api_key_from_url(source_url)
     transcode_tag = ""
     resolved: ResolvedStream | None = None
     analytics_source = classify_media_source(
@@ -2430,7 +2512,7 @@ async def _resolve_and_respond_media(
                 is_live=False,
                 title=title,
                 expires_at=time.monotonic() + runtime.settings.streamCacheTtlSeconds,
-                http_headers={},
+                http_headers=({"X-Emby-Token": eff_jf_token} if eff_jf_token else {}),
             )
             transcode_tag = "jellyfin-hls"
             runtime.analytics.record_resolve(source="jellyfin", cache_hit=False, ytdlp_error=False)
@@ -2444,6 +2526,12 @@ async def _resolve_and_respond_media(
                 audio_only=(media_type == "audio"),
                 direct_passthrough=direct_passthrough,
             )
+            if eff_jf_token:
+                resolved = _attach_same_origin_jellyfin_token(
+                    resolved,
+                    source_url=source_url,
+                    jellyfin_token=eff_jf_token,
+                )
             runtime.analytics.record_resolve(
                 source=analytics_source,
                 cache_hit=resolved.from_cache,
@@ -2593,6 +2681,7 @@ async def _resolve_and_respond_media(
             platform=platform,
             mode=mode,
             transcode_tag=transcode_tag,
+            catalog_url=source_url,
         )
 
     use_proxy = runtime.settings.proxyMode and mode != "redirect"
@@ -2622,6 +2711,12 @@ async def _resolve_and_respond_media(
                     audio_only=(media_type == "audio"),
                     direct_passthrough=direct_passthrough,
                 )
+                if eff_jf_token:
+                    resolved = _attach_same_origin_jellyfin_token(
+                        resolved,
+                        source_url=source_url,
+                        jellyfin_token=eff_jf_token,
+                    )
             except UnsafeUrlError as exc:
                 return _error_response(400, "INVALID_URL", str(exc))
             except ExtractionError as exc:
@@ -2639,6 +2734,7 @@ async def _resolve_and_respond_media(
                     platform=platform,
                     mode=mode,
                     transcode_tag=transcode_tag,
+                    catalog_url=source_url,
                 )
             return await _proxy_stream_response(
                 runtime,
@@ -2650,6 +2746,8 @@ async def _resolve_and_respond_media(
                 catalog_url=source_url,
             )
 
+    if platform in ("android", "ios") and resolved.stream_url.lower().startswith("http://"):
+        return _error_response(400, "INVALID_URL", "Direct media URL must use HTTPS on Android/Quest and iOS.")
     out_headers: dict[str, str] = {
         "Cache-Control": "no-store",
         "X-VRVideo-Media-Type": resolved.media_type,
@@ -6838,11 +6936,17 @@ def create_app(
             enforce_allowlist=False,
         )
         if err_resp is not None:
+            if entry.catalog_url and err_resp.status_code >= 500:
+                runtime.catalog_validator.record_live_outcome(
+                    entry.catalog_url,
+                    ok=False,
+                    reason="UPSTREAM_UNAVAILABLE",
+                )
             return err_resp
         assert upstream_resp is not None
 
         used_head_range_fallback = False
-        if head_only and upstream_resp.status_code in (403, 405, 501):
+        if head_only and upstream_resp.status_code in (400, 403, 405, 501):
             await upstream_resp.aclose()
             fallback_headers = {**req_headers, "Range": "bytes=0-0"}
             upstream_resp, final_url, err_resp = await _fetch_upstream_with_redirects(
@@ -6856,6 +6960,12 @@ def create_app(
                 enforce_allowlist=False,
             )
             if err_resp is not None:
+                if entry.catalog_url and err_resp.status_code >= 500:
+                    runtime.catalog_validator.record_live_outcome(
+                        entry.catalog_url,
+                        ok=False,
+                        reason="UPSTREAM_UNAVAILABLE",
+                    )
                 return err_resp
             assert upstream_resp is not None
             used_head_range_fallback = True
@@ -6863,13 +6973,21 @@ def create_app(
         if upstream_resp.status_code not in (200, 206):
             status = upstream_resp.status_code
             await upstream_resp.aclose()
+            if entry.catalog_url and status in (404, 410, 500, 502, 503, 504):
+                runtime.catalog_validator.record_live_outcome(
+                    entry.catalog_url,
+                    ok=False,
+                    reason=f"HTTP {status}",
+                )
             return _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {status}.")
 
         if ext_low == "m3u8":
+            if entry.catalog_url:
+                runtime.catalog_validator.record_live_outcome(entry.catalog_url, ok=True)
             if head_only:
                 await upstream_resp.aclose()
-                return Response(
-                    status_code=200,
+                return _head_response(
+                    200,
                     media_type="application/vnd.apple.mpegurl",
                     headers={
                         "Cache-Control": "no-store",
@@ -6900,6 +7018,7 @@ def create_app(
                     store=runtime.hls_proxy,
                     headers=entry.headers,
                     platform=entry.platform,
+                    catalog_url=entry.catalog_url,
                 )
             except UnsafeUrlError as exc:
                 return _error_response(400, "INVALID_URL", str(exc))
@@ -6931,24 +7050,24 @@ def create_app(
             if m_cr:
                 out_headers["Content-Length"] = m_cr.group(1)
             elif upstream_resp.status_code == 200 and not has_encoding:
-                cl = upstream_resp.headers.get("content-length")
-                if cl:
+                cl = (upstream_resp.headers.get("content-length") or "").strip()
+                if cl.isdigit() and int(cl) > 0:
                     out_headers["Content-Length"] = cl
             await upstream_resp.aclose()
-            return Response(status_code=200, media_type=safe_ct, headers=out_headers)
+            return _head_response(200, media_type=safe_ct, headers=out_headers)
 
         for h in ("content-range", "accept-ranges"):
             val = upstream_resp.headers.get(h)
             if val:
                 out_headers[h.title()] = val
         if not has_encoding:
-            cl = upstream_resp.headers.get("content-length")
-            if cl:
+            cl = (upstream_resp.headers.get("content-length") or "").strip()
+            if cl.isdigit() and int(cl) > 0:
                 out_headers["Content-Length"] = cl
 
         if head_only:
             await upstream_resp.aclose()
-            return Response(status_code=upstream_resp.status_code, media_type=safe_ct, headers=out_headers)
+            return _head_response(upstream_resp.status_code, media_type=safe_ct, headers=out_headers)
 
         async def seg_iter() -> AsyncIterator[bytes]:
             try:
