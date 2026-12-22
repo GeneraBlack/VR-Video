@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.13.4] - 2026-12-22
+- **Double-Sided Barrier Signage Fix & Depth-Tested Single-Sided World Text (`VRVideoWorldTextSDF.shader`, `VRV_Mat_WorldText_SingleSided.mat`, `VRVideoSetupWindow`, 6 Moderation Prefabs):**
+  - Added Quest/PCVR/iOS-safe `VRVideo/WorldTextSDF` shader enforcing `ZTest LEqual` (immune to VRChat Screen-Space Overlay HUD setting `unity_GUIZTestMode = Always`) and hardware backface culling (`Cull Back`, `_CullMode = 2`) with Single-Pass Instanced Stereo support.
+  - Added a solid opaque `Sign_OpaqueDivider` core block bridging front (`-Z`) and back (`+Z`) sign plaques on `SpawnGate_Barrier` and `ControlBooth_StaffBarrier` in `VRVideo_Mod_StaffBarrier_And_Banner.prefab`, raised barrier sign `signFontMax` (`1.35` / `1.15`) for clear VR legibility from both sides, and bound `VRV_Mat_WorldText_SingleSided.mat` across all 6 Moderation Prefabs.
+- **SomaFM & Icecast Web-Radio Relay Proxy Reliability (`ns8-vrvideo` `v2.13.4`):**
+  - Added a canonical `DEFAULT_RELAY_USER_AGENT` (`VRVideoNS8/2.13.4`) across `AppRuntime._http_client`, `_fetch_upstream_with_redirects()`, `_proxy_stream_response()`, `proxy_hls_asset()`, and `resolver.py` so Icecast servers like SomaFM (which drop `python-httpx` connections with TCP disconnect / `HTTP 502`) stream cleanly through the NS8 relay.
+  - Added `Connection: close` on upstream `HEAD` probes plus a single fresh-connection retry on stale keep-alive `RemoteProtocolError`/`ReadError`/`WriteError`, and automatic no-`Range` fallback on live streams when Icecast rejects `Range: bytes=0-0`.
+
 ## [2.13.3] - 2026-12-21
 - **Single-Continuous-Stream Architecture Restoration (Removed In-World Dual-Deck B & Channel 2 Secondary Streams):**
   - Removed the in-world Dual-Deck B multi-player crossfade code from `VRVideoPlayerCore`, `VRVideoAudioLinkBridge`, `VRVideoScreenManager`, and `VRVideoScreenVisualizer.shader` (`avProPlayerB`, `unityVideoPlayerB`, `audioSourceDeckB`, `avProAudioSourceDeckB`, `_SecondaryTex`, `_CrossfadeMix`) after real-world VRChat multi-client tests showed inconsistent/broken playback with two concurrent in-world players.

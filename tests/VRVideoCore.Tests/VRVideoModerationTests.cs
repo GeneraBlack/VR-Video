@@ -286,8 +286,11 @@ namespace VRVideoCore.Tests
                 "SpawnSafeZone_Box",
                 "ControlBooth_Box",
                 "CHECK-IN REQUIRED\\nPLEASE WAIT FOR STAFF",
+                "\"Sign_OpaqueDivider\"",
                 "\"Sign_TMP\" + suffix",
-                "\"_Back\""
+                "\"_Back\"",
+                "EnsureWorldTextSingleSidedMaterial",
+                "CullMode.Back"
             };
             foreach (string item in requiredMethodsAndContracts)
             {
@@ -296,6 +299,47 @@ namespace VRVideoCore.Tests
 
             // Personal handheld clipboard must NOT attach VRCObjectSync
             Assert.DoesNotContain("AddComponent<VRCObjectSync>", src);
+        }
+
+        [Fact]
+        public void BarrierSignageHasOpaqueDividerAndSingleSidedDepthTestedShader()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string pkgDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player");
+
+            // 1. Custom Quest/PC/iOS-safe single-sided depth-tested SDF shader (immune to VRChat Overlay HUD unity_GUIZTestMode = Always)
+            string shaderPath = Path.Combine(pkgDir, "Runtime", "Shaders", "VRVideoWorldTextSDF.shader");
+            Assert.True(File.Exists(shaderPath), "Missing VRVideoWorldTextSDF.shader");
+            Assert.True(File.Exists(shaderPath + ".meta"), "Missing VRVideoWorldTextSDF.shader.meta");
+            string shaderSrc = File.ReadAllText(shaderPath);
+            string shaderCodeNoComments = Regex.Replace(shaderSrc, @"//[^\r\n]*", string.Empty);
+            Assert.False(Regex.IsMatch(shaderSrc, @"[^\x00-\x7F]"), "VRVideoWorldTextSDF.shader must stay pure ASCII");
+            Assert.Contains("Shader \"VRVideo/WorldTextSDF\"", shaderCodeNoComments);
+            Assert.Contains("ZTest LEqual", shaderCodeNoComments);
+            Assert.DoesNotContain("unity_GUIZTestMode", shaderCodeNoComments);
+            Assert.Contains("_CullMode", shaderCodeNoComments);
+            Assert.Contains("Cull [_CullMode]", shaderCodeNoComments);
+            Assert.Contains("UNITY_VERTEX_OUTPUT_STEREO", shaderCodeNoComments);
+            Assert.Contains("UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX", shaderCodeNoComments);
+
+            // 2. Shared single-sided world text material uses VRVideoWorldTextSDF with CullMode.Back (2)
+            string matPath = Path.Combine(pkgDir, "Runtime", "Prefabs", "Assets", "VRV_Mat_WorldText_SingleSided.mat");
+            Assert.True(File.Exists(matPath), "Missing VRV_Mat_WorldText_SingleSided.mat");
+            Assert.True(File.Exists(matPath + ".meta"), "Missing VRV_Mat_WorldText_SingleSided.mat.meta");
+            string matSrc = File.ReadAllText(matPath);
+            Assert.Contains("_CullMode: 2", matSrc);
+
+            Match matGuidMatch = Regex.Match(File.ReadAllText(matPath + ".meta"), @"(?m)^guid:\s*([0-9a-fA-F]{32})\s*$");
+            Assert.True(matGuidMatch.Success, "Missing GUID in VRV_Mat_WorldText_SingleSided.mat.meta");
+            string singleSidedMatGuid = matGuidMatch.Groups[1].Value;
+
+            // 3. VRVideo_Mod_StaffBarrier_And_Banner.prefab embeds opaque Sign_OpaqueDivider on both doors and binds the single-sided material
+            string barrierPrefabPath = Path.Combine(pkgDir, "Runtime", "Prefabs", "VRVideo_Mod_StaffBarrier_And_Banner.prefab");
+            Assert.True(File.Exists(barrierPrefabPath), "Missing VRVideo_Mod_StaffBarrier_And_Banner.prefab");
+            string prefabSrc = File.ReadAllText(barrierPrefabPath);
+            Assert.Equal(2, Regex.Matches(prefabSrc, @"m_Name:\s*Sign_OpaqueDivider\b").Count);
+            Assert.True(Regex.Matches(prefabSrc, Regex.Escape(singleSidedMatGuid)).Count >= 8,
+                "Expected Sign_TMP, Sign_TMP_Back (x2 barriers) and ModBanner_TMP to reference VRV_Mat_WorldText_SingleSided.mat");
         }
 
         [Fact]

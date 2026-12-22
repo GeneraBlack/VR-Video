@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from app import PROTOCOL_VERSION, SERVER_VERSION
+from app import DEFAULT_RELAY_USER_AGENT, PROTOCOL_VERSION, SERVER_VERSION
 from app.main import (
     _get_client_ip,
     _get_public_base_url,
@@ -115,11 +115,11 @@ class _HlsRoutingResolver(MediaResolver):
 
 
 def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.13.3"
+    assert SERVER_VERSION == "2.13.4"
     assert PROTOCOL_VERSION == 1
 
     ui_pkg = json.loads((NS8_ROOT / "ui" / "package.json").read_text(encoding="utf-8"))
-    assert ui_pkg["version"] == "2.13.3"
+    assert ui_pkg["version"] == "2.13.4"
 
     data_dir = tmp_path / "state"
     ytdlp_dir = tmp_path / "ytdlp"
@@ -132,11 +132,11 @@ def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
         enable_background_tasks=False,
     )
     with TestClient(app) as client:
-        assert client.get("/api/v1/health").json()["serverVersion"] == "2.13.3"
-        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.13.3"
+        assert client.get("/api/v1/health").json()["serverVersion"] == "2.13.4"
+        assert client.get("/api/v1/config.json").json()["serverVersion"] == "2.13.4"
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "VR-Video v2.13.3" in sw.text
+        assert "VR-Video v2.13.4" in sw.text
         assert "vrvideo-shell-v2132" in sw.text
 
 
@@ -517,3 +517,124 @@ def test_respond_hls_stream_single_domain_proxy_for_external_hls_and_direct_for_
         )
         assert jf_direct.status_code == 302
         assert jf_direct.headers["location"] == "https://jellyfin.example.org/videos/1/master.m3u8"
+
+
+def test_icecast_somafm_proxy_user_agent_head_keepalive_and_range_fallback(tmp_path: Path) -> None:
+    """Icecast hosts like SomaFM drop python-httpx UAs, close sockets after HEAD, and reject Range: bytes=0-0."""
+    data_dir = tmp_path / "state_icecast"
+    ytdlp_dir = tmp_path / "ytdlp_icecast"
+    store = StateStore(data_dir)
+    store.save_settings(
+        ServerSettings(
+            proxyMode=True,
+            relayEnabled=True,
+            publishRadioCatalog=False,
+            enableCrossPlatformPrewarm=False,
+        )
+    )
+    store.save_playlist_sources(
+        [
+            PlaylistSourceConfig(
+                id="radio-test",
+                title="Radio Test",
+                entries=[
+                    PlaylistEntrySource(
+                        url="https://ice1.somafm.com/groovesalad-128-mp3",
+                        title="SomaFM: Groove Salad",
+                        mediaType="audio",
+                    ),
+                ],
+            )
+        ]
+    )
+
+    class _IcecastResolver(MediaResolver):
+        def __init__(self, upd: YtdlpUpdater) -> None:
+            super().__init__(upd, resolve_dns=False)
+
+        async def resolve_stream(
+            self,
+            source_url: str,
+            platform: str,
+            settings: ServerSettings,
+            *,
+            audio_only: bool = False,
+            direct_passthrough: bool = False,
+            http_client=None,
+            _wrapper_depth: int = 0,
+        ) -> ResolvedStream:
+            return ResolvedStream(
+                stream_url=source_url,
+                media_type="audio",
+                content_type="audio/mpeg",
+                is_live=True,
+                title="SomaFM: Groove Salad",
+                expires_at=time.monotonic() + 60.0,
+                http_headers={},
+            )
+
+    seen_requests: list[tuple[str, str, str, str]] = []
+    stale_socket_state = {"drop_next_get": False}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        ua = req.headers.get("user-agent", "")
+        conn = req.headers.get("connection", "")
+        rng = req.headers.get("range", "")
+        seen_requests.append((req.method, ua, conn, rng))
+
+        # 1. Simulate SomaFM disconnecting python-httpx or empty User-Agent immediately
+        if not ua or ua.lower().startswith("python-httpx"):
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+        # 2. Simulate SomaFM dropping Range: bytes=0-0 on live Icecast streams
+        if rng == "bytes=0-0":
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+        # 3. Simulate a stale pooled keep-alive socket dropping once before Connection: close retry
+        if req.method == "GET" and stale_socket_state["drop_next_get"] and conn.lower() != "close":
+            stale_socket_state["drop_next_get"] = False
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+        if req.method == "HEAD":
+            return httpx.Response(200, headers={"Content-Type": "audio/mpeg", "icy-br": "128"})
+
+        return httpx.Response(
+            200,
+            content=b"\xff\xfb\x90\x04SOMAFM_MP3_STREAM",
+            headers={"Content-Type": "audio/mpeg", "icy-br": "128"},
+        )
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
+    updater = YtdlpUpdater(ytdlp_dir)
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=_IcecastResolver(updater),
+        updater=updater,
+        enable_background_tasks=False,
+        http_client=mock_client,
+    )
+
+    with TestClient(app) as client:
+        # 1. HEAD must send explicit relay User-Agent and Connection: close so httpx never pools the HEAD socket
+        r_head = client.head("/api/v1/m/pc/0")
+        assert r_head.status_code == 200
+        assert r_head.headers["content-type"].startswith("audio/mpeg")
+        assert seen_requests[-1][0] == "HEAD"
+        assert seen_requests[-1][1] == DEFAULT_RELAY_USER_AGENT
+        assert seen_requests[-1][2].lower() == "close"
+
+        # 2. GET after stale keep-alive disconnect retries once with Connection: close and succeeds
+        stale_socket_state["drop_next_get"] = True
+        r_get = client.get("/api/v1/m/pc/0")
+        assert r_get.status_code == 200
+        assert r_get.content == b"\xff\xfb\x90\x04SOMAFM_MP3_STREAM"
+        assert seen_requests[-1][1] == DEFAULT_RELAY_USER_AGENT
+        assert seen_requests[-1][2].lower() == "close"
+
+        # 3. Live GET with Range: bytes=0-0 retries cleanly without Range and succeeds
+        r_rng = client.get("/api/v1/m/pc/0", headers={"Range": "bytes=0-0"})
+        assert r_rng.status_code == 200
+        assert r_rng.content == b"\xff\xfb\x90\x04SOMAFM_MP3_STREAM"
+        assert seen_requests[-1][3] == ""
+

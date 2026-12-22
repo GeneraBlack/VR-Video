@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, quote, urlencode, urljoin, urlparse
 
 import httpx
 
-from . import MAX_COOKIES_BYTES
+from . import DEFAULT_RELAY_USER_AGENT, MAX_COOKIES_BYTES, SERVER_VERSION
 from .community import sanitize_text
 from .models import (
     DEFAULT_AUDIO_EXTENSIONS,
@@ -1352,9 +1352,10 @@ class MediaResolver:
         client = provided_client or httpx.AsyncClient(
             follow_redirects=False,
             timeout=httpx.Timeout(timeout_s, read=timeout_s),
+            headers={"User-Agent": DEFAULT_RELAY_USER_AGENT},
         )
         req_headers = {
-            "User-Agent": "Mozilla/5.0 (compatible; VR-Video/2.9)",
+            "User-Agent": f"Mozilla/5.0 (compatible; VR-Video/{SERVER_VERSION})",
             "Accept": "*/*",
             **(extra_headers or {}),
         }

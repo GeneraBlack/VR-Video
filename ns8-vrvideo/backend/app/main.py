@@ -37,6 +37,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (
     COMMUNITY_HARD_STORAGE_CAP,
+    DEFAULT_RELAY_USER_AGENT,
     MAX_COOKIES_BYTES,
     MAX_DYNAMIC_SLOTS,
     MAX_LIVE_CHANNELS,
@@ -349,7 +350,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.3 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.4 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -1513,9 +1514,11 @@ class AppRuntime:
         self._init_internal_token()
         if self._http_client is None:
             # Never auto-follow redirects — every redirect hop is SSRF-validated manually.
+            # Always send an explicit relay User-Agent (Icecast hosts like SomaFM drop python-httpx).
             self._http_client = httpx.AsyncClient(
                 follow_redirects=False,
                 timeout=httpx.Timeout(20.0, read=60.0),
+                headers={"User-Agent": DEFAULT_RELAY_USER_AGENT},
             )
         self.resolver.set_http_client(self._http_client)
         self.server_list_manager.set_http_client(self._http_client)
@@ -1978,6 +1981,18 @@ class AppRuntime:
                 logger.exception("Error running event scheduler / Auto-DJ tick: %s", exc)
 
 
+def _build_upstream_proxy_headers(
+    extra_headers: dict[str, str] | None = None,
+) -> dict[str, str]:
+    """Build safe outbound stream proxy headers with a non-bot default User-Agent."""
+    req_headers: dict[str, str] = {"Accept-Encoding": "identity"}
+    clean_extra = sanitize_hls_headers(extra_headers)
+    req_headers.update(clean_extra)
+    if not any(k.lower() == "user-agent" for k in req_headers):
+        req_headers["User-Agent"] = DEFAULT_RELAY_USER_AGENT
+    return req_headers
+
+
 async def _fetch_upstream_with_redirects(
     client: httpx.AsyncClient,
     url: str,
@@ -1990,6 +2005,13 @@ async def _fetch_upstream_with_redirects(
     enforce_allowlist: bool = True,
 ) -> tuple[httpx.Response | None, str, Response | None]:
     """Fetch an upstream URL following up to MAX_PROXY_REDIRECTS hops with per-hop SSRF validation."""
+    effective_headers = dict(headers)
+    if not any(k.lower() == "user-agent" for k in effective_headers):
+        effective_headers["User-Agent"] = DEFAULT_RELAY_USER_AGENT
+    # Icecast/Shoutcast servers (e.g. SomaFM) advertise `Connection: keep-alive` on HEAD
+    # and then immediately close the socket, poisoning httpx's pool for the next GET.
+    if method == "HEAD" and not any(k.lower() == "connection" for k in effective_headers):
+        effective_headers["Connection"] = "close"
     current_url = url
     for _hop in range(MAX_PROXY_REDIRECTS + 1):
         try:
@@ -2004,11 +2026,31 @@ async def _fetch_upstream_with_redirects(
         except UnsafeUrlError as exc:
             return None, current_url, _error_response(400, "INVALID_URL", str(exc))
 
-        try:
-            upstream_req = client.build_request(method, current_url, headers=headers)
-            upstream_resp = await client.send(upstream_req, stream=stream)
-        except httpx.HTTPError:
-            return None, current_url, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream media source is unreachable.")
+        upstream_resp: httpx.Response | None = None
+        for attempt in range(2):
+            attempt_headers = (
+                effective_headers
+                if attempt == 0
+                else {**effective_headers, "Connection": "close"}
+            )
+            try:
+                upstream_req = client.build_request(method, current_url, headers=attempt_headers)
+                upstream_resp = await client.send(upstream_req, stream=stream)
+                break
+            except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError):
+                if attempt == 0:
+                    continue
+                return None, current_url, _error_response(
+                    502, "UPSTREAM_UNAVAILABLE", "Upstream media source is unreachable."
+                )
+            except httpx.HTTPError:
+                return None, current_url, _error_response(
+                    502, "UPSTREAM_UNAVAILABLE", "Upstream media source is unreachable."
+                )
+        if upstream_resp is None:
+            return None, current_url, _error_response(
+                502, "UPSTREAM_UNAVAILABLE", "Upstream media source is unreachable."
+            )
 
         if upstream_resp.status_code in (301, 302, 303, 307, 308):
             location = upstream_resp.headers.get("location")
@@ -2158,8 +2200,7 @@ async def _proxy_stream_response(
     if client is None:
         return _error_response(502, "UPSTREAM_UNAVAILABLE", "Proxy HTTP client unavailable.")
 
-    req_headers: dict[str, str] = {"Accept-Encoding": "identity"}
-    req_headers.update(sanitize_hls_headers(resolved.http_headers))
+    req_headers = _build_upstream_proxy_headers(resolved.http_headers)
     range_header = request.headers.get("range")
     if range_header and not head_only:
         req_headers["Range"] = range_header
@@ -2175,6 +2216,29 @@ async def _proxy_stream_response(
         stream=not head_only,
         enforce_allowlist=True,
     )
+    # Icecast/Shoutcast live streams (e.g. SomaFM) can drop connections or return 416 when clients
+    # send a probe Range header like `Range: bytes=0-0`; retry once without Range on live streams.
+    if (
+        resolved.is_live
+        and "Range" in req_headers
+        and (
+            (err_resp is not None and err_resp.status_code >= 500)
+            or (upstream_resp is not None and upstream_resp.status_code == 416)
+        )
+    ):
+        if upstream_resp is not None:
+            await upstream_resp.aclose()
+        no_range_headers = {k: v for k, v in req_headers.items() if k.lower() != "range"}
+        upstream_resp, _final_url, err_resp = await _fetch_upstream_with_redirects(
+            client,
+            resolved.stream_url,
+            method=method,
+            headers=no_range_headers,
+            runtime=runtime,
+            platform=platform,
+            stream=not head_only,
+            enforce_allowlist=True,
+        )
     if err_resp is not None:
         if catalog_url and err_resp.status_code >= 500:
             runtime.catalog_validator.record_live_outcome(
@@ -2188,7 +2252,7 @@ async def _proxy_stream_response(
     used_head_range_fallback = False
     if head_only and upstream_resp.status_code in (403, 405, 501):
         await upstream_resp.aclose()
-        fallback_headers = {**req_headers, "Range": "bytes=0-0"}
+        fallback_headers = dict(req_headers) if resolved.is_live else {**req_headers, "Range": "bytes=0-0"}
         upstream_resp, _final_url, err_resp = await _fetch_upstream_with_redirects(
             client,
             resolved.stream_url,
@@ -2199,6 +2263,18 @@ async def _proxy_stream_response(
             stream=True,
             enforce_allowlist=True,
         )
+        if err_resp is not None and "Range" in fallback_headers and err_resp.status_code >= 500:
+            no_range_fallback = {k: v for k, v in fallback_headers.items() if k.lower() != "range"}
+            upstream_resp, _final_url, err_resp = await _fetch_upstream_with_redirects(
+                client,
+                resolved.stream_url,
+                method="GET",
+                headers=no_range_fallback,
+                runtime=runtime,
+                platform=platform,
+                stream=True,
+                enforce_allowlist=True,
+            )
         if err_resp is not None:
             if catalog_url and err_resp.status_code >= 500:
                 runtime.catalog_validator.record_live_outcome(
@@ -6744,8 +6820,7 @@ def create_app(
             return _error_response(502, "UPSTREAM_UNAVAILABLE", "Proxy HTTP client unavailable.")
 
         head_only = request.method == "HEAD"
-        req_headers: dict[str, str] = {"Accept-Encoding": "identity"}
-        req_headers.update(sanitize_hls_headers(entry.headers))
+        req_headers = _build_upstream_proxy_headers(entry.headers)
         if ext_low != "m3u8" and not head_only:
             range_header = request.headers.get("range")
             if range_header:

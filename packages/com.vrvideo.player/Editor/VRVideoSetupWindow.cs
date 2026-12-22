@@ -23,7 +23,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v2.13.3):
+    /// 1-click VRChat World Creator Setup Window (v2.13.4):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
     ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 26 Quest-safe Blender .fbx
     ///   hardware models and shared Built-In Standard PBR + GPU Club Lightshow + BrandingSurface materials -- pre-baked out of the box with
@@ -93,7 +93,7 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v2.13.3 -- Production 3D VRChat World Player, Lightshow, Branding & Moderation Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v2.13.4 -- Production 3D VRChat World Player, Lightshow, Branding & Moderation Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke, Zero-Reupload yt-dlp, Live Room Branding Atlas + Venue Theme Engine, and Remote Moderation + Creator Kill-Switch work immediately out of the box alongside Fast Multiplayer Sync, zero-starvation startup loading, and 22 sculpted 3D Quest-safe Creator Prefabs (4 Rigs + 4 Modular Add-Ons + 5 Club & Disco Lightshow + 3 Live Branding & Venue Theme + 6 Drop-In Moderation Prefabs with 1-Click Auto-Attach). " +
                 "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.\n" +
@@ -738,6 +738,81 @@ namespace VRVideo.Editor
                 mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
                 if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", Color.black);
             }
+
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        public static Material EnsureWorldTextSingleSidedMaterial(string assetsDir, TMP_FontAsset font)
+        {
+            if (font == null) font = ResolveTmpFont();
+            if (font == null) return null;
+
+            string dir = string.IsNullOrEmpty(assetsDir) ? PackagePrefabAssetsDir : assetsDir;
+            // Prefer the shared package asset when present so scene spawns and Creator Prefabs share one material.
+            string pkgMatPath = PackagePrefabAssetsDir + "/VRV_Mat_WorldText_SingleSided.mat";
+            Material mat = null;
+            if (!string.Equals(dir, PackagePrefabAssetsDir, StringComparison.OrdinalIgnoreCase))
+            {
+                mat = AssetDatabase.LoadAssetAtPath<Material>(pkgMatPath);
+            }
+
+            Shader sdfShader = Shader.Find("VRVideo/WorldTextSDF") ?? Shader.Find("TextMeshPro/Mobile/Distance Field");
+            if (sdfShader == null) return font.material;
+
+            if (mat == null)
+            {
+                mat = LoadOrCreateAssetInDir(dir, "VRV_Mat_WorldText_SingleSided.mat", () => new Material(sdfShader));
+            }
+            if (mat == null) return font.material;
+
+            if (mat.shader != sdfShader)
+            {
+                mat.shader = sdfShader;
+            }
+
+            Material src = font.material;
+            Texture atlasTex = font.atlasTexture != null ? (Texture)font.atlasTexture : (src != null && src.HasProperty("_MainTex") ? src.GetTexture("_MainTex") : null);
+            if (atlasTex != null && mat.HasProperty("_MainTex"))
+            {
+                mat.SetTexture("_MainTex", atlasTex);
+            }
+
+            string[] floatProps = new string[]
+            {
+                "_TextureWidth",
+                "_TextureHeight",
+                "_GradientScale",
+                "_WeightNormal",
+                "_WeightBold",
+                "_ScaleRatioA",
+                "_ScaleRatioB",
+                "_ScaleRatioC",
+                "_ScaleX",
+                "_ScaleY",
+                "_PerspectiveFilter",
+                "_Sharpness",
+                "_FaceDilate",
+                "_OutlineWidth",
+                "_OutlineSoftness",
+                "_ShaderFlags"
+            };
+            if (src != null)
+            {
+                for (int i = 0; i < floatProps.Length; i++)
+                {
+                    string prop = floatProps[i];
+                    if (src.HasProperty(prop) && mat.HasProperty(prop))
+                    {
+                        mat.SetFloat(prop, src.GetFloat(prop));
+                    }
+                }
+            }
+
+            if (mat.HasProperty("_FaceColor")) mat.SetColor("_FaceColor", Color.white);
+            if (mat.HasProperty("_OutlineColor")) mat.SetColor("_OutlineColor", Color.black);
+            // Enforce hardware backface culling (Cull Back = 2) so double-sided barrier signs never bleed through.
+            if (mat.HasProperty("_CullMode")) mat.SetFloat("_CullMode", (float)CullMode.Back);
 
             EditorUtility.SetDirty(mat);
             return mat;
@@ -2319,7 +2394,7 @@ namespace VRVideo.Editor
             CreateBrandingLegacyText(
                 canvasObj.transform,
                 "EventTitleText",
-                "VR-Video v2.13.3 Live Showcase",
+                "VR-Video v2.13.4 Live Showcase",
                 new Vector2(0f, 38f),
                 new Vector2(1260f, 60f),
                 Color.white,
@@ -2471,7 +2546,7 @@ namespace VRVideo.Editor
             Text titleTxt = CreateBrandingLegacyText(
                 canvasObj.transform,
                 "EventTitleText",
-                "VR-Video v2.13.3 Live Showcase",
+                "VR-Video v2.13.4 Live Showcase",
                 new Vector2(0f, 82f),
                 new Vector2(704f, 32f),
                 Color.white,
@@ -2835,6 +2910,7 @@ namespace VRVideo.Editor
             EnsureSharedPbrMaterials(PackagePrefabAssetsDir);
             EnsureClubLightshowAssets(PackagePrefabAssetsDir);
             EnsureVenueBrandingAssets(PackagePrefabAssetsDir);
+            EnsureWorldTextSingleSidedMaterial(PackagePrefabAssetsDir, ResolveTmpFont());
 
             // 4 Complete All-In-One 3D Player Rigs
             string[] rigPrefabNames = new string[]
@@ -2879,7 +2955,7 @@ namespace VRVideo.Editor
             SaveStandaloneAddonPrefab("VRVideo_EventBrand_StageBanner", () => CreateEventBrandStageBannerPrefabObject(PackagePrefabAssetsDir, false));
             SaveStandaloneAddonPrefab("VRVideo_VenueTheme_Controller", () => CreateVenueThemeControllerPrefabObject(PackagePrefabAssetsDir, false));
 
-            // 6 Drop-In Moderation & Kill-Switch Prefabs (v2.13.3)
+            // 6 Drop-In Moderation & Kill-Switch Prefabs (v2.13.4)
             SaveStandaloneAddonPrefab("VRVideo_Moderation_Core", () => CreateModerationCorePrefabObject(PackagePrefabAssetsDir, false));
             SaveStandaloneAddonPrefab("VRVideo_ModConsole_CheckInDesk", () => CreateModConsoleCheckInDeskPrefabObject(PackagePrefabAssetsDir, false));
             SaveStandaloneAddonPrefab("VRVideo_ModConsole_ControlBooth", () => CreateModConsoleControlBoothPrefabObject(PackagePrefabAssetsDir, false));
@@ -2891,7 +2967,7 @@ namespace VRVideo.Editor
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
         }
 
-        // ---- v2.13.3 Moderation & Kill-Switch 6 Prefab Builders + 1-Click Auto-Attach ----
+        // ---- v2.13.4 Moderation & Kill-Switch 6 Prefab Builders + 1-Click Auto-Attach ----
 
         public static GameObject CreateModerationCorePrefabObject(string assetsDir, bool registerUndo = false)
         {
@@ -4284,6 +4360,11 @@ namespace VRVideo.Editor
             TextMeshPro tmp = go.AddComponent<TextMeshPro>();
             TMP_FontAsset font = ResolveTmpFont();
             if (font != null) tmp.font = font;
+            Material singleSidedMat = EnsureWorldTextSingleSidedMaterial(PackagePrefabAssetsDir, font);
+            if (singleSidedMat != null)
+            {
+                tmp.fontSharedMaterial = singleSidedMat;
+            }
             tmp.text = text;
             tmp.fontSize = fontSize;
             tmp.enableAutoSizing = enableAutoSizing;
@@ -4305,6 +4386,10 @@ namespace VRVideo.Editor
             MeshRenderer mr = go.GetComponent<MeshRenderer>();
             if (mr != null)
             {
+                if (singleSidedMat != null)
+                {
+                    mr.sharedMaterial = singleSidedMat;
+                }
                 mr.shadowCastingMode = ShadowCastingMode.Off;
                 mr.receiveShadows = false;
             }
@@ -4619,10 +4704,21 @@ namespace VRVideo.Editor
             float signRimH = multiLineSign ? 0.56f : 0.42f;
             float signFaceW = signRimW - 0.06f;
             float signFaceH = signRimH - 0.06f;
-            float signFontMax = multiLineSign ? 0.46f : 0.56f;
-            float signFontMin = multiLineSign ? 0.16f : 0.24f;
+            float signFontMax = multiLineSign ? 1.35f : 1.15f;
+            float signFontMin = 0.24f;
 
-            // Mount crossbars and crisp signage on both sides (-Z front, +Z back) so closed gates remain readable from any spawn orientation.
+            // Solid opaque center core bridging front (-Z) and back (+Z) sign plaques so double-sided signage
+            // has a continuous non-transparent divider even if Glass_SecurityLeaf is replaced with transparent glass.
+            AddModStyledBox(
+                door.transform,
+                "Sign_OpaqueDivider",
+                new Vector3(0.0f, 1.85f, 0.0f),
+                new Vector3(signRimW + 0.02f, signRimH + 0.02f, 0.120f),
+                matDark,
+                false,
+                false);
+
+            // Mount crossbars and crisp single-sided signage on both sides (-Z front, +Z back) so closed gates remain readable from either direction.
             float[] sideSigns = new float[] { -1.0f, 1.0f };
             for (int i = 0; i < sideSigns.Length; i++)
             {
@@ -4631,14 +4727,14 @@ namespace VRVideo.Editor
                 Quaternion textRot = zSign < 0.0f ? Quaternion.identity : Quaternion.Euler(0.0f, 180.0f, 0.0f);
 
                 AddModStyledBox(door.transform, "Brass_CrossBar" + suffix, new Vector3(0.0f, 1.18f, 0.055f * zSign), new Vector3(width - 0.24f, 0.06f, 0.03f), matBrass, false, false);
-                AddModStyledBox(door.transform, "Sign_BrassRim" + suffix, new Vector3(0.0f, 1.85f, 0.056f * zSign), new Vector3(signRimW, signRimH, 0.022f), matBrass, false, false);
-                AddModStyledBox(door.transform, "Sign_ChassisFace" + suffix, new Vector3(0.0f, 1.85f, 0.062f * zSign), new Vector3(signFaceW, signFaceH, 0.022f), matChassis, false, false);
+                AddModStyledBox(door.transform, "Sign_BrassRim" + suffix, new Vector3(0.0f, 1.85f, 0.058f * zSign), new Vector3(signRimW, signRimH, 0.020f), matBrass, false, false);
+                AddModStyledBox(door.transform, "Sign_ChassisFace" + suffix, new Vector3(0.0f, 1.85f, 0.064f * zSign), new Vector3(signFaceW, signFaceH, 0.020f), matChassis, false, false);
                 CreateModWorldText(
                     door.transform,
                     "Sign_TMP" + suffix,
-                    new Vector3(0.0f, 1.85f, 0.085f * zSign),
+                    new Vector3(0.0f, 1.85f, 0.080f * zSign),
                     textRot,
-                    new Vector2(signFaceW - 0.08f, signFaceH - 0.06f),
+                    new Vector2(signFaceW - 0.14f, signFaceH - 0.10f),
                     signText,
                     signFontMax,
                     TextAlignmentOptions.Center,
