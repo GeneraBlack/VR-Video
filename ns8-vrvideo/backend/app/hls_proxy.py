@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import json
+import os
 import re
 import secrets
+import tempfile
 import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from pathlib import Path
+from typing import Any, Literal
 from urllib.parse import urljoin, urlparse
 
 from .models import Platform
@@ -258,6 +262,151 @@ class HlsProxyStore:
     def clear(self) -> None:
         self._entries.clear()
         self._by_key.clear()
+
+    def export_snapshot(self, *, wall_clock: Callable[[], float] = time.time) -> dict[str, Any]:
+        """Serialize active non-expired HLS proxy tokens so streams survive short NS8 restarts."""
+        now_mono = self._clock()
+        self._prune(now_mono)
+        items: list[dict[str, Any]] = []
+        for entry in self._entries.values():
+            rem = entry.expires_at - now_mono
+            if rem <= 0.5:
+                continue
+            items.append(
+                {
+                    "token": entry.token,
+                    "url": entry.url,
+                    "kind": entry.kind,
+                    "ext": entry.ext,
+                    "headers": dict(entry.headers),
+                    "platform": entry.platform,
+                    "remainingTtlSeconds": round(rem, 3),
+                    "catalogUrl": entry.catalog_url,
+                }
+            )
+        return {
+            "version": 1,
+            "savedAtUnix": float(wall_clock()),
+            "entries": items,
+        }
+
+    def import_snapshot(
+        self,
+        payload: dict[str, Any],
+        *,
+        wall_clock: Callable[[], float] = time.time,
+    ) -> int:
+        """Restore non-expired HLS tokens from a snapshot dictionary, adjusting TTL for downtime."""
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            return 0
+        raw_entries = payload.get("entries")
+        if not isinstance(raw_entries, list):
+            return 0
+        try:
+            saved_at = float(payload.get("savedAtUnix", 0.0))
+        except (TypeError, ValueError):
+            saved_at = 0.0
+        elapsed = max(0.0, float(wall_clock()) - saved_at) if saved_at > 0.0 else 0.0
+        now_mono = self._clock()
+        self._prune(now_mono)
+        restored = 0
+        for raw in raw_entries:
+            if not isinstance(raw, dict):
+                continue
+            token = str(raw.get("token") or "").strip()
+            url = str(raw.get("url") or "").strip()
+            kind = str(raw.get("kind") or "").strip()
+            ext = str(raw.get("ext") or "").strip().lower()
+            platform = str(raw.get("platform") or "pc").strip().lower()
+            if (
+                not token
+                or len(token) > 64
+                or kind not in ("playlist", "segment")
+                or ext not in ALLOWED_HLS_EXTENSIONS
+                or platform not in ("pc", "android", "ios")
+            ):
+                continue
+            parsed = urlparse(url)
+            if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname or len(url) > 2048:
+                continue
+            try:
+                rem = float(raw.get("remainingTtlSeconds", 0.0)) - elapsed
+            except (TypeError, ValueError):
+                continue
+            if rem <= 0.5:
+                continue
+            max_ttl = self._playlist_ttl_seconds if kind == "playlist" else self._segment_ttl_seconds
+            eff_ttl = min(rem, max_ttl)
+            headers = sanitize_hls_headers(raw.get("headers") if isinstance(raw.get("headers"), dict) else None)
+            catalog_url = str(raw.get("catalogUrl") or "").strip()[:2048]
+            while len(self._entries) >= self._max_entries:
+                evicted_tok, evicted_entry = self._entries.popitem(last=False)
+                if self._by_key.get((evicted_entry.url, evicted_entry.kind)) == evicted_tok:
+                    self._by_key.pop((evicted_entry.url, evicted_entry.kind), None)
+            typed_kind: HlsAssetKind = "playlist" if kind == "playlist" else "segment"
+            typed_platform: Platform = platform  # type: ignore[assignment]
+            entry = HlsProxyEntry(
+                token=token,
+                url=url,
+                kind=typed_kind,
+                ext=ext,
+                headers=headers,
+                platform=typed_platform,
+                expires_at=now_mono + eff_ttl,
+                catalog_url=catalog_url,
+            )
+            self._entries[token] = entry
+            self._entries.move_to_end(token)
+            self._by_key[(url, typed_kind)] = token
+            restored += 1
+        return restored
+
+    def save_snapshot_atomic(
+        self,
+        path: Path,
+        *,
+        wall_clock: Callable[[], float] = time.time,
+    ) -> int:
+        """Atomically persist active HLS tokens (0600) or remove stale snapshot when empty."""
+        snap = self.export_snapshot(wall_clock=wall_clock)
+        entries = snap["entries"]
+        if not entries:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return 0
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps(snap, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-hls-snap-", suffix=".json")
+        try:
+            if os.name == "posix":
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(raw)
+            os.replace(tmp_name, path)
+            if os.name == "posix":
+                os.chmod(path, 0o600)
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+        return len(entries)
+
+    def load_snapshot(
+        self,
+        path: Path,
+        *,
+        wall_clock: Callable[[], float] = time.time,
+    ) -> int:
+        """Fail-open restore of persisted HLS tokens from disk."""
+        if not path.is_file():
+            return 0
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return 0
+        return self.import_snapshot(payload, wall_clock=wall_clock)
 
     def __len__(self) -> int:
         self._prune(self._clock())

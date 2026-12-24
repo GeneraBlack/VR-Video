@@ -13,6 +13,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+try:
+    import orjson as _orjson
+except ImportError:  # pragma: no cover - stdlib json fallback
+    _orjson = None  # type: ignore[assignment]
+
 logger = logging.getLogger(__name__)
 
 # Bounded server-side RAM cache budgets (designed for 512 MB - 2 GB NS8 containers)
@@ -20,6 +25,7 @@ DEFAULT_HLS_RAM_CACHE_BYTES = 96 * 1024 * 1024  # 96 MB LRU for shared HLS manif
 DEFAULT_HLS_MAX_ITEM_BYTES = 8 * 1024 * 1024  # 8 MB cap per individual HLS asset
 DEFAULT_HLS_MANIFEST_TTL_SECONDS = 1.5  # Micro-cache collapsing multi-client manifest polls
 DEFAULT_HLS_SEGMENT_TTL_SECONDS = 35.0  # Covers VRChat multi-client join jitter & rebuffering
+DEFAULT_HLS_STALE_GRACE_SECONDS = 12.0  # Serve last valid live manifest during brief CDN blips
 
 DEFAULT_VOD_RANGE_CACHE_BYTES = 64 * 1024 * 1024  # 64 MB LRU for shared VOD Range/moov blocks
 DEFAULT_VOD_RANGE_MAX_ENTRY_BYTES = 4 * 1024 * 1024  # 4 MB max per cached Range response
@@ -34,6 +40,9 @@ DEFAULT_RADIO_RING_BYTES = 192 * 1024  # ~12s of 128 kbps MP3 for instant client
 DEFAULT_RADIO_SUBSCRIBER_QUEUE = 64
 DEFAULT_RADIO_IDLE_LINGER_SECONDS = 6.0
 DEFAULT_RADIO_CHUNK_BYTES = 16384
+DEFAULT_RADIO_MAX_RECONNECTS = 2
+DEFAULT_RADIO_RECONNECT_DELAY_SECONDS = 0.35
+DEFAULT_RADIO_EOF_RECONNECT_MIN_SECONDS = 5.0
 
 _SINGLE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$", re.IGNORECASE)
 
@@ -127,12 +136,14 @@ class HlsAssetRamCache:
         max_item_bytes: int = DEFAULT_HLS_MAX_ITEM_BYTES,
         manifest_ttl_seconds: float = DEFAULT_HLS_MANIFEST_TTL_SECONDS,
         segment_ttl_seconds: float = DEFAULT_HLS_SEGMENT_TTL_SECONDS,
+        stale_grace_seconds: float = DEFAULT_HLS_STALE_GRACE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._max_bytes = max(1024 * 1024, int(max_bytes))
         self._max_item_bytes = max(64 * 1024, int(max_item_bytes))
         self.manifest_ttl_seconds = max(0.1, float(manifest_ttl_seconds))
         self.segment_ttl_seconds = max(1.0, float(segment_ttl_seconds))
+        self.stale_grace_seconds = max(0.0, float(stale_grace_seconds))
         self._clock = clock
 
         self._entries: OrderedDict[tuple[str, ...], CachedHlsAsset] = OrderedDict()
@@ -142,13 +153,15 @@ class HlsAssetRamCache:
         self.misses: int = 0
         self.coalesced: int = 0
         self.bytes_saved: int = 0
+        self.stale_served: int = 0
 
     @property
     def max_item_bytes(self) -> int:
         return self._max_item_bytes
 
     def _prune_expired(self, now: float) -> None:
-        expired = [k for k, v in self._entries.items() if v.expires_at <= now]
+        grace = self.stale_grace_seconds
+        expired = [k for k, v in self._entries.items() if (v.expires_at + grace) <= now]
         for k in expired:
             entry = self._entries.pop(k, None)
             if entry is not None:
@@ -160,6 +173,26 @@ class HlsAssetRamCache:
         if entry is None:
             return None
         if entry.expires_at <= now:
+            if (entry.expires_at + self.stale_grace_seconds) <= now:
+                self._entries.pop(key, None)
+                self._total_bytes = max(0, self._total_bytes - len(entry.data))
+            return None
+        self._entries.move_to_end(key)
+        return entry
+
+    def get_stale(
+        self,
+        key: tuple[str, ...],
+        *,
+        max_stale_seconds: float | None = None,
+    ) -> CachedHlsAsset | None:
+        """Return a recently expired entry within stale-if-error grace window (for resilient live HLS)."""
+        now = self._clock()
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        grace = self.stale_grace_seconds if max_stale_seconds is None else max(0.0, float(max_stale_seconds))
+        if (entry.expires_at + grace) <= now:
             self._entries.pop(key, None)
             self._total_bytes = max(0, self._total_bytes - len(entry.data))
             return None
@@ -226,6 +259,24 @@ class HlsAssetRamCache:
             if self._inflight.get(key) is task:
                 self._inflight.pop(key, None)
 
+    async def get_or_fetch_with_stale(
+        self,
+        key: tuple[str, ...],
+        fetcher: Callable[[], Awaitable[tuple[CachedHlsAsset | None, Any]]],
+    ) -> tuple[CachedHlsAsset | None, Any, str]:
+        """Return `(asset, error_or_passthrough, cache_state)` where `cache_state` is HIT, MISS, or STALE."""
+        asset, passthrough, from_cache = await self.get_or_fetch(key, fetcher)
+        if asset is not None:
+            return asset, None, ("HIT" if from_cache else "MISS")
+        status_code = getattr(passthrough, "status_code", 500)
+        if status_code >= 500:
+            stale = self.get_stale(key)
+            if stale is not None:
+                self.stale_served += 1
+                self.bytes_saved += len(stale.data)
+                return stale, None, "STALE"
+        return None, passthrough, "MISS"
+
     def clear(self) -> int:
         count = len(self._entries)
         self._entries.clear()
@@ -241,6 +292,7 @@ class HlsAssetRamCache:
             "misses": self.misses,
             "coalesced": self.coalesced,
             "bytesSaved": self.bytes_saved,
+            "staleServed": self.stale_served,
         }
 
 
@@ -261,6 +313,7 @@ class LiveFanoutOpenError(Exception):
 class _LiveAudioChannel:
     key: tuple[str, str]
     content_type: str
+    opener: Callable[[], Awaitable[tuple[Any, str]]] | None = None
     ring: deque[bytes] = field(default_factory=deque)
     ring_bytes: int = 0
     subscribers: set[asyncio.Queue[bytes | None]] = field(default_factory=set)
@@ -273,8 +326,9 @@ class _LiveAudioChannel:
 class LiveAudioFanoutHub:
     """Shares ONE upstream Icecast/Shoutcast connection across all concurrent listeners.
 
-    Prevents upstream IP/connection throttling in large VRChat worlds (40-80 players) and delivers
-    instant audio playback startup from a small rolling RAM ringbuffer (~192 KB).
+    Prevents upstream IP/connection throttling in large VRChat worlds (40-80 players), delivers
+    instant audio playback startup from a small rolling RAM ringbuffer (~192 KB), and seamlessly
+    reconnects the upstream socket on transient drops without disconnecting active VRChat listeners.
     """
 
     def __init__(
@@ -285,17 +339,24 @@ class LiveAudioFanoutHub:
         subscriber_queue_size: int = DEFAULT_RADIO_SUBSCRIBER_QUEUE,
         idle_linger_seconds: float = DEFAULT_RADIO_IDLE_LINGER_SECONDS,
         chunk_size: int = DEFAULT_RADIO_CHUNK_BYTES,
+        max_reconnects: int = DEFAULT_RADIO_MAX_RECONNECTS,
+        reconnect_delay_seconds: float = DEFAULT_RADIO_RECONNECT_DELAY_SECONDS,
+        eof_reconnect_min_seconds: float = DEFAULT_RADIO_EOF_RECONNECT_MIN_SECONDS,
     ) -> None:
         self._max_channels = max(4, int(max_channels))
         self._ring_buffer_bytes = max(16 * 1024, int(ring_buffer_bytes))
         self._subscriber_queue_size = max(8, int(subscriber_queue_size))
         self._idle_linger_seconds = max(0.1, float(idle_linger_seconds))
         self._chunk_size = max(4096, int(chunk_size))
+        self._max_reconnects = max(0, int(max_reconnects))
+        self._reconnect_delay_seconds = max(0.0, float(reconnect_delay_seconds))
+        self._eof_reconnect_min_seconds = max(0.0, float(eof_reconnect_min_seconds))
 
         self._channels: dict[tuple[str, str], _LiveAudioChannel] = {}
         self._opening: dict[tuple[str, str], asyncio.Task[_LiveAudioChannel]] = {}
         self.upstream_opens: int = 0
         self.shared_joins: int = 0
+        self.reconnects: int = 0
 
     def has_capacity(self, key: tuple[str, str]) -> bool:
         return key in self._channels or key in self._opening or len(self._channels) < self._max_channels
@@ -372,36 +433,82 @@ class LiveAudioFanoutHub:
     ) -> _LiveAudioChannel:
         upstream_resp, safe_ct = await open_upstream()
         self.upstream_opens += 1
-        channel = _LiveAudioChannel(key=key, content_type=safe_ct)
+        channel = _LiveAudioChannel(key=key, content_type=safe_ct, opener=open_upstream)
         self._channels[key] = channel
         channel.pump_task = asyncio.create_task(self._pump_loop(channel, upstream_resp))
         return channel
 
     async def _pump_loop(self, channel: _LiveAudioChannel, upstream_resp: Any) -> None:
+        current_resp = upstream_resp
+        reconnect_attempts = 0
         try:
-            async for chunk in upstream_resp.aiter_bytes(chunk_size=self._chunk_size):
-                if not chunk:
-                    continue
-                channel.ring.append(chunk)
-                channel.ring_bytes += len(chunk)
-                while channel.ring and channel.ring_bytes > self._ring_buffer_bytes:
-                    dropped = channel.ring.popleft()
-                    channel.ring_bytes = max(0, channel.ring_bytes - len(dropped))
+            while not channel.ended:
+                attempt_started = time.monotonic()
+                bytes_read = 0
+                had_error = False
+                try:
+                    async for chunk in current_resp.aiter_bytes(chunk_size=self._chunk_size):
+                        if not chunk:
+                            continue
+                        bytes_read += len(chunk)
+                        channel.ring.append(chunk)
+                        channel.ring_bytes += len(chunk)
+                        while channel.ring and channel.ring_bytes > self._ring_buffer_bytes:
+                            dropped = channel.ring.popleft()
+                            channel.ring_bytes = max(0, channel.ring_bytes - len(dropped))
 
-                for sub_q in list(channel.subscribers):
-                    if sub_q.full():
-                        try:
-                            sub_q.get_nowait()
-                        except asyncio.QueueEmpty:
-                            pass
+                        for sub_q in list(channel.subscribers):
+                            if sub_q.full():
+                                try:
+                                    sub_q.get_nowait()
+                                except asyncio.QueueEmpty:
+                                    pass
+                            try:
+                                sub_q.put_nowait(chunk)
+                            except asyncio.QueueFull:
+                                pass
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    had_error = True
+                    logger.debug("Live audio fan-out upstream interrupted for %s: %s", channel.key[0], exc)
+                finally:
                     try:
-                        sub_q.put_nowait(chunk)
-                    except asyncio.QueueFull:
+                        await current_resp.aclose()
+                    except Exception:
                         pass
+
+                elapsed = time.monotonic() - attempt_started
+                if elapsed >= 15.0:
+                    reconnect_attempts = 0
+
+                should_reconnect = (
+                    not channel.ended
+                    and bool(channel.subscribers)
+                    and channel.opener is not None
+                    and reconnect_attempts < self._max_reconnects
+                    and (had_error or (bytes_read > 0 and elapsed >= self._eof_reconnect_min_seconds))
+                )
+                if not should_reconnect:
+                    break
+
+                reconnect_attempts += 1
+                if self._reconnect_delay_seconds > 0:
+                    await asyncio.sleep(self._reconnect_delay_seconds)
+                if channel.ended or not channel.subscribers or channel.opener is None:
+                    break
+                try:
+                    next_resp, _next_ct = await channel.opener()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as rec_exc:
+                    logger.debug("Live audio fan-out reconnect #%d failed for %s: %s", reconnect_attempts, channel.key[0], rec_exc)
+                    break
+                self.upstream_opens += 1
+                self.reconnects += 1
+                current_resp = next_resp
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
-            logger.debug("Live audio fan-out upstream stopped for %s: %s", channel.key[0], exc)
         finally:
             channel.ended = True
             if self._channels.get(channel.key) is channel:
@@ -421,7 +528,7 @@ class LiveAudioFanoutHub:
                     pass
             channel.subscribers.clear()
             try:
-                await upstream_resp.aclose()
+                await current_resp.aclose()
             except Exception:
                 pass
 
@@ -475,6 +582,7 @@ class LiveAudioFanoutHub:
             "ringBytes": sum(ch.ring_bytes for ch in active),
             "upstreamOpens": self.upstream_opens,
             "sharedJoins": self.shared_joins,
+            "reconnects": self.reconnects,
         }
 
 
@@ -675,12 +783,24 @@ class SerializedJsonCache:
 
         self.misses += 1
         payload = build_payload()
-        raw_bytes = json.dumps(
-            payload,
-            ensure_ascii=False,
-            allow_nan=False,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        raw_bytes: bytes
+        if _orjson is not None:
+            try:
+                raw_bytes = _orjson.dumps(payload, option=_orjson.OPT_NON_STR_KEYS)
+            except TypeError:
+                raw_bytes = json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                    separators=(",", ":"),
+                ).encode("utf-8")
+        else:
+            raw_bytes = json.dumps(
+                payload,
+                ensure_ascii=False,
+                allow_nan=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
         gz_bytes = gzip.compress(raw_bytes, compresslevel=5) if len(raw_bytes) >= self._gzip_min_bytes else None
         etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:20]}"'
         self._entries[key] = _SerializedJsonEntry(

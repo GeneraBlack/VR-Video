@@ -3,15 +3,19 @@ from __future__ import annotations
 import hashlib
 import hmac
 import io
+import json
 import math
+import os
 import random
 import re
 import secrets
+import tempfile
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -3242,6 +3246,423 @@ class RoomManager:
     def active_room_count(self) -> int:
         self.cleanup_expired()
         return sum(1 for r in self._rooms.values() if r.slots)
+
+    def config_busy_fingerprint(
+        self,
+        *,
+        active_poll_window_seconds: float = DEFAULT_ACTIVE_POLL_WINDOW_SECONDS,
+    ) -> tuple[int, ...]:
+        """Return sorted IDs of currently busy rooms for instant config.json cache invalidation."""
+        window = max(0.0, float(active_poll_window_seconds))
+        return tuple(
+            rid
+            for rid in range(self.max_rooms)
+            if self.is_room_busy(rid, active_poll_window_seconds=window)
+        )
+
+    def state_fingerprint(self) -> tuple[int, int, int]:
+        """Lightweight dirty-check fingerprint across all rooms for periodic snapshot persistence."""
+        active_cnt = 0
+        rev_sum = 0
+        slot_sum = 0
+        for r in self._rooms.values():
+            if r.has_activity or r.slots or r.pin or r.room_label or r.room_shutdown or r.admin_room_staff:
+                active_cnt += 1
+                rev_sum += r.revision
+                slot_sum += len(r.slots)
+        return (active_cnt, rev_sum, slot_sum)
+
+    def export_snapshot(self) -> dict[str, Any]:
+        """Serialize all active rooms (queues, PINs, metadata, show state, moderation) for restart safety.
+
+        Excludes ephemeral raw branding PNG/JPEG blobs and per-client voter hashes to keep snapshots tiny.
+        """
+        self.cleanup_expired()
+        now_mono = self._clock()
+        wall_now = float(self._wall_clock())
+        rooms_out: list[dict[str, Any]] = []
+        for r in self._rooms.values():
+            is_interesting = bool(
+                r.slots
+                or r.has_activity
+                or r.pin
+                or r.room_label
+                or r.room_shutdown
+                or r.admin_room_staff
+                or r.room_staff
+                or r.room_vip_auto_approve
+                or r.room_blocked_users
+                or r.ever_polled
+                or r.auto_dj_mode != "global"
+                or r.branding_mode != "global"
+                or r.venue_mode != "default"
+                or r.event_sync_enabled
+                or r.cues
+            )
+            if not is_interesting:
+                continue
+            last_act_age = max(0.0, now_mono - r.last_activity_mono)
+            last_poll_age = max(0.0, now_mono - r.last_poll_mono) if r.ever_polled else -1.0
+            slots_out: list[dict[str, Any]] = []
+            for s_idx, t in sorted(r.slots.items()):
+                slots_out.append(
+                    {
+                        "slot": s_idx,
+                        "globalSlot": t.global_slot,
+                        "dynSlot": t.dyn_slot,
+                        "seq": t.seq,
+                        "sourceUrl": t.source_url,
+                        "publicSourceUrl": t.public_source_url,
+                        "title": t.title,
+                        "artist": t.artist,
+                        "duration": t.duration,
+                        "mediaType": t.media_type,
+                        "preferredBackend": t.preferred_backend,
+                        "submittedBy": t.submitted_by,
+                        "addedAt": t.added_at,
+                        "thumbnailUrl": t.thumbnail_url,
+                        "hasThumbnail": t.has_thumbnail,
+                        "hasSubtitles": t.has_subtitles,
+                        "playNow": t.play_now,
+                        "pinTag": t.pin_tag,
+                        "vocalReduce": t.vocal_reduce,
+                        "pitchSemitones": t.pitch_semitones,
+                        "playbackSpeed": t.playback_speed,
+                        "normalizeAudio": t.normalize_audio,
+                        "enqueuedAgeSeconds": round(max(0.0, now_mono - t.enqueued_mono), 3),
+                    }
+                )
+            rooms_out.append(
+                {
+                    "roomId": r.room_id,
+                    "revision": r.revision,
+                    "nextSeq": r.next_seq,
+                    "pin": r.pin,
+                    "roomLabel": r.room_label,
+                    "updatedAt": r.updated_at,
+                    "lastActivityUnix": round(wall_now - last_act_age, 3),
+                    "lastPollUnix": round(wall_now - last_poll_age, 3) if r.ever_polled else 0.0,
+                    "everPolled": r.ever_polled,
+                    "hasActivity": r.has_activity,
+                    "orderedSeqs": list(r.ordered_seqs),
+                    "slots": slots_out,
+                    "hostOnlyControl": r.host_only_control,
+                    "guestMaxItems": r.guest_max_items,
+                    "eventSyncEnabled": r.event_sync_enabled,
+                    "eventStartedAtEpoch": r.event_started_at_epoch,
+                    "upvoteQueueEnabled": r.upvote_queue_enabled,
+                    "autoDjMode": r.auto_dj_mode,
+                    "autoDjUrl": r.auto_dj_url,
+                    "autoDjTitle": r.auto_dj_title,
+                    "brandingMode": r.branding_mode if r.branding_mode != "custom" else "global",
+                    "venueMode": r.venue_mode,
+                    "brandColorA": r.brand_color_a,
+                    "brandColorB": r.brand_color_b,
+                    "eventTitle": r.event_title,
+                    "eventTicker": r.event_ticker,
+                    "visualizerMode": r.visualizer_mode,
+                    "lightshowPreset": r.lightshow_preset,
+                    "stereoMode": r.stereo_mode,
+                    "aspectMode": r.aspect_mode,
+                    "ambilightPreset": r.ambilight_preset,
+                    "displaySeq": r.display_seq,
+                    "displayPinTag": r.display_pin_tag,
+                    "moderationSeq": r.moderation_seq,
+                    "moderationPinTag": r.moderation_pin_tag,
+                    "moderationMatchMode": r.moderation_match_mode,
+                    "moderationHashSalt": r.moderation_hash_salt,
+                    "roomSpawnProtection": r.room_spawn_protection,
+                    "roomControlBoothLock": r.room_control_booth_lock,
+                    "roomPanicLockdown": r.room_panic_lockdown,
+                    "roomGroupControlMode": r.room_group_control_mode,
+                    "roomStaff": list(r.room_staff),
+                    "roomVipAutoApprove": list(r.room_vip_auto_approve),
+                    "roomBlockedUsers": list(r.room_blocked_users),
+                    "adminRoomStaff": list(r.admin_room_staff),
+                    "roomBroadcastSeq": r.room_broadcast_seq,
+                    "roomBroadcastText": r.room_broadcast_text,
+                    "roomShutdown": r.room_shutdown,
+                    "roomShutdownReason": r.room_shutdown_reason,
+                    "reactionsEnabled": r.reactions_enabled,
+                    "guestDspAllowed": r.guest_dsp_allowed,
+                    "cueSeq": r.cue_seq,
+                    "activeCueName": r.active_cue_name,
+                    "fadeSeconds": r.fade_seconds,
+                    "lightIntensity": r.light_intensity,
+                    "lightSpeed": r.light_speed,
+                    "showBpm": r.show_bpm,
+                    "fixtureMask": r.fixture_mask,
+                    "blackoutActive": r.blackout_active,
+                    "curtainActive": r.curtain_active,
+                    "screenBrightness": r.screen_brightness,
+                    "audioDucking": r.audio_ducking,
+                    "countdownTitle": r.countdown_title,
+                    "countdownUntilUnix": r.countdown_until_unix,
+                    "playbackTransport": r.playback_transport,
+                    "transportSeq": r.transport_seq,
+                    "cues": list(r.cues),
+                    "sessionHistory": list(r.session_history)[-50:],
+                }
+            )
+        return {
+            "version": 1,
+            "savedAtUnix": wall_now,
+            "dynCursor": self._dyn_cursor,
+            "rooms": rooms_out,
+        }
+
+    def import_snapshot(self, payload: dict[str, Any]) -> int:
+        """Restore active rooms from a snapshot dictionary, purging any rooms expired while offline."""
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            return 0
+        raw_rooms = payload.get("rooms")
+        if not isinstance(raw_rooms, list):
+            return 0
+        now_mono = self._clock()
+        wall_now = float(self._wall_clock())
+        try:
+            saved_at = float(payload.get("savedAtUnix", wall_now))
+        except (TypeError, ValueError):
+            saved_at = wall_now
+        offline_elapsed = max(0.0, wall_now - saved_at)
+
+        try:
+            self._dyn_cursor = max(0, int(payload.get("dynCursor", 0))) % self.max_dynamic_slots
+        except (TypeError, ValueError):
+            self._dyn_cursor = 0
+
+        restored = 0
+        for raw in raw_rooms:
+            if not isinstance(raw, dict):
+                continue
+            try:
+                rid = int(raw.get("roomId", -1))
+            except (TypeError, ValueError):
+                continue
+            if rid < 0 or rid >= self.max_rooms:
+                continue
+
+            room = self._rooms[rid]
+            try:
+                last_act_unix = float(raw.get("lastActivityUnix", wall_now))
+            except (TypeError, ValueError):
+                last_act_unix = wall_now
+            room.last_activity_mono = now_mono - max(0.0, wall_now - last_act_unix)
+
+            ever_polled = bool(raw.get("everPolled", False))
+            room.ever_polled = ever_polled
+            if ever_polled:
+                try:
+                    last_poll_unix = float(raw.get("lastPollUnix", 0.0))
+                except (TypeError, ValueError):
+                    last_poll_unix = 0.0
+                if last_poll_unix > 0.0:
+                    room.last_poll_mono = now_mono - max(0.0, wall_now - last_poll_unix)
+                else:
+                    room.last_poll_mono = now_mono - offline_elapsed
+            else:
+                room.last_poll_mono = -1e9
+
+            room.revision = max(0, int(raw.get("revision", 0) or 0))
+            room.next_seq = max(1, int(raw.get("nextSeq", 1) or 1))
+            room.pin = str(raw.get("pin") or "")[:16]
+            room.room_label = str(raw.get("roomLabel") or "")[:MAX_ROOM_LABEL_LENGTH]
+            room.updated_at = str(raw.get("updatedAt") or utc_now_iso())
+            room.has_activity = bool(raw.get("hasActivity", False))
+            room.host_only_control = bool(raw.get("hostOnlyControl", False))
+            room.guest_max_items = max(0, min(16, int(raw.get("guestMaxItems", 2) or 0)))
+            room.event_sync_enabled = bool(raw.get("eventSyncEnabled", False))
+            try:
+                room.event_started_at_epoch = float(raw.get("eventStartedAtEpoch", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                room.event_started_at_epoch = 0.0
+            room.upvote_queue_enabled = bool(raw.get("upvoteQueueEnabled", False))
+            adj_mode = str(raw.get("autoDjMode") or "global")
+            room.auto_dj_mode = adj_mode if adj_mode in ("global", "custom", "off") else "global"  # type: ignore[assignment]
+            room.auto_dj_url = str(raw.get("autoDjUrl") or "")[:2048]
+            room.auto_dj_title = str(raw.get("autoDjTitle") or "")[:160]
+            b_mode = str(raw.get("brandingMode") or "global")
+            room.branding_mode = b_mode if b_mode in ("global", "none") else "global"  # type: ignore[assignment]
+            v_mode = str(raw.get("venueMode") or "default")
+            room.venue_mode = v_mode if v_mode in VALID_VENUE_MODES else "default"  # type: ignore[assignment]
+            room.brand_color_a = str(raw.get("brandColorA") or "")[:7]
+            room.brand_color_b = str(raw.get("brandColorB") or "")[:7]
+            room.event_title = str(raw.get("eventTitle") or "")[:80]
+            room.event_ticker = str(raw.get("eventTicker") or "")[:160]
+            vis_m = str(raw.get("visualizerMode") or "inherit")
+            room.visualizer_mode = vis_m if vis_m in VALID_VISUALIZER_MODES else "inherit"  # type: ignore[assignment]
+            ls_p = str(raw.get("lightshowPreset") or "inherit")
+            room.lightshow_preset = ls_p if ls_p in VALID_LIGHTSHOW_PRESETS else "inherit"  # type: ignore[assignment]
+            st_m = str(raw.get("stereoMode") or "inherit")
+            room.stereo_mode = st_m if st_m in VALID_STEREO_MODES else "inherit"  # type: ignore[assignment]
+            as_m = str(raw.get("aspectMode") or "inherit")
+            room.aspect_mode = as_m if as_m in VALID_ASPECT_MODES else "inherit"  # type: ignore[assignment]
+            am_p = str(raw.get("ambilightPreset") or "inherit")
+            room.ambilight_preset = am_p if am_p in VALID_AMBILIGHT_PRESETS else "inherit"  # type: ignore[assignment]
+            room.display_seq = max(0, int(raw.get("displaySeq", 0) or 0))
+            room.display_pin_tag = str(raw.get("displayPinTag") or "")[:32]
+            room.moderation_seq = max(0, int(raw.get("moderationSeq", 0) or 0))
+            room.moderation_pin_tag = str(raw.get("moderationPinTag") or "")[:32]
+            m_mode = str(raw.get("moderationMatchMode") or "hash")
+            room.moderation_match_mode = m_mode if m_mode in ("hash", "plain") else "hash"  # type: ignore[assignment]
+            room.moderation_hash_salt = str(raw.get("moderationHashSalt") or "")[:64]
+            for attr, key in (
+                ("room_spawn_protection", "roomSpawnProtection"),
+                ("room_control_booth_lock", "roomControlBoothLock"),
+                ("room_panic_lockdown", "roomPanicLockdown"),
+            ):
+                val = str(raw.get(key) or "inherit")
+                setattr(room, attr, val if val in VALID_MOD_TOGGLES else "inherit")
+            gc_mode = str(raw.get("roomGroupControlMode") or "inherit")
+            room.room_group_control_mode = gc_mode if gc_mode in VALID_GROUP_CONTROL_MODES else "inherit"  # type: ignore[assignment]
+            room.room_staff = [str(x)[:64] for x in (raw.get("roomStaff") or [])[:MAX_ROOM_STAFF] if isinstance(x, str)]
+            room.room_vip_auto_approve = [str(x)[:64] for x in (raw.get("roomVipAutoApprove") or [])[:MAX_VIP_AUTO_APPROVE] if isinstance(x, str)]
+            room.room_blocked_users = [str(x)[:64] for x in (raw.get("roomBlockedUsers") or [])[:MAX_BLOCKED_USERS] if isinstance(x, str)]
+            room.admin_room_staff = [str(x)[:64] for x in (raw.get("adminRoomStaff") or [])[:MAX_ADMIN_ROOM_STAFF] if isinstance(x, str)]
+            room.room_broadcast_seq = max(0, int(raw.get("roomBroadcastSeq", 0) or 0))
+            room.room_broadcast_text = str(raw.get("roomBroadcastText") or "")[:MAX_BROADCAST_TEXT_LEN]
+            room.room_shutdown = bool(raw.get("roomShutdown", False))
+            room.room_shutdown_reason = str(raw.get("roomShutdownReason") or "")[:MAX_SHUTDOWN_MESSAGE_LEN]
+            room.reactions_enabled = bool(raw.get("reactionsEnabled", True))
+            room.guest_dsp_allowed = bool(raw.get("guestDspAllowed", True))
+            room.cue_seq = max(0, int(raw.get("cueSeq", 0) or 0))
+            room.active_cue_name = str(raw.get("activeCueName") or "")[:60]
+            room.fade_seconds = float(raw.get("fadeSeconds", 1.5) or 1.5)
+            room.light_intensity = float(raw.get("lightIntensity", 1.0) or 1.0)
+            room.light_speed = float(raw.get("lightSpeed", 1.0) or 1.0)
+            room.show_bpm = float(raw.get("showBpm", 0.0) or 0.0)
+            room.fixture_mask = int(raw.get("fixtureMask", 31) if raw.get("fixtureMask") is not None else 31)
+            room.blackout_active = bool(raw.get("blackoutActive", False))
+            room.curtain_active = bool(raw.get("curtainActive", False))
+            room.screen_brightness = float(raw.get("screenBrightness", 1.0) or 1.0)
+            room.audio_ducking = bool(raw.get("audioDucking", False))
+            room.countdown_title = str(raw.get("countdownTitle") or "")[:60]
+            room.countdown_until_unix = float(raw.get("countdownUntilUnix", 0.0) or 0.0)
+            # Never restore active FFmpeg mixer state across restart — processes stop on shutdown
+            room.program_mixer_enabled = False
+            room.program_mixer_url = ""
+            pt = str(raw.get("playbackTransport") or "playing")
+            room.playback_transport = pt if pt in ("playing", "paused", "stopped") else "playing"  # type: ignore[assignment]
+            room.transport_seq = max(0, int(raw.get("transportSeq", 0) or 0))
+            raw_cues = raw.get("cues")
+            room.cues = [dict(c) for c in raw_cues[:16] if isinstance(c, dict)] if isinstance(raw_cues, list) else []
+            raw_hist = raw.get("sessionHistory")
+            room.session_history = deque(
+                [dict(h) for h in raw_hist[-MAX_SESSION_HISTORY_ITEMS:] if isinstance(h, dict)]
+                if isinstance(raw_hist, list)
+                else [],
+                maxlen=MAX_SESSION_HISTORY_ITEMS,
+            )
+
+            room.slots.clear()
+            raw_slots = raw.get("slots")
+            if isinstance(raw_slots, list):
+                for rs in raw_slots:
+                    if not isinstance(rs, dict):
+                        continue
+                    try:
+                        s_idx = int(rs.get("slot", -1))
+                        seq = int(rs.get("seq", 0))
+                    except (TypeError, ValueError):
+                        continue
+                    if s_idx < 0 or s_idx >= self.slots_per_room or seq <= 0:
+                        continue
+                    src_url = str(rs.get("sourceUrl") or "").strip()[:2048]
+                    if not src_url:
+                        continue
+                    pub_url = str(rs.get("publicSourceUrl") or src_url).strip()[:2048]
+                    dyn_slot = int(rs.get("dynSlot", -1))
+                    if dyn_slot < -1 or dyn_slot >= self.max_dynamic_slots:
+                        dyn_slot = -1
+                    mt = str(rs.get("mediaType") or "video")
+                    typed_mt: MediaType = mt if mt in ("video", "audio", "live") else "video"  # type: ignore[assignment]
+                    pb = str(rs.get("preferredBackend") or "auto")
+                    typed_pb: PreferredBackend = pb if pb in ("auto", "avpro", "unity") else "auto"  # type: ignore[assignment]
+                    enq_age = float(rs.get("enqueuedAgeSeconds", 0.0) or 0.0) + offline_elapsed
+                    target = RoomMediaTarget(
+                        room=rid,
+                        slot=s_idx,
+                        global_slot=int(rs.get("globalSlot", rid * self.slots_per_room + s_idx)),
+                        seq=seq,
+                        source_url=src_url,
+                        public_source_url=pub_url,
+                        title=str(rs.get("title") or "")[:160],
+                        artist=str(rs.get("artist") or "")[:120],
+                        duration=max(0.0, float(rs.get("duration", 0.0) or 0.0)),
+                        media_type=typed_mt,
+                        preferred_backend=typed_pb,
+                        submitted_by=str(rs.get("submittedBy") or "")[:40],
+                        added_at=str(rs.get("addedAt") or utc_now_iso()),
+                        thumbnail_url=str(rs.get("thumbnailUrl") or "")[:2048],
+                        has_thumbnail=bool(rs.get("hasThumbnail", False)),
+                        has_subtitles=bool(rs.get("hasSubtitles", False)),
+                        play_now=bool(rs.get("playNow", False)),
+                        dyn_slot=dyn_slot,
+                        enqueued_mono=now_mono - max(0.0, enq_age),
+                        pin_tag=str(rs.get("pinTag") or "")[:32],
+                        vocal_reduce=bool(rs.get("vocalReduce", False)),
+                        pitch_semitones=max(-4, min(4, int(rs.get("pitchSemitones", 0) or 0))),
+                        playback_speed=float(rs.get("playbackSpeed", 1.0) or 1.0),
+                        normalize_audio=bool(rs.get("normalizeAudio", False)),
+                    )
+                    room.slots[s_idx] = target
+                    if 0 <= dyn_slot < self.max_dynamic_slots:
+                        self._dyn_slots[dyn_slot] = target
+                        self._dyn_alloc_counter += 1
+                        self._dyn_alloc_order[dyn_slot] = self._dyn_alloc_counter
+
+            valid_seqs = {t.seq for t in room.slots.values()}
+            raw_ord = raw.get("orderedSeqs")
+            if isinstance(raw_ord, list):
+                ord_seqs = [int(x) for x in raw_ord if isinstance(x, int) and x in valid_seqs]
+            else:
+                ord_seqs = []
+            for t in sorted(room.slots.values(), key=lambda x: x.seq):
+                if t.seq not in ord_seqs:
+                    ord_seqs.append(t.seq)
+            room.ordered_seqs = ord_seqs
+            restored += 1
+
+        # Purge any rooms whose inactivity or abandoned-poll TTL elapsed while container was stopped
+        self.cleanup_expired()
+        return restored
+
+    def save_snapshot_atomic(self, path: Path) -> int:
+        """Atomically persist active rooms (0600) or delete stale snapshot when no rooms are active."""
+        snap = self.export_snapshot()
+        rooms = snap["rooms"]
+        if not rooms:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return 0
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps(snap, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-rooms-snap-", suffix=".json")
+        try:
+            if os.name == "posix":
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(raw)
+            os.replace(tmp_name, path)
+            if os.name == "posix":
+                os.chmod(path, 0o600)
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+        return len(rooms)
+
+    def load_snapshot(self, path: Path) -> int:
+        """Fail-open restore of persisted active rooms from disk."""
+        if not path.is_file():
+            return 0
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return 0
+        return self.import_snapshot(payload)
 
     def get_room_qr_png(
         self,

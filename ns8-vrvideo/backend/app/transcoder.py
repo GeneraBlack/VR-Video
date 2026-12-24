@@ -946,6 +946,8 @@ class TranscodeManager:
                 "libx264",
                 "-preset",
                 "veryfast",
+                "-threads",
+                "2",
                 "-profile:v",
                 "main",
                 "-pix_fmt",
@@ -1052,6 +1054,8 @@ class TranscodeManager:
                         "libx264",
                         "-preset",
                         "veryfast",
+                        "-threads",
+                        "2",
                         "-profile:v",
                         "main",
                         "-pix_fmt",
@@ -1188,6 +1192,19 @@ class TranscodeManager:
             cmd.extend(["-rtsp_transport", "tcp"])
         if scheme in ("http", "https"):
             cmd.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+            if not is_vod:
+                cmd.extend(
+                    [
+                        "-reconnect",
+                        "1",
+                        "-reconnect_streamed",
+                        "1",
+                        "-reconnect_on_network_error",
+                        "1",
+                        "-reconnect_delay_max",
+                        "5",
+                    ]
+                )
         if scheme == "https":
             cmd.extend(["-tls_verify", "0"])
         if not is_vod:
@@ -1206,12 +1223,18 @@ class TranscodeManager:
         elif probe is not None and not (probe.video_codec or "").strip() and (probe.audio_codec or "").strip():
             cmd.append("-vn")
         else:
-            cmd.extend(
+            x264_args = [
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-threads",
+                "2",
+            ]
+            if not is_vod:
+                x264_args.extend(["-tune", "zerolatency"])
+            x264_args.extend(
                 [
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    "veryfast",
                     "-profile:v",
                     "main",
                     "-pix_fmt",
@@ -1222,6 +1245,7 @@ class TranscodeManager:
                     "48",
                 ]
             )
+            cmd.extend(x264_args)
 
         acodec = (probe.audio_codec or "").strip().lower() if probe is not None else ""
         if probe is not None and not acodec:

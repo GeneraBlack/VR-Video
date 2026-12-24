@@ -489,6 +489,19 @@ class ProgramMixerManager:
         ]
         if scheme in ("http", "https"):
             args.extend(["-user_agent", DEFAULT_RELAY_USER_AGENT])
+            if ".m3u8" not in (url or "").lower():
+                args.extend(
+                    [
+                        "-reconnect",
+                        "1",
+                        "-reconnect_streamed",
+                        "1",
+                        "-reconnect_on_network_error",
+                        "1",
+                        "-reconnect_delay_max",
+                        "5",
+                    ]
+                )
         if scheme == "https":
             args.extend(["-tls_verify", "0"])
         elif scheme in ("rtsp", "rtsps"):
@@ -543,6 +556,10 @@ class ProgramMixerManager:
                         "libx264",
                         "-preset",
                         "veryfast",
+                        "-tune",
+                        "zerolatency",
+                        "-threads",
+                        "2",
                         "-profile:v",
                         "main",
                         "-pix_fmt",
@@ -637,6 +654,10 @@ class ProgramMixerManager:
                 "libx264",
                 "-preset",
                 "veryfast",
+                "-tune",
+                "zerolatency",
+                "-threads",
+                "2",
                 "-profile:v",
                 "main",
                 "-pix_fmt",
@@ -744,6 +765,10 @@ class ProgramMixerManager:
                 "libx264",
                 "-preset",
                 "veryfast",
+                "-tune",
+                "zerolatency",
+                "-threads",
+                "2",
                 "-profile:v",
                 "main",
                 "-pix_fmt",

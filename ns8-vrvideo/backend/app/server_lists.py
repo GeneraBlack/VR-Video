@@ -1791,8 +1791,8 @@ class ServerListManager:
                         entries.extend(self._last_entries_by_id.get(source.id, []))
 
                 resolved_groups.append((source, entries[: min(source.maxItems, MAX_WEB_CATALOG_PER_LIST)]))
-            index = self._commit_resolved_groups(settings, resolved_groups)
-            self._save_disk_cache(settings, sources, time.time())
+            index = await asyncio.to_thread(self._commit_resolved_groups, settings, resolved_groups)
+            await asyncio.to_thread(self._save_disk_cache, settings, sources, time.time())
             return index
 
     def _commit_resolved_groups(
@@ -2104,6 +2104,16 @@ class ServerListManager:
                 raise
         except Exception as exc:
             logger.warning("Failed to persist server lists disk cache: %s", exc)
+
+    async def load_disk_cache_async(
+        self,
+        settings: ServerSettings,
+        sources: list[ServerListSourceConfig],
+        *,
+        max_age_s: float = 1800.0,
+    ) -> tuple[bool, bool]:
+        """Off-loop wrapper around `load_disk_cache` so large 24k+ catalogs never stall the event loop."""
+        return await asyncio.to_thread(self.load_disk_cache, settings, sources, max_age_s=max_age_s)
 
     def load_disk_cache(
         self,

@@ -99,6 +99,8 @@ _PLAYLIST_WRAPPER_CONTENT_TYPES: frozenset[str] = frozenset(
     }
 )
 MAX_CACHE_ENTRIES = 1024
+MAX_NEGATIVE_CACHE_ENTRIES = 512
+DEFAULT_NEGATIVE_CACHE_TTL_SECONDS = 25.0
 MAX_CONCURRENT_EXTRACTIONS = 4
 MAX_CHAPTERS_PER_TRACK = 24
 MAX_SKIP_SEGMENTS_PER_TRACK = 32
@@ -1170,6 +1172,8 @@ class MediaResolver:
         resolve_dns: bool = True,
         max_cache_entries: int = MAX_CACHE_ENTRIES,
         max_concurrent_extractions: int = MAX_CONCURRENT_EXTRACTIONS,
+        negative_cache_ttl_seconds: float = DEFAULT_NEGATIVE_CACHE_TTL_SECONDS,
+        max_negative_cache_entries: int = MAX_NEGATIVE_CACHE_ENTRIES,
         http_client: httpx.AsyncClient | None = None,
         data_dir: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -1178,10 +1182,14 @@ class MediaResolver:
         self._dns_resolver = dns_resolver
         self._resolve_dns = resolve_dns
         self._max_cache_entries = max(16, max_cache_entries)
+        self._negative_cache_ttl_seconds = max(0.0, float(negative_cache_ttl_seconds))
+        self._max_negative_cache_entries = max(16, int(max_negative_cache_entries))
         self._http_client = http_client
         self._data_dir = data_dir
         self._clock = clock
         self._cache: OrderedDict[tuple[str, Platform, bool], ResolvedStream] = OrderedDict()
+        self._neg_cache: OrderedDict[tuple[str, Platform, bool], tuple[float, str, str]] = OrderedDict()
+        self.negative_cache_hits: int = 0
         self._inflight: dict[tuple[str, Platform, bool], asyncio.Task[ResolvedStream]] = {}
         self._inflight_tasks: set[asyncio.Task[ResolvedStream]] = set()
         self._swr_keys: set[tuple[str, Platform, bool]] = set()
@@ -1229,6 +1237,7 @@ class MediaResolver:
 
     def clear_cache(self) -> None:
         self._cache.clear()
+        self._neg_cache.clear()
 
     def has_fresh_cache(
         self,
@@ -1262,9 +1271,25 @@ class MediaResolver:
         platform: Platform,
         audio_only: bool = False,
     ) -> bool:
-        """Evict a single cached extraction entry so stale upstream URLs can be re-resolved."""
+        """Evict a single cached extraction entry (and any negative cooldown) so URLs can be re-resolved."""
         key = ((source_url or "").strip(), platform, bool(audio_only))
-        return self._cache.pop(key, None) is not None
+        removed_pos = self._cache.pop(key, None) is not None
+        removed_neg = self._neg_cache.pop(key, None) is not None
+        return removed_pos or removed_neg
+
+    def _prune_neg_cache(self, now: float) -> None:
+        expired = [k for k, (exp, _m, _e) in self._neg_cache.items() if exp <= now]
+        for k in expired:
+            self._neg_cache.pop(k, None)
+        while len(self._neg_cache) > self._max_negative_cache_entries:
+            self._neg_cache.popitem(last=False)
+
+    def negative_cache_stats(self) -> dict[str, int]:
+        self._prune_neg_cache(self._clock())
+        return {
+            "entries": len(self._neg_cache),
+            "hits": self.negative_cache_hits,
+        }
 
     def clear_sponsorblock_cache(self) -> None:
         self._sb_cache.clear()
@@ -1915,6 +1940,18 @@ class MediaResolver:
                 )
             return replace(cached, from_cache=True)
 
+        # Short negative cooldown cache: stops thundering-herd yt-dlp retries on dead/geo-blocked URLs
+        if self._negative_cache_ttl_seconds > 0.0:
+            neg_now = self._clock()
+            neg_entry = self._neg_cache.get(cache_key)
+            if neg_entry is not None:
+                neg_exp, neg_msg, neg_stderr = neg_entry
+                if neg_exp > neg_now:
+                    self._neg_cache.move_to_end(cache_key)
+                    self.negative_cache_hits += 1
+                    raise ExtractionError(neg_msg, stderr=neg_stderr)
+                self._neg_cache.pop(cache_key, None)
+
         # Singleflight task map: 40 simultaneous VRChat clients await ONE yt-dlp extraction,
         # and the entry is always popped in `finally` (zero lock/memory leak).
         existing_task = self._inflight.get(cache_key)
@@ -1990,9 +2027,25 @@ class MediaResolver:
             stored = replace(resolved, ttl_seconds=eff_ttl)
             self._cache[cache_key] = stored
             self._cache.move_to_end(cache_key)
+            self._neg_cache.pop(cache_key, None)
             return stored
 
-        task = asyncio.create_task(_run_and_store())
+        async def _run_and_store_guarded() -> ResolvedStream:
+            try:
+                return await _run_and_store()
+            except ExtractionError as exc:
+                if self._negative_cache_ttl_seconds > 0.0:
+                    neg_now = self._clock()
+                    self._prune_neg_cache(neg_now)
+                    self._neg_cache[cache_key] = (
+                        neg_now + self._negative_cache_ttl_seconds,
+                        str(exc),
+                        exc.stderr,
+                    )
+                    self._neg_cache.move_to_end(cache_key)
+                raise
+
+        task = asyncio.create_task(_run_and_store_guarded())
         self._inflight[cache_key] = task
         self._inflight_tasks.add(task)
         task.add_done_callback(self._inflight_tasks.discard)

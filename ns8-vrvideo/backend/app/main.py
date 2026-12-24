@@ -372,7 +372,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.15.0 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.16.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -943,9 +943,12 @@ class AppRuntime:
         self.local_seg_cache = LocalSegmentRamCache()
         self.telemetry = ServerTelemetry()
         self.enable_hls_prefetch: bool = bool(enable_background_tasks)
+        self.hls_retry_delay_seconds: float = 0.15
         self._hls_prefetch_sem: asyncio.Semaphore = asyncio.Semaphore(4)
         self._hls_prefetch_keys: set[str] = set()
         self._hls_prefetch_tasks: set[asyncio.Task[None]] = set()
+        self._last_rooms_snap_fp: tuple[int, int, int] = (0, 0, 0)
+        self._last_hls_snap_count: int = 0
         self.spotify_bridge = spotify_bridge or SpotifyBridgeService(
             http_client=http_client,
             dns_resolver=self.resolver._dns_resolver,
@@ -1359,6 +1362,11 @@ class AppRuntime:
         radio_hub_stats = self.live_audio_hub.stats()
         dns_stats = get_dns_cache_stats()
         json_stats = self.json_cache.stats()
+        neg_stats = (
+            self.resolver.negative_cache_stats()
+            if hasattr(self.resolver, "negative_cache_stats")
+            else {"entries": 0, "hits": 0}
+        )
 
         return {
             "ok": True,
@@ -1367,6 +1375,8 @@ class AppRuntime:
             "transcodeBytes": transcode_bytes,
             "transcodeFiles": transcode_files,
             "resolverEntries": resolver_entries,
+            "resolverNegativeCacheEntries": neg_stats["entries"],
+            "resolverNegativeCacheHits": neg_stats["hits"],
             "radioCacheBytes": radio_cache_bytes,
             "serverListsBytes": server_lists_bytes,
             "validatorCacheBytes": validator_cache_bytes,
@@ -1375,12 +1385,14 @@ class AppRuntime:
             "hlsRamEntries": hls_stats["entries"],
             "hlsRamHits": hls_stats["hits"],
             "hlsRamCoalesced": hls_stats["coalesced"],
+            "hlsStaleServed": hls_stats.get("staleServed", 0),
             "vodRangeBytes": vod_stats["bytes"],
             "vodRangeEntries": vod_stats["entries"],
             "vodRangeHits": vod_stats["hits"],
             "localSegBytes": local_seg_stats["bytes"],
             "radioFanoutChannels": radio_hub_stats["activeChannels"],
             "radioFanoutSharedJoins": radio_hub_stats["sharedJoins"],
+            "radioFanoutReconnects": radio_hub_stats.get("reconnects", 0),
             "dnsCacheEntries": dns_stats["entries"],
             "dnsCacheHits": dns_stats["hits"],
             "probeCacheEntries": len(self.transcode_manager._probe_cache),
@@ -1561,6 +1573,9 @@ class AppRuntime:
             "# HELP vrvideo_hls_cache_bytes Current RAM bytes stored in the shared HLS cache.",
             "# TYPE vrvideo_hls_cache_bytes gauge",
             f"vrvideo_hls_cache_bytes {hls_stats['bytes']}",
+            "# HELP vrvideo_hls_cache_stale_served_total Live HLS manifests served from stale-if-error grace during upstream blips.",
+            "# TYPE vrvideo_hls_cache_stale_served_total counter",
+            f"vrvideo_hls_cache_stale_served_total {hls_stats.get('staleServed', 0)}",
             "# HELP vrvideo_vod_cache_hits_total Total shared VOD Range block cache hits.",
             "# TYPE vrvideo_vod_cache_hits_total counter",
             f"vrvideo_vod_cache_hits_total {vod_stats['hits']}",
@@ -1570,6 +1585,12 @@ class AppRuntime:
             "# HELP vrvideo_radio_fanout_shared_joins_total Total clients attached to an already-open live-audio upstream.",
             "# TYPE vrvideo_radio_fanout_shared_joins_total counter",
             f"vrvideo_radio_fanout_shared_joins_total {radio_hub_stats['sharedJoins']}",
+            "# HELP vrvideo_radio_fanout_reconnects_total Seamless upstream reconnects performed by the live-audio fan-out hub.",
+            "# TYPE vrvideo_radio_fanout_reconnects_total counter",
+            f"vrvideo_radio_fanout_reconnects_total {radio_hub_stats.get('reconnects', 0)}",
+            "# HELP vrvideo_resolver_negative_cache_hits_total Repeated failed stream resolutions short-circuited by negative cooldown cache.",
+            "# TYPE vrvideo_resolver_negative_cache_hits_total counter",
+            f"vrvideo_resolver_negative_cache_hits_total {getattr(self.resolver, 'negative_cache_hits', 0)}",
             "# HELP vrvideo_dns_cache_hits_total Total SSRF DNS TTL cache hits.",
             "# TYPE vrvideo_dns_cache_hits_total counter",
             f"vrvideo_dns_cache_hits_total {dns_stats['hits']}",
@@ -1781,6 +1802,16 @@ class AppRuntime:
         self.transcode_manager.load_probe_cache_from_disk()
         self.catalog_validator.load_from_disk()
         await self.reload_from_disk(use_disk_cache=True)
+        restored_rooms = self.room_manager.load_snapshot(self.store.data_dir / "rooms-snapshot.json")
+        restored_hls = self.hls_proxy.load_snapshot(self.store.data_dir / "hls-tokens-snapshot.json")
+        self._last_rooms_snap_fp = self.room_manager.state_fingerprint()
+        self._last_hls_snap_count = len(self.hls_proxy)
+        if restored_rooms or restored_hls:
+            logger.info(
+                "Restored restart-resilient state: %d active room(s), %d HLS proxy token(s).",
+                restored_rooms,
+                restored_hls,
+            )
         if self.enable_background_tasks:
             self._tasks.append(asyncio.create_task(self._config_watch_loop(), name="config-watch"))
             self._tasks.append(asyncio.create_task(self._playlist_refresh_loop(), name="playlist-refresh"))
@@ -2008,6 +2039,28 @@ class AppRuntime:
             logger.warning("Failed to flush community play counts: %s", exc)
             return False
 
+    def flush_runtime_snapshots(self, *, force: bool = False) -> tuple[int, int]:
+        """Atomically persist active rooms and live HLS proxy tokens for zero-disruption restarts."""
+        saved_rooms = 0
+        saved_hls = 0
+        rooms_path = self.store.data_dir / "rooms-snapshot.json"
+        hls_path = self.store.data_dir / "hls-tokens-snapshot.json"
+        try:
+            cur_fp = self.room_manager.state_fingerprint()
+            if force or cur_fp != self._last_rooms_snap_fp:
+                saved_rooms = self.room_manager.save_snapshot_atomic(rooms_path)
+                self._last_rooms_snap_fp = cur_fp
+        except Exception as exc:
+            logger.warning("Failed to persist rooms snapshot: %s", exc)
+        try:
+            cur_hls_cnt = len(self.hls_proxy)
+            if force or cur_hls_cnt != self._last_hls_snap_count:
+                saved_hls = self.hls_proxy.save_snapshot_atomic(hls_path)
+                self._last_hls_snap_count = cur_hls_cnt
+        except Exception as exc:
+            logger.warning("Failed to persist HLS token snapshot: %s", exc)
+        return saved_rooms, saved_hls
+
     async def shutdown(self) -> None:
         self._sse_shutdown = True
         for subs in list(self._sse_room_subscribers.values()):
@@ -2040,6 +2093,7 @@ class AppRuntime:
         if hasattr(self.resolver, "shutdown"):
             await self.resolver.shutdown()
         self.flush_community_play_counts(force=True)
+        self.flush_runtime_snapshots(force=True)
         self.analytics.flush(force=True)
         self.catalog_validator.flush_to_disk(force=False)
         await self.live_audio_hub.shutdown()
@@ -2130,7 +2184,7 @@ class AppRuntime:
         self.sync_radio_validation_targets()
         if use_disk_cache:
             refresh_ttl = max(300, self.settings.playlistRefreshMinutes * 60)
-            loaded, is_fresh = self.server_list_manager.load_disk_cache(
+            loaded, is_fresh = await self.server_list_manager.load_disk_cache_async(
                 self.settings,
                 self.server_list_sources,
                 max_age_s=refresh_ttl,
@@ -2199,6 +2253,7 @@ class AppRuntime:
                     except RoomNotFoundError:
                         pass
                 self.flush_community_play_counts(force=False)
+                await asyncio.to_thread(self.flush_runtime_snapshots, force=False)
                 self.analytics.flush(force=False)
             except Exception as exc:
                 logger.exception("Error cleaning up abandoned rooms: %s", exc)
@@ -2326,6 +2381,8 @@ async def _fetch_upstream_with_redirects(
     platform: Platform,
     stream: bool,
     enforce_allowlist: bool = True,
+    transient_retries: int = 0,
+    retry_delay_s: float = 0.15,
 ) -> tuple[httpx.Response | None, str, Response | None]:
     """Fetch an upstream URL following up to MAX_PROXY_REDIRECTS hops with per-hop SSRF validation."""
     effective_headers = dict(headers)
@@ -2337,6 +2394,7 @@ async def _fetch_upstream_with_redirects(
         effective_headers["Connection"] = "close"
     current_url = url
     initial_is_https = (url or "").strip().lower().startswith("https://")
+    extra_transient_attempts = max(0, int(transient_retries)) if method == "GET" else 0
     for _hop in range(MAX_PROXY_REDIRECTS + 1):
         try:
             await validate_external_url_async(
@@ -2357,7 +2415,8 @@ async def _fetch_upstream_with_redirects(
             return None, current_url, _error_response(400, "INVALID_URL", str(exc))
 
         upstream_resp: httpx.Response | None = None
-        for attempt in range(2):
+        max_attempts = max(2, 1 + extra_transient_attempts)
+        for attempt in range(max_attempts):
             attempt_headers = (
                 effective_headers
                 if attempt == 0
@@ -2366,9 +2425,29 @@ async def _fetch_upstream_with_redirects(
             try:
                 upstream_req = client.build_request(method, current_url, headers=attempt_headers)
                 upstream_resp = await client.send(upstream_req, stream=stream)
+                if (
+                    extra_transient_attempts > 0
+                    and attempt < extra_transient_attempts
+                    and upstream_resp.status_code in (502, 503, 504)
+                ):
+                    await upstream_resp.aclose()
+                    upstream_resp = None
+                    if retry_delay_s > 0.0:
+                        await asyncio.sleep(retry_delay_s)
+                    continue
                 break
             except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError):
-                if attempt == 0:
+                if attempt + 1 < max_attempts:
+                    if attempt > 0 and retry_delay_s > 0.0:
+                        await asyncio.sleep(retry_delay_s)
+                    continue
+                return None, current_url, _error_response(
+                    502, "UPSTREAM_UNAVAILABLE", "Upstream media source is unreachable."
+                )
+            except (httpx.TimeoutException, httpx.ConnectError):
+                if extra_transient_attempts > 0 and attempt < extra_transient_attempts:
+                    if retry_delay_s > 0.0:
+                        await asyncio.sleep(retry_delay_s)
                     continue
                 return None, current_url, _error_response(
                     502, "UPSTREAM_UNAVAILABLE", "Upstream media source is unreachable."
@@ -3863,15 +3942,99 @@ def create_app(
             moderation=ModerationConfigPayload.model_validate(moderation_bundle),
         )
 
-    @app.get("/api/v1/config.json")
-    async def get_config() -> JSONResponse:
-        rooms_on = runtime.settings.enableWebRemoteRooms
-        payload = _build_remote_config_payload()
-        no_store = rooms_on or payload.moderation.policy.worldShutdown or payload.maintenance.active
-        return JSONResponse(
-            content=payload.model_dump(mode="json"),
-            headers={"Cache-Control": "no-store" if no_store else "public, max-age=30"},
+    def _serve_cached_config(
+        request: Request,
+        *,
+        cache_key: str,
+        notice_override: str = "",
+        world_profile_slug: str = "",
+        profile_default_server_list_id: str = "",
+        branding_bundle: dict[str, Any] | None = None,
+        moderation_bundle: dict[str, Any] | None = None,
+    ) -> Response:
+        s = runtime.settings
+        rooms_on = s.enableWebRemoteRooms
+        g_state = branding_bundle if branding_bundle is not None else runtime.global_branding.get_state()
+        if moderation_bundle is None:
+            _, mod_eff = resolve_effective_moderation(runtime.global_moderation)
+        else:
+            mod_eff = moderation_bundle
+        maint = runtime.get_effective_maintenance()
+        ytdlp_ver = runtime.updater.detect_version_sync()
+        radio_cnt = runtime.get_radio_catalog_count()
+        mod_policy = mod_eff.get("policy") or {}
+        no_store = bool(rooms_on or mod_policy.get("worldShutdown") or maint.get("active"))
+        d = s.defaults
+        fp = (
+            s.notice,
+            rooms_on,
+            s.enableSubtitles,
+            s.enableSponsorBlock,
+            s.enableMobileTranscode,
+            s.preferredAudioLang,
+            s.enableRoomBranding,
+            s.roomBrandingRequirePin,
+            s.requirePinForHostControls,
+            s.enableAudienceReactions,
+            s.enableRadioDirectory,
+            s.publishRadioCatalog,
+            s.radioCatalogTitle,
+            s.enableAutoDj,
+            s.autoDjDefaultTitle,
+            s.enableVocalReduction,
+            s.enableLiveIngest,
+            s.enableAudioDsp,
+            s.enableCrossPlatformPrewarm,
+            s.enableProgramMixer,
+            s.maxProgramMixerRooms,
+            tuple(sorted(s.domainBackendOverrides.items())),
+            d.model_dump_json(),
+            notice_override,
+            world_profile_slug,
+            profile_default_server_list_id,
+            ytdlp_ver,
+            radio_cnt,
+            (
+                bool(g_state.get("hasIdleBranding")),
+                str(g_state.get("idleBrandingVersion") or ""),
+                str(g_state.get("idleBrandingLayout") or g_state.get("brandingLayout") or ""),
+                str(g_state.get("defaultVenueMode") or g_state.get("venueMode") or ""),
+                str(g_state.get("defaultBrandColorA") or g_state.get("brandColorA") or ""),
+                str(g_state.get("defaultBrandColorB") or g_state.get("brandColorB") or ""),
+                str(g_state.get("defaultEventTitle") or g_state.get("eventTitle") or ""),
+                str(g_state.get("defaultEventTicker") or g_state.get("eventTicker") or ""),
+            ),
+            (
+                bool(maint.get("active")),
+                str(maint.get("message") or ""),
+                float(maint.get("startedAtUnix") or 0.0),
+                float(maint.get("expiresAtUnix") or 0.0),
+            ),
+            json.dumps(mod_eff, sort_keys=True, separators=(",", ":")),
+            (runtime.room_manager.config_busy_fingerprint(), int(time.monotonic() // 2)) if rooms_on else (),
         )
+        raw_bytes, gz_bytes, etag, _ = runtime.json_cache.get_or_serialize_with_gzip(
+            cache_key,
+            fp,
+            lambda: _build_remote_config_payload(
+                notice_override=notice_override,
+                world_profile_slug=world_profile_slug,
+                profile_default_server_list_id=profile_default_server_list_id,
+                branding_bundle=branding_bundle,
+                moderation_bundle=mod_eff,
+            ).model_dump(mode="json"),
+        )
+        return _serve_serialized_json(
+            request,
+            raw_bytes,
+            gz_bytes,
+            etag,
+            cache_control="no-store" if no_store else "public, max-age=30",
+        )
+
+    @app.get("/api/v1/config.json")
+    async def get_config(request: Request) -> Response:
+        return _serve_cached_config(request, cache_key="config.json")
 
     def _serve_serialized_json(
         request: Request,
@@ -7515,6 +7678,8 @@ def create_app(
                     platform=entry.platform,
                     stream=True,
                     enforce_allowlist=False,
+                    transient_retries=1,
+                    retry_delay_s=runtime.hls_retry_delay_seconds,
                 )
                 if up_err is not None:
                     if entry.catalog_url and up_err.status_code >= 500:
@@ -7586,7 +7751,7 @@ def create_app(
                         runtime.schedule_hls_segment_prefetch(pick_tok, pick_ext)
                 return asset, None
 
-            cached_m3u8, err_m3u8, from_cache_m = await runtime.hls_ram_cache.get_or_fetch(
+            cached_m3u8, err_m3u8, cache_state_m = await runtime.hls_ram_cache.get_or_fetch_with_stale(
                 m3u8_key,
                 _fetch_m3u8_cached,
             )
@@ -7599,7 +7764,7 @@ def create_app(
                 headers={
                     "Cache-Control": "no-store",
                     "X-Content-Type-Options": "nosniff",
-                    "X-VRVideo-Cache": "HIT" if from_cache_m else "MISS",
+                    "X-VRVideo-Cache": cache_state_m,
                 },
             )
 
@@ -7639,6 +7804,8 @@ def create_app(
                         platform=entry.platform,
                         stream=True,
                         enforce_allowlist=False,
+                        transient_retries=1,
+                        retry_delay_s=runtime.hls_retry_delay_seconds,
                     )
                     if up_err is not None:
                         if entry.catalog_url and up_err.status_code >= 500:
@@ -8482,7 +8649,7 @@ def create_app(
     # ------------------------------------------------------------------
 
     @app.get("/api/v1/profiles/{slug}/config.json")
-    async def get_world_profile_config(slug: str) -> JSONResponse:
+    async def get_world_profile_config(slug: str, request: Request) -> Response:
         profile = runtime.profile_manager.get_profile(slug)
         if profile is None:
             return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
@@ -8494,18 +8661,14 @@ def create_app(
             profile.slug,
             runtime.global_moderation,
         )
-        payload = _build_remote_config_payload(
+        return _serve_cached_config(
+            request,
+            cache_key=f"profile-config:{profile.slug}",
             notice_override=profile.notice,
             world_profile_slug=profile.slug,
             profile_default_server_list_id=profile.defaultServerListId,
             branding_bundle=bundle,
             moderation_bundle=mod_bundle,
-        )
-        rooms_on = runtime.settings.enableWebRemoteRooms
-        no_store = rooms_on or payload.moderation.policy.worldShutdown or payload.maintenance.active
-        return JSONResponse(
-            content=payload.model_dump(mode="json"),
-            headers={"Cache-Control": "no-store" if no_store else "public, max-age=30"},
         )
 
     @app.api_route("/api/v1/profiles/{slug}/branding/idle.jpg", methods=["GET", "HEAD"])
