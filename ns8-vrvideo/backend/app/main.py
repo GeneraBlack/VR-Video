@@ -6,6 +6,7 @@ import binascii
 import functools
 import hashlib
 import hmac
+import importlib.util
 import io
 import ipaddress
 import json
@@ -31,7 +32,6 @@ from urllib.parse import parse_qsl, urljoin, urlparse
 import httpx
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -207,6 +207,7 @@ from .spotify_bridge import (
 )
 from .store import StateStore
 from .subtitles import SubtitleError, SubtitleManager
+from .telemetry import SelectiveGZipMiddleware, ServerTelemetry, TelemetryMiddleware
 from .thumbnails import ThumbnailError, ThumbnailProxy, detect_image_magic
 from .transcoder import (
     TranscodeBusyError,
@@ -342,7 +343,7 @@ class RoomMixerRequest(BaseModel):
 
 class InternalCacheRequest(BaseModel):
     action: Literal["status", "clear"] = "status"
-    scope: Literal["status", "transcode", "resolver", "all_non_validator"] = "all_non_validator"
+    scope: Literal["status", "transcode", "resolver", "all_non_validator", "errors"] = "all_non_validator"
 
 
 class _SseLimitError(RuntimeError):
@@ -371,7 +372,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.14.0 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.15.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -940,6 +941,11 @@ class AppRuntime:
         self.vod_range_cache = VodRangeBlockCache()
         self.json_cache = SerializedJsonCache()
         self.local_seg_cache = LocalSegmentRamCache()
+        self.telemetry = ServerTelemetry()
+        self.enable_hls_prefetch: bool = bool(enable_background_tasks)
+        self._hls_prefetch_sem: asyncio.Semaphore = asyncio.Semaphore(4)
+        self._hls_prefetch_keys: set[str] = set()
+        self._hls_prefetch_tasks: set[asyncio.Task[None]] = set()
         self.spotify_bridge = spotify_bridge or SpotifyBridgeService(
             http_client=http_client,
             dns_resolver=self.resolver._dns_resolver,
@@ -1273,7 +1279,7 @@ class AppRuntime:
         self,
         *,
         action: Literal["status", "clear"] = "status",
-        scope: Literal["status", "transcode", "resolver", "all_non_validator"] = "status",
+        scope: Literal["status", "transcode", "resolver", "all_non_validator", "errors"] = "status",
     ) -> dict[str, Any]:
         work_dir = self.transcode_manager.work_dir
         radio_cache_path = self.store.data_dir / RADIO_DIRECTORY_CACHE_FILENAME
@@ -1283,8 +1289,11 @@ class AppRuntime:
         cleared_transcode_bytes = 0
         cleared_transcode_files = 0
         cleared_resolver_entries = 0
+        cleared_errors = 0
 
         if action == "clear":
+            if scope == "errors":
+                cleared_errors = self.telemetry.clear_errors()
             if scope in ("transcode", "all_non_validator"):
                 active_keys = {
                     k
@@ -1381,8 +1390,118 @@ class AppRuntime:
                 "transcodeBytes": cleared_transcode_bytes,
                 "transcodeFiles": cleared_transcode_files,
                 "resolverEntries": cleared_resolver_entries,
+                "errors": cleared_errors,
             },
         }
+
+    def build_live_telemetry(self) -> dict[str, Any]:
+        sse_clients = sum(len(subs) for subs in self._sse_room_subscribers.values())
+        active_transcodes = sum(
+            1 for proc in self.transcode_manager._active_procs.values() if proc.returncode is None
+        )
+        return self.telemetry.snapshot(
+            hls_stats=self.hls_ram_cache.stats(),
+            vod_stats=self.vod_range_cache.stats(),
+            local_seg_stats=self.local_seg_cache.stats(),
+            radio_hub_stats=self.live_audio_hub.stats(),
+            dns_stats=get_dns_cache_stats(),
+            json_stats=self.json_cache.stats(),
+            sse_clients=sse_clients,
+            active_transcodes=active_transcodes,
+            active_program_mixers=self.program_mixer.active_room_count(),
+            probe_cache_entries=len(self.transcode_manager._probe_cache),
+            tmp_dir=self.transcode_manager.work_dir,
+        )
+
+    def schedule_hls_segment_prefetch(self, token: str, ext: str) -> bool:
+        """Prefetch the next/latest rewritten HLS segment into RAM so even the 1st client gets a cache hit."""
+        if not self.enable_hls_prefetch or self._http_client is None:
+            return False
+        ext_low = (ext or "").lower()
+        if ext_low not in ("ts", "m4s", "mp4", "aac") or not token:
+            return False
+        seg_key = ("seg", token, ext_low)
+        if self.hls_ram_cache.get(seg_key) is not None:
+            return False
+        if token in self._hls_prefetch_keys or len(self._hls_prefetch_tasks) >= 12:
+            return False
+        entry = self.hls_proxy.get(token)
+        if entry is None or entry.kind != "segment":
+            return False
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return False
+
+        self._hls_prefetch_keys.add(token)
+
+        async def _prefetch() -> None:
+            try:
+                async with self._hls_prefetch_sem:
+                    client = self._http_client
+                    if client is None or self.hls_ram_cache.get(seg_key) is not None:
+                        return
+                    req_headers = _build_upstream_proxy_headers(entry.headers)
+                    up_resp, _furl, up_err = await _fetch_upstream_with_redirects(
+                        client,
+                        entry.url,
+                        method="GET",
+                        headers=req_headers,
+                        runtime=self,
+                        platform=entry.platform,
+                        stream=True,
+                        enforce_allowlist=False,
+                    )
+                    if up_err is not None or up_resp is None:
+                        return
+                    try:
+                        if up_resp.status_code not in (200, 206):
+                            return
+                        if up_resp.headers.get("content-encoding"):
+                            return
+                        cl_s = (up_resp.headers.get("content-length") or "").strip()
+                        max_seg = self.hls_ram_cache.max_item_bytes
+                        if cl_s.isdigit() and int(cl_s) > max_seg:
+                            return
+                        chunks: list[bytes] = []
+                        total = 0
+                        async for ch in up_resp.aiter_bytes(chunk_size=65536):
+                            total += len(ch)
+                            if total > max_seg:
+                                return
+                            chunks.append(ch)
+                        if chunks:
+                            seg_ct = sanitize_hls_segment_content_type(
+                                up_resp.headers.get("content-type"), ext_low
+                            )
+                            self.hls_ram_cache.put(
+                                seg_key,
+                                CachedHlsAsset(
+                                    data=b"".join(chunks),
+                                    content_type=seg_ct,
+                                    expires_at=time.monotonic() + self.hls_ram_cache.segment_ttl_seconds,
+                                    status_code=up_resp.status_code,
+                                    accept_ranges=up_resp.headers.get("accept-ranges") or "bytes",
+                                ),
+                            )
+                    finally:
+                        await up_resp.aclose()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("HLS prefetch skipped for %s: %s", token, exc)
+            finally:
+                self._hls_prefetch_keys.discard(token)
+
+        task = loop.create_task(_prefetch(), name=f"hls-prefetch-{token[:8]}")
+        self._hls_prefetch_tasks.add(task)
+
+        def _done(t: asyncio.Task[None], tok: str = token) -> None:
+            self._hls_prefetch_tasks.discard(t)
+            self._hls_prefetch_keys.discard(tok)
+
+        task.add_done_callback(_done)
+        return True
 
     def build_prometheus_metrics(self) -> str:
         rooms_active = int(self.room_manager.active_room_count())
@@ -1406,6 +1525,10 @@ class AppRuntime:
         vod_stats = self.vod_range_cache.stats()
         radio_hub_stats = self.live_audio_hub.stats()
         dns_stats = get_dns_cache_stats()
+        tel = self.build_live_telemetry()
+        live_t = tel["live"]
+        sys_t = tel["system"]
+        st_counts = tel["statusCounts"]
 
         lines = [
             "# HELP vrvideo_rooms_active Number of rooms with active queued items.",
@@ -1450,7 +1573,47 @@ class AppRuntime:
             "# HELP vrvideo_dns_cache_hits_total Total SSRF DNS TTL cache hits.",
             "# TYPE vrvideo_dns_cache_hits_total counter",
             f"vrvideo_dns_cache_hits_total {dns_stats['hits']}",
+            "# HELP vrvideo_active_streams Currently active in-flight media proxy and HLS HTTP streams.",
+            "# TYPE vrvideo_active_streams gauge",
+            f"vrvideo_active_streams {live_t['activeStreams']}",
+            "# HELP vrvideo_sse_clients Active Web-Remote SSE subscribers across all rooms.",
+            "# TYPE vrvideo_sse_clients gauge",
+            f"vrvideo_sse_clients {live_t['sseClients']}",
+            "# HELP vrvideo_egress_bytes_total Total response bytes sent to VRChat and Web-Remote clients.",
+            "# TYPE vrvideo_egress_bytes_total counter",
+            f"vrvideo_egress_bytes_total {live_t['totalEgressBytes']}",
+            "# HELP vrvideo_cache_saved_bytes_total Total upstream bytes avoided via HLS and VOD RAM caches.",
+            "# TYPE vrvideo_cache_saved_bytes_total counter",
+            f"vrvideo_cache_saved_bytes_total {live_t['totalSavedBytes']}",
+            "# HELP vrvideo_egress_mbps Rolling 10-second outbound throughput in megabits per second.",
+            "# TYPE vrvideo_egress_mbps gauge",
+            f"vrvideo_egress_mbps {live_t['egressMbps']}",
+            "# HELP vrvideo_http_requests_total Total HTTP requests handled since startup.",
+            "# TYPE vrvideo_http_requests_total counter",
+            f"vrvideo_http_requests_total {live_t['totalRequests']}",
+            "# HELP vrvideo_http_status_total HTTP responses partitioned by status class.",
+            "# TYPE vrvideo_http_status_total counter",
+            f'vrvideo_http_status_total{{code_class="2xx"}} {st_counts["2xx"]}',
+            f'vrvideo_http_status_total{{code_class="304"}} {st_counts["304"]}',
+            f'vrvideo_http_status_total{{code_class="3xx"}} {st_counts["3xx"]}',
+            f'vrvideo_http_status_total{{code_class="4xx"}} {st_counts["4xx"]}',
+            f'vrvideo_http_status_total{{code_class="5xx"}} {st_counts["5xx"]}',
+            "# HELP vrvideo_event_loop_lag_ms Measured asyncio event-loop scheduling lag in milliseconds.",
+            "# TYPE vrvideo_event_loop_lag_ms gauge",
+            f"vrvideo_event_loop_lag_ms {sys_t['eventLoopLagMs']}",
+            "# HELP vrvideo_process_memory_bytes Current process or cgroup memory usage in bytes.",
+            "# TYPE vrvideo_process_memory_bytes gauge",
+            f"vrvideo_process_memory_bytes {sys_t['memoryBytes']}",
+            "# HELP vrvideo_process_open_fds Number of open file descriptors in the relay process.",
+            "# TYPE vrvideo_process_open_fds gauge",
+            f"vrvideo_process_open_fds {sys_t['openFds']}",
+            "# HELP vrvideo_recent_errors_distinct Distinct grouped upstream/server errors currently in the ringbuffer.",
+            "# TYPE vrvideo_recent_errors_distinct gauge",
+            f"vrvideo_recent_errors_distinct {len(tel['recentErrors'])}",
         ]
+        for grp, lat in tel["latency"].items():
+            lines.append(f'vrvideo_request_latency_p50_ms{{group="{grp}"}} {lat["p50Ms"]}')
+            lines.append(f'vrvideo_request_latency_p95_ms{{group="{grp}"}} {lat["p95Ms"]}')
         return "\n".join(lines) + "\n"
 
     def get_radio_catalog_count(self) -> int:
@@ -1591,10 +1754,13 @@ class AppRuntime:
         if self._http_client is None:
             # Never auto-follow redirects — every redirect hop is SSRF-validated manually.
             # Always send a browser-standard User-Agent, ignore upstream source TLS cert errors,
+            # enable HTTP/2 ALPN multiplexing when h2 is installed (auto-falls back to HTTP/1.1 for Icecast),
             # and tune connection pooling for 40-80 concurrent VRChat clients per world.
+            h2_available = importlib.util.find_spec("h2") is not None
             self._http_client = httpx.AsyncClient(
                 follow_redirects=False,
                 verify=False,
+                http2=h2_available,
                 timeout=httpx.Timeout(20.0, read=60.0),
                 limits=httpx.Limits(
                     max_connections=300,
@@ -1621,6 +1787,7 @@ class AppRuntime:
             self._tasks.append(asyncio.create_task(self._room_cleanup_loop(), name="room-cleanup"))
             self._tasks.append(asyncio.create_task(self._ytdlp_update_loop(), name="ytdlp-auto-update"))
             self._tasks.append(asyncio.create_task(self._scheduler_loop(), name="event-scheduler"))
+            self._tasks.append(asyncio.create_task(self._event_loop_lag_loop(), name="event-loop-lag"))
             self._spawn_validator_task(startup_delay=5.0)
             self._validator_watchdog_task = asyncio.create_task(
                 self._validator_watchdog_loop(),
@@ -1861,13 +2028,15 @@ class AppRuntime:
         self._tasks.clear()
         self._validator_watchdog_task = None
         self._validator_task = None
-        pending_prewarms = list(self._prewarm_tasks)
+        pending_prewarms = [*self._prewarm_tasks, *self._hls_prefetch_tasks]
         for prewarm_task in pending_prewarms:
             prewarm_task.cancel()
         if pending_prewarms:
             await asyncio.gather(*pending_prewarms, return_exceptions=True)
         self._prewarm_tasks.clear()
         self._active_prewarm_keys.clear()
+        self._hls_prefetch_tasks.clear()
+        self._hls_prefetch_keys.clear()
         if hasattr(self.resolver, "shutdown"):
             await self.resolver.shutdown()
         self.flush_community_play_counts(force=True)
@@ -2047,6 +2216,14 @@ class AppRuntime:
                     self.resolver.clear_cache()
             except Exception as exc:
                 logger.exception("Scheduled yt-dlp auto-update failed: %s", exc)
+
+    async def _event_loop_lag_loop(self) -> None:
+        interval = 2.0
+        while True:
+            t0 = time.monotonic()
+            await asyncio.sleep(interval)
+            lag_ms = max(0.0, (time.monotonic() - t0 - interval) * 1000.0)
+            self.telemetry.record_loop_lag(lag_ms)
 
     async def _scheduler_loop(self) -> None:
         while True:
@@ -2393,6 +2570,12 @@ async def _proxy_stream_response(
                             ok=False,
                             reason="UPSTREAM_UNAVAILABLE",
                         )
+                    runtime.telemetry.record_error(
+                        source="live-audio-fanout",
+                        status_code=up_err.status_code,
+                        message="Live audio upstream unavailable.",
+                        url_or_host=resolved.stream_url,
+                    )
                     raise LiveFanoutOpenError(up_err)
                 assert up_resp is not None
                 if up_resp.status_code not in (200, 206):
@@ -2406,6 +2589,12 @@ async def _proxy_stream_response(
                             ok=False,
                             reason=f"HTTP {st}",
                         )
+                    runtime.telemetry.record_error(
+                        source="live-audio-fanout",
+                        status_code=st,
+                        message=f"Live audio upstream returned HTTP {st}.",
+                        url_or_host=resolved.stream_url,
+                    )
                     raise LiveFanoutOpenError(
                         _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {st}.")
                     )
@@ -2459,6 +2648,12 @@ async def _proxy_stream_response(
                         ok=False,
                         reason="UPSTREAM_UNAVAILABLE",
                     )
+                runtime.telemetry.record_error(
+                    source="vod-range-proxy",
+                    status_code=up_err.status_code,
+                    message="VOD range upstream unavailable.",
+                    url_or_host=resolved.stream_url,
+                )
                 return None, up_err
             assert up_resp is not None
             if up_resp.status_code not in (200, 206):
@@ -2472,6 +2667,12 @@ async def _proxy_stream_response(
                         ok=False,
                         reason=f"HTTP {st}",
                     )
+                runtime.telemetry.record_error(
+                    source="vod-range-proxy",
+                    status_code=st,
+                    message=f"VOD range upstream returned HTTP {st}.",
+                    url_or_host=resolved.stream_url,
+                )
                 return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {st}.")
 
             if catalog_url:
@@ -2661,6 +2862,12 @@ async def _proxy_stream_response(
                 ok=False,
                 reason=f"HTTP {status}",
             )
+        runtime.telemetry.record_error(
+            source="stream-proxy",
+            status_code=status,
+            message=f"Upstream returned HTTP {status}.",
+            url_or_host=resolved.stream_url,
+        )
         return _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {status}.")
 
     if catalog_url:
@@ -2843,6 +3050,12 @@ async def _resolve_and_respond_media(
                 source_url,
                 ok=False,
                 reason=redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED",
+            )
+            runtime.telemetry.record_error(
+                source="yt-dlp",
+                status_code=502,
+                message=redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED",
+                url_or_host=source_url,
             )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
@@ -3111,7 +3324,8 @@ def create_app(
         version=SERVER_VERSION,
         lifespan=lifespan,
     )
-    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    app.add_middleware(SelectiveGZipMiddleware, minimum_size=1024, compresslevel=4)
+    app.add_middleware(TelemetryMiddleware, telemetry=runtime.telemetry)
     app.state.runtime = runtime
 
     @app.exception_handler(RequestValidationError)
@@ -3659,44 +3873,52 @@ def create_app(
             headers={"Cache-Control": "no-store" if no_store else "public, max-age=30"},
         )
 
+    def _serve_serialized_json(
+        request: Request,
+        raw_bytes: bytes,
+        gzip_bytes: bytes | None,
+        etag: str,
+        *,
+        cache_control: str,
+    ) -> Response:
+        headers = {"Cache-Control": cache_control, "ETag": etag, "Vary": "Accept-Encoding"}
+        if matches_if_none_match(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=headers)
+        accept_enc = (request.headers.get("accept-encoding") or "").lower()
+        if gzip_bytes is not None and "gzip" in accept_enc:
+            headers["Content-Encoding"] = "gzip"
+            return Response(content=gzip_bytes, media_type="application/json", headers=headers)
+        return Response(content=raw_bytes, media_type="application/json", headers=headers)
+
     @app.get("/api/v1/catalog.json")
     async def get_catalog(request: Request) -> Response:
         cat_obj = runtime.catalog_manager.catalog
-        raw_bytes, etag, _ = runtime.json_cache.get_or_serialize(
+        raw_bytes, gz_bytes, etag, _ = runtime.json_cache.get_or_serialize_with_gzip(
             "catalog.json",
             (id(cat_obj), getattr(cat_obj, "revision", 0), getattr(cat_obj, "updatedAt", "")),
             lambda: cat_obj.model_dump(mode="json"),
         )
-        headers = {"Cache-Control": "public, max-age=30", "ETag": etag}
-        if matches_if_none_match(request.headers.get("if-none-match"), etag):
-            return Response(status_code=304, headers=headers)
-        return Response(content=raw_bytes, media_type="application/json", headers=headers)
+        return _serve_serialized_json(request, raw_bytes, gz_bytes, etag, cache_control="public, max-age=30")
 
     @app.get("/api/v1/server-lists/index.json")
     async def get_server_lists_index(request: Request) -> Response:
         idx_obj = runtime.server_list_manager.index
-        raw_bytes, etag, _ = runtime.json_cache.get_or_serialize(
+        raw_bytes, gz_bytes, etag, _ = runtime.json_cache.get_or_serialize_with_gzip(
             "server-lists/index.json",
             (id(idx_obj), getattr(idx_obj, "revision", 0), getattr(idx_obj, "updatedAt", "")),
             lambda: idx_obj.model_dump(mode="json"),
         )
-        headers = {"Cache-Control": "public, max-age=30", "ETag": etag}
-        if matches_if_none_match(request.headers.get("if-none-match"), etag):
-            return Response(status_code=304, headers=headers)
-        return Response(content=raw_bytes, media_type="application/json", headers=headers)
+        return _serve_serialized_json(request, raw_bytes, gz_bytes, etag, cache_control="public, max-age=30")
 
     @app.get("/api/v1/server-lists/search-index.json")
     async def get_server_lists_search_index(request: Request) -> Response:
         si_obj = runtime.server_list_manager.search_index
-        raw_bytes, etag, _ = runtime.json_cache.get_or_serialize(
+        raw_bytes, gz_bytes, etag, _ = runtime.json_cache.get_or_serialize_with_gzip(
             "server-lists/search-index.json",
             (id(si_obj), getattr(si_obj, "revision", 0), getattr(si_obj, "totalItems", 0)),
             lambda: si_obj.model_dump(mode="json"),
         )
-        headers = {"Cache-Control": "public, max-age=30", "ETag": etag}
-        if matches_if_none_match(request.headers.get("if-none-match"), etag):
-            return Response(status_code=304, headers=headers)
-        return Response(content=raw_bytes, media_type="application/json", headers=headers)
+        return _serve_serialized_json(request, raw_bytes, gz_bytes, etag, cache_control="public, max-age=30")
 
     @app.get("/api/v1/server-lists/catalog")
     async def get_server_lists_web_catalog(
@@ -3736,15 +3958,12 @@ def create_app(
                 details={"page": page},
             )
         idx_obj = runtime.server_list_manager.index
-        raw_bytes, etag, _ = runtime.json_cache.get_or_serialize(
+        raw_bytes, gz_bytes, etag, _ = runtime.json_cache.get_or_serialize_with_gzip(
             f"server-lists/p/{page}.json",
             (page, id(idx_obj), getattr(idx_obj, "revision", 0), getattr(idx_obj, "updatedAt", "")),
             lambda: runtime.server_list_manager.get_page(page).model_dump(mode="json"),
         )
-        headers = {"Cache-Control": "public, max-age=30", "ETag": etag}
-        if matches_if_none_match(request.headers.get("if-none-match"), etag):
-            return Response(status_code=304, headers=headers)
-        return Response(content=raw_bytes, media_type="application/json", headers=headers)
+        return _serve_serialized_json(request, raw_bytes, gz_bytes, etag, cache_control="public, max-age=30")
 
     @app.api_route("/api/v1/s/{platform}/{slot}", methods=["GET", "HEAD"])
     async def resolve_server_list_media(
@@ -4599,15 +4818,12 @@ def create_app(
             state.get("maintenanceExpiresAtUnix"),
             len(state.get("items") or ()),
         )
-        raw_bytes, etag, _ = runtime.json_cache.get_or_serialize(
+        raw_bytes, gz_bytes, etag, _ = runtime.json_cache.get_or_serialize_with_gzip(
             f"rooms/{room}/state.json",
             fp,
             lambda: state,
         )
-        headers = {"Cache-Control": "no-store", "ETag": etag}
-        if matches_if_none_match(request.headers.get("if-none-match"), etag):
-            return Response(status_code=304, headers=headers)
-        return Response(content=raw_bytes, media_type="application/json", headers=headers)
+        return _serve_serialized_json(request, raw_bytes, gz_bytes, etag, cache_control="no-store")
 
     @app.get("/api/v1/rooms/{room}/qr.png")
     async def get_room_qr(room: int, request: Request) -> Response:
@@ -6497,8 +6713,19 @@ def create_app(
     async def internal_get_analytics(request: Request) -> JSONResponse:
         if not _verify_internal_token(request, runtime):
             return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        summary = runtime.analytics.summary()
+        summary["telemetry"] = runtime.build_live_telemetry()
         return JSONResponse(
-            content=runtime.analytics.summary(),
+            content=summary,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/v1/internal/telemetry")
+    async def internal_get_telemetry(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        return JSONResponse(
+            content=runtime.build_live_telemetry(),
             headers={"Cache-Control": "no-store"},
         )
 
@@ -7307,6 +7534,12 @@ def create_app(
                             ok=False,
                             reason=f"HTTP {st}",
                         )
+                    runtime.telemetry.record_error(
+                        source="hls-proxy",
+                        status_code=st,
+                        message=f"Upstream HLS returned HTTP {st}.",
+                        url_or_host=entry.url,
+                    )
                     return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {st}.")
                 if entry.catalog_url:
                     runtime.catalog_validator.record_live_outcome(entry.catalog_url, ok=True)
@@ -7345,6 +7578,12 @@ def create_app(
                     content_type="application/vnd.apple.mpegurl",
                     expires_at=time.monotonic() + runtime.hls_ram_cache.manifest_ttl_seconds,
                 )
+                # Background HLS prefetch: pre-load 1st VOD segment or latest live segment into RAM
+                if runtime.enable_hls_prefetch and "#EXTINF:" in rewritten:
+                    seg_matches = re.findall(r"/api/v1/hls/([A-Za-z0-9_-]+)\.(ts|m4s|mp4|aac)", rewritten)
+                    if seg_matches:
+                        pick_tok, pick_ext = seg_matches[0] if "#EXT-X-ENDLIST" in rewritten else seg_matches[-1]
+                        runtime.schedule_hls_segment_prefetch(pick_tok, pick_ext)
                 return asset, None
 
             cached_m3u8, err_m3u8, from_cache_m = await runtime.hls_ram_cache.get_or_fetch(
@@ -7729,10 +7968,17 @@ def create_app(
                 runtime.settings,
                 error_message=f"{exc}\n{exc.stderr}",
             )
+            redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
             runtime.catalog_validator.record_live_outcome(
                 u,
                 ok=False,
-                reason=redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED",
+                reason=redacted_exc,
+            )
+            runtime.telemetry.record_error(
+                source=f"resolver:{relay_source}",
+                status_code=502,
+                message=redacted_exc,
+                url_or_host=u,
             )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 

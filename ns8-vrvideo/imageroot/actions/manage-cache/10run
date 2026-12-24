@@ -13,7 +13,7 @@ STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
 TOKEN_FILE = STATE_DATA_DIR / ".internal-token"
 
 VALID_ACTIONS = ("status", "clear")
-VALID_SCOPES = ("transcode", "resolver", "all_non_validator")
+VALID_SCOPES = ("transcode", "resolver", "all_non_validator", "errors")
 DEFAULT_SCOPE = "all_non_validator"
 
 

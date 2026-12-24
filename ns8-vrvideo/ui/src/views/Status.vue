@@ -523,6 +523,262 @@
       </cv-column>
     </cv-row>
 
+    <!-- live server telemetry, cache savings, latency percentiles & upstream error feed -->
+    <cv-row v-if="telemetry">
+      <cv-column class="page-subtitle rooms-header-row">
+        <div class="val-header-title-wrap">
+          <h4>{{ $t("status.tel_title") }}</h4>
+          <span
+            class="room-pill"
+            :class="
+              telemetry.live.offloadFactor > 1.2 ? 'tel-pill-ok' : 'idle'
+            "
+          >
+            {{
+              $t("status.tel_offload_pill", {
+                factor: telemetry.live.offloadFactor,
+                pct: formatPercent(telemetry.live.bandwidthSavedPct),
+              })
+            }}
+          </span>
+        </div>
+        <NsButton
+          kind="ghost"
+          size="small"
+          :icon="Renew20"
+          :loading="loading.getAnalytics"
+          :disabled="loading.getAnalytics"
+          @click="getAnalytics"
+        >
+          {{ $t("status.analytics_refresh") }}
+        </NsButton>
+      </cv-column>
+    </cv-row>
+    <cv-row v-if="telemetry">
+      <cv-column>
+        <cv-tile light>
+          <div class="analytics-grid">
+            <div class="analytics-kpi">
+              <div class="analytics-kpi-label">
+                {{ $t("status.tel_throughput_label") }}
+              </div>
+              <div class="analytics-kpi-value">
+                {{ telemetry.live.egressMbps }} Mbit/s
+              </div>
+              <div class="analytics-kpi-sub">
+                {{
+                  $t("status.tel_throughput_sub", {
+                    egress: formatBytes(telemetry.live.totalEgressBytes),
+                    saved: formatBytes(telemetry.live.totalSavedBytes),
+                  })
+                }}
+              </div>
+            </div>
+            <div class="analytics-kpi">
+              <div class="analytics-kpi-label">
+                {{ $t("status.tel_active_label") }}
+              </div>
+              <div class="analytics-kpi-value">
+                {{ telemetry.live.activeStreams }}
+              </div>
+              <div class="analytics-kpi-sub">
+                {{
+                  $t("status.tel_active_sub", {
+                    sse: telemetry.live.sseClients,
+                    radioCh: telemetry.caches.radioFanout.activeChannels,
+                    radioSubs: telemetry.caches.radioFanout.subscribers,
+                    ffmpeg:
+                      telemetry.live.activeTranscodes +
+                      telemetry.live.activeProgramMixers,
+                  })
+                }}
+              </div>
+            </div>
+            <div
+              class="analytics-kpi"
+              :class="{ 'kpi-warn': telemetry.live.errorRate5mPct > 5 }"
+            >
+              <div class="analytics-kpi-label">
+                {{ $t("status.tel_requests_label") }}
+              </div>
+              <div class="analytics-kpi-value">
+                {{ telemetry.live.requestsPerMin }} /min
+              </div>
+              <div class="analytics-kpi-sub">
+                {{
+                  $t("status.tel_requests_sub", {
+                    ok: telemetry.statusCounts["2xx"],
+                    notMod: telemetry.statusCounts["304"],
+                    err5xx: telemetry.statusCounts["5xx"],
+                    errPct: formatPercent(telemetry.live.errorRate5mPct),
+                  })
+                }}
+              </div>
+            </div>
+            <div
+              class="analytics-kpi"
+              :class="{
+                'kpi-warn': telemetry.system.eventLoopLagMax5mMs > 100,
+              }"
+            >
+              <div class="analytics-kpi-label">
+                {{ $t("status.tel_system_label") }}
+              </div>
+              <div class="analytics-kpi-value">
+                {{
+                  telemetry.system.memoryBytes > 0
+                    ? formatBytes(telemetry.system.memoryBytes)
+                    : telemetry.system.cpuPercent + "%"
+                }}
+              </div>
+              <div class="analytics-kpi-sub">
+                {{
+                  $t("status.tel_system_sub", {
+                    cpu: telemetry.system.cpuPercent,
+                    lag: telemetry.system.eventLoopLagMs,
+                    lagMax: telemetry.system.eventLoopLagMax5mMs,
+                    fds: telemetry.system.openFds,
+                    uptime: formatDurationShort(telemetry.system.uptimeSeconds),
+                  })
+                }}
+              </div>
+            </div>
+          </div>
+
+          <div class="analytics-grid mg-top-sm">
+            <div class="analytics-kpi">
+              <div class="analytics-kpi-label">
+                {{ $t("status.tel_hls_cache_label") }}
+              </div>
+              <div class="analytics-kpi-value">
+                {{ formatPercent(telemetry.caches.hls.hitRatePct) }}
+              </div>
+              <div class="analytics-kpi-sub">
+                {{
+                  $t("status.tel_hls_cache_sub", {
+                    ram: formatBytes(telemetry.caches.hls.bytes),
+                    coalesced: telemetry.caches.hls.coalesced,
+                    saved: formatBytes(telemetry.caches.hls.bytesSaved),
+                  })
+                }}
+              </div>
+            </div>
+            <div class="analytics-kpi">
+              <div class="analytics-kpi-label">
+                {{ $t("status.tel_vod_cache_label") }}
+              </div>
+              <div class="analytics-kpi-value">
+                {{ formatPercent(telemetry.caches.vodRange.hitRatePct) }}
+              </div>
+              <div class="analytics-kpi-sub">
+                {{
+                  $t("status.tel_vod_cache_sub", {
+                    ram: formatBytes(telemetry.caches.vodRange.bytes),
+                    entries: telemetry.caches.vodRange.entries,
+                    saved: formatBytes(telemetry.caches.vodRange.bytesSaved),
+                  })
+                }}
+              </div>
+            </div>
+            <div class="analytics-kpi">
+              <div class="analytics-kpi-label">
+                {{ $t("status.tel_dns_json_label") }}
+              </div>
+              <div class="analytics-kpi-value">
+                {{ formatPercent(telemetry.caches.dns.hitRatePct) }}
+              </div>
+              <div class="analytics-kpi-sub">
+                {{
+                  $t("status.tel_dns_json_sub", {
+                    dnsHosts: telemetry.caches.dns.entries,
+                    jsonPct: formatPercent(telemetry.caches.json.hitRatePct),
+                    probes: telemetry.caches.probeEntries,
+                  })
+                }}
+              </div>
+            </div>
+            <div class="analytics-kpi">
+              <div class="analytics-kpi-label">
+                {{ $t("status.tel_latency_label") }}
+              </div>
+              <div class="tel-latency-list">
+                <div
+                  v-for="row in telemetryLatencyRows"
+                  :key="row.key"
+                  class="tel-latency-row"
+                >
+                  <span>{{ row.label }}</span>
+                  <span class="tel-latency-val"
+                    >p50 {{ row.p50Ms }}ms · p95 {{ row.p95Ms }}ms</span
+                  >
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tel-errors-section">
+            <div class="tel-errors-header">
+              <div class="val-header-title-wrap">
+                <span class="analytics-sources-label">{{
+                  $t("status.tel_errors_title")
+                }}</span>
+                <span
+                  class="room-pill"
+                  :class="
+                    telemetry.recentErrors.length > 0
+                      ? 'tel-pill-err'
+                      : 'tel-pill-ok'
+                  "
+                >
+                  {{
+                    telemetry.recentErrors.length > 0
+                      ? telemetry.recentErrors.length
+                      : $t("status.tel_errors_none_pill")
+                  }}
+                </span>
+              </div>
+              <NsButton
+                v-if="telemetry.recentErrors.length > 0"
+                kind="ghost"
+                size="small"
+                :icon="TrashCan20"
+                :loading="loading.cacheClear && cacheClearScope === 'errors'"
+                :disabled="loading.cacheClear || loading.getAnalytics"
+                @click="clearTelemetryErrors"
+              >
+                {{ $t("status.tel_errors_clear_btn") }}
+              </NsButton>
+            </div>
+            <p
+              v-if="telemetry.recentErrors.length === 0"
+              class="hint-text tel-errors-empty"
+            >
+              {{ $t("status.tel_errors_empty") }}
+            </p>
+            <div v-else class="tel-errors-list">
+              <div
+                v-for="(errItem, idx) in telemetry.recentErrors"
+                :key="idx"
+                class="tel-error-item"
+              >
+                <span class="room-pill tel-pill-err"
+                  >HTTP {{ errItem.statusCode }}</span
+                >
+                <span class="room-pill label">{{ errItem.source }}</span>
+                <span v-if="errItem.host" class="tel-error-host">{{
+                  errItem.host
+                }}</span>
+                <span class="tel-error-msg">{{ errItem.message }}</span>
+                <span class="tel-error-meta">
+                  ×{{ errItem.count }} · {{ formatRelativeUnix(errItem.lastSeenUnix) }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </cv-tile>
+      </cv-column>
+    </cv-row>
+
     <!-- catalog & web radio validator -->
     <cv-row>
       <cv-column class="page-subtitle rooms-header-row">
@@ -995,6 +1251,16 @@
             {{
               $t("status.cache_total_pill", {
                 size: formatBytes(cache.totalBytes),
+              })
+            }}
+          </span>
+          <span
+            v-if="cache.ramTotalBytes > 0"
+            class="room-pill tel-pill-ok"
+          >
+            {{
+              $t("status.cache_ram_pill", {
+                size: formatBytes(cache.ramTotalBytes),
               })
             }}
           </span>
@@ -1725,7 +1991,12 @@ export default {
         serverListsBytes: 0,
         validatorCacheBytes: 0,
         totalBytes: 0,
+        hlsRamBytes: 0,
+        vodRangeBytes: 0,
+        localSegBytes: 0,
+        ramTotalBytes: 0,
       },
+      telemetry: null,
       validator: {
         total: 0,
         passed: 0,
@@ -1867,6 +2138,30 @@ export default {
         }
       }
       return items;
+    },
+    telemetryLatencyRows() {
+      const lat =
+        this.telemetry &&
+        this.telemetry.latency &&
+        typeof this.telemetry.latency === "object"
+          ? this.telemetry.latency
+          : {};
+      const groups = [
+        { key: "hls_proxy", label: "HLS Proxy" },
+        { key: "media_resolve", label: "Resolve" },
+        { key: "transcode", label: "Transcode" },
+        { key: "catalog_api", label: "API / Cat" },
+      ];
+      return groups.map((g) => {
+        const entry = lat[g.key] || {};
+        return {
+          key: g.key,
+          label: g.label,
+          p50Ms: Number(entry.p50Ms || 0) || 0,
+          p95Ms: Number(entry.p95Ms || 0) || 0,
+          count5m: Number(entry.count5m || 0) || 0,
+        };
+      });
     },
     customMaintenanceExpireOption() {
       const val = String(this.maintenanceForm.autoExpireMinutes || "30");
@@ -2253,6 +2548,9 @@ export default {
         src.totalBytes !== undefined && src.totalBytes !== null
           ? Math.max(0, Number(src.totalBytes) || 0)
           : computedTotal;
+      const hlsRamBytes = Math.max(0, Number(src.hlsRamBytes || 0) || 0);
+      const vodRangeBytes = Math.max(0, Number(src.vodRangeBytes || 0) || 0);
+      const localSegBytes = Math.max(0, Number(src.localSegBytes || 0) || 0);
       this.cache = {
         transcodeBytes,
         transcodeFiles,
@@ -2261,6 +2559,10 @@ export default {
         serverListsBytes,
         validatorCacheBytes,
         totalBytes,
+        hlsRamBytes,
+        vodRangeBytes,
+        localSegBytes,
+        ramTotalBytes: hlsRamBytes + vodRangeBytes + localSegBytes,
       };
       this.cacheLoaded = true;
     },
@@ -2273,9 +2575,12 @@ export default {
     },
     async clearCache(scope = "all_non_validator") {
       if (this.loading.cacheClear) return;
-      const cleanScope = ["transcode", "resolver", "all_non_validator"].includes(
-        scope
-      )
+      const cleanScope = [
+        "transcode",
+        "resolver",
+        "all_non_validator",
+        "errors",
+      ].includes(scope)
         ? scope
         : "all_non_validator";
       this.cacheClearScope = cleanScope;
@@ -2283,6 +2588,9 @@ export default {
         { action: "clear", scope: cleanScope },
         { isStatus: false, silent: false }
       );
+    },
+    async clearTelemetryErrors() {
+      await this.clearCache("errors");
     },
     async runCacheTask(payload, options = {}) {
       const isStatus = Boolean(options.isStatus);
@@ -2338,11 +2646,21 @@ export default {
           if (!isStatus) {
             const cleared =
               out.cleared && typeof out.cleared === "object" ? out.cleared : {};
-            this.cacheFeedback = this.$t("status.cache_cleared_feedback", {
-              files: Math.max(0, Number(cleared.transcodeFiles || 0) || 0),
-              size: this.formatBytes(cleared.transcodeBytes || 0),
-              entries: Math.max(0, Number(cleared.resolverEntries || 0) || 0),
-            });
+            if (payload && payload.scope === "errors") {
+              if (this.telemetry && typeof this.telemetry === "object") {
+                this.telemetry = Object.assign({}, this.telemetry, {
+                  recentErrors: [],
+                  recentErrorCount: 0,
+                });
+              }
+              this.getAnalytics();
+            } else {
+              this.cacheFeedback = this.$t("status.cache_cleared_feedback", {
+                files: Math.max(0, Number(cleared.transcodeFiles || 0) || 0),
+                size: this.formatBytes(cleared.transcodeBytes || 0),
+                entries: Math.max(0, Number(cleared.resolverEntries || 0) || 0),
+              });
+            }
           }
         }
       );
@@ -2826,6 +3144,10 @@ export default {
         ytdlpErrorRatePct: Number(out.ytdlpErrorRatePct || 0) || 0,
         sources: Object.assign(emptyAnalyticsSources(), out.sources || {}),
       };
+      this.telemetry =
+        out.telemetry && typeof out.telemetry === "object"
+          ? out.telemetry
+          : null;
       if (out.ok === false && out.offline) {
         this.analyticsOfflineMessage =
           out.error || this.$t("status.analytics_offline");
@@ -2836,6 +3158,12 @@ export default {
     formatRoomDisplay(roomId) {
       const n = Math.max(1, Number(roomId || 0) + 1);
       return "Room " + (n < 10 ? "0" + n : String(n));
+    },
+    formatRelativeUnix(unixSec) {
+      const ts = Number(unixSec || 0);
+      if (!Number.isFinite(ts) || ts <= 0) return "-";
+      const age = Math.max(0, Math.round(Date.now() / 1000 - ts));
+      return this.$t("status.tel_ago", { time: this.formatDurationShort(age) });
     },
     formatDurationShort(totalSeconds) {
       const secs = Math.max(0, Math.round(Number(totalSeconds) || 0));
@@ -3959,5 +4287,90 @@ export default {
 .cache-preserve-note {
   margin-top: $spacing-03;
   margin-bottom: 0;
+}
+
+.tel-pill-ok {
+  background: #198038;
+  color: #ffffff;
+}
+
+.tel-pill-err {
+  background: #da1e28;
+  color: #ffffff;
+}
+
+.tel-latency-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  font-size: 0.78rem;
+}
+
+.tel-latency-row {
+  display: flex;
+  justify-content: space-between;
+  gap: $spacing-02;
+  color: #c6c6c6;
+}
+
+.tel-latency-val {
+  font-family: monospace;
+  color: #f4f4f4;
+}
+
+.tel-errors-section {
+  margin-top: $spacing-04;
+  padding-top: $spacing-03;
+  border-top: 1px solid #393939;
+}
+
+.tel-errors-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+  margin-bottom: $spacing-02;
+}
+
+.tel-errors-empty {
+  margin: 0;
+}
+
+.tel-errors-list {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-02;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.tel-error-item {
+  display: flex;
+  align-items: center;
+  gap: $spacing-02;
+  flex-wrap: wrap;
+  padding: $spacing-02 $spacing-03;
+  background: #161616;
+  border-left: 3px solid #da1e28;
+  font-size: 0.82rem;
+}
+
+.tel-error-host {
+  font-family: monospace;
+  color: #78a9ff;
+}
+
+.tel-error-msg {
+  color: #f4f4f4;
+  flex: 1 1 220px;
+  word-break: break-word;
+}
+
+.tel-error-meta {
+  color: #c6c6c6;
+  font-size: 0.76rem;
+  white-space: nowrap;
 }
 </style>

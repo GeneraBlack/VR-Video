@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import json
 import logging
@@ -637,14 +638,16 @@ class VodRangeBlockCache:
 class _SerializedJsonEntry:
     fingerprint: Any
     raw_bytes: bytes
+    gzip_bytes: bytes | None
     etag: str
 
 
 class SerializedJsonCache:
-    """Caches compact UTF-8 JSON bytes + strong ETag keyed by cheap immutable payload fingerprints."""
+    """Caches compact UTF-8 JSON bytes + pre-compressed gzip bytes + strong ETag."""
 
-    def __init__(self, *, max_entries: int = 256) -> None:
+    def __init__(self, *, max_entries: int = 256, gzip_min_bytes: int = 1024) -> None:
         self._max_entries = max(16, int(max_entries))
+        self._gzip_min_bytes = max(256, int(gzip_min_bytes))
         self._entries: OrderedDict[str, _SerializedJsonEntry] = OrderedDict()
         self.hits: int = 0
         self.misses: int = 0
@@ -655,11 +658,20 @@ class SerializedJsonCache:
         fingerprint: Any,
         build_payload: Callable[[], Any],
     ) -> tuple[bytes, str, bool]:
+        raw_bytes, _gz, etag, from_cache = self.get_or_serialize_with_gzip(key, fingerprint, build_payload)
+        return raw_bytes, etag, from_cache
+
+    def get_or_serialize_with_gzip(
+        self,
+        key: str,
+        fingerprint: Any,
+        build_payload: Callable[[], Any],
+    ) -> tuple[bytes, bytes | None, str, bool]:
         entry = self._entries.get(key)
         if entry is not None and entry.fingerprint == fingerprint:
             self._entries.move_to_end(key)
             self.hits += 1
-            return entry.raw_bytes, entry.etag, True
+            return entry.raw_bytes, entry.gzip_bytes, entry.etag, True
 
         self.misses += 1
         payload = build_payload()
@@ -669,16 +681,18 @@ class SerializedJsonCache:
             allow_nan=False,
             separators=(",", ":"),
         ).encode("utf-8")
+        gz_bytes = gzip.compress(raw_bytes, compresslevel=5) if len(raw_bytes) >= self._gzip_min_bytes else None
         etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:20]}"'
         self._entries[key] = _SerializedJsonEntry(
             fingerprint=fingerprint,
             raw_bytes=raw_bytes,
+            gzip_bytes=gz_bytes,
             etag=etag,
         )
         self._entries.move_to_end(key)
         while len(self._entries) > self._max_entries:
             self._entries.popitem(last=False)
-        return raw_bytes, etag, False
+        return raw_bytes, gz_bytes, etag, False
 
     def clear(self) -> int:
         count = len(self._entries)

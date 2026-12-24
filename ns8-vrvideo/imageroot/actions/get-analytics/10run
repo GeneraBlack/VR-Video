@@ -47,6 +47,7 @@ def _empty_response(error: str = "", offline: bool = True) -> dict:
         "cacheHitRatePct": 0.0,
         "ytdlpErrorRatePct": 0.0,
         "sources": dict(EMPTY_SOURCES),
+        "telemetry": None,
     }
 
 
@@ -137,6 +138,7 @@ def main() -> int:
     except (TypeError, ValueError):
         err_pct = 0.0
 
+    telemetry_payload = payload.get("telemetry") if isinstance(payload.get("telemetry"), dict) else None
     result = {
         "ok": True,
         "offline": False,
@@ -145,6 +147,7 @@ def main() -> int:
         "cacheHitRatePct": round(cache_hit_pct, 1),
         "ytdlpErrorRatePct": round(err_pct, 1),
         "sources": _merge_sources(payload.get("sources")),
+        "telemetry": telemetry_payload,
     }
     _emit(result)
     return 0

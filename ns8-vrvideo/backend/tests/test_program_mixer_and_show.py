@@ -119,7 +119,7 @@ def test_server_settings_program_mixer_defaults_and_bounds() -> None:
     with pytest.raises(Exception):
         ServerSettings(maxProgramMixerRooms=5)
 
-    cfg = RemoteConfigPayload(serverVersion="2.14.0")
+    cfg = RemoteConfigPayload(serverVersion="2.15.0")
     assert cfg.programMixerEnabled is True
     assert cfg.maxProgramMixerRooms == 2
 
