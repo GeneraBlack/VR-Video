@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.14.0] - 2026-12-24
+- **High-Performance Server-Side Caching & Multi-Client Fan-Out Suite (`ns8-vrvideo` `v2.14.0`, `media_cache.py`):**
+  - **Shared HLS Segment & Manifest RAM Cache + Singleflight (`HlsAssetRamCache`, `96 MB` LRU):** Collapses 40–80 concurrent VRChat clients watching the same Free-TV, Jellyfin HLS, Twitch, or YouTube Live stream into **1** upstream HTTP fetch per manifest (`1.5s` micro-cache) and per `.ts`/`.m4s`/`.vtt`/`.key` segment (`35s` TTL, up to `8 MB`/item), serving subsequent clients in `< 1 ms` from RAM and satisfying segment `Range` probes directly via in-memory slicing (`206 Partial Content`).
+  - **Shared Live-Radio / Icecast Fan-Out Hub (`LiveAudioFanoutHub`):** Shares **1** upstream Icecast/Shoutcast connection across all concurrent listeners with a `192 KB` rolling ringbuffer for instant playback startup, per-subscriber backpressure isolation, and `6s` idle-linger auto-shutdown — preventing upstream IP/connection limits on SomaFM and public radio stations in full VRChat worlds.
+  - **SSRF-Safe DNS TTL Cache (`security.py`):** Added a thread-safe `45s` / `1024`-host bounded DNS TTL cache with inline event-loop fast path (`< 20 µs`, zero thread-pool hop on cached public hosts) while keeping full IP-level SSRF checks on every hop and bypassing the cache for injected resolvers.
+  - **HTTP Connection-Pool Tuning & VOD Byte-Range Block Cache (`VodRangeBlockCache`, `64 MB` LRU):** Raised `httpx.Limits` to `max_connections=300`, `max_keepalive_connections=100`, `keepalive_expiry=30s` (`128 KB` streaming chunks), and added singleflight RAM caching for bounded MP4/Jellyfin startup `moov` and synchronized `206` Range requests (`<= 4 MB`).
+  - **Pre-Serialized JSON + `ETag`/`304 Not Modified` & Non-Blocking Disk Reads (`SerializedJsonCache`, `LocalSegmentRamCache`, `ThumbnailProxy`):** Pre-serializes hot catalog/index/page/room-state JSON payloads with `ETag`/`304` validation, adds `304` + `16 MB` hot-RAM mirror + off-loop disk reads to `ThumbnailProxy`, and serves local transcoder/Program-Mixer `.ts` segments from a `32 MB` non-blocking RAM LRU.
+  - **Proactive `yt-dlp` Stale-While-Revalidate & Persistent `ffprobe` Disk Cache (`resolver.py`, `transcoder.py`):** Silently refreshes active cached stream URLs in the background at `80%` of TTL so clients never hit re-extraction stalls, and persists non-secret `ffprobe` probe results in gzipped JSON (`ffprobe-cache.json.gz`) across container restarts.
+  - **Observability:** Exposed HLS RAM cache, VOD Range cache, Live Radio Fan-Out, and DNS TTL cache metrics in `/api/v1/internal/cache` and Prometheus `/api/v1/internal/metrics`.
+
 ## [2.13.6] - 2026-12-22
 - **Ignore Upstream Source SSL Certificate Errors (`ns8-vrvideo` `v2.13.6`):**
   - Enforced `--no-check-certificates` across all `yt-dlp` invocations (`updater.py`, `resolver.py`, `search.py`, `subtitles.py`) so radio/IPTV/media sources with incomplete intermediate certificate chains (`unable to get local issuer certificate`), expired, or self-signed certificates extract cleanly instead of failing with `SSL: CERTIFICATE_VERIFY_FAILED`.

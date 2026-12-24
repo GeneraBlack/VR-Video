@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import tempfile
@@ -525,9 +527,13 @@ class TranscodeManager:
         ffmpeg_path: str | None = "auto",
         max_job_runtime_seconds: float = DEFAULT_MAX_JOB_RUNTIME_SECONDS,
         live_idle_timeout_seconds: float = LIVE_RESTREAM_IDLE_TIMEOUT_SECONDS,
+        probe_cache_path: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.work_dir = work_dir or (Path(tempfile.gettempdir()) / "vrvideo-transcode")
+        self._probe_cache_path: Path | None = probe_cache_path
+        self._last_probe_flush_mono: float = 0.0
+        self._probe_cache_dirty: bool = False
         self._max_concurrent = max(
             MIN_CONCURRENT_TRANSCODES,
             min(int(max_concurrent_transcodes), MAX_CONCURRENT_TRANSCODES),
@@ -566,6 +572,133 @@ class TranscodeManager:
 
     def clear_probe_cache(self) -> None:
         self._probe_cache.clear()
+        self._probe_cache_dirty = False
+        if self._probe_cache_path is not None:
+            try:
+                self._probe_cache_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _is_persistable_probe_key(key: str) -> bool:
+        low = (key or "").lower()
+        return not any(
+            secret in low
+            for secret in ("api_key=", "apikey=", "x-emby-token", "x-plex-token", "password=", "token=")
+        )
+
+    def load_probe_cache_from_disk(self) -> int:
+        """Load non-expired persisted ffprobe results from gzipped JSON on startup."""
+        path = self._probe_cache_path
+        if path is None or not path.is_file():
+            return 0
+        try:
+            with gzip.open(path, "rb") as gz:
+                payload = json.loads(gz.read().decode("utf-8"))
+        except (OSError, ValueError, EOFError):
+            return 0
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            return 0
+        raw_entries = payload.get("entries")
+        if not isinstance(raw_entries, dict):
+            return 0
+        now_unix = time.time()
+        now_mono = self._clock()
+        loaded = 0
+        for key, item in raw_entries.items():
+            if not isinstance(key, str) or not isinstance(item, dict):
+                continue
+            try:
+                exp_unix = float(item.get("exp") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            remaining = exp_unix - now_unix
+            if remaining <= 5.0:
+                continue
+            raw_streams = item.get("as")
+            tracks: list[AudioTrackInfo] = []
+            if isinstance(raw_streams, list):
+                for st in raw_streams:
+                    if isinstance(st, dict) and isinstance(st.get("i"), int):
+                        tracks.append(
+                            AudioTrackInfo(
+                                index=int(st["i"]),
+                                codec=str(st.get("c") or ""),
+                                lang=str(st.get("l") or ""),
+                                is_default=bool(st.get("d")),
+                            )
+                        )
+            probe = MediaProbeResult(
+                container=str(item.get("ct") or ""),
+                video_codec=str(item.get("vc") or ""),
+                video_profile=str(item.get("vp") or ""),
+                pix_fmt=str(item.get("pf") or ""),
+                width=int(item.get("w") or 0),
+                height=int(item.get("h") or 0),
+                audio_codec=str(item.get("ac") or ""),
+                audio_channels=int(item.get("ch") or 0),
+                duration=float(item.get("dur") or 0.0),
+                audio_streams=tuple(tracks),
+            )
+            self._probe_cache[key] = (now_mono + min(remaining, self._probe_ttl_seconds), probe)
+            loaded += 1
+        self._prune_probe_cache(now_mono)
+        return loaded
+
+    def save_probe_cache_to_disk(self, *, force: bool = False) -> bool:
+        """Atomically persist non-secret ffprobe entries to gzipped JSON with debounce."""
+        path = self._probe_cache_path
+        if path is None or (not force and not self._probe_cache_dirty):
+            return False
+        now_mono = self._clock()
+        if not force and (now_mono - self._last_probe_flush_mono) < 15.0:
+            return False
+        self._prune_probe_cache(now_mono)
+        now_unix = time.time()
+        serialized: dict[str, dict[str, Any]] = {}
+        for key, (exp_mono, probe) in self._probe_cache.items():
+            if exp_mono <= now_mono or not self._is_persistable_probe_key(key):
+                continue
+            serialized[key] = {
+                "exp": round(now_unix + (exp_mono - now_mono), 1),
+                "ct": probe.container,
+                "vc": probe.video_codec,
+                "vp": probe.video_profile,
+                "pf": probe.pix_fmt,
+                "w": probe.width,
+                "h": probe.height,
+                "ac": probe.audio_codec,
+                "ch": probe.audio_channels,
+                "dur": round(probe.duration, 2),
+                "as": [
+                    {"i": a.index, "c": a.codec, "l": a.lang, "d": int(a.is_default)}
+                    for a in probe.audio_streams
+                ],
+            }
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-ffprobe-", suffix=".json.gz")
+            try:
+                with os.fdopen(fd, "wb") as raw_h:
+                    with gzip.GzipFile(fileobj=raw_h, mode="wb", compresslevel=6) as gz:
+                        gz.write(
+                            json.dumps(
+                                {"version": 1, "entries": serialized},
+                                separators=(",", ":"),
+                                ensure_ascii=False,
+                            ).encode("utf-8")
+                        )
+                os.replace(tmp_name, path)
+            except Exception:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+                raise
+            self._probe_cache_dirty = False
+            self._last_probe_flush_mono = now_mono
+            return True
+        except OSError as exc:
+            logger.debug("Failed to persist ffprobe disk cache: %s", exc)
+            return False
 
     def _prune_probe_cache(self, now: float) -> None:
         expired = [k for k, (exp, _) in self._probe_cache.items() if exp <= now]
@@ -636,6 +769,8 @@ class TranscodeManager:
             self._prune_probe_cache(self._clock())
             self._probe_cache[cache_key] = (self._clock() + self._probe_ttl_seconds, parsed)
             self._probe_cache.move_to_end(cache_key)
+            self._probe_cache_dirty = True
+            self.save_probe_cache_to_disk(force=False)
             return parsed
 
         task = asyncio.create_task(_run())
@@ -1648,7 +1783,8 @@ class TranscodeManager:
         return candidate
 
     async def shutdown(self) -> None:
-        """Cleanly terminate all running ffmpeg processes and await reapers."""
+        """Cleanly terminate all running ffmpeg processes, flush probe cache, and await reapers."""
+        self.save_probe_cache_to_disk(force=True)
         procs = list(self._active_procs.values())
         for proc in procs:
             if proc.returncode is None:

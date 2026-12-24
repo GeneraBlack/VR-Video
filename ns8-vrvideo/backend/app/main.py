@@ -98,6 +98,19 @@ from .live_ingest import (
     LiveIngestError,
     live_content_type_for_filename,
 )
+from .media_cache import (
+    CachedHlsAsset,
+    CachedVodChunk,
+    HlsAssetRamCache,
+    LiveAudioFanoutHub,
+    LiveFanoutOpenError,
+    LocalSegmentRamCache,
+    SerializedJsonCache,
+    VodRangeBlockCache,
+    auth_headers_fingerprint,
+    matches_if_none_match,
+    parse_single_byte_range,
+)
 from .models import (
     DEFAULT_MAINTENANCE_MESSAGE,
     CommunitySubmission,
@@ -179,7 +192,12 @@ from .rooms import (
 )
 from .scheduler import EventScheduler, ScheduleEntry, ScheduleError
 from .search import LiveSearchService, redact_api_key, sanitize_search_query
-from .security import UnsafeUrlError, validate_external_url_async
+from .security import (
+    UnsafeUrlError,
+    clear_dns_cache,
+    get_dns_cache_stats,
+    validate_external_url_async,
+)
 from .server_lists import SERVER_LISTS_CACHE_FILENAME, ServerListManager, parse_playlist_catalog
 from .spotify_bridge import (
     SpotifyBridgeError,
@@ -353,7 +371,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.13.6 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.14.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -893,6 +911,7 @@ class AppRuntime:
             max_concurrent_transcodes=self.settings.maxConcurrentTranscodes,
             dns_resolver=self.resolver._dns_resolver,
             resolve_dns=self.resolver._resolve_dns,
+            probe_cache_path=self.store.data_dir / "ffprobe-cache.json.gz",
         )
         self.catalog_validator = catalog_validator or CatalogSourceValidator(
             self.store,
@@ -916,6 +935,11 @@ class AppRuntime:
         )
         self.server_list_manager.set_validator(self.catalog_validator)
         self.hls_proxy = hls_proxy or HlsProxyStore()
+        self.hls_ram_cache = HlsAssetRamCache()
+        self.live_audio_hub = LiveAudioFanoutHub()
+        self.vod_range_cache = VodRangeBlockCache()
+        self.json_cache = SerializedJsonCache()
+        self.local_seg_cache = LocalSegmentRamCache()
         self.spotify_bridge = spotify_bridge or SpotifyBridgeService(
             http_client=http_client,
             dns_resolver=self.resolver._dns_resolver,
@@ -1300,6 +1324,11 @@ class AppRuntime:
                 self.search_service.clear_cache()
                 self.spotify_bridge.clear_cache()
                 self.transcode_manager.clear_probe_cache()
+                self.hls_ram_cache.clear()
+                self.vod_range_cache.clear()
+                self.local_seg_cache.clear()
+                self.json_cache.clear()
+                clear_dns_cache()
 
             if scope == "all_non_validator":
                 self.thumbnail_proxy.clear_cache()
@@ -1315,6 +1344,12 @@ class AppRuntime:
         server_lists_bytes = self._safe_file_size(server_lists_cache_path)
         validator_cache_bytes = self._safe_file_size(validator_cache_path)
         total_bytes = transcode_bytes + radio_cache_bytes + server_lists_bytes + validator_cache_bytes
+        hls_stats = self.hls_ram_cache.stats()
+        vod_stats = self.vod_range_cache.stats()
+        local_seg_stats = self.local_seg_cache.stats()
+        radio_hub_stats = self.live_audio_hub.stats()
+        dns_stats = get_dns_cache_stats()
+        json_stats = self.json_cache.stats()
 
         return {
             "ok": True,
@@ -1327,6 +1362,21 @@ class AppRuntime:
             "serverListsBytes": server_lists_bytes,
             "validatorCacheBytes": validator_cache_bytes,
             "totalBytes": total_bytes,
+            "hlsRamBytes": hls_stats["bytes"],
+            "hlsRamEntries": hls_stats["entries"],
+            "hlsRamHits": hls_stats["hits"],
+            "hlsRamCoalesced": hls_stats["coalesced"],
+            "vodRangeBytes": vod_stats["bytes"],
+            "vodRangeEntries": vod_stats["entries"],
+            "vodRangeHits": vod_stats["hits"],
+            "localSegBytes": local_seg_stats["bytes"],
+            "radioFanoutChannels": radio_hub_stats["activeChannels"],
+            "radioFanoutSharedJoins": radio_hub_stats["sharedJoins"],
+            "dnsCacheEntries": dns_stats["entries"],
+            "dnsCacheHits": dns_stats["hits"],
+            "probeCacheEntries": len(self.transcode_manager._probe_cache),
+            "jsonCacheEntries": json_stats["entries"],
+            "jsonCacheHits": json_stats["hits"],
             "cleared": {
                 "transcodeBytes": cleared_transcode_bytes,
                 "transcodeFiles": cleared_transcode_files,
@@ -1351,6 +1401,11 @@ class AppRuntime:
         last7 = analytics_summary.get("last7Days", {})
         resolves_total = int(last7.get("totalResolves", 0) or 0)
         cache_hits_total = int(last7.get("cacheHits", 0) or 0)
+
+        hls_stats = self.hls_ram_cache.stats()
+        vod_stats = self.vod_range_cache.stats()
+        radio_hub_stats = self.live_audio_hub.stats()
+        dns_stats = get_dns_cache_stats()
 
         lines = [
             "# HELP vrvideo_rooms_active Number of rooms with active queued items.",
@@ -1377,6 +1432,24 @@ class AppRuntime:
             "# HELP vrvideo_analytics_cache_hits_total Total resolver cache hits recorded in the retention window.",
             "# TYPE vrvideo_analytics_cache_hits_total counter",
             f"vrvideo_analytics_cache_hits_total {cache_hits_total}",
+            "# HELP vrvideo_hls_cache_hits_total Total shared HLS RAM cache hits (including singleflight coalesced hits).",
+            "# TYPE vrvideo_hls_cache_hits_total counter",
+            f"vrvideo_hls_cache_hits_total {hls_stats['hits']}",
+            "# HELP vrvideo_hls_cache_bytes Current RAM bytes stored in the shared HLS cache.",
+            "# TYPE vrvideo_hls_cache_bytes gauge",
+            f"vrvideo_hls_cache_bytes {hls_stats['bytes']}",
+            "# HELP vrvideo_vod_cache_hits_total Total shared VOD Range block cache hits.",
+            "# TYPE vrvideo_vod_cache_hits_total counter",
+            f"vrvideo_vod_cache_hits_total {vod_stats['hits']}",
+            "# HELP vrvideo_radio_fanout_channels Active shared live-audio upstream fan-out channels.",
+            "# TYPE vrvideo_radio_fanout_channels gauge",
+            f"vrvideo_radio_fanout_channels {radio_hub_stats['activeChannels']}",
+            "# HELP vrvideo_radio_fanout_shared_joins_total Total clients attached to an already-open live-audio upstream.",
+            "# TYPE vrvideo_radio_fanout_shared_joins_total counter",
+            f"vrvideo_radio_fanout_shared_joins_total {radio_hub_stats['sharedJoins']}",
+            "# HELP vrvideo_dns_cache_hits_total Total SSRF DNS TTL cache hits.",
+            "# TYPE vrvideo_dns_cache_hits_total counter",
+            f"vrvideo_dns_cache_hits_total {dns_stats['hits']}",
         ]
         return "\n".join(lines) + "\n"
 
@@ -1517,12 +1590,17 @@ class AppRuntime:
         self._init_internal_token()
         if self._http_client is None:
             # Never auto-follow redirects — every redirect hop is SSRF-validated manually.
-            # Always send a browser-standard User-Agent and ignore upstream source TLS cert errors
-            # (many radio/IPTV/self-hosted Jellyfin servers have incomplete intermediate chains or self-signed certs).
+            # Always send a browser-standard User-Agent, ignore upstream source TLS cert errors,
+            # and tune connection pooling for 40-80 concurrent VRChat clients per world.
             self._http_client = httpx.AsyncClient(
                 follow_redirects=False,
                 verify=False,
                 timeout=httpx.Timeout(20.0, read=60.0),
+                limits=httpx.Limits(
+                    max_connections=300,
+                    max_keepalive_connections=100,
+                    keepalive_expiry=30.0,
+                ),
                 headers={"User-Agent": DEFAULT_RELAY_USER_AGENT},
             )
         self.resolver.set_http_client(self._http_client)
@@ -1534,6 +1612,7 @@ class AppRuntime:
         self.subtitle_manager.set_http_client(self._http_client)
         self.spotify_bridge.set_http_client(self._http_client)
         self.webhook_dispatcher.set_http_client(self._http_client)
+        self.transcode_manager.load_probe_cache_from_disk()
         self.catalog_validator.load_from_disk()
         await self.reload_from_disk(use_disk_cache=True)
         if self.enable_background_tasks:
@@ -1794,6 +1873,7 @@ class AppRuntime:
         self.flush_community_play_counts(force=True)
         self.analytics.flush(force=True)
         self.catalog_validator.flush_to_disk(force=False)
+        await self.live_audio_hub.shutdown()
         await self.webhook_dispatcher.shutdown()
         await self.program_mixer.shutdown()
         await self.transcode_manager.shutdown()
@@ -2288,6 +2368,207 @@ async def _proxy_stream_response(
     if range_header and not head_only:
         req_headers["Range"] = range_header
 
+    auth_fp = auth_headers_fingerprint(req_headers)
+
+    # 1. Shared Live-Audio Fan-Out Hub: collapse N concurrent VRChat listeners (SomaFM/Icecast/Shoutcast)
+    # onto ONE upstream TCP/TLS stream with an instant-start ringbuffer.
+    if not head_only and resolved.is_live and resolved.media_type == "audio" and not range_header:
+        fanout_key = (resolved.stream_url, auth_fp)
+        if runtime.live_audio_hub.has_capacity(fanout_key):
+            async def _open_live_upstream() -> tuple[httpx.Response, str]:
+                up_resp, _furl, up_err = await _fetch_upstream_with_redirects(
+                    client,
+                    resolved.stream_url,
+                    method="GET",
+                    headers=req_headers,
+                    runtime=runtime,
+                    platform=platform,
+                    stream=True,
+                    enforce_allowlist=True,
+                )
+                if up_err is not None:
+                    if catalog_url and up_err.status_code >= 500:
+                        runtime.catalog_validator.record_live_outcome(
+                            catalog_url,
+                            ok=False,
+                            reason="UPSTREAM_UNAVAILABLE",
+                        )
+                    raise LiveFanoutOpenError(up_err)
+                assert up_resp is not None
+                if up_resp.status_code not in (200, 206):
+                    st = up_resp.status_code
+                    await up_resp.aclose()
+                    if raise_on_stale and st in (403, 404, 410):
+                        raise _UpstreamStaleError(st)
+                    if catalog_url and st in (404, 410, 500, 502, 503, 504):
+                        runtime.catalog_validator.record_live_outcome(
+                            catalog_url,
+                            ok=False,
+                            reason=f"HTTP {st}",
+                        )
+                    raise LiveFanoutOpenError(
+                        _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {st}.")
+                    )
+                if catalog_url:
+                    runtime.catalog_validator.record_live_outcome(catalog_url, ok=True)
+                ct = _sanitize_proxy_content_type(up_resp.headers.get("content-type"), resolved.content_type)
+                return up_resp, ct
+
+            try:
+                safe_ct, live_iter = await runtime.live_audio_hub.subscribe(fanout_key, _open_live_upstream)
+                return StreamingResponse(
+                    live_iter,
+                    status_code=200,
+                    media_type=safe_ct,
+                    headers={
+                        "Cache-Control": "no-store",
+                        "X-VRVideo-Media-Type": resolved.media_type,
+                        "X-Content-Type-Options": "nosniff",
+                        "Content-Security-Policy": "default-src 'none'; sandbox",
+                        "X-VRVideo-Fanout": "1",
+                    },
+                )
+            except LiveFanoutOpenError as exc:
+                return exc.response
+
+    # 2. Shared VOD Byte-Range Block Cache + Singleflight: collapses simultaneous MP4/Jellyfin moov &
+    # startup Range requests across 40+ clients onto ONE upstream read served from RAM.
+    if (
+        not head_only
+        and not resolved.is_live
+        and range_header
+        and runtime.vod_range_cache.is_cacheable_range_request(range_header)
+    ):
+        vod_key = (resolved.stream_url, range_header.strip(), auth_fp)
+
+        async def _fetch_vod_range() -> tuple[CachedVodChunk | None, Response | None]:
+            up_resp, _furl, up_err = await _fetch_upstream_with_redirects(
+                client,
+                resolved.stream_url,
+                method="GET",
+                headers=req_headers,
+                runtime=runtime,
+                platform=platform,
+                stream=True,
+                enforce_allowlist=True,
+            )
+            if up_err is not None:
+                if catalog_url and up_err.status_code >= 500:
+                    runtime.catalog_validator.record_live_outcome(
+                        catalog_url,
+                        ok=False,
+                        reason="UPSTREAM_UNAVAILABLE",
+                    )
+                return None, up_err
+            assert up_resp is not None
+            if up_resp.status_code not in (200, 206):
+                st = up_resp.status_code
+                await up_resp.aclose()
+                if raise_on_stale and st in (403, 404, 410):
+                    raise _UpstreamStaleError(st)
+                if catalog_url and st in (404, 410, 500, 502, 503, 504):
+                    runtime.catalog_validator.record_live_outcome(
+                        catalog_url,
+                        ok=False,
+                        reason=f"HTTP {st}",
+                    )
+                return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {st}.")
+
+            if catalog_url:
+                runtime.catalog_validator.record_live_outcome(catalog_url, ok=True)
+
+            safe_ct_vod = _sanitize_proxy_content_type(up_resp.headers.get("content-type"), resolved.content_type)
+            has_enc = bool(up_resp.headers.get("content-encoding"))
+            cl_str = (up_resp.headers.get("content-length") or "").strip()
+            declared_len = int(cl_str) if cl_str.isdigit() else 0
+            cap = (
+                runtime.vod_range_cache.max_entry_bytes
+                if up_resp.status_code == 206
+                else runtime.vod_range_cache.max_full_entry_bytes
+            )
+            if has_enc or (declared_len > cap) or (up_resp.status_code == 200 and declared_len == 0):
+                # Too large or unknown length -> stream directly without RAM buffering
+                passthrough_headers: dict[str, str] = {
+                    "Cache-Control": "no-store",
+                    "X-VRVideo-Media-Type": resolved.media_type,
+                    "X-Content-Type-Options": "nosniff",
+                    "Content-Security-Policy": "default-src 'none'; sandbox",
+                }
+                for h in ("content-range", "accept-ranges"):
+                    val = up_resp.headers.get(h)
+                    if val:
+                        passthrough_headers[h.title()] = val
+                if not has_enc and declared_len > 0:
+                    passthrough_headers["Content-Length"] = str(declared_len)
+
+                async def _pt_iter() -> AsyncIterator[bytes]:
+                    try:
+                        async for ch in up_resp.aiter_bytes(chunk_size=131072):
+                            yield ch
+                    finally:
+                        await up_resp.aclose()
+
+                return None, StreamingResponse(
+                    _pt_iter(),
+                    status_code=up_resp.status_code,
+                    media_type=safe_ct_vod,
+                    headers=passthrough_headers,
+                )
+
+            buf: list[bytes] = []
+            total = 0
+            overflow = False
+            try:
+                async for ch in up_resp.aiter_bytes(chunk_size=65536):
+                    total += len(ch)
+                    if total > cap:
+                        overflow = True
+                        break
+                    buf.append(ch)
+            finally:
+                if not overflow:
+                    await up_resp.aclose()
+
+            if overflow:
+                await up_resp.aclose()
+                return None, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream Range payload exceeded limit.")
+
+            cached_chunk = CachedVodChunk(
+                data=b"".join(buf),
+                status_code=up_resp.status_code,
+                content_type=safe_ct_vod,
+                content_range=up_resp.headers.get("content-range") or "",
+                accept_ranges=up_resp.headers.get("accept-ranges") or ("bytes" if up_resp.status_code == 206 else ""),
+                expires_at=time.monotonic() + runtime.vod_range_cache.ttl_seconds,
+            )
+            return cached_chunk, None
+
+        cached_chunk, passthrough_resp, from_cache = await runtime.vod_range_cache.get_or_fetch(
+            vod_key,
+            _fetch_vod_range,
+        )
+        if passthrough_resp is not None:
+            return passthrough_resp
+        assert cached_chunk is not None
+        vod_headers: dict[str, str] = {
+            "Cache-Control": "no-store",
+            "X-VRVideo-Media-Type": resolved.media_type,
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Content-Length": str(len(cached_chunk.data)),
+            "X-VRVideo-Cache": "HIT" if from_cache else "MISS",
+        }
+        if cached_chunk.content_range:
+            vod_headers["Content-Range"] = cached_chunk.content_range
+        if cached_chunk.accept_ranges:
+            vod_headers["Accept-Ranges"] = cached_chunk.accept_ranges
+        return Response(
+            content=cached_chunk.data,
+            status_code=cached_chunk.status_code,
+            media_type=cached_chunk.content_type,
+            headers=vod_headers,
+        )
+
     method: Literal["GET", "HEAD"] = "HEAD" if head_only else "GET"
     upstream_resp, _final_url, err_resp = await _fetch_upstream_with_redirects(
         client,
@@ -2426,7 +2707,7 @@ async def _proxy_stream_response(
 
     async def body_iter() -> AsyncIterator[bytes]:
         try:
-            async for chunk in upstream_resp.aiter_bytes(chunk_size=65536):
+            async for chunk in upstream_resp.aiter_bytes(chunk_size=131072):
                 yield chunk
         finally:
             await upstream_resp.aclose()
@@ -3379,25 +3660,43 @@ def create_app(
         )
 
     @app.get("/api/v1/catalog.json")
-    async def get_catalog() -> JSONResponse:
-        return JSONResponse(
-            content=runtime.catalog_manager.catalog.model_dump(mode="json"),
-            headers={"Cache-Control": "public, max-age=30"},
+    async def get_catalog(request: Request) -> Response:
+        cat_obj = runtime.catalog_manager.catalog
+        raw_bytes, etag, _ = runtime.json_cache.get_or_serialize(
+            "catalog.json",
+            (id(cat_obj), getattr(cat_obj, "revision", 0), getattr(cat_obj, "updatedAt", "")),
+            lambda: cat_obj.model_dump(mode="json"),
         )
+        headers = {"Cache-Control": "public, max-age=30", "ETag": etag}
+        if matches_if_none_match(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=headers)
+        return Response(content=raw_bytes, media_type="application/json", headers=headers)
 
     @app.get("/api/v1/server-lists/index.json")
-    async def get_server_lists_index() -> JSONResponse:
-        return JSONResponse(
-            content=runtime.server_list_manager.index.model_dump(mode="json"),
-            headers={"Cache-Control": "public, max-age=30"},
+    async def get_server_lists_index(request: Request) -> Response:
+        idx_obj = runtime.server_list_manager.index
+        raw_bytes, etag, _ = runtime.json_cache.get_or_serialize(
+            "server-lists/index.json",
+            (id(idx_obj), getattr(idx_obj, "revision", 0), getattr(idx_obj, "updatedAt", "")),
+            lambda: idx_obj.model_dump(mode="json"),
         )
+        headers = {"Cache-Control": "public, max-age=30", "ETag": etag}
+        if matches_if_none_match(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=headers)
+        return Response(content=raw_bytes, media_type="application/json", headers=headers)
 
     @app.get("/api/v1/server-lists/search-index.json")
-    async def get_server_lists_search_index() -> JSONResponse:
-        return JSONResponse(
-            content=runtime.server_list_manager.search_index.model_dump(mode="json"),
-            headers={"Cache-Control": "public, max-age=30"},
+    async def get_server_lists_search_index(request: Request) -> Response:
+        si_obj = runtime.server_list_manager.search_index
+        raw_bytes, etag, _ = runtime.json_cache.get_or_serialize(
+            "server-lists/search-index.json",
+            (id(si_obj), getattr(si_obj, "revision", 0), getattr(si_obj, "totalItems", 0)),
+            lambda: si_obj.model_dump(mode="json"),
         )
+        headers = {"Cache-Control": "public, max-age=30", "ETag": etag}
+        if matches_if_none_match(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=headers)
+        return Response(content=raw_bytes, media_type="application/json", headers=headers)
 
     @app.get("/api/v1/server-lists/catalog")
     async def get_server_lists_web_catalog(
@@ -3428,7 +3727,7 @@ def create_app(
         )
 
     @app.get("/api/v1/server-lists/p/{page}.json")
-    async def get_server_lists_page(page: int) -> JSONResponse:
+    async def get_server_lists_page(page: int, request: Request) -> Response:
         if page < 0 or page >= MAX_SERVER_LIST_PAGES:
             return _error_response(
                 404,
@@ -3436,10 +3735,16 @@ def create_app(
                 f"Server list page {page} is out of valid range 0..{MAX_SERVER_LIST_PAGES - 1}.",
                 details={"page": page},
             )
-        return JSONResponse(
-            content=runtime.server_list_manager.get_page(page).model_dump(mode="json"),
-            headers={"Cache-Control": "public, max-age=30"},
+        idx_obj = runtime.server_list_manager.index
+        raw_bytes, etag, _ = runtime.json_cache.get_or_serialize(
+            f"server-lists/p/{page}.json",
+            (page, id(idx_obj), getattr(idx_obj, "revision", 0), getattr(idx_obj, "updatedAt", "")),
+            lambda: runtime.server_list_manager.get_page(page).model_dump(mode="json"),
         )
+        headers = {"Cache-Control": "public, max-age=30", "ETag": etag}
+        if matches_if_none_match(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=headers)
+        return Response(content=raw_bytes, media_type="application/json", headers=headers)
 
     @app.api_route("/api/v1/s/{platform}/{slot}", methods=["GET", "HEAD"])
     async def resolve_server_list_media(
@@ -3556,7 +3861,7 @@ def create_app(
     # ------------------------------------------------------------------
 
     @app.get("/api/v1/thumb/{slot}.jpg")
-    async def get_catalog_thumbnail(slot: int) -> Response:
+    async def get_catalog_thumbnail(slot: int, request: Request) -> Response:
         if slot < 0 or slot >= MAX_SLOTS:
             return _error_response(404, "SLOT_NOT_FOUND", f"Slot {slot} is out of valid range 0..{MAX_SLOTS - 1}.")
         target = runtime.catalog_manager.get_slot(slot)
@@ -3571,18 +3876,21 @@ def create_app(
         except ThumbnailError as exc:
             code: ErrorCode = "INVALID_URL" if exc.status_code in (400, 413, 415) else "UPSTREAM_UNAVAILABLE"
             return _error_response(exc.status_code, code, str(exc))
+        headers = {
+            "Cache-Control": "public, max-age=3600",
+            "ETag": res.etag,
+            "X-Content-Type-Options": "nosniff",
+        }
+        if matches_if_none_match(request.headers.get("if-none-match"), res.etag):
+            return Response(status_code=304, headers=headers)
         return Response(
             content=res.data,
             media_type=res.content_type,
-            headers={
-                "Cache-Control": "public, max-age=3600",
-                "ETag": res.etag,
-                "X-Content-Type-Options": "nosniff",
-            },
+            headers=headers,
         )
 
     @app.get("/api/v1/server-lists/thumb/{slot}.jpg")
-    async def get_server_list_thumbnail(slot: int) -> Response:
+    async def get_server_list_thumbnail(slot: int, request: Request) -> Response:
         if slot < 0 or slot >= MAX_SERVER_LIST_SLOTS:
             return _error_response(
                 404,
@@ -3601,14 +3909,17 @@ def create_app(
         except ThumbnailError as exc:
             code: ErrorCode = "INVALID_URL" if exc.status_code in (400, 413, 415) else "UPSTREAM_UNAVAILABLE"
             return _error_response(exc.status_code, code, str(exc))
+        headers = {
+            "Cache-Control": "public, max-age=3600",
+            "ETag": res.etag,
+            "X-Content-Type-Options": "nosniff",
+        }
+        if matches_if_none_match(request.headers.get("if-none-match"), res.etag):
+            return Response(status_code=304, headers=headers)
         return Response(
             content=res.data,
             media_type=res.content_type,
-            headers={
-                "Cache-Control": "public, max-age=3600",
-                "ETag": res.etag,
-                "X-Content-Type-Options": "nosniff",
-            },
+            headers=headers,
         )
 
     # ------------------------------------------------------------------
@@ -4254,8 +4565,9 @@ def create_app(
     @app.get("/api/v1/rooms/{room}/state.json")
     async def get_room_state(
         room: int,
+        request: Request,
         peek: bool = Query(default=False),
-    ) -> JSONResponse:
+    ) -> Response:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
         runtime.sync_room_auto_dj_defaults()
@@ -4263,7 +4575,39 @@ def create_app(
             state = runtime.get_room_state(room, mark_polled=not peek)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        return JSONResponse(content=state, headers={"Cache-Control": "no-store"})
+        fp = (
+            room,
+            state.get("revision"),
+            state.get("updatedAt"),
+            state.get("activeItemSeq"),
+            state.get("latestReactionSeq"),
+            state.get("cueSeq"),
+            state.get("transportSeq"),
+            state.get("reactionsEnabled"),
+            state.get("roomShutdown"),
+            state.get("roomShutdownReason"),
+            state.get("autoDjEnabled"),
+            state.get("autoDjUrl"),
+            state.get("autoDjTitle"),
+            state.get("programMixerEnabled"),
+            state.get("programMixerUrl"),
+            state.get("brandingVersion"),
+            state.get("brandingMode"),
+            bool(state.get("maintenanceActive")),
+            state.get("maintenanceMessage"),
+            state.get("maintenanceStartedAtUnix"),
+            state.get("maintenanceExpiresAtUnix"),
+            len(state.get("items") or ()),
+        )
+        raw_bytes, etag, _ = runtime.json_cache.get_or_serialize(
+            f"rooms/{room}/state.json",
+            fp,
+            lambda: state,
+        )
+        headers = {"Cache-Control": "no-store", "ETag": etag}
+        if matches_if_none_match(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=headers)
+        return Response(content=raw_bytes, media_type="application/json", headers=headers)
 
     @app.get("/api/v1/rooms/{room}/qr.png")
     async def get_room_qr(room: int, request: Request) -> Response:
@@ -5463,7 +5807,7 @@ def create_app(
                 return _error_response(404, "SLOT_NOT_FOUND", "Program mixer segment not found.")
             return Response(status_code=200, media_type="video/mp2t", headers=headers)
         try:
-            data = seg_path.read_bytes()
+            data = await runtime.local_seg_cache.read_segment(seg_path)
         except OSError:
             return _error_response(404, "SLOT_NOT_FOUND", "Program mixer segment not found.")
         headers["Content-Length"] = str(len(data))
@@ -6877,7 +7221,8 @@ def create_app(
         }
         if is_playlist:
             try:
-                raw_text = file_path.read_bytes().decode("utf-8-sig", errors="replace")
+                raw_bytes_pl = await asyncio.to_thread(file_path.read_bytes)
+                raw_text = raw_bytes_pl.decode("utf-8-sig", errors="replace")
             except OSError:
                 return _error_response(404, "SLOT_NOT_FOUND", "Transcoded HLS asset is no longer available.")
             base_dir_url = f"{_get_public_base_url(request)}/api/v1/transcode/{job_key}/"
@@ -6889,12 +7234,13 @@ def create_app(
 
         if request.method == "HEAD":
             try:
-                headers["Content-Length"] = str(file_path.stat().st_size)
+                st = await asyncio.to_thread(file_path.stat)
+                headers["Content-Length"] = str(st.st_size)
             except OSError:
                 return _error_response(404, "SLOT_NOT_FOUND", "Transcoded HLS asset is no longer available.")
             return Response(status_code=200, media_type=media_type, headers=headers)
         try:
-            data = file_path.read_bytes()
+            data = await runtime.local_seg_cache.read_segment(file_path)
         except OSError:
             return _error_response(404, "SLOT_NOT_FOUND", "Transcoded HLS asset is no longer available.")
         headers["Content-Length"] = str(len(data))
@@ -6921,10 +7267,254 @@ def create_app(
 
         head_only = request.method == "HEAD"
         req_headers = _build_upstream_proxy_headers(entry.headers)
+        range_header = ""
         if ext_low != "m3u8" and not head_only:
-            range_header = request.headers.get("range")
+            range_header = (request.headers.get("range") or "").strip()
             if range_header:
                 req_headers["Range"] = range_header
+
+        # Fast-path shared HLS RAM cache + singleflight for GET requests (collapses 40+ clients -> 1 upstream fetch)
+        if not head_only and ext_low == "m3u8":
+            public_base = _get_public_base_url(request)
+            m3u8_key = ("m3u8", entry.token, public_base)
+
+            async def _fetch_m3u8_cached() -> tuple[CachedHlsAsset | None, Response | None]:
+                up_resp, f_url, up_err = await _fetch_upstream_with_redirects(
+                    client,
+                    entry.url,
+                    method="GET",
+                    headers=req_headers,
+                    runtime=runtime,
+                    platform=entry.platform,
+                    stream=True,
+                    enforce_allowlist=False,
+                )
+                if up_err is not None:
+                    if entry.catalog_url and up_err.status_code >= 500:
+                        runtime.catalog_validator.record_live_outcome(
+                            entry.catalog_url,
+                            ok=False,
+                            reason="UPSTREAM_UNAVAILABLE",
+                        )
+                    return None, up_err
+                assert up_resp is not None
+                if up_resp.status_code not in (200, 206):
+                    st = up_resp.status_code
+                    await up_resp.aclose()
+                    if entry.catalog_url and st in (404, 410, 500, 502, 503, 504):
+                        runtime.catalog_validator.record_live_outcome(
+                            entry.catalog_url,
+                            ok=False,
+                            reason=f"HTTP {st}",
+                        )
+                    return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {st}.")
+                if entry.catalog_url:
+                    runtime.catalog_validator.record_live_outcome(entry.catalog_url, ok=True)
+
+                chunks_m: list[bytes] = []
+                total_m = 0
+                try:
+                    async for ch in up_resp.aiter_bytes(chunk_size=32768):
+                        total_m += len(ch)
+                        if total_m > MAX_HLS_MANIFEST_BYTES:
+                            return None, _error_response(
+                                502,
+                                "UPSTREAM_UNAVAILABLE",
+                                "Upstream HLS manifest exceeds maximum allowed size.",
+                            )
+                        chunks_m.append(ch)
+                finally:
+                    await up_resp.aclose()
+
+                manifest_text = b"".join(chunks_m).decode("utf-8", errors="replace")
+                try:
+                    rewritten = rewrite_hls_manifest(
+                        manifest_text,
+                        base_url=f_url,
+                        public_base=public_base,
+                        store=runtime.hls_proxy,
+                        headers=entry.headers,
+                        platform=entry.platform,
+                        catalog_url=entry.catalog_url,
+                    )
+                except UnsafeUrlError as exc:
+                    return None, _error_response(400, "INVALID_URL", str(exc))
+
+                asset = CachedHlsAsset(
+                    data=rewritten.encode("utf-8"),
+                    content_type="application/vnd.apple.mpegurl",
+                    expires_at=time.monotonic() + runtime.hls_ram_cache.manifest_ttl_seconds,
+                )
+                return asset, None
+
+            cached_m3u8, err_m3u8, from_cache_m = await runtime.hls_ram_cache.get_or_fetch(
+                m3u8_key,
+                _fetch_m3u8_cached,
+            )
+            if err_m3u8 is not None:
+                return err_m3u8
+            assert cached_m3u8 is not None
+            return Response(
+                content=cached_m3u8.data,
+                media_type="application/vnd.apple.mpegurl",
+                headers={
+                    "Cache-Control": "no-store",
+                    "X-Content-Type-Options": "nosniff",
+                    "X-VRVideo-Cache": "HIT" if from_cache_m else "MISS",
+                },
+            )
+
+        if not head_only and ext_low != "m3u8":
+            seg_key = ("seg", entry.token, ext_low)
+            if range_header:
+                cached_full = runtime.hls_ram_cache.get(seg_key)
+                if cached_full is not None:
+                    span = parse_single_byte_range(range_header, len(cached_full.data))
+                    if span is not None:
+                        start_b, end_b = span
+                        sliced = cached_full.data[start_b : end_b + 1]
+                        runtime.hls_ram_cache.hits += 1
+                        runtime.hls_ram_cache.bytes_saved += len(sliced)
+                        return Response(
+                            content=sliced,
+                            status_code=206,
+                            media_type=cached_full.content_type,
+                            headers={
+                                "Cache-Control": "no-store",
+                                "X-Content-Type-Options": "nosniff",
+                                "Content-Security-Policy": "default-src 'none'; sandbox",
+                                "Accept-Ranges": "bytes",
+                                "Content-Range": f"bytes {start_b}-{end_b}/{len(cached_full.data)}",
+                                "Content-Length": str(len(sliced)),
+                                "X-VRVideo-Cache": "HIT",
+                            },
+                        )
+            else:
+                async def _fetch_seg_cached() -> tuple[CachedHlsAsset | None, Response | None]:
+                    up_resp, _f_url, up_err = await _fetch_upstream_with_redirects(
+                        client,
+                        entry.url,
+                        method="GET",
+                        headers=req_headers,
+                        runtime=runtime,
+                        platform=entry.platform,
+                        stream=True,
+                        enforce_allowlist=False,
+                    )
+                    if up_err is not None:
+                        if entry.catalog_url and up_err.status_code >= 500:
+                            runtime.catalog_validator.record_live_outcome(
+                                entry.catalog_url,
+                                ok=False,
+                                reason="UPSTREAM_UNAVAILABLE",
+                            )
+                        return None, up_err
+                    assert up_resp is not None
+                    if up_resp.status_code not in (200, 206):
+                        st = up_resp.status_code
+                        await up_resp.aclose()
+                        if entry.catalog_url and st in (404, 410, 500, 502, 503, 504):
+                            runtime.catalog_validator.record_live_outcome(
+                                entry.catalog_url,
+                                ok=False,
+                                reason=f"HTTP {st}",
+                            )
+                        return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {st}.")
+
+                    seg_ct = sanitize_hls_segment_content_type(up_resp.headers.get("content-type"), ext_low)
+                    has_enc = bool(up_resp.headers.get("content-encoding"))
+                    cl_s = (up_resp.headers.get("content-length") or "").strip()
+                    declared = int(cl_s) if cl_s.isdigit() else 0
+                    max_seg = runtime.hls_ram_cache.max_item_bytes
+                    if has_enc or (declared > max_seg):
+                        pt_headers: dict[str, str] = {
+                            "Cache-Control": "no-store",
+                            "X-Content-Type-Options": "nosniff",
+                            "Content-Security-Policy": "default-src 'none'; sandbox",
+                        }
+                        if not has_enc and declared > 0:
+                            pt_headers["Content-Length"] = str(declared)
+
+                        async def _big_seg_iter() -> AsyncIterator[bytes]:
+                            try:
+                                async for ch in up_resp.aiter_bytes(chunk_size=131072):
+                                    yield ch
+                            finally:
+                                await up_resp.aclose()
+
+                        return None, StreamingResponse(
+                            _big_seg_iter(),
+                            status_code=up_resp.status_code,
+                            media_type=seg_ct,
+                            headers=pt_headers,
+                        )
+
+                    seg_chunks: list[bytes] = []
+                    seg_total = 0
+                    overflowed = False
+                    try:
+                        async for ch in up_resp.aiter_bytes(chunk_size=65536):
+                            seg_total += len(ch)
+                            seg_chunks.append(ch)
+                            if seg_total > max_seg:
+                                overflowed = True
+                                break
+                    except Exception:
+                        await up_resp.aclose()
+                        return None, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream HLS segment stream failed.")
+
+                    if overflowed:
+                        # Stream prefix + remaining upstream bytes directly without dropping request
+                        async def _overflow_iter() -> AsyncIterator[bytes]:
+                            try:
+                                for prev in seg_chunks:
+                                    yield prev
+                                async for rest in up_resp.aiter_bytes(chunk_size=131072):
+                                    yield rest
+                            finally:
+                                await up_resp.aclose()
+
+                        return None, StreamingResponse(
+                            _overflow_iter(),
+                            status_code=up_resp.status_code,
+                            media_type=seg_ct,
+                            headers={
+                                "Cache-Control": "no-store",
+                                "X-Content-Type-Options": "nosniff",
+                                "Content-Security-Policy": "default-src 'none'; sandbox",
+                            },
+                        )
+
+                    await up_resp.aclose()
+                    asset = CachedHlsAsset(
+                        data=b"".join(seg_chunks),
+                        content_type=seg_ct,
+                        expires_at=time.monotonic() + runtime.hls_ram_cache.segment_ttl_seconds,
+                        status_code=up_resp.status_code,
+                        accept_ranges=up_resp.headers.get("accept-ranges") or "bytes",
+                    )
+                    return asset, None
+
+                cached_seg, passthrough_seg, from_cache_s = await runtime.hls_ram_cache.get_or_fetch(
+                    seg_key,
+                    _fetch_seg_cached,
+                )
+                if passthrough_seg is not None:
+                    return passthrough_seg
+                assert cached_seg is not None
+                return Response(
+                    content=cached_seg.data,
+                    status_code=cached_seg.status_code,
+                    media_type=cached_seg.content_type,
+                    headers={
+                        "Cache-Control": "no-store",
+                        "X-Content-Type-Options": "nosniff",
+                        "Content-Security-Policy": "default-src 'none'; sandbox",
+                        "Accept-Ranges": cached_seg.accept_ranges or "bytes",
+                        "Content-Length": str(len(cached_seg.data)),
+                        "X-VRVideo-Cache": "HIT" if from_cache_s else "MISS",
+                    },
+                )
 
         method: Literal["GET", "HEAD"] = "HEAD" if head_only else "GET"
         upstream_resp, final_url, err_resp = await _fetch_upstream_with_redirects(

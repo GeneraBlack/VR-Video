@@ -173,6 +173,9 @@ class ThumbnailProxy:
         self._clock = clock
         self._cache: OrderedDict[str, _CacheEntry] = OrderedDict()
         self._total_bytes: int = 0
+        self._hot_ram: OrderedDict[str, bytes] = OrderedDict()
+        self._hot_ram_bytes: int = 0
+        self._max_hot_ram_bytes: int = min(16 * 1024 * 1024, self._max_cache_bytes)
         self._inflight: dict[str, asyncio.Task[ThumbnailResult]] = {}
         self._convert_semaphore = asyncio.Semaphore(MAX_CONCURRENT_CONVERSIONS)
 
@@ -195,15 +198,34 @@ class ThumbnailProxy:
             if entry.file_path is not None:
                 entry.file_path.unlink(missing_ok=True)
         self._cache.clear()
+        self._hot_ram.clear()
+        self._hot_ram_bytes = 0
         self._total_bytes = 0
 
     def _evict_entry(self, key: str) -> None:
         entry = self._cache.pop(key, None)
+        ram_old = self._hot_ram.pop(key, None)
+        if ram_old is not None:
+            self._hot_ram_bytes = max(0, self._hot_ram_bytes - len(ram_old))
         if entry is None:
             return
         self._total_bytes = max(0, self._total_bytes - entry.size)
         if entry.file_path is not None:
             entry.file_path.unlink(missing_ok=True)
+
+    def _put_hot_ram(self, key: str, data: bytes) -> None:
+        size = len(data)
+        if size <= 0 or size > self._max_hot_ram_bytes:
+            return
+        old = self._hot_ram.pop(key, None)
+        if old is not None:
+            self._hot_ram_bytes = max(0, self._hot_ram_bytes - len(old))
+        while self._hot_ram and (self._hot_ram_bytes + size > self._max_hot_ram_bytes):
+            _, evicted = self._hot_ram.popitem(last=False)
+            self._hot_ram_bytes = max(0, self._hot_ram_bytes - len(evicted))
+        self._hot_ram[key] = data
+        self._hot_ram.move_to_end(key)
+        self._hot_ram_bytes += size
 
     def _prune_expired(self, now: float) -> None:
         expired = [k for k, v in self._cache.items() if v.expires_at <= now]
@@ -217,12 +239,67 @@ class ThumbnailProxy:
         if entry is None:
             return None
 
+        ram_hit = self._hot_ram.get(key)
+        if ram_hit is not None:
+            self._hot_ram.move_to_end(key)
+            self._cache.move_to_end(key)
+            return ThumbnailResult(
+                data=ram_hit,
+                content_type=entry.content_type,
+                converted=entry.converted,
+                from_cache=True,
+                etag=entry.etag,
+            )
+
         if entry.file_path is not None:
             try:
                 data = entry.file_path.read_bytes()
             except OSError:
                 self._evict_entry(key)
                 return None
+            self._put_hot_ram(key, data)
+        else:
+            data = entry.data
+            if data is None:
+                self._evict_entry(key)
+                return None
+
+        self._cache.move_to_end(key)
+        return ThumbnailResult(
+            data=data,
+            content_type=entry.content_type,
+            converted=entry.converted,
+            from_cache=True,
+            etag=entry.etag,
+        )
+
+    async def _get_cached_async(self, key: str) -> ThumbnailResult | None:
+        """Non-blocking cache lookup: serves hot RAM inline and offloads disk reads to a worker thread."""
+        now = self._clock()
+        self._prune_expired(now)
+        entry = self._cache.get(key)
+        if entry is None:
+            return None
+
+        ram_hit = self._hot_ram.get(key)
+        if ram_hit is not None:
+            self._hot_ram.move_to_end(key)
+            self._cache.move_to_end(key)
+            return ThumbnailResult(
+                data=ram_hit,
+                content_type=entry.content_type,
+                converted=entry.converted,
+                from_cache=True,
+                etag=entry.etag,
+            )
+
+        if entry.file_path is not None:
+            try:
+                data = await asyncio.to_thread(entry.file_path.read_bytes)
+            except OSError:
+                self._evict_entry(key)
+                return None
+            self._put_hot_ram(key, data)
         else:
             data = entry.data
             if data is None:
@@ -279,6 +356,7 @@ class ThumbnailProxy:
         )
         self._cache.move_to_end(key)
         self._total_bytes += size
+        self._put_hot_ram(key, result.data)
 
     async def fetch_thumbnail(
         self,
@@ -302,7 +380,7 @@ class ThumbnailProxy:
             raise ThumbnailError(str(exc), status_code=400) from exc
 
         cache_key = hashlib.sha256(validated.encode("utf-8")).hexdigest()
-        cached = self._get_cached(cache_key)
+        cached = await self._get_cached_async(cache_key)
         if cached is not None:
             return cached
 

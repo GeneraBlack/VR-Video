@@ -341,7 +341,7 @@ namespace VRVideoCore.Tests
                 "public Text statusSummaryText;",
                 "public Color defaultColorA = new Color(0.0f, 0.90f, 1.0f, 1.0f);",
                 "public Color defaultColorB = new Color(1.0f, 0.12f, 0.68f, 1.0f);",
-                "public string defaultEventTitle = \"VR-Video v2.13.6 Live Showcase\";",
+                "public string defaultEventTitle = \"VR-Video v2.14.0 Live Showcase\";",
                 "public string defaultEventTicker = \"Scan Web Remote QR to upload Logo, Poster, Banner, Colors & Venue Mode live in 60s!\";",
                 "public bool syncLightshowColors = true;",
                 "public bool syncLightshowPreset = true;",

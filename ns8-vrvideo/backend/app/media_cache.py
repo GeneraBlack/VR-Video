@@ -1,0 +1,747 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import re
+import time
+from collections import OrderedDict, deque
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+# Bounded server-side RAM cache budgets (designed for 512 MB - 2 GB NS8 containers)
+DEFAULT_HLS_RAM_CACHE_BYTES = 96 * 1024 * 1024  # 96 MB LRU for shared HLS manifests & segments
+DEFAULT_HLS_MAX_ITEM_BYTES = 8 * 1024 * 1024  # 8 MB cap per individual HLS asset
+DEFAULT_HLS_MANIFEST_TTL_SECONDS = 1.5  # Micro-cache collapsing multi-client manifest polls
+DEFAULT_HLS_SEGMENT_TTL_SECONDS = 35.0  # Covers VRChat multi-client join jitter & rebuffering
+
+DEFAULT_VOD_RANGE_CACHE_BYTES = 64 * 1024 * 1024  # 64 MB LRU for shared VOD Range/moov blocks
+DEFAULT_VOD_RANGE_MAX_ENTRY_BYTES = 4 * 1024 * 1024  # 4 MB max per cached Range response
+DEFAULT_VOD_FULL_MAX_ENTRY_BYTES = 2 * 1024 * 1024  # 2 MB max per cached full-file 200 VOD
+DEFAULT_VOD_RANGE_TTL_SECONDS = 180.0
+
+DEFAULT_LOCAL_SEG_CACHE_BYTES = 32 * 1024 * 1024  # 32 MB LRU for local transcoder / program-mixer .ts
+DEFAULT_LOCAL_SEG_MAX_ITEM_BYTES = 8 * 1024 * 1024
+
+DEFAULT_RADIO_MAX_CHANNELS = 64
+DEFAULT_RADIO_RING_BYTES = 192 * 1024  # ~12s of 128 kbps MP3 for instant client start
+DEFAULT_RADIO_SUBSCRIBER_QUEUE = 64
+DEFAULT_RADIO_IDLE_LINGER_SECONDS = 6.0
+DEFAULT_RADIO_CHUNK_BYTES = 16384
+
+_SINGLE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$", re.IGNORECASE)
+
+
+def auth_headers_fingerprint(headers: dict[str, str] | None) -> str:
+    """Compute a short privacy-safe scope tag for auth tokens so caches never mix credentials."""
+    if not headers:
+        return ""
+    tokens: list[str] = []
+    for k, v in sorted(headers.items(), key=lambda kv: kv[0].lower()):
+        kl = k.lower()
+        if kl in ("x-emby-token", "x-plex-token", "authorization") and v:
+            tokens.append(f"{kl}={v}")
+    if not tokens:
+        return ""
+    return hashlib.sha256("|".join(tokens).encode("utf-8")).hexdigest()[:16]
+
+
+def matches_if_none_match(header_value: str | None, etag: str) -> bool:
+    """Return True if an HTTP If-None-Match header matches `etag` (handles weak and multi-tag forms)."""
+    raw = (header_value or "").strip()
+    if not raw or not etag:
+        return False
+    clean_etag = etag.strip()
+    if not clean_etag.startswith('"'):
+        clean_etag = f'"{clean_etag}"'
+    weak_etag = f"W/{clean_etag}"
+    for part in raw.split(","):
+        tok = part.strip()
+        if tok == "*" or tok == clean_etag or tok == weak_etag:
+            return True
+        if tok.startswith("W/") and tok[2:].strip() == clean_etag:
+            return True
+    return False
+
+
+def parse_single_byte_range(range_header: str, total_size: int) -> tuple[int, int] | None:
+    """Parse a single HTTP byte range against `total_size`. Returns inclusive (start, end) or None."""
+    if total_size <= 0:
+        return None
+    m = _SINGLE_RANGE_RE.match((range_header or "").strip())
+    if not m:
+        return None
+    start_s, end_s = m.group(1), m.group(2)
+    if not start_s and not end_s:
+        return None
+    if not start_s:
+        # Suffix range: bytes=-N
+        suffix = int(end_s)
+        if suffix <= 0:
+            return None
+        start = max(0, total_size - suffix)
+        return start, total_size - 1
+    start = int(start_s)
+    if start >= total_size:
+        return None
+    if not end_s:
+        return start, total_size - 1
+    end = min(int(end_s), total_size - 1)
+    if end < start:
+        return None
+    return start, end
+
+
+# ---------------------------------------------------------------------------
+# 1. Shared HLS Segment & Manifest RAM Cache + Singleflight
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class CachedHlsAsset:
+    data: bytes
+    content_type: str
+    expires_at: float
+    status_code: int = 200
+    content_range: str = ""
+    accept_ranges: str = ""
+
+
+class HlsAssetRamCache:
+    """Bounded LRU RAM cache with singleflight coalescing for proxied HLS manifests and segments.
+
+    Collapses 40+ concurrent VRChat client requests for the same live/VOD HLS manifest or segment
+    into ONE upstream HTTP fetch, serving all peers from RAM in sub-millisecond latency.
+    """
+
+    def __init__(
+        self,
+        *,
+        max_bytes: int = DEFAULT_HLS_RAM_CACHE_BYTES,
+        max_item_bytes: int = DEFAULT_HLS_MAX_ITEM_BYTES,
+        manifest_ttl_seconds: float = DEFAULT_HLS_MANIFEST_TTL_SECONDS,
+        segment_ttl_seconds: float = DEFAULT_HLS_SEGMENT_TTL_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._max_bytes = max(1024 * 1024, int(max_bytes))
+        self._max_item_bytes = max(64 * 1024, int(max_item_bytes))
+        self.manifest_ttl_seconds = max(0.1, float(manifest_ttl_seconds))
+        self.segment_ttl_seconds = max(1.0, float(segment_ttl_seconds))
+        self._clock = clock
+
+        self._entries: OrderedDict[tuple[str, ...], CachedHlsAsset] = OrderedDict()
+        self._inflight: dict[tuple[str, ...], asyncio.Task[tuple[CachedHlsAsset | None, Any]]] = {}
+        self._total_bytes: int = 0
+        self.hits: int = 0
+        self.misses: int = 0
+        self.coalesced: int = 0
+        self.bytes_saved: int = 0
+
+    @property
+    def max_item_bytes(self) -> int:
+        return self._max_item_bytes
+
+    def _prune_expired(self, now: float) -> None:
+        expired = [k for k, v in self._entries.items() if v.expires_at <= now]
+        for k in expired:
+            entry = self._entries.pop(k, None)
+            if entry is not None:
+                self._total_bytes = max(0, self._total_bytes - len(entry.data))
+
+    def get(self, key: tuple[str, ...]) -> CachedHlsAsset | None:
+        now = self._clock()
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        if entry.expires_at <= now:
+            self._entries.pop(key, None)
+            self._total_bytes = max(0, self._total_bytes - len(entry.data))
+            return None
+        self._entries.move_to_end(key)
+        return entry
+
+    def put(self, key: tuple[str, ...], asset: CachedHlsAsset) -> bool:
+        size = len(asset.data)
+        if size <= 0 or size > self._max_item_bytes or size > self._max_bytes:
+            return False
+        now = self._clock()
+        self._prune_expired(now)
+        old = self._entries.pop(key, None)
+        if old is not None:
+            self._total_bytes = max(0, self._total_bytes - len(old.data))
+        while self._entries and (self._total_bytes + size > self._max_bytes):
+            _, evicted = self._entries.popitem(last=False)
+            self._total_bytes = max(0, self._total_bytes - len(evicted.data))
+        self._entries[key] = asset
+        self._entries.move_to_end(key)
+        self._total_bytes += size
+        return True
+
+    async def get_or_fetch(
+        self,
+        key: tuple[str, ...],
+        fetcher: Callable[[], Awaitable[tuple[CachedHlsAsset | None, Any]]],
+    ) -> tuple[CachedHlsAsset | None, Any, bool]:
+        """Return `(asset, error_or_passthrough, from_cache)` with singleflight deduplication."""
+        cached = self.get(key)
+        if cached is not None:
+            self.hits += 1
+            self.bytes_saved += len(cached.data)
+            return cached, None, True
+
+        existing = self._inflight.get(key)
+        if existing is not None:
+            self.coalesced += 1
+            asset, passthrough = await asyncio.shield(existing)
+            if asset is not None:
+                self.hits += 1
+                self.bytes_saved += len(asset.data)
+                return asset, None, True
+            if passthrough is not None and hasattr(passthrough, "body_iterator"):
+                # Never share a one-shot StreamingResponse iterator across waiters; fetch independently.
+                _, fresh_passthrough = await fetcher()
+                return None, fresh_passthrough, False
+            return None, passthrough, False
+
+        self.misses += 1
+
+        async def _run() -> tuple[CachedHlsAsset | None, Any]:
+            asset, passthrough = await fetcher()
+            if asset is not None:
+                self.put(key, asset)
+            return asset, passthrough
+
+        task = asyncio.create_task(_run())
+        self._inflight[key] = task
+        try:
+            asset, passthrough = await asyncio.shield(task)
+            return asset, passthrough, False
+        finally:
+            if self._inflight.get(key) is task:
+                self._inflight.pop(key, None)
+
+    def clear(self) -> int:
+        count = len(self._entries)
+        self._entries.clear()
+        self._total_bytes = 0
+        return count
+
+    def stats(self) -> dict[str, int]:
+        self._prune_expired(self._clock())
+        return {
+            "entries": len(self._entries),
+            "bytes": self._total_bytes,
+            "hits": self.hits,
+            "misses": self.misses,
+            "coalesced": self.coalesced,
+            "bytesSaved": self.bytes_saved,
+        }
+
+
+# ---------------------------------------------------------------------------
+# 2. Shared Live-Radio / Icecast Fan-Out Hub (1 Upstream -> N Clients)
+# ---------------------------------------------------------------------------
+
+
+class LiveFanoutOpenError(Exception):
+    """Wraps an HTTP error Response produced while opening the shared live upstream."""
+
+    def __init__(self, response: Any) -> None:
+        super().__init__("Live fan-out upstream open failed.")
+        self.response = response
+
+
+@dataclass
+class _LiveAudioChannel:
+    key: tuple[str, str]
+    content_type: str
+    ring: deque[bytes] = field(default_factory=deque)
+    ring_bytes: int = 0
+    subscribers: set[asyncio.Queue[bytes | None]] = field(default_factory=set)
+    pump_task: asyncio.Task[None] | None = None
+    linger_task: asyncio.Task[None] | None = None
+    ended: bool = False
+    created_at: float = field(default_factory=time.monotonic)
+
+
+class LiveAudioFanoutHub:
+    """Shares ONE upstream Icecast/Shoutcast connection across all concurrent listeners.
+
+    Prevents upstream IP/connection throttling in large VRChat worlds (40-80 players) and delivers
+    instant audio playback startup from a small rolling RAM ringbuffer (~192 KB).
+    """
+
+    def __init__(
+        self,
+        *,
+        max_channels: int = DEFAULT_RADIO_MAX_CHANNELS,
+        ring_buffer_bytes: int = DEFAULT_RADIO_RING_BYTES,
+        subscriber_queue_size: int = DEFAULT_RADIO_SUBSCRIBER_QUEUE,
+        idle_linger_seconds: float = DEFAULT_RADIO_IDLE_LINGER_SECONDS,
+        chunk_size: int = DEFAULT_RADIO_CHUNK_BYTES,
+    ) -> None:
+        self._max_channels = max(4, int(max_channels))
+        self._ring_buffer_bytes = max(16 * 1024, int(ring_buffer_bytes))
+        self._subscriber_queue_size = max(8, int(subscriber_queue_size))
+        self._idle_linger_seconds = max(0.1, float(idle_linger_seconds))
+        self._chunk_size = max(4096, int(chunk_size))
+
+        self._channels: dict[tuple[str, str], _LiveAudioChannel] = {}
+        self._opening: dict[tuple[str, str], asyncio.Task[_LiveAudioChannel]] = {}
+        self.upstream_opens: int = 0
+        self.shared_joins: int = 0
+
+    def has_capacity(self, key: tuple[str, str]) -> bool:
+        return key in self._channels or key in self._opening or len(self._channels) < self._max_channels
+
+    async def subscribe(
+        self,
+        key: tuple[str, str],
+        open_upstream: Callable[[], Awaitable[tuple[Any, str]]],
+    ) -> tuple[str, AsyncIterator[bytes]]:
+        """Attach a subscriber to a shared live audio channel, opening upstream once if needed."""
+        channel = self._channels.get(key)
+        joined_existing = False
+        if channel is not None and not channel.ended:
+            joined_existing = True
+        else:
+            existing_open = self._opening.get(key)
+            if existing_open is not None:
+                joined_existing = True
+                channel = await asyncio.shield(existing_open)
+            else:
+                task = asyncio.create_task(self._open_channel(key, open_upstream))
+                self._opening[key] = task
+                try:
+                    channel = await asyncio.shield(task)
+                finally:
+                    if self._opening.get(key) is task:
+                        self._opening.pop(key, None)
+
+        if channel.linger_task is not None and not channel.linger_task.done():
+            channel.linger_task.cancel()
+            channel.linger_task = None
+
+        if joined_existing:
+            self.shared_joins += 1
+
+        q: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=self._subscriber_queue_size)
+        for buffered in list(channel.ring):
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
+            try:
+                q.put_nowait(buffered)
+            except asyncio.QueueFull:
+                break
+
+        if channel.ended:
+            try:
+                q.put_nowait(None)
+            except asyncio.QueueFull:
+                pass
+        else:
+            channel.subscribers.add(q)
+
+        async def _iter() -> AsyncIterator[bytes]:
+            try:
+                while True:
+                    chunk = await q.get()
+                    if chunk is None:
+                        break
+                    yield chunk
+            finally:
+                channel.subscribers.discard(q)
+                if not channel.subscribers and not channel.ended:
+                    self._schedule_idle_close(channel)
+
+        return channel.content_type, _iter()
+
+    async def _open_channel(
+        self,
+        key: tuple[str, str],
+        open_upstream: Callable[[], Awaitable[tuple[Any, str]]],
+    ) -> _LiveAudioChannel:
+        upstream_resp, safe_ct = await open_upstream()
+        self.upstream_opens += 1
+        channel = _LiveAudioChannel(key=key, content_type=safe_ct)
+        self._channels[key] = channel
+        channel.pump_task = asyncio.create_task(self._pump_loop(channel, upstream_resp))
+        return channel
+
+    async def _pump_loop(self, channel: _LiveAudioChannel, upstream_resp: Any) -> None:
+        try:
+            async for chunk in upstream_resp.aiter_bytes(chunk_size=self._chunk_size):
+                if not chunk:
+                    continue
+                channel.ring.append(chunk)
+                channel.ring_bytes += len(chunk)
+                while channel.ring and channel.ring_bytes > self._ring_buffer_bytes:
+                    dropped = channel.ring.popleft()
+                    channel.ring_bytes = max(0, channel.ring_bytes - len(dropped))
+
+                for sub_q in list(channel.subscribers):
+                    if sub_q.full():
+                        try:
+                            sub_q.get_nowait()
+                        except asyncio.QueueEmpty:
+                            pass
+                    try:
+                        sub_q.put_nowait(chunk)
+                    except asyncio.QueueFull:
+                        pass
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.debug("Live audio fan-out upstream stopped for %s: %s", channel.key[0], exc)
+        finally:
+            channel.ended = True
+            if self._channels.get(channel.key) is channel:
+                self._channels.pop(channel.key, None)
+            if channel.linger_task is not None and not channel.linger_task.done():
+                channel.linger_task.cancel()
+                channel.linger_task = None
+            for sub_q in list(channel.subscribers):
+                if sub_q.full():
+                    try:
+                        sub_q.get_nowait()
+                    except asyncio.QueueEmpty:
+                        pass
+                try:
+                    sub_q.put_nowait(None)
+                except asyncio.QueueFull:
+                    pass
+            channel.subscribers.clear()
+            try:
+                await upstream_resp.aclose()
+            except Exception:
+                pass
+
+    def _schedule_idle_close(self, channel: _LiveAudioChannel) -> None:
+        if channel.linger_task is not None and not channel.linger_task.done():
+            return
+
+        async def _linger() -> None:
+            try:
+                await asyncio.sleep(self._idle_linger_seconds)
+                if not channel.subscribers and not channel.ended:
+                    if self._channels.get(channel.key) is channel:
+                        self._channels.pop(channel.key, None)
+                    if channel.pump_task is not None and not channel.pump_task.done():
+                        channel.pump_task.cancel()
+            except asyncio.CancelledError:
+                pass
+
+        channel.linger_task = asyncio.create_task(_linger())
+
+    async def shutdown(self) -> None:
+        tasks: list[asyncio.Task[Any]] = []
+        for ch in list(self._channels.values()):
+            ch.ended = True
+            if ch.linger_task is not None and not ch.linger_task.done():
+                ch.linger_task.cancel()
+                tasks.append(ch.linger_task)
+            if ch.pump_task is not None and not ch.pump_task.done():
+                ch.pump_task.cancel()
+                tasks.append(ch.pump_task)
+            for sub_q in list(ch.subscribers):
+                try:
+                    sub_q.put_nowait(None)
+                except asyncio.QueueFull:
+                    pass
+            ch.subscribers.clear()
+        self._channels.clear()
+        for open_task in list(self._opening.values()):
+            if not open_task.done():
+                open_task.cancel()
+                tasks.append(open_task)
+        self._opening.clear()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    def stats(self) -> dict[str, int]:
+        active = [ch for ch in self._channels.values() if not ch.ended]
+        return {
+            "activeChannels": len(active),
+            "subscribers": sum(len(ch.subscribers) for ch in active),
+            "ringBytes": sum(ch.ring_bytes for ch in active),
+            "upstreamOpens": self.upstream_opens,
+            "sharedJoins": self.shared_joins,
+        }
+
+
+# ---------------------------------------------------------------------------
+# 3. Direct VOD Range / Hot-Start Block Cache (MP4 moov + synchronized chunks)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class CachedVodChunk:
+    data: bytes
+    status_code: int
+    content_type: str
+    content_range: str
+    accept_ranges: str
+    expires_at: float
+
+
+class VodRangeBlockCache:
+    """Bounded LRU RAM cache + singleflight for bounded VOD Range requests (MP4/Jellyfin)."""
+
+    def __init__(
+        self,
+        *,
+        max_bytes: int = DEFAULT_VOD_RANGE_CACHE_BYTES,
+        max_entry_bytes: int = DEFAULT_VOD_RANGE_MAX_ENTRY_BYTES,
+        max_full_entry_bytes: int = DEFAULT_VOD_FULL_MAX_ENTRY_BYTES,
+        ttl_seconds: float = DEFAULT_VOD_RANGE_TTL_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._max_bytes = max(1024 * 1024, int(max_bytes))
+        self.max_entry_bytes = max(64 * 1024, int(max_entry_bytes))
+        self.max_full_entry_bytes = max(64 * 1024, int(max_full_entry_bytes))
+        self.ttl_seconds = max(5.0, float(ttl_seconds))
+        self._clock = clock
+
+        self._entries: OrderedDict[tuple[str, str, str], CachedVodChunk] = OrderedDict()
+        self._inflight: dict[tuple[str, str, str], asyncio.Task[tuple[CachedVodChunk | None, Any]]] = {}
+        self._total_bytes: int = 0
+        self.hits: int = 0
+        self.misses: int = 0
+        self.coalesced: int = 0
+        self.bytes_saved: int = 0
+
+    def is_cacheable_range_request(self, range_header: str) -> bool:
+        """Return True when Range is a single bounded byte range <= max_entry_bytes."""
+        m = _SINGLE_RANGE_RE.match((range_header or "").strip())
+        if not m:
+            return False
+        start_s, end_s = m.group(1), m.group(2)
+        if not start_s and end_s:
+            return 0 < int(end_s) <= self.max_entry_bytes
+        if start_s and end_s:
+            start, end = int(start_s), int(end_s)
+            return end >= start and (end - start + 1) <= self.max_entry_bytes
+        return False
+
+    def _prune_expired(self, now: float) -> None:
+        expired = [k for k, v in self._entries.items() if v.expires_at <= now]
+        for k in expired:
+            entry = self._entries.pop(k, None)
+            if entry is not None:
+                self._total_bytes = max(0, self._total_bytes - len(entry.data))
+
+    def get(self, key: tuple[str, str, str]) -> CachedVodChunk | None:
+        now = self._clock()
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        if entry.expires_at <= now:
+            self._entries.pop(key, None)
+            self._total_bytes = max(0, self._total_bytes - len(entry.data))
+            return None
+        self._entries.move_to_end(key)
+        return entry
+
+    def put(self, key: tuple[str, str, str], chunk: CachedVodChunk) -> bool:
+        size = len(chunk.data)
+        limit = self.max_entry_bytes if chunk.status_code == 206 else self.max_full_entry_bytes
+        if size <= 0 or size > limit or size > self._max_bytes:
+            return False
+        now = self._clock()
+        self._prune_expired(now)
+        old = self._entries.pop(key, None)
+        if old is not None:
+            self._total_bytes = max(0, self._total_bytes - len(old.data))
+        while self._entries and (self._total_bytes + size > self._max_bytes):
+            _, evicted = self._entries.popitem(last=False)
+            self._total_bytes = max(0, self._total_bytes - len(evicted.data))
+        self._entries[key] = chunk
+        self._entries.move_to_end(key)
+        self._total_bytes += size
+        return True
+
+    async def get_or_fetch(
+        self,
+        key: tuple[str, str, str],
+        fetcher: Callable[[], Awaitable[tuple[CachedVodChunk | None, Any]]],
+    ) -> tuple[CachedVodChunk | None, Any, bool]:
+        cached = self.get(key)
+        if cached is not None:
+            self.hits += 1
+            self.bytes_saved += len(cached.data)
+            return cached, None, True
+
+        existing = self._inflight.get(key)
+        if existing is not None:
+            self.coalesced += 1
+            chunk, passthrough = await asyncio.shield(existing)
+            if chunk is not None:
+                self.hits += 1
+                self.bytes_saved += len(chunk.data)
+                return chunk, None, True
+            if passthrough is not None and hasattr(passthrough, "body_iterator"):
+                # Never share a one-shot StreamingResponse iterator across waiters; fetch independently.
+                _, fresh_passthrough = await fetcher()
+                return None, fresh_passthrough, False
+            return None, passthrough, False
+
+        self.misses += 1
+
+        async def _run() -> tuple[CachedVodChunk | None, Any]:
+            chunk, passthrough = await fetcher()
+            if chunk is not None:
+                self.put(key, chunk)
+            return chunk, passthrough
+
+        task = asyncio.create_task(_run())
+        self._inflight[key] = task
+        try:
+            chunk, passthrough = await asyncio.shield(task)
+            return chunk, passthrough, False
+        finally:
+            if self._inflight.get(key) is task:
+                self._inflight.pop(key, None)
+
+    def clear(self) -> int:
+        count = len(self._entries)
+        self._entries.clear()
+        self._total_bytes = 0
+        return count
+
+    def stats(self) -> dict[str, int]:
+        self._prune_expired(self._clock())
+        return {
+            "entries": len(self._entries),
+            "bytes": self._total_bytes,
+            "hits": self.hits,
+            "misses": self.misses,
+            "coalesced": self.coalesced,
+            "bytesSaved": self.bytes_saved,
+        }
+
+
+# ---------------------------------------------------------------------------
+# 4. Pre-Serialized JSON + ETag Cache & Local HLS Segment RAM Cache
+# ---------------------------------------------------------------------------
+
+
+@dataclass(slots=True)
+class _SerializedJsonEntry:
+    fingerprint: Any
+    raw_bytes: bytes
+    etag: str
+
+
+class SerializedJsonCache:
+    """Caches compact UTF-8 JSON bytes + strong ETag keyed by cheap immutable payload fingerprints."""
+
+    def __init__(self, *, max_entries: int = 256) -> None:
+        self._max_entries = max(16, int(max_entries))
+        self._entries: OrderedDict[str, _SerializedJsonEntry] = OrderedDict()
+        self.hits: int = 0
+        self.misses: int = 0
+
+    def get_or_serialize(
+        self,
+        key: str,
+        fingerprint: Any,
+        build_payload: Callable[[], Any],
+    ) -> tuple[bytes, str, bool]:
+        entry = self._entries.get(key)
+        if entry is not None and entry.fingerprint == fingerprint:
+            self._entries.move_to_end(key)
+            self.hits += 1
+            return entry.raw_bytes, entry.etag, True
+
+        self.misses += 1
+        payload = build_payload()
+        raw_bytes = json.dumps(
+            payload,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        etag = f'"{hashlib.sha256(raw_bytes).hexdigest()[:20]}"'
+        self._entries[key] = _SerializedJsonEntry(
+            fingerprint=fingerprint,
+            raw_bytes=raw_bytes,
+            etag=etag,
+        )
+        self._entries.move_to_end(key)
+        while len(self._entries) > self._max_entries:
+            self._entries.popitem(last=False)
+        return raw_bytes, etag, False
+
+    def clear(self) -> int:
+        count = len(self._entries)
+        self._entries.clear()
+        return count
+
+    def stats(self) -> dict[str, int]:
+        return {
+            "entries": len(self._entries),
+            "bytes": sum(len(v.raw_bytes) for v in self._entries.values()),
+            "hits": self.hits,
+            "misses": self.misses,
+        }
+
+
+class LocalSegmentRamCache:
+    """Non-blocking LRU RAM cache for local transcoder and Program Mixer `.ts` HLS segments."""
+
+    def __init__(
+        self,
+        *,
+        max_bytes: int = DEFAULT_LOCAL_SEG_CACHE_BYTES,
+        max_item_bytes: int = DEFAULT_LOCAL_SEG_MAX_ITEM_BYTES,
+    ) -> None:
+        self._max_bytes = max(1024 * 1024, int(max_bytes))
+        self._max_item_bytes = max(64 * 1024, int(max_item_bytes))
+        self._entries: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
+        self._total_bytes: int = 0
+        self.hits: int = 0
+        self.misses: int = 0
+
+    async def read_segment(self, file_path: Path) -> bytes:
+        """Read a local segment file with mtime+size keyed RAM caching and off-loop disk reads."""
+        st = await asyncio.to_thread(file_path.stat)
+        key = (str(file_path), int(st.st_mtime_ns), int(st.st_size))
+        cached = self._entries.get(key)
+        if cached is not None:
+            self._entries.move_to_end(key)
+            self.hits += 1
+            return cached
+
+        self.misses += 1
+        data = await asyncio.to_thread(file_path.read_bytes)
+        size = len(data)
+        if 0 < size <= self._max_item_bytes and size <= self._max_bytes:
+            while self._entries and (self._total_bytes + size > self._max_bytes):
+                _, evicted = self._entries.popitem(last=False)
+                self._total_bytes = max(0, self._total_bytes - len(evicted))
+            self._entries[key] = data
+            self._entries.move_to_end(key)
+            self._total_bytes += size
+        return data
+
+    def clear(self) -> int:
+        count = len(self._entries)
+        self._entries.clear()
+        self._total_bytes = 0
+        return count
+
+    def stats(self) -> dict[str, int]:
+        return {
+            "entries": len(self._entries),
+            "bytes": self._total_bytes,
+            "hits": self.hits,
+            "misses": self.misses,
+        }

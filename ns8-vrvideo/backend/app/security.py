@@ -3,6 +3,9 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+import threading
+import time
+from collections import OrderedDict
 from collections.abc import Callable
 from urllib.parse import urlparse
 
@@ -13,6 +16,59 @@ class UnsafeUrlError(ValueError):
 
 DnsResolver = Callable[[str], list[str]]
 
+DNS_CACHE_TTL_SECONDS = 45.0
+DNS_CACHE_MAX_ENTRIES = 1024
+_DNS_CACHE_LOCK = threading.Lock()
+_DNS_CACHE: OrderedDict[str, tuple[float, tuple[str, ...]]] = OrderedDict()
+_DNS_CACHE_STATS: dict[str, int] = {"hits": 0, "misses": 0}
+
+
+def clear_dns_cache() -> int:
+    """Clear the bounded SSRF DNS TTL cache and return evicted entry count."""
+    with _DNS_CACHE_LOCK:
+        count = len(_DNS_CACHE)
+        _DNS_CACHE.clear()
+        return count
+
+
+def get_dns_cache_stats() -> dict[str, int]:
+    """Return live stats for the SSRF DNS TTL cache."""
+    now = time.monotonic()
+    with _DNS_CACHE_LOCK:
+        expired = [k for k, (exp, _) in _DNS_CACHE.items() if exp <= now]
+        for k in expired:
+            _DNS_CACHE.pop(k, None)
+        return {
+            "entries": len(_DNS_CACHE),
+            "hits": _DNS_CACHE_STATS["hits"],
+            "misses": _DNS_CACHE_STATS["misses"],
+        }
+
+
+def _lookup_cached_dns(hostname: str) -> list[str] | None:
+    now = time.monotonic()
+    with _DNS_CACHE_LOCK:
+        hit = _DNS_CACHE.get(hostname)
+        if hit is not None:
+            exp, ips = hit
+            if exp > now:
+                _DNS_CACHE.move_to_end(hostname)
+                _DNS_CACHE_STATS["hits"] += 1
+                return list(ips)
+            _DNS_CACHE.pop(hostname, None)
+    return None
+
+
+def _store_cached_dns(hostname: str, ips: list[str]) -> None:
+    if not ips:
+        return
+    now = time.monotonic()
+    with _DNS_CACHE_LOCK:
+        _DNS_CACHE[hostname] = (now + DNS_CACHE_TTL_SECONDS, tuple(ips))
+        _DNS_CACHE.move_to_end(hostname)
+        while len(_DNS_CACHE) > DNS_CACHE_MAX_ENTRIES:
+            _DNS_CACHE.popitem(last=False)
+
 
 def default_dns_resolver(hostname: str) -> list[str]:
     infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
@@ -22,6 +78,25 @@ def default_dns_resolver(hostname: str) -> list[str]:
         if sockaddr and sockaddr[0] not in ips:
             ips.append(sockaddr[0])
     return ips
+
+
+def _cached_default_dns_resolver(hostname: str) -> list[str]:
+    cached = _lookup_cached_dns(hostname)
+    if cached is not None:
+        return cached
+    with _DNS_CACHE_LOCK:
+        _DNS_CACHE_STATS["misses"] += 1
+    ips = default_dns_resolver(hostname)
+    if ips:
+        _store_cached_dns(hostname, ips)
+    return ips
+
+
+def _has_fresh_dns_cache_entry(hostname: str) -> bool:
+    now = time.monotonic()
+    with _DNS_CACHE_LOCK:
+        hit = _DNS_CACHE.get(hostname)
+        return hit is not None and hit[0] > now
 
 
 def _is_forbidden_ip(ip_str: str) -> bool:
@@ -132,7 +207,7 @@ def validate_external_url(
         return url
 
     if resolve_dns:
-        resolver = dns_resolver or default_dns_resolver
+        resolver = dns_resolver or _cached_default_dns_resolver
         try:
             ips = resolver(hostname)
         except OSError as exc:
@@ -156,7 +231,26 @@ async def validate_external_url_async(
     require_https: bool = False,
     allow_live_schemes: bool = False,
 ) -> str:
-    """Async wrapper running blocking DNS resolution off the event loop."""
+    """Async SSRF validator: fast-path inline when DNS is disabled or cached; off-thread on cache miss."""
+    use_fast_path = not resolve_dns
+    if not use_fast_path and dns_resolver is None:
+        host = (urlparse((raw_url or "").strip()).hostname or "").lower().rstrip(".")
+        if host:
+            try:
+                ipaddress.ip_address(host)
+                use_fast_path = True
+            except ValueError:
+                use_fast_path = _has_fresh_dns_cache_entry(host)
+    if use_fast_path:
+        return validate_external_url(
+            raw_url,
+            allowed_domains=allowed_domains,
+            blocked_domains=blocked_domains,
+            dns_resolver=dns_resolver,
+            resolve_dns=resolve_dns,
+            require_https=require_https,
+            allow_live_schemes=allow_live_schemes,
+        )
     return await asyncio.to_thread(
         validate_external_url,
         raw_url,

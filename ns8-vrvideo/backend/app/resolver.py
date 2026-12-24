@@ -304,6 +304,7 @@ class ResolvedStream:
     chapters: list[ChapterItem] = field(default_factory=list)
     from_cache: bool = False
     available_at: float = 0.0
+    ttl_seconds: float = 0.0
 
 
 _RTSP_SCHEMES: frozenset[str] = frozenset({"rtsp", "rtsps"})
@@ -1183,6 +1184,8 @@ class MediaResolver:
         self._cache: OrderedDict[tuple[str, Platform, bool], ResolvedStream] = OrderedDict()
         self._inflight: dict[tuple[str, Platform, bool], asyncio.Task[ResolvedStream]] = {}
         self._inflight_tasks: set[asyncio.Task[ResolvedStream]] = set()
+        self._swr_keys: set[tuple[str, Platform, bool]] = set()
+        self._swr_tasks: set[asyncio.Task[None]] = set()
         self._semaphore = asyncio.Semaphore(max(1, max_concurrent_extractions))
         self._sb_cache: OrderedDict[str, tuple[float, list[list[float]]]] = OrderedDict()
 
@@ -1242,14 +1245,16 @@ class MediaResolver:
         return cached is not None and cached.expires_at > time.monotonic()
 
     async def shutdown(self) -> None:
-        """Cancel any still-running extraction tasks cleanly on server shutdown."""
-        pending = list(self._inflight_tasks)
+        """Cancel any still-running extraction & SWR background tasks cleanly on server shutdown."""
+        pending: list[asyncio.Task[Any]] = [*self._inflight_tasks, *self._swr_tasks]
         for task in pending:
             task.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
         self._inflight_tasks.clear()
         self._inflight.clear()
+        self._swr_tasks.clear()
+        self._swr_keys.clear()
 
     def evict_cache(
         self,
@@ -1890,6 +1895,24 @@ class MediaResolver:
         cached = self._cache.get(cache_key)
         if cached and cached.expires_at > now:
             self._cache.move_to_end(cache_key)
+            # Proactive Stale-While-Revalidate: refresh active yt-dlp URLs silently in background
+            # once 80% of their TTL has elapsed so clients never hit a 2-5s re-extraction stall.
+            remaining = cached.expires_at - now
+            if (
+                cached.ttl_seconds >= 30.0
+                and remaining <= (cached.ttl_seconds * 0.20)
+                and cache_key not in self._swr_keys
+                and cache_key not in self._inflight
+                and len(self._swr_tasks) < 8
+            ):
+                self._schedule_swr_refresh(
+                    cache_key,
+                    validated,
+                    platform,
+                    settings,
+                    audio_only=audio_only,
+                    http_client=http_client,
+                )
             return replace(cached, from_cache=True)
 
         # Singleflight task map: 40 simultaneous VRChat clients await ONE yt-dlp extraction,
@@ -1961,10 +1984,13 @@ class MediaResolver:
                         60 if resolved.is_live else settings.streamCacheTtlSeconds,
                     )
                     resolved = replace(resolved, expires_at=time.monotonic() + ttl)
-            self._prune_cache(time.monotonic())
-            self._cache[cache_key] = resolved
+            store_now = time.monotonic()
+            self._prune_cache(store_now)
+            eff_ttl = max(0.0, resolved.expires_at - store_now)
+            stored = replace(resolved, ttl_seconds=eff_ttl)
+            self._cache[cache_key] = stored
             self._cache.move_to_end(cache_key)
-            return resolved
+            return stored
 
         task = asyncio.create_task(_run_and_store())
         self._inflight[cache_key] = task
@@ -1975,6 +2001,40 @@ class MediaResolver:
         finally:
             if self._inflight.get(cache_key) is task:
                 self._inflight.pop(cache_key, None)
+
+    def _schedule_swr_refresh(
+        self,
+        cache_key: tuple[str, Platform, bool],
+        validated_url: str,
+        platform: Platform,
+        settings: ServerSettings,
+        *,
+        audio_only: bool,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self._swr_keys.add(cache_key)
+
+        async def _refresh() -> None:
+            try:
+                async with self._semaphore:
+                    fresh = await self._extract_with_ytdlp(
+                        validated_url, platform, settings, audio_only=audio_only
+                    )
+                now_mono = time.monotonic()
+                eff_ttl = max(0.0, fresh.expires_at - now_mono)
+                self._prune_cache(now_mono)
+                self._cache[cache_key] = replace(fresh, ttl_seconds=eff_ttl)
+                self._cache.move_to_end(cache_key)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("Background SWR refresh skipped for %s (%s): %s", validated_url, platform, exc)
+            finally:
+                self._swr_keys.discard(cache_key)
+
+        task = asyncio.create_task(_refresh())
+        self._swr_tasks.add(task)
+        task.add_done_callback(self._swr_tasks.discard)
 
     async def _run_ytdlp_json(
         self,
