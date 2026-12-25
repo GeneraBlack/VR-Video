@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import time
 from collections import Counter, deque
 from collections.abc import Callable
@@ -20,6 +21,11 @@ from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
+
+try:
+    import orjson as _orjson
+except ImportError:  # pragma: no cover
+    _orjson = None  # type: ignore[assignment]
 
 from .models import MediaType, ServerSettings
 from .resolver import (
@@ -103,6 +109,56 @@ def _normalize_list_metadata_map(raw: dict[str, Any]) -> dict[str, dict[str, str
             "sourceUrl": source_url,
         }
     return normalized
+
+
+def _write_validation_cache_atomic(cache_path: Path, payload: dict[str, Any]) -> None:
+    """Serialize validation cache payload (orjson if available) and write gzipped file atomically."""
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    if _orjson is not None:
+        raw_json = _orjson.dumps(payload, option=_orjson.OPT_NON_STR_KEYS)
+    else:
+        raw_json = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(cache_path.parent),
+        prefix=".tmp-sl-val-",
+        suffix=".json.gz",
+    )
+    fd_owned = True
+    try:
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
+        fd_owned = False
+        with os.fdopen(fd, "wb") as raw_handle:
+            with gzip.GzipFile(fileobj=raw_handle, mode="wb", compresslevel=3) as gz:
+                gz.write(raw_json)
+        os.replace(tmp_name, cache_path)
+    except Exception:
+        if fd_owned:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if os.path.exists(tmp_name):
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+        raise
+
+
+def _build_and_write_validation_cache(
+    cache_path: Path,
+    records_snapshot: dict[str, SourceValidationRecord],
+    saved_at_unix: float,
+) -> None:
+    """Build compact validation cache payload from a shallow record snapshot and persist atomically."""
+    payload: dict[str, Any] = {
+        "version": VALIDATION_CACHE_VERSION,
+        "savedAtUnix": saved_at_unix,
+        "records": {key: rec.to_json_dict() for key, rec in records_snapshot.items()},
+    }
+    _write_validation_cache_atomic(cache_path, payload)
 
 
 class _TransientValidationSkip(RuntimeError):
@@ -318,6 +374,11 @@ class CatalogSourceValidator:
         self._wakeup_event: asyncio.Event | None = None
         self._wakeup_loop: asyncio.AbstractEventLoop | None = None
         self._idle_waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
+        self._flush_lock: asyncio.Lock | None = None
+        self._flush_lock_loop: asyncio.AbstractEventLoop | None = None
+        self._disk_write_lock = threading.Lock()
+        self._pending_flush_task: asyncio.Task[bool] | None = None
+        self._pending_flush_force: bool = False
 
     def set_http_client(self, client: httpx.AsyncClient | None) -> None:
         self._http_client = client
@@ -516,7 +577,7 @@ class CatalogSourceValidator:
         self._last_restart_reason = str(reason or "manual restart")[:200]
         self._touch_heartbeat()
         self._rate_window_start_mono = time.monotonic()
-        self.flush_to_disk(force=False)
+        self._schedule_background_flush(force=False)
         self._notify_wakeup()
 
     def _collect_failed_keys(self, list_id: str | None = None) -> list[str]:
@@ -527,7 +588,7 @@ class CatalogSourceValidator:
             scope = self._active_keys if self._active_keys else set(self._failed_keys)
         return [key for key in self._round_robin_keys if key in scope and key in self._failed_keys]
 
-    def _reset_keys_to_waiting(self, keys: list[str]) -> int:
+    def _reset_keys_to_waiting(self, keys: list[str], *, schedule_flush: bool = True) -> int:
         reset_count = 0
         for key in keys:
             removed = self._records.pop(key, None)
@@ -538,7 +599,8 @@ class CatalogSourceValidator:
                 reset_count += 1
         if reset_count > 0:
             self._dirty_count += reset_count
-            self.flush_to_disk(force=False)
+            if schedule_flush:
+                self._schedule_background_flush(force=False)
             self._notify_wakeup()
         return reset_count
 
@@ -568,7 +630,7 @@ class CatalogSourceValidator:
                 failed_keys = [k for k in scope if k in self._failed_keys]
             else:
                 failed_keys = list(self._failed_keys)
-        reset_count = self._reset_keys_to_waiting(failed_keys)
+        reset_count = self._reset_keys_to_waiting(failed_keys, schedule_flush=False)
         if not failed_keys:
             return {"checked": 0, "passed": 0, "failed": 0, "skipped": 0, "reset": 0}
         report = await self.run_batch(
@@ -577,6 +639,8 @@ class CatalogSourceValidator:
             list_id=list_id,
             priority_keys=failed_keys,
         )
+        if self._dirty_count > 0:
+            await self.flush_to_disk_async(force=False)
         return {**report, "reset": reset_count}
 
     def _cache_file_path(self) -> Path:
@@ -630,6 +694,12 @@ class CatalogSourceValidator:
         self._last_completed_at = now
         self._dirty_count += 1
         self._skip_until.pop(key, None)
+        now_mono = time.monotonic()
+        if (
+            self._dirty_count >= VALIDATION_FLUSH_EVERY_N
+            or (now_mono - self._last_flush_monotonic) >= VALIDATION_FLUSH_INTERVAL_SECONDS
+        ):
+            self._schedule_background_flush(force=False)
         return True
 
     def _trim_cache_if_needed(self) -> None:
@@ -664,7 +734,11 @@ class CatalogSourceValidator:
             return 0
         try:
             with gzip.open(cache_path, "rb") as gz:
-                payload = json.loads(gz.read().decode("utf-8"))
+                raw_bytes = gz.read()
+            if _orjson is not None:
+                payload = _orjson.loads(raw_bytes)
+            else:
+                payload = json.loads(raw_bytes.decode("utf-8"))
         except Exception as exc:
             logger.warning("Failed to read server-list validation cache: %s", exc)
             return 0
@@ -692,41 +766,114 @@ class CatalogSourceValidator:
         self._last_flush_monotonic = time.monotonic()
         return restored
 
+    def _get_flush_lock(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        if self._flush_lock is None or self._flush_lock_loop is not loop:
+            self._flush_lock = asyncio.Lock()
+            self._flush_lock_loop = loop
+        return self._flush_lock
+
+    def _persist_snapshot_blocking(
+        self,
+        cache_path: Path,
+        records_snapshot: dict[str, SourceValidationRecord],
+        saved_at_unix: float,
+    ) -> None:
+        with self._disk_write_lock:
+            _build_and_write_validation_cache(cache_path, records_snapshot, saved_at_unix)
+
     def flush_to_disk(self, *, force: bool = False) -> bool:
         """Atomically persist validation verdicts to `store.data_dir` if dirty (or forced)."""
         if not force and self._dirty_count <= 0:
             return False
         self._trim_cache_if_needed()
         cache_path = self._cache_file_path()
-        payload = {
-            "version": VALIDATION_CACHE_VERSION,
-            "savedAtUnix": round(float(self._clock()), 1),
-            "records": {key: rec.to_json_dict() for key, rec in self._records.items()},
-        }
+        records_snapshot = dict(self._records)
+        saved_at_unix = round(float(self._clock()), 1)
         try:
-            self.store.ensure_dir()
-            fd, tmp_name = tempfile.mkstemp(
-                dir=str(self.store.data_dir),
-                prefix=".tmp-sl-val-",
-                suffix=".json.gz",
-            )
-            try:
-                if os.name == "posix":
-                    os.fchmod(fd, 0o600)
-                with os.fdopen(fd, "wb") as raw_handle:
-                    with gzip.GzipFile(fileobj=raw_handle, mode="wb", compresslevel=6) as gz:
-                        gz.write(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
-                os.replace(tmp_name, cache_path)
-            except Exception:
-                if os.path.exists(tmp_name):
-                    os.unlink(tmp_name)
-                raise
+            self._persist_snapshot_blocking(cache_path, records_snapshot, saved_at_unix)
             self._dirty_count = 0
             self._last_flush_monotonic = time.monotonic()
             return True
         except Exception as exc:
             logger.warning("Failed to persist server-list validation cache: %s", exc)
             return False
+
+    async def flush_to_disk_async(self, *, force: bool = False) -> bool:
+        """Persist validation verdicts off-loop via asyncio.to_thread without blocking the event loop."""
+        lock = self._get_flush_lock()
+        if not force and self._dirty_count <= 0 and not lock.locked():
+            return False
+        async with lock:
+            if not force and self._dirty_count <= 0:
+                return False
+            self._trim_cache_if_needed()
+            cache_path = self._cache_file_path()
+            records_snapshot = dict(self._records)
+            saved_at_unix = round(float(self._clock()), 1)
+            flushed_dirty = self._dirty_count
+            self._dirty_count = 0
+            self._last_flush_monotonic = time.monotonic()
+            try:
+                await asyncio.to_thread(
+                    self._persist_snapshot_blocking,
+                    cache_path,
+                    records_snapshot,
+                    saved_at_unix,
+                )
+                return True
+            except asyncio.CancelledError:
+                self._dirty_count += flushed_dirty
+                raise
+            except Exception as exc:
+                self._dirty_count += flushed_dirty
+                logger.warning("Failed to persist server-list validation cache: %s", exc)
+                return False
+
+    def _schedule_background_flush(self, *, force: bool = False) -> bool:
+        """Schedule an off-loop flush task when an event loop is running; fall back to sync otherwise."""
+        if not force and self._dirty_count <= 0:
+            return False
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return self.flush_to_disk(force=force)
+
+        if loop.is_closed():
+            return self.flush_to_disk(force=force)
+
+        existing = self._pending_flush_task
+        if existing is not None and not existing.done():
+            try:
+                same_loop = existing.get_loop() is loop
+            except Exception:
+                same_loop = False
+            if same_loop:
+                if force:
+                    self._pending_flush_force = True
+                return True
+
+        async def _runner() -> bool:
+            try:
+                result = await self.flush_to_disk_async(force=force)
+                if self._pending_flush_force:
+                    self._pending_flush_force = False
+                    result = await self.flush_to_disk_async(force=True) or result
+                return result
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Background validation cache flush failed: %s", exc)
+                return False
+            finally:
+                if self._pending_flush_task is asyncio.current_task():
+                    self._pending_flush_task = None
+
+        self._pending_flush_task = loop.create_task(
+            _runner(),
+            name="catalog-validator-flush",
+        )
+        return True
 
     def sync_source(self, group_name: str, targets: list[ValidationTarget]) -> None:
         """Register or replace one named source group (e.g. `server_lists` or `web_radio`) and re-interleave."""
@@ -1361,13 +1508,13 @@ class CatalogSourceValidator:
             self._inflight_keys.add(tgt.key)
         return tgt
 
-    def _maybe_flush_and_log(self) -> None:
+    async def _maybe_flush_and_log(self) -> None:
         now_mono = time.monotonic()
         if (
             self._dirty_count >= VALIDATION_FLUSH_EVERY_N
             or (now_mono - self._last_flush_monotonic) >= VALIDATION_FLUSH_INTERVAL_SECONDS
         ):
-            self.flush_to_disk(force=False)
+            await self.flush_to_disk_async(force=False)
         if (
             self._checked_this_session > 0
             and (
@@ -1461,7 +1608,7 @@ class CatalogSourceValidator:
             self._record_check_timestamp()
             self._dirty_count += 1
             self._skip_until.pop(target.key, None)
-            self._maybe_flush_and_log()
+            await self._maybe_flush_and_log()
             return rec
         finally:
             self._active_items.pop(target.key, None)
@@ -1651,7 +1798,7 @@ class CatalogSourceValidator:
 
         try:
             await asyncio.gather(*(_batch_worker() for _ in range(worker_count)))
-            self.flush_to_disk(force=False)
+            await self.flush_to_disk_async(force=False)
         finally:
             self._running = bool(self._active_items)
             self._refresh_current_item_fields()
@@ -1666,7 +1813,7 @@ class CatalogSourceValidator:
                 if not self._active_items:
                     self._running = False
                     self._touch_heartbeat()
-                    self.flush_to_disk(force=False)
+                    await self.flush_to_disk_async(force=False)
                 sleep_s = VALIDATION_LOOP_IDLE_SLEEP_SECONDS if not self._active_items else 0.5
                 await self._sleep_interruptible(sleep_s)
                 continue
@@ -1735,7 +1882,7 @@ class CatalogSourceValidator:
                     await _stop_workers()
                     self._running = False
                     self._touch_heartbeat()
-                    self.flush_to_disk(force=False)
+                    await self.flush_to_disk_async(force=False)
                     try:
                         await asyncio.wait_for(ev.wait(), timeout=VALIDATION_LOOP_IDLE_SLEEP_SECONDS)
                     except asyncio.TimeoutError:
@@ -1765,7 +1912,7 @@ class CatalogSourceValidator:
                     pass
         except asyncio.CancelledError:
             await _stop_workers()
-            self.flush_to_disk(force=False)
+            await self.flush_to_disk_async(force=False)
             raise
         finally:
             await _stop_workers()

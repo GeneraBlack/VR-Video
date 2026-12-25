@@ -424,7 +424,7 @@ def test_live_telemetry_endpoints_error_grouping_clear_and_prometheus(tmp_path: 
         assert "telemetry" in an and isinstance(an["telemetry"], dict)
         assert an["telemetry"]["live"]["totalRequests"] >= 4
 
-        # Prometheus /api/v1/internal/metrics exposes all v2.16.0 gauges & counters
+        # Prometheus /api/v1/internal/metrics exposes all v2.17.0 gauges & counters
         prom = client.get("/api/v1/internal/metrics", headers=auth).text
         for metric_name in (
             "vrvideo_active_streams",
@@ -458,7 +458,7 @@ def test_live_telemetry_endpoints_error_grouping_clear_and_prometheus(tmp_path: 
 
 
 def test_ns8_container_tuning_tmpfs_http2_and_action_scripts() -> None:
-    """Guard v2.16.0 deployment optimizations in Containerfile, vrvideo.service, requirements.txt & NS8 actions."""
+    """Guard v2.17.0 deployment optimizations in Containerfile, vrvideo.service, requirements.txt & NS8 actions."""
     containerfile = (REPO_ROOT / "ns8-vrvideo" / "backend" / "Containerfile").read_text(encoding="utf-8")
     assert "--backlog" in containerfile and "2048" in containerfile
     assert "--timeout-keep-alive" in containerfile and "30" in containerfile

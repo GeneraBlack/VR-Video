@@ -871,6 +871,47 @@ def _is_format_unavailable_error(exc: ExtractionError) -> bool:
     return "requested format is not available" in haystack
 
 
+_NON_CACHEABLE_NEGATIVE_PATTERNS: tuple[str, ...] = (
+    "timed out",
+    "timeout",
+    "failed to launch",
+    "service unavailable",
+    "temporarily unavailable",
+    "http error 500",
+    "http error 502",
+    "http error 503",
+    "http error 504",
+    "http error 429",
+    "too many requests",
+    "connection reset",
+    "connection refused",
+    "network is unreachable",
+    "temporary failure",
+    "remote end closed",
+)
+_PERMANENT_NEGATIVE_PATTERNS: tuple[str, ...] = (
+    "offline",
+    "private video",
+    "unavailable",
+    "removed",
+    "geo",
+    "copyright",
+    "bot check",
+    "sign in to confirm",
+)
+_PERMANENT_HTTP_STATUS_RE = re.compile(r"\b(?:404|410)\b")
+
+
+def _is_cacheable_negative_error(exc: ExtractionError) -> bool:
+    """Return True ONLY for deterministic permanent errors; never cache timeouts or transient errors."""
+    haystack = f"{exc}\n{exc.stderr}".lower()
+    if any(pat in haystack for pat in _NON_CACHEABLE_NEGATIVE_PATTERNS):
+        return False
+    if any(pat in haystack for pat in _PERMANENT_NEGATIVE_PATTERNS):
+        return True
+    return _PERMANENT_HTTP_STATUS_RE.search(haystack) is not None
+
+
 def _extract_available_at(info: dict[str, Any], stream_url: str) -> float:
     """Return the Unix epoch `available_at` timestamp for the selected stream, or 0.0."""
     target = (stream_url or "").strip()
@@ -1191,6 +1232,7 @@ class MediaResolver:
         self._neg_cache: OrderedDict[tuple[str, Platform, bool], tuple[float, str, str]] = OrderedDict()
         self.negative_cache_hits: int = 0
         self._inflight: dict[tuple[str, Platform, bool], asyncio.Task[ResolvedStream]] = {}
+        self._inflight_by_url: dict[str, asyncio.Task[ResolvedStream]] = {}
         self._inflight_tasks: set[asyncio.Task[ResolvedStream]] = set()
         self._swr_keys: set[tuple[str, Platform, bool]] = set()
         self._swr_tasks: set[asyncio.Task[None]] = set()
@@ -1262,6 +1304,7 @@ class MediaResolver:
             await asyncio.gather(*pending, return_exceptions=True)
         self._inflight_tasks.clear()
         self._inflight.clear()
+        self._inflight_by_url.clear()
         self._swr_tasks.clear()
         self._swr_keys.clear()
 
@@ -1958,6 +2001,33 @@ class MediaResolver:
         if existing_task is not None:
             return await asyncio.shield(existing_task)
 
+        # URL-level coordination: coalesce simultaneous cross-platform non-audio requests (e.g. PC + Quest)
+        # onto 1 yt-dlp extraction whose multi-platform fan-out populates all sibling caches.
+        if not audio_only and _wrapper_depth == 0:
+            url_task = self._inflight_by_url.get(validated)
+            if url_task is not None and not url_task.done():
+                try:
+                    await asyncio.shield(url_task)
+                except asyncio.CancelledError:
+                    cur = asyncio.current_task()
+                    if cur is not None and cur.cancelling():
+                        raise
+                except ExtractionError as sibling_exc:
+                    if _is_cacheable_negative_error(sibling_exc):
+                        raise
+                except Exception:
+                    pass
+
+                now_after = time.monotonic()
+                cached_after = self._cache.get(cache_key)
+                if cached_after and cached_after.expires_at > now_after:
+                    self._cache.move_to_end(cache_key)
+                    return replace(cached_after, from_cache=True)
+
+                existing_after = self._inflight.get(cache_key)
+                if existing_after is not None:
+                    return await asyncio.shield(existing_after)
+
         async def _run_and_store() -> ResolvedStream:
             peeked_url = validated
             peeked_html = ""
@@ -2034,7 +2104,7 @@ class MediaResolver:
             try:
                 return await _run_and_store()
             except ExtractionError as exc:
-                if self._negative_cache_ttl_seconds > 0.0:
+                if self._negative_cache_ttl_seconds > 0.0 and _is_cacheable_negative_error(exc):
                     neg_now = self._clock()
                     self._prune_neg_cache(neg_now)
                     self._neg_cache[cache_key] = (
@@ -2047,13 +2117,29 @@ class MediaResolver:
 
         task = asyncio.create_task(_run_and_store_guarded())
         self._inflight[cache_key] = task
+        registered_url_inflight = False
+        if not audio_only and _wrapper_depth == 0 and validated not in self._inflight_by_url:
+            self._inflight_by_url[validated] = task
+            registered_url_inflight = True
         self._inflight_tasks.add(task)
-        task.add_done_callback(self._inflight_tasks.discard)
+
+        def _cleanup_task(done_task: asyncio.Task[ResolvedStream]) -> None:
+            self._inflight_tasks.discard(done_task)
+            if self._inflight.get(cache_key) is done_task:
+                self._inflight.pop(cache_key, None)
+            if registered_url_inflight and self._inflight_by_url.get(validated) is done_task:
+                self._inflight_by_url.pop(validated, None)
+            if not done_task.cancelled():
+                done_task.exception()
+
+        task.add_done_callback(_cleanup_task)
         try:
             return await asyncio.shield(task)
         finally:
             if self._inflight.get(cache_key) is task:
                 self._inflight.pop(cache_key, None)
+            if registered_url_inflight and self._inflight_by_url.get(validated) is task:
+                self._inflight_by_url.pop(validated, None)
 
     def _schedule_swr_refresh(
         self,
@@ -2224,6 +2310,103 @@ class MediaResolver:
             "errorSummary": "",
         }
 
+    async def _fanout_sibling_platforms(
+        self,
+        *,
+        source_url: str,
+        primary_platform: Platform,
+        primary_audio_only: bool,
+        info: dict[str, Any],
+        settings: ServerSettings,
+        is_live: bool,
+        title: str,
+        thumbnail_url: str,
+        has_subtitles: bool,
+        chapters: list[ChapterItem],
+        ttl: float,
+    ) -> None:
+        """Derive and cache sibling platform streams from a single yt-dlp metadata payload."""
+        formats = info.get("formats")
+        if not isinstance(formats, list) or not formats:
+            return
+
+        targets: list[tuple[Platform, bool]] = []
+        for sib_platform in ("pc", "android", "ios"):
+            if sib_platform != primary_platform:
+                targets.append((sib_platform, primary_audio_only))
+        if not primary_audio_only:
+            has_any_audio = any(
+                isinstance(f, dict) and _has_codec(f.get("acodec")) for f in formats
+            )
+            if has_any_audio:
+                for sib_platform in ("pc", "android", "ios"):
+                    targets.append((sib_platform, True))
+
+        is_sc = is_soundcloud_url(source_url)
+        store_now = time.monotonic()
+        wall_now = time.time()
+        validated_urls: dict[tuple[str, bool], str | None] = {}
+
+        for sib_platform, sib_audio_only in targets:
+            sib_effective_audio = sib_audio_only or is_sc
+            try:
+                sib_url, sib_ct, sib_headers, sib_is_audio = _select_fallback_stream(
+                    info,
+                    sib_platform,
+                    settings,
+                    audio_only=sib_effective_audio,
+                    source_url=source_url,
+                )
+            except ExtractionError:
+                continue
+
+            require_https = sib_platform in ("android", "ios")
+            val_key = (sib_url, require_https)
+            if val_key not in validated_urls:
+                try:
+                    validated_urls[val_key] = await validate_external_url_async(
+                        sib_url,
+                        blocked_domains=settings.blockedDomains or None,
+                        dns_resolver=self._dns_resolver,
+                        resolve_dns=self._resolve_dns,
+                        require_https=require_https,
+                    )
+                except UnsafeUrlError:
+                    validated_urls[val_key] = None
+            validated_sib_url = validated_urls[val_key]
+            if not validated_sib_url:
+                continue
+
+            sib_available_at = _extract_available_at(info, validated_sib_url)
+            if sib_available_at > 0.0 and (sib_available_at - wall_now) > 0.0:
+                continue
+
+            if sib_effective_audio or sib_is_audio:
+                sib_media_type: MediaType = "audio"
+            elif is_live:
+                sib_media_type = "live"
+            else:
+                sib_media_type = "video"
+
+            sib_key = (source_url, sib_platform, sib_audio_only)
+            self._prune_cache(store_now)
+            self._cache[sib_key] = ResolvedStream(
+                stream_url=validated_sib_url,
+                media_type=sib_media_type,
+                content_type=sib_ct,
+                is_live=is_live,
+                title=title,
+                expires_at=store_now + ttl,
+                http_headers=sib_headers,
+                thumbnail_url=thumbnail_url,
+                has_subtitles=has_subtitles,
+                chapters=list(chapters),
+                available_at=sib_available_at,
+                ttl_seconds=float(ttl),
+            )
+            self._cache.move_to_end(sib_key)
+            self._neg_cache.pop(sib_key, None)
+
     async def _extract_with_ytdlp(
         self,
         source_url: str,
@@ -2251,6 +2434,10 @@ class MediaResolver:
             *self.build_auth_args(settings),
             "--socket-timeout",
             "15",
+            "--retries",
+            "2",
+            "--fragment-retries",
+            "2",
         ]
         args = [
             *base_args,
@@ -2261,8 +2448,24 @@ class MediaResolver:
             source_url,
         ]
         used_fallback = False
+        timed_out_once = False
         try:
-            info = await self._run_ytdlp_json(args, timeout_s=30.0, settings=settings)
+            started = time.monotonic()
+            try:
+                info = await self._run_ytdlp_json(args, timeout_s=45.0, settings=settings)
+            except ExtractionError as timeout_exc:
+                if "timed out" not in str(timeout_exc).lower():
+                    raise
+                timed_out_once = True
+                elapsed = time.monotonic() - started
+                host = urlparse(source_url).hostname or source_url
+                logger.warning(
+                    "yt-dlp extraction timed out after %.1fs for host=%s (%s); retrying once with 35s timeout.",
+                    elapsed,
+                    host,
+                    platform,
+                )
+                info = await self._run_ytdlp_json(args, timeout_s=35.0, settings=settings)
         except ExtractionError as exc:
             if not _is_format_unavailable_error(exc):
                 raise
@@ -2277,7 +2480,24 @@ class MediaResolver:
                 "--",
                 source_url,
             ]
-            info = await self._run_ytdlp_json(fallback_args, timeout_s=30.0, settings=settings)
+            if timed_out_once:
+                info = await self._run_ytdlp_json(fallback_args, timeout_s=45.0, settings=settings)
+            else:
+                fb_started = time.monotonic()
+                try:
+                    info = await self._run_ytdlp_json(fallback_args, timeout_s=45.0, settings=settings)
+                except ExtractionError as fb_exc:
+                    if "timed out" not in str(fb_exc).lower():
+                        raise
+                    fb_elapsed = time.monotonic() - fb_started
+                    host = urlparse(source_url).hostname or source_url
+                    logger.warning(
+                        "yt-dlp fallback (-J) timed out after %.1fs for host=%s (%s); retrying once with 35s timeout.",
+                        fb_elapsed,
+                        host,
+                        platform,
+                    )
+                    info = await self._run_ytdlp_json(fallback_args, timeout_s=35.0, settings=settings)
             used_fallback = True
 
         is_live = bool(info.get("is_live"))
@@ -2376,19 +2596,39 @@ class MediaResolver:
         )
 
         ttl = min(settings.streamCacheTtlSeconds, 60 if is_live else settings.streamCacheTtlSeconds)
+        title = str(info.get("title") or source_url)[:160]
+        thumbnail_url = extract_thumbnail_from_info(info, fallback_url=source_url)
+        has_subtitles = detect_has_subtitles_from_info(info, source_url)
+        chapters = extract_chapters_from_info(info)
+        primary_available_at = _extract_available_at(info, stream_url)
+
+        if isinstance(info.get("formats"), list) and info["formats"]:
+            await self._fanout_sibling_platforms(
+                source_url=source_url,
+                primary_platform=platform,
+                primary_audio_only=audio_only,
+                info=info,
+                settings=settings,
+                is_live=is_live,
+                title=title,
+                thumbnail_url=thumbnail_url,
+                has_subtitles=has_subtitles,
+                chapters=chapters,
+                ttl=ttl,
+            )
 
         return ResolvedStream(
             stream_url=stream_url,
             media_type=media_type,
             content_type=content_type,
             is_live=is_live,
-            title=str(info.get("title") or source_url)[:160],
+            title=title,
             expires_at=time.monotonic() + ttl,
             http_headers=headers,
-            thumbnail_url=extract_thumbnail_from_info(info, fallback_url=source_url),
-            has_subtitles=detect_has_subtitles_from_info(info, source_url),
-            chapters=extract_chapters_from_info(info),
-            available_at=_extract_available_at(info, stream_url),
+            thumbnail_url=thumbnail_url,
+            has_subtitles=has_subtitles,
+            chapters=chapters,
+            available_at=primary_available_at,
         )
 
     async def _validate_m3u_entries(

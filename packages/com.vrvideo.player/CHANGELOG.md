@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.17.0] - 2026-12-25
+- **Zero-Timeout `yt-dlp` Extraction Pipeline (`requirements.txt`, `Containerfile`, `updater.py`, `resolver.py`, `main.py`):**
+  - **TikTok/CDN TLS Impersonation (`curl-cffi`):** Added `curl-cffi>=0.7.0,<1.0.0` so `yt-dlp` supports native browser TLS fingerprint impersonation for TikTok and strict anti-bot CDNs without extraction stalls or failures.
+  - **RAM-Disk `/tmp` Site Mirror & Cache (`updater.py`, `Containerfile`, `main.py`):** Atomically mirrors `/data/ytdlp/site` into tmpfs (`/tmp/vrvideo-ytdlp-site`, fail-open) on startup, updates, and config reloads, and moves `XDG_CACHE_HOME` to `/tmp/ytdlp-cache` — eliminating slow overlayfs/volume Python import and cache disk I/O latency on every `yt-dlp` spawn.
+  - **Single-Extraction Multi-Platform Fan-Out, URL Coalescing & Timeout Resilience (`resolver.py`, `main.py`):** Derives and caches sibling platform variants (`pc`, `android`, `ios`, and `audio_only`) from a single `yt-dlp` `info["formats"]` extraction, coalesces concurrent cross-platform requests by URL (`_inflight_by_url`) and prewarm events (`_prewarm_pc_events`), adds `--retries 2 --fragment-retries 2` with a `45s` primary timeout and `35s` clean retry, and prevents transient timeouts / `5xx` / `429` errors from polluting the negative cache (caching only permanent deterministic failures).
+- **HTTP/1.1 Streaming Stability & Mid-Stream Error Resilience (`main.py`, `thumbnails.py`):**
+  - **HTTP/1.1 Keep-Alive Pool (`http2=False`, `read=180s`):** Switched the shared upstream `httpx.AsyncClient` to `http2=False` with `read=180.0s` (`max_connections=300`, `max_keepalive_connections=100`, `keepalive_expiry=30s`), eliminating HTTP/2 multiplexed stream resets and `RemoteProtocolError` socket collapses under concurrent VRChat video/HLS streaming.
+  - **Safe Mid-Stream Handling & Thumbnail Retry (`main.py`, `thumbnails.py`):** Wrapped all streaming and HLS proxy `aiter_bytes(...)` loops in safe `(httpx.HTTPError, OSError)` handlers with `stream-proxy` `502` telemetry and clean upstream closure (preventing raw ASGI `500` tracebacks), and added a `1x` fresh-connection (`Connection: close`) retry plus clean `502 ThumbnailError` fallback in `ThumbnailProxy`.
+- **Non-Blocking Event Loop, Healthcheck & Adaptive Cockpit Polling (`catalog_validator.py`, `main.py`, `Containerfile`, `Status.vue`):**
+  - **Off-Loop `CatalogSourceValidator` Persistence:** Added `flush_to_disk_async()` using `orjson` serialization and `gzip` level-3 atomic writes offloaded via `asyncio.to_thread` with a per-loop `asyncio.Lock` shutdown barrier, and offloaded periodic `community_play_counts` and `analytics` disk flushes to `asyncio.to_thread` to eliminate event-loop lag spikes.
+  - **Container Healthcheck & Adaptive Polling:** Raised `Containerfile` `HEALTHCHECK --timeout=10s` and updated NS8 Cockpit `Status.vue` validator refresh to adaptive polling (`5s` only while running, `30s` when idle/paused/disabled/stalled) to eliminate idle journal/API log noise.
+
 ## [2.16.0] - 2026-12-25
 - **Stream Resilience & Zero-Drop Playback (`ns8-vrvideo` `v2.16.0`):**
   - **HLS Proxy Transient Retry & Stale-If-Error Grace (`media_cache.py`, `main.py`):** Added 1 automatic short retry (`150 ms` backoff, fresh connection) on transient upstream `502`/`503`/`504` and socket/timeout errors for idempotent HLS `GET` requests, plus a `12s` stale-if-error grace window (`X-VRVideo-Cache: STALE`) on live `.m3u8` manifests so brief CDN/origin blips never disconnect watching VRChat worlds.

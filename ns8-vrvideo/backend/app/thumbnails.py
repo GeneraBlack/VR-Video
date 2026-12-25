@@ -40,6 +40,12 @@ ALLOWED_IMAGE_CONTENT_TYPES: frozenset[str] = frozenset(
 _JPEG_SOF_MARKERS: frozenset[int] = frozenset(
     {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
 )
+_TRANSIENT_THUMBNAIL_ERRORS: tuple[type[BaseException], ...] = (
+    httpx.RemoteProtocolError,
+    httpx.ReadError,
+    httpx.ReadTimeout,
+    httpx.ConnectError,
+)
 
 
 class ThumbnailError(RuntimeError):
@@ -412,6 +418,96 @@ class ThumbnailProxy:
             if self._inflight.get(cache_key) is task:
                 self._inflight.pop(cache_key, None)
 
+    async def _fetch_upstream_bytes(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        headers: dict[str, str],
+    ) -> tuple[bytes | None, str | None]:
+        """Fetch a single validated hop with 1 fresh-connection retry on transient transport drops.
+
+        Returns `(data, None)` on HTTP 200 image bytes, or `(None, redirect_location)` on 3xx.
+        Wraps both `client.send()` and `resp.aiter_bytes()` so `httpx.HTTPError`/`OSError`
+        never escapes as an unhandled HTTP 500.
+        """
+        for attempt in range(2):
+            attempt_headers = headers if attempt == 0 else {**headers, "Connection": "close"}
+            resp: httpx.Response | None = None
+            try:
+                req = client.build_request("GET", url, headers=attempt_headers)
+                resp = await client.send(req, stream=True)
+
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    location = resp.headers.get("location")
+                    if not location:
+                        raise ThumbnailError("Upstream redirect missing Location header.", status_code=502)
+                    return None, location
+
+                if resp.status_code != 200:
+                    raise ThumbnailError(
+                        f"Upstream thumbnail returned HTTP {resp.status_code}.",
+                        status_code=502,
+                    )
+
+                raw_ct = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+                if raw_ct not in ALLOWED_IMAGE_CONTENT_TYPES:
+                    raise ThumbnailError(
+                        f"Unsupported thumbnail content-type '{raw_ct or 'unknown'}'.",
+                        status_code=415,
+                    )
+
+                content_len_hdr = resp.headers.get("content-length")
+                if content_len_hdr:
+                    try:
+                        declared = int(content_len_hdr)
+                    except ValueError:
+                        declared = 0
+                    if declared > self._max_upstream_bytes:
+                        raise ThumbnailError(
+                            f"Thumbnail exceeds {self._max_upstream_bytes} byte limit.",
+                            status_code=413,
+                        )
+
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in resp.aiter_bytes(chunk_size=65536):
+                    total += len(chunk)
+                    if total > self._max_upstream_bytes:
+                        raise ThumbnailError(
+                            f"Thumbnail exceeds {self._max_upstream_bytes} byte limit.",
+                            status_code=413,
+                        )
+                    chunks.append(chunk)
+                return b"".join(chunks), None
+            except _TRANSIENT_THUMBNAIL_ERRORS as exc:
+                if attempt == 0:
+                    logger.debug(
+                        "Transient thumbnail transport error (%s); retrying once with fresh connection.",
+                        type(exc).__name__,
+                    )
+                    continue
+                logger.warning(
+                    "Upstream thumbnail fetch failed after retry (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
+                raise ThumbnailError("Upstream thumbnail source is unreachable.", status_code=502) from exc
+            except (httpx.HTTPError, OSError) as exc:
+                logger.warning(
+                    "Upstream thumbnail transport error (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
+                raise ThumbnailError("Upstream thumbnail source is unreachable.", status_code=502) from exc
+            finally:
+                if resp is not None:
+                    try:
+                        await resp.aclose()
+                    except (httpx.HTTPError, OSError):
+                        pass
+
+        raise ThumbnailError("Upstream thumbnail source is unreachable.", status_code=502)
+
     async def _download_image(
         self,
         start_url: str,
@@ -423,6 +519,7 @@ class ThumbnailProxy:
         client = self._http_client or httpx.AsyncClient(
             follow_redirects=False,
             verify=False,
+            http2=False,
             timeout=httpx.Timeout(10.0, read=20.0),
         )
         req_headers = {"Accept": "image/jpeg,image/png,image/webp,*/*;q=0.1"}
@@ -456,58 +553,14 @@ class ThumbnailProxy:
                     else {k: v for k, v in req_headers.items() if k.lower() != "x-emby-token"}
                 )
 
-                try:
-                    req = client.build_request("GET", current_url, headers=hop_headers)
-                    resp = await client.send(req, stream=True)
-                except httpx.HTTPError as exc:
-                    raise ThumbnailError("Upstream thumbnail source is unreachable.", status_code=502) from exc
-
-                try:
-                    if resp.status_code in (301, 302, 303, 307, 308):
-                        location = resp.headers.get("location")
-                        if not location:
-                            raise ThumbnailError("Upstream redirect missing Location header.", status_code=502)
-                        current_url = urljoin(current_url, location)
-                        continue
-
-                    if resp.status_code != 200:
-                        raise ThumbnailError(
-                            f"Upstream thumbnail returned HTTP {resp.status_code}.",
-                            status_code=502,
-                        )
-
-                    raw_ct = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
-                    if raw_ct not in ALLOWED_IMAGE_CONTENT_TYPES:
-                        raise ThumbnailError(
-                            f"Unsupported thumbnail content-type '{raw_ct or 'unknown'}'.",
-                            status_code=415,
-                        )
-
-                    content_len_hdr = resp.headers.get("content-length")
-                    if content_len_hdr:
-                        try:
-                            declared = int(content_len_hdr)
-                        except ValueError:
-                            declared = 0
-                        if declared > self._max_upstream_bytes:
-                            raise ThumbnailError(
-                                f"Thumbnail exceeds {self._max_upstream_bytes} byte limit.",
-                                status_code=413,
-                            )
-
-                    chunks: list[bytes] = []
-                    total = 0
-                    async for chunk in resp.aiter_bytes(chunk_size=65536):
-                        total += len(chunk)
-                        if total > self._max_upstream_bytes:
-                            raise ThumbnailError(
-                                f"Thumbnail exceeds {self._max_upstream_bytes} byte limit.",
-                                status_code=413,
-                            )
-                        chunks.append(chunk)
-                    data = b"".join(chunks)
-                finally:
-                    await resp.aclose()
+                data, redirect_location = await self._fetch_upstream_bytes(
+                    client,
+                    current_url,
+                    hop_headers,
+                )
+                if redirect_location is not None:
+                    current_url = urljoin(current_url, redirect_location)
+                    continue
 
                 if not data:
                     raise ThumbnailError("Upstream returned empty thumbnail body.", status_code=502)

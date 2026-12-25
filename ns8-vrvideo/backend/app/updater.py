@@ -6,6 +6,7 @@ import logging
 import os
 import shutil
 import sys
+import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,11 @@ except ImportError:  # Windows local test environment
     fcntl = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
+
+MIN_RAM_DISK_FREE_BYTES = 150 * 1024 * 1024
+DEFAULT_RAM_SITE_DIR_NAME = "vrvideo-ytdlp-site"
+DEFAULT_POSIX_XDG_CACHE_HOME = "/tmp/ytdlp-cache"
+LEGACY_DISK_XDG_CACHE_HOME = "/data/ytdlp/.cache"
 
 
 @dataclass
@@ -42,6 +48,7 @@ class YtdlpUpdater:
         self.state_file = ytdlp_dir / "updater-state.json"
         self.lock_file = ytdlp_dir / ".update.lock"
         self._lock = asyncio.Lock()
+        self._ram_site_dir: Path | None = None
         self._cached_version_mtime: float = -1.0
         self._cached_version_value: str = ""
         self.last_checked_at: str = ""
@@ -52,8 +59,114 @@ class YtdlpUpdater:
     def ensure_dir(self) -> None:
         self.ytdlp_dir.mkdir(parents=True, exist_ok=True)
 
+    def sync_site_to_ram_cache(self, ram_root: Path | None = None) -> Path | None:
+        """Atomically mirror `self.site_dir` into a RAM-disk directory to avoid host disk I/O stalls.
+
+        Fails open cleanly (returns None and falls back to `self.site_dir`) if the source site
+        package does not exist, free space is below 150 MB, or any filesystem error occurs.
+        """
+        if not (self.site_dir / "yt_dlp").exists():
+            return None
+
+        if ram_root is not None:
+            target_dir = Path(ram_root)
+        elif self._ram_site_dir is not None:
+            target_dir = self._ram_site_dir
+        elif os.name != "nt":
+            target_dir = Path(tempfile.gettempdir()) / DEFAULT_RAM_SITE_DIR_NAME
+        else:
+            return None
+
+        staging_dir: Path | None = None
+        tmp_link: Path | None = None
+        try:
+            parent_dir = target_dir.parent
+            parent_dir.mkdir(parents=True, exist_ok=True)
+            usage = shutil.disk_usage(parent_dir)
+            if usage.free < MIN_RAM_DISK_FREE_BYTES:
+                logger.warning(
+                    "Skipping yt-dlp RAM-disk mirror to %s: only %.1f MB free (< 150 MB).",
+                    target_dir,
+                    usage.free / (1024 * 1024),
+                )
+                return None
+
+            src_dir = self.site_dir.resolve()
+            if os.name != "nt":
+                staging_dir = parent_dir / f".{target_dir.name}-rel-{uuid.uuid4().hex[:8]}"
+                shutil.copytree(src_dir, staging_dir, symlinks=False)
+                if not (staging_dir / "yt_dlp").exists():
+                    raise OSError("Staged RAM-disk mirror is missing yt_dlp package.")
+
+                old_resolved: Path | None = None
+                if target_dir.is_symlink():
+                    try:
+                        old_resolved = target_dir.resolve()
+                    except OSError:
+                        old_resolved = None
+                elif target_dir.exists():
+                    legacy = parent_dir / f".{target_dir.name}-old-{uuid.uuid4().hex[:8]}"
+                    target_dir.rename(legacy)
+                    old_resolved = legacy
+
+                tmp_link = parent_dir / f".{target_dir.name}-link-{uuid.uuid4().hex[:8]}"
+                os.symlink(staging_dir.name, tmp_link)
+                os.replace(tmp_link, target_dir)
+                tmp_link = None
+                staging_dir = None
+
+                if old_resolved is not None and old_resolved != src_dir and old_resolved.exists():
+                    shutil.rmtree(old_resolved, ignore_errors=True)
+            else:
+                staging_dir = parent_dir / f".{target_dir.name}-stage-{uuid.uuid4().hex[:8]}"
+                shutil.copytree(src_dir, staging_dir, symlinks=False)
+                if not (staging_dir / "yt_dlp").exists():
+                    raise OSError("Staged RAM-disk mirror is missing yt_dlp package.")
+
+                backup_dir = parent_dir / f".{target_dir.name}-old-{uuid.uuid4().hex[:8]}"
+                moved_old = False
+                try:
+                    if target_dir.exists():
+                        target_dir.rename(backup_dir)
+                        moved_old = True
+                    staging_dir.rename(target_dir)
+                    staging_dir = None
+                except Exception:
+                    if moved_old and backup_dir.exists() and not target_dir.exists():
+                        try:
+                            backup_dir.rename(target_dir)
+                        except OSError:
+                            pass
+                    raise
+                if moved_old and backup_dir.exists():
+                    shutil.rmtree(backup_dir, ignore_errors=True)
+
+            self._ram_site_dir = target_dir
+            logger.info("Mirrored yt-dlp site package to RAM cache: %s", target_dir)
+            return target_dir
+        except Exception as exc:
+            logger.warning(
+                "Failed to mirror yt-dlp site to RAM cache (falling back to %s): %s",
+                self.site_dir,
+                exc,
+            )
+            if tmp_link is not None:
+                try:
+                    tmp_link.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            if staging_dir is not None and staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
+            if self._ram_site_dir is not None and not (self._ram_site_dir / "yt_dlp").exists():
+                self._ram_site_dir = None
+            return None
+
     def build_ytdlp_command(self, args: list[str]) -> tuple[list[str], dict[str, str]]:
         env = os.environ.copy()
+        xdg_cache = (env.get("XDG_CACHE_HOME") or "").strip()
+        if xdg_cache.rstrip("/") == LEGACY_DISK_XDG_CACHE_HOME or (os.name != "nt" and not xdg_cache):
+            env["XDG_CACHE_HOME"] = DEFAULT_POSIX_XDG_CACHE_HOME
+
         effective_args = list(args)
         if "--no-check-certificates" not in effective_args and "--no-check-certificate" not in effective_args:
             if "--" in effective_args:
@@ -61,10 +174,17 @@ class YtdlpUpdater:
                 effective_args.insert(idx, "--no-check-certificates")
             else:
                 effective_args.insert(0, "--no-check-certificates")
-        if (self.site_dir / "yt_dlp").exists():
+
+        active_site_dir: Path | None = None
+        if self._ram_site_dir is not None and (self._ram_site_dir / "yt_dlp").exists():
+            active_site_dir = self._ram_site_dir
+        elif (self.site_dir / "yt_dlp").exists():
+            active_site_dir = self.site_dir
+
+        if active_site_dir is not None:
             existing_pp = env.get("PYTHONPATH", "")
             env["PYTHONPATH"] = (
-                f"{self.site_dir}{os.pathsep}{existing_pp}" if existing_pp else str(self.site_dir)
+                f"{active_site_dir}{os.pathsep}{existing_pp}" if existing_pp else str(active_site_dir)
             )
             return [sys.executable, "-m", "yt_dlp", *effective_args], env
         exe = shutil.which("yt-dlp")
@@ -205,6 +325,8 @@ class YtdlpUpdater:
 
                 if old_target is not None and old_target != release_dir and old_target.exists():
                     shutil.rmtree(old_target, ignore_errors=True)
+
+                await asyncio.to_thread(self.sync_site_to_ram_cache)
 
                 logger.info("yt-dlp update check complete: %s -> %s", prev, curr)
                 return UpdateResult(

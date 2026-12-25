@@ -123,7 +123,7 @@ class _MockResolver(MediaResolver):
 
 
 def test_v190_version_settings_and_health_config_flags(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "2.16.0"
+    assert SERVER_VERSION == "2.17.0"
     assert PROTOCOL_VERSION == 1
 
     defaults = ServerSettings()
@@ -153,14 +153,14 @@ def test_v190_version_settings_and_health_config_flags(tmp_path: Path) -> None:
     )
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "2.16.0"
+        assert health["serverVersion"] == "2.17.0"
         assert health["radioDirectoryEnabled"] is True
         assert health["vocalReductionEnabled"] is False
         assert health["hasIdleBranding"] is False
 
         cfg = client.get("/api/v1/config.json").json()
         _validator("config").validate(cfg)
-        assert cfg["serverVersion"] == "2.16.0"
+        assert cfg["serverVersion"] == "2.17.0"
         assert cfg["hasIdleBranding"] is False
         assert cfg["idleBrandingVersion"] == ""
         assert cfg["radioDirectoryEnabled"] is True

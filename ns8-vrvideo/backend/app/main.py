@@ -6,7 +6,6 @@ import binascii
 import functools
 import hashlib
 import hmac
-import importlib.util
 import io
 import ipaddress
 import json
@@ -372,7 +371,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.16.0 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.17.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -1020,6 +1019,7 @@ class AppRuntime:
         self._prewarm_semaphore: asyncio.Semaphore = asyncio.Semaphore(MAX_CONCURRENT_PREWARMS)
         self._active_prewarm_keys: set[tuple[str, str]] = set()
         self._prewarm_tasks: set[asyncio.Task[None]] = set()
+        self._prewarm_pc_events: dict[tuple[str, bool], asyncio.Event] = {}
         self._external_http_client = http_client is not None
         self._http_client: httpx.AsyncClient | None = http_client
         self._last_ytdlp_version: str = self.updater.detect_version_sync()
@@ -1650,7 +1650,12 @@ class AppRuntime:
         *,
         media_type_hint: MediaType | None = None,
     ) -> int:
-        """Schedule bounded, non-blocking background cache pre-warming for target platforms."""
+        """Schedule bounded, non-blocking background cache pre-warming for target platforms.
+
+        When `"pc"` is scheduled (or already in flight for the same URL), sibling platforms
+        (`"android"`, `"ios"`) wait for `"pc"` to complete first and skip redundant extraction
+        whenever `"pc"`'s multi-platform fan-out has already warmed their cache.
+        """
         if not self.settings.enableCrossPlatformPrewarm or not self.settings.relayEnabled:
             return 0
         clean_url = (url or "").strip()
@@ -1673,10 +1678,19 @@ class AppRuntime:
             return 0
 
         audio_only = media_type_hint == "audio"
-        scheduled = 0
+        ordered_platforms: list[Platform] = []
+        seen_plats: set[str] = set()
+        if "pc" in platforms:
+            ordered_platforms.append("pc")
+            seen_plats.add("pc")
         for plat in platforms:
-            if plat not in VALID_PLATFORMS:
-                continue
+            if plat in VALID_PLATFORMS and plat not in seen_plats:
+                ordered_platforms.append(plat)
+                seen_plats.add(plat)
+
+        pc_event_key = (clean_url, audio_only)
+        scheduled = 0
+        for plat in ordered_platforms:
             if len(self._prewarm_tasks) >= MAX_QUEUED_PREWARM_TASKS:
                 break
             if self.resolver.has_fresh_cache(clean_url, plat, audio_only=audio_only):
@@ -1686,13 +1700,32 @@ class AppRuntime:
                 continue
             self._active_prewarm_keys.add(dedupe_key)
 
+            wait_for_pc_event: asyncio.Event | None = None
+            signal_pc_event: asyncio.Event | None = None
+            if plat == "pc":
+                signal_pc_event = asyncio.Event()
+                self._prewarm_pc_events[pc_event_key] = signal_pc_event
+            else:
+                wait_for_pc_event = self._prewarm_pc_events.get(pc_event_key)
+
             async def _run_prewarm(
                 target_url: str = clean_url,
                 target_platform: Platform = plat,
                 target_audio_only: bool = audio_only,
                 key: tuple[str, str] = dedupe_key,
+                wait_event: asyncio.Event | None = wait_for_pc_event,
+                sig_event: asyncio.Event | None = signal_pc_event,
+                ev_key: tuple[str, bool] = pc_event_key,
             ) -> None:
                 try:
+                    if wait_event is not None:
+                        await wait_event.wait()
+                        if not self.settings.enableCrossPlatformPrewarm or not self.settings.relayEnabled:
+                            return
+                        if self.resolver.has_fresh_cache(
+                            target_url, target_platform, audio_only=target_audio_only
+                        ):
+                            return
                     async with self._prewarm_semaphore:
                         if not self.settings.enableCrossPlatformPrewarm or not self.settings.relayEnabled:
                             return
@@ -1716,6 +1749,10 @@ class AppRuntime:
                         exc,
                     )
                 finally:
+                    if sig_event is not None:
+                        sig_event.set()
+                        if self._prewarm_pc_events.get(ev_key) is sig_event:
+                            self._prewarm_pc_events.pop(ev_key, None)
                     self._active_prewarm_keys.discard(key)
 
             task = loop.create_task(_run_prewarm(), name=f"prewarm-{plat}")
@@ -1724,9 +1761,15 @@ class AppRuntime:
             def _on_prewarm_done(
                 done_task: asyncio.Task[None],
                 key: tuple[str, str] = dedupe_key,
+                sig_event: asyncio.Event | None = signal_pc_event,
+                ev_key: tuple[str, bool] = pc_event_key,
             ) -> None:
                 self._prewarm_tasks.discard(done_task)
                 self._active_prewarm_keys.discard(key)
+                if sig_event is not None:
+                    sig_event.set()
+                    if self._prewarm_pc_events.get(ev_key) is sig_event:
+                        self._prewarm_pc_events.pop(ev_key, None)
 
             task.add_done_callback(_on_prewarm_done)
             scheduled += 1
@@ -1771,18 +1814,23 @@ class AppRuntime:
         self._sse_shutdown = False
         self.store.ensure_dir()
         self.updater.ensure_dir()
+        if hasattr(self.updater, "sync_site_to_ram_cache"):
+            try:
+                await asyncio.to_thread(self.updater.sync_site_to_ram_cache)
+            except Exception as exc:
+                logger.warning("Failed to sync yt-dlp site mirror to RAM cache: %s", exc)
         self._init_internal_token()
         if self._http_client is None:
             # Never auto-follow redirects — every redirect hop is SSRF-validated manually.
             # Always send a browser-standard User-Agent, ignore upstream source TLS cert errors,
-            # enable HTTP/2 ALPN multiplexing when h2 is installed (auto-falls back to HTTP/1.1 for Icecast),
-            # and tune connection pooling for 40-80 concurrent VRChat clients per world.
-            h2_available = importlib.util.find_spec("h2") is not None
+            # use HTTP/1.1 keep-alive pooling (http2=False) so one paused VRChat video stream
+            # cannot collapse a shared HTTP/2 socket across sibling streams/thumbnails,
+            # and allow a 180s read timeout for paused VRChat video players.
             self._http_client = httpx.AsyncClient(
                 follow_redirects=False,
                 verify=False,
-                http2=h2_available,
-                timeout=httpx.Timeout(20.0, read=60.0),
+                http2=False,
+                timeout=httpx.Timeout(connect=15.0, read=180.0, write=30.0, pool=15.0),
                 limits=httpx.Limits(
                     max_connections=300,
                     max_keepalive_connections=100,
@@ -2030,7 +2078,7 @@ class AppRuntime:
         if not force and (now - self._last_playcount_flush_mono) < PLAYCOUNT_FLUSH_INTERVAL_SECONDS:
             return False
         try:
-            self.store.save_community_entries(self.community_entries)
+            self.store.save_community_entries(list(self.community_entries))
             self.store.has_config_changed()
             self._community_playcount_dirty = False
             self._last_playcount_flush_mono = now
@@ -2088,6 +2136,7 @@ class AppRuntime:
             await asyncio.gather(*pending_prewarms, return_exceptions=True)
         self._prewarm_tasks.clear()
         self._active_prewarm_keys.clear()
+        self._prewarm_pc_events.clear()
         self._hls_prefetch_tasks.clear()
         self._hls_prefetch_keys.clear()
         if hasattr(self.resolver, "shutdown"):
@@ -2095,7 +2144,10 @@ class AppRuntime:
         self.flush_community_play_counts(force=True)
         self.flush_runtime_snapshots(force=True)
         self.analytics.flush(force=True)
-        self.catalog_validator.flush_to_disk(force=False)
+        if hasattr(self.catalog_validator, "flush_to_disk_async"):
+            await self.catalog_validator.flush_to_disk_async(force=False)
+        else:
+            self.catalog_validator.flush_to_disk(force=False)
         await self.live_audio_hub.shutdown()
         await self.webhook_dispatcher.shutdown()
         await self.program_mixer.shutdown()
@@ -2212,6 +2264,11 @@ class AppRuntime:
                 if curr_ver != self._last_ytdlp_version:
                     logger.info("Detected yt-dlp upgrade (%s -> %s); clearing stream cache.", self._last_ytdlp_version, curr_ver)
                     self._last_ytdlp_version = curr_ver
+                    if hasattr(self.updater, "sync_site_to_ram_cache"):
+                        try:
+                            await asyncio.to_thread(self.updater.sync_site_to_ram_cache)
+                        except Exception as sync_exc:
+                            logger.warning("Failed to refresh yt-dlp RAM-disk mirror: %s", sync_exc)
                     self.resolver.clear_cache()
 
                 if self.store.has_config_changed():
@@ -2252,9 +2309,9 @@ class AppRuntime:
                         self.room_manager.set_program_mixer_status(rid, enabled=False, url="")
                     except RoomNotFoundError:
                         pass
-                self.flush_community_play_counts(force=False)
+                await asyncio.to_thread(self.flush_community_play_counts, force=False)
                 await asyncio.to_thread(self.flush_runtime_snapshots, force=False)
-                self.analytics.flush(force=False)
+                await asyncio.to_thread(self.analytics.flush, force=False)
             except Exception as exc:
                 logger.exception("Error cleaning up abandoned rooms: %s", exc)
 
@@ -2266,6 +2323,11 @@ class AppRuntime:
                 continue
             try:
                 res = await self.updater.update_now()
+                if res.ok and hasattr(self.updater, "sync_site_to_ram_cache"):
+                    try:
+                        await asyncio.to_thread(self.updater.sync_site_to_ram_cache)
+                    except Exception as sync_exc:
+                        logger.warning("Failed to refresh yt-dlp RAM-disk mirror after update: %s", sync_exc)
                 if res.ok and res.current_version != res.previous_version:
                     self._last_ytdlp_version = res.current_version
                     self.resolver.clear_cache()
@@ -2785,8 +2847,23 @@ async def _proxy_stream_response(
                     try:
                         async for ch in up_resp.aiter_bytes(chunk_size=131072):
                             yield ch
+                    except (httpx.HTTPError, OSError) as exc:
+                        logger.warning(
+                            "Upstream VOD passthrough closed/timed out mid-stream (%s): %s",
+                            type(exc).__name__,
+                            exc,
+                        )
+                        runtime.telemetry.record_error(
+                            source="stream-proxy",
+                            status_code=502,
+                            message=f"Mid-stream {type(exc).__name__}",
+                            url_or_host=resolved.stream_url,
+                        )
                     finally:
-                        await up_resp.aclose()
+                        try:
+                            await up_resp.aclose()
+                        except (httpx.HTTPError, OSError):
+                            pass
 
                 return None, StreamingResponse(
                     _pt_iter(),
@@ -2805,9 +2882,25 @@ async def _proxy_stream_response(
                         overflow = True
                         break
                     buf.append(ch)
+            except (httpx.HTTPError, OSError) as exc:
+                logger.warning(
+                    "Upstream VOD range read failed (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
+                runtime.telemetry.record_error(
+                    source="stream-proxy",
+                    status_code=502,
+                    message=f"Mid-stream {type(exc).__name__}",
+                    url_or_host=resolved.stream_url,
+                )
+                return None, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream VOD range stream failed.")
             finally:
                 if not overflow:
-                    await up_resp.aclose()
+                    try:
+                        await up_resp.aclose()
+                    except (httpx.HTTPError, OSError):
+                        pass
 
             if overflow:
                 await up_resp.aclose()
@@ -2995,8 +3088,23 @@ async def _proxy_stream_response(
         try:
             async for chunk in upstream_resp.aiter_bytes(chunk_size=131072):
                 yield chunk
+        except (httpx.HTTPError, OSError) as exc:
+            logger.warning(
+                "Upstream media stream closed/timed out mid-transfer (%s): %s",
+                type(exc).__name__,
+                exc,
+            )
+            runtime.telemetry.record_error(
+                source="stream-proxy",
+                status_code=502,
+                message=f"Mid-stream {type(exc).__name__}",
+                url_or_host=resolved.stream_url,
+            )
         finally:
-            await upstream_resp.aclose()
+            try:
+                await upstream_resp.aclose()
+            except (httpx.HTTPError, OSError):
+                pass
 
     return StreamingResponse(
         body_iter(),
@@ -7721,8 +7829,24 @@ def create_app(
                                 "Upstream HLS manifest exceeds maximum allowed size.",
                             )
                         chunks_m.append(ch)
+                except (httpx.HTTPError, OSError) as exc:
+                    logger.warning(
+                        "Upstream HLS manifest read failed (%s): %s",
+                        type(exc).__name__,
+                        exc,
+                    )
+                    runtime.telemetry.record_error(
+                        source="stream-proxy",
+                        status_code=502,
+                        message=f"Mid-stream HLS manifest {type(exc).__name__}",
+                        url_or_host=entry.url,
+                    )
+                    return None, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream HLS manifest stream failed.")
                 finally:
-                    await up_resp.aclose()
+                    try:
+                        await up_resp.aclose()
+                    except (httpx.HTTPError, OSError):
+                        pass
 
                 manifest_text = b"".join(chunks_m).decode("utf-8", errors="replace")
                 try:
@@ -7845,8 +7969,23 @@ def create_app(
                             try:
                                 async for ch in up_resp.aiter_bytes(chunk_size=131072):
                                     yield ch
+                            except (httpx.HTTPError, OSError) as exc:
+                                logger.warning(
+                                    "Upstream HLS segment closed/timed out mid-transfer (%s): %s",
+                                    type(exc).__name__,
+                                    exc,
+                                )
+                                runtime.telemetry.record_error(
+                                    source="stream-proxy",
+                                    status_code=502,
+                                    message=f"Mid-stream HLS segment {type(exc).__name__}",
+                                    url_or_host=entry.url,
+                                )
                             finally:
-                                await up_resp.aclose()
+                                try:
+                                    await up_resp.aclose()
+                                except (httpx.HTTPError, OSError):
+                                    pass
 
                         return None, StreamingResponse(
                             _big_seg_iter(),
@@ -7865,8 +8004,28 @@ def create_app(
                             if seg_total > max_seg:
                                 overflowed = True
                                 break
+                    except (httpx.HTTPError, OSError) as exc:
+                        logger.warning(
+                            "Upstream HLS segment read failed (%s): %s",
+                            type(exc).__name__,
+                            exc,
+                        )
+                        runtime.telemetry.record_error(
+                            source="stream-proxy",
+                            status_code=502,
+                            message=f"Mid-stream HLS segment {type(exc).__name__}",
+                            url_or_host=entry.url,
+                        )
+                        try:
+                            await up_resp.aclose()
+                        except (httpx.HTTPError, OSError):
+                            pass
+                        return None, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream HLS segment stream failed.")
                     except Exception:
-                        await up_resp.aclose()
+                        try:
+                            await up_resp.aclose()
+                        except (httpx.HTTPError, OSError):
+                            pass
                         return None, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream HLS segment stream failed.")
 
                     if overflowed:
@@ -7877,8 +8036,23 @@ def create_app(
                                     yield prev
                                 async for rest in up_resp.aiter_bytes(chunk_size=131072):
                                     yield rest
+                            except (httpx.HTTPError, OSError) as exc:
+                                logger.warning(
+                                    "Upstream HLS overflow segment closed/timed out mid-transfer (%s): %s",
+                                    type(exc).__name__,
+                                    exc,
+                                )
+                                runtime.telemetry.record_error(
+                                    source="stream-proxy",
+                                    status_code=502,
+                                    message=f"Mid-stream HLS segment {type(exc).__name__}",
+                                    url_or_host=entry.url,
+                                )
                             finally:
-                                await up_resp.aclose()
+                                try:
+                                    await up_resp.aclose()
+                                except (httpx.HTTPError, OSError):
+                                    pass
 
                         return None, StreamingResponse(
                             _overflow_iter(),
@@ -8004,8 +8178,24 @@ def create_app(
                             "Upstream HLS manifest exceeds maximum allowed size.",
                         )
                     chunks.append(chunk)
+            except (httpx.HTTPError, OSError) as exc:
+                logger.warning(
+                    "Upstream HLS manifest read failed (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
+                runtime.telemetry.record_error(
+                    source="stream-proxy",
+                    status_code=502,
+                    message=f"Mid-stream HLS manifest {type(exc).__name__}",
+                    url_or_host=entry.url,
+                )
+                return _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream HLS manifest stream failed.")
             finally:
-                await upstream_resp.aclose()
+                try:
+                    await upstream_resp.aclose()
+                except (httpx.HTTPError, OSError):
+                    pass
 
             manifest_text = b"".join(chunks).decode("utf-8", errors="replace")
             try:
@@ -8071,8 +8261,23 @@ def create_app(
             try:
                 async for chunk in upstream_resp.aiter_bytes(chunk_size=65536):
                     yield chunk
+            except (httpx.HTTPError, OSError) as exc:
+                logger.warning(
+                    "Upstream HLS segment closed/timed out mid-transfer (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
+                runtime.telemetry.record_error(
+                    source="stream-proxy",
+                    status_code=502,
+                    message=f"Mid-stream HLS segment {type(exc).__name__}",
+                    url_or_host=entry.url,
+                )
             finally:
-                await upstream_resp.aclose()
+                try:
+                    await upstream_resp.aclose()
+                except (httpx.HTTPError, OSError):
+                    pass
 
         return StreamingResponse(
             seg_iter(),

@@ -1978,6 +1978,7 @@ export default {
       validatorFetchedAtMs: 0,
       validatorNowMs: Date.now(),
       validatorRefreshInterval: null,
+      validatorRefreshTickCount: 0,
       validatorClockInterval: null,
       cacheLoaded: false,
       cacheOfflineMessage: "",
@@ -2331,8 +2332,19 @@ export default {
         this.roomsNowMs = Date.now();
       }
     }, 5000);
+    // Adaptive polling: 5s while actively running, 30s (every 6th tick) when idle/paused/disabled
     this.validatorRefreshInterval = setInterval(() => {
-      if (!this.loading.validatorStatus && !this.loading.validatorAction) {
+      if (this.loading.validatorStatus || this.loading.validatorAction) {
+        return;
+      }
+      if (this.validatorEffectiveState === "running") {
+        this.validatorRefreshTickCount = 0;
+        this.getValidatorStatus({ silent: true });
+        return;
+      }
+      this.validatorRefreshTickCount += 1;
+      if (this.validatorRefreshTickCount >= 6) {
+        this.validatorRefreshTickCount = 0;
         this.getValidatorStatus({ silent: true });
       }
     }, 5000);
@@ -2761,6 +2773,7 @@ export default {
       this.validatorLoaded = true;
       this.validatorFetchedAtMs = Date.now();
       this.validatorNowMs = this.validatorFetchedAtMs;
+      this.validatorRefreshTickCount = 0;
       if (
         this.validatorReportListId !== "all" &&
         breakdown.length > 0 &&
