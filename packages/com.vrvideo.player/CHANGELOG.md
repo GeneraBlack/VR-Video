@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.18.0] - 2026-12-25
+- **Anonymous Jellyfin Stage-1 Guard (`main.py`):**
+  - Skips Jellyfin-native HLS `/master.m3u8` -> `/main.m3u8` when no `apiKey` is configured (eliminating `HTTP 401` bursts on public anonymous Jellyfin catalogs), falling through cleanly to Direct-Play or NS8 FFmpeg Stage-2 HLS while keeping Stage-1 intact for authenticated Jellyfin servers.
+- **Transparent 1x Mid-Stream VOD `Range` Resume & Zero Duplicate `RuntimeError` 500s (`main.py`, `telemetry.py`):**
+  - Switches streaming passthrough iterators to `aiter_bytes()`, retries dropped VOD transfers once from `Range: bytes={resume_start}-` (verifying `206` + `Content-Range` start byte with `Connection: close`), and tags unrecoverable aborts (`_vrvideo_stream_aborted`) so `TelemetryMiddleware` suppresses duplicate Uvicorn `RuntimeError("Response content shorter than Content-Length")` `HTTP 500` entries while logging rich `502` diagnostics.
+- **Off-Loop Config Watcher, Cached `disk_usage` & Resilient `HEALTHCHECK` (`main.py`, `telemetry.py`, `Containerfile`):**
+  - Runs `_config_watch_loop()` disk checks via `asyncio.to_thread()`, caches `shutil.disk_usage()` for `15s` in `collect_system_health()`, and hardens `Containerfile` `HEALTHCHECK` to `--interval=30s --timeout=20s --start-period=15s --retries=5`.
+- **Admin-Grade Interactive Diagnostic Error Log (`telemetry.py`, `Status.vue`, `de`/`en` `translation.json`):**
+  - Expands privacy-safe `recentErrors` (19 fields) & newest-first chronological `errorEvents` (17 fields) with automatic URL/text secret redaction, automatic diagnosis hints (including `resolver:*` extractor hints), and compact 4-frame tracebacks on genuine `500`s, paired with NS8 Cockpit `Status.vue` Grouped/Timeline views, filter pills (including `upstreamStatus` matching), live multi-token search, expandable detail drawers, Copy Markdown, Download JSON, and Clear Error Log.
+
 ## [2.17.0] - 2026-12-25
 - **Zero-Timeout `yt-dlp` Extraction Pipeline (`requirements.txt`, `Containerfile`, `updater.py`, `resolver.py`, `main.py`):**
   - **TikTok/CDN TLS Impersonation (`curl-cffi`):** Added `curl-cffi>=0.7.0,<1.0.0` so `yt-dlp` supports native browser TLS fingerprint impersonation for TikTok and strict anti-bot CDNs without extraction stalls or failures.

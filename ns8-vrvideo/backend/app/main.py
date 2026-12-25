@@ -242,6 +242,7 @@ SAFE_PROXY_CONTENT_TYPES: tuple[str, ...] = (
     "application/octet-stream",
 )
 _CONTENT_RANGE_TOTAL_RE = re.compile(r"^bytes\s+\d+-\d+/(\d+)$", re.IGNORECASE)
+_CONTENT_RANGE_SPAN_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
 _DATA_URI_IMAGE_RE = re.compile(r"^data:image/[a-z0-9.+-]+;base64,", re.IGNORECASE)
 MAX_SSE_STREAMS_PER_IP = 4
 MAX_SSE_STREAMS_PER_ROOM = 120
@@ -371,7 +372,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.17.0 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.18.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -2256,13 +2257,22 @@ class AppRuntime:
         await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
 
     async def _config_watch_loop(self) -> None:
+        def _poll_disk_state() -> tuple[str, bool]:
+            self.updater.refresh_persisted_state()
+            curr_ver = self.updater.detect_version_sync()
+            cfg_changed = self.store.has_config_changed()
+            return curr_ver, cfg_changed
+
         while True:
             await asyncio.sleep(5.0)
             try:
-                self.updater.refresh_persisted_state()
-                curr_ver = self.updater.detect_version_sync()
+                curr_ver, cfg_changed = await asyncio.to_thread(_poll_disk_state)
                 if curr_ver != self._last_ytdlp_version:
-                    logger.info("Detected yt-dlp upgrade (%s -> %s); clearing stream cache.", self._last_ytdlp_version, curr_ver)
+                    logger.info(
+                        "Detected yt-dlp upgrade (%s -> %s); clearing stream cache.",
+                        self._last_ytdlp_version,
+                        curr_ver,
+                    )
                     self._last_ytdlp_version = curr_ver
                     if hasattr(self.updater, "sync_site_to_ram_cache"):
                         try:
@@ -2271,7 +2281,7 @@ class AppRuntime:
                             logger.warning("Failed to refresh yt-dlp RAM-disk mirror: %s", sync_exc)
                     self.resolver.clear_cache()
 
-                if self.store.has_config_changed():
+                if cfg_changed:
                     logger.info("Detected NS8 configuration update on disk; reloading catalog.")
                     self.resolver.clear_cache()
                     await self.reload_from_disk()
@@ -2645,9 +2655,34 @@ async def _maybe_live_restream_response(
             settings=runtime.settings,
         )
     except TranscodeBusyError as exc:
+        runtime.telemetry.record_error(
+            source="transcode",
+            status_code=503,
+            upstream_status=0,
+            message=str(exc) or "Transcode capacity reached.",
+            url_or_host=stream_url,
+            route=request.url.path,
+            method=request.method,
+            platform=platform,
+            error_type=type(exc).__name__,
+            detail=f"Live restream busy: {exc}",
+        )
         return _error_response(503, "RATE_LIMITED", str(exc))
     except TranscodeError as exc:
         code: ErrorCode = "INVALID_URL" if exc.status_code == 400 else "UPSTREAM_UNAVAILABLE"
+        redacted_tc = redact_secrets(str(exc), runtime.settings) or "Live restream failed."
+        runtime.telemetry.record_error(
+            source="transcode",
+            status_code=exc.status_code,
+            upstream_status=0,
+            message=redacted_tc,
+            url_or_host=stream_url,
+            route=request.url.path,
+            method=request.method,
+            platform=platform,
+            error_type=type(exc).__name__,
+            detail=redacted_tc,
+        )
         return _error_response(exc.status_code, code, str(exc))
 
     runtime.register_live_restream_job_key(job.job_key)
@@ -2714,8 +2749,14 @@ async def _proxy_stream_response(
                     runtime.telemetry.record_error(
                         source="live-audio-fanout",
                         status_code=up_err.status_code,
+                        upstream_status=0,
                         message="Live audio upstream unavailable.",
                         url_or_host=resolved.stream_url,
+                        route=request.url.path,
+                        method=request.method,
+                        platform=platform,
+                        error_type="UpstreamUnavailable",
+                        detail=f"Live audio upstream request failed with HTTP {up_err.status_code}.",
                     )
                     raise LiveFanoutOpenError(up_err)
                 assert up_resp is not None
@@ -2732,9 +2773,15 @@ async def _proxy_stream_response(
                         )
                     runtime.telemetry.record_error(
                         source="live-audio-fanout",
-                        status_code=st,
+                        status_code=502,
+                        upstream_status=st,
                         message=f"Live audio upstream returned HTTP {st}.",
                         url_or_host=resolved.stream_url,
+                        route=request.url.path,
+                        method=request.method,
+                        platform=platform,
+                        error_type="UpstreamHttpError",
+                        detail=f"Live audio upstream returned HTTP {st}.",
                     )
                     raise LiveFanoutOpenError(
                         _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {st}.")
@@ -2792,8 +2839,14 @@ async def _proxy_stream_response(
                 runtime.telemetry.record_error(
                     source="vod-range-proxy",
                     status_code=up_err.status_code,
+                    upstream_status=0,
                     message="VOD range upstream unavailable.",
                     url_or_host=resolved.stream_url,
+                    route=request.url.path,
+                    method=request.method,
+                    platform=platform,
+                    error_type="UpstreamUnavailable",
+                    detail=f"VOD range upstream request failed with HTTP {up_err.status_code} (Range: {range_header}).",
                 )
                 return None, up_err
             assert up_resp is not None
@@ -2810,9 +2863,15 @@ async def _proxy_stream_response(
                     )
                 runtime.telemetry.record_error(
                     source="vod-range-proxy",
-                    status_code=st,
+                    status_code=502,
+                    upstream_status=st,
                     message=f"VOD range upstream returned HTTP {st}.",
                     url_or_host=resolved.stream_url,
+                    route=request.url.path,
+                    method=request.method,
+                    platform=platform,
+                    error_type="UpstreamHttpError",
+                    detail=f"VOD range upstream returned HTTP {st} (Range: {range_header}).",
                 )
                 return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {st}.")
 
@@ -2844,20 +2903,32 @@ async def _proxy_stream_response(
                     passthrough_headers["Content-Length"] = str(declared_len)
 
                 async def _pt_iter() -> AsyncIterator[bytes]:
+                    pt_bytes_sent = 0
                     try:
-                        async for ch in up_resp.aiter_bytes(chunk_size=131072):
-                            yield ch
+                        async for ch in up_resp.aiter_bytes():
+                            if ch:
+                                pt_bytes_sent += len(ch)
+                                yield ch
                     except (httpx.HTTPError, OSError) as exc:
+                        request.scope["_vrvideo_stream_aborted"] = True
                         logger.warning(
-                            "Upstream VOD passthrough closed/timed out mid-stream (%s): %s",
+                            "Upstream VOD passthrough closed/timed out mid-stream (%s) after %d/%d bytes: %s",
                             type(exc).__name__,
+                            pt_bytes_sent,
+                            declared_len,
                             exc,
                         )
                         runtime.telemetry.record_error(
                             source="stream-proxy",
                             status_code=502,
+                            upstream_status=0,
                             message=f"Mid-stream {type(exc).__name__}",
                             url_or_host=resolved.stream_url,
+                            route=request.url.path,
+                            method=request.method,
+                            platform=platform,
+                            error_type=type(exc).__name__,
+                            detail=f"{exc} (received {pt_bytes_sent} / {declared_len} bytes)",
                         )
                     finally:
                         try:
@@ -2891,8 +2962,14 @@ async def _proxy_stream_response(
                 runtime.telemetry.record_error(
                     source="stream-proxy",
                     status_code=502,
+                    upstream_status=0,
                     message=f"Mid-stream {type(exc).__name__}",
                     url_or_host=resolved.stream_url,
+                    route=request.url.path,
+                    method=request.method,
+                    platform=platform,
+                    error_type=type(exc).__name__,
+                    detail=f"{exc} (received {total} / {declared_len} bytes, Range: {range_header})",
                 )
                 return None, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream VOD range stream failed.")
             finally:
@@ -2977,11 +3054,24 @@ async def _proxy_stream_response(
             enforce_allowlist=True,
         )
     if err_resp is not None:
-        if catalog_url and err_resp.status_code >= 500:
-            runtime.catalog_validator.record_live_outcome(
-                catalog_url,
-                ok=False,
-                reason="UPSTREAM_UNAVAILABLE",
+        if err_resp.status_code >= 500:
+            if catalog_url:
+                runtime.catalog_validator.record_live_outcome(
+                    catalog_url,
+                    ok=False,
+                    reason="UPSTREAM_UNAVAILABLE",
+                )
+            runtime.telemetry.record_error(
+                source="stream-proxy",
+                status_code=err_resp.status_code,
+                upstream_status=0,
+                message="Upstream media source unreachable.",
+                url_or_host=resolved.stream_url,
+                route=request.url.path,
+                method=request.method,
+                platform=platform,
+                error_type="UpstreamUnavailable",
+                detail=f"Upstream media {method} request failed with HTTP {err_resp.status_code}.",
             )
         return err_resp
     assert upstream_resp is not None
@@ -3013,11 +3103,24 @@ async def _proxy_stream_response(
                 enforce_allowlist=True,
             )
         if err_resp is not None:
-            if catalog_url and err_resp.status_code >= 500:
-                runtime.catalog_validator.record_live_outcome(
-                    catalog_url,
-                    ok=False,
-                    reason="UPSTREAM_UNAVAILABLE",
+            if err_resp.status_code >= 500:
+                if catalog_url:
+                    runtime.catalog_validator.record_live_outcome(
+                        catalog_url,
+                        ok=False,
+                        reason="UPSTREAM_UNAVAILABLE",
+                    )
+                runtime.telemetry.record_error(
+                    source="stream-proxy",
+                    status_code=err_resp.status_code,
+                    upstream_status=0,
+                    message="Upstream media source unreachable.",
+                    url_or_host=resolved.stream_url,
+                    route=request.url.path,
+                    method=request.method,
+                    platform=platform,
+                    error_type="UpstreamUnavailable",
+                    detail=f"Upstream media HEAD->GET fallback failed with HTTP {err_resp.status_code}.",
                 )
             return err_resp
         assert upstream_resp is not None
@@ -3036,9 +3139,15 @@ async def _proxy_stream_response(
             )
         runtime.telemetry.record_error(
             source="stream-proxy",
-            status_code=status,
+            status_code=502,
+            upstream_status=status,
             message=f"Upstream returned HTTP {status}.",
             url_or_host=resolved.stream_url,
+            route=request.url.path,
+            method=request.method,
+            platform=platform,
+            error_type="UpstreamHttpError",
+            detail=f"Upstream media stream returned HTTP {status}.",
         )
         return _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {status}.")
 
@@ -3084,27 +3193,127 @@ async def _proxy_stream_response(
         await upstream_resp.aclose()
         return _head_response(upstream_resp.status_code, media_type=safe_ct, headers=out_headers)
 
+    cl_out = (out_headers.get("Content-Length") or "").strip()
+    expected_content_length = int(cl_out) if cl_out.isdigit() else 0
+    start_offset = 0
+    range_end: int | None = None
+    cr_raw = (upstream_resp.headers.get("content-range") or "").strip()
+    if cr_raw:
+        m_span = _CONTENT_RANGE_SPAN_RE.match(cr_raw)
+        if m_span:
+            start_offset = int(m_span.group(1))
+            range_end = int(m_span.group(2))
+    supports_ranges = (upstream_resp.status_code == 206) or (
+        "bytes" in (upstream_resp.headers.get("accept-ranges") or "").lower()
+    )
+
     async def body_iter() -> AsyncIterator[bytes]:
+        current_resp: httpx.Response | None = upstream_resp
+        bytes_sent = 0
+        resume_attempts = 0
         try:
-            async for chunk in upstream_resp.aiter_bytes(chunk_size=131072):
-                yield chunk
-        except (httpx.HTTPError, OSError) as exc:
-            logger.warning(
-                "Upstream media stream closed/timed out mid-transfer (%s): %s",
-                type(exc).__name__,
-                exc,
-            )
-            runtime.telemetry.record_error(
-                source="stream-proxy",
-                status_code=502,
-                message=f"Mid-stream {type(exc).__name__}",
-                url_or_host=resolved.stream_url,
-            )
+            while current_resp is not None:
+                try:
+                    async for chunk in current_resp.aiter_bytes():
+                        if chunk:
+                            bytes_sent += len(chunk)
+                            yield chunk
+                    break
+                except (httpx.HTTPError, OSError) as exc:
+                    try:
+                        await current_resp.aclose()
+                    except (httpx.HTTPError, OSError):
+                        pass
+                    current_resp = None
+
+                    can_resume = (
+                        (not resolved.is_live)
+                        and supports_ranges
+                        and bytes_sent > 0
+                        and resume_attempts == 0
+                        and (expected_content_length == 0 or bytes_sent < expected_content_length)
+                    )
+                    resume_start = start_offset + bytes_sent
+                    if can_resume and range_end is not None and resume_start > range_end:
+                        can_resume = False
+
+                    if can_resume:
+                        resume_attempts += 1
+                        resume_range = (
+                            f"bytes={resume_start}-{range_end}"
+                            if range_end is not None
+                            else f"bytes={resume_start}-"
+                        )
+                        resume_headers = {
+                            k: v
+                            for k, v in req_headers.items()
+                            if k.lower() not in ("range", "connection")
+                        }
+                        resume_headers["Range"] = resume_range
+                        resume_headers["Connection"] = "close"
+                        next_resp, _next_url, err_r = await _fetch_upstream_with_redirects(
+                            client,
+                            resolved.stream_url,
+                            method="GET",
+                            headers=resume_headers,
+                            runtime=runtime,
+                            platform=platform,
+                            stream=True,
+                            enforce_allowlist=True,
+                        )
+                        next_cr = (
+                            (next_resp.headers.get("content-range") or "").strip().lower()
+                            if next_resp is not None
+                            else ""
+                        )
+                        if (
+                            err_r is None
+                            and next_resp is not None
+                            and next_resp.status_code == 206
+                            and next_cr.startswith(f"bytes {resume_start}-")
+                        ):
+                            logger.info(
+                                "Resumed mid-stream VOD drop (%s) at byte %d/%d (%s)",
+                                type(exc).__name__,
+                                resume_start,
+                                expected_content_length,
+                                resume_range,
+                            )
+                            current_resp = next_resp
+                            continue
+                        if next_resp is not None:
+                            try:
+                                await next_resp.aclose()
+                            except (httpx.HTTPError, OSError):
+                                pass
+
+                    request.scope["_vrvideo_stream_aborted"] = True
+                    logger.warning(
+                        "Upstream media stream closed/timed out mid-transfer (%s) after %d/%d bytes: %s",
+                        type(exc).__name__,
+                        bytes_sent,
+                        expected_content_length,
+                        exc,
+                    )
+                    runtime.telemetry.record_error(
+                        source="stream-proxy",
+                        status_code=502,
+                        upstream_status=0,
+                        message=f"Mid-stream {type(exc).__name__}",
+                        url_or_host=resolved.stream_url,
+                        route=request.url.path,
+                        method=request.method,
+                        platform=platform,
+                        error_type=type(exc).__name__,
+                        detail=f"{exc} (received {bytes_sent} / {expected_content_length} bytes)",
+                    )
+                    return
         finally:
-            try:
-                await upstream_resp.aclose()
-            except (httpx.HTTPError, OSError):
-                pass
+            if current_resp is not None:
+                try:
+                    await current_resp.aclose()
+                except (httpx.HTTPError, OSError):
+                    pass
 
     return StreamingResponse(
         body_iter(),
@@ -3155,11 +3364,15 @@ async def _resolve_and_respond_media(
         )
 
     # Stage 1 (0% NS8 CPU): Jellyfin native HLS transcode / AudioStreamIndex selection
+    # Anonymous public Jellyfin servers without an apiKey (e.g. cdn.clawsucht.eu) reject
+    # server-side HLS transcoding (/main.m3u8) with HTTP 401; skip Stage 1 when eff_jf_token
+    # is empty so streams fall cleanly through to Direct-Play or Stage 2 (NS8 FFmpeg HLS).
     if (
         media_type != "audio"
         and media_source is not None
         and jellyfin_base_url
         and jellyfin_item_id
+        and eff_jf_token
     ):
         jf_decision = decide_jellyfin_mobile_strategy(
             jellyfin_base_url,
@@ -3233,16 +3446,25 @@ async def _resolve_and_respond_media(
                 runtime.settings,
                 error_message=f"{exc}\n{exc.stderr}",
             )
+            redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
+            redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
+            detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
             runtime.catalog_validator.record_live_outcome(
                 source_url,
                 ok=False,
-                reason=redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED",
+                reason=redacted_exc,
             )
             runtime.telemetry.record_error(
                 source="yt-dlp",
                 status_code=502,
-                message=redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED",
+                upstream_status=0,
+                message=redacted_exc,
                 url_or_host=source_url,
+                route=request.url.path,
+                method=request.method,
+                platform=platform,
+                error_type=type(exc).__name__,
+                detail=detail_text,
             )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
@@ -3352,6 +3574,18 @@ async def _resolve_and_respond_media(
                     },
                 )
         except TranscodeBusyError as exc:
+            runtime.telemetry.record_error(
+                source="transcode",
+                status_code=503,
+                upstream_status=0,
+                message=str(exc) or "Transcode capacity reached.",
+                url_or_host=resolved.stream_url,
+                route=request.url.path,
+                method=request.method,
+                platform=platform,
+                error_type=type(exc).__name__,
+                detail=f"Mobile HLS transcode busy: {exc}",
+            )
             return _error_response(503, "RATE_LIMITED", str(exc))
         except TranscodeError as exc:
             logger.warning("Mobile transcode probe/start skipped (fail-open): %s", exc)
@@ -3403,10 +3637,25 @@ async def _resolve_and_respond_media(
             except UnsafeUrlError as exc:
                 return _error_response(400, "INVALID_URL", str(exc))
             except ExtractionError as exc:
+                redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
+                redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
+                detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
                 runtime.catalog_validator.record_live_outcome(
                     source_url,
                     ok=False,
-                    reason=redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED",
+                    reason=redacted_exc,
+                )
+                runtime.telemetry.record_error(
+                    source="yt-dlp",
+                    status_code=502,
+                    upstream_status=0,
+                    message=redacted_exc,
+                    url_or_host=source_url,
+                    route=request.url.path,
+                    method=request.method,
+                    platform=platform,
+                    error_type=type(exc).__name__,
+                    detail=f"Re-resolve after stale upstream failed: {detail_text}",
                 )
                 return _error_response(502, "EXTRACTION_FAILED", str(exc))
             if is_hls_resolved(resolved):
@@ -4365,6 +4614,19 @@ def create_app(
             )
         except ThumbnailError as exc:
             code: ErrorCode = "INVALID_URL" if exc.status_code in (400, 413, 415) else "UPSTREAM_UNAVAILABLE"
+            redacted_th = redact_secrets(str(exc), runtime.settings) or "Thumbnail fetch failed."
+            runtime.telemetry.record_error(
+                source="thumbnail",
+                status_code=exc.status_code,
+                upstream_status=0,
+                message=redacted_th,
+                url_or_host=target.thumbnailUrl,
+                route=request.url.path,
+                method=request.method,
+                platform="",
+                error_type=type(exc).__name__,
+                detail=redacted_th,
+            )
             return _error_response(exc.status_code, code, str(exc))
         headers = {
             "Cache-Control": "public, max-age=3600",
@@ -4398,6 +4660,19 @@ def create_app(
             )
         except ThumbnailError as exc:
             code: ErrorCode = "INVALID_URL" if exc.status_code in (400, 413, 415) else "UPSTREAM_UNAVAILABLE"
+            redacted_th = redact_secrets(str(exc), runtime.settings) or "Thumbnail fetch failed."
+            runtime.telemetry.record_error(
+                source="thumbnail",
+                status_code=exc.status_code,
+                upstream_status=0,
+                message=redacted_th,
+                url_or_host=target.thumbnailUrl,
+                route=request.url.path,
+                method=request.method,
+                platform="",
+                error_type=type(exc).__name__,
+                detail=redacted_th,
+            )
             return _error_response(exc.status_code, code, str(exc))
         headers = {
             "Cache-Control": "public, max-age=3600",
@@ -7790,11 +8065,24 @@ def create_app(
                     retry_delay_s=runtime.hls_retry_delay_seconds,
                 )
                 if up_err is not None:
-                    if entry.catalog_url and up_err.status_code >= 500:
-                        runtime.catalog_validator.record_live_outcome(
-                            entry.catalog_url,
-                            ok=False,
-                            reason="UPSTREAM_UNAVAILABLE",
+                    if up_err.status_code >= 500:
+                        if entry.catalog_url:
+                            runtime.catalog_validator.record_live_outcome(
+                                entry.catalog_url,
+                                ok=False,
+                                reason="UPSTREAM_UNAVAILABLE",
+                            )
+                        runtime.telemetry.record_error(
+                            source="hls-proxy",
+                            status_code=up_err.status_code,
+                            upstream_status=0,
+                            message="Upstream HLS manifest unavailable.",
+                            url_or_host=entry.url,
+                            route=request.url.path,
+                            method=request.method,
+                            platform=entry.platform,
+                            error_type="UpstreamUnavailable",
+                            detail=f"Upstream HLS manifest fetch failed with HTTP {up_err.status_code}.",
                         )
                     return None, up_err
                 assert up_resp is not None
@@ -7809,9 +8097,15 @@ def create_app(
                         )
                     runtime.telemetry.record_error(
                         source="hls-proxy",
-                        status_code=st,
+                        status_code=502,
+                        upstream_status=st,
                         message=f"Upstream HLS returned HTTP {st}.",
                         url_or_host=entry.url,
+                        route=request.url.path,
+                        method=request.method,
+                        platform=entry.platform,
+                        error_type="UpstreamHttpError",
+                        detail=f"Upstream HLS manifest returned HTTP {st}.",
                     )
                     return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {st}.")
                 if entry.catalog_url:
@@ -7836,10 +8130,16 @@ def create_app(
                         exc,
                     )
                     runtime.telemetry.record_error(
-                        source="stream-proxy",
+                        source="hls-proxy",
                         status_code=502,
+                        upstream_status=0,
                         message=f"Mid-stream HLS manifest {type(exc).__name__}",
                         url_or_host=entry.url,
+                        route=request.url.path,
+                        method=request.method,
+                        platform=entry.platform,
+                        error_type=type(exc).__name__,
+                        detail=f"{exc} (received {total_m} bytes)",
                     )
                     return None, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream HLS manifest stream failed.")
                 finally:
@@ -7932,11 +8232,24 @@ def create_app(
                         retry_delay_s=runtime.hls_retry_delay_seconds,
                     )
                     if up_err is not None:
-                        if entry.catalog_url and up_err.status_code >= 500:
-                            runtime.catalog_validator.record_live_outcome(
-                                entry.catalog_url,
-                                ok=False,
-                                reason="UPSTREAM_UNAVAILABLE",
+                        if up_err.status_code >= 500:
+                            if entry.catalog_url:
+                                runtime.catalog_validator.record_live_outcome(
+                                    entry.catalog_url,
+                                    ok=False,
+                                    reason="UPSTREAM_UNAVAILABLE",
+                                )
+                            runtime.telemetry.record_error(
+                                source="hls-proxy",
+                                status_code=up_err.status_code,
+                                upstream_status=0,
+                                message="Upstream HLS segment unavailable.",
+                                url_or_host=entry.url,
+                                route=request.url.path,
+                                method=request.method,
+                                platform=entry.platform,
+                                error_type="UpstreamUnavailable",
+                                detail=f"Upstream HLS segment (.{ext_low}) fetch failed with HTTP {up_err.status_code}.",
                             )
                         return None, up_err
                     assert up_resp is not None
@@ -7949,6 +8262,18 @@ def create_app(
                                 ok=False,
                                 reason=f"HTTP {st}",
                             )
+                        runtime.telemetry.record_error(
+                            source="hls-proxy",
+                            status_code=502,
+                            upstream_status=st,
+                            message=f"Upstream HLS segment returned HTTP {st}.",
+                            url_or_host=entry.url,
+                            route=request.url.path,
+                            method=request.method,
+                            platform=entry.platform,
+                            error_type="UpstreamHttpError",
+                            detail=f"Upstream HLS segment (.{ext_low}) returned HTTP {st}.",
+                        )
                         return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {st}.")
 
                     seg_ct = sanitize_hls_segment_content_type(up_resp.headers.get("content-type"), ext_low)
@@ -7966,20 +8291,32 @@ def create_app(
                             pt_headers["Content-Length"] = str(declared)
 
                         async def _big_seg_iter() -> AsyncIterator[bytes]:
+                            big_bytes_sent = 0
                             try:
-                                async for ch in up_resp.aiter_bytes(chunk_size=131072):
-                                    yield ch
+                                async for ch in up_resp.aiter_bytes():
+                                    if ch:
+                                        big_bytes_sent += len(ch)
+                                        yield ch
                             except (httpx.HTTPError, OSError) as exc:
+                                request.scope["_vrvideo_stream_aborted"] = True
                                 logger.warning(
-                                    "Upstream HLS segment closed/timed out mid-transfer (%s): %s",
+                                    "Upstream HLS segment closed/timed out mid-transfer (%s) after %d/%d bytes: %s",
                                     type(exc).__name__,
+                                    big_bytes_sent,
+                                    declared,
                                     exc,
                                 )
                                 runtime.telemetry.record_error(
                                     source="stream-proxy",
                                     status_code=502,
+                                    upstream_status=0,
                                     message=f"Mid-stream HLS segment {type(exc).__name__}",
                                     url_or_host=entry.url,
+                                    route=request.url.path,
+                                    method=request.method,
+                                    platform=entry.platform,
+                                    error_type=type(exc).__name__,
+                                    detail=f"{exc} (received {big_bytes_sent} / {declared} bytes)",
                                 )
                             finally:
                                 try:
@@ -8013,8 +8350,14 @@ def create_app(
                         runtime.telemetry.record_error(
                             source="stream-proxy",
                             status_code=502,
+                            upstream_status=0,
                             message=f"Mid-stream HLS segment {type(exc).__name__}",
                             url_or_host=entry.url,
+                            route=request.url.path,
+                            method=request.method,
+                            platform=entry.platform,
+                            error_type=type(exc).__name__,
+                            detail=f"{exc} (received {seg_total} / {declared} bytes)",
                         )
                         try:
                             await up_resp.aclose()
@@ -8031,22 +8374,35 @@ def create_app(
                     if overflowed:
                         # Stream prefix + remaining upstream bytes directly without dropping request
                         async def _overflow_iter() -> AsyncIterator[bytes]:
+                            ovf_bytes_sent = 0
                             try:
                                 for prev in seg_chunks:
-                                    yield prev
-                                async for rest in up_resp.aiter_bytes(chunk_size=131072):
-                                    yield rest
+                                    if prev:
+                                        ovf_bytes_sent += len(prev)
+                                        yield prev
+                                async for rest in up_resp.aiter_bytes():
+                                    if rest:
+                                        ovf_bytes_sent += len(rest)
+                                        yield rest
                             except (httpx.HTTPError, OSError) as exc:
+                                request.scope["_vrvideo_stream_aborted"] = True
                                 logger.warning(
-                                    "Upstream HLS overflow segment closed/timed out mid-transfer (%s): %s",
+                                    "Upstream HLS overflow segment closed/timed out mid-transfer (%s) after %d bytes: %s",
                                     type(exc).__name__,
+                                    ovf_bytes_sent,
                                     exc,
                                 )
                                 runtime.telemetry.record_error(
                                     source="stream-proxy",
                                     status_code=502,
+                                    upstream_status=0,
                                     message=f"Mid-stream HLS segment {type(exc).__name__}",
                                     url_or_host=entry.url,
+                                    route=request.url.path,
+                                    method=request.method,
+                                    platform=entry.platform,
+                                    error_type=type(exc).__name__,
+                                    detail=f"{exc} (received {ovf_bytes_sent} bytes)",
                                 )
                             finally:
                                 try:
@@ -8151,6 +8507,18 @@ def create_app(
                     ok=False,
                     reason=f"HTTP {status}",
                 )
+            runtime.telemetry.record_error(
+                source="hls-proxy",
+                status_code=502,
+                upstream_status=status,
+                message=f"Upstream HLS returned HTTP {status}.",
+                url_or_host=entry.url,
+                route=request.url.path,
+                method=request.method,
+                platform=entry.platform,
+                error_type="UpstreamHttpError",
+                detail=f"Upstream HLS (.{ext_low}) returned HTTP {status}.",
+            )
             return _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {status}.")
 
         if ext_low == "m3u8":
@@ -8185,10 +8553,16 @@ def create_app(
                     exc,
                 )
                 runtime.telemetry.record_error(
-                    source="stream-proxy",
+                    source="hls-proxy",
                     status_code=502,
+                    upstream_status=0,
                     message=f"Mid-stream HLS manifest {type(exc).__name__}",
                     url_or_host=entry.url,
+                    route=request.url.path,
+                    method=request.method,
+                    platform=entry.platform,
+                    error_type=type(exc).__name__,
+                    detail=f"{exc} (received {total_bytes} bytes)",
                 )
                 return _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream HLS manifest stream failed.")
             finally:
@@ -8257,21 +8631,36 @@ def create_app(
             await upstream_resp.aclose()
             return _head_response(upstream_resp.status_code, media_type=safe_ct, headers=out_headers)
 
+        seg_cl_out = (out_headers.get("Content-Length") or "").strip()
+        seg_expected_len = int(seg_cl_out) if seg_cl_out.isdigit() else 0
+
         async def seg_iter() -> AsyncIterator[bytes]:
+            seg_bytes_sent = 0
             try:
-                async for chunk in upstream_resp.aiter_bytes(chunk_size=65536):
-                    yield chunk
+                async for chunk in upstream_resp.aiter_bytes():
+                    if chunk:
+                        seg_bytes_sent += len(chunk)
+                        yield chunk
             except (httpx.HTTPError, OSError) as exc:
+                request.scope["_vrvideo_stream_aborted"] = True
                 logger.warning(
-                    "Upstream HLS segment closed/timed out mid-transfer (%s): %s",
+                    "Upstream HLS segment closed/timed out mid-transfer (%s) after %d/%d bytes: %s",
                     type(exc).__name__,
+                    seg_bytes_sent,
+                    seg_expected_len,
                     exc,
                 )
                 runtime.telemetry.record_error(
                     source="stream-proxy",
                     status_code=502,
+                    upstream_status=0,
                     message=f"Mid-stream HLS segment {type(exc).__name__}",
                     url_or_host=entry.url,
+                    route=request.url.path,
+                    method=request.method,
+                    platform=entry.platform,
+                    error_type=type(exc).__name__,
+                    detail=f"{exc} (received {seg_bytes_sent} / {seg_expected_len} bytes)",
                 )
             finally:
                 try:
@@ -8341,6 +8730,8 @@ def create_app(
                 error_message=f"{exc}\n{exc.stderr}",
             )
             redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
+            redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
+            detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
             runtime.catalog_validator.record_live_outcome(
                 u,
                 ok=False,
@@ -8349,8 +8740,14 @@ def create_app(
             runtime.telemetry.record_error(
                 source=f"resolver:{relay_source}",
                 status_code=502,
+                upstream_status=0,
                 message=redacted_exc,
                 url_or_host=u,
+                route=request.url.path,
+                method=request.method,
+                platform=typed_platform,
+                error_type=type(exc).__name__,
+                detail=detail_text,
             )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
@@ -8403,10 +8800,25 @@ def create_app(
                 except UnsafeUrlError as exc:
                     return _error_response(400, "INVALID_URL", str(exc))
                 except ExtractionError as exc:
+                    redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
+                    redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
+                    detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
                     runtime.catalog_validator.record_live_outcome(
                         u,
                         ok=False,
-                        reason=redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED",
+                        reason=redacted_exc,
+                    )
+                    runtime.telemetry.record_error(
+                        source=f"resolver:{relay_source}",
+                        status_code=502,
+                        upstream_status=0,
+                        message=redacted_exc,
+                        url_or_host=u,
+                        route=request.url.path,
+                        method=request.method,
+                        platform=typed_platform,
+                        error_type=type(exc).__name__,
+                        detail=f"Re-resolve after stale upstream failed: {detail_text}",
                     )
                     return _error_response(502, "EXTRACTION_FAILED", str(exc))
                 if is_hls_resolved(resolved):

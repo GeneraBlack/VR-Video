@@ -725,55 +725,366 @@
                 <span
                   class="room-pill"
                   :class="
-                    telemetry.recentErrors.length > 0
-                      ? 'tel-pill-err'
-                      : 'tel-pill-ok'
+                    telemetryHasAnyErrors ? 'tel-pill-err' : 'tel-pill-ok'
                   "
                 >
-                  {{
-                    telemetry.recentErrors.length > 0
-                      ? telemetry.recentErrors.length
-                      : $t("status.tel_errors_none_pill")
-                  }}
+                  {{ telemetryErrorBadgeText }}
                 </span>
+                <div
+                  class="tel-view-toggle"
+                  role="group"
+                  :aria-label="$t('status.tel_err_view_toggle_aria')"
+                >
+                  <button
+                    type="button"
+                    class="tel-toggle-btn"
+                    :class="{ active: telemetryErrorView === 'grouped' }"
+                    :aria-pressed="
+                      telemetryErrorView === 'grouped' ? 'true' : 'false'
+                    "
+                    @click="telemetryErrorView = 'grouped'"
+                  >
+                    {{ $t("status.tel_err_view_grouped") }} ({{
+                      telemetryRecentErrors.length
+                    }})
+                  </button>
+                  <button
+                    type="button"
+                    class="tel-toggle-btn"
+                    :class="{ active: telemetryErrorView === 'timeline' }"
+                    :aria-pressed="
+                      telemetryErrorView === 'timeline' ? 'true' : 'false'
+                    "
+                    @click="telemetryErrorView = 'timeline'"
+                  >
+                    {{ $t("status.tel_err_view_timeline") }} ({{
+                      telemetryErrorEvents.length
+                    }})
+                  </button>
+                </div>
               </div>
-              <NsButton
-                v-if="telemetry.recentErrors.length > 0"
-                kind="ghost"
-                size="small"
-                :icon="TrashCan20"
-                :loading="loading.cacheClear && cacheClearScope === 'errors'"
-                :disabled="loading.cacheClear || loading.getAnalytics"
-                @click="clearTelemetryErrors"
-              >
-                {{ $t("status.tel_errors_clear_btn") }}
-              </NsButton>
+              <div v-if="telemetryHasAnyErrors" class="tel-errors-actions">
+                <NsButton
+                  kind="tertiary"
+                  size="small"
+                  :icon="Copy20"
+                  :disabled="filteredTelemetryErrors.length === 0"
+                  @click="copyTelemetryErrorsMarkdown"
+                >
+                  {{ $t("status.tel_err_copy_md_btn") }}
+                </NsButton>
+                <NsButton
+                  kind="secondary"
+                  size="small"
+                  :icon="Download20"
+                  :disabled="filteredTelemetryErrors.length === 0"
+                  @click="exportTelemetryErrorsJson"
+                >
+                  {{ $t("status.tel_err_export_json_btn") }}
+                </NsButton>
+                <NsButton
+                  kind="ghost"
+                  size="small"
+                  :icon="TrashCan20"
+                  :loading="loading.cacheClear && cacheClearScope === 'errors'"
+                  :disabled="loading.cacheClear || loading.getAnalytics"
+                  @click="clearTelemetryErrors"
+                >
+                  {{ $t("status.tel_errors_clear_btn") }}
+                </NsButton>
+              </div>
             </div>
+
+            <NsInlineNotification
+              v-if="telemetryErrorFeedback"
+              :kind="telemetryErrorFeedbackKind"
+              :title="telemetryErrorFeedback"
+              :showCloseButton="true"
+              @close="telemetryErrorFeedback = ''"
+              class="mg-bottom-sm"
+            />
+
+            <div v-if="telemetryHasAnyErrors" class="tel-err-toolbar">
+              <div class="tel-err-filters" role="group">
+                <button
+                  v-for="pill in telemetryErrorFilterPills"
+                  :key="pill.id"
+                  type="button"
+                  class="tel-filter-pill"
+                  :class="{ active: telemetryErrorFilter === pill.id }"
+                  :aria-pressed="
+                    telemetryErrorFilter === pill.id ? 'true' : 'false'
+                  "
+                  @click="telemetryErrorFilter = pill.id"
+                >
+                  <span>{{ pill.label }}</span>
+                  <span v-if="pill.count > 0" class="tel-filter-count">{{
+                    pill.count
+                  }}</span>
+                </button>
+              </div>
+              <div class="tel-err-search-wrap">
+                <input
+                  type="search"
+                  class="tel-err-search-input"
+                  v-model.trim="telemetryErrorSearch"
+                  :placeholder="$t('status.tel_err_search_placeholder')"
+                  :aria-label="$t('status.tel_err_search_placeholder')"
+                />
+                <button
+                  v-if="telemetryErrorSearch"
+                  type="button"
+                  class="tel-err-search-clear"
+                  :title="$t('status.tel_err_search_clear')"
+                  :aria-label="$t('status.tel_err_search_clear')"
+                  @click="telemetryErrorSearch = ''"
+                >
+                  &times;
+                </button>
+              </div>
+            </div>
+
             <p
-              v-if="telemetry.recentErrors.length === 0"
+              v-if="!telemetryHasAnyErrors"
               class="hint-text tel-errors-empty"
             >
               {{ $t("status.tel_errors_empty") }}
             </p>
+            <p
+              v-else-if="activeTelemetryErrorList.length === 0"
+              class="hint-text tel-errors-empty"
+            >
+              {{
+                telemetryErrorView === "timeline"
+                  ? $t("status.tel_err_timeline_empty")
+                  : $t("status.tel_errors_empty")
+              }}
+            </p>
+            <div
+              v-else-if="filteredTelemetryErrors.length === 0"
+              class="tel-err-no-matches"
+            >
+              <span class="hint-text">{{
+                $t("status.tel_err_no_matches")
+              }}</span>
+              <NsButton
+                kind="ghost"
+                size="small"
+                @click="resetTelemetryErrorFilters"
+              >
+                {{ $t("status.tel_err_reset_filters") }}
+              </NsButton>
+            </div>
             <div v-else class="tel-errors-list">
               <div
-                v-for="(errItem, idx) in telemetry.recentErrors"
-                :key="idx"
-                class="tel-error-item"
+                v-for="errItem in filteredTelemetryErrors"
+                :key="errItem._uiKey"
+                class="tel-error-card"
+                :class="[
+                  errorCardSeverityClass(errItem),
+                  { 'tel-error-card-expanded': isErrorExpanded(errItem) },
+                ]"
               >
-                <span class="room-pill tel-pill-err"
-                  >HTTP {{ errItem.statusCode }}</span
+                <button
+                  type="button"
+                  class="tel-error-item"
+                  :aria-expanded="isErrorExpanded(errItem) ? 'true' : 'false'"
+                  @click="toggleTelemetryError(errItem)"
                 >
-                <span class="room-pill label">{{ errItem.source }}</span>
-                <span v-if="errItem.host" class="tel-error-host">{{
-                  errItem.host
-                }}</span>
-                <span class="tel-error-msg">{{ errItem.message }}</span>
-                <span class="tel-error-meta">
-                  ×{{ errItem.count }} · {{ formatRelativeUnix(errItem.lastSeenUnix) }}
-                </span>
+                  <span class="tel-error-chevron" aria-hidden="true">{{
+                    isErrorExpanded(errItem) ? "▾" : "▸"
+                  }}</span>
+                  <span
+                    class="room-pill"
+                    :class="errorStatusPillClass(errItem)"
+                  >
+                    {{
+                      errItem.statusCode > 0
+                        ? "HTTP " + errItem.statusCode
+                        : (errItem.severity || "ERR").toUpperCase()
+                    }}
+                  </span>
+                  <span
+                    v-if="
+                      errItem.upstreamStatus &&
+                      errItem.upstreamStatus !== errItem.statusCode
+                    "
+                    class="room-pill tel-pill-upstream"
+                  >
+                    {{
+                      $t("status.tel_err_upstream_pill", {
+                        status: errItem.upstreamStatus,
+                      })
+                    }}
+                  </span>
+                  <span class="room-pill label">{{ errItem.source }}</span>
+                  <span
+                    v-if="errItem.platformLabel"
+                    class="room-pill tel-pill-platform"
+                  >
+                    {{ errItem.platformLabel }}
+                  </span>
+                  <span
+                    v-if="errItem.routeDisplay"
+                    class="tel-error-route"
+                    :title="errItem.routeDisplay"
+                  >
+                    {{ errItem.routeDisplay }}
+                  </span>
+                  <span v-if="errItem.host" class="tel-error-host">{{
+                    errItem.host
+                  }}</span>
+                  <span class="tel-error-msg">{{ errItem.message }}</span>
+                  <span class="tel-error-meta">
+                    <template v-if="telemetryErrorView === 'grouped'">
+                      &times;{{ errItem.count }} &middot;
+                      {{ formatRelativeUnix(errItem.lastSeenUnix) }}
+                    </template>
+                    <template v-else>
+                      {{ formatExactTime(errItem.timestampUnix) }} &middot;
+                      {{ formatRelativeUnix(errItem.timestampUnix) }}
+                    </template>
+                  </span>
+                </button>
+
+                <div
+                  v-if="isErrorExpanded(errItem)"
+                  class="tel-error-drawer"
+                >
+                  <div class="tel-err-meta-grid">
+                    <template v-if="telemetryErrorView === 'grouped'">
+                      <div class="tel-err-meta-cell">
+                        <span class="tel-err-meta-label">{{
+                          $t("status.tel_err_meta_first_seen")
+                        }}</span>
+                        <span class="tel-err-meta-val">{{
+                          formatExactDateTime(errItem.firstSeenUnix)
+                        }}</span>
+                      </div>
+                      <div class="tel-err-meta-cell">
+                        <span class="tel-err-meta-label">{{
+                          $t("status.tel_err_meta_last_seen")
+                        }}</span>
+                        <span class="tel-err-meta-val">{{
+                          formatExactDateTime(errItem.lastSeenUnix)
+                        }}</span>
+                      </div>
+                      <div class="tel-err-meta-cell">
+                        <span class="tel-err-meta-label">{{
+                          $t("status.tel_err_meta_count")
+                        }}</span>
+                        <span class="tel-err-meta-val"
+                          >&times;{{ errItem.count }}</span
+                        >
+                      </div>
+                    </template>
+                    <template v-else>
+                      <div class="tel-err-meta-cell">
+                        <span class="tel-err-meta-label">{{
+                          $t("status.tel_err_meta_timestamp")
+                        }}</span>
+                        <span class="tel-err-meta-val">{{
+                          formatExactDateTime(errItem.timestampUnix)
+                        }}</span>
+                      </div>
+                    </template>
+                    <div
+                      v-if="errItem.durationMs > 0"
+                      class="tel-err-meta-cell"
+                    >
+                      <span class="tel-err-meta-label">{{
+                        $t("status.tel_err_meta_duration")
+                      }}</span>
+                      <span class="tel-err-meta-val">{{
+                        formatDurationMs(errItem.durationMs)
+                      }}</span>
+                    </div>
+                    <div
+                      v-if="errItem.platformLabel"
+                      class="tel-err-meta-cell"
+                    >
+                      <span class="tel-err-meta-label">{{
+                        $t("status.tel_err_meta_platform")
+                      }}</span>
+                      <span class="tel-err-meta-val">{{
+                        errItem.platformLabel
+                      }}</span>
+                    </div>
+                    <div v-if="errItem.errorType" class="tel-err-meta-cell">
+                      <span class="tel-err-meta-label">{{
+                        $t("status.tel_err_meta_error_type")
+                      }}</span>
+                      <span class="tel-err-meta-val tel-err-mono">{{
+                        errItem.errorType
+                      }}</span>
+                    </div>
+                    <div
+                      v-if="
+                        errItem.upstreamStatus &&
+                        errItem.upstreamStatus !== errItem.statusCode
+                      "
+                      class="tel-err-meta-cell"
+                    >
+                      <span class="tel-err-meta-label">{{
+                        $t("status.tel_err_meta_upstream")
+                      }}</span>
+                      <span class="tel-err-meta-val"
+                        >HTTP {{ errItem.upstreamStatus }}</span
+                      >
+                    </div>
+                  </div>
+
+                  <div v-if="errItem.routeDisplay" class="tel-err-field">
+                    <span class="tel-err-field-label">{{
+                      $t("status.tel_err_field_route")
+                    }}</span>
+                    <code class="tel-err-mono-box">{{
+                      errItem.routeDisplay
+                    }}</code>
+                  </div>
+
+                  <div v-if="errItem.targetUrl" class="tel-err-field">
+                    <span class="tel-err-field-label">{{
+                      $t("status.tel_err_field_target_url")
+                    }}</span>
+                    <code class="tel-err-mono-box">{{
+                      errItem.targetUrl
+                    }}</code>
+                  </div>
+
+                  <div
+                    v-if="
+                      errItem.detail &&
+                      errItem.detail.trim() !== (errItem.message || '').trim()
+                    "
+                    class="tel-err-field"
+                  >
+                    <span class="tel-err-field-label">{{
+                      $t("status.tel_err_field_detail")
+                    }}</span>
+                    <div class="tel-err-detail-box">{{ errItem.detail }}</div>
+                  </div>
+
+                  <div v-if="errItem.hint" class="tel-err-hint-callout">
+                    <span class="tel-err-hint-title">{{
+                      $t("status.tel_err_field_hint")
+                    }}</span>
+                    <p class="tel-err-hint-body">{{ errItem.hint }}</p>
+                  </div>
+
+                  <div v-if="errItem.traceback" class="tel-err-field">
+                    <span class="tel-err-field-label">{{
+                      $t("status.tel_err_field_traceback")
+                    }}</span>
+                    <pre class="tel-err-traceback">{{ errItem.traceback }}</pre>
+                  </div>
+                </div>
               </div>
             </div>
+
+            <p v-if="telemetryHasAnyErrors" class="analytics-privacy-note">
+              {{ $t("status.tel_err_privacy_note") }}
+            </p>
           </div>
         </cv-tile>
       </cv-column>
@@ -1998,6 +2309,12 @@ export default {
         ramTotalBytes: 0,
       },
       telemetry: null,
+      telemetryErrorView: "grouped",
+      telemetryErrorFilter: "all",
+      telemetryErrorSearch: "",
+      telemetryExpandedIds: {},
+      telemetryErrorFeedback: "",
+      telemetryErrorFeedbackKind: "success",
       validator: {
         total: 0,
         passed: 0,
@@ -2163,6 +2480,79 @@ export default {
           count5m: Number(entry.count5m || 0) || 0,
         };
       });
+    },
+    telemetryRecentErrors() {
+      const raw =
+        this.telemetry && Array.isArray(this.telemetry.recentErrors)
+          ? this.telemetry.recentErrors
+          : [];
+      return raw.map((item, idx) =>
+        this.normalizeTelemetryErrorItem(item, "grouped", idx)
+      );
+    },
+    telemetryErrorEvents() {
+      const raw =
+        this.telemetry && Array.isArray(this.telemetry.errorEvents)
+          ? this.telemetry.errorEvents
+          : [];
+      return raw.map((item, idx) =>
+        this.normalizeTelemetryErrorItem(item, "timeline", idx)
+      );
+    },
+    telemetryHasAnyErrors() {
+      return (
+        this.telemetryRecentErrors.length > 0 ||
+        this.telemetryErrorEvents.length > 0
+      );
+    },
+    activeTelemetryErrorList() {
+      return this.telemetryErrorView === "timeline"
+        ? this.telemetryErrorEvents
+        : this.telemetryRecentErrors;
+    },
+    telemetryErrorFilterPills() {
+      const list = this.activeTelemetryErrorList;
+      const defs = [
+        { id: "all", label: this.$t("status.tel_err_filter_all") },
+        { id: "5xx", label: this.$t("status.tel_err_filter_5xx") },
+        { id: "4xx", label: this.$t("status.tel_err_filter_4xx") },
+        { id: "hls", label: this.$t("status.tel_err_filter_hls") },
+        { id: "stream", label: this.$t("status.tel_err_filter_stream") },
+        { id: "ytdlp", label: this.$t("status.tel_err_filter_ytdlp") },
+      ];
+      return defs.map((d) => ({
+        id: d.id,
+        label: d.label,
+        count:
+          d.id === "all"
+            ? list.length
+            : list.filter((it) => this.matchesTelemetryErrorFilter(it, d.id))
+                .length,
+      }));
+    },
+    filteredTelemetryErrors() {
+      const list = this.activeTelemetryErrorList;
+      const filterId = this.telemetryErrorFilter || "all";
+      const query = this.telemetryErrorSearch || "";
+      return list.filter(
+        (item) =>
+          this.matchesTelemetryErrorFilter(item, filterId) &&
+          this.matchesTelemetryErrorSearch(item, query)
+      );
+    },
+    telemetryErrorBadgeText() {
+      if (!this.telemetryHasAnyErrors) {
+        return this.$t("status.tel_errors_none_pill");
+      }
+      const total = this.activeTelemetryErrorList.length;
+      const shown = this.filteredTelemetryErrors.length;
+      if (
+        this.telemetryErrorFilter !== "all" ||
+        String(this.telemetryErrorSearch || "").trim() !== ""
+      ) {
+        return this.$t("status.tel_err_count_filtered", { shown, total });
+      }
+      return String(total);
     },
     customMaintenanceExpireOption() {
       const val = String(this.maintenanceForm.autoExpireMinutes || "30");
@@ -2602,6 +2992,7 @@ export default {
       );
     },
     async clearTelemetryErrors() {
+      this.telemetryErrorFeedback = "";
       await this.clearCache("errors");
     },
     async runCacheTask(payload, options = {}) {
@@ -2621,7 +3012,12 @@ export default {
         `${taskAction}-aborted-${eventId}`,
         (taskResult, taskContext) => {
           console.error(`${taskContext.action} aborted`, taskResult);
-          this.error.manageCache = this.$t("error.generic_error");
+          const errMsg = this.$t("error.generic_error");
+          this.error.manageCache = errMsg;
+          if (!isStatus && payload && payload.scope === "errors") {
+            this.telemetryErrorFeedbackKind = "error";
+            this.telemetryErrorFeedback = errMsg;
+          }
           if (isStatus) {
             this.loading.cacheStatus = false;
             this.cacheLoaded = true;
@@ -2642,14 +3038,22 @@ export default {
           }
           const out = (taskResult && taskResult.output) || {};
           if (out.ok === false && out.offline) {
-            this.cacheOfflineMessage =
-              out.error || this.$t("status.cache_offline");
+            const offMsg = out.error || this.$t("status.cache_offline");
+            this.cacheOfflineMessage = offMsg;
+            if (!isStatus && payload && payload.scope === "errors") {
+              this.telemetryErrorFeedbackKind = "error";
+              this.telemetryErrorFeedback = offMsg;
+            }
             this.cacheLoaded = true;
             return;
           }
           if (out.ok === false) {
-            this.error.manageCache =
-              out.error || this.$t("error.generic_error");
+            const errMsg = out.error || this.$t("error.generic_error");
+            this.error.manageCache = errMsg;
+            if (!isStatus && payload && payload.scope === "errors") {
+              this.telemetryErrorFeedbackKind = "error";
+              this.telemetryErrorFeedback = errMsg;
+            }
             this.cacheLoaded = true;
             return;
           }
@@ -2662,9 +3066,14 @@ export default {
               if (this.telemetry && typeof this.telemetry === "object") {
                 this.telemetry = Object.assign({}, this.telemetry, {
                   recentErrors: [],
+                  errorEvents: [],
                   recentErrorCount: 0,
+                  errorEventCount: 0,
                 });
               }
+              this.telemetryExpandedIds = {};
+              this.telemetryErrorFeedbackKind = "success";
+              this.telemetryErrorFeedback = this.$t("status.tel_err_cleared_ok");
               this.getAnalytics();
             } else {
               this.cacheFeedback = this.$t("status.cache_cleared_feedback", {
@@ -3157,16 +3566,370 @@ export default {
         ytdlpErrorRatePct: Number(out.ytdlpErrorRatePct || 0) || 0,
         sources: Object.assign(emptyAnalyticsSources(), out.sources || {}),
       };
-      this.telemetry =
-        out.telemetry && typeof out.telemetry === "object"
-          ? out.telemetry
-          : null;
+      if (out.telemetry && typeof out.telemetry === "object") {
+        const recentErrors = Array.isArray(out.telemetry.recentErrors)
+          ? out.telemetry.recentErrors
+          : [];
+        const errorEvents = Array.isArray(out.telemetry.errorEvents)
+          ? out.telemetry.errorEvents
+          : [];
+        this.telemetry = Object.assign({}, out.telemetry, {
+          recentErrors,
+          errorEvents,
+        });
+        if (recentErrors.length === 0 && errorEvents.length === 0) {
+          this.telemetryExpandedIds = {};
+        }
+      } else {
+        this.telemetry = null;
+        this.telemetryExpandedIds = {};
+      }
       if (out.ok === false && out.offline) {
         this.analyticsOfflineMessage =
           out.error || this.$t("status.analytics_offline");
       } else if (out.ok === false && out.error) {
         this.error.getAnalytics = out.error;
       }
+    },
+    formatErrorPlatform(platform) {
+      const clean = String(platform || "").trim();
+      if (!clean) return "";
+      const lower = clean.toLowerCase();
+      if (lower === "pc") return "PC";
+      if (lower === "android") return "Android";
+      if (lower === "ios") return "iOS";
+      if (lower === "quest") return "Quest";
+      return clean;
+    },
+    normalizeTelemetryErrorItem(raw, mode, idx) {
+      const src = raw && typeof raw === "object" ? raw : {};
+      const statusCode = Math.max(
+        0,
+        Math.round(Number(src.statusCode || 0) || 0)
+      );
+      const upstreamStatus = Math.max(
+        0,
+        Math.round(Number(src.upstreamStatus || 0) || 0)
+      );
+      const source = String(src.source || "backend").trim() || "backend";
+      const severity = String(src.severity || "").trim().toLowerCase();
+      const method = String(src.method || "").trim().toUpperCase();
+      const route = String(src.route || "").trim();
+      const host = String(src.host || "").trim();
+      const targetUrl = String(src.targetUrl || "").trim();
+      const platform = String(src.platform || "").trim();
+      const platformLabel = this.formatErrorPlatform(platform);
+      const routeDisplay = method && route ? `${method} ${route}` : route;
+      const rawDur = Number(src.durationMs);
+      const durationMs = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 0;
+      const errorType = String(src.errorType || "").trim();
+      const message = String(src.message || "").trim() || "-";
+      const detail = String(src.detail || "").trim();
+      const traceback = String(src.traceback || "").trim();
+      const hint = String(src.hint || "").trim();
+      const count = Math.max(1, Math.round(Number(src.count || 1) || 1));
+      const firstSeenUnix = Math.max(0, Number(src.firstSeenUnix || 0) || 0);
+      const lastSeenUnix = Math.max(0, Number(src.lastSeenUnix || 0) || 0);
+      const timestampUnix = Math.max(
+        0,
+        Number(src.timestampUnix || lastSeenUnix || firstSeenUnix || 0) || 0
+      );
+      const rawId =
+        src.id !== undefined && src.id !== null ? String(src.id).trim() : "";
+      const prefix = mode === "timeline" ? "ev" : "grp";
+      const uiKey = rawId
+        ? `${prefix}:${rawId}`
+        : mode === "timeline"
+          ? `${prefix}:${timestampUnix}:${source}:${statusCode}:${host}:${idx}`
+          : `${prefix}:${source}:${statusCode}:${host}:${message}:${firstSeenUnix || idx}`;
+
+      return {
+        id: rawId,
+        severity,
+        source,
+        statusCode,
+        upstreamStatus,
+        host,
+        targetUrl,
+        method,
+        route,
+        routeDisplay,
+        platform,
+        platformLabel,
+        durationMs,
+        errorType,
+        message,
+        detail,
+        traceback,
+        hint,
+        count,
+        firstSeenUnix,
+        lastSeenUnix,
+        timestampUnix,
+        _uiKey: uiKey,
+      };
+    },
+    matchesTelemetryErrorFilter(item, filterId) {
+      if (!filterId || filterId === "all") return true;
+      const code = Number((item && item.statusCode) || 0);
+      const up = Number((item && item.upstreamStatus) || 0);
+      const src = String((item && item.source) || "")
+        .trim()
+        .toLowerCase();
+      if (filterId === "5xx") {
+        return code >= 500 || up >= 500;
+      }
+      if (filterId === "4xx") {
+        return (code >= 400 && code < 500) || (up >= 400 && up < 500);
+      }
+      if (filterId === "hls") {
+        return src === "hls-proxy" || src === "hls_proxy" || src.startsWith("hls");
+      }
+      if (filterId === "stream") {
+        return (
+          src === "stream-proxy" ||
+          src === "vod-range-proxy" ||
+          src === "live-audio-fanout" ||
+          src.startsWith("stream") ||
+          src.startsWith("vod") ||
+          src.startsWith("live-audio")
+        );
+      }
+      if (filterId === "ytdlp") {
+        return (
+          src === "yt-dlp" ||
+          src === "ytdlp" ||
+          src === "resolver" ||
+          src.startsWith("resolver:") ||
+          src.includes("yt-dlp") ||
+          src.includes("ytdlp")
+        );
+      }
+      return true;
+    },
+    matchesTelemetryErrorSearch(item, rawQuery) {
+      const q = String(rawQuery || "")
+        .trim()
+        .toLowerCase();
+      if (!q) return true;
+      const tokens = q.split(/\s+/).filter(Boolean);
+      if (!tokens.length) return true;
+      const haystack = [
+        item.host,
+        item.route,
+        item.method,
+        item.targetUrl,
+        item.message,
+        item.detail,
+        item.errorType,
+        item.source,
+        item.platform,
+        item.platformLabel,
+        item.hint,
+        item.statusCode > 0 ? `http ${item.statusCode}` : "",
+        item.upstreamStatus > 0 ? `upstream ${item.upstreamStatus}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return tokens.every((tok) => haystack.includes(tok));
+    },
+    isErrorExpanded(item) {
+      if (!item || !item._uiKey) return false;
+      return Boolean(this.telemetryExpandedIds[item._uiKey]);
+    },
+    toggleTelemetryError(item) {
+      if (!item || !item._uiKey) return;
+      const key = item._uiKey;
+      if (this.telemetryExpandedIds[key]) {
+        this.$delete(this.telemetryExpandedIds, key);
+      } else {
+        this.$set(this.telemetryExpandedIds, key, true);
+      }
+    },
+    resetTelemetryErrorFilters() {
+      this.telemetryErrorFilter = "all";
+      this.telemetryErrorSearch = "";
+    },
+    errorStatusPillClass(item) {
+      const code = Number((item && item.statusCode) || 0);
+      const sev = String((item && item.severity) || "").toLowerCase();
+      if (code >= 500 || sev === "critical") {
+        return "tel-pill-err";
+      }
+      if ((code >= 400 && code < 500) || sev === "warning" || sev === "warn") {
+        return "tel-pill-warn";
+      }
+      if (sev === "info") {
+        return "idle";
+      }
+      return "tel-pill-err";
+    },
+    errorCardSeverityClass(item) {
+      const code = Number((item && item.statusCode) || 0);
+      const sev = String((item && item.severity) || "").toLowerCase();
+      if (code >= 500 || sev === "critical") {
+        return "tel-error-card-5xx";
+      }
+      if ((code >= 400 && code < 500) || sev === "warning" || sev === "warn") {
+        return "tel-error-card-4xx";
+      }
+      return "tel-error-card-5xx";
+    },
+    formatExactTime(unixSec) {
+      const ts = Number(unixSec || 0);
+      if (!Number.isFinite(ts) || ts <= 0) return "-";
+      const d = new Date(ts * 1000);
+      if (Number.isNaN(d.getTime())) return "-";
+      const pad = (n) => (n < 10 ? "0" + n : String(n));
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    },
+    formatExactDateTime(unixSec) {
+      const ts = Number(unixSec || 0);
+      if (!Number.isFinite(ts) || ts <= 0) return "-";
+      const d = new Date(ts * 1000);
+      if (Number.isNaN(d.getTime())) return "-";
+      const pad = (n) => (n < 10 ? "0" + n : String(n));
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    },
+    formatDurationMs(rawMs) {
+      const ms = Number(rawMs || 0);
+      if (!Number.isFinite(ms) || ms <= 0) return "-";
+      if (ms < 10) return `${ms.toFixed(1)} ms`;
+      return `${Math.round(ms)} ms`;
+    },
+    buildTelemetryErrorsMarkdown(items) {
+      const isTimeline = this.telemetryErrorView === "timeline";
+      const lines = [
+        "# VR-Video Diagnostic Error Log",
+        "",
+        `- **Instance:** ${this.instanceName || "vrvideo"}`,
+        `- **Exported:** ${this.formatExactDateTime(Date.now() / 1000)}`,
+        `- **View:** ${isTimeline ? "Timeline" : "Grouped"} (${items.length} shown / ${this.activeTelemetryErrorList.length} total)`,
+        `- **Filter:** ${this.telemetryErrorFilter || "all"}${this.telemetryErrorSearch ? ` · Search: \`${this.telemetryErrorSearch}\`` : ""}`,
+        "",
+      ];
+      items.forEach((item, idx) => {
+        const statusLabel =
+          item.statusCode > 0
+            ? `HTTP ${item.statusCode}`
+            : (item.severity || "ERR").toUpperCase();
+        const upstreamPart =
+          item.upstreamStatus && item.upstreamStatus !== item.statusCode
+            ? ` (Upstream ${item.upstreamStatus})`
+            : "";
+        const metaParts = [`\`${item.source}\``];
+        if (item.platformLabel) metaParts.push(item.platformLabel);
+        if (item.host) metaParts.push(`\`${item.host}\``);
+        lines.push(
+          `## ${idx + 1}. [${statusLabel}]${upstreamPart} ${metaParts.join(" · ")}`
+        );
+        lines.push(`- **Message:** ${item.message}`);
+        if (isTimeline) {
+          lines.push(
+            `- **Timestamp:** ${this.formatExactDateTime(item.timestampUnix)}`
+          );
+        } else {
+          lines.push(
+            `- **Count:** ×${item.count} · **First Seen:** ${this.formatExactDateTime(item.firstSeenUnix)} · **Last Seen:** ${this.formatExactDateTime(item.lastSeenUnix)}`
+          );
+        }
+        const extraMeta = [];
+        if (item.durationMs > 0) {
+          extraMeta.push(`**Duration:** ${this.formatDurationMs(item.durationMs)}`);
+        }
+        if (item.errorType) {
+          extraMeta.push(`**Error Type:** \`${item.errorType}\``);
+        }
+        if (extraMeta.length) {
+          lines.push(`- ${extraMeta.join(" · ")}`);
+        }
+        if (item.routeDisplay) {
+          lines.push(`- **Route:** \`${item.routeDisplay}\``);
+        }
+        if (item.targetUrl) {
+          lines.push(`- **Target URL (redacted):** \`${item.targetUrl}\``);
+        }
+        if (item.detail && item.detail.trim() !== (item.message || "").trim()) {
+          lines.push(`- **Detail:** ${item.detail}`);
+        }
+        if (item.hint) {
+          lines.push(`- **Diagnostic Hint:** ${item.hint}`);
+        }
+        if (item.traceback) {
+          lines.push("- **Stack Trace:**");
+          lines.push("```text");
+          lines.push(item.traceback);
+          lines.push("```");
+        }
+        lines.push("");
+      });
+      return lines.join("\n").trim() + "\n";
+    },
+    async copyTelemetryErrorsMarkdown() {
+      const items = this.filteredTelemetryErrors;
+      if (!items.length) {
+        this.telemetryErrorFeedbackKind = "warning";
+        this.telemetryErrorFeedback = this.$t("status.tel_err_nothing_to_export");
+        return;
+      }
+      const md = this.buildTelemetryErrorsMarkdown(items);
+      const copied = await this.copyTextToClipboard(md);
+      if (!copied) {
+        this.telemetryErrorFeedbackKind = "error";
+        this.telemetryErrorFeedback = this.$t("status.tel_err_copy_failed");
+        return;
+      }
+      this.telemetryErrorFeedbackKind = "success";
+      this.telemetryErrorFeedback = this.$t("status.tel_err_copied_ok", {
+        count: items.length,
+      });
+    },
+    exportTelemetryErrorsJson() {
+      const items = this.filteredTelemetryErrors;
+      if (!items.length) {
+        this.telemetryErrorFeedbackKind = "warning";
+        this.telemetryErrorFeedback = this.$t("status.tel_err_nothing_to_export");
+        return;
+      }
+      const now = new Date();
+      const pad = (n) => (n < 10 ? "0" + n : String(n));
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const viewSlug =
+        this.telemetryErrorView === "timeline" ? "timeline" : "grouped";
+      const filename = `vrvideo-errors-${viewSlug}-${stamp}.json`;
+      const stripUiFields = (list) =>
+        list.map((entry) => {
+          const copy = Object.assign({}, entry);
+          delete copy._uiKey;
+          delete copy.platformLabel;
+          delete copy.routeDisplay;
+          return copy;
+        });
+      const payload = {
+        exportedAt: now.toISOString(),
+        instance: this.instanceName || "vrvideo",
+        view: this.telemetryErrorView,
+        filter: this.telemetryErrorFilter,
+        search: this.telemetryErrorSearch || "",
+        groupedCount: this.telemetryRecentErrors.length,
+        timelineCount: this.telemetryErrorEvents.length,
+        filteredCount: items.length,
+        items: stripUiFields(items),
+        recentErrors: stripUiFields(this.telemetryRecentErrors),
+        errorEvents: stripUiFields(this.telemetryErrorEvents),
+      };
+      const content = JSON.stringify(payload, null, 2);
+      this.triggerBrowserDownload(
+        content,
+        filename,
+        "application/json;charset=utf-8"
+      );
+      this.telemetryErrorFeedbackKind = "success";
+      this.telemetryErrorFeedback = this.$t("status.tel_err_exported_ok", {
+        count: items.length,
+        filename,
+      });
     },
     formatRoomDisplay(roomId) {
       const n = Math.max(1, Number(roomId || 0) + 1);
@@ -4312,6 +5075,22 @@ export default {
   color: #ffffff;
 }
 
+.tel-pill-warn {
+  background: #f1c21b;
+  color: #161616;
+}
+
+.tel-pill-upstream {
+  background: #491d8b;
+  color: #e8daff;
+}
+
+.tel-pill-platform {
+  background: #262626;
+  color: #d0e2ff;
+  border: 1px solid #4589ff;
+}
+
 .tel-latency-list {
   display: flex;
   flex-direction: column;
@@ -4344,30 +5123,244 @@ export default {
   align-items: center;
   gap: $spacing-03;
   flex-wrap: wrap;
-  margin-bottom: $spacing-02;
+  margin-bottom: $spacing-03;
+}
+
+.tel-errors-actions {
+  display: flex;
+  align-items: center;
+  gap: $spacing-02;
+  flex-wrap: wrap;
+}
+
+.tel-view-toggle {
+  display: inline-flex;
+  border: 1px solid #525252;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #161616;
+}
+
+.tel-toggle-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: #c6c6c6;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.tel-toggle-btn:hover {
+  background: #353535;
+  color: #f4f4f4;
+}
+
+.tel-toggle-btn.active {
+  background: #0f62fe;
+  color: #ffffff;
+}
+
+.tel-toggle-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: -2px;
+}
+
+.tel-err-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+  margin-bottom: $spacing-03;
+  padding: $spacing-02 $spacing-03;
+  background: #161616;
+  border: 1px solid #393939;
+}
+
+.tel-err-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.tel-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  border: 1px solid #525252;
+  background: #262626;
+  color: #e0e0e0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.tel-filter-pill:hover {
+  border-color: #8d8d8d;
+  color: #ffffff;
+}
+
+.tel-filter-pill.active {
+  background: #0f62fe;
+  border-color: #0f62fe;
+  color: #ffffff;
+}
+
+.tel-filter-pill:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.tel-filter-count {
+  font-size: 0.7rem;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+}
+
+.tel-err-search-wrap {
+  position: relative;
+  flex: 1 1 220px;
+  max-width: 360px;
+  min-width: 180px;
+}
+
+.tel-err-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 28px 5px 10px;
+  background: #262626;
+  color: #f4f4f4;
+  border: 1px solid #525252;
+  border-radius: 2px;
+  font-size: 0.8rem;
+}
+
+.tel-err-search-input::placeholder {
+  color: #a8a8a8;
+}
+
+.tel-err-search-input:focus {
+  outline: none;
+  border-color: #4589ff;
+  box-shadow: 0 0 0 1px #4589ff;
+}
+
+.tel-err-search-clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  color: #c6c6c6;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.tel-err-search-clear:hover {
+  color: #ffffff;
 }
 
 .tel-errors-empty {
   margin: 0;
 }
 
+.tel-err-no-matches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-03;
+  flex-wrap: wrap;
+  padding: $spacing-03;
+  background: #161616;
+  border: 1px solid #393939;
+}
+
 .tel-errors-list {
   display: flex;
   flex-direction: column;
   gap: $spacing-02;
-  max-height: 260px;
+  max-height: 520px;
   overflow-y: auto;
 }
 
+.tel-error-card {
+  background: #161616;
+  border: 1px solid #393939;
+  border-left: 3px solid #da1e28;
+}
+
+.tel-error-card.tel-error-card-4xx {
+  border-left-color: #f1c21b;
+}
+
+.tel-error-card.tel-error-card-expanded {
+  border-color: #525252;
+}
+
+.tel-error-card.tel-error-card-4xx.tel-error-card-expanded {
+  border-left-color: #f1c21b;
+}
+
+.tel-error-card.tel-error-card-5xx.tel-error-card-expanded {
+  border-left-color: #da1e28;
+}
+
 .tel-error-item {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
   display: flex;
   align-items: center;
   gap: $spacing-02;
   flex-wrap: wrap;
   padding: $spacing-02 $spacing-03;
-  background: #161616;
-  border-left: 3px solid #da1e28;
   font-size: 0.82rem;
+  font-family: inherit;
+}
+
+.tel-error-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.tel-error-item:focus-visible {
+  outline: 2px solid #4589ff;
+  outline-offset: -2px;
+}
+
+.tel-error-chevron {
+  color: #a8a8a8;
+  font-size: 0.82rem;
+  width: 12px;
+  flex: 0 0 12px;
+  text-align: center;
+}
+
+.tel-error-route {
+  font-family: monospace;
+  font-size: 0.76rem;
+  color: #a6c8ff;
+  background: #262626;
+  padding: 1px 6px;
+  border-radius: 3px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tel-error-host {
@@ -4377,7 +5370,7 @@ export default {
 
 .tel-error-msg {
   color: #f4f4f4;
-  flex: 1 1 220px;
+  flex: 1 1 200px;
   word-break: break-word;
 }
 
@@ -4385,5 +5378,123 @@ export default {
   color: #c6c6c6;
   font-size: 0.76rem;
   white-space: nowrap;
+  margin-left: auto;
+}
+
+.tel-error-drawer {
+  padding: $spacing-03 $spacing-04 $spacing-04;
+  border-top: 1px solid #393939;
+  background: #1e1e1e;
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+}
+
+.tel-err-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: $spacing-02 $spacing-04;
+}
+
+.tel-err-meta-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tel-err-meta-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #a8a8a8;
+}
+
+.tel-err-meta-val {
+  font-size: 0.82rem;
+  color: #f4f4f4;
+  font-weight: 500;
+  user-select: text;
+}
+
+.tel-err-mono {
+  font-family: monospace;
+}
+
+.tel-err-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tel-err-field-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #c6c6c6;
+}
+
+.tel-err-mono-box {
+  display: block;
+  padding: 6px 10px;
+  background: #121212;
+  border: 1px solid #393939;
+  color: #d0e2ff;
+  font-family: monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  word-break: break-all;
+  user-select: text;
+}
+
+.tel-err-detail-box {
+  padding: 8px 10px;
+  background: #121212;
+  border: 1px solid #393939;
+  color: #f4f4f4;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.tel-err-hint-callout {
+  padding: $spacing-03;
+  background: rgba(15, 98, 254, 0.12);
+  border: 1px solid #0f62fe;
+  border-left: 4px solid #4589ff;
+}
+
+.tel-err-hint-title {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #78a9ff;
+  margin-bottom: 4px;
+}
+
+.tel-err-hint-body {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #f4f4f4;
+  line-height: 1.45;
+  user-select: text;
+}
+
+.tel-err-traceback {
+  margin: 0;
+  padding: 10px 12px;
+  background: #0f0f0f;
+  border: 1px solid #393939;
+  color: #ffb3b8;
+  font-family: monospace;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
 }
 </style>

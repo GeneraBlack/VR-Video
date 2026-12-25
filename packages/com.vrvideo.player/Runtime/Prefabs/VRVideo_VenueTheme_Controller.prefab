@@ -645,7 +645,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: VR-Video v2.17.0 Live Showcase
+  m_Text: VR-Video v2.18.0 Live Showcase
 --- !u!1 &1350922595643333774
 GameObject:
   m_ObjectHideFlags: 0
@@ -2032,7 +2032,7 @@ MonoBehaviour:
   statusSummaryText: {fileID: 8132711529102318298}
   defaultColorA: {r: 0, g: 0.9, b: 1, a: 1}
   defaultColorB: {r: 1, g: 0.12, b: 0.68, a: 1}
-  defaultEventTitle: VR-Video v2.17.0 Live Showcase
+  defaultEventTitle: VR-Video v2.18.0 Live Showcase
   defaultEventTicker: Scan Web Remote QR to upload Logo, Poster, Banner, Colors &
     Venue Mode live in 60s!
   syncLightshowColors: 1

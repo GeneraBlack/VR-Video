@@ -610,7 +610,7 @@ def test_containerfile_requirements_and_status_vue_guards() -> None:
     containerfile = (REPO_ROOT / "ns8-vrvideo" / "backend" / "Containerfile").read_text(encoding="utf-8")
     assert "XDG_CACHE_HOME=/tmp/ytdlp-cache" in containerfile
     assert "XDG_CACHE_HOME=/data/ytdlp/.cache" not in containerfile
-    assert "HEALTHCHECK" in containerfile and "--timeout=10s" in containerfile
+    assert "HEALTHCHECK" in containerfile and "--timeout=20s" in containerfile and "--retries=5" in containerfile
     assert "--loop" in containerfile and "uvloop" in containerfile
     assert "--http" in containerfile and "httptools" in containerfile
 

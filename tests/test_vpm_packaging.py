@@ -38,7 +38,7 @@ def _extract_inline_scripts(html_text: str) -> list[str]:
 def test_vpm_package_json_contains_required_vcc_fields() -> None:
     meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
     assert meta["name"] == "com.vrvideo.player"
-    assert meta["version"] == "2.17.0"
+    assert meta["version"] == "2.18.0"
     assert meta["unity"] == "2022.3"
     assert "com.vrchat.worlds" in meta["vpmDependencies"]
     assert "com.unity.textmeshpro" in meta["dependencies"]
@@ -77,7 +77,7 @@ def test_vpm_package_json_contains_required_vcc_fields() -> None:
     assert "27 Quest-safe Blender 5.3 PBR .fbx models" in meta["description"]
     assert "VRVideoBrandingSurface" in meta["description"]
     assert "NethServer 8 v2.4.0+ relay" in meta["description"]
-    assert "NS8 v2.17.0" in meta["description"]
+    assert "NS8 v2.18.0" in meta["description"]
 
     # Root MIT LICENSE file
     root_license = REPO_ROOT / "LICENSE"
@@ -516,9 +516,9 @@ def test_build_vpm_repo_packages_all_prefab_fbx_mat_and_meta_files(
             {
                 "name": "com.vrvideo.player",
                 "displayName": "VR-Video Player",
-                "version": "2.17.0",
+                "version": "2.18.0",
                 "unity": "2022.3",
-                "description": "VR-Video v2.17.0 synthetic packaging check",
+                "description": "VR-Video v2.18.0 synthetic packaging check",
             }
         ),
         encoding="utf-8",
@@ -571,7 +571,7 @@ def test_build_vpm_repo_packages_all_prefab_fbx_mat_and_meta_files(
     synth_out = tmp_path / "synth-out"
     build_vpm_repo(synth_out, "https://generablack.github.io/VR-Video")
 
-    with zipfile.ZipFile(synth_out / "com.vrvideo.player-2.17.0.zip", "r") as zf:
+    with zipfile.ZipFile(synth_out / "com.vrvideo.player-2.18.0.zip", "r") as zf:
         synth_names = set(zf.namelist())
         for rel_path in synth_files:
             assert rel_path in synth_names, f"Synthetic asset missing from zip: {rel_path}"
@@ -825,7 +825,7 @@ def test_publish_vpm_workflow_deploys_pages_from_main_and_releases_on_tags() -> 
 def test_v241_all_four_all_in_one_prefabs_prebake_community_relay_and_setup_clear(tmp_path: Path) -> None:
     meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
     ver = meta["version"]
-    assert ver == "2.17.0"
+    assert ver == "2.18.0"
 
     build_vpm_repo(tmp_path, "https://generablack.github.io/VR-Video")
     zip_path = tmp_path / f"com.vrvideo.player-{ver}.zip"
@@ -868,7 +868,7 @@ def test_v241_all_four_all_in_one_prefabs_prebake_community_relay_and_setup_clea
 def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_path: Path) -> None:
     meta = json.loads((PACKAGE_DIR / "package.json").read_text(encoding="utf-8"))
     ver = meta["version"]
-    assert ver == "2.17.0"
+    assert ver == "2.18.0"
 
     expected_base_16_prefabs = (
         # 4 Complete All-In-One Rigs
@@ -893,7 +893,7 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
         "Runtime/Prefabs/VRVideo_VenueTheme_Controller.prefab",
     )
     expected_moderation_6_prefabs = (
-        # 6 Drop-In Moderation & Kill-Switch Prefabs (v2.17.0)
+        # 6 Drop-In Moderation & Kill-Switch Prefabs (v2.18.0)
         "Runtime/Prefabs/VRVideo_Moderation_Core.prefab",
         "Runtime/Prefabs/VRVideo_ModConsole_CheckInDesk.prefab",
         "Runtime/Prefabs/VRVideo_ModConsole_ControlBooth.prefab",
@@ -967,7 +967,7 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
     )
 
     build_vpm_repo(tmp_path, "https://generablack.github.io/VR-Video")
-    zip_path = tmp_path / "com.vrvideo.player-2.17.0.zip"
+    zip_path = tmp_path / "com.vrvideo.player-2.18.0.zip"
     assert zip_path.is_file()
 
     with zipfile.ZipFile(zip_path, "r") as zf:
@@ -983,7 +983,7 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
     # Verify index.html highlights Default Branding Studio, Live Room Branding Atlas, Club Lightshow Suite & 16 Creator Prefabs
     html_text = (tmp_path / "index.html").read_text(encoding="utf-8")
     for snippet in (
-        "Latest v2.17.0",
+        "Latest v2.18.0",
         "22 3D Creator Prefabs",
         "22 Production-Grade 3D Creator Prefabs",
         "27 Blender 5.3 PBR .fbx Models",
@@ -1029,7 +1029,7 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
         "test-world/README.md",
     ):
         doc_text = (REPO_ROOT / rel_doc).read_text(encoding="utf-8")
-        assert "2.17.0" in doc_text, f"Missing 2.17.0 mention in {rel_doc}"
+        assert "2.18.0" in doc_text, f"Missing 2.18.0 mention in {rel_doc}"
         assert "VRVideo_EventBrand_WallSign" in doc_text, f"Missing WallSign branding doc in {rel_doc}"
         assert "VRVideo_VenueTheme_Controller" in doc_text, f"Missing VenueTheme controller doc in {rel_doc}"
         assert "VRVideo_ClubLightshow_TrussRig" in doc_text, f"Missing truss rig doc in {rel_doc}"
@@ -1121,9 +1121,9 @@ def test_v280_moderation_prefabs_fbx_sfx_and_scripts_packaging(tmp_path: Path, m
             {
                 "name": "com.vrvideo.player",
                 "displayName": "VR-Video Player",
-                "version": "2.17.0",
+                "version": "2.18.0",
                 "unity": "2022.3",
-                "description": "VR-Video v2.17.0 synthetic 22-prefab packaging check",
+                "description": "VR-Video v2.18.0 synthetic 22-prefab packaging check",
             }
         ),
         encoding="utf-8",
@@ -1146,7 +1146,7 @@ def test_v280_moderation_prefabs_fbx_sfx_and_scripts_packaging(tmp_path: Path, m
     synth_out = tmp_path / "synth-mod-out"
     build_vpm_repo(synth_out, "https://generablack.github.io/VR-Video")
 
-    with zipfile.ZipFile(synth_out / "com.vrvideo.player-2.17.0.zip", "r") as zf:
+    with zipfile.ZipFile(synth_out / "com.vrvideo.player-2.18.0.zip", "r") as zf:
         synth_names = set(zf.namelist())
         assert sum(1 for n in synth_names if n.startswith("Runtime/Prefabs/") and n.endswith(".prefab")) == 22
         for rel_path in synth_assets:

@@ -5,14 +5,16 @@ import gzip
 import logging
 import math
 import os
+import re
 import shutil
 import tempfile
 import time
+import traceback
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlparse, urlsplit, urlunsplit
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +59,360 @@ LATENCY_WINDOW_SECONDS = 300.0  # 5-minute rolling percentile window
 LATENCY_MAX_SAMPLES_PER_GROUP = 512
 THROUGHPUT_WINDOW_SECONDS = 10  # 10-second rolling Mbit/s meter
 MAX_RECENT_ERRORS = 40
+MAX_RECENT_ERRORS_SNAPSHOT = 25
+MAX_ERROR_EVENTS = 120
+MAX_ERROR_EVENTS_SNAPSHOT = 100
+TMP_DISK_USAGE_CACHE_TTL_SECONDS = 15.0
 SLOW_REQUEST_LOG_THRESHOLD_MS = 1500.0
+
+MAX_DIAGNOSTIC_URL_LEN = 260
+MAX_DIAGNOSTIC_DETAIL_LEN = 600
+MAX_DIAGNOSTIC_TRACEBACK_LEN = 900
+MAX_DIAGNOSTIC_MESSAGE_LEN = 180
+MAX_DIAGNOSTIC_ROUTE_LEN = 180
+MAX_DIAGNOSTIC_HINT_LEN = 300
+
+_REDACTED = "[REDACTED]"
+_SENSITIVE_QUERY_KEYS: frozenset[str] = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "token",
+        "x-emby-token",
+        "x-plex-token",
+        "x_emby_token",
+        "x_plex_token",
+        "password",
+        "passwd",
+        "pwd",
+        "key",
+        "sig",
+        "signature",
+        "auth",
+        "secret",
+        "pass",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "authorization",
+        "client_secret",
+    }
+)
+_SENSITIVE_QUERY_SUFFIXES: tuple[str, ...] = (
+    "_token",
+    "_secret",
+    "_key",
+    "_password",
+    "_sig",
+)
+_SUBSONIC_SENSITIVE_KEYS: frozenset[str] = frozenset({"u", "t", "s", "p"})
+
+_DISCORD_WEBHOOK_PATH_RE = re.compile(
+    r"(/api/(?:v\d+/)?webhooks/)[^/\s?#]+(?:/[^/\s?#]+)?",
+    re.IGNORECASE,
+)
+_EMBEDDED_HTTP_URL_RE = re.compile(r"https?://[^\s'\"<>)}\]]+", re.IGNORECASE)
+_SCHEME_USERINFO_RE = re.compile(
+    r"\b((?:https?|socks5h?|socks4a?|rtsp|rtmp|ftp)://)([^/\s@]+)@",
+    re.IGNORECASE,
+)
+_RELATIVE_SUBSONIC_RE = re.compile(r"/rest/[^\s'\"<>)}\]]*\?[^\s'\"<>)}\]]+", re.IGNORECASE)
+_AUTH_HEADER_RE = re.compile(
+    r"(?i)\b(authorization\s*[:=]\s*)(?:(?:bearer|basic|mediabrowser|emby|token)\s+)?[^\s,'\";)}\]]+"
+)
+_BEARER_TOKEN_RE = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+_SENSITIVE_HEADER_OR_KV_RE = re.compile(
+    r"(?i)\b(api_key|apikey|token|x-emby-token|x-plex-token|x-vrvideo-internal-token|"
+    r"password|passwd|pwd|signature|auth|secret|access_token|refresh_token|client_secret)"
+    r"(\s*[:=]\s*)([^\s&'\",;)}\]]+)"
+)
+_QUERY_SHORT_SECRET_RE = re.compile(
+    r"(?i)([?&])(key|sig|pass)(=)([^\s&'\",;)}\]]+)"
+)
+
+
+def _cap_string(text: str, max_len: int) -> str:
+    if max_len <= 0 or len(text) <= max_len:
+        return text
+    if max_len <= 3:
+        return text[:max_len]
+    return text[: max_len - 3].rstrip() + "..."
+
+
+def _is_sensitive_query_key(key: str, *, is_subsonic_rest: bool) -> bool:
+    k_low = (key or "").strip().lower()
+    if not k_low:
+        return False
+    if k_low in _SENSITIVE_QUERY_KEYS:
+        return True
+    if k_low.endswith(_SENSITIVE_QUERY_SUFFIXES):
+        return True
+    if is_subsonic_rest and k_low in _SUBSONIC_SENSITIVE_KEYS:
+        return True
+    return False
+
+
+def sanitize_diagnostic_url(raw_url: str, *, _depth: int = 0) -> str:
+    """Return a privacy-safe diagnostic URL with credentials, tokens & webhooks redacted and length capped."""
+    cleaned = " ".join(str(raw_url or "").split()).strip()
+    if not cleaned:
+        return ""
+
+    # Plain host/token without scheme, path, or query
+    if "://" not in cleaned and not cleaned.startswith("/") and "?" not in cleaned:
+        if "@" in cleaned:
+            cleaned = f"***@{cleaned.rsplit('@', 1)[-1]}"
+        return _cap_string(cleaned, MAX_DIAGNOSTIC_URL_LEN)
+
+    try:
+        parsed = urlsplit(cleaned)
+    except ValueError:
+        fallback = _SCHEME_USERINFO_RE.sub(r"\1***@", cleaned)
+        fallback = _DISCORD_WEBHOOK_PATH_RE.sub(rf"\1{_REDACTED}", fallback)
+        fallback = _SENSITIVE_HEADER_OR_KV_RE.sub(rf"\1\2{_REDACTED}", fallback)
+        fallback = _QUERY_SHORT_SECRET_RE.sub(rf"\1\2\3{_REDACTED}", fallback)
+        return _cap_string(fallback, MAX_DIAGNOSTIC_URL_LEN)
+
+    netloc = parsed.netloc
+    if "@" in netloc:
+        netloc = f"***@{netloc.rsplit('@', 1)[-1]}"
+
+    path = _DISCORD_WEBHOOK_PATH_RE.sub(rf"\1{_REDACTED}", parsed.path or "")
+    is_subsonic_rest = "/rest/" in path.lower()
+
+    sanitized_query = ""
+    if parsed.query:
+        pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        out_pairs: list[str] = []
+        for k, v in pairs:
+            if _is_sensitive_query_key(k, is_subsonic_rest=is_subsonic_rest):
+                out_pairs.append(f"{k}={_REDACTED}")
+            elif "://" in v and _depth < 2:
+                out_pairs.append(f"{k}={sanitize_diagnostic_url(v, _depth=_depth + 1)}")
+            else:
+                safe_v = _SCHEME_USERINFO_RE.sub(r"\1***@", v)
+                safe_v = _DISCORD_WEBHOOK_PATH_RE.sub(rf"\1{_REDACTED}", safe_v)
+                out_pairs.append(f"{k}={safe_v}")
+        sanitized_query = "&".join(out_pairs)
+
+    # Drop URL fragments to prevent leaking OAuth/client-side tokens
+    rebuilt = urlunsplit((parsed.scheme, netloc, path, sanitized_query, ""))
+    return _cap_string(rebuilt, MAX_DIAGNOSTIC_URL_LEN)
+
+
+def sanitize_diagnostic_text(
+    raw: str,
+    *,
+    max_len: int = MAX_DIAGNOSTIC_DETAIL_LEN,
+    preserve_newlines: bool = False,
+) -> str:
+    """Redact URLs, credentials, tokens, headers & Discord webhooks from diagnostic text and cap length."""
+    text = str(raw or "")
+    if not text:
+        return ""
+
+    def _replace_http_url(match: re.Match[str]) -> str:
+        token = match.group(0)
+        trailing = ""
+        while token and token[-1] in ".,;:!?":
+            trailing = token[-1] + trailing
+            token = token[:-1]
+        return sanitize_diagnostic_url(token) + trailing
+
+    text = _EMBEDDED_HTTP_URL_RE.sub(_replace_http_url, text)
+    text = _SCHEME_USERINFO_RE.sub(r"\1***@", text)
+    text = _RELATIVE_SUBSONIC_RE.sub(lambda m: sanitize_diagnostic_url(m.group(0)), text)
+    text = _DISCORD_WEBHOOK_PATH_RE.sub(rf"\1{_REDACTED}", text)
+    text = _AUTH_HEADER_RE.sub(rf"\1{_REDACTED}", text)
+    text = _BEARER_TOKEN_RE.sub(rf"\1 {_REDACTED}", text)
+    text = _SENSITIVE_HEADER_OR_KV_RE.sub(rf"\1\2{_REDACTED}", text)
+    text = _QUERY_SHORT_SECRET_RE.sub(rf"\1\2\3{_REDACTED}", text)
+
+    if preserve_newlines:
+        lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+        normalized = "\n".join(lines).strip()
+    else:
+        normalized = " ".join(text.split()).strip()
+
+    return _cap_string(normalized, max_len)
+
+
+def _infer_platform_from_route(route: str) -> str:
+    """Infer client platform ('pc', 'android', 'ios', or '') from an HTTP route path."""
+    path = (route or "").split("?", 1)[0].strip().lower()
+    if not path:
+        return ""
+    segments = [seg for seg in path.split("/") if seg]
+    for seg in segments:
+        if seg in ("pc", "android", "ios"):
+            return seg
+    if "quest" in segments:
+        return "android"
+    return ""
+
+
+def _infer_error_hint(
+    source: str,
+    status_code: int,
+    upstream_status: int,
+    message: str,
+    detail: str,
+    target_url: str,
+) -> str:
+    """Produce a concise actionable admin diagnosis hint for Cockpit Status.vue."""
+    st = int(status_code or 0)
+    up = int(upstream_status or 0)
+    src_low = (source or "").strip().lower()
+    url_low = (target_url or "").strip().lower()
+    blob = f"{message or ''} {detail or ''}".lower()
+
+    # 1. Anonymous Jellyfin HLS transcode 401
+    if (up == 401 or st == 401) and (
+        "/main.m3u8" in url_low
+        or "/master.m3u8" in url_low
+        or "/videos/" in url_low
+        or "jellyfin" in blob
+    ):
+        return (
+            "Anonymous Jellyfin server rejected native HLS transcoding (HTTP 401). "
+            "Add a Jellyfin API key or rely on Direct-Play / NS8 mobile transcode."
+        )
+
+    # 2. Generic authentication / authorization errors
+    if up == 401 or st == 401:
+        return "Upstream requires authentication (HTTP 401). Verify API key, credentials, or cookies for this source."
+
+    if up == 403 or st == 403:
+        if "bot" in blob or "sign in" in blob or "cookies" in blob:
+            return "Upstream triggered an anti-bot or sign-in check (HTTP 403). Refresh cookies or update yt-dlp."
+        return "Upstream denied access (HTTP 403). Check geo-restrictions, expired signed URLs, or hotlink headers."
+
+    # 3. yt-dlp / resolver diagnostics
+    is_resolver_source = (
+        src_low in ("yt-dlp", "ytdlp", "resolver")
+        or src_low.startswith("resolver:")
+    )
+    is_resolver = (
+        is_resolver_source
+        or src_low in ("media_resolve", "relay")
+        or "yt-dlp" in blob
+    )
+    if is_resolver:
+        if "not a bot" in blob or "sign in to confirm" in blob or "captcha" in blob or "cookies" in blob:
+            return "Extractor hit anti-bot or sign-in verification. Upload fresh browser cookies or update yt-dlp in Settings."
+        if "timed out" in blob or "timeout" in blob:
+            return "Media extraction timed out. Upstream site was slow or host I/O was busy; request retries automatically."
+        if "private video" in blob or "unavailable" in blob or "geo" in blob or "removed" in blob:
+            return "Source media is private, removed, or geo-restricted on the origin platform."
+        if up == 429 or st == 429 or "429" in blob or "too many requests" in blob:
+            return "Origin rate-limited extraction (HTTP 429). Wait briefly or configure cookies/proxy for this provider."
+        if "extract" in blob or is_resolver_source:
+            return "Media URL extraction failed. Update yt-dlp in Settings or verify that the source URL is publicly playable."
+
+    # 4. Rate limits
+    if st == 429 or up == 429:
+        return "Upstream or relay rate limit triggered (HTTP 429). Reduce request rate or retry after cooldown."
+
+    # 5. Missing / expired targets
+    if up in (404, 410) or st in (404, 410):
+        if "hls" in src_low or ".m3u8" in url_low or ".ts" in url_low or ".m4s" in url_low:
+            return "HLS playlist or segment returned 404/410. Stream may be offline or signed segment URL expired."
+        return "Origin returned 404/410 Not Found. Media item may be removed or its signed stream URL expired."
+
+    # 6. Mid-stream truncation / socket resets
+    if (
+        "mid-stream" in blob
+        or "remoteprotocolerror" in blob
+        or "content-length" in blob
+        or "incomplete" in blob
+        or "connection reset" in blob
+        or "peer closed" in blob
+    ):
+        return (
+            "Upstream closed the connection mid-stream before transfer completed. "
+            "Mid-stream Range resume could not recover; verify origin server stability."
+        )
+
+    if "readtimeout" in blob or "connecttimeout" in blob or "timed out" in blob or "timeout" in blob:
+        return "Upstream stalled or timed out while delivering media data. Check origin responsiveness and network path."
+
+    # 7. Genuine unhandled 500
+    if st == 500 and ("unhandled" in blob or up == 0):
+        return "Unhandled backend exception (HTTP 500). Inspect the stack trace and route details below to diagnose the bug."
+
+    # 8. Upstream 502 / 503 / 504 drops
+    if up in (502, 503, 504) or st in (502, 503, 504):
+        if "hls" in src_low:
+            return (
+                "Upstream HLS origin dropped or returned 5xx. Transient blips use stale-if-error grace; "
+                "persistent errors indicate an origin outage."
+            )
+        if "thumb" in src_low:
+            return "Thumbnail origin failed or timed out (502). Client falls back gracefully; verify image host availability."
+        if "transcode" in src_low:
+            return "FFmpeg transcode or upstream input failed. Check FFmpeg logs, /tmp RAM usage, and codec compatibility."
+        return "Upstream media server dropped the connection or returned 502/503/504. Check origin health and network reachability."
+
+    # 9. Generic fallbacks
+    if st >= 500 or up >= 500:
+        return "Server or upstream returned a 5xx error. Review route, redacted target URL, and error details for root cause."
+    if 400 <= st < 500 or 400 <= up < 500:
+        return "Request was rejected with a 4xx status. Verify URL parameters, permissions, and upstream configuration."
+    return ""
+
+
+def _classify_error_severity(
+    status_code: int,
+    upstream_status: int = 0,
+    message: str = "",
+) -> str:
+    """Return 'critical' for 500 or >=503/unhandled 500, 'error' for other 5xx/502, 'warning' for 4xx."""
+    st = int(status_code or 0)
+    up = int(upstream_status or 0)
+    if st == 500 or st >= 503 or up >= 503 or (st >= 500 and "unhandled" in (message or "").lower()):
+        return "critical"
+    if st >= 500 or up >= 500:
+        return "error"
+    if 400 <= st < 500 or 400 <= up < 500:
+        return "warning"
+    return "error"
+
+
+def _is_aborted_content_length_error(exc: BaseException) -> bool:
+    """Return True if exc is (or wraps solely) Uvicorn's post-abort Content-Length RuntimeError."""
+    if isinstance(exc, RuntimeError) and "response content shorter than content-length" in str(exc).lower():
+        return True
+    if isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        return all(_is_aborted_content_length_error(sub) for sub in exc.exceptions)
+    return False
+
+
+def _format_compact_traceback(
+    exc: BaseException,
+    *,
+    max_frames: int = 4,
+    max_len: int = MAX_DIAGNOSTIC_TRACEBACK_LEN,
+) -> str:
+    """Capture redacted last N stack frames + exception summary for genuine unhandled 500 errors."""
+    try:
+        raw_parts = traceback.format_exception(type(exc), exc, exc.__traceback__)
+    except Exception:
+        return sanitize_diagnostic_text(f"{type(exc).__name__}: {exc}", max_len=max_len)
+
+    frame_indices = [i for i, part in enumerate(raw_parts) if part.lstrip().startswith("File ")]
+    if frame_indices:
+        selected_frames = [raw_parts[i] for i in frame_indices[-max(1, int(max_frames)) :]]
+        tail_parts = raw_parts[frame_indices[-1] + 1 :]
+    else:
+        selected_frames = []
+        tail_parts = [p for p in raw_parts if not p.startswith("Traceback (most recent call last):")]
+
+    combined = "".join(selected_frames) + "".join(tail_parts)
+    sanitized = sanitize_diagnostic_text(combined, max_len=4096, preserve_newlines=True)
+    if len(sanitized) <= max_len:
+        return sanitized
+    # Keep innermost frames and final exception summary when trimming long tracebacks
+    return "..." + sanitized[-(max_len - 3) :]
 
 
 def is_compressible_content_type(raw_ct: str | None) -> bool:
@@ -119,10 +474,22 @@ def _percentile(sorted_vals: list[float], pct: float) -> float:
 @dataclass(slots=True)
 class _ErrorRecord:
     key: tuple[str, int, str, str]
+    id: str
+    severity: str
     source: str
     status_code: int
+    upstream_status: int
     host: str
+    target_url: str
+    method: str
+    route: str
+    platform: str
+    duration_ms: float
+    error_type: str
     message: str
+    detail: str
+    traceback: str
+    hint: str
     count: int
     first_seen_unix: float
     last_seen_unix: float
@@ -161,12 +528,20 @@ class ServerTelemetry:
         self._egress_buckets: deque[list[int]] = deque(maxlen=60)  # [unix_sec, bytes]
 
         self._errors: dict[tuple[str, int, str, str], _ErrorRecord] = {}
+        self._error_events: deque[dict[str, Any]] = deque(maxlen=MAX_ERROR_EVENTS)
+        self._next_group_id: int = 0
+        self._next_event_id: int = 0
+
         self.event_loop_lag_ms: float = 0.0
         self._loop_lag_samples: deque[tuple[float, float]] = deque(maxlen=180)
 
         self._prev_cpu_time: float = self._read_process_cpu_seconds()
         self._prev_cpu_mono: float = self._clock()
         self._last_cpu_pct: float = 0.0
+
+        self._tmp_usage_cached_at: float = float("-inf")
+        self._tmp_usage_cached_path: str = ""
+        self._tmp_usage_cached_values: tuple[int, int] = (0, 0)
 
     @staticmethod
     def _read_process_cpu_seconds() -> float:
@@ -224,11 +599,27 @@ class ServerTelemetry:
         status_code: int,
         message: str,
         url_or_host: str = "",
+        route: str = "",
+        method: str = "",
+        platform: str = "",
+        detail: str = "",
+        error_type: str = "",
+        traceback_text: str = "",
+        upstream_status: int = 0,
+        duration_ms: float = 0.0,
+        hint: str = "",
     ) -> None:
-        """Record a privacy-safe grouped upstream/server error into the bounded RAM ringbuffer."""
+        """Record a privacy-safe grouped & chronological diagnostic error into bounded RAM ringbuffers."""
         clean_src = (source or "backend").strip().lower()[:32]
-        clean_msg = " ".join((message or "Unknown error").split())[:180]
+        clean_st = int(status_code)
+        clean_up_st = max(0, int(upstream_status or 0))
+        clean_msg = sanitize_diagnostic_text(
+            message or "Unknown error",
+            max_len=MAX_DIAGNOSTIC_MESSAGE_LEN,
+        ) or "Unknown error"
+
         host = ""
+        target_url = ""
         raw_h = (url_or_host or "").strip()
         if raw_h:
             if "://" in raw_h:
@@ -236,24 +627,140 @@ class ServerTelemetry:
                     host = (urlparse(raw_h).hostname or "").lower()[:96]
                 except ValueError:
                     host = ""
+                target_url = sanitize_diagnostic_url(raw_h)
             else:
-                host = raw_h.split("/", 1)[0].split("?", 1)[0].lower()[:96]
-        key = (clean_src, int(status_code), host, clean_msg)
+                host_part = raw_h.split("/", 1)[0].split("?", 1)[0]
+                if "@" in host_part:
+                    host_part = host_part.rsplit("@", 1)[-1]
+                host = host_part.lower()[:96]
+                if "/" in raw_h or "?" in raw_h:
+                    target_url = sanitize_diagnostic_url(raw_h)
+
+        raw_route = (route or "").strip()
+        if raw_route:
+            clean_route = _cap_string(
+                sanitize_diagnostic_url(raw_route) if ("?" in raw_route or "://" in raw_route) else " ".join(raw_route.split()),
+                MAX_DIAGNOSTIC_ROUTE_LEN,
+            )
+        else:
+            clean_route = ""
+
+        clean_method = (method or "").strip().upper()[:12]
+        raw_plat = (platform or "").strip().lower()
+        if raw_plat in ("pc", "android", "ios"):
+            clean_platform = raw_plat
+        elif raw_plat == "quest":
+            clean_platform = "android"
+        else:
+            clean_platform = _infer_platform_from_route(clean_route)
+
+        clean_error_type = " ".join((error_type or "").split())[:64]
+        clean_detail = sanitize_diagnostic_text(detail, max_len=MAX_DIAGNOSTIC_DETAIL_LEN) if detail else ""
+        clean_traceback = (
+            sanitize_diagnostic_text(
+                traceback_text,
+                max_len=MAX_DIAGNOSTIC_TRACEBACK_LEN,
+                preserve_newlines=True,
+            )
+            if traceback_text
+            else ""
+        )
+        clean_duration_ms = round(max(0.0, float(duration_ms or 0.0)), 1)
+
+        if hint:
+            clean_hint = sanitize_diagnostic_text(hint, max_len=MAX_DIAGNOSTIC_HINT_LEN)
+        else:
+            clean_hint = _cap_string(
+                _infer_error_hint(
+                    clean_src,
+                    clean_st,
+                    clean_up_st,
+                    clean_msg,
+                    clean_detail,
+                    target_url,
+                ),
+                MAX_DIAGNOSTIC_HINT_LEN,
+            )
+
+        severity = _classify_error_severity(clean_st, clean_up_st, clean_msg)
         now_unix = self._wall_clock()
+
+        # 1. Append individual chronological event (bounded deque)
+        self._next_event_id += 1
+        self._error_events.append(
+            {
+                "id": f"e-{self._next_event_id}",
+                "severity": severity,
+                "source": clean_src,
+                "statusCode": clean_st,
+                "upstreamStatus": clean_up_st,
+                "host": host,
+                "targetUrl": target_url,
+                "method": clean_method,
+                "route": clean_route,
+                "platform": clean_platform,
+                "durationMs": clean_duration_ms,
+                "errorType": clean_error_type,
+                "message": clean_msg,
+                "detail": clean_detail,
+                "traceback": clean_traceback,
+                "hint": clean_hint,
+                "timestampUnix": int(now_unix),
+            }
+        )
+
+        # 2. Upsert grouped error summary (bounded dict, evicting oldest on capacity)
+        key = (clean_src, clean_st, host, clean_msg)
         existing = self._errors.get(key)
         if existing is not None:
             existing.count += 1
             existing.last_seen_unix = now_unix
+            existing.severity = severity
+            if clean_up_st:
+                existing.upstream_status = clean_up_st
+            if target_url:
+                existing.target_url = target_url
+            if clean_method:
+                existing.method = clean_method
+            if clean_route:
+                existing.route = clean_route
+            if clean_platform:
+                existing.platform = clean_platform
+            if clean_duration_ms > 0.0:
+                existing.duration_ms = clean_duration_ms
+            if clean_error_type:
+                existing.error_type = clean_error_type
+            if clean_detail:
+                existing.detail = clean_detail
+            if clean_traceback:
+                existing.traceback = clean_traceback
+            if clean_hint:
+                existing.hint = clean_hint
             return
+
         if len(self._errors) >= MAX_RECENT_ERRORS:
             oldest_key = min(self._errors.items(), key=lambda kv: kv[1].last_seen_unix)[0]
             self._errors.pop(oldest_key, None)
+
+        self._next_group_id += 1
         self._errors[key] = _ErrorRecord(
             key=key,
+            id=f"g-{self._next_group_id}",
+            severity=severity,
             source=clean_src,
-            status_code=int(status_code),
+            status_code=clean_st,
+            upstream_status=clean_up_st,
             host=host,
+            target_url=target_url,
+            method=clean_method,
+            route=clean_route,
+            platform=clean_platform,
+            duration_ms=clean_duration_ms,
+            error_type=clean_error_type,
             message=clean_msg,
+            detail=clean_detail,
+            traceback=clean_traceback,
+            hint=clean_hint,
             count=1,
             first_seen_unix=now_unix,
             last_seen_unix=now_unix,
@@ -262,6 +769,7 @@ class ServerTelemetry:
     def clear_errors(self) -> int:
         n = len(self._errors)
         self._errors.clear()
+        self._error_events.clear()
         return n
 
     def record_loop_lag(self, lag_ms: float) -> None:
@@ -333,15 +841,26 @@ class ServerTelemetry:
 
         mem_bytes, mem_limit = self._read_linux_memory()
         open_fds = self._read_open_fds()
-        target_tmp = tmp_dir if (tmp_dir is not None and tmp_dir.exists()) else Path(tempfile.gettempdir())
-        tmp_used = 0
-        tmp_total = 0
-        try:
-            du = shutil.disk_usage(str(target_tmp))
-            tmp_used = int(du.used)
-            tmp_total = int(du.total)
-        except OSError:
-            pass
+
+        cache_key = str(tmp_dir) if tmp_dir is not None else ""
+        if (
+            self._tmp_usage_cached_path == cache_key
+            and (now - self._tmp_usage_cached_at) < TMP_DISK_USAGE_CACHE_TTL_SECONDS
+        ):
+            tmp_used, tmp_total = self._tmp_usage_cached_values
+        else:
+            target_tmp = tmp_dir if (tmp_dir is not None and tmp_dir.exists()) else Path(tempfile.gettempdir())
+            tmp_used = 0
+            tmp_total = 0
+            try:
+                du = shutil.disk_usage(str(target_tmp))
+                tmp_used = int(du.used)
+                tmp_total = int(du.total)
+            except OSError:
+                pass
+            self._tmp_usage_cached_at = now
+            self._tmp_usage_cached_path = cache_key
+            self._tmp_usage_cached_values = (tmp_used, tmp_total)
 
         return {
             "uptimeSeconds": max(0, int(now - self._started_mono)),
@@ -410,19 +929,33 @@ class ServerTelemetry:
             self._errors.values(),
             key=lambda e: e.last_seen_unix,
             reverse=True,
-        )[:25]
+        )[:MAX_RECENT_ERRORS_SNAPSHOT]
         recent_errors = [
             {
+                "id": e.id,
+                "severity": e.severity,
                 "source": e.source,
                 "statusCode": e.status_code,
+                "upstreamStatus": e.upstream_status,
                 "host": e.host,
+                "targetUrl": e.target_url,
+                "method": e.method,
+                "route": e.route,
+                "platform": e.platform,
+                "durationMs": e.duration_ms,
+                "errorType": e.error_type,
                 "message": e.message,
+                "detail": e.detail,
+                "traceback": e.traceback,
+                "hint": e.hint,
                 "count": e.count,
                 "firstSeenUnix": int(e.first_seen_unix),
                 "lastSeenUnix": int(e.last_seen_unix),
             }
             for e in sorted_errors
         ]
+
+        error_events = [dict(ev) for ev in list(reversed(self._error_events))[:MAX_ERROR_EVENTS_SNAPSHOT]]
 
         return {
             "live": {
@@ -467,6 +1000,7 @@ class ServerTelemetry:
             },
             "system": self.collect_system_health(tmp_dir=tmp_dir),
             "recentErrors": recent_errors,
+            "errorEvents": error_events,
         }
 
 
@@ -639,13 +1173,31 @@ class TelemetryMiddleware:
         try:
             await self.app(scope, receive, _send_wrapper)
         except Exception as exc:
-            status_code = 500
-            self.telemetry.record_error(
-                source=group,
-                status_code=500,
-                message=f"Unhandled {type(exc).__name__}",
-            )
-            raise
+            if scope.get("_vrvideo_stream_aborted") and _is_aborted_content_length_error(exc):
+                if not first_byte_recorded:
+                    status_code = 502
+                logger.debug(
+                    "Suppressed post-abort Content-Length RuntimeError on %s %s (stream abort already recorded)",
+                    method,
+                    path,
+                )
+            else:
+                status_code = 500
+                elapsed_err_ms = (time.monotonic() - start_mono) * 1000.0
+                compact_tb = _format_compact_traceback(exc)
+                self.telemetry.record_error(
+                    source=group,
+                    status_code=500,
+                    message=f"Unhandled {type(exc).__name__}",
+                    route=path,
+                    method=method,
+                    platform=_infer_platform_from_route(path),
+                    error_type=type(exc).__name__,
+                    detail=sanitize_diagnostic_text(str(exc), max_len=MAX_DIAGNOSTIC_DETAIL_LEN),
+                    traceback_text=compact_tb,
+                    duration_ms=round(elapsed_err_ms, 1),
+                )
+                raise
         finally:
             if is_stream_group:
                 self.telemetry.active_streams = max(0, self.telemetry.active_streams - 1)
