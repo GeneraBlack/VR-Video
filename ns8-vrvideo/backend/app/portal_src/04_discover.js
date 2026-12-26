@@ -159,6 +159,7 @@ function sendToRoom(entry, triggerBtn, feedbackEl, playNow, opts) {
   var safeRemoteThumb = /^https?:\/\//i.test(rawThumb) ? rawThumb : "";
 
   var normMt = normalizeMediaType(entry.mediaType);
+  var dedicationVal = String((entry && entry.dedication) || (typeof getActiveDedication === "function" ? getActiveDedication() : "") || "").trim().slice(0, 80);
   var payload = {
     url: targetUrl,
     title: String(entry.title || "").slice(0, 160),
@@ -173,6 +174,9 @@ function sendToRoom(entry, triggerBtn, feedbackEl, playNow, opts) {
     playNow: immediate,
     allowDuplicate: allowDuplicate
   };
+  if (dedicationVal) {
+    payload.dedication = dedicationVal;
+  }
   if (shouldApplyVocalReduce(entry, normMt)) {
     payload.vocalReduce = true;
   }
@@ -219,6 +223,7 @@ function sendToRoom(entry, triggerBtn, feedbackEl, playNow, opts) {
           : t("msgQueued", { room: rLabel, slot: slotInfo });
         outEl.textContent = okMsg;
         triggerHaptic(18);
+        if (typeof clearActiveDedication === "function") clearActiveDedication();
         showPortalToast(okMsg, { durationMs: 3200, kind: "ok" });
         if (triggerBtn) {
           triggerBtn.textContent = immediate ? t("btnStartedOk") : t("btnQueuedOk");
@@ -504,6 +509,8 @@ function buildEpisodeRowElement(ep, seriesName) {
     sourceId: ep.sourceId || ep.listId || "",
     jellyfinItemId: ep.jellyfinItemId || ""
   };
+
+  actions.appendChild(createPreviewMediaButton(epEntry));
 
   var playBtn = document.createElement("button");
   playBtn.type = "button";
@@ -998,6 +1005,8 @@ function buildFlatResultCardElement(raw, rLabel, feedbackEl) {
   var subActRow = document.createElement("div");
   subActRow.className = "result-actions-subrow";
 
+  subActRow.appendChild(createPreviewMediaButton(entryObj));
+
   var catBtn = document.createElement("button");
   catBtn.type = "button";
   catBtn.className = "sec sm";
@@ -1436,6 +1445,8 @@ function renderSpotifyImport(spotifyData, rawUrl) {
 
       var spSubRow = document.createElement("div");
       spSubRow.className = "result-actions-subrow";
+
+      spSubRow.appendChild(createPreviewMediaButton(entryObj));
 
       var cBtn = document.createElement("button");
       cBtn.type = "button";
@@ -2615,6 +2626,8 @@ function renderItems() {
       thumbnailUrl: ""
     };
 
+    btnGroup.appendChild(createPreviewMediaButton(catalogEntryObj));
+
     var playNowCatBtn = document.createElement("button");
     playNowCatBtn.type = "button";
     playNowCatBtn.className = "play-now sm";
@@ -2937,6 +2950,10 @@ function buildRadioStationCard(st, rLabel) {
   });
   actions.appendChild(queueBtn);
 
+  var radioSubRow = document.createElement("div");
+  radioSubRow.className = "result-actions-subrow";
+  radioSubRow.appendChild(createPreviewMediaButton(radioEntry));
+
   var autoDjBtn = document.createElement("button");
   autoDjBtn.type = "button";
   autoDjBtn.className = "sec sm radio-autodj-btn";
@@ -2954,7 +2971,8 @@ function buildRadioStationCard(st, rLabel) {
       triggerBtn: autoDjBtn
     });
   });
-  actions.appendChild(autoDjBtn);
+  radioSubRow.appendChild(autoDjBtn);
+  actions.appendChild(radioSubRow);
 
   card.appendChild(actions);
   return card;
@@ -3578,5 +3596,155 @@ if (discoverQuickPills) {
         }
       }
     }
+  });
+}
+
+// ---- 1-Tap Visual Quick-Start Carousel ----
+function getQuickStartItemsForTab(tabKey) {
+  if (tabKey === "recentPlayed") {
+    return Array.isArray(roomRecentPlayed) ? roomRecentPlayed : [];
+  }
+  if (!quickStartData || typeof quickStartData !== "object") return [];
+  var arr = quickStartData[tabKey];
+  return Array.isArray(arr) ? arr : [];
+}
+
+function renderQuickStartStrip() {
+  if (!quickStartStrip || !quickStartCards) return;
+  if (quickStartTabs && typeof quickStartTabs.querySelectorAll === "function") {
+    var tabBtns = quickStartTabs.querySelectorAll("button[data-qs-tab]");
+    for (var i = 0; i < tabBtns.length; i++) {
+      var isAct = tabBtns[i].getAttribute("data-qs-tab") === activeQuickStartTab;
+      tabBtns[i].classList.toggle("active", isAct);
+      tabBtns[i].setAttribute("aria-pressed", isAct ? "true" : "false");
+    }
+  }
+  clearNode(quickStartCards);
+  var items = getQuickStartItemsForTab(activeQuickStartTab);
+  if (!items.length) {
+    var empty = document.createElement("div");
+    empty.className = "quick-start-empty";
+    empty.textContent = activeQuickStartTab === "recentPlayed" ? t("quickStartRecentEmpty") : t("quickStartEmpty");
+    quickStartCards.appendChild(empty);
+    return;
+  }
+  var rLabel = formatRoomLabel(getSelectedRoom());
+  var limit = Math.min(items.length, 16);
+  for (var j = 0; j < limit; j++) {
+    (function (it) {
+      if (!it || typeof it !== "object") return;
+      var itemUrl = String(it.url || "").trim();
+      if (!itemUrl) return;
+      var itemTitle = String(it.title || itemUrl).trim();
+      var itemArtist = String(it.artist || "").trim();
+      var itemMt = normalizeMediaType(it.mediaType || "auto");
+      var itemDur = Math.max(0, Number(it.duration || 0) || 0);
+      var itemThumb = String(it.thumbnailUrl || "").trim();
+
+      var card = document.createElement("div");
+      card.className = "quick-start-card";
+
+      var thumb = document.createElement("div");
+      thumb.className = "quick-start-thumb";
+      var fallbackLbl = itemMt === "audio" ? "AUDIO" : (itemMt === "live" ? "LIVE" : "VIDEO");
+      if (isSafeImageUrl(itemThumb)) {
+        var img = document.createElement("img");
+        img.src = itemThumb;
+        img.alt = "";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        img.addEventListener("error", function () {
+          clearNode(thumb);
+          thumb.textContent = fallbackLbl;
+        });
+        thumb.appendChild(img);
+      } else {
+        thumb.textContent = fallbackLbl;
+      }
+      card.appendChild(thumb);
+
+      var titleEl = document.createElement("div");
+      titleEl.className = "quick-start-card-title";
+      titleEl.textContent = itemTitle;
+      titleEl.title = itemTitle;
+      card.appendChild(titleEl);
+
+      if (itemArtist) {
+        var subEl = document.createElement("div");
+        subEl.className = "quick-start-card-sub";
+        subEl.textContent = itemArtist;
+        card.appendChild(subEl);
+      }
+
+      var qsEntry = {
+        url: itemUrl,
+        title: itemTitle,
+        artist: itemArtist,
+        mediaType: itemMt,
+        duration: itemDur,
+        thumbnailUrl: itemThumb
+      };
+
+      var acts = document.createElement("div");
+      acts.className = "quick-start-card-actions";
+
+      var playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.className = "play-now sm";
+      playBtn.setAttribute("data-role", "qs-play-now");
+      playBtn.textContent = "\u25B6 " + t("btnPlayNow");
+      playBtn.title = t("titlePlayNowInRoom", { room: rLabel });
+      playBtn.disabled = isRoomControlBlocked();
+      playBtn.addEventListener("click", function () {
+        sendToRoom(qsEntry, playBtn, remoteMsg, true);
+      });
+      acts.appendChild(playBtn);
+
+      acts.appendChild(createPreviewMediaButton(qsEntry));
+      card.appendChild(acts);
+      quickStartCards.appendChild(card);
+    })(items[j]);
+  }
+}
+
+function loadQuickStart() {
+  if (!quickStartStrip) return;
+  fetch("/api/v1/quick-start")
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (res.status >= 200 && res.status < 300 && res.body && typeof res.body === "object") {
+        quickStartData = {
+          topCharts: Array.isArray(res.body.topCharts) ? res.body.topCharts : [],
+          radios: Array.isArray(res.body.radios) ? res.body.radios : [],
+          karaoke: Array.isArray(res.body.karaoke) ? res.body.karaoke : [],
+          catalogHighlights: Array.isArray(res.body.catalogHighlights) ? res.body.catalogHighlights : []
+        };
+        quickStartLoaded = true;
+        if (!getQuickStartItemsForTab(activeQuickStartTab).length) {
+          var fallbackOrder = ["topCharts", "radios", "karaoke", "catalogHighlights", "recentPlayed"];
+          for (var f = 0; f < fallbackOrder.length; f++) {
+            if (getQuickStartItemsForTab(fallbackOrder[f]).length > 0) {
+              activeQuickStartTab = fallbackOrder[f];
+              break;
+            }
+          }
+        }
+        renderQuickStartStrip();
+      }
+    })
+    .catch(function () {});
+}
+
+if (quickStartTabs) {
+  quickStartTabs.addEventListener("click", function (ev) {
+    var btn = ev && ev.target;
+    while (btn && btn !== quickStartTabs && (!btn.getAttribute || !btn.getAttribute("data-qs-tab"))) {
+      btn = btn.parentNode;
+    }
+    if (!btn || btn === quickStartTabs || !btn.getAttribute) return;
+    var nextTab = btn.getAttribute("data-qs-tab");
+    if (!nextTab) return;
+    activeQuickStartTab = nextTab;
+    renderQuickStartStrip();
   });
 }

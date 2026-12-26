@@ -129,6 +129,20 @@
       </div>
     </div>
 
+    <div id="quickStartStrip" class="quick-start-strip">
+      <div class="quick-start-head">
+        <span class="quick-start-title" data-i18n="quickStartHeading">&#9889; Quick-Start Stage</span>
+        <div id="quickStartTabs" class="quick-start-tabs" role="tablist" aria-label="Quick-Start categories" data-i18n-aria="quickStartTabsAria">
+          <button type="button" class="chip active" data-qs-tab="topCharts" aria-pressed="true" data-i18n="quickStartTabCharts">Top Charts</button>
+          <button type="button" class="chip" data-qs-tab="radios" aria-pressed="false" data-i18n="quickStartTabRadios">Radio</button>
+          <button type="button" class="chip" data-qs-tab="karaoke" aria-pressed="false" data-i18n="quickStartTabKaraoke">Karaoke</button>
+          <button type="button" class="chip" data-qs-tab="catalogHighlights" aria-pressed="false" data-i18n="quickStartTabCatalog">Catalog</button>
+          <button type="button" class="chip" data-qs-tab="recentPlayed" aria-pressed="false" data-i18n="quickStartTabRecent">Recent</button>
+        </div>
+      </div>
+      <div id="quickStartCards" class="quick-start-cards"></div>
+    </div>
+
     <div class="remote-workspace">
       <aside class="remote-room-col" id="stagePane">
         <div id="portalPushToast" class="portal-push-toast hidden" role="status" aria-live="polite">
@@ -153,6 +167,7 @@
           <div class="room-status-strip">
             <span id="roomLivePill" class="live-pill offline">No world connected</span>
             <span id="roomSsePill" class="sse-pill" data-i18n="ssePollingLabel">Poll</span>
+            <span id="roomListenersPill" class="listeners-pill hidden"></span>
             <span id="roomShutdownBadge" class="room-label-tag room-shutdown-badge hidden" data-i18n="roomShutdownBadge">LOCKDOWN</span>
             <span id="roomPanicBadge" class="room-label-tag room-panic-badge hidden" data-i18n="roomPanicBadge">Panic Lockdown</span>
             <span id="roomLabelTag" class="room-label-tag hidden"></span>
@@ -160,6 +175,7 @@
             <span id="roomEventSyncBadge" class="room-label-tag room-sync-badge hidden" data-i18n="roomEventSyncBadge">Event-Sync</span>
             <span id="roomUpvoteBadge" class="room-label-tag room-upvote-badge hidden" data-i18n="roomUpvoteBadge">Upvote Queue</span>
             <span id="roomAutoSkipBadge" class="room-label-tag room-autoskip-badge hidden" data-i18n="roomAutoSkipBadge">Auto-Skip</span>
+            <span id="roomRepeatBadge" class="room-label-tag room-repeat-badge hidden" data-i18n="roomRepeatBadge">Repeat</span>
             <span id="roomAutoDjBadge" class="room-label-tag room-autodj-badge hidden"></span>
           </div>
 
@@ -188,6 +204,43 @@
                 <div id="nowPlayingTitle" class="now-playing-title" data-i18n="nowPlayingIdle">Stage idle &mdash; pick a track in Discover</div>
                 <div id="nowPlayingMeta" class="now-playing-meta"></div>
               </div>
+            </div>
+            <div id="nowPlayingDedication" class="now-playing-dedication hidden"></div>
+            <div id="stageTransportDeck" class="stage-transport-deck hidden">
+              <div class="transport-seek-row">
+                <span id="transportTimeCur" class="transport-time">00:00</span>
+                <input id="transportSeekRange" class="transport-seek-range" type="range" min="0" max="100" step="1" value="0" aria-label="Seek position" data-i18n-aria="transportSeekAria" />
+                <span id="transportTimeDur" class="transport-time">00:00</span>
+              </div>
+              <div class="transport-controls-row">
+                <div class="transport-btns">
+                  <button id="transportRestartBtn" type="button" class="sec sm transport-btn" title="Restart" data-i18n-title="transportRestartTitle" aria-label="Restart" data-i18n-aria="transportRestartTitle">&#9198;</button>
+                  <button id="transportPlayPauseBtn" type="button" class="primary sm transport-btn" title="Play / Pause" data-i18n-title="transportPlayPauseTitle" aria-label="Play / Pause" data-i18n-aria="transportPlayPauseTitle" aria-pressed="false">&#9208;</button>
+                  <button id="transportNextBtn" type="button" class="sec sm transport-btn" title="Next track" data-i18n-title="transportNextTitle" aria-label="Next track" data-i18n-aria="transportNextTitle">&#9197;</button>
+                </div>
+                <div class="transport-vol-wrap">
+                  <span class="transport-vol-icon" aria-hidden="true">&#128266;</span>
+                  <input id="transportVolumeRange" class="transport-vol-range" type="range" min="0" max="100" step="1" value="100" aria-label="Master Volume" data-i18n-aria="transportVolumeAria" />
+                </div>
+                <div class="transport-social-btns">
+                  <button id="voteSkipBtn" type="button" class="sec sm vote-skip-btn hidden" title="Vote to skip current track" data-i18n-title="btnVoteSkipTitle">&#128078; Skip 0/3</button>
+                  <button id="nowPlayingLyricsBtn" type="button" class="sec sm lyrics-toggle-btn hidden" aria-expanded="false" data-i18n="btnLyricsToggle">&#127908; Lyrics</button>
+                </div>
+              </div>
+            </div>
+            <div id="nowPlayingLyricsPanel" class="now-playing-lyrics-panel hidden">
+              <div class="lyrics-panel-head">
+                <span class="lyrics-panel-title" data-i18n="lyricsHeading">Karaoke &amp; Subtitles</span>
+                <select id="lyricsLangSelect" class="lyrics-lang-select" aria-label="Subtitle language" data-i18n-aria="lyricsLangAria">
+                  <option value="auto" data-i18n="lyricsLangAuto">Auto</option>
+                  <option value="de">DE</option>
+                  <option value="en">EN</option>
+                  <option value="ja">JA</option>
+                  <option value="fr">FR</option>
+                  <option value="es">ES</option>
+                </select>
+              </div>
+              <div id="nowPlayingLyricsBody" class="lyrics-cues-list"></div>
             </div>
             <div id="nowPlayingChaptersWrap" class="now-playing-chapters hidden"></div>
             <div id="nowPlayingErrorBanner" class="now-playing-error hidden" role="alert" aria-live="polite">
@@ -236,10 +289,25 @@
             <div id="reactionMsg" class="msg hidden" aria-live="polite"></div>
           </div>
 
+          <div id="roomPollCard" class="room-poll-card hidden" role="region" aria-label="Live audience poll" data-i18n-aria="pollCardAria">
+            <div class="room-poll-head">
+              <span class="room-poll-badge" data-i18n="pollLiveBadge">&#128202; LIVE POLL</span>
+              <span id="roomPollTotal" class="sse-pill">0</span>
+            </div>
+            <div id="roomPollQuestion" class="room-poll-question"></div>
+            <div id="roomPollOptions" class="room-poll-options"></div>
+            <div id="roomPollMsg" class="msg hidden" aria-live="polite"></div>
+          </div>
+
           <div class="room-queue">
             <div class="room-queue-head">
-              <span id="roomStatusText">Checking room status&hellip;</span>
+              <div class="queue-head-meta">
+                <span id="roomStatusText">Checking room status&hellip;</span>
+                <span id="roomQueueDuration" class="pill duration hidden"></span>
+              </div>
               <div class="queue-head-actions">
+                <button id="shuffleQueueBtn" type="button" class="sec sm setlist-export-btn" data-i18n="btnShuffleQueue" data-i18n-title="shuffleQueueTitle" title="Shuffle upcoming tracks">&#128256; Shuffle</button>
+                <button id="clearErrorItemsBtn" type="button" class="sec danger sm setlist-export-btn hidden" data-i18n="btnClearErrors" data-i18n-title="clearErrorsTitle" title="Remove broken tracks">&#129529; Clear Errors</button>
                 <button id="exportSetlistBtn" type="button" class="sec sm setlist-export-btn" data-i18n="btnExportSetlist" data-i18n-title="exportSetlistTitle" title="Download Session Setlist (.m3u)">&#11015; Setlist .m3u</button>
                 <span id="roomRevText"></span>
               </div>
@@ -313,9 +381,15 @@
             </details>
           </form>
 
-          <div style="margin-top:10px;">
-            <label for="singerNameInput" data-i18n="singerNameLabel">Your Name / Singer (optional)</label>
-            <input id="singerNameInput" type="text" maxlength="40" placeholder="e.g. Alice" data-i18n-placeholder="singerNamePlaceholder" autocomplete="nickname" />
+          <div class="row" style="margin-top:10px;">
+            <div>
+              <label for="singerNameInput" style="margin-top:0;" data-i18n="singerNameLabel">Your Name / Singer (optional)</label>
+              <input id="singerNameInput" type="text" maxlength="40" placeholder="e.g. Alice" data-i18n-placeholder="singerNamePlaceholder" autocomplete="nickname" />
+            </div>
+            <div>
+              <label for="dedicationInput" style="margin-top:0;" data-i18n="dedicationLabel">&#128140; Dedication / Shoutout (optional)</label>
+              <input id="dedicationInput" type="text" maxlength="80" placeholder="e.g. Happy Birthday Max!" data-i18n-placeholder="dedicationPlaceholder" autocomplete="off" />
+            </div>
           </div>
 
           <div id="vocalReduceWrap" class="vocal-opt-bar hidden">
@@ -608,7 +682,8 @@
           <p class="sub" data-i18n="directTabDesc">Send any YouTube, Twitch, SRT, .mpd, RTSP, RTMP or direct media URL straight to the active VRChat room.</p>
           <form id="directTabForm">
             <label for="directTabUrlInput" data-i18n="relayUrlLabel">Media URL (YouTube, Twitch, RTSP, RTMP, SRT, .mpd, .ts or webstream)</label>
-            <input id="directTabUrlInput" type="text" inputmode="url" placeholder="https://www.youtube.com/watch?v=... or rtsp://... or srt://... or https://.../live.mpd" data-i18n-placeholder="relayUrlPlaceholder" autocomplete="off" />
+            <textarea id="directTabUrlInput" rows="2" placeholder="https://www.youtube.com/watch?v=... or rtsp://... or srt://... or https://.../live.mpd" data-i18n-placeholder="relayUrlPlaceholder" autocomplete="off"></textarea>
+            <div id="directBulkBadge" class="bulk-url-badge hidden" role="status" aria-live="polite"></div>
             <div id="directTabUrlHint" class="url-hint-bar hidden" role="status" aria-live="polite"></div>
             <div class="actions">
               <button id="directTabPlayNowBtn" type="button" class="play-now" data-i18n="btnPlayNow">Play Now</button>
@@ -676,6 +751,13 @@
           <div class="qr-share-actions">
             <button id="copyRoomShareLinkBtn" type="button" class="primary sm" data-i18n="btnCopyLink">Copy Link</button>
             <button id="shareRoomLinkBtn" type="button" class="sec sm hidden" data-i18n="btnShareLink">Share Room</button>
+          </div>
+          <div class="obs-overlay-box">
+            <label for="roomOverlayUrlInput" data-i18n="obsOverlayUrlLabel">&#127909; OBS / Twitch Browser-Source Overlay</label>
+            <div class="label-group">
+              <input id="roomOverlayUrlInput" type="text" readonly aria-label="OBS overlay URL" data-i18n-aria="obsOverlayUrlAria" />
+              <button id="copyRoomOverlayLinkBtn" type="button" class="sec sm" data-i18n="btnCopyOverlayLink">Copy OBS</button>
+            </div>
           </div>
           <div id="qrShareMsg" class="msg hidden" aria-live="polite"></div>
         </div>
@@ -799,9 +881,62 @@
             <span data-i18n="roomAutoSkipLabel">Auto-Skip Broken Tracks (skip errored track after 4s if next track is queued)</span>
           </label>
           <div class="host-toggle-hint" data-i18n="roomAutoSkipHint">Only skips when at least one more track is waiting in the queue.</div>
+          <label class="check-row" for="roomRepeatQueueToggle">
+            <input id="roomRepeatQueueToggle" type="checkbox" />
+            <span data-i18n="roomRepeatQueueLabel">Repeat Queue (loop finished tracks back to the end)</span>
+          </label>
+          <label class="check-row" for="roomDiscordNowPlayingToggle">
+            <input id="roomDiscordNowPlayingToggle" type="checkbox" />
+            <span data-i18n="roomDiscordNowPlayingLabel">Post &ldquo;Now Playing&rdquo; updates to Discord webhook</span>
+          </label>
+          <div class="host-limit-row">
+            <label for="roomVoteSkipSelect" data-i18n="roomVoteSkipLabel">Vote-to-Skip Threshold</label>
+            <select id="roomVoteSkipSelect" aria-label="Vote-to-Skip Threshold" data-i18n-aria="roomVoteSkipLabel">
+              <option value="0" data-i18n="voteSkipOptOff">Off</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+              <option value="8">8</option>
+            </select>
+          </div>
           <div class="room-action-row">
             <button id="saveHostPolicyBtn" type="button" class="primary sm" data-i18n="saveHostPolicyBtn">Save Host &amp; Event Settings</button>
             <button id="clearRoomBtn" type="button" class="sec danger sm" disabled data-i18n="clearRoomBtn">Clear Queue</button>
+          </div>
+
+          <div id="hostSetlistsWrap" class="host-feature-box">
+            <div class="room-branding-head">
+              <span class="room-branding-title" data-i18n="hostSetlistsHeading">&#128190; Saved Setlists (max 3)</span>
+            </div>
+            <div class="label-group">
+              <input id="hostSetlistNameInput" type="text" maxlength="60" placeholder="e.g. Friday Warmup Mix" data-i18n-placeholder="hostSetlistNamePlaceholder" autocomplete="off" />
+              <button id="hostSetlistSaveBtn" type="button" class="primary sm" data-i18n="hostSetlistSaveBtn">Save Queue</button>
+            </div>
+            <div id="hostSetlistList" class="host-setlist-list"></div>
+            <div id="hostSetlistMsg" class="msg hidden" aria-live="polite"></div>
+          </div>
+
+          <div id="hostPollWrap" class="host-feature-box">
+            <div class="room-branding-head">
+              <span class="room-branding-title" data-i18n="hostPollHeading">&#128202; Live Audience Poll</span>
+              <span id="hostPollStatusPill" class="pill hidden">ACTIVE</span>
+            </div>
+            <div>
+              <label for="hostPollQuestionInput" data-i18n="hostPollQuestionLabel">Poll question</label>
+              <input id="hostPollQuestionInput" type="text" maxlength="120" placeholder="e.g. Next music genre?" data-i18n-placeholder="hostPollQuestionPlaceholder" autocomplete="off" />
+            </div>
+            <div class="host-poll-opts-grid">
+              <input id="hostPollOpt0" type="text" maxlength="60" placeholder="Option 1" data-i18n-placeholder="hostPollOptPlaceholder1" autocomplete="off" />
+              <input id="hostPollOpt1" type="text" maxlength="60" placeholder="Option 2" data-i18n-placeholder="hostPollOptPlaceholder2" autocomplete="off" />
+              <input id="hostPollOpt2" type="text" maxlength="60" placeholder="Option 3 (optional)" data-i18n-placeholder="hostPollOptPlaceholder3" autocomplete="off" />
+              <input id="hostPollOpt3" type="text" maxlength="60" placeholder="Option 4 (optional)" data-i18n-placeholder="hostPollOptPlaceholder4" autocomplete="off" />
+            </div>
+            <div class="room-branding-actions">
+              <button id="hostPollStartBtn" type="button" class="primary sm" data-i18n="hostPollStartBtn">Start Poll</button>
+              <button id="hostPollCloseBtn" type="button" class="sec danger sm" disabled data-i18n="hostPollCloseBtn">Close Poll</button>
+            </div>
+            <div id="hostPollMsg" class="msg hidden" aria-live="polite"></div>
           </div>
 
           <div id="roomAutoDjWrap" class="room-autodj-wrap">
@@ -1430,6 +1565,20 @@
     <span data-i18n="footerTagline">Protocol v1 &middot; Syncs directly into VRChat</span>
   </footer>
 </main>
+<div id="floatingReactionsLayer" class="floating-reactions-layer" aria-hidden="true"></div>
+<div id="previewDrawer" class="preview-drawer hidden" role="region" aria-label="Live preview mini-player" data-i18n-aria="previewDrawerAria">
+  <div class="preview-drawer-head">
+    <div class="preview-drawer-info">
+      <span class="pill preview-pill" data-i18n="previewBadge">PREVIEW</span>
+      <span id="previewTitle" class="preview-title"></span>
+    </div>
+    <div class="preview-drawer-actions">
+      <button id="previewSendStageBtn" type="button" class="play-now sm" data-i18n="previewSendStageBtn">Send to Stage</button>
+      <button id="previewCloseBtn" type="button" class="sec sm queue-act-btn" aria-label="Close preview" data-i18n-aria="previewCloseAria">&times;</button>
+    </div>
+  </div>
+  <video id="previewMediaEl" class="preview-media-el" playsinline controls preload="metadata"></video>
+</div>
 <div id="portalToast" class="portal-toast hidden" role="status" aria-live="polite">
   <span id="portalToastText" class="portal-toast-text"></span>
   <div id="portalToastActions" class="portal-toast-actions">

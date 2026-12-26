@@ -323,6 +323,15 @@ namespace VRVideo
         [HideInInspector] public int roomStateNextSlot = -1;
         [HideInInspector] public bool roomStateProgramMixerEnabled = false;
 
+        // Additive Spotify-Connect Two-Way Transport state (v2.21.0, Protocol v1)
+        [HideInInspector] public int roomStateTransportSeq = 0;
+        [HideInInspector] public bool roomStateTransportPaused = false;
+        [HideInInspector] public float roomStateTransportPositionSec = 0f;
+        [HideInInspector] public double roomStateTransportUpdatedAtUnix = 0.0;
+        [HideInInspector] public int roomStateTransportSeekSeq = 0;
+        [HideInInspector] public float roomStateTransportVolume = -1f;
+        [HideInInspector] public string roomStateTransportPinTag = "";
+
         // Active track subtitle cues (parsed from /api/v1/subs/{slot}.json, /api/v1/server-lists/subs/{slot}.json, or /api/v1/dyn/subs/{slot}.json)
         [HideInInspector] public string activeSubLang = "";
         [HideInInspector] public int activeSubSlot = -1;
@@ -1064,6 +1073,13 @@ namespace VRVideo
             roomStateCountdownUntilUnix = 0.0;
             roomStateNextSlot = -1;
             roomStateProgramMixerEnabled = false;
+            roomStateTransportSeq = 0;
+            roomStateTransportPaused = false;
+            roomStateTransportPositionSec = 0f;
+            roomStateTransportUpdatedAtUnix = 0.0;
+            roomStateTransportSeekSeq = 0;
+            roomStateTransportVolume = -1f;
+            roomStateTransportPinTag = "";
         }
 
         // ---- Show-Design & Mixer Getters (v2.13.0) ----
@@ -2843,6 +2859,14 @@ namespace VRVideo
             }
             bool programMixerEnabled = ReadBool(root, "programMixerEnabled", false);
 
+            int transportSeq = ReadInt(root, "transportSeq", 0, 0, 2000000000);
+            bool transportPaused = ReadBool(root, "transportPaused", false);
+            float transportPositionSec = ReadFloat(root, "transportPositionSec", 0f, 0f, 864000f);
+            double transportUpdatedAtUnix = ReadDouble(root, "transportUpdatedAtUnix", 0.0);
+            int transportSeekSeq = ReadInt(root, "transportSeekSeq", 0, 0, 2000000000);
+            float transportVolume = VRVideoRules.ClampTransportVolume(ReadFloat(root, "transportVolume", -1f, -1f, 1.0f));
+            string transportPinTag = ReadString(root, "transportPinTag", "");
+
             DataToken itemsTok;
             if (!root.TryGetValue("items", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
             {
@@ -2972,6 +2996,13 @@ namespace VRVideo
             roomStateCountdownUntilUnix = countdownUntilUnix;
             roomStateNextSlot = nextSlot;
             roomStateProgramMixerEnabled = programMixerEnabled;
+            roomStateTransportSeq = transportSeq;
+            roomStateTransportPaused = transportPaused;
+            roomStateTransportPositionSec = transportPositionSec;
+            roomStateTransportUpdatedAtUnix = transportUpdatedAtUnix;
+            roomStateTransportSeekSeq = transportSeekSeq;
+            roomStateTransportVolume = transportVolume;
+            roomStateTransportPinTag = transportPinTag;
             bool prevMaintActive = remoteMaintenanceActive;
             remoteMaintenanceActive = nextMaintActive;
             remoteMaintenanceMessage = nextMaintMsg;

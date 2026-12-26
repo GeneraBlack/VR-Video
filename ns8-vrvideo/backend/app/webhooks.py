@@ -16,7 +16,7 @@ from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
 
 logger = logging.getLogger(__name__)
 
-WebhookCategory = Literal["events", "community", "alerts", "test"]
+WebhookCategory = Literal["events", "community", "alerts", "test", "now_playing"]
 
 DISCORD_WEBHOOK_HOSTS: frozenset[str] = frozenset({"discord.com", "discordapp.com"})
 _DISCORD_WEBHOOK_PATH_RE = re.compile(r"^/api/webhooks/[0-9]+/[A-Za-z0-9_.-]+$")
@@ -29,6 +29,7 @@ DEFAULT_DEBOUNCE_SECONDS: dict[str, float] = {
     "events": 30.0,
     "community": 10.0,
     "alerts": 300.0,
+    "now_playing": 45.0,
 }
 YTDLP_ERROR_WINDOW_SECONDS = 900.0  # 15 minutes
 YTDLP_ERROR_SPIKE_THRESHOLD = 5
@@ -84,6 +85,25 @@ def validate_discord_webhook_url(raw_url: str) -> str:
     return url
 
 
+def _sanitize_embed_url(raw_url: str, *, require_https: bool = False) -> str:
+    """Return a clean http(s) URL safe for Discord embeds, or empty string if invalid."""
+    url = (raw_url or "").strip()
+    if not url or len(url) > 2048:
+        return ""
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in url):
+        return ""
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or "").lower()
+    if require_https:
+        if scheme != "https":
+            return ""
+    elif scheme not in ("http", "https"):
+        return ""
+    if parsed.username or parsed.password or not parsed.hostname:
+        return ""
+    return url
+
+
 class DiscordWebhookDispatcher:
     """Non-blocking, debounced Discord webhook notifier with 15-minute yt-dlp spike detection."""
 
@@ -117,7 +137,7 @@ class DiscordWebhookDispatcher:
     def _category_enabled(self, category: WebhookCategory, settings: ServerSettings) -> bool:
         if category == "test":
             return True
-        if category == "events":
+        if category in ("events", "now_playing"):
             return bool(settings.discordNotifyEvents)
         if category == "community":
             return bool(settings.discordNotifyCommunity)
@@ -140,6 +160,8 @@ class DiscordWebhookDispatcher:
         description: str,
         fields: list[dict[str, Any]] | None = None,
         color: int = 0x5865F2,
+        thumbnail_url: str = "",
+        embed_url: str = "",
     ) -> tuple[bool, int, str]:
         try:
             validated = validate_discord_webhook_url(webhook_url)
@@ -159,6 +181,12 @@ class DiscordWebhookDispatcher:
             "timestamp": utc_now_iso(),
             "footer": {"text": "VR-Video NS8 Relay"},
         }
+        safe_embed_url = _sanitize_embed_url(embed_url, require_https=False)
+        if safe_embed_url:
+            embed["url"] = safe_embed_url
+        safe_thumb_url = _sanitize_embed_url(thumbnail_url, require_https=True)
+        if safe_thumb_url:
+            embed["thumbnail"] = {"url": safe_thumb_url}
         if fields:
             embed["fields"] = [
                 {
@@ -208,6 +236,8 @@ class DiscordWebhookDispatcher:
         fields: list[dict[str, Any]] | None = None,
         color: int = 0x5865F2,
         webhook_url_override: str = "",
+        thumbnail_url: str = "",
+        embed_url: str = "",
     ) -> bool:
         """Send a Discord webhook notification honoring category toggles & debounce."""
         target_url = (webhook_url_override or settings.discordWebhookUrl or "").strip()
@@ -226,6 +256,8 @@ class DiscordWebhookDispatcher:
             description=description,
             fields=fields,
             color=color,
+            thumbnail_url=thumbnail_url,
+            embed_url=embed_url,
         )
         if not ok:
             logger.warning("Discord webhook (%s) failed (status=%s): %s", category, status_code, msg)
@@ -240,6 +272,8 @@ class DiscordWebhookDispatcher:
         settings: ServerSettings,
         fields: list[dict[str, Any]] | None = None,
         color: int = 0x5865F2,
+        thumbnail_url: str = "",
+        embed_url: str = "",
     ) -> bool:
         """Schedule non-blocking Discord dispatch on the running event loop."""
         target_url = (settings.discordWebhookUrl or "").strip()
@@ -260,6 +294,8 @@ class DiscordWebhookDispatcher:
                 settings=settings,
                 fields=fields,
                 color=color,
+                thumbnail_url=thumbnail_url,
+                embed_url=embed_url,
             ),
             name=f"discord-webhook-{category}",
         )

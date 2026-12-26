@@ -283,6 +283,12 @@ namespace VRVideo
         private int _lastReactionKind = VRVideoRules.REACTION_NONE;
         private string _lastReactionKindRaw = "";
 
+        // Local Spotify-Connect Two-Way Transport tracking (v2.21.0, NEVER [UdonSynced])
+        private int _lastTransportRoomId = -2;
+        private int _lastHandledTransportSeq = -1;
+        private int _lastHandledTransportSeekSeq = -1;
+        private float _lastAppliedTransportVolume = -1f;
+
         // Local Show-Design edge detection & Curtain-Bridge state (v2.13.0)
         private int _lastAppliedShowCueSeq = -1;
         private float _lastAppliedShowFadeSeconds = -1f;
@@ -1539,6 +1545,10 @@ namespace VRVideo
             _syncedRoomProcessedRevision = -1;
             _syncedRoomProcessedSeq = -1;
             _syncedRoomProcessedDisplaySeq = -1;
+            _lastTransportRoomId = picked;
+            _lastHandledTransportSeq = -1;
+            _lastHandledTransportSeekSeq = -1;
+            _lastAppliedTransportVolume = -1f;
             _pendingWebRemoteLightshowPreset = -1;
             _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
             _syncedRoomBrandingVersion = "";
@@ -1630,6 +1640,10 @@ namespace VRVideo
             _syncedRoomProcessedRevision = -1;
             _syncedRoomProcessedSeq = -1;
             _syncedRoomProcessedDisplaySeq = -1;
+            _lastTransportRoomId = roomId;
+            _lastHandledTransportSeq = -1;
+            _lastHandledTransportSeekSeq = -1;
+            _lastAppliedTransportVolume = -1f;
             _pendingWebRemoteLightshowPreset = -1;
             _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
             _syncedRoomBrandingVersion = "";
@@ -2045,6 +2059,10 @@ namespace VRVideo
                 if (forceSeek)
                 {
                     _lastAutoSkippedEnd = -1f;
+                    if (_syncedPaused && _activePlayer != null && _isReady)
+                    {
+                        _activePlayer.SetTime(_syncedPauseTime);
+                    }
                 }
                 EnforceTimeSync(forceSeek);
             }
@@ -2610,6 +2628,114 @@ namespace VRVideo
                     : "";
                 _lastReactionKind = VRVideoRules.ParseAudienceReactionKind(_lastReactionKindRaw);
                 NotifyCreatorEvent("OnVRVideoAudienceReactionReceived");
+            }
+
+            // Spotify-Connect Two-Way Transport Sync (v2.21.0; live increment only, ignore initial baseline)
+            if (_syncedRemoteRoom != _lastTransportRoomId)
+            {
+                _lastTransportRoomId = _syncedRemoteRoom;
+                _lastHandledTransportSeq = -1;
+                _lastHandledTransportSeekSeq = -1;
+                _lastAppliedTransportVolume = -1f;
+            }
+            int remoteTransportSeq = remoteClient.roomStateTransportSeq;
+            int remoteTransportSeekSeq = remoteClient.roomStateTransportSeekSeq;
+            if (_lastHandledTransportSeq < 0 || remoteTransportSeq < _lastHandledTransportSeq)
+            {
+                _lastHandledTransportSeq = remoteTransportSeq;
+                _lastHandledTransportSeekSeq = remoteTransportSeekSeq;
+                _lastAppliedTransportVolume = VRVideoRules.ClampTransportVolume(remoteClient.roomStateTransportVolume);
+            }
+            else if (remoteTransportSeq > _lastHandledTransportSeq)
+            {
+                bool transportAllowed = !IsLobbyShutdownActive();
+                if (transportAllowed && _syncedWorldPinEnabled && !string.IsNullOrEmpty(_syncedWorldPin))
+                {
+                    string expectedTransportTag = VRVideoRules.ComputeTransportPinTag(
+                        _syncedRemoteRoom,
+                        remoteTransportSeq,
+                        _syncedWorldPin);
+                    string actualTransportTag = remoteClient.roomStateTransportPinTag != null
+                        ? remoteClient.roomStateTransportPinTag
+                        : "";
+                    if (string.IsNullOrEmpty(actualTransportTag) || actualTransportTag != expectedTransportTag)
+                    {
+                        transportAllowed = false;
+                    }
+                }
+
+                _lastHandledTransportSeq = remoteTransportSeq;
+
+                if (transportAllowed)
+                {
+                    if (Networking.IsOwner(gameObject) && _isReady && _syncedMediaType != VRVideoRules.MEDIA_LIVE)
+                    {
+                        bool transportChanged = false;
+                        bool wantPaused = remoteClient.roomStateTransportPaused;
+                        if (wantPaused != _syncedPaused)
+                        {
+                            _pendingOwnerStartAnchor = false;
+                            _pendingOwnerStartAnchorNonce = -1;
+                            if (wantPaused)
+                            {
+                                _syncedPauseTime = GetCurrentTime();
+                                _syncedPaused = true;
+                            }
+                            else
+                            {
+                                _syncedPaused = false;
+                                _syncedStartServerTime = Networking.GetServerTimeInSeconds() - (double)_syncedPauseTime;
+                            }
+                            _localPaused = _syncedPaused;
+                            ApplyPauseStateLocally();
+                            transportChanged = true;
+                        }
+
+                        if (remoteTransportSeekSeq < _lastHandledTransportSeekSeq)
+                        {
+                            _lastHandledTransportSeekSeq = remoteTransportSeekSeq;
+                        }
+                        else if (remoteTransportSeekSeq > _lastHandledTransportSeekSeq)
+                        {
+                            _lastHandledTransportSeekSeq = remoteTransportSeekSeq;
+                            float localElapsed = Time.time - remoteClient.roomStatePollLocalTime;
+                            if (localElapsed < 0f) localElapsed = 0f;
+                            float targetSec = VRVideoRules.ComputeTransportTargetPosition(
+                                remoteClient.roomStateTransportPositionSec,
+                                remoteClient.roomStateTransportUpdatedAtUnix,
+                                remoteClient.roomStateServerNowUnix,
+                                localElapsed,
+                                _syncedPaused,
+                                GetDuration());
+                            _lastAutoSkippedEnd = -1f;
+                            SeekSecondsInternal(targetSec);
+                            transportChanged = false;
+                        }
+
+                        if (transportChanged)
+                        {
+                            RequestCompactSerialization();
+                        }
+                    }
+                    else if (remoteTransportSeekSeq != _lastHandledTransportSeekSeq)
+                    {
+                        _lastHandledTransportSeekSeq = remoteTransportSeekSeq;
+                    }
+
+                    float remoteVol = VRVideoRules.ClampTransportVolume(remoteClient.roomStateTransportVolume);
+                    if (remoteVol >= 0f && Mathf.Abs(remoteVol - _lastAppliedTransportVolume) > 0.005f)
+                    {
+                        _lastAppliedTransportVolume = remoteVol;
+                        if (audioLinkBridge != null)
+                        {
+                            audioLinkBridge.SetVolume(remoteVol);
+                        }
+                    }
+                }
+                else if (remoteTransportSeekSeq > _lastHandledTransportSeekSeq)
+                {
+                    _lastHandledTransportSeekSeq = remoteTransportSeekSeq;
+                }
             }
 
             ApplyIdleBrandingLocally();
@@ -4188,6 +4314,10 @@ namespace VRVideo
                 _localRemoteRoom = _syncedRemoteRoom;
                 _lastReactionRoomId = _syncedRemoteRoom;
                 _lastHandledReactionSeq = -1;
+                _lastTransportRoomId = _syncedRemoteRoom;
+                _lastHandledTransportSeq = -1;
+                _lastHandledTransportSeekSeq = -1;
+                _lastAppliedTransportVolume = -1f;
                 if (_syncedRemoteRoom < 0)
                 {
                     _lastReactionKind = VRVideoRules.REACTION_NONE;

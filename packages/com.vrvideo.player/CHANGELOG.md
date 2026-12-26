@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.21.0] - 2026-12-26
+- **Showcase Web-Remote PWA (`portal_src/`):**
+  - Adds a Live Pre-Listen / Video Preview mini-player (`#previewDrawer`), Spotify-Connect Transport Deck (Restart, Play/Pause, Next, live ticking Seek slider, clickable chapter jumps, and Volume slider), dynamic Ambient Cover-Glow + 1-tap visual Quick-Start cover carousel (`/api/v1/quick-start` + recent room replays), live anonymous listener count (`activeListeners`), animated Floating Emoji Reactions, democratic Vote-to-Skip (`voteSkipThreshold`), Song Dedications/Shoutouts, Karaoke & Subtitles Teleprompter (`/api/v1/dyn/subs/{slot}.json`), live Audience Quick Polls, Queue total duration & per-track ETA, Shuffle, Clear-Errors, Multi-Link Bulk-Paste, Repeat-Queue, 3 Saved Host Setlists, copyable OBS Overlay URL, and 5-language i18n parity (`en`/`de`/`ja`/`fr`/`es`).
+- **Unity / Udon Two-Way Transport Sync (`VRVideoRules.cs`, `VRVideoRemoteClient.cs`, `VRVideoPlayerCore.cs`):**
+  - Parses `transportSeq`, `transportPaused`, `transportPositionSec`, `transportUpdatedAtUnix`, `transportSeekSeq`, `transportVolume`, and `transportPinTag` from `state.json` for two-way smartphone Play/Pause, Seek/Chapter-Jump, and Volume control with PIN-lock protection (100% backwards-compatible, zero prefab edits).
+- **Transparent OBS / Twitch Stream Overlay (`overlay_html.py`, `GET /overlay/{room_num}`):**
+  - Adds a zero-dependency, XSS-safe SSE Browser-Source lower-third widget displaying cover art, title, artist, dedication, live progress bar, and Up Next.
+- **Server Resilience & Party Automation (`resolver.py`, `webhooks.py`, `rooms.py`, `main.py`):**
+  - Adds restart-resilient `resolver-cache-snapshot.json` (`0600`, strips `Cookie`/`X-Emby-Token`/`X-Plex-Token`), 2-slot queue lookahead + background thumbnail prewarm, and opt-in debounced `"now_playing"` Discord webhook embeds.
+- **NS8 Cockpit Ops & PeerTube Presets (`manage-cache/10run`, `Status.vue`, `ServerLists.vue`, `de`/`en` `translation.json`):**
+  - Adds Thumbnails Cache & DNS `staleHits` KPIs, 1-click **Trim Heap** / **Clear DNS** / **Clear Negative Cache** / **Clear Thumbnails** actions (`manage-cache/10run`), fixes the `peertube-blender` channel preset (`/c/blender_open_movies`), and adds optional `tilvids.com` & `framatube.org` presets.
+
 ## [2.20.0] - 2026-12-26
 - **Server RAM, GC Lag, DNS & Persistent Thumbnail Cache (`Containerfile`, `radio.py`, `server_lists.py`, `security.py`, `thumbnails.py`, `main.py`, `telemetry.py`):**
   - Adds `MALLOC_ARENA_MAX=2` plus post-load `gc.collect()`/`malloc_trim(0)`, converts `RadioStation` to `@dataclass(frozen=True, slots=True)` with string interning, compacts `ServerListManager` trigram and list posting indices into sorted `array('I')` arrays, raises the SSRF DNS TTL to `300s` with a `15m` Stale-If-Error fallback (`staleHits`), persists `/data/state/thumb-cache` with disk hydration across container restarts, adds the `/api/v1/health` `version` alias, and exposes thumbnail and DNS Prometheus metrics.

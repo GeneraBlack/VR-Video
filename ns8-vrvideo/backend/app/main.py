@@ -142,6 +142,7 @@ from .moderation_store import (
     ModerationError,
     resolve_effective_moderation,
 )
+from .overlay_html import render_overlay_html
 from .playlist_parsers import detect_playlist_format
 from . import portal_html as _portal_html_mod
 from .portal_html import PORTAL_HTML
@@ -188,6 +189,9 @@ from .rooms import (
     RoomNotFoundError,
     RoomPinError,
     RoomPinRequest,
+    RoomPollCreateRequest,
+    RoomPollVoteRequest,
+    RoomSetlistSaveRequest,
     RoomShowRequest,
     RoomSlotNotFoundError,
     RoomTransportRequest,
@@ -353,7 +357,17 @@ class RoomMixerRequest(BaseModel):
 
 class InternalCacheRequest(BaseModel):
     action: Literal["status", "clear"] = "status"
-    scope: Literal["status", "transcode", "resolver", "all_non_validator", "errors"] = "all_non_validator"
+    scope: Literal[
+        "status",
+        "transcode",
+        "resolver",
+        "all_non_validator",
+        "errors",
+        "dns",
+        "negative",
+        "thumbnails",
+        "trim_heap",
+    ] = "all_non_validator"
 
 
 class _SseLimitError(RuntimeError):
@@ -382,7 +396,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.20.0 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.21.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -855,6 +869,40 @@ class SimpleRateLimiter:
         return True
 
 
+def _read_process_rss_bytes() -> int:
+    """Read current process RSS bytes across Linux cgroup/procfs and Windows."""
+    try:
+        rss_bytes, _ = ServerTelemetry._read_linux_memory()
+        if rss_bytes > 0:
+            return int(rss_bytes)
+    except Exception:
+        pass
+    if os.name == "nt":
+        try:
+            class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("cb", ctypes.c_ulong),
+                    ("PageFaultCount", ctypes.c_ulong),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            counters = _PROCESS_MEMORY_COUNTERS()
+            counters.cb = ctypes.sizeof(counters)
+            handle = ctypes.windll.kernel32.GetCurrentProcess()
+            if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                return int(counters.WorkingSetSize)
+        except Exception:
+            pass
+    return 0
+
+
 def _release_process_heap() -> None:
     """Reclaim unreachable Python objects and nudge glibc to return free heap pages to the OS."""
     try:
@@ -974,6 +1022,12 @@ class AppRuntime:
         self._hls_prefetch_tasks: set[asyncio.Task[None]] = set()
         self._last_rooms_snap_fp: tuple[int, int, int] = (0, 0, 0)
         self._last_hls_snap_count: int = 0
+        self._last_resolver_snap_fp: tuple[int, str] = (0, "")
+        self._thumb_prewarm_tasks: set[asyncio.Task[None]] = set()
+        self._thumb_prewarm_urls: set[str] = set()
+        self._last_discord_now_playing: dict[int, tuple[int, str]] = {}
+        self._public_base_url_hint: str = ""
+        self._sse_presence_last_notify: dict[int, float] = {}
         self.spotify_bridge = spotify_bridge or SpotifyBridgeService(
             http_client=http_client,
             dns_resolver=self.resolver._dns_resolver,
@@ -1166,12 +1220,47 @@ class AppRuntime:
         return self.get_internal_maintenance_state()
 
     def get_room_state(self, room_id: int, *, mark_polled: bool = True) -> dict[str, Any]:
+        active_listeners = len(self._sse_room_subscribers.get(room_id, ()))
         return self.room_manager.get_state(
             room_id,
             mark_polled=mark_polled,
             maintenance_state=self.get_effective_maintenance(),
             global_reactions_enabled=self.settings.enableAudienceReactions,
+            active_listeners=active_listeners,
         )
+
+    def _notify_sse_presence_change(
+        self,
+        room_id: int,
+        *,
+        exclude_queue: asyncio.Queue[dict[str, Any] | None] | None = None,
+    ) -> None:
+        subs = self._sse_room_subscribers.get(room_id)
+        if not subs:
+            return
+        targets = [q for q in list(subs) if q is not exclude_queue]
+        if not targets:
+            return
+        now = time.monotonic()
+        last = self._sse_presence_last_notify.get(room_id, -1e9)
+        if len(subs) > 16 and (now - last) < 0.5:
+            return
+        self._sse_presence_last_notify[room_id] = now
+        try:
+            payload = self.get_room_state(room_id, mark_polled=False)
+        except RoomNotFoundError:
+            return
+        msg: dict[str, Any] = {"event": "state", "data": payload}
+        for q in targets:
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            try:
+                q.put_nowait(msg)
+            except asyncio.QueueFull:
+                pass
 
     def subscribe_room_events(
         self,
@@ -1194,6 +1283,7 @@ class AppRuntime:
         q: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=64)
         subs.add(q)
         self._sse_ip_counts[client_ip] = self._sse_ip_counts.get(client_ip, 0) + 1
+        self._notify_sse_presence_change(room_id, exclude_queue=q)
         return q
 
     def unsubscribe_room_events(
@@ -1203,15 +1293,21 @@ class AppRuntime:
         q: asyncio.Queue[dict[str, Any] | None],
     ) -> None:
         subs = self._sse_room_subscribers.get(room_id)
+        removed = False
         if subs is not None:
-            subs.discard(q)
+            if q in subs:
+                subs.discard(q)
+                removed = True
             if not subs:
                 self._sse_room_subscribers.pop(room_id, None)
+                self._sse_presence_last_notify.pop(room_id, None)
         remaining = self._sse_ip_counts.get(client_ip, 0) - 1
         if remaining > 0:
             self._sse_ip_counts[client_ip] = remaining
         else:
             self._sse_ip_counts.pop(client_ip, None)
+        if removed:
+            self._notify_sse_presence_change(room_id)
 
     def notify_room_event(
         self,
@@ -1311,7 +1407,17 @@ class AppRuntime:
         self,
         *,
         action: Literal["status", "clear"] = "status",
-        scope: Literal["status", "transcode", "resolver", "all_non_validator", "errors"] = "status",
+        scope: Literal[
+            "status",
+            "transcode",
+            "resolver",
+            "all_non_validator",
+            "errors",
+            "dns",
+            "negative",
+            "thumbnails",
+            "trim_heap",
+        ] = "status",
     ) -> dict[str, Any]:
         work_dir = self.transcode_manager.work_dir
         radio_cache_path = self.store.data_dir / RADIO_DIRECTORY_CACHE_FILENAME
@@ -1322,10 +1428,36 @@ class AppRuntime:
         cleared_transcode_files = 0
         cleared_resolver_entries = 0
         cleared_errors = 0
+        cleared_dns_entries = 0
+        cleared_negative_entries = 0
+        cleared_thumbnail_entries = 0
+        cleared_thumbnail_bytes = 0
+        rss_before_bytes: int | None = None
+        rss_after_bytes: int | None = None
+        freed_bytes: int | None = None
 
         if action == "clear":
             if scope == "errors":
                 cleared_errors = self.telemetry.clear_errors()
+            if scope == "dns":
+                cleared_dns_entries = clear_dns_cache()
+            if scope == "negative":
+                if hasattr(self.resolver, "clear_negative_cache"):
+                    cleared_negative_entries = int(self.resolver.clear_negative_cache())
+            if scope == "thumbnails":
+                t_before = (
+                    self.thumbnail_proxy.stats()
+                    if hasattr(self.thumbnail_proxy, "stats")
+                    else {"entries": 0, "bytes": 0}
+                )
+                cleared_thumbnail_entries = int(t_before.get("entries", 0))
+                cleared_thumbnail_bytes = int(t_before.get("bytes", 0))
+                self.thumbnail_proxy.clear_cache()
+            if scope == "trim_heap":
+                rss_before_bytes = _read_process_rss_bytes()
+                _release_process_heap()
+                rss_after_bytes = _read_process_rss_bytes()
+                freed_bytes = max(0, rss_before_bytes - rss_after_bytes)
             if scope in ("transcode", "all_non_validator"):
                 active_keys = {
                     k
@@ -1360,6 +1492,8 @@ class AppRuntime:
 
             if scope in ("resolver", "all_non_validator"):
                 cleared_resolver_entries = len(self.resolver._cache)
+                if hasattr(self.resolver, "negative_cache_stats"):
+                    cleared_negative_entries = int(self.resolver.negative_cache_stats().get("entries", 0))
                 self.resolver.clear_cache()
                 self._playlist_cache.clear()
                 self.search_service.clear_cache()
@@ -1369,9 +1503,16 @@ class AppRuntime:
                 self.vod_range_cache.clear()
                 self.local_seg_cache.clear()
                 self.json_cache.clear()
-                clear_dns_cache()
+                cleared_dns_entries = clear_dns_cache()
 
             if scope == "all_non_validator":
+                t_before = (
+                    self.thumbnail_proxy.stats()
+                    if hasattr(self.thumbnail_proxy, "stats")
+                    else {"entries": 0, "bytes": 0}
+                )
+                cleared_thumbnail_entries = int(t_before.get("entries", 0))
+                cleared_thumbnail_bytes = int(t_before.get("bytes", 0))
                 self.thumbnail_proxy.clear_cache()
                 for cache_file in (radio_cache_path, server_lists_cache_path):
                     try:
@@ -1391,13 +1532,27 @@ class AppRuntime:
         radio_hub_stats = self.live_audio_hub.stats()
         dns_stats = get_dns_cache_stats()
         json_stats = self.json_cache.stats()
+        thumb_stats = (
+            self.thumbnail_proxy.stats()
+            if hasattr(self.thumbnail_proxy, "stats")
+            else {
+                "entries": 0,
+                "bytes": 0,
+                "hotRamBytes": 0,
+                "pillowConversions": 0,
+                "ffmpegConversions": 0,
+                "cooldownSkips": 0,
+                "negCacheHits": 0,
+                "diskHydrated": 0,
+            }
+        )
         neg_stats = (
             self.resolver.negative_cache_stats()
             if hasattr(self.resolver, "negative_cache_stats")
             else {"entries": 0, "hits": 0}
         )
 
-        return {
+        out: dict[str, Any] = {
             "ok": True,
             "action": action,
             "scope": scope if action == "clear" else "status",
@@ -1424,6 +1579,8 @@ class AppRuntime:
             "radioFanoutReconnects": radio_hub_stats.get("reconnects", 0),
             "dnsCacheEntries": dns_stats["entries"],
             "dnsCacheHits": dns_stats["hits"],
+            "dnsStats": dns_stats,
+            "thumbnailStats": thumb_stats,
             "probeCacheEntries": len(self.transcode_manager._probe_cache),
             "jsonCacheEntries": json_stats["entries"],
             "jsonCacheHits": json_stats["hits"],
@@ -1432,8 +1589,17 @@ class AppRuntime:
                 "transcodeFiles": cleared_transcode_files,
                 "resolverEntries": cleared_resolver_entries,
                 "errors": cleared_errors,
+                "dnsEntries": cleared_dns_entries,
+                "negativeEntries": cleared_negative_entries,
+                "thumbnailEntries": cleared_thumbnail_entries,
+                "thumbnailBytes": cleared_thumbnail_bytes,
             },
         }
+        if rss_before_bytes is not None and rss_after_bytes is not None and freed_bytes is not None:
+            out["rssBeforeBytes"] = rss_before_bytes
+            out["rssAfterBytes"] = rss_after_bytes
+            out["freedBytes"] = freed_bytes
+        return out
 
     def build_live_telemetry(self) -> dict[str, Any]:
         sse_clients = sum(len(subs) for subs in self._sse_room_subscribers.values())
@@ -1907,21 +2073,112 @@ class AppRuntime:
             scheduled += 1
         return scheduled
 
-    def prewarm_room_next_slot(self, room_id: int) -> int:
-        """Schedule async background prewarm for the upcoming queue slot (`nextSlot`) of `room_id`."""
+    def _prewarm_thumbnail_bg(self, url: str) -> bool:
+        """Schedule fail-open background thumbnail fetch/conversion into ThumbnailProxy cache."""
+        clean_url = (url or "").strip()
+        if not clean_url or not clean_url.lower().startswith(("http://", "https://")):
+            return False
+        if clean_url in self._thumb_prewarm_urls or len(self._thumb_prewarm_tasks) >= 8:
+            return False
         try:
-            nxt = self.room_manager.get_next_slot_target(room_id)
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return False
+        self._thumb_prewarm_urls.add(clean_url)
+
+        async def _run_thumb_prewarm(target_url: str = clean_url) -> None:
+            try:
+                await self.thumbnail_proxy.fetch_thumbnail(target_url, self.settings)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("Background thumbnail prewarm skipped (fail-open) for %s: %s", target_url, exc)
+            finally:
+                self._thumb_prewarm_urls.discard(target_url)
+
+        task = loop.create_task(_run_thumb_prewarm(), name="prewarm-thumb")
+        self._thumb_prewarm_tasks.add(task)
+
+        def _done_cb(done_task: asyncio.Task[None], target_url: str = clean_url) -> None:
+            self._thumb_prewarm_tasks.discard(done_task)
+            self._thumb_prewarm_urls.discard(target_url)
+
+        task.add_done_callback(_done_cb)
+        return True
+
+    def maybe_notify_now_playing(self, room_id: int, *, base_url: str = "") -> bool:
+        """Dispatch debounced 'now_playing' Discord embed when room.discord_notify_now_playing is enabled."""
+        if base_url:
+            self._public_base_url_hint = base_url.strip().rstrip("/")
+        try:
+            if not self.room_manager.is_discord_now_playing_enabled(room_id):
+                return False
+            active = self.room_manager.get_active_item(room_id)
+        except RoomNotFoundError:
+            return False
+        if active is None or active.playback_status == "error":
+            return False
+        title = (active.title or "").strip()
+        if not title:
+            return False
+        sig = (active.seq, title)
+        if self._last_discord_now_playing.get(room_id) == sig:
+            return False
+
+        desc = f"**{title}**"
+        if active.artist:
+            desc += f" — {active.artist}"
+        if active.dedication:
+            desc += f'\n💌 "{active.dedication}"'
+
+        fields: list[dict[str, Any]] = [
+            {"name": "Room", "value": f"#{room_id + 1}", "inline": True},
+        ]
+        if active.artist:
+            fields.append({"name": "Artist", "value": active.artist, "inline": True})
+        if active.submitted_by:
+            fields.append({"name": "Requested By", "value": active.submitted_by, "inline": True})
+        if active.dedication:
+            fields.append({"name": "Dedication", "value": active.dedication, "inline": False})
+
+        eff_base = (base_url or self._public_base_url_hint or "").strip().rstrip("/")
+        embed_url = f"{eff_base}/r/{room_id + 1}" if eff_base else ""
+        thumb_url = active.thumbnail_url if active.thumbnail_url.lower().startswith("https://") else ""
+
+        scheduled = self.webhook_dispatcher.notify_background(
+            "now_playing",
+            title=f"Now Playing in Room {room_id + 1}",
+            description=desc,
+            settings=self.settings,
+            fields=fields,
+            color=0x1DB954,
+            thumbnail_url=thumb_url,
+            embed_url=embed_url,
+        )
+        if scheduled:
+            self._last_discord_now_playing[room_id] = sig
+        return scheduled
+
+    def prewarm_room_next_slot(self, room_id: int) -> int:
+        """Schedule async background prewarm for up to 2 upcoming queue slots + their thumbnails."""
+        try:
+            upcoming = self.room_manager.get_upcoming_slot_targets(room_id, limit=2)
         except RoomNotFoundError:
             return 0
-        if nxt is None:
+        if not upcoming:
             return 0
-        return self.schedule_cross_platform_prewarm(
-            nxt.source_url,
-            ("pc", "android"),
-            media_type_hint=nxt.media_type,
-            room_id=nxt.room,
-            dyn_slot=nxt.dyn_slot,
-        )
+        total_scheduled = 0
+        for nxt in upcoming:
+            total_scheduled += self.schedule_cross_platform_prewarm(
+                nxt.source_url,
+                ("pc", "android"),
+                media_type_hint=nxt.media_type,
+                room_id=nxt.room,
+                dyn_slot=nxt.dyn_slot,
+            )
+            if nxt.thumbnail_url:
+                self._prewarm_thumbnail_bg(nxt.thumbnail_url)
+        return total_scheduled
 
     def _init_internal_token(self) -> str:
         """Generate and persist a 32-byte hex loopback admin token with 0600 permissions on POSIX."""
@@ -1986,13 +2243,20 @@ class AppRuntime:
         await self.reload_from_disk(use_disk_cache=True)
         restored_rooms = self.room_manager.load_snapshot(self.store.data_dir / "rooms-snapshot.json")
         restored_hls = self.hls_proxy.load_snapshot(self.store.data_dir / "hls-tokens-snapshot.json")
+        restored_resolver = (
+            self.resolver.load_snapshot(self.store.data_dir / "resolver-cache-snapshot.json")
+            if hasattr(self.resolver, "load_snapshot")
+            else 0
+        )
         self._last_rooms_snap_fp = self.room_manager.state_fingerprint()
         self._last_hls_snap_count = len(self.hls_proxy)
-        if restored_rooms or restored_hls:
+        self._last_resolver_snap_fp = self._resolver_cache_fingerprint()
+        if restored_rooms or restored_hls or restored_resolver:
             logger.info(
-                "Restored restart-resilient state: %d active room(s), %d HLS proxy token(s).",
+                "Restored restart-resilient state: %d active room(s), %d HLS proxy token(s), %d resolver cache entry(s).",
                 restored_rooms,
                 restored_hls,
+                restored_resolver,
             )
         await asyncio.to_thread(_release_process_heap)
         if self.enable_background_tasks:
@@ -2222,12 +2486,24 @@ class AppRuntime:
             logger.warning("Failed to flush community play counts: %s", exc)
             return False
 
-    def flush_runtime_snapshots(self, *, force: bool = False) -> tuple[int, int]:
-        """Atomically persist active rooms and live HLS proxy tokens for zero-disruption restarts."""
+    def _resolver_cache_fingerprint(self) -> tuple[int, str]:
+        cache = getattr(self.resolver, "_cache", None)
+        if not cache:
+            return (0, "")
+        try:
+            last_key = next(reversed(cache))
+            return (len(cache), f"{last_key[0]}:{last_key[1]}:{last_key[2]}")
+        except Exception:
+            return (len(cache), "")
+
+    def flush_runtime_snapshots(self, *, force: bool = False) -> tuple[int, int, int]:
+        """Atomically persist active rooms, live HLS tokens, and positive resolver cache."""
         saved_rooms = 0
         saved_hls = 0
+        saved_resolver = 0
         rooms_path = self.store.data_dir / "rooms-snapshot.json"
         hls_path = self.store.data_dir / "hls-tokens-snapshot.json"
+        resolver_path = self.store.data_dir / "resolver-cache-snapshot.json"
         try:
             cur_fp = self.room_manager.state_fingerprint()
             if force or cur_fp != self._last_rooms_snap_fp:
@@ -2242,7 +2518,15 @@ class AppRuntime:
                 self._last_hls_snap_count = cur_hls_cnt
         except Exception as exc:
             logger.warning("Failed to persist HLS token snapshot: %s", exc)
-        return saved_rooms, saved_hls
+        try:
+            if hasattr(self.resolver, "save_snapshot_atomic"):
+                cur_res_fp = self._resolver_cache_fingerprint()
+                if force or cur_res_fp != self._last_resolver_snap_fp:
+                    saved_resolver = self.resolver.save_snapshot_atomic(resolver_path)
+                    self._last_resolver_snap_fp = cur_res_fp
+        except Exception as exc:
+            logger.warning("Failed to persist resolver cache snapshot: %s", exc)
+        return saved_rooms, saved_hls, saved_resolver
 
     async def shutdown(self) -> None:
         self._sse_shutdown = True
@@ -2264,12 +2548,19 @@ class AppRuntime:
         self._tasks.clear()
         self._validator_watchdog_task = None
         self._validator_task = None
-        pending_prewarms = [*self._prewarm_tasks, *self._hls_prefetch_tasks, *self._auto_skip_tasks.values()]
+        pending_prewarms = [
+            *self._prewarm_tasks,
+            *self._thumb_prewarm_tasks,
+            *self._hls_prefetch_tasks,
+            *self._auto_skip_tasks.values(),
+        ]
         for prewarm_task in pending_prewarms:
             prewarm_task.cancel()
         if pending_prewarms:
             await asyncio.gather(*pending_prewarms, return_exceptions=True)
         self._prewarm_tasks.clear()
+        self._thumb_prewarm_tasks.clear()
+        self._thumb_prewarm_urls.clear()
         self._active_prewarm_keys.clear()
         self._prewarm_pc_events.clear()
         self._prewarm_room_targets.clear()
@@ -2860,6 +3151,7 @@ def _maybe_schedule_auto_skip(
             notice = f"{removed.title}: {reason_text}" if reason_text else removed.title
             runtime.room_manager.set_auto_skip_notice(room_id, notice)
             runtime.prewarm_room_next_slot(room_id)
+            runtime.maybe_notify_now_playing(room_id)
             runtime.notify_room_event(room_id, "state")
         except asyncio.CancelledError:
             raise
@@ -2911,7 +3203,10 @@ def _mark_room_item_ready(
         dyn_slot=dyn_slot,
         status="ready",
     )
+    if resolved is not None and getattr(resolved, "thumbnail_url", ""):
+        runtime._prewarm_thumbnail_bg(str(resolved.thumbnail_url))
     if enriched or status_changed:
+        runtime.maybe_notify_now_playing(room_id)
         runtime.notify_room_event(room_id, "state")
 
 
@@ -4401,6 +4696,221 @@ def create_app(
                 details={"room": room_num},
             )
         return _portal_html_response(request)
+
+    @app.get("/overlay/{room_num}", response_class=HTMLResponse)
+    async def get_room_obs_overlay(
+        room_num: int,
+        theme: str = Query(default="glass", max_length=16),
+        compact: str = Query(default="0", max_length=8),
+        align: str = Query(default="left", max_length=16),
+    ) -> Response:
+        if room_num < 1 or room_num > MAX_ROOMS:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Overlay room {room_num} is out of valid range 1..{MAX_ROOMS}.",
+                details={"room": room_num},
+            )
+        is_compact = (compact or "").strip().lower() in ("1", "true", "yes", "on")
+        html_doc = render_overlay_html(
+            room_num - 1,
+            theme=theme,
+            compact=is_compact,
+            align=align,
+        )
+        return HTMLResponse(
+            content=html_doc,
+            headers={
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": (
+                    "default-src 'self'; "
+                    "script-src 'self' 'unsafe-inline'; "
+                    "style-src 'self' 'unsafe-inline'; "
+                    "img-src 'self' data:"
+                ),
+            },
+        )
+
+    @app.get("/api/v1/quick-start")
+    async def get_quick_start_bundles(request: Request) -> Response:
+        bucket_60s = int(time.monotonic() // 60)
+        fp = (
+            bucket_60s,
+            runtime.catalog_manager.catalog.revision,
+            runtime.server_list_manager._revision,
+            len(runtime.community_entries),
+            bool(runtime.settings.communityEnabled),
+            bool(runtime.settings.enableRadioDirectory),
+            len(runtime.settings.radioCustomStations),
+        )
+
+        def _make_quick_item(
+            *,
+            url: str,
+            title: str,
+            artist: str = "",
+            media_type: str = "video",
+            duration: float = 0.0,
+            thumbnail_url: str = "",
+        ) -> dict[str, Any] | None:
+            safe_url = redact_api_key((url or "").strip())
+            if not safe_url or not safe_url.lower().startswith(("http://", "https://")):
+                return None
+            clean_mt = (media_type or "video").strip().lower()
+            if clean_mt not in ("video", "audio", "live"):
+                clean_mt = "video"
+            safe_thumb = redact_api_key((thumbnail_url or "").strip())[:2048]
+            if safe_thumb and not safe_thumb.lower().startswith(("http://", "https://")):
+                safe_thumb = ""
+            return {
+                "url": safe_url[:2048],
+                "title": sanitize_text(title, 160) or default_title_from_url(safe_url),
+                "artist": sanitize_text(artist, 120),
+                "mediaType": clean_mt,
+                "duration": round(max(0.0, float(duration or 0.0)), 2),
+                "thumbnailUrl": safe_thumb,
+            }
+
+        def _build_quick_start() -> dict[str, Any]:
+            top_charts: list[dict[str, Any]] = []
+            seen_charts: set[str] = set()
+            if runtime.settings.communityEnabled and runtime.community_entries:
+                ranked = [
+                    entry
+                    for _, entry in sorted(
+                        enumerate(runtime.community_entries),
+                        key=lambda pair: (-pair[1].playCount, pair[0]),
+                    )
+                ]
+                for entry in ranked:
+                    item = _make_quick_item(
+                        url=entry.url,
+                        title=entry.title,
+                        artist=entry.artist,
+                        media_type=entry.mediaType,
+                        duration=0.0,
+                        thumbnail_url=str(getattr(entry, "thumbnailUrl", "") or ""),
+                    )
+                    if item is None:
+                        continue
+                    key = canonical_dedupe_key(item["url"]) or item["url"].lower()
+                    if key in seen_charts:
+                        continue
+                    seen_charts.add(key)
+                    top_charts.append(item)
+                    if len(top_charts) >= 10:
+                        break
+            if len(top_charts) < 8:
+                for pl in runtime.catalog_manager.catalog.playlists:
+                    if pl.id == "web-radio":
+                        continue
+                    for cat_item in pl.items:
+                        slot_tgt = runtime.catalog_manager.get_slot(cat_item.slot)
+                        src_url = cat_item.sourceUrl or (slot_tgt.sourceUrl if slot_tgt else "")
+                        thumb_url = slot_tgt.thumbnailUrl if slot_tgt else ""
+                        item = _make_quick_item(
+                            url=src_url,
+                            title=cat_item.title,
+                            artist=cat_item.artist,
+                            media_type=cat_item.mediaType,
+                            duration=cat_item.duration,
+                            thumbnail_url=thumb_url,
+                        )
+                        if item is None:
+                            continue
+                        key = canonical_dedupe_key(item["url"]) or item["url"].lower()
+                        if key in seen_charts:
+                            continue
+                        seen_charts.add(key)
+                        top_charts.append(item)
+                        if len(top_charts) >= 10:
+                            break
+                    if len(top_charts) >= 10:
+                        break
+
+            radios: list[dict[str, Any]] = []
+            seen_radios: set[str] = set()
+            if runtime.settings.enableRadioDirectory:
+                for custom_st in runtime.settings.radioCustomStations:
+                    item = _make_quick_item(
+                        url=custom_st.url,
+                        title=custom_st.name,
+                        artist=custom_st.country or custom_st.genre,
+                        media_type="audio",
+                        duration=0.0,
+                        thumbnail_url=custom_st.favicon,
+                    )
+                    if item is None:
+                        continue
+                    k = item["url"].lower()
+                    if k not in seen_radios:
+                        seen_radios.add(k)
+                        radios.append(item)
+                    if len(radios) >= 10:
+                        break
+                for st in CURATED_RADIO_STATIONS:
+                    if len(radios) >= 10:
+                        break
+                    item = _make_quick_item(
+                        url=st.url,
+                        title=st.name,
+                        artist=st.country or st.tags,
+                        media_type="audio",
+                        duration=0.0,
+                        thumbnail_url=st.favicon,
+                    )
+                    if item is None:
+                        continue
+                    k = item["url"].lower()
+                    if k not in seen_radios:
+                        seen_radios.add(k)
+                        radios.append(item)
+
+            karaoke: list[dict[str, Any]] = []
+            seen_karaoke: set[str] = set()
+            catalog_highlights: list[dict[str, Any]] = []
+            seen_highlights: set[str] = set()
+            web_rows = getattr(runtime.server_list_manager, "_web_rows", ()) or ()
+            for row in web_rows:
+                if not isinstance(row, dict):
+                    continue
+                is_kara = bool(row.get("isKaraoke")) or str(row.get("source") or "").lower() == "karaoke"
+                item = _make_quick_item(
+                    url=str(row.get("url") or ""),
+                    title=str(row.get("title") or ""),
+                    artist=str(row.get("artist") or row.get("subtitle") or ""),
+                    media_type=str(row.get("mediaType") or "video"),
+                    duration=float(row.get("duration") or 0.0),
+                    thumbnail_url=str(row.get("thumbnailUrl") or ""),
+                )
+                if item is None:
+                    continue
+                key = canonical_dedupe_key(item["url"]) or item["url"].lower()
+                if is_kara:
+                    if len(karaoke) < 10 and key not in seen_karaoke:
+                        seen_karaoke.add(key)
+                        karaoke.append(item)
+                else:
+                    if len(catalog_highlights) < 10 and key not in seen_highlights:
+                        seen_highlights.add(key)
+                        catalog_highlights.append(item)
+                if len(karaoke) >= 10 and len(catalog_highlights) >= 10:
+                    break
+
+            return {
+                "topCharts": top_charts,
+                "radios": radios,
+                "karaoke": karaoke,
+                "catalogHighlights": catalog_highlights,
+            }
+
+        raw_bytes, gz_bytes, etag, _ = runtime.json_cache.get_or_serialize_with_gzip(
+            "api/v1/quick-start",
+            fp,
+            _build_quick_start,
+        )
+        return _serve_serialized_json(request, raw_bytes, gz_bytes, etag, cache_control="public, max-age=60")
 
     @app.get("/api/v1/community")
     async def list_community_catalog(
@@ -5926,6 +6436,7 @@ def create_app(
             state = runtime.get_room_state(room, mark_polled=not peek)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        poll_obj = state.get("activePoll")
         fp = (
             room,
             state.get("revision"),
@@ -5934,6 +6445,17 @@ def create_app(
             state.get("latestReactionSeq"),
             state.get("cueSeq"),
             state.get("transportSeq"),
+            state.get("transportPaused"),
+            state.get("transportPositionSec"),
+            state.get("transportUpdatedAtUnix"),
+            state.get("transportSeekSeq"),
+            state.get("transportVolume"),
+            state.get("activeListeners"),
+            state.get("voteSkipThreshold"),
+            state.get("repeatQueue"),
+            state.get("discordNotifyNowPlaying"),
+            len(state.get("savedSetlists") or ()),
+            (poll_obj.get("id"), poll_obj.get("totalVotes")) if isinstance(poll_obj, dict) else None,
             state.get("reactionsEnabled"),
             state.get("roomShutdown"),
             state.get("roomShutdownReason"),
@@ -6215,6 +6737,7 @@ def create_app(
                 playback_speed=float(body.playbackSpeed),
                 normalize_audio=bool(body.normalizeAudio),
                 client_key=client_key,
+                dedication=body.dedication,
                 initial_playback_status=initial_playback_status,
             )
         except RoomPinError as exc:
@@ -6244,7 +6767,10 @@ def create_app(
                 dyn_slot=target.dyn_slot,
                 status="ready",
             )
+        if target.thumbnail_url:
+            runtime._prewarm_thumbnail_bg(target.thumbnail_url)
         runtime.prewarm_room_next_slot(room)
+        runtime.maybe_notify_now_playing(room, base_url=_get_public_base_url(request))
 
         state = runtime.get_room_state(room, mark_polled=False)
         runtime.notify_room_event(room, "state", state)
@@ -6724,6 +7250,9 @@ def create_app(
                 or body.autoDjTitle is not None
                 or body.reactionsEnabled is not None
                 or body.guestDspAllowed is not None
+                or body.repeatQueue is not None
+                or body.discordNotifyNowPlaying is not None
+                or body.voteSkipThreshold is not None
             )
             has_theme_fields = (
                 body.venueMode is not None
@@ -6760,6 +7289,9 @@ def create_app(
                     auto_dj_title=body.autoDjTitle,
                     reactions_enabled=body.reactionsEnabled,
                     guest_dsp_allowed=body.guestDspAllowed,
+                    repeat_queue=body.repeatQueue,
+                    discord_notify_now_playing=body.discordNotifyNowPlaying,
+                    vote_skip_threshold=body.voteSkipThreshold,
                     pin=body.pin,
                     require_pin_for_host_controls=require_host_pin,
                 )
@@ -6887,6 +7419,22 @@ def create_app(
             or request.url.path.endswith("/settings")
         ):
             response_content["autoSkipOnError"] = state["autoSkipOnError"]
+        if (
+            body.repeatQueue is not None
+            or body.discordNotifyNowPlaying is not None
+            or body.voteSkipThreshold is not None
+            or bool(state["repeatQueue"])
+            or bool(state["discordNotifyNowPlaying"])
+            or int(state["voteSkipThreshold"]) > 0
+            or request.url.path.endswith("/settings")
+        ):
+            response_content.update(
+                {
+                    "repeatQueue": state["repeatQueue"],
+                    "discordNotifyNowPlaying": state["discordNotifyNowPlaying"],
+                    "voteSkipThreshold": state["voteSkipThreshold"],
+                }
+            )
         has_room_extras = (
             body.reactionsEnabled is not None
             or body.guestDspAllowed is not None
@@ -7013,6 +7561,20 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    async def _extract_delete_pin(request: Request, query_pin: str = "") -> str:
+        eff = _extract_room_pin(request, query_pin)
+        if eff:
+            return eff
+        raw = await request.body()
+        if raw and raw.strip():
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and isinstance(parsed.get("pin"), str):
+                    return parsed["pin"].strip()
+            except ValueError:
+                pass
+        return ""
+
     @app.post("/api/v1/rooms/{room}/transport")
     async def apply_room_transport(room: int, body: RoomTransportRequest, request: Request) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
@@ -7027,9 +7589,11 @@ def create_app(
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
         eff_pin = _extract_room_pin(request, body.pin)
         try:
-            transport_res = runtime.room_manager.apply_transport(
+            transport_res = runtime.room_manager.apply_transport_command(
                 room,
                 body.action,
+                position_sec=body.positionSec,
+                volume=body.volume,
                 pin=eff_pin,
                 require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
             )
@@ -7044,11 +7608,470 @@ def create_app(
 
         if body.action in ("play", "skip", "restart"):
             runtime.prewarm_room_next_slot(room)
+        if body.action == "skip":
+            runtime.maybe_notify_now_playing(room, base_url=_get_public_base_url(request))
 
         state = runtime.get_room_state(room, mark_polled=False)
         runtime.notify_room_event(room, "state", state)
         return JSONResponse(
-            content={"ok": True, **transport_res, "state": state},
+            content={"ok": True, **transport_res, "revision": state["revision"], "state": state},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/skip-vote")
+    async def vote_skip_room_track(room: int, request: Request) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room skip-vote rate limit exceeded. Please retry shortly.")
+        client_key = runtime.make_client_key(client_ip)
+        try:
+            res = runtime.room_manager.toggle_skip_vote(room, client_key=client_key)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        if res["triggered"]:
+            runtime.prewarm_room_next_slot(room)
+            runtime.maybe_notify_now_playing(room, base_url=_get_public_base_url(request))
+
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "voted": res["voted"],
+                "skipVotes": res["skipVotes"],
+                "threshold": res["threshold"],
+                "triggered": res["triggered"],
+                "revision": state["revision"],
+                "state": state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/shuffle")
+    async def shuffle_room_queue(
+        room: int,
+        request: Request,
+        body: RoomPinRequest | None = None,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room queue rate limit exceeded. Please retry shortly.")
+        eff_pin = _extract_room_pin(request, body.pin if body is not None else "")
+        pin_err = _verify_room_host_pin_or_error(room, request, eff_pin, action_label="shuffling the queue")
+        if pin_err is not None:
+            return pin_err
+        try:
+            res = runtime.room_manager.shuffle_queue(
+                room,
+                pin=eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        runtime.prewarm_room_next_slot(room)
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "shuffled": res["shuffled"],
+                "revision": state["revision"],
+                "state": state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/clear-errors")
+    async def clear_room_error_items(
+        room: int,
+        request: Request,
+        body: RoomPinRequest | None = None,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room queue rate limit exceeded. Please retry shortly.")
+        eff_pin = _extract_room_pin(request, body.pin if body is not None else "")
+        pin_err = _verify_room_host_pin_or_error(room, request, eff_pin, action_label="clearing error items")
+        if pin_err is not None:
+            return pin_err
+        try:
+            res = runtime.room_manager.remove_error_items(
+                room,
+                pin=eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        runtime.prewarm_room_next_slot(room)
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "removed": res["removed"],
+                "revision": state["revision"],
+                "state": state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/advance")
+    async def advance_room_queue(
+        room: int,
+        request: Request,
+        body: RoomPinRequest | None = None,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room queue rate limit exceeded. Please retry shortly.")
+        eff_pin = _extract_room_pin(request, body.pin if body is not None else "")
+        pin_err = _verify_room_host_pin_or_error(room, request, eff_pin, action_label="advancing the queue")
+        if pin_err is not None:
+            return pin_err
+        try:
+            res = runtime.room_manager.advance_queue(
+                room,
+                pin=eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        runtime.prewarm_room_next_slot(room)
+        runtime.maybe_notify_now_playing(room, base_url=_get_public_base_url(request))
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "repeated": res["repeated"],
+                "revision": state["revision"],
+                "state": state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/setlists")
+    async def save_room_setlist(
+        room: int,
+        body: RoomSetlistSaveRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room setlist rate limit exceeded. Please retry shortly.")
+        eff_pin = _extract_room_pin(request, body.pin)
+        pin_err = _verify_room_host_pin_or_error(room, request, eff_pin, action_label="saving setlists")
+        if pin_err is not None:
+            return pin_err
+        try:
+            preset = runtime.room_manager.save_setlist(
+                room,
+                body.name,
+                pin=eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            status_code=201,
+            content={
+                "ok": True,
+                "preset": preset,
+                "revision": state["revision"],
+                "state": state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/setlists/{preset_id}/load")
+    async def load_room_setlist(
+        room: int,
+        preset_id: str,
+        request: Request,
+        body: RoomPinRequest | None = None,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room setlist rate limit exceeded. Please retry shortly.")
+        eff_pin = _extract_room_pin(request, body.pin if body is not None else "")
+        pin_err = _verify_room_host_pin_or_error(room, request, eff_pin, action_label="loading setlists")
+        if pin_err is not None:
+            return pin_err
+        try:
+            _summary, items = runtime.room_manager.get_setlist_items(
+                room,
+                preset_id,
+                pin=eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        loaded = 0
+        client_key = runtime.make_client_key(client_ip)
+        max_load = min(len(items), runtime.room_manager.slots_per_room)
+        for item in items[:max_load]:
+            raw_url = str(item.get("url") or "").strip()
+            if not raw_url:
+                continue
+            internal_url = LiveSearchService.attach_jellyfin_api_key(raw_url, runtime.server_list_sources)
+            try:
+                validated_url = await validate_external_url_async(
+                    internal_url,
+                    allowed_domains=runtime.settings.allowedDomains or None,
+                    blocked_domains=runtime.settings.blockedDomains or None,
+                    dns_resolver=runtime.resolver._dns_resolver,
+                    resolve_dns=runtime.resolver._resolve_dns,
+                    allow_live_schemes=True,
+                )
+            except UnsafeUrlError:
+                continue
+            validated_thumb = ""
+            raw_thumb = str(item.get("thumbnailUrl") or "").strip()
+            if raw_thumb:
+                try:
+                    validated_thumb = await validate_external_url_async(
+                        raw_thumb,
+                        allowed_domains=runtime.settings.allowedDomains or None,
+                        blocked_domains=runtime.settings.blockedDomains or None,
+                        dns_resolver=runtime.resolver._dns_resolver,
+                        resolve_dns=runtime.resolver._resolve_dns,
+                    )
+                except UnsafeUrlError:
+                    validated_thumb = ""
+            raw_mt = str(item.get("mediaType") or "video").strip().lower()
+            eff_mt: MediaType = raw_mt if raw_mt in ("video", "audio", "live") else "video"  # type: ignore[assignment]
+            raw_pb = str(item.get("preferredBackend") or "auto").strip().lower()
+            eff_pb: PreferredBackend = raw_pb if raw_pb in ("auto", "avpro", "unity") else "auto"  # type: ignore[assignment]
+            try:
+                runtime.room_manager.enqueue(
+                    room,
+                    source_url=validated_url,
+                    public_source_url=redact_api_key(raw_url),
+                    title=str(item.get("title") or ""),
+                    artist=str(item.get("artist") or ""),
+                    duration=float(item.get("duration") or 0.0),
+                    media_type=eff_mt,
+                    preferred_backend=eff_pb,
+                    pin=eff_pin,
+                    thumbnail_url=validated_thumb,
+                    has_subtitles=bool(item.get("hasSubtitles", False)),
+                    play_now=False,
+                    client_key=client_key,
+                    dedication=str(item.get("dedication") or ""),
+                )
+                loaded += 1
+            except RoomError:
+                continue
+
+        runtime.prewarm_room_next_slot(room)
+        runtime.maybe_notify_now_playing(room, base_url=_get_public_base_url(request))
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "loaded": loaded,
+                "revision": state["revision"],
+                "state": state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/rooms/{room}/setlists/{preset_id}")
+    async def delete_room_setlist(
+        room: int,
+        preset_id: str,
+        request: Request,
+        pin: str = Query(default="", max_length=16),
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        eff_pin = await _extract_delete_pin(request, pin)
+        pin_err = _verify_room_host_pin_or_error(room, request, eff_pin, action_label="deleting setlists")
+        if pin_err is not None:
+            return pin_err
+        try:
+            deleted = runtime.room_manager.delete_setlist(
+                room,
+                preset_id,
+                pin=eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        if not deleted:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Saved setlist '{preset_id}' not found.")
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "revision": state["revision"],
+                "state": state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/poll")
+    async def create_room_poll(
+        room: int,
+        body: RoomPollCreateRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room poll rate limit exceeded. Please retry shortly.")
+        eff_pin = _extract_room_pin(request, body.pin)
+        pin_err = _verify_room_host_pin_or_error(room, request, eff_pin, action_label="creating a poll")
+        if pin_err is not None:
+            return pin_err
+        try:
+            poll = runtime.room_manager.create_poll(
+                room,
+                body.question,
+                body.options,
+                pin=eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            status_code=201,
+            content={
+                "ok": True,
+                "poll": poll,
+                "revision": state["revision"],
+                "state": state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/poll/vote")
+    async def vote_room_poll(
+        room: int,
+        body: RoomPollVoteRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room poll vote rate limit exceeded. Please retry shortly.")
+        client_key = runtime.make_client_key(client_ip)
+        try:
+            poll = runtime.room_manager.vote_poll(room, body.optionIndex, client_key=client_key)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "poll": poll,
+                "revision": state["revision"],
+                "state": state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.delete("/api/v1/rooms/{room}/poll")
+    async def delete_room_poll(
+        room: int,
+        request: Request,
+        pin: str = Query(default="", max_length=16),
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        eff_pin = await _extract_delete_pin(request, pin)
+        pin_err = _verify_room_host_pin_or_error(room, request, eff_pin, action_label="closing the poll")
+        if pin_err is not None:
+            return pin_err
+        try:
+            runtime.room_manager.close_poll(
+                room,
+                pin=eff_pin,
+                require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "revision": state["revision"],
+                "state": state,
+            },
             headers={"Cache-Control": "no-store"},
         )
 
@@ -8048,7 +9071,11 @@ def create_app(
             req = InternalCacheRequest()
 
         if req.action == "clear" and req.scope == "status":
-            return _error_response(400, "INVALID_URL", "Clear action requires scope 'transcode', 'resolver', or 'all_non_validator'.")
+            return _error_response(
+                400,
+                "INVALID_URL",
+                "Clear action requires a valid scope ('transcode', 'resolver', 'all_non_validator', 'errors', 'dns', 'negative', 'thumbnails', or 'trim_heap').",
+            )
         return JSONResponse(
             content=runtime.inspect_or_clear_caches(action=req.action, scope=req.scope),
             headers={"Cache-Control": "no-store"},

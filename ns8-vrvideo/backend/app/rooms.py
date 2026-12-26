@@ -67,6 +67,14 @@ MAX_QR_CACHE_ENTRIES = 128
 MAX_ROOM_STAFF = 32
 MAX_BROADCAST_TEXT_LEN = 120
 MAX_SESSION_HISTORY_ITEMS = 100
+MAX_DEDICATION_LENGTH = 80
+MAX_SAVED_SETLISTS_PER_ROOM = 3
+MAX_SETLIST_ITEMS = 25
+MIN_POLL_OPTIONS = 2
+MAX_POLL_OPTIONS = 4
+MAX_POLL_QUESTION_LENGTH = 120
+MAX_POLL_OPTION_LENGTH = 60
+MAX_RECENT_PLAYED = 8
 ALLOWED_PLAYBACK_SPEEDS: tuple[float, ...] = (0.75, 1.0, 1.25, 1.5)
 ALLOWED_REACTIONS: tuple[str, ...] = ("applause", "heart", "star", "fire", "cheer")
 
@@ -345,6 +353,7 @@ class RoomEnqueueRequest(BaseModel):
     playbackSpeed: float = Field(default=1.0)
     normalizeAudio: bool = False
     allowDuplicate: bool = True
+    dedication: str = Field(default="", max_length=120)
 
     @field_validator("playbackSpeed")
     @classmethod
@@ -381,6 +390,9 @@ class RoomMetaRequest(BaseModel):
     reactionsEnabled: bool | None = None
     guestDspAllowed: bool | None = None
     autoSkipOnError: bool | None = None
+    repeatQueue: bool | None = None
+    discordNotifyNowPlaying: bool | None = None
+    voteSkipThreshold: int | None = Field(default=None, ge=0, le=10)
     pin: str = Field(default="", max_length=16)
 
 
@@ -435,8 +447,51 @@ class RoomShowRequest(BaseModel):
 
 
 class RoomTransportRequest(BaseModel):
-    action: Literal["play", "pause", "skip", "restart"]
+    action: Literal["play", "pause", "toggle", "seek", "volume", "restart", "skip"]
+    positionSec: float | None = None
+    volume: float | None = None
     pin: str = Field(default="", max_length=16)
+
+
+class RoomSetlistSaveRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    pin: str = Field(default="", max_length=16)
+
+
+class RoomPollCreateRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=160)
+    options: list[str] = Field(min_length=2, max_length=4)
+    pin: str = Field(default="", max_length=16)
+
+
+class RoomPollVoteRequest(BaseModel):
+    optionIndex: int = Field(ge=0, le=3)
+
+
+@dataclass
+class RoomPoll:
+    id: str
+    question: str
+    options: list[str]
+    votes_by_client: dict[str, int] = field(default_factory=dict, repr=False)
+    created_at: str = field(default_factory=utc_now_iso)
+
+    def to_dict(self) -> dict[str, Any]:
+        counts = [0] * len(self.options)
+        for opt_idx in self.votes_by_client.values():
+            if 0 <= opt_idx < len(counts):
+                counts[opt_idx] += 1
+        total = sum(counts)
+        return {
+            "id": self.id,
+            "question": self.question,
+            "options": [
+                {"index": idx, "label": label, "votes": counts[idx]}
+                for idx, label in enumerate(self.options)
+            ],
+            "totalVotes": total,
+            "createdAt": self.created_at,
+        }
 
 
 @dataclass
@@ -467,6 +522,8 @@ class RoomMediaTarget:
     normalize_audio: bool = False
     client_key: str = ""
     voter_keys: set[str] = field(default_factory=set, repr=False)
+    skip_voter_keys: set[str] = field(default_factory=set, repr=False)
+    dedication: str = ""
     playback_status: Literal["pending", "ready", "error"] = "ready"
     error_code: str = ""
     error_message: str = ""
@@ -492,6 +549,8 @@ class RoomMediaTarget:
             "pinTag": self.pin_tag,
             "vocalReduce": self.vocal_reduce,
             "votes": len(self.voter_keys),
+            "skipVotes": len(self.skip_voter_keys),
+            "dedication": self.dedication,
             "pitchSemitones": self.pitch_semitones,
             "playbackSpeed": self.playback_speed,
             "normalizeAudio": self.normalize_audio,
@@ -588,6 +647,17 @@ class _RoomChannel:
     program_mixer_url: str = ""
     playback_transport: Literal["playing", "paused", "stopped"] = "playing"
     transport_seq: int = 0
+    transport_paused: bool = False
+    transport_position_sec: float = 0.0
+    transport_updated_at_unix: float = 0.0
+    transport_seek_seq: int = 0
+    transport_volume: float = -1.0
+    transport_pin_tag: str = ""
+    vote_skip_threshold: int = 0
+    repeat_queue: bool = False
+    discord_notify_now_playing: bool = False
+    saved_setlists: list[dict[str, Any]] = field(default_factory=list)
+    active_poll: RoomPoll | None = None
     cues: list[dict[str, Any]] = field(default_factory=list)
     session_history: deque[dict[str, Any]] = field(
         default_factory=lambda: deque(maxlen=MAX_SESSION_HISTORY_ITEMS),
@@ -802,6 +872,51 @@ class RoomManager:
     def _ordered_items(cls, room: _RoomChannel) -> list[RoomMediaTarget]:
         return cls._sync_ordered_seqs(room)
 
+    @classmethod
+    def _get_active_item(cls, room: _RoomChannel) -> RoomMediaTarget | None:
+        ordered = cls._sync_ordered_seqs(room)
+        if not ordered:
+            return None
+        for item in ordered:
+            if item.play_now:
+                return item
+        return ordered[0]
+
+    def get_active_item(self, room_id: int) -> RoomMediaTarget | None:
+        """Return the currently active Stage item for `room_id`, or None when idle."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        return self._get_active_item(room)
+
+    def is_discord_now_playing_enabled(self, room_id: int) -> bool:
+        """Return True when opt-in Now-Playing Discord embeds are enabled on `room_id`."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        return bool(room.discord_notify_now_playing)
+
+    def _reset_track_transport(
+        self,
+        room: _RoomChannel,
+        *,
+        has_items: bool | None = None,
+    ) -> None:
+        active_present = bool(room.slots) if has_items is None else bool(has_items)
+        room.transport_paused = False
+        room.playback_transport = "playing"
+        room.transport_position_sec = 0.0
+        room.transport_updated_at_unix = round(float(self._wall_clock()), 3) if active_present else 0.0
+
+    def _current_transport_position(self, room: _RoomChannel, now_unix: float) -> float:
+        pos = max(0.0, float(room.transport_position_sec or 0.0))
+        if not room.transport_paused and room.transport_updated_at_unix > 0.0:
+            pos += max(0.0, float(now_unix) - float(room.transport_updated_at_unix))
+        active = self._get_active_item(room)
+        if active is not None and active.duration > 0.0:
+            pos = min(pos, float(active.duration))
+        return round(max(0.0, pos), 3)
+
     @staticmethod
     def _sanitize_chapters(raw_chapters: Any) -> list[dict[str, Any]]:
         if not isinstance(raw_chapters, list):
@@ -882,6 +997,14 @@ class RoomManager:
             or room.countdown_until_unix > 0.0
             or room.program_mixer_enabled
             or room.playback_transport != "playing"
+            or room.transport_paused
+            or room.transport_seq > 0
+            or room.transport_volume >= 0.0
+            or room.vote_skip_threshold > 0
+            or room.repeat_queue
+            or room.discord_notify_now_playing
+            or room.saved_setlists
+            or (room.active_poll is not None)
             or room.cues
         )
 
@@ -934,7 +1057,13 @@ class RoomManager:
             room.event_title = ""
             room.event_ticker = ""
 
-    def _reset_room_policy_and_queue(self, room: _RoomChannel, *, reset_guest_limit: bool = True) -> None:
+    def _reset_room_policy_and_queue(
+        self,
+        room: _RoomChannel,
+        *,
+        reset_guest_limit: bool = True,
+        clear_setlists: bool = True,
+    ) -> None:
         room.slots.clear()
         room.ordered_seqs.clear()
         self._release_room_dyn_slots(room.room_id)
@@ -980,6 +1109,18 @@ class RoomManager:
         room.program_mixer_url = ""
         room.playback_transport = "playing"
         room.transport_seq = 0
+        room.transport_paused = False
+        room.transport_position_sec = 0.0
+        room.transport_updated_at_unix = 0.0
+        room.transport_seek_seq = 0
+        room.transport_volume = -1.0
+        room.transport_pin_tag = ""
+        room.vote_skip_threshold = 0
+        room.repeat_queue = False
+        room.discord_notify_now_playing = False
+        if clear_setlists:
+            room.saved_setlists.clear()
+        room.active_poll = None
         room.cues.clear()
         room.session_history.clear()
         self._reset_room_moderation(room, keep_admin=False)
@@ -1055,6 +1196,12 @@ class RoomManager:
             or room.countdown_until_unix > 0.0
             or room.program_mixer_enabled
             or room.playback_transport != "playing"
+            or room.transport_paused
+            or room.vote_skip_threshold > 0
+            or room.repeat_queue
+            or room.discord_notify_now_playing
+            or room.saved_setlists
+            or (room.active_poll is not None)
             or room.cues
         )
         if room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS:
@@ -1555,6 +1702,8 @@ class RoomManager:
             room.display_pin_tag = compute_room_pin_tag(rid, room.display_seq, room.pin)
         if room.moderation_seq > 0:
             room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
+        if room.transport_seq > 0:
+            room.transport_pin_tag = compute_room_pin_tag(rid, room.transport_seq, room.pin)
         now = self._clock()
         room.last_activity_mono = now
         room.has_activity = self._compute_has_activity(room)
@@ -1604,10 +1753,13 @@ class RoomManager:
         auto_dj_title: str | None = None,
         reactions_enabled: bool | None = None,
         guest_dsp_allowed: bool | None = None,
+        repeat_queue: bool | None = None,
+        discord_notify_now_playing: bool | None = None,
+        vote_skip_threshold: int | None = None,
         pin: str = "",
         require_pin_for_host_controls: bool = False,
     ) -> dict[str, Any]:
-        """Configure Host/Guest policy, Watch-Party Event-Sync, Upvote Queue & 3-mode Auto-DJ on a room."""
+        """Configure Host/Guest policy, Watch-Party Event-Sync, Upvote Queue, Party Controls & 3-mode Auto-DJ on a room."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
@@ -1631,6 +1783,18 @@ class RoomManager:
             if guest_max_items < 0 or guest_max_items > self.slots_per_room:
                 raise RoomError(
                     f"guestMaxItems must be between 0 and {self.slots_per_room}.",
+                    status_code=400,
+                )
+
+        if vote_skip_threshold is not None:
+            if isinstance(vote_skip_threshold, bool) or not isinstance(vote_skip_threshold, int):
+                raise RoomError(
+                    "voteSkipThreshold must be 0 (off) or an integer between 2 and 10.",
+                    status_code=400,
+                )
+            if vote_skip_threshold != 0 and not (2 <= vote_skip_threshold <= 10):
+                raise RoomError(
+                    "voteSkipThreshold must be 0 (off) or an integer between 2 and 10.",
                     status_code=400,
                 )
 
@@ -1677,6 +1841,12 @@ class RoomManager:
             room.reactions_enabled = bool(reactions_enabled)
         if guest_dsp_allowed is not None:
             room.guest_dsp_allowed = bool(guest_dsp_allowed)
+        if repeat_queue is not None:
+            room.repeat_queue = bool(repeat_queue)
+        if discord_notify_now_playing is not None:
+            room.discord_notify_now_playing = bool(discord_notify_now_playing)
+        if vote_skip_threshold is not None:
+            room.vote_skip_threshold = int(vote_skip_threshold)
 
         if auto_dj_mode is not None:
             room.auto_dj_mode = auto_dj_mode
@@ -1713,6 +1883,9 @@ class RoomManager:
             "eventSyncEnabled": room.event_sync_enabled,
             "upvoteQueueEnabled": room.upvote_queue_enabled,
             "autoSkipOnError": room.auto_skip_on_error,
+            "repeatQueue": room.repeat_queue,
+            "discordNotifyNowPlaying": room.discord_notify_now_playing,
+            "voteSkipThreshold": room.vote_skip_threshold,
             "autoDjMode": room.auto_dj_mode,
             "autoDjUrl": room.auto_dj_url,
             "autoDjTitle": room.auto_dj_title,
@@ -1736,10 +1909,13 @@ class RoomManager:
         auto_dj_title: str | None = None,
         reactions_enabled: bool | None = None,
         guest_dsp_allowed: bool | None = None,
+        repeat_queue: bool | None = None,
+        discord_notify_now_playing: bool | None = None,
+        vote_skip_threshold: int | None = None,
         pin: str = "",
         require_pin_for_host_controls: bool = False,
     ) -> dict[str, Any]:
-        """Alias for `configure_room_policy()` exposing room policy & auto-skip toggles."""
+        """Alias for `configure_room_policy()` exposing room policy, party & auto-skip toggles."""
         return self.configure_room_policy(
             room_id,
             host_only_control=host_only_control,
@@ -1752,6 +1928,9 @@ class RoomManager:
             auto_dj_title=auto_dj_title,
             reactions_enabled=reactions_enabled,
             guest_dsp_allowed=guest_dsp_allowed,
+            repeat_queue=repeat_queue,
+            discord_notify_now_playing=discord_notify_now_playing,
+            vote_skip_threshold=vote_skip_threshold,
             pin=pin,
             require_pin_for_host_controls=require_pin_for_host_controls,
         )
@@ -2016,15 +2195,17 @@ class RoomManager:
             "revision": room.revision,
         }
 
-    def apply_transport(
+    def apply_transport_command(
         self,
         room_id: int,
-        action: Literal["play", "pause", "skip", "restart"],
+        action: Literal["play", "pause", "toggle", "seek", "volume", "restart", "skip"],
         *,
+        position_sec: float | None = None,
+        volume: float | None = None,
         pin: str = "",
         require_pin_for_host_controls: bool = False,
     ) -> dict[str, Any]:
-        """Apply PIN-protected host transport action (`play`, `pause`, `skip`, `restart`)."""
+        """Apply PIN-protected Spotify-Connect transport command (`play`, `pause`, `toggle`, `seek`, `volume`, `restart`, `skip`)."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
@@ -2036,21 +2217,70 @@ class RoomManager:
             action_label="transport controls",
         )
         clean_action = (action or "").strip().lower()
-        if clean_action not in ("play", "pause", "skip", "restart"):
-            raise RoomError("Transport action must be one of play, pause, skip, restart.", status_code=400)
+        if clean_action not in ("play", "pause", "toggle", "seek", "volume", "restart", "skip"):
+            raise RoomError(
+                "Transport action must be one of play, pause, toggle, seek, volume, restart, skip.",
+                status_code=400,
+            )
+
+        wall_now = round(float(self._wall_clock()), 3)
+        effective_action = clean_action
+        if effective_action == "toggle":
+            effective_action = "play" if room.transport_paused else "pause"
 
         skipped_seq: int | None = None
-        ordered = self._sync_ordered_seqs(room)
-        if clean_action == "play":
+        active_item = self._get_active_item(room)
+
+        if effective_action == "play":
+            if position_sec is not None:
+                if isinstance(position_sec, bool) or not isinstance(position_sec, (int, float)) or not math.isfinite(float(position_sec)):
+                    raise RoomError("positionSec must be a finite number.", status_code=400)
+                pos = max(0.0, float(position_sec))
+                if active_item is not None and active_item.duration > 0.0:
+                    pos = min(pos, float(active_item.duration))
+                room.transport_position_sec = round(pos, 3)
+            elif not room.transport_paused and room.transport_updated_at_unix > 0.0:
+                room.transport_position_sec = self._current_transport_position(room, wall_now)
+            room.transport_paused = False
             room.playback_transport = "playing"
-        elif clean_action == "pause":
+            room.transport_updated_at_unix = wall_now
+        elif effective_action == "pause":
+            if position_sec is not None:
+                if isinstance(position_sec, bool) or not isinstance(position_sec, (int, float)) or not math.isfinite(float(position_sec)):
+                    raise RoomError("positionSec must be a finite number.", status_code=400)
+                pos = max(0.0, float(position_sec))
+                if active_item is not None and active_item.duration > 0.0:
+                    pos = min(pos, float(active_item.duration))
+                room.transport_position_sec = round(pos, 3)
+            else:
+                room.transport_position_sec = self._current_transport_position(room, wall_now)
+            room.transport_paused = True
             room.playback_transport = "paused"
-        elif clean_action == "restart":
+            room.transport_updated_at_unix = wall_now
+        elif effective_action == "seek":
+            if position_sec is None or isinstance(position_sec, bool) or not isinstance(position_sec, (int, float)) or not math.isfinite(float(position_sec)):
+                raise RoomError("seek requires a finite positionSec value.", status_code=400)
+            pos = max(0.0, float(position_sec))
+            if active_item is not None and active_item.duration > 0.0:
+                pos = min(pos, float(active_item.duration))
+            room.transport_position_sec = round(pos, 3)
+            room.transport_updated_at_unix = wall_now
+            room.transport_seek_seq += 1
+        elif effective_action == "volume":
+            if volume is None or isinstance(volume, bool) or not isinstance(volume, (int, float)) or not math.isfinite(float(volume)):
+                raise RoomError("volume requires a finite float (-1.0 or 0.0..1.0).", status_code=400)
+            raw_vol = float(volume)
+            room.transport_volume = -1.0 if raw_vol < 0.0 else round(min(1.0, raw_vol), 3)
+        elif effective_action == "restart":
+            room.transport_paused = False
             room.playback_transport = "playing"
+            room.transport_position_sec = 0.0
+            room.transport_updated_at_unix = wall_now
+            room.transport_seek_seq += 1
             if room.event_sync_enabled and room.slots:
-                room.event_started_at_epoch = float(self._wall_clock())
-        elif clean_action == "skip":
-            room.playback_transport = "playing"
+                room.event_started_at_epoch = wall_now
+        elif effective_action == "skip":
+            ordered = self._sync_ordered_seqs(room)
             if ordered:
                 head = ordered[0]
                 skipped_seq = head.seq
@@ -2060,9 +2290,11 @@ class RoomManager:
                     self._dyn_alloc_order.pop(head.dyn_slot, None)
                 room.ordered_seqs = [s for s in room.ordered_seqs if s != head.seq]
                 if room.event_sync_enabled:
-                    room.event_started_at_epoch = float(self._wall_clock()) if room.slots else 0.0
+                    room.event_started_at_epoch = wall_now if room.slots else 0.0
+            self._reset_track_transport(room)
 
         room.transport_seq += 1
+        room.transport_pin_tag = compute_room_pin_tag(rid, room.transport_seq, room.pin)
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
@@ -2072,9 +2304,532 @@ class RoomManager:
             "action": clean_action,
             "playbackTransport": room.playback_transport,
             "transportSeq": room.transport_seq,
+            "transportPaused": room.transport_paused,
+            "transportPositionSec": room.transport_position_sec,
+            "transportUpdatedAtUnix": room.transport_updated_at_unix,
+            "transportSeekSeq": room.transport_seek_seq,
+            "transportVolume": room.transport_volume,
+            "transportPinTag": room.transport_pin_tag,
             "skippedSeq": skipped_seq,
             "revision": room.revision,
         }
+
+    def apply_transport(
+        self,
+        room_id: int,
+        action: Literal["play", "pause", "toggle", "seek", "volume", "restart", "skip"],
+        *,
+        position_sec: float | None = None,
+        volume: float | None = None,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> dict[str, Any]:
+        """Backwards-compatible alias for `apply_transport_command()`."""
+        return self.apply_transport_command(
+            room_id,
+            action,
+            position_sec=position_sec,
+            volume=volume,
+            pin=pin,
+            require_pin_for_host_controls=require_pin_for_host_controls,
+        )
+
+    def get_upcoming_slot_targets(self, room_id: int, *, limit: int = 2) -> list[RoomMediaTarget]:
+        """Return up to `limit` upcoming queue items starting at `ordered[1]`."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        ordered = self._sync_ordered_seqs(room)
+        if len(ordered) <= 1:
+            return []
+        cap = max(0, int(limit))
+        return ordered[1 : 1 + cap]
+
+    def toggle_skip_vote(self, room_id: int, *, client_key: str) -> dict[str, Any]:
+        """Toggle caller's democratic vote-to-skip on the active Stage track; auto-advance on threshold."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+
+        active = self._get_active_item(room)
+        if active is None:
+            raise RoomError("No active track to vote-skip.", status_code=400)
+
+        clean_key = (client_key or "anon").strip()[:32] or "anon"
+        if clean_key in active.skip_voter_keys:
+            active.skip_voter_keys.discard(clean_key)
+            voted = False
+        else:
+            active.skip_voter_keys.add(clean_key)
+            voted = True
+
+        skip_votes = len(active.skip_voter_keys)
+        threshold = int(room.vote_skip_threshold)
+        triggered = False
+        if voted and threshold >= 2 and skip_votes >= threshold:
+            self.advance_queue(rid, bypass_pin=True)
+            triggered = True
+        else:
+            room.revision += 1
+            room.updated_at = utc_now_iso()
+            room.last_activity_mono = self._clock()
+            room.has_activity = self._compute_has_activity(room)
+
+        return {
+            "voted": voted,
+            "skipVotes": skip_votes,
+            "threshold": threshold,
+            "triggered": triggered,
+            "revision": room.revision,
+        }
+
+    def shuffle_queue(
+        self,
+        room_id: int,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> dict[str, Any]:
+        """Shuffle upcoming queue entries while keeping the active Stage item fixed in place."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="shuffling the queue",
+        )
+
+        ordered = self._sync_ordered_seqs(room)
+        if len(ordered) <= 2:
+            return {"shuffled": 0, "revision": room.revision}
+
+        active = self._get_active_item(room)
+        active_seq = active.seq if active is not None else ordered[0].seq
+        active_idx = room.ordered_seqs.index(active_seq) if active_seq in room.ordered_seqs else 0
+        others = [s for s in room.ordered_seqs if s != active_seq]
+        original = list(others)
+        rng = random.SystemRandom()
+        for _ in range(4):
+            rng.shuffle(others)
+            if others != original or len(others) < 2:
+                break
+        new_order = list(others)
+        new_order.insert(min(active_idx, len(new_order)), active_seq)
+        room.ordered_seqs = new_order
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {"shuffled": len(others), "revision": room.revision}
+
+    def remove_error_items(
+        self,
+        room_id: int,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> dict[str, Any]:
+        """Remove all errored items (`playback_status == 'error'`) from the room queue."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="clearing error items",
+        )
+
+        active_before = self._get_active_item(room)
+        error_slots = [
+            (s, tgt)
+            for s, tgt in list(room.slots.items())
+            if tgt.playback_status == "error"
+        ]
+        if not error_slots:
+            return {"removed": 0, "revision": room.revision}
+
+        removed_seqs: set[int] = set()
+        for s, tgt in error_slots:
+            del room.slots[s]
+            removed_seqs.add(tgt.seq)
+            if tgt.dyn_slot >= 0 and self._dyn_slots.get(tgt.dyn_slot) is tgt:
+                del self._dyn_slots[tgt.dyn_slot]
+                self._dyn_alloc_order.pop(tgt.dyn_slot, None)
+
+        room.ordered_seqs = [seq for seq in room.ordered_seqs if seq not in removed_seqs]
+        active_after = self._get_active_item(room)
+        if not room.slots:
+            room.event_started_at_epoch = 0.0
+            self._reset_track_transport(room, has_items=False)
+        elif (active_before.seq if active_before else None) != (active_after.seq if active_after else None):
+            self._reset_track_transport(room, has_items=True)
+            if room.event_sync_enabled:
+                room.event_started_at_epoch = float(self._wall_clock())
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {"removed": len(error_slots), "revision": room.revision}
+
+    def advance_queue(
+        self,
+        room_id: int,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+        bypass_pin: bool = False,
+    ) -> dict[str, Any]:
+        """Advance past the active Stage item, optionally repeating valid non-error items at tail."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        if not bypass_pin:
+            self._check_host_pin(
+                room,
+                pin,
+                require_pin_for_host_controls,
+                action_label="advancing the queue",
+            )
+
+        active = self._get_active_item(room)
+        if active is None:
+            return {"advanced": False, "repeated": False, "skippedSeq": None, "revision": room.revision}
+
+        room.slots.pop(active.slot, None)
+        if active.dyn_slot >= 0 and self._dyn_slots.get(active.dyn_slot) is active:
+            del self._dyn_slots[active.dyn_slot]
+            self._dyn_alloc_order.pop(active.dyn_slot, None)
+        room.ordered_seqs = [s for s in room.ordered_seqs if s != active.seq]
+
+        repeated = False
+        if room.repeat_queue and active.playback_status != "error" and active.source_url:
+            seq = room.next_seq
+            room.next_seq += 1
+            preferred_slot = (seq - 1) % self.slots_per_room
+            free_slot: int | None = None
+            for offset in range(self.slots_per_room):
+                cand_slot = (preferred_slot + offset) % self.slots_per_room
+                if cand_slot not in room.slots:
+                    free_slot = cand_slot
+                    break
+            slot = free_slot if free_slot is not None else active.slot
+            global_slot = rid * self.slots_per_room + slot
+            dyn_slot = self._allocate_dyn_slot()
+            now_mono = self._clock()
+            now_iso = utc_now_iso()
+            pin_tag = compute_room_pin_tag(rid, seq, room.pin)
+
+            requeued = RoomMediaTarget(
+                room=rid,
+                slot=slot,
+                global_slot=global_slot,
+                seq=seq,
+                source_url=active.source_url,
+                public_source_url=active.public_source_url,
+                title=active.title,
+                artist=active.artist,
+                duration=active.duration,
+                media_type=active.media_type,
+                preferred_backend=active.preferred_backend,
+                submitted_by=active.submitted_by,
+                added_at=now_iso,
+                thumbnail_url=active.thumbnail_url,
+                has_thumbnail=active.has_thumbnail,
+                has_subtitles=active.has_subtitles,
+                play_now=False,
+                dyn_slot=dyn_slot,
+                enqueued_mono=now_mono,
+                pin_tag=pin_tag,
+                vocal_reduce=active.vocal_reduce,
+                pitch_semitones=active.pitch_semitones,
+                playback_speed=active.playback_speed,
+                normalize_audio=active.normalize_audio,
+                client_key=active.client_key,
+                dedication=active.dedication,
+                playback_status="ready",
+                chapters=[dict(c) for c in active.chapters[:24]],
+            )
+            overwritten = room.slots.get(slot)
+            if overwritten is not None:
+                room.ordered_seqs = [s for s in room.ordered_seqs if s != overwritten.seq]
+            room.slots[slot] = requeued
+            room.ordered_seqs.append(seq)
+            self._dyn_slots[dyn_slot] = requeued
+            self._dyn_alloc_counter += 1
+            self._dyn_alloc_order[dyn_slot] = self._dyn_alloc_counter
+            repeated = True
+
+        self._reset_track_transport(room)
+        if room.event_sync_enabled:
+            room.event_started_at_epoch = float(self._wall_clock()) if room.slots else 0.0
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "advanced": True,
+            "repeated": repeated,
+            "skippedSeq": active.seq,
+            "revision": room.revision,
+        }
+
+    def save_setlist(
+        self,
+        room_id: int,
+        name: str,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> dict[str, Any]:
+        """Save up to 25 current queue items into a named room setlist preset (max 3 presets/room)."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="saving setlists",
+        )
+
+        clean_name = sanitize_text(name, 48)
+        if not clean_name:
+            raise RoomError("Setlist name must not be empty.", status_code=400)
+
+        ordered = self._sync_ordered_seqs(room)
+        items_out: list[dict[str, Any]] = []
+        for tgt in ordered[:MAX_SETLIST_ITEMS]:
+            safe_url = _redact_public_url(tgt.public_source_url or tgt.source_url)
+            if not safe_url:
+                continue
+            items_out.append(
+                {
+                    "url": safe_url,
+                    "title": tgt.title,
+                    "artist": tgt.artist,
+                    "duration": round(max(0.0, float(tgt.duration or 0.0)), 2),
+                    "mediaType": tgt.media_type,
+                    "preferredBackend": tgt.preferred_backend,
+                    "thumbnailUrl": _redact_public_url(tgt.thumbnail_url) if tgt.thumbnail_url else "",
+                    "hasSubtitles": bool(tgt.has_subtitles),
+                    "dedication": tgt.dedication,
+                }
+            )
+        if not items_out:
+            raise RoomError("Queue is empty; add at least one track before saving a setlist.", status_code=400)
+
+        existing_idx: int | None = None
+        for idx, existing in enumerate(room.saved_setlists):
+            if str(existing.get("name") or "").lower() == clean_name.lower():
+                existing_idx = idx
+                break
+
+        if existing_idx is None and len(room.saved_setlists) >= MAX_SAVED_SETLISTS_PER_ROOM:
+            raise RoomError(
+                f"Maximum {MAX_SAVED_SETLISTS_PER_ROOM} saved setlists per room reached.",
+                status_code=400,
+            )
+
+        saved_at = utc_now_iso()
+        preset_id = (
+            str(room.saved_setlists[existing_idx]["id"])
+            if existing_idx is not None
+            else secrets.token_hex(6)
+        )
+        record: dict[str, Any] = {
+            "id": preset_id,
+            "name": clean_name,
+            "savedAt": saved_at,
+            "items": items_out,
+        }
+        if existing_idx is not None:
+            room.saved_setlists[existing_idx] = record
+        else:
+            room.saved_setlists.append(record)
+
+        room.revision += 1
+        room.updated_at = saved_at
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return {
+            "id": preset_id,
+            "name": clean_name,
+            "count": len(items_out),
+            "savedAt": saved_at,
+        }
+
+    def get_setlist_items(
+        self,
+        room_id: int,
+        preset_id: str,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Return `(preset_summary, items)` for a saved setlist after host PIN check."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="loading setlists",
+        )
+        target_id = (preset_id or "").strip()
+        for preset in room.saved_setlists:
+            if str(preset.get("id") or "") == target_id:
+                items = [dict(it) for it in (preset.get("items") or [])[:MAX_SETLIST_ITEMS] if isinstance(it, dict)]
+                summary = {
+                    "id": str(preset["id"]),
+                    "name": str(preset.get("name") or ""),
+                    "count": len(items),
+                    "savedAt": str(preset.get("savedAt") or ""),
+                }
+                return summary, items
+        raise RoomError(f"Saved setlist '{target_id}' not found.", status_code=404)
+
+    def delete_setlist(
+        self,
+        room_id: int,
+        preset_id: str,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> bool:
+        """Delete a saved setlist preset by ID after host PIN check."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="deleting setlists",
+        )
+        target_id = (preset_id or "").strip()
+        before = len(room.saved_setlists)
+        room.saved_setlists = [p for p in room.saved_setlists if str(p.get("id") or "") != target_id]
+        if len(room.saved_setlists) == before:
+            return False
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return True
+
+    def create_poll(
+        self,
+        room_id: int,
+        question: str,
+        options: list[str],
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> dict[str, Any]:
+        """Start a RAM-only live audience quick poll with 2..4 non-empty options."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="creating a poll",
+        )
+        clean_q = sanitize_text(question, MAX_POLL_QUESTION_LENGTH)
+        if not clean_q:
+            raise RoomError("Poll question must not be empty.", status_code=400)
+        if not isinstance(options, list):
+            raise RoomError("Poll options must be a list of 2 to 4 choices.", status_code=400)
+        clean_opts = [
+            opt
+            for opt in (sanitize_text(str(raw or ""), MAX_POLL_OPTION_LENGTH) for raw in options)
+            if opt
+        ]
+        if not (MIN_POLL_OPTIONS <= len(clean_opts) <= MAX_POLL_OPTIONS):
+            raise RoomError(
+                f"Poll must have between {MIN_POLL_OPTIONS} and {MAX_POLL_OPTIONS} non-empty options.",
+                status_code=400,
+            )
+
+        now_iso = utc_now_iso()
+        room.active_poll = RoomPoll(
+            id=secrets.token_hex(6),
+            question=clean_q,
+            options=clean_opts,
+            created_at=now_iso,
+        )
+        room.revision += 1
+        room.updated_at = now_iso
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return room.active_poll.to_dict()
+
+    def vote_poll(
+        self,
+        room_id: int,
+        option_index: int,
+        *,
+        client_key: str,
+    ) -> dict[str, Any]:
+        """Cast or switch a guest's vote on the room's active quick poll."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        if room.active_poll is None:
+            raise RoomError("No active poll in this room.", status_code=404)
+        if isinstance(option_index, bool) or not isinstance(option_index, int) or not (0 <= option_index < len(room.active_poll.options)):
+            raise RoomError("Invalid poll optionIndex.", status_code=400)
+
+        clean_key = (client_key or "anon").strip()[:32] or "anon"
+        room.active_poll.votes_by_client[clean_key] = option_index
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return room.active_poll.to_dict()
+
+    def close_poll(
+        self,
+        room_id: int,
+        *,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> bool:
+        """Close and clear the room's active quick poll (host PIN-protected)."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        self._ensure_not_shutdown(room)
+        self._check_host_pin(
+            room,
+            pin,
+            require_pin_for_host_controls,
+            action_label="closing the poll",
+        )
+        had_poll = room.active_poll is not None
+        room.active_poll = None
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return had_poll
 
     def set_program_mixer_status(self, room_id: int, *, enabled: bool, url: str = "") -> dict[str, Any]:
         """Update cached server Program-Mixer enabled flag and public HLS URL on a room."""
@@ -2175,6 +2930,7 @@ class RoomManager:
             action_label="queue removal",
         )
 
+        active_before = self._get_active_item(room)
         target_slot: int | None = None
         target_obj: RoomMediaTarget | None = None
         for s, tgt in room.slots.items():
@@ -2190,8 +2946,14 @@ class RoomManager:
             del self._dyn_slots[target_obj.dyn_slot]
             self._dyn_alloc_order.pop(target_obj.dyn_slot, None)
         room.ordered_seqs = [s for s in room.ordered_seqs if s != seq]
+        active_after = self._get_active_item(room)
         if not room.slots:
             room.event_started_at_epoch = 0.0
+            self._reset_track_transport(room, has_items=False)
+        elif (active_before.seq if active_before else None) != (active_after.seq if active_after else None):
+            self._reset_track_transport(room, has_items=True)
+            if room.event_sync_enabled:
+                room.event_started_at_epoch = float(self._wall_clock())
 
         room.revision += 1
         room.updated_at = utc_now_iso()
@@ -2232,8 +2994,11 @@ class RoomManager:
         room.ordered_seqs = [s for s in room.ordered_seqs if s != seq]
         if not room.slots:
             room.event_started_at_epoch = 0.0
-        elif was_head and room.event_sync_enabled:
-            room.event_started_at_epoch = float(self._wall_clock())
+            self._reset_track_transport(room, has_items=False)
+        elif was_head:
+            self._reset_track_transport(room, has_items=True)
+            if room.event_sync_enabled:
+                room.event_started_at_epoch = float(self._wall_clock())
 
         room.revision += 1
         room.updated_at = utc_now_iso()
@@ -2370,6 +3135,10 @@ class RoomManager:
             ):
                 target.thumbnail_url = clean_thumb
                 target.has_thumbnail = True
+                for hist in room.session_history:
+                    if hist.get("seq") == target.seq:
+                        hist["thumbnailUrl"] = _redact_public_url(clean_thumb)
+                        break
                 changed = True
 
         if has_subtitles is True and not target.has_subtitles:
@@ -2412,6 +3181,7 @@ class RoomManager:
         if direction not in ("up", "down", "next"):
             raise RoomError("Move direction must be 'up', 'down', or 'next'.", status_code=400)
 
+        active_before = self._get_active_item(room)
         self._sync_ordered_seqs(room)
         if seq not in room.ordered_seqs:
             return False
@@ -2433,6 +3203,10 @@ class RoomManager:
             if idx > 0:
                 val = room.ordered_seqs.pop(idx)
                 room.ordered_seqs.insert(0, val)
+
+        active_after = self._get_active_item(room)
+        if (active_before.seq if active_before else None) != (active_after.seq if active_after else None):
+            self._reset_track_transport(room, has_items=bool(room.slots))
 
         room.revision += 1
         room.updated_at = utc_now_iso()
@@ -2674,7 +3448,7 @@ class RoomManager:
             action_label="clearing the room",
         )
         cleared = len(room.slots)
-        self._reset_room_policy_and_queue(room, reset_guest_limit=False)
+        self._reset_room_policy_and_queue(room, reset_guest_limit=False, clear_setlists=False)
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
@@ -2811,6 +3585,7 @@ class RoomManager:
         playback_speed: float = 1.0,
         normalize_audio: bool = False,
         client_key: str = "",
+        dedication: str = "",
         initial_playback_status: Literal["pending", "ready", "error"] = "ready",
     ) -> RoomMediaTarget:
         """Push a validated media URL into the room's next rotating slot (0..15) and bump revision."""
@@ -2868,6 +3643,7 @@ class RoomManager:
         public_url = _redact_public_url(public_source_url or clean_source)[:2048]
         clean_title = sanitize_text(title, 160) or default_title_from_url(public_url)
         clean_artist = sanitize_text(artist, 120)
+        clean_dedication = sanitize_text(dedication, MAX_DEDICATION_LENGTH)
 
         if isinstance(pitch_semitones, bool) or not isinstance(pitch_semitones, int) or not (-4 <= pitch_semitones <= 4):
             raise RoomError("pitchSemitones must be an integer between -4 and 4.", status_code=400)
@@ -2926,9 +3702,11 @@ class RoomManager:
             playback_speed=norm_speed,
             normalize_audio=bool(normalize_audio),
             client_key=clean_client_key,
+            dedication=clean_dedication,
             playback_status=norm_playback_status,
         )
 
+        active_before = self._get_active_item(room)
         overwritten = room.slots.get(slot)
         if overwritten is not None:
             room.ordered_seqs = [s for s in room.ordered_seqs if s != overwritten.seq]
@@ -2940,6 +3718,9 @@ class RoomManager:
         self._dyn_slots[dyn_slot] = target
         self._dyn_alloc_counter += 1
         self._dyn_alloc_order[dyn_slot] = self._dyn_alloc_counter
+        active_after = self._get_active_item(room)
+        if was_empty or bool(play_now) or (active_before is not active_after):
+            self._reset_track_transport(room, has_items=True)
         if room.event_sync_enabled and (bool(play_now) or was_empty):
             room.event_started_at_epoch = float(self._wall_clock())
         room.session_history.append(
@@ -2948,6 +3729,8 @@ class RoomManager:
                 "title": clean_title,
                 "artist": clean_artist,
                 "duration": max(0.0, float(duration or 0.0)),
+                "mediaType": media_type,
+                "thumbnailUrl": _redact_public_url(clean_thumb) if clean_thumb else "",
                 "submittedBy": clean_by,
                 "addedAt": now_iso,
                 "publicSourceUrl": public_url,
@@ -3323,6 +4106,7 @@ class RoomManager:
         global_auto_dj_title: str | None = None,
         maintenance_state: dict[str, Any] | None = None,
         global_reactions_enabled: bool = True,
+        active_listeners: int = 0,
     ) -> dict[str, Any]:
         """Return Protocol v1 `room_state.schema.json` payload for the given room."""
         rid = self.validate_room_id(room_id)
@@ -3404,6 +4188,45 @@ class RoomManager:
             if maint_active
             else 0.0
         )
+
+        recent_played: list[dict[str, Any]] = []
+        seen_recent_urls: set[str] = set()
+        for hist in reversed(list(room.session_history)):
+            if not isinstance(hist, dict):
+                continue
+            safe_url = _redact_public_url(str(hist.get("publicSourceUrl") or hist.get("url") or ""))
+            if not safe_url:
+                continue
+            dedupe_k = canonical_dedupe_key(safe_url) or safe_url.lower()
+            if dedupe_k in seen_recent_urls:
+                continue
+            seen_recent_urls.add(dedupe_k)
+            raw_mt = str(hist.get("mediaType") or "video").strip().lower()
+            mt = raw_mt if raw_mt in ("video", "audio", "live") else "video"
+            safe_thumb = _redact_public_url(str(hist.get("thumbnailUrl") or "")) if hist.get("thumbnailUrl") else ""
+            recent_played.append(
+                {
+                    "url": safe_url,
+                    "title": sanitize_text(str(hist.get("title") or ""), 160) or default_title_from_url(safe_url),
+                    "artist": sanitize_text(str(hist.get("artist") or ""), 120),
+                    "mediaType": mt,
+                    "duration": round(max(0.0, float(hist.get("duration") or 0.0)), 2),
+                    "thumbnailUrl": safe_thumb,
+                }
+            )
+            if len(recent_played) >= MAX_RECENT_PLAYED:
+                break
+
+        saved_setlists_summary = [
+            {
+                "id": str(p.get("id") or ""),
+                "name": str(p.get("name") or ""),
+                "count": len(p.get("items") or ()),
+                "savedAt": str(p.get("savedAt") or ""),
+            }
+            for p in room.saved_setlists[:MAX_SAVED_SETLISTS_PER_ROOM]
+            if isinstance(p, dict) and p.get("id")
+        ]
 
         return {
             "protocolVersion": 1,
@@ -3505,6 +4328,19 @@ class RoomManager:
             "programMixerUrl": room.program_mixer_url,
             "playbackTransport": room.playback_transport,
             "transportSeq": room.transport_seq,
+            "transportPaused": room.transport_paused,
+            "transportPositionSec": room.transport_position_sec,
+            "transportUpdatedAtUnix": room.transport_updated_at_unix,
+            "transportSeekSeq": room.transport_seek_seq,
+            "transportVolume": room.transport_volume,
+            "transportPinTag": room.transport_pin_tag,
+            "activeListeners": max(0, int(active_listeners)),
+            "voteSkipThreshold": room.vote_skip_threshold,
+            "repeatQueue": room.repeat_queue,
+            "discordNotifyNowPlaying": room.discord_notify_now_playing,
+            "savedSetlists": saved_setlists_summary,
+            "activePoll": room.active_poll.to_dict() if room.active_poll is not None else None,
+            "recentPlayed": recent_played,
             "cues": [dict(c) for c in room.cues],
             "nextSlot": next_slot,
             "nextTitle": next_title,
@@ -3658,6 +4494,10 @@ class RoomManager:
                 or r.venue_mode != "default"
                 or r.event_sync_enabled
                 or r.auto_skip_on_error
+                or r.repeat_queue
+                or r.discord_notify_now_playing
+                or r.vote_skip_threshold > 0
+                or r.saved_setlists
                 or r.cues
             )
             if not is_interesting:
@@ -3690,6 +4530,7 @@ class RoomManager:
                         "pitchSemitones": t.pitch_semitones,
                         "playbackSpeed": t.playback_speed,
                         "normalizeAudio": t.normalize_audio,
+                        "dedication": t.dedication,
                         "chapters": [dict(c) for c in t.chapters[:24]],
                         "enqueuedAgeSeconds": round(max(0.0, now_mono - t.enqueued_mono), 3),
                     }
@@ -3763,6 +4604,16 @@ class RoomManager:
                     "countdownUntilUnix": r.countdown_until_unix,
                     "playbackTransport": r.playback_transport,
                     "transportSeq": r.transport_seq,
+                    "transportPaused": r.transport_paused,
+                    "transportPositionSec": r.transport_position_sec,
+                    "transportUpdatedAtUnix": r.transport_updated_at_unix,
+                    "transportSeekSeq": r.transport_seek_seq,
+                    "transportVolume": r.transport_volume,
+                    "transportPinTag": r.transport_pin_tag,
+                    "voteSkipThreshold": r.vote_skip_threshold,
+                    "repeatQueue": r.repeat_queue,
+                    "discordNotifyNowPlaying": r.discord_notify_now_playing,
+                    "savedSetlists": [dict(p) for p in r.saved_setlists[:MAX_SAVED_SETLISTS_PER_ROOM]],
                     "cues": list(r.cues),
                     "sessionHistory": list(r.session_history)[-50:],
                 }
@@ -3910,6 +4761,70 @@ class RoomManager:
             pt = str(raw.get("playbackTransport") or "playing")
             room.playback_transport = pt if pt in ("playing", "paused", "stopped") else "playing"  # type: ignore[assignment]
             room.transport_seq = max(0, int(raw.get("transportSeq", 0) or 0))
+            room.transport_paused = bool(raw.get("transportPaused", room.playback_transport == "paused"))
+            try:
+                room.transport_position_sec = max(0.0, float(raw.get("transportPositionSec", 0.0) or 0.0))
+            except (TypeError, ValueError):
+                room.transport_position_sec = 0.0
+            try:
+                room.transport_updated_at_unix = max(0.0, float(raw.get("transportUpdatedAtUnix", 0.0) or 0.0))
+            except (TypeError, ValueError):
+                room.transport_updated_at_unix = 0.0
+            room.transport_seek_seq = max(0, int(raw.get("transportSeekSeq", 0) or 0))
+            try:
+                raw_tvol = float(raw.get("transportVolume", -1.0))
+                room.transport_volume = -1.0 if (not math.isfinite(raw_tvol) or raw_tvol < 0.0) else round(min(1.0, raw_tvol), 3)
+            except (TypeError, ValueError):
+                room.transport_volume = -1.0
+            room.transport_pin_tag = str(raw.get("transportPinTag") or "")[:32]
+            raw_vst = int(raw.get("voteSkipThreshold", 0) or 0)
+            room.vote_skip_threshold = raw_vst if (raw_vst == 0 or 2 <= raw_vst <= 10) else 0
+            room.repeat_queue = bool(raw.get("repeatQueue", False))
+            room.discord_notify_now_playing = bool(raw.get("discordNotifyNowPlaying", False))
+            room.active_poll = None
+            raw_setlists = raw.get("savedSetlists")
+            restored_setlists: list[dict[str, Any]] = []
+            if isinstance(raw_setlists, list):
+                for raw_preset in raw_setlists[:MAX_SAVED_SETLISTS_PER_ROOM]:
+                    if not isinstance(raw_preset, dict):
+                        continue
+                    pid = sanitize_text(str(raw_preset.get("id") or ""), 24)
+                    pname = sanitize_text(str(raw_preset.get("name") or ""), 48)
+                    raw_items = raw_preset.get("items")
+                    if not pid or not pname or not isinstance(raw_items, list):
+                        continue
+                    clean_items: list[dict[str, Any]] = []
+                    for it in raw_items[:MAX_SETLIST_ITEMS]:
+                        if not isinstance(it, dict):
+                            continue
+                        s_url = _redact_public_url(str(it.get("url") or ""))
+                        if not s_url:
+                            continue
+                        raw_mt = str(it.get("mediaType") or "video").strip().lower()
+                        raw_pb = str(it.get("preferredBackend") or "auto").strip().lower()
+                        clean_items.append(
+                            {
+                                "url": s_url,
+                                "title": sanitize_text(str(it.get("title") or ""), 160) or default_title_from_url(s_url),
+                                "artist": sanitize_text(str(it.get("artist") or ""), 120),
+                                "duration": round(max(0.0, float(it.get("duration") or 0.0)), 2),
+                                "mediaType": raw_mt if raw_mt in ("video", "audio", "live") else "video",
+                                "preferredBackend": raw_pb if raw_pb in ("auto", "avpro", "unity") else "auto",
+                                "thumbnailUrl": _redact_public_url(str(it.get("thumbnailUrl") or "")) if it.get("thumbnailUrl") else "",
+                                "hasSubtitles": bool(it.get("hasSubtitles", False)),
+                                "dedication": sanitize_text(str(it.get("dedication") or ""), MAX_DEDICATION_LENGTH),
+                            }
+                        )
+                    if clean_items:
+                        restored_setlists.append(
+                            {
+                                "id": pid,
+                                "name": pname,
+                                "savedAt": str(raw_preset.get("savedAt") or utc_now_iso()),
+                                "items": clean_items,
+                            }
+                        )
+            room.saved_setlists = restored_setlists
             raw_cues = raw.get("cues")
             room.cues = [dict(c) for c in raw_cues[:16] if isinstance(c, dict)] if isinstance(raw_cues, list) else []
             raw_hist = raw.get("sessionHistory")
@@ -3970,6 +4885,7 @@ class RoomManager:
                         pitch_semitones=max(-4, min(4, int(rs.get("pitchSemitones", 0) or 0))),
                         playback_speed=float(rs.get("playbackSpeed", 1.0) or 1.0),
                         normalize_audio=bool(rs.get("normalizeAudio", False)),
+                        dedication=sanitize_text(str(rs.get("dedication") or ""), MAX_DEDICATION_LENGTH),
                         chapters=self._sanitize_chapters(rs.get("chapters")),
                     )
                     room.slots[s_idx] = target

@@ -370,8 +370,70 @@ setPinBtn.addEventListener("click", submitRoomPin);
 if (saveRoomLabelBtn) saveRoomLabelBtn.addEventListener("click", submitRoomLabel);
 if (saveHostPolicyBtn) saveHostPolicyBtn.addEventListener("click", submitHostPolicy);
 if (roomAutoSkipToggle) roomAutoSkipToggle.addEventListener("change", submitAutoSkipToggle);
+if (roomRepeatQueueToggle) {
+  roomRepeatQueueToggle.addEventListener("change", function () {
+    submitRoomExtraSettings({ repeatQueue: Boolean(roomRepeatQueueToggle.checked) });
+  });
+}
+if (roomDiscordNowPlayingToggle) {
+  roomDiscordNowPlayingToggle.addEventListener("change", function () {
+    submitRoomExtraSettings({ discordNotifyNowPlaying: Boolean(roomDiscordNowPlayingToggle.checked) });
+  });
+}
+if (roomVoteSkipSelect) {
+  roomVoteSkipSelect.addEventListener("change", function () {
+    var val = parseInt(roomVoteSkipSelect.value || "0", 10);
+    var clean = (!isNaN(val) && val >= 2 && val <= 10) ? val : 0;
+    submitRoomExtraSettings({ voteSkipThreshold: clean });
+  });
+}
 if (clearRoomBtn) clearRoomBtn.addEventListener("click", clearRoomQueue);
 refreshRoomBtn.addEventListener("click", loadRoomState);
+
+function submitRoomExtraSettings(patchObj) {
+  var roomId = getSelectedRoom();
+  var rLabel = formatRoomLabel(roomId);
+  if (!roomsEnabled) {
+    showPortalToast(t("errRoomsDisabled"), { kind: "err" });
+    return;
+  }
+  if (roomShutdown) {
+    showPortalToast(t("errRoomShutdown"), { kind: "err" });
+    return;
+  }
+  var payload = Object.assign({ pin: getCleanPin() }, patchObj || {});
+  fetch("/api/v1/rooms/" + roomId + "/settings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (res.status >= 200 && res.status < 300) {
+        if (pinActionMsg) {
+          pinActionMsg.className = "msg ok";
+          pinActionMsg.textContent = t("hostPolicySaved");
+        }
+        showPortalToast(t("hostPolicySaved"), { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        var errTxt = extractErrorMsg(res.body, t("errHostPolicyFallback", { room: rLabel, status: res.status }));
+        if (pinActionMsg) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = errTxt;
+        }
+        showPortalToast(errTxt, { kind: "err" });
+        loadRoomState();
+      }
+    })
+    .catch(function () {
+      showPortalToast(t("errHostPolicyNetwork"), { kind: "err" });
+    });
+}
 
 function submitAutoSkipToggle() {
   var roomId = getSelectedRoom();
@@ -464,6 +526,9 @@ function submitHostPolicy() {
   pinActionMsg.className = "msg info";
   pinActionMsg.textContent = t("hostPolicySaving", { room: rLabel });
 
+  var vsRaw = parseInt((roomVoteSkipSelect && roomVoteSkipSelect.value) || "0", 10);
+  var voteSkipVal = (!isNaN(vsRaw) && vsRaw >= 2 && vsRaw <= 10) ? vsRaw : 0;
+
   fetch("/api/v1/rooms/" + roomId + "/meta", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -473,6 +538,9 @@ function submitHostPolicy() {
       eventSyncEnabled: Boolean(eventSyncToggle && eventSyncToggle.checked),
       upvoteQueueEnabled: Boolean(upvoteQueueToggle && upvoteQueueToggle.checked),
       autoSkipOnError: Boolean(roomAutoSkipToggle && roomAutoSkipToggle.checked),
+      repeatQueue: Boolean(roomRepeatQueueToggle && roomRepeatQueueToggle.checked),
+      discordNotifyNowPlaying: Boolean(roomDiscordNowPlayingToggle && roomDiscordNowPlayingToggle.checked),
+      voteSkipThreshold: voteSkipVal,
       pin: getCleanPin()
     })
   })
@@ -2771,6 +2839,8 @@ function applyShowDirectorStateFromRoom(data, opts) {
   }
   if (Object.prototype.hasOwnProperty.call(data, "playbackTransport")) {
     roomShowState.playbackTransport = String(data.playbackTransport || "playing").trim().toLowerCase() === "paused" ? "paused" : "playing";
+  } else if (typeof data.transportPaused === "boolean") {
+    roomShowState.playbackTransport = data.transportPaused ? "paused" : "playing";
   }
   if (typeof data.transportSeq === "number" && isFinite(data.transportSeq)) {
     roomShowState.transportSeq = Math.max(0, Math.floor(data.transportSeq));
@@ -4014,6 +4084,308 @@ if (mixerMicDuckingBtn) {
   });
 }
 
+// ---- v2.21.0: Saved Setlists & Host Quick Poll Creator ----
+function setHostSetlistMessage(kind, text) {
+  if (!hostSetlistMsg) return;
+  if (!text) {
+    hostSetlistMsg.className = "msg hidden";
+    hostSetlistMsg.textContent = "";
+    return;
+  }
+  hostSetlistMsg.className = "msg " + (kind || "info");
+  hostSetlistMsg.classList.remove("hidden");
+  hostSetlistMsg.textContent = text;
+}
+
+function setHostPollMessage(kind, text) {
+  if (!hostPollMsg) return;
+  if (!text) {
+    hostPollMsg.className = "msg hidden";
+    hostPollMsg.textContent = "";
+    return;
+  }
+  hostPollMsg.className = "msg " + (kind || "info");
+  hostPollMsg.classList.remove("hidden");
+  hostPollMsg.textContent = text;
+}
+
+function saveRoomSetlist() {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled) {
+    setHostSetlistMessage("err", t("errRoomsDisabled"));
+    return;
+  }
+  if (roomShutdown) {
+    setHostSetlistMessage("err", t("errRoomShutdown"));
+    return;
+  }
+  var nameVal = String((hostSetlistNameInput && hostSetlistNameInput.value) || "").trim().slice(0, 60);
+  if (!nameVal) {
+    setHostSetlistMessage("err", t("errSetlistNameRequired"));
+    return;
+  }
+  if (hostSetlistSaveBtn) hostSetlistSaveBtn.disabled = true;
+  fetch("/api/v1/rooms/" + roomId + "/setlists", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: nameVal, pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (hostSetlistSaveBtn) hostSetlistSaveBtn.disabled = false;
+      if (res.status >= 200 && res.status < 300) {
+        if (hostSetlistNameInput) hostSetlistNameInput.value = "";
+        var okTxt = t("msgSetlistSaved", { name: nameVal });
+        setHostSetlistMessage("ok", okTxt);
+        showPortalToast(okTxt, { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        setHostSetlistMessage("err", extractErrorMsg(res.body, t("errSetlistFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      if (hostSetlistSaveBtn) hostSetlistSaveBtn.disabled = false;
+      setHostSetlistMessage("err", t("errSetlistFallback", { status: 0 }));
+    });
+}
+
+function loadRoomSetlistPreset(presetId, triggerBtn) {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled || roomShutdown || !presetId) return;
+  if (triggerBtn) triggerBtn.disabled = true;
+  fetch("/api/v1/rooms/" + roomId + "/setlists/" + encodeURIComponent(String(presetId)) + "/load", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (triggerBtn) triggerBtn.disabled = false;
+      if (res.status >= 200 && res.status < 300) {
+        var loadedCount = (res.body && typeof res.body.loaded === "number") ? res.body.loaded : 0;
+        var okTxt = t("msgSetlistLoaded", { count: loadedCount });
+        setHostSetlistMessage("ok", okTxt);
+        showPortalToast(okTxt, { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        setHostSetlistMessage("err", extractErrorMsg(res.body, t("errSetlistFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      if (triggerBtn) triggerBtn.disabled = false;
+      setHostSetlistMessage("err", t("errSetlistFallback", { status: 0 }));
+    });
+}
+
+function deleteRoomSetlistPreset(presetId, triggerBtn) {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled || roomShutdown || !presetId) return;
+  if (triggerBtn) triggerBtn.disabled = true;
+  var url = "/api/v1/rooms/" + roomId + "/setlists/" + encodeURIComponent(String(presetId))
+    + "?pin=" + encodeURIComponent(getCleanPin());
+  fetch(url, { method: "DELETE" })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (triggerBtn) triggerBtn.disabled = false;
+      if (res.status >= 200 && res.status < 300) {
+        setHostSetlistMessage("ok", t("msgSetlistDeleted"));
+        showPortalToast(t("msgSetlistDeleted"), { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        setHostSetlistMessage("err", extractErrorMsg(res.body, t("errSetlistFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      if (triggerBtn) triggerBtn.disabled = false;
+      setHostSetlistMessage("err", t("errSetlistFallback", { status: 0 }));
+    });
+}
+
+function renderHostSetlists() {
+  if (!hostSetlistList) return;
+  clearNode(hostSetlistList);
+  var blocked = isRoomControlBlocked();
+  if (hostSetlistSaveBtn) hostSetlistSaveBtn.disabled = blocked;
+  var list = Array.isArray(roomSavedSetlists) ? roomSavedSetlists : [];
+  if (!list.length) {
+    var empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = t("hostSetlistEmpty");
+    hostSetlistList.appendChild(empty);
+    return;
+  }
+  for (var i = 0; i < list.length; i++) {
+    (function (preset) {
+      if (!preset || typeof preset !== "object" || !preset.id) return;
+      var row = document.createElement("div");
+      row.className = "host-setlist-row";
+
+      var info = document.createElement("div");
+      info.className = "host-setlist-info";
+      var nameEl = document.createElement("span");
+      nameEl.className = "host-setlist-name";
+      nameEl.textContent = String(preset.name || preset.id);
+      info.appendChild(nameEl);
+
+      var cntPill = document.createElement("span");
+      cntPill.className = "pill duration";
+      cntPill.textContent = t("setlistTrackCount", { count: Math.max(0, Number(preset.count || 0) || 0) });
+      info.appendChild(cntPill);
+      row.appendChild(info);
+
+      var acts = document.createElement("div");
+      acts.className = "host-setlist-actions";
+
+      var loadBtn = document.createElement("button");
+      loadBtn.type = "button";
+      loadBtn.className = "primary sm";
+      loadBtn.setAttribute("data-role", "setlist-load");
+      loadBtn.textContent = t("btnSetlistLoad");
+      loadBtn.disabled = blocked;
+      loadBtn.addEventListener("click", function () {
+        loadRoomSetlistPreset(preset.id, loadBtn);
+      });
+      acts.appendChild(loadBtn);
+
+      var delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "sec danger sm";
+      delBtn.setAttribute("data-role", "setlist-delete");
+      delBtn.textContent = t("btnSetlistDelete");
+      delBtn.disabled = blocked;
+      delBtn.addEventListener("click", function () {
+        deleteRoomSetlistPreset(preset.id, delBtn);
+      });
+      acts.appendChild(delBtn);
+
+      row.appendChild(acts);
+      hostSetlistList.appendChild(row);
+    })(list[i]);
+  }
+}
+
+function renderHostPollControls() {
+  var hasPoll = Boolean(roomActivePoll && roomActivePoll.question);
+  var blocked = isRoomControlBlocked();
+  if (hostPollStatusPill) {
+    hostPollStatusPill.classList.toggle("hidden", !hasPoll);
+    if (hasPoll) {
+      hostPollStatusPill.className = "pill play-now";
+      hostPollStatusPill.textContent = t("hostPollActiveBadge");
+    }
+  }
+  if (hostPollStartBtn) hostPollStartBtn.disabled = blocked;
+  if (hostPollCloseBtn) hostPollCloseBtn.disabled = blocked || !hasPoll;
+}
+
+function startHostPoll() {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled) {
+    setHostPollMessage("err", t("errRoomsDisabled"));
+    return;
+  }
+  if (roomShutdown) {
+    setHostPollMessage("err", t("errRoomShutdown"));
+    return;
+  }
+  var question = String((hostPollQuestionInput && hostPollQuestionInput.value) || "").trim().slice(0, 120);
+  var optInputs = [hostPollOpt0, hostPollOpt1, hostPollOpt2, hostPollOpt3];
+  var options = [];
+  for (var i = 0; i < optInputs.length; i++) {
+    var val = String((optInputs[i] && optInputs[i].value) || "").trim().slice(0, 60);
+    if (val) options.push(val);
+  }
+  if (!question || options.length < 2) {
+    setHostPollMessage("err", t("errPollInvalid"));
+    return;
+  }
+  if (hostPollStartBtn) hostPollStartBtn.disabled = true;
+  fetch("/api/v1/rooms/" + roomId + "/poll", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: question, options: options, pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (hostPollStartBtn) hostPollStartBtn.disabled = false;
+      if (res.status >= 200 && res.status < 300) {
+        if (hostPollQuestionInput) hostPollQuestionInput.value = "";
+        for (var j = 0; j < optInputs.length; j++) {
+          if (optInputs[j]) optInputs[j].value = "";
+        }
+        setHostPollMessage("ok", t("msgPollStarted"));
+        showPortalToast(t("msgPollStarted"), { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        setHostPollMessage("err", extractErrorMsg(res.body, t("errPollFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      if (hostPollStartBtn) hostPollStartBtn.disabled = false;
+      setHostPollMessage("err", t("errPollFallback", { status: 0 }));
+    });
+}
+
+function closeHostPoll() {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled || roomShutdown) return;
+  if (hostPollCloseBtn) hostPollCloseBtn.disabled = true;
+  fetch("/api/v1/rooms/" + roomId + "/poll?pin=" + encodeURIComponent(getCleanPin()), { method: "DELETE" })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (hostPollCloseBtn) hostPollCloseBtn.disabled = false;
+      if (res.status >= 200 && res.status < 300) {
+        setHostPollMessage("ok", t("msgPollClosed"));
+        showPortalToast(t("msgPollClosed"), { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        setHostPollMessage("err", extractErrorMsg(res.body, t("errPollFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      if (hostPollCloseBtn) hostPollCloseBtn.disabled = false;
+      setHostPollMessage("err", t("errPollFallback", { status: 0 }));
+    });
+}
+
+if (hostSetlistSaveBtn) {
+  hostSetlistSaveBtn.addEventListener("click", saveRoomSetlist);
+}
+if (hostSetlistNameInput) {
+  hostSetlistNameInput.addEventListener("keydown", function (ev) {
+    if (ev && ev.key === "Enter") {
+      ev.preventDefault();
+      saveRoomSetlist();
+    }
+  });
+}
+if (hostPollStartBtn) {
+  hostPollStartBtn.addEventListener("click", startHostPoll);
+}
+if (hostPollCloseBtn) {
+  hostPollCloseBtn.addEventListener("click", closeHostPoll);
+}
+
 // ---- Wave 2: Extend Fingerprint, Room Render & Language Re-render Hooks ----
 if (typeof buildRoomStateFingerprint === "function") {
   var _baseBuildRoomStateFingerprint = buildRoomStateFingerprint;
@@ -4052,6 +4424,8 @@ if (typeof renderRoomQueue === "function") {
     _baseRenderRoomQueue(data, opts);
     lastRoomStateFingerprint = buildRoomStateFingerprint(data);
     applyShowDirectorStateFromRoom(data, opts);
+    renderHostSetlists();
+    renderHostPollControls();
   };
 }
 
@@ -4062,9 +4436,13 @@ if (typeof reRenderRoomState === "function") {
     renderStageMonitorBar();
     renderShowDirectorControls();
     renderProgramMixerState();
+    renderHostSetlists();
+    renderHostPollControls();
   };
 }
 
 renderStageMonitorBar();
 renderShowDirectorControls();
 renderProgramMixerState();
+renderHostSetlists();
+renderHostPollControls();

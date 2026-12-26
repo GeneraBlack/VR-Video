@@ -46,11 +46,13 @@ var roomLabelInput = document.getElementById("roomLabelInput");
 var saveRoomLabelBtn = document.getElementById("saveRoomLabelBtn");
 var roomLivePill = document.getElementById("roomLivePill");
 var roomSsePill = document.getElementById("roomSsePill");
+var roomListenersPill = document.getElementById("roomListenersPill");
 var roomLabelTag = document.getElementById("roomLabelTag");
 var roomHostBadge = document.getElementById("roomHostBadge");
 var roomEventSyncBadge = document.getElementById("roomEventSyncBadge");
 var roomUpvoteBadge = document.getElementById("roomUpvoteBadge");
 var roomAutoSkipBadge = document.getElementById("roomAutoSkipBadge");
+var roomRepeatBadge = document.getElementById("roomRepeatBadge");
 var roomAutoDjBadge = document.getElementById("roomAutoDjBadge");
 
 var nowPlayingCard = document.getElementById("nowPlayingCard");
@@ -58,6 +60,20 @@ var nowPlayingThumbImg = document.getElementById("nowPlayingThumbImg");
 var nowPlayingTitle = document.getElementById("nowPlayingTitle");
 var nowPlayingStatusBadge = document.getElementById("nowPlayingStatusBadge");
 var nowPlayingMeta = document.getElementById("nowPlayingMeta");
+var nowPlayingDedication = document.getElementById("nowPlayingDedication");
+var stageTransportDeck = document.getElementById("stageTransportDeck");
+var transportTimeCur = document.getElementById("transportTimeCur");
+var transportSeekRange = document.getElementById("transportSeekRange");
+var transportTimeDur = document.getElementById("transportTimeDur");
+var transportRestartBtn = document.getElementById("transportRestartBtn");
+var transportPlayPauseBtn = document.getElementById("transportPlayPauseBtn");
+var transportNextBtn = document.getElementById("transportNextBtn");
+var transportVolumeRange = document.getElementById("transportVolumeRange");
+var voteSkipBtn = document.getElementById("voteSkipBtn");
+var nowPlayingLyricsBtn = document.getElementById("nowPlayingLyricsBtn");
+var nowPlayingLyricsPanel = document.getElementById("nowPlayingLyricsPanel");
+var lyricsLangSelect = document.getElementById("lyricsLangSelect");
+var nowPlayingLyricsBody = document.getElementById("nowPlayingLyricsBody");
 var nowPlayingChaptersWrap = document.getElementById("nowPlayingChaptersWrap");
 var nowPlayingErrorBanner = document.getElementById("nowPlayingErrorBanner");
 var nowPlayingErrorTitle = document.getElementById("nowPlayingErrorTitle");
@@ -67,6 +83,12 @@ var nowPlayingSkipBtn = document.getElementById("nowPlayingSkipBtn");
 var roomAutoSkipNotice = document.getElementById("roomAutoSkipNotice");
 var roomAutoSkipNoticeText = document.getElementById("roomAutoSkipNoticeText");
 var roomAutoSkipDismissBtn = document.getElementById("roomAutoSkipDismissBtn");
+var floatingReactionsLayer = document.getElementById("floatingReactionsLayer");
+var previewDrawer = document.getElementById("previewDrawer");
+var previewTitle = document.getElementById("previewTitle");
+var previewSendStageBtn = document.getElementById("previewSendStageBtn");
+var previewCloseBtn = document.getElementById("previewCloseBtn");
+var previewMediaEl = document.getElementById("previewMediaEl");
 var portalToast = document.getElementById("portalToast");
 var portalToastText = document.getElementById("portalToastText");
 var portalToastActionBtn = document.getElementById("portalToastActionBtn");
@@ -77,7 +99,18 @@ var reactionsBar = document.getElementById("reactionsBar");
 var reactionCooldownText = document.getElementById("reactionCooldownText");
 var reactionBurstBanner = document.getElementById("reactionBurstBanner");
 var reactionMsg = document.getElementById("reactionMsg");
+var roomPollCard = document.getElementById("roomPollCard");
+var roomPollTotal = document.getElementById("roomPollTotal");
+var roomPollQuestion = document.getElementById("roomPollQuestion");
+var roomPollOptions = document.getElementById("roomPollOptions");
+var roomPollMsg = document.getElementById("roomPollMsg");
+var roomQueueDuration = document.getElementById("roomQueueDuration");
+var shuffleQueueBtn = document.getElementById("shuffleQueueBtn");
+var clearErrorItemsBtn = document.getElementById("clearErrorItemsBtn");
 var exportSetlistBtn = document.getElementById("exportSetlistBtn");
+var quickStartStrip = document.getElementById("quickStartStrip");
+var quickStartTabs = document.getElementById("quickStartTabs");
+var quickStartCards = document.getElementById("quickStartCards");
 
 var hostGateWrap = document.getElementById("hostGateWrap");
 var hostGateDesc = document.getElementById("hostGateDesc");
@@ -121,7 +154,25 @@ var guestMaxInput = document.getElementById("guestMaxInput");
 var eventSyncToggle = document.getElementById("eventSyncToggle");
 var upvoteQueueToggle = document.getElementById("upvoteQueueToggle");
 var roomAutoSkipToggle = document.getElementById("roomAutoSkipToggle");
+var roomRepeatQueueToggle = document.getElementById("roomRepeatQueueToggle");
+var roomDiscordNowPlayingToggle = document.getElementById("roomDiscordNowPlayingToggle");
+var roomVoteSkipSelect = document.getElementById("roomVoteSkipSelect");
 var saveHostPolicyBtn = document.getElementById("saveHostPolicyBtn");
+var hostSetlistsWrap = document.getElementById("hostSetlistsWrap");
+var hostSetlistNameInput = document.getElementById("hostSetlistNameInput");
+var hostSetlistSaveBtn = document.getElementById("hostSetlistSaveBtn");
+var hostSetlistList = document.getElementById("hostSetlistList");
+var hostSetlistMsg = document.getElementById("hostSetlistMsg");
+var hostPollWrap = document.getElementById("hostPollWrap");
+var hostPollStatusPill = document.getElementById("hostPollStatusPill");
+var hostPollQuestionInput = document.getElementById("hostPollQuestionInput");
+var hostPollOpt0 = document.getElementById("hostPollOpt0");
+var hostPollOpt1 = document.getElementById("hostPollOpt1");
+var hostPollOpt2 = document.getElementById("hostPollOpt2");
+var hostPollOpt3 = document.getElementById("hostPollOpt3");
+var hostPollStartBtn = document.getElementById("hostPollStartBtn");
+var hostPollCloseBtn = document.getElementById("hostPollCloseBtn");
+var hostPollMsg = document.getElementById("hostPollMsg");
 var reactionsEnabledToggle = document.getElementById("reactionsEnabledToggle");
 var guestDspAllowedToggle = document.getElementById("guestDspAllowedToggle");
 var saveShowSafetyBtn = document.getElementById("saveShowSafetyBtn");
@@ -341,6 +392,7 @@ var modPinNote = document.getElementById("modPinNote");
 var modMsg = document.getElementById("modMsg");
 
 var singerNameInput = document.getElementById("singerNameInput");
+var dedicationInput = document.getElementById("dedicationInput");
 var clearRoomBtn = document.getElementById("clearRoomBtn");
 var pinActionMsg = document.getElementById("pinActionMsg");
 var roomBadge = document.getElementById("roomBadge");
@@ -412,6 +464,7 @@ var clearHistoryBtn = document.getElementById("clearHistoryBtn");
 var personalLibList = document.getElementById("personalLibList");
 
 var directTabUrlInput = document.getElementById("directTabUrlInput");
+var directBulkBadge = document.getElementById("directBulkBadge");
 var directTabUrlHint = document.getElementById("directTabUrlHint");
 var directTabPlayNowBtn = document.getElementById("directTabPlayNowBtn");
 var directTabQueueBtn = document.getElementById("directTabQueueBtn");
@@ -420,6 +473,8 @@ var roomQrImg = document.getElementById("roomQrImg");
 var roomShareUrlInput = document.getElementById("roomShareUrlInput");
 var copyRoomShareLinkBtn = document.getElementById("copyRoomShareLinkBtn");
 var shareRoomLinkBtn = document.getElementById("shareRoomLinkBtn");
+var roomOverlayUrlInput = document.getElementById("roomOverlayUrlInput");
+var copyRoomOverlayLinkBtn = document.getElementById("copyRoomOverlayLinkBtn");
 var qrShareMsg = document.getElementById("qrShareMsg");
 
 var srvEl = document.getElementById("srvInfo");
@@ -602,9 +657,40 @@ var dismissedAutoSkipKey = "";
 var lastAutoSkipKeySeen = "";
 var autoSkipShownOnSeq = -1;
 var currentActiveStageSeq = -1;
+var currentActiveDynSlot = -1;
 var stageRetryInFlight = false;
 var stageBrokenThumbUrl = "";
 var votedSeqsByRoom = {};
+var votedSkipByRoomSeq = {};
+var votedPollByRoom = {};
+var roomActiveListeners = 0;
+var roomVoteSkipThreshold = 0;
+var roomRepeatQueue = false;
+var roomDiscordNowPlaying = false;
+var roomSavedSetlists = [];
+var roomActivePoll = null;
+var roomRecentPlayed = [];
+var roomTransportState = {
+  seq: 0,
+  paused: false,
+  positionSec: 0,
+  updatedAtUnix: 0,
+  seekSeq: 0,
+  volume: -1,
+  durationSec: 0,
+  isLive: false
+};
+var transportSeekDragging = false;
+var stageTransportClockTimer = null;
+var activeLyricsDynSlot = -1;
+var activeLyricsCues = [];
+var activeLyricsOpen = false;
+var activeLyricsCueIndex = -1;
+var lyricsFetchSeq = 0;
+var activePreviewEntry = null;
+var quickStartData = null;
+var quickStartLoaded = false;
+var activeQuickStartTab = "topCharts";
 var pendingSharedLink = null;
 var liveChannelsData = [];
 var activeQueueActionBtns = [];
@@ -1016,6 +1102,8 @@ function renderPersonalLibrary() {
       var acts = document.createElement("div");
       acts.className = "item-actions";
 
+      acts.appendChild(createPreviewMediaButton(it));
+
       var pBtn = document.createElement("button");
       pBtn.type = "button";
       pBtn.className = "play-now sm";
@@ -1334,6 +1422,116 @@ function getActiveSubmittedBy() {
   if (singerVal) return singerVal.slice(0, 40);
   var subByEl = document.getElementById("subBy");
   return ((subByEl && subByEl.value) || "").trim().slice(0, 40);
+}
+
+function getActiveDedication() {
+  return String((dedicationInput && dedicationInput.value) || "").trim().slice(0, 80);
+}
+
+function clearActiveDedication() {
+  if (dedicationInput) dedicationInput.value = "";
+}
+
+// ---- Live Pre-Listen / Video Preview Mini-Player ----
+function buildPreviewStreamUrl(rawUrl, mediaType) {
+  var clean = String(rawUrl || "").trim();
+  if (!clean) return "";
+  var normMt = normalizeMediaType(mediaType || "auto");
+  var url = "/api/v1/r/pc?u=" + encodeURIComponent(clean);
+  if (normMt === "audio") {
+    url += "&media=audio";
+  }
+  return url;
+}
+
+function closeMediaPreview() {
+  activePreviewEntry = null;
+  if (previewMediaEl) {
+    if (typeof previewMediaEl.pause === "function") {
+      try { previewMediaEl.pause(); } catch (_pErr) {}
+    }
+    if (typeof previewMediaEl.removeAttribute === "function") {
+      previewMediaEl.removeAttribute("src");
+    }
+    if (typeof previewMediaEl.load === "function") {
+      try { previewMediaEl.load(); } catch (_lErr) {}
+    }
+  }
+  if (previewDrawer && previewDrawer.classList) {
+    previewDrawer.classList.add("hidden");
+  }
+}
+
+function openMediaPreview(entry) {
+  var rawUrl = String((entry && (entry.url || entry.sourceUrl)) || "").trim();
+  if (!rawUrl) return;
+  var normMt = normalizeMediaType((entry && entry.mediaType) || "auto");
+  var streamUrl = buildPreviewStreamUrl(rawUrl, normMt);
+  if (!streamUrl) return;
+  activePreviewEntry = {
+    url: rawUrl,
+    title: String((entry && entry.title) || rawUrl).slice(0, 160),
+    artist: String((entry && entry.artist) || "").slice(0, 120),
+    mediaType: normMt,
+    duration: Number((entry && entry.duration) || 0) || 0,
+    thumbnailUrl: String((entry && entry.thumbnailUrl) || "").trim()
+  };
+  if (previewTitle) {
+    previewTitle.textContent = activePreviewEntry.title;
+  }
+  if (previewSendStageBtn) {
+    previewSendStageBtn.disabled = isRoomControlBlocked();
+  }
+  if (previewMediaEl) {
+    previewMediaEl.src = streamUrl;
+    if (typeof previewMediaEl.load === "function") {
+      try { previewMediaEl.load(); } catch (_plErr) {}
+    }
+    if (typeof previewMediaEl.play === "function") {
+      try {
+        var pRes = previewMediaEl.play();
+        if (pRes && typeof pRes.catch === "function") {
+          pRes.catch(function () {});
+        }
+      } catch (_ppErr) {}
+    }
+  }
+  if (previewDrawer && previewDrawer.classList) {
+    previewDrawer.classList.remove("hidden");
+  }
+}
+
+function createPreviewMediaButton(entryObj) {
+  var btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "sec sm preview-btn";
+  btn.setAttribute("data-role", "preview-media");
+  btn.textContent = "\uD83C\uDFA7";
+  var lbl = t("btnPreviewTitle");
+  btn.title = lbl;
+  if (typeof btn.setAttribute === "function") {
+    btn.setAttribute("aria-label", lbl);
+  }
+  var cleanUrl = String((entryObj && (entryObj.url || entryObj.sourceUrl)) || "").trim();
+  btn.disabled = !cleanUrl;
+  btn.addEventListener("click", function () {
+    openMediaPreview(entryObj);
+  });
+  return btn;
+}
+
+if (previewCloseBtn) {
+  previewCloseBtn.addEventListener("click", closeMediaPreview);
+}
+if (previewSendStageBtn) {
+  previewSendStageBtn.addEventListener("click", function () {
+    if (!activePreviewEntry) return;
+    var snap = activePreviewEntry;
+    closeMediaPreview();
+    if (typeof sendToRoom === "function") {
+      sendToRoom(snap, null, remoteMsg, true);
+    }
+  });
 }
 
 if (singerNameInput) {
@@ -2102,8 +2300,52 @@ function applyRoomSelection(nextRoomId) {
   lastAutoSkipKeySeen = "";
   autoSkipShownOnSeq = -1;
   currentActiveStageSeq = -1;
+  currentActiveDynSlot = -1;
   stageRetryInFlight = false;
   stageBrokenThumbUrl = "";
+  roomActiveListeners = 0;
+  roomVoteSkipThreshold = 0;
+  roomRepeatQueue = false;
+  roomDiscordNowPlaying = false;
+  roomSavedSetlists = [];
+  roomActivePoll = null;
+  roomRecentPlayed = [];
+  roomTransportState = {
+    seq: 0,
+    paused: false,
+    positionSec: 0,
+    updatedAtUnix: 0,
+    seekSeq: 0,
+    volume: -1,
+    durationSec: 0,
+    isLive: false
+  };
+  transportSeekDragging = false;
+  if (typeof stopStageTransportClock === "function") stopStageTransportClock();
+  if (typeof resetStageAmbientGlow === "function") resetStageAmbientGlow();
+  activeLyricsDynSlot = -1;
+  activeLyricsCues = [];
+  activeLyricsOpen = false;
+  activeLyricsCueIndex = -1;
+  if (nowPlayingLyricsPanel) nowPlayingLyricsPanel.classList.add("hidden");
+  if (nowPlayingLyricsBtn) {
+    nowPlayingLyricsBtn.classList.remove("is-open");
+    if (typeof nowPlayingLyricsBtn.setAttribute === "function") {
+      nowPlayingLyricsBtn.setAttribute("aria-expanded", "false");
+    }
+  }
+  if (hostSetlistMsg) {
+    hostSetlistMsg.className = "msg hidden";
+    hostSetlistMsg.textContent = "";
+  }
+  if (hostPollMsg) {
+    hostPollMsg.className = "msg hidden";
+    hostPollMsg.textContent = "";
+  }
+  if (typeof renderRoomPoll === "function") renderRoomPoll(null);
+  if (typeof renderHostSetlists === "function") renderHostSetlists();
+  if (typeof renderHostPollControls === "function") renderHostPollControls();
+  if (typeof renderQuickStartStrip === "function") renderQuickStartStrip();
   lastReactionSeq = -1;
   lastSeenPushToastSeq = -1;
   if (pushToastTimer) {

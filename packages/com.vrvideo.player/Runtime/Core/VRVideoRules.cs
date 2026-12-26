@@ -3017,5 +3017,85 @@ namespace VRVideo
             }
             return "COUNTDOWN: " + timeStr;
         }
+
+        // ---- v2.21.0 Spotify-Connect Two-Way Transport Helpers ----
+
+        /// <summary>
+        /// Computes the non-reversible 8-char hex room PIN verification tag for Web-Remote
+        /// transport updates (matches NS8 backend compute_room_pin_tag bit-for-bit).
+        /// </summary>
+        public static string ComputeTransportPinTag(int roomId, int transportSeq, string pin)
+        {
+            return ComputeRoomPinTag(roomId, transportSeq, pin);
+        }
+
+        /// <summary>
+        /// Sanitizes a remote transport master volume override from state.json.
+        /// Returns -1f for inherit/unset (negative, NaN, or Infinity), otherwise clamps to [0f, 1f].
+        /// </summary>
+        public static float ClampTransportVolume(float raw)
+        {
+            if (float.IsNaN(raw) || float.IsInfinity(raw) || raw < 0f)
+            {
+                return -1f;
+            }
+            if (raw > 1f)
+            {
+                return 1f;
+            }
+            return raw;
+        }
+
+        /// <summary>
+        /// Computes the target playback seek position (seconds) from Web-Remote state.json
+        /// transport fields, adding live elapsed playback time when not paused and clamping
+        /// cleanly against known finite track duration.
+        /// </summary>
+        public static float ComputeTransportTargetPosition(
+            float basePosSec,
+            double updatedAtUnix,
+            double serverNowUnix,
+            float localElapsedSec,
+            bool paused,
+            float maxDuration)
+        {
+            double target = (float.IsNaN(basePosSec) || float.IsInfinity(basePosSec) || basePosSec < 0f)
+                ? 0.0
+                : (double)basePosSec;
+
+            if (!paused &&
+                !double.IsNaN(updatedAtUnix) && !double.IsInfinity(updatedAtUnix) && updatedAtUnix > 0.0 &&
+                !double.IsNaN(serverNowUnix) && !double.IsInfinity(serverNowUnix) && serverNowUnix > 0.0)
+            {
+                double safeLocal = (float.IsNaN(localElapsedSec) || float.IsInfinity(localElapsedSec) || localElapsedSec < 0f)
+                    ? 0.0
+                    : (double)localElapsedSec;
+                double delta = (serverNowUnix - updatedAtUnix) + safeLocal;
+                if (delta > 0.0)
+                {
+                    target += delta;
+                }
+            }
+
+            if (target < 0.0)
+            {
+                target = 0.0;
+            }
+
+            if (!float.IsNaN(maxDuration) && !float.IsInfinity(maxDuration) && maxDuration > 0f)
+            {
+                double limit = maxDuration > 0.5f ? ((double)maxDuration - 0.25) : (double)maxDuration;
+                if (limit < 0.0)
+                {
+                    limit = 0.0;
+                }
+                if (target > limit)
+                {
+                    target = limit;
+                }
+            }
+
+            return (float)target;
+        }
     }
 }

@@ -167,6 +167,455 @@ function renderRoomLivePill(data) {
   }
 }
 
+// ---- Dynamic Ambient Cover-Glow (8x8 Canvas Color Sampler) ----
+function resetStageAmbientGlow() {
+  if (!nowPlayingCard) return;
+  if (nowPlayingCard.classList) nowPlayingCard.classList.remove("has-ambient-glow");
+  if (nowPlayingCard.style) {
+    try {
+      if (typeof nowPlayingCard.style.removeProperty === "function") {
+        nowPlayingCard.style.removeProperty("--stage-glow-rgb");
+      } else {
+        delete nowPlayingCard.style["--stage-glow-rgb"];
+      }
+    } catch (_rErr) {}
+  }
+}
+
+function sampleStageAmbientGlow(imgEl) {
+  if (!nowPlayingCard || !imgEl || typeof document === "undefined" || !document || typeof document.createElement !== "function") {
+    return;
+  }
+  try {
+    var canvas = document.createElement("canvas");
+    if (!canvas || typeof canvas.getContext !== "function") return;
+    canvas.width = 8;
+    canvas.height = 8;
+    var ctx = canvas.getContext("2d");
+    if (!ctx || typeof ctx.drawImage !== "function" || typeof ctx.getImageData !== "function") return;
+    ctx.drawImage(imgEl, 0, 0, 8, 8);
+    var imgData = ctx.getImageData(0, 0, 8, 8);
+    var pixels = imgData && imgData.data;
+    if (!pixels || pixels.length < 4) return;
+    var sumR = 0;
+    var sumG = 0;
+    var sumB = 0;
+    var sumW = 0;
+    for (var p = 0; p < pixels.length; p += 4) {
+      var a = pixels[p + 3];
+      if (a < 64) continue;
+      var r = pixels[p];
+      var g = pixels[p + 1];
+      var b = pixels[p + 2];
+      var maxC = Math.max(r, g, b);
+      var minC = Math.min(r, g, b);
+      var sat = maxC > 0 ? ((maxC - minC) / maxC) : 0;
+      var lum = (r + g + b) / 3;
+      var w = 0.25 + (sat * 1.6) + (lum > 35 && lum < 230 ? 0.45 : 0.05);
+      sumR += r * w;
+      sumG += g * w;
+      sumB += b * w;
+      sumW += w;
+    }
+    if (sumW <= 0) return;
+    var avgR = Math.max(24, Math.min(245, Math.round(sumR / sumW)));
+    var avgG = Math.max(24, Math.min(245, Math.round(sumG / sumW)));
+    var avgB = Math.max(24, Math.min(245, Math.round(sumB / sumW)));
+    var rgbVal = String(avgR) + ", " + String(avgG) + ", " + String(avgB);
+    if (nowPlayingCard.style) {
+      if (typeof nowPlayingCard.style.setProperty === "function") {
+        nowPlayingCard.style.setProperty("--stage-glow-rgb", rgbVal);
+      } else {
+        nowPlayingCard.style["--stage-glow-rgb"] = rgbVal;
+      }
+    }
+    if (nowPlayingCard.classList) nowPlayingCard.classList.add("has-ambient-glow");
+  } catch (_glowErr) {
+    resetStageAmbientGlow();
+  }
+}
+
+// ---- Spotify-Connect Live Transport Deck & Lyrics Sync ----
+function getLiveTransportPositionSec() {
+  var pos = Math.max(0, Number(roomTransportState.positionSec) || 0);
+  if (!roomTransportState.paused && roomTransportState.updatedAtUnix > 0) {
+    var nowUnix = (Date.now() + serverClockOffsetMs) / 1000;
+    var elapsed = Math.max(0, nowUnix - roomTransportState.updatedAtUnix);
+    pos += elapsed;
+  }
+  if (roomTransportState.durationSec > 0 && isFinite(roomTransportState.durationSec)) {
+    pos = Math.min(roomTransportState.durationSec, pos);
+  }
+  return Math.max(0, pos);
+}
+
+function normalizeLyricsCue(rawCue) {
+  if (!rawCue) return null;
+  var startT = 0;
+  var endT = 0;
+  var text = "";
+  if (Array.isArray(rawCue)) {
+    if (rawCue.length < 3) return null;
+    startT = Number(rawCue[0]);
+    endT = Number(rawCue[1]);
+    text = String(rawCue[2] || "").trim();
+  } else if (typeof rawCue === "object") {
+    startT = Number(rawCue.t !== undefined ? rawCue.t : rawCue.start);
+    if (rawCue.end !== undefined && isFinite(Number(rawCue.end))) {
+      endT = Number(rawCue.end);
+    } else if (rawCue.d !== undefined && isFinite(Number(rawCue.d)) && Number(rawCue.d) > 0) {
+      endT = (isFinite(startT) ? Math.max(0, startT) : 0) + Number(rawCue.d);
+    }
+    text = String(rawCue.text || "").trim();
+  } else {
+    return null;
+  }
+  if (!text) return null;
+  if (!isFinite(startT) || startT < 0) startT = 0;
+  if (!isFinite(endT) || endT < startT) endT = 0;
+  return { t: startT, end: endT, d: endT > startT ? (endT - startT) : 0, text: text };
+}
+
+function highlightActiveLyricsCue(currentSec) {
+  if (!activeLyricsOpen || !nowPlayingLyricsBody || !activeLyricsCues.length) return;
+  var sec = Math.max(0, Number(currentSec) || 0);
+  var matchedIdx = -1;
+  for (var i = 0; i < activeLyricsCues.length; i++) {
+    var cue = activeLyricsCues[i];
+    if (!cue) continue;
+    var startT = Math.max(0, Number(cue.t) || 0);
+    var explicitEnd = (typeof cue.end === "number" && isFinite(cue.end) && cue.end > startT) ? cue.end : 0;
+    var durT = Number(cue.d) || 0;
+    var nextT = (i + 1 < activeLyricsCues.length && activeLyricsCues[i + 1])
+      ? Math.max(startT, Number(activeLyricsCues[i + 1].t) || 0)
+      : (explicitEnd > 0 ? explicitEnd : (durT > 0 ? (startT + durT) : (startT + 8)));
+    var endT = explicitEnd > 0 ? explicitEnd : (durT > 0 ? Math.max(startT + durT, nextT) : nextT);
+    if (sec >= startT && sec < endT + 0.25) {
+      matchedIdx = i;
+      break;
+    }
+    if (sec >= startT) {
+      matchedIdx = i;
+    }
+  }
+  if (matchedIdx === activeLyricsCueIndex) return;
+  activeLyricsCueIndex = matchedIdx;
+  var rows = nowPlayingLyricsBody.children || [];
+  for (var r = 0; r < rows.length; r++) {
+    var isAct = r === matchedIdx;
+    if (rows[r] && rows[r].classList) {
+      rows[r].classList.toggle("is-active", isAct);
+    }
+    if (isAct && rows[r] && typeof rows[r].scrollIntoView === "function") {
+      try { rows[r].scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (_sErr) {}
+    }
+  }
+}
+
+function updateStageTransportDeckClock() {
+  var dur = Math.max(0, Number(roomTransportState.durationSec) || 0);
+  var isLive = Boolean(roomTransportState.isLive);
+  var cur = getLiveTransportPositionSec();
+  if (transportTimeCur) {
+    transportTimeCur.textContent = formatTransportTime(cur);
+  }
+  if (transportTimeDur) {
+    transportTimeDur.textContent = isLive ? "LIVE" : (dur > 0 ? formatTransportTime(dur) : "--:--");
+  }
+  if (transportSeekRange && !transportSeekDragging) {
+    var maxSec = dur > 0 ? Math.max(1, Math.floor(dur)) : 100;
+    if (typeof transportSeekRange.setAttribute === "function") {
+      transportSeekRange.setAttribute("max", String(maxSec));
+    }
+    transportSeekRange.max = String(maxSec);
+    transportSeekRange.value = dur > 0 ? String(Math.min(maxSec, Math.floor(cur))) : "0";
+  }
+  highlightActiveLyricsCue(cur);
+}
+
+function stopStageTransportClock() {
+  if (stageTransportClockTimer && typeof clearInterval === "function") {
+    clearInterval(stageTransportClockTimer);
+    stageTransportClockTimer = null;
+  }
+}
+
+function startStageTransportClock() {
+  stopStageTransportClock();
+  updateStageTransportDeckClock();
+  if (currentActiveStageSeq < 0 || roomTransportState.paused) return;
+  if (typeof setInterval === "function") {
+    stageTransportClockTimer = setInterval(function () {
+      if (currentActiveStageSeq < 0 || roomTransportState.paused) {
+        stopStageTransportClock();
+        return;
+      }
+      updateStageTransportDeckClock();
+    }, 1000);
+  }
+}
+
+function sendStageTransportCommand(cmdPayload, okToast) {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled) {
+    showPortalToast(t("errRoomsDisabled"), { kind: "err" });
+    return;
+  }
+  if (roomShutdown) {
+    showPortalToast(t("errRoomShutdown"), { kind: "err" });
+    return;
+  }
+  var body = Object.assign({ pin: getCleanPin() }, cmdPayload || {});
+  triggerHaptic(15);
+  fetch("/api/v1/rooms/" + roomId + "/transport", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (res.status >= 200 && res.status < 300) {
+        if (okToast) {
+          showPortalToast(okToast, { kind: "ok", durationMs: 2400 });
+        }
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        showPortalToast(extractErrorMsg(res.body, t("errTransportFallback", { status: res.status })), { kind: "err" });
+      }
+    })
+    .catch(function () {
+      showPortalToast(t("errTransportNetwork"), { kind: "err" });
+    });
+}
+
+function advanceRoomQueue(triggerBtn) {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled) {
+    showPortalToast(t("errRoomsDisabled"), { kind: "err" });
+    return;
+  }
+  if (roomShutdown) {
+    showPortalToast(t("errRoomShutdown"), { kind: "err" });
+    return;
+  }
+  if (triggerBtn) triggerBtn.disabled = true;
+  triggerHaptic(15);
+  fetch("/api/v1/rooms/" + roomId + "/advance", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (triggerBtn) triggerBtn.disabled = false;
+      if (res.status >= 200 && res.status < 300) {
+        showPortalToast(t("msgAdvanceDone"), { kind: "ok", durationMs: 2600 });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        showPortalToast(extractErrorMsg(res.body, t("errAdvanceFallback", { status: res.status })), { kind: "err" });
+      }
+    })
+    .catch(function () {
+      if (triggerBtn) triggerBtn.disabled = false;
+      showPortalToast(t("errAdvanceFallback", { status: 0 }), { kind: "err" });
+    });
+}
+
+function submitVoteToSkip(triggerBtn) {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled) {
+    showPortalToast(t("errRoomsDisabled"), { kind: "err" });
+    return;
+  }
+  if (roomShutdown) {
+    showPortalToast(t("errRoomShutdown"), { kind: "err" });
+    return;
+  }
+  if (triggerBtn) triggerBtn.disabled = true;
+  triggerHaptic(15);
+  fetch("/api/v1/rooms/" + roomId + "/skip-vote", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({})
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (triggerBtn) triggerBtn.disabled = false;
+      if (res.status >= 200 && res.status < 300 && res.body) {
+        var key = String(roomId) + ":" + String(currentActiveStageSeq);
+        votedSkipByRoomSeq[key] = Boolean(res.body.voted);
+        if (res.body.triggered) {
+          showPortalToast(t("msgVoteSkipTriggered"), { kind: "ok" });
+        } else {
+          showPortalToast(
+            t("msgVoteSkipUpdated", {
+              votes: Number(res.body.skipVotes || 0),
+              threshold: Number(res.body.threshold || roomVoteSkipThreshold || 2)
+            }),
+            { kind: "info" }
+          );
+        }
+        if (res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        showPortalToast(extractErrorMsg(res.body, t("errVoteSkipFallback", { status: res.status })), { kind: "err" });
+      }
+    })
+    .catch(function () {
+      if (triggerBtn) triggerBtn.disabled = false;
+      showPortalToast(t("errVoteSkipFallback", { status: 0 }), { kind: "err" });
+    });
+}
+
+function renderLyricsCues(cues) {
+  if (!nowPlayingLyricsBody) return;
+  clearNode(nowPlayingLyricsBody);
+  var rawList = Array.isArray(cues) ? cues : [];
+  var normalized = [];
+  for (var k = 0; k < rawList.length; k++) {
+    var normCue = normalizeLyricsCue(rawList[k]);
+    if (normCue) normalized.push(normCue);
+  }
+  activeLyricsCues = normalized;
+  activeLyricsCueIndex = -1;
+  if (!activeLyricsCues.length) {
+    var emptyEl = document.createElement("div");
+    emptyEl.className = "lyrics-empty";
+    emptyEl.textContent = t("lyricsEmptyUnavailable");
+    nowPlayingLyricsBody.appendChild(emptyEl);
+    return;
+  }
+  for (var i = 0; i < activeLyricsCues.length; i++) {
+    (function (cue) {
+      var cueT = cue.t;
+      var row = document.createElement("div");
+      row.className = "lyrics-cue-row";
+      row.setAttribute("data-cue-t", String(cueT));
+      if (cue.end > cueT) {
+        row.setAttribute("data-cue-end", String(cue.end));
+      }
+      var timeSpan = document.createElement("span");
+      timeSpan.className = "lyrics-cue-time";
+      timeSpan.textContent = formatTransportTime(cueT);
+      row.appendChild(timeSpan);
+      var txtSpan = document.createElement("span");
+      txtSpan.className = "lyrics-cue-text";
+      txtSpan.textContent = cue.text;
+      row.appendChild(txtSpan);
+      row.addEventListener("click", function () {
+        var locked = roomHostOnlyControl && getCleanPin().length < 4;
+        if (!isRoomControlBlocked() && !locked) {
+          sendStageTransportCommand({ action: "seek", positionSec: cueT });
+        }
+      });
+      nowPlayingLyricsBody.appendChild(row);
+    })(activeLyricsCues[i]);
+  }
+  highlightActiveLyricsCue(getLiveTransportPositionSec());
+}
+
+function loadStageLyrics(dynSlot, lang) {
+  if (!nowPlayingLyricsBody) return;
+  if (typeof dynSlot !== "number" || dynSlot < 0) {
+    renderLyricsCues([]);
+    return;
+  }
+  activeLyricsDynSlot = dynSlot;
+  var reqSeq = ++lyricsFetchSeq;
+  clearNode(nowPlayingLyricsBody);
+  var loadingEl = document.createElement("div");
+  loadingEl.className = "lyrics-empty";
+  loadingEl.textContent = t("lyricsLoading");
+  nowPlayingLyricsBody.appendChild(loadingEl);
+
+  var chosenLang = String(lang || (lyricsLangSelect && lyricsLangSelect.value) || "auto").trim() || "auto";
+  fetch("/api/v1/dyn/subs/" + encodeURIComponent(String(dynSlot)) + ".json?lang=" + encodeURIComponent(chosenLang), { cache: "no-store" })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (reqSeq !== lyricsFetchSeq) return;
+      if (res.status >= 200 && res.status < 300 && res.body && Array.isArray(res.body.cues) && res.body.cues.length > 0) {
+        renderLyricsCues(res.body.cues);
+      } else {
+        renderLyricsCues([]);
+      }
+    })
+    .catch(function () {
+      if (reqSeq !== lyricsFetchSeq) return;
+      renderLyricsCues([]);
+    });
+}
+
+if (transportRestartBtn) {
+  transportRestartBtn.addEventListener("click", function () {
+    sendStageTransportCommand({ action: "restart" }, t("stageTransportSent", { action: "RESTART" }));
+  });
+}
+if (transportPlayPauseBtn) {
+  transportPlayPauseBtn.addEventListener("click", function () {
+    sendStageTransportCommand({ action: "toggle" });
+  });
+}
+if (transportNextBtn) {
+  transportNextBtn.addEventListener("click", function () {
+    advanceRoomQueue(transportNextBtn);
+  });
+}
+if (transportSeekRange) {
+  transportSeekRange.addEventListener("input", function () {
+    transportSeekDragging = true;
+    var targetPos = Math.max(0, Number(transportSeekRange.value) || 0);
+    if (transportTimeCur) transportTimeCur.textContent = formatTransportTime(targetPos);
+  });
+  transportSeekRange.addEventListener("change", function () {
+    transportSeekDragging = false;
+    var targetPos = Math.max(0, Number(transportSeekRange.value) || 0);
+    sendStageTransportCommand({ action: "seek", positionSec: targetPos });
+  });
+}
+if (transportVolumeRange) {
+  transportVolumeRange.addEventListener("change", function () {
+    var pct = Math.max(0, Math.min(100, Number(transportVolumeRange.value) || 0));
+    var vol = Math.round(pct) / 100;
+    sendStageTransportCommand({ action: "volume", volume: vol });
+  });
+}
+if (voteSkipBtn) {
+  voteSkipBtn.addEventListener("click", function () {
+    submitVoteToSkip(voteSkipBtn);
+  });
+}
+if (nowPlayingLyricsBtn) {
+  nowPlayingLyricsBtn.addEventListener("click", function () {
+    activeLyricsOpen = !activeLyricsOpen;
+    if (nowPlayingLyricsPanel) nowPlayingLyricsPanel.classList.toggle("hidden", !activeLyricsOpen);
+    nowPlayingLyricsBtn.classList.toggle("is-open", activeLyricsOpen);
+    if (typeof nowPlayingLyricsBtn.setAttribute === "function") {
+      nowPlayingLyricsBtn.setAttribute("aria-expanded", activeLyricsOpen ? "true" : "false");
+    }
+    if (activeLyricsOpen && currentActiveDynSlot >= 0) {
+      loadStageLyrics(currentActiveDynSlot, lyricsLangSelect ? lyricsLangSelect.value : "auto");
+    }
+  });
+}
+if (lyricsLangSelect) {
+  lyricsLangSelect.addEventListener("change", function () {
+    if (activeLyricsOpen && currentActiveDynSlot >= 0) {
+      loadStageLyrics(currentActiveDynSlot, lyricsLangSelect.value);
+    }
+  });
+}
+
 function renderNowPlayingStage(data) {
   var items = Array.isArray(data && data.items) ? data.items : [];
   var activeItem = null;
@@ -180,10 +629,14 @@ function renderNowPlayingStage(data) {
     activeItem = items[0];
   }
 
+  var prevDynSlot = currentActiveDynSlot;
   currentActiveStageSeq = activeItem
     ? ((typeof activeItem.seq === "number")
       ? activeItem.seq
       : (typeof activeItem.slot === "number" ? activeItem.slot : -1))
+    : -1;
+  currentActiveDynSlot = (activeItem && typeof activeItem.dynSlot === "number" && activeItem.dynSlot >= 0)
+    ? activeItem.dynSlot
     : -1;
 
   var activeStatus = activeItem ? String(activeItem.playbackStatus || "ready").toLowerCase() : "ready";
@@ -204,12 +657,16 @@ function renderNowPlayingStage(data) {
         nowPlayingThumbImg.classList.remove("hidden");
       } else {
         nowPlayingThumbImg.classList.add("hidden");
+        resetStageAmbientGlow();
       }
     } else {
       stageBrokenThumbUrl = "";
       setPreviewImgSrc(nowPlayingThumbImg, "");
       nowPlayingThumbImg.classList.add("hidden");
+      resetStageAmbientGlow();
     }
+  } else if (!activeItem) {
+    resetStageAmbientGlow();
   }
   if (nowPlayingTitle) {
     if (activeItem) {
@@ -284,6 +741,115 @@ function renderNowPlayingStage(data) {
       }
     }
   }
+
+  // Dedication strip inside Now Playing Card
+  if (nowPlayingDedication) {
+    var dedText = activeItem ? String(activeItem.dedication || "").trim() : "";
+    if (dedText) {
+      nowPlayingDedication.textContent = "\uD83D\uDC8C " + dedText;
+      nowPlayingDedication.classList.remove("hidden");
+    } else {
+      nowPlayingDedication.textContent = "";
+      nowPlayingDedication.classList.add("hidden");
+    }
+  }
+
+  var lockedByHostMode = roomHostOnlyControl && getCleanPin().length < 4;
+
+  // Spotify-Connect Transport Deck
+  var hasActiveTrack = Boolean(activeItem);
+  var activeMt = activeItem ? String(activeItem.mediaType || "video").toLowerCase() : "video";
+  roomTransportState.durationSec = activeItem ? Math.max(0, Number(activeItem.duration || 0) || 0) : 0;
+  roomTransportState.isLive = activeMt === "live";
+  if (data && typeof data === "object") {
+    if (typeof data.transportSeq === "number" && isFinite(data.transportSeq)) {
+      roomTransportState.seq = Math.max(0, Math.floor(data.transportSeq));
+    }
+    if (typeof data.transportPaused === "boolean") {
+      roomTransportState.paused = data.transportPaused;
+    } else if (Object.prototype.hasOwnProperty.call(data, "playbackTransport")) {
+      roomTransportState.paused = String(data.playbackTransport || "").toLowerCase() === "paused";
+    }
+    if (typeof data.transportPositionSec === "number" && isFinite(data.transportPositionSec)) {
+      roomTransportState.positionSec = Math.max(0, data.transportPositionSec);
+    }
+    if (typeof data.transportUpdatedAtUnix === "number" && isFinite(data.transportUpdatedAtUnix)) {
+      roomTransportState.updatedAtUnix = Math.max(0, data.transportUpdatedAtUnix);
+    }
+    if (typeof data.transportSeekSeq === "number" && isFinite(data.transportSeekSeq)) {
+      roomTransportState.seekSeq = Math.max(0, Math.floor(data.transportSeekSeq));
+    }
+    if (typeof data.transportVolume === "number" && isFinite(data.transportVolume)) {
+      roomTransportState.volume = data.transportVolume;
+    }
+  }
+  if (stageTransportDeck) {
+    stageTransportDeck.classList.toggle("hidden", !hasActiveTrack);
+  }
+  var transportLocked = !hasActiveTrack || isRoomControlBlocked() || lockedByHostMode;
+  if (transportRestartBtn) transportRestartBtn.disabled = transportLocked;
+  if (transportPlayPauseBtn) {
+    transportPlayPauseBtn.disabled = transportLocked;
+    transportPlayPauseBtn.textContent = roomTransportState.paused ? "\u25B6" : "\u23F8";
+    if (typeof transportPlayPauseBtn.setAttribute === "function") {
+      transportPlayPauseBtn.setAttribute("aria-pressed", roomTransportState.paused ? "true" : "false");
+    }
+  }
+  if (transportNextBtn) transportNextBtn.disabled = transportLocked;
+  if (transportSeekRange) {
+    transportSeekRange.disabled = transportLocked || roomTransportState.isLive || roomTransportState.durationSec <= 0;
+  }
+  if (transportVolumeRange) {
+    transportVolumeRange.disabled = transportLocked;
+    if (!document.activeElement || document.activeElement !== transportVolumeRange) {
+      var volPct = (roomTransportState.volume >= 0 && roomTransportState.volume <= 1)
+        ? Math.round(roomTransportState.volume * 100)
+        : 100;
+      transportVolumeRange.value = String(volPct);
+    }
+  }
+  if (voteSkipBtn) {
+    var showVoteSkip = Boolean(hasActiveTrack && roomVoteSkipThreshold >= 2);
+    voteSkipBtn.classList.toggle("hidden", !showVoteSkip);
+    if (showVoteSkip) {
+      var skipVotesCount = Math.max(0, Math.floor(Number(activeItem.skipVotes || 0) || 0));
+      var skipKey = String(getSelectedRoom()) + ":" + String(currentActiveStageSeq);
+      voteSkipBtn.textContent = "\uD83D\uDC4E " + t("btnVoteSkipCount", {
+        votes: skipVotesCount,
+        threshold: roomVoteSkipThreshold
+      });
+      voteSkipBtn.classList.toggle("voted", Boolean(votedSkipByRoomSeq[skipKey]));
+      voteSkipBtn.disabled = isRoomControlBlocked();
+    }
+  }
+  if (nowPlayingLyricsBtn) {
+    var canShowLyrics = Boolean(hasActiveTrack && currentActiveDynSlot >= 0);
+    nowPlayingLyricsBtn.classList.toggle("hidden", !canShowLyrics);
+    nowPlayingLyricsBtn.classList.toggle("has-subs", Boolean(activeItem && activeItem.hasSubtitles));
+    nowPlayingLyricsBtn.disabled = !canShowLyrics;
+  }
+  if (!hasActiveTrack || currentActiveDynSlot < 0) {
+    activeLyricsDynSlot = -1;
+    activeLyricsCues = [];
+    activeLyricsOpen = false;
+    activeLyricsCueIndex = -1;
+    if (nowPlayingLyricsPanel) nowPlayingLyricsPanel.classList.add("hidden");
+    if (nowPlayingLyricsBtn) {
+      nowPlayingLyricsBtn.classList.remove("is-open");
+      if (typeof nowPlayingLyricsBtn.setAttribute === "function") {
+        nowPlayingLyricsBtn.setAttribute("aria-expanded", "false");
+      }
+    }
+  } else if (activeLyricsOpen && currentActiveDynSlot !== prevDynSlot) {
+    loadStageLyrics(currentActiveDynSlot, lyricsLangSelect ? lyricsLangSelect.value : "auto");
+  }
+  if (hasActiveTrack) {
+    startStageTransportClock();
+  } else {
+    stopStageTransportClock();
+    updateStageTransportDeckClock();
+  }
+
   if (nowPlayingChaptersWrap) {
     clearNode(nowPlayingChaptersWrap);
     var chapters = (activeItem && Array.isArray(activeItem.chapters)) ? activeItem.chapters : [];
@@ -306,11 +872,20 @@ function renderNowPlayingStage(data) {
       var chList = document.createElement("div");
       chList.className = "now-playing-chapters-list";
       for (var cj = 0; cj < validChapters.length; cj++) {
-        var chip = document.createElement("span");
-        chip.className = "chapter-chip";
-        var tStr = formatChapterTime(validChapters[cj].t);
-        chip.textContent = validChapters[cj].title ? (tStr + " " + validChapters[cj].title) : tStr;
-        chList.appendChild(chip);
+        (function (chapterObj) {
+          var chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "chapter-chip";
+          chip.setAttribute("data-chapter-t", String(chapterObj.t));
+          var tStr = formatChapterTime(chapterObj.t);
+          chip.textContent = chapterObj.title ? (tStr + " " + chapterObj.title) : tStr;
+          chip.title = t("chapterSeekTitle", { time: tStr });
+          chip.disabled = transportLocked;
+          chip.addEventListener("click", function () {
+            sendStageTransportCommand({ action: "seek", positionSec: chapterObj.t });
+          });
+          chList.appendChild(chip);
+        })(validChapters[cj]);
       }
       nowPlayingChaptersWrap.appendChild(chList);
       nowPlayingChaptersWrap.classList.remove("hidden");
@@ -318,7 +893,6 @@ function renderNowPlayingStage(data) {
       nowPlayingChaptersWrap.classList.add("hidden");
     }
   }
-  var lockedByHostMode = roomHostOnlyControl && getCleanPin().length < 4;
   var disableStageActions = !isStageError || isRoomControlBlocked() || currentActiveStageSeq < 0 || lockedByHostMode;
   if (nowPlayingErrorBanner) {
     nowPlayingErrorBanner.classList.toggle("hidden", !isStageError);
@@ -357,10 +931,14 @@ function renderNowPlayingStage(data) {
 }
 
 if (nowPlayingThumbImg) {
+  nowPlayingThumbImg.addEventListener("load", function () {
+    sampleStageAmbientGlow(nowPlayingThumbImg);
+  });
   nowPlayingThumbImg.addEventListener("error", function () {
     var failedSrc = (nowPlayingThumbImg.getAttribute && nowPlayingThumbImg.getAttribute("data-preview-src")) || nowPlayingThumbImg.src || "";
     if (failedSrc) stageBrokenThumbUrl = failedSrc;
     nowPlayingThumbImg.classList.add("hidden");
+    resetStageAmbientGlow();
   });
 }
 
@@ -466,7 +1044,53 @@ function translateReactionLabel(kind) {
   return t("reactApplause");
 }
 
+function reactionEmojiChar(kind) {
+  var k = String(kind || "").toLowerCase();
+  if (k === "heart") return "\u2764\uFE0F";
+  if (k === "star") return "\u2B50";
+  if (k === "fire") return "\uD83D\uDD25";
+  if (k === "cheer") return "\uD83C\uDF89";
+  return "\uD83D\uDC4F";
+}
+
+function spawnFloatingReactions(kind) {
+  if (!floatingReactionsLayer) return;
+  try {
+    if (typeof window !== "undefined" && window && typeof window.matchMedia === "function") {
+      var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+      if (mq && mq.matches) return;
+    }
+  } catch (_mqErr) {}
+  var glyph = reactionEmojiChar(kind);
+  var offsets = [22, 40, 62, 78];
+  var drifts = [-18, 14, -12, 20];
+  for (var i = 0; i < 4; i++) {
+    (function (idx) {
+      var particle = document.createElement("span");
+      particle.className = "floating-emoji";
+      particle.textContent = glyph;
+      if (particle.style) {
+        particle.style.left = String(offsets[idx]) + "%";
+        particle.style.animationDelay = String(idx * 95) + "ms";
+        particle.style.animationDuration = String(2100 + idx * 180) + "ms";
+        if (typeof particle.style.setProperty === "function") {
+          particle.style.setProperty("--drift-x", String(drifts[idx]) + "px");
+        }
+      }
+      floatingReactionsLayer.appendChild(particle);
+      if (typeof setTimeout === "function") {
+        setTimeout(function () {
+          if (particle.parentNode && typeof particle.parentNode.removeChild === "function") {
+            particle.parentNode.removeChild(particle);
+          }
+        }, 3200);
+      }
+    })(i);
+  }
+}
+
 function showReactionBurst(kind, byName) {
+  spawnFloatingReactions(kind);
   if (!reactionBurstBanner) return;
   var label = translateReactionLabel(kind);
   var sender = String(byName || "").trim() || t("hostRoleGuest");
@@ -480,6 +1104,226 @@ function showReactionBurst(kind, byName) {
       if (reactionBurstBanner) reactionBurstBanner.classList.add("hidden");
     }, 4500);
   }
+}
+
+// ---- Live Audience Quick Poll Card ----
+function submitPollVote(optionIndex, triggerBtn) {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled || roomShutdown) return;
+  if (triggerBtn) triggerBtn.disabled = true;
+  triggerHaptic(15);
+  fetch("/api/v1/rooms/" + roomId + "/poll/vote", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ optionIndex: Number(optionIndex) || 0 })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (triggerBtn) triggerBtn.disabled = false;
+      if (res.status >= 200 && res.status < 300) {
+        var pollObj = (res.body && res.body.poll) || roomActivePoll;
+        var pId = (pollObj && pollObj.id) ? String(pollObj.id) : "active";
+        votedPollByRoom[roomId] = pId + ":" + String(optionIndex);
+        if (roomPollMsg) {
+          roomPollMsg.className = "msg ok";
+          roomPollMsg.classList.remove("hidden");
+          roomPollMsg.textContent = t("msgPollVoted");
+        }
+        showPortalToast(t("msgPollVoted"), { kind: "ok", durationMs: 2400 });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else if (res.body && res.body.poll) {
+          roomActivePoll = res.body.poll;
+          renderRoomPoll(roomActivePoll);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        var errTxt = extractErrorMsg(res.body, t("errPollVoteFallback", { status: res.status }));
+        if (roomPollMsg) {
+          roomPollMsg.className = "msg err";
+          roomPollMsg.classList.remove("hidden");
+          roomPollMsg.textContent = errTxt;
+        }
+        showPortalToast(errTxt, { kind: "err" });
+      }
+    })
+    .catch(function () {
+      if (triggerBtn) triggerBtn.disabled = false;
+      showPortalToast(t("errPollVoteFallback", { status: 0 }), { kind: "err" });
+    });
+}
+
+function renderRoomPoll(pollData) {
+  if (!roomPollCard) return;
+  if (!pollData || typeof pollData !== "object" || !pollData.question || !Array.isArray(pollData.options) || !pollData.options.length) {
+    roomPollCard.classList.add("hidden");
+    if (roomPollOptions) clearNode(roomPollOptions);
+    if (roomPollMsg) {
+      roomPollMsg.className = "msg hidden";
+      roomPollMsg.textContent = "";
+    }
+    return;
+  }
+  roomPollCard.classList.remove("hidden");
+  var totalVotes = Math.max(0, Math.floor(Number(pollData.totalVotes || 0) || 0));
+  if (roomPollQuestion) roomPollQuestion.textContent = String(pollData.question);
+  if (roomPollTotal) roomPollTotal.textContent = t("pollTotalVotes", { count: totalVotes });
+  if (!roomPollOptions) return;
+  clearNode(roomPollOptions);
+  var curRoomId = getSelectedRoom();
+  var pollIdStr = String(pollData.id || "active");
+  for (var i = 0; i < pollData.options.length; i++) {
+    (function (opt, fallbackIdx) {
+      if (!opt || typeof opt !== "object") return;
+      var optIdx = typeof opt.index === "number" ? opt.index : fallbackIdx;
+      var optLabel = String(opt.label || "").trim();
+      var optVotes = Math.max(0, Math.floor(Number(opt.votes || 0) || 0));
+      var pct = totalVotes > 0 ? Math.round((optVotes / totalVotes) * 100) : 0;
+      var isChosen = votedPollByRoom[curRoomId] === (pollIdStr + ":" + String(optIdx));
+
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "poll-option-btn" + (isChosen ? " is-voted" : "");
+      btn.setAttribute("data-role", "poll-vote-option");
+      btn.setAttribute("data-poll-index", String(optIdx));
+      btn.disabled = isRoomControlBlocked();
+
+      var fill = document.createElement("span");
+      fill.className = "poll-option-fill";
+      if (fill.style) fill.style.width = String(pct) + "%";
+      btn.appendChild(fill);
+
+      var row = document.createElement("span");
+      row.className = "poll-option-row";
+      var lbl = document.createElement("span");
+      lbl.className = "poll-option-label";
+      lbl.textContent = optLabel;
+      row.appendChild(lbl);
+      var stat = document.createElement("span");
+      stat.className = "poll-option-stat";
+      stat.textContent = String(pct) + "% (" + String(optVotes) + ")";
+      row.appendChild(stat);
+      btn.appendChild(row);
+
+      btn.addEventListener("click", function () {
+        submitPollVote(optIdx, btn);
+      });
+      roomPollOptions.appendChild(btn);
+    })(pollData.options[i], i);
+  }
+}
+
+// ---- Shuffle Queue & Clear Broken Tracks ----
+function shuffleRoomQueue(triggerBtn) {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled) {
+    showPortalToast(t("errRoomsDisabled"), { kind: "err" });
+    return;
+  }
+  if (roomShutdown) {
+    showPortalToast(t("errRoomShutdown"), { kind: "err" });
+    return;
+  }
+  if (triggerBtn) triggerBtn.disabled = true;
+  triggerHaptic(15);
+  fetch("/api/v1/rooms/" + roomId + "/shuffle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (triggerBtn) triggerBtn.disabled = false;
+      if (res.status >= 200 && res.status < 300) {
+        var count = (res.body && typeof res.body.shuffled === "number") ? res.body.shuffled : 0;
+        var okTxt = t("msgQueueShuffled", { count: count });
+        if (pinActionMsg) {
+          pinActionMsg.className = "msg ok";
+          pinActionMsg.classList.remove("hidden");
+          pinActionMsg.textContent = okTxt;
+        }
+        showPortalToast(okTxt, { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        var errTxt = extractErrorMsg(res.body, t("errQueueShuffleFallback", { status: res.status }));
+        if (pinActionMsg) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.classList.remove("hidden");
+          pinActionMsg.textContent = errTxt;
+        }
+        showPortalToast(errTxt, { kind: "err" });
+      }
+    })
+    .catch(function () {
+      if (triggerBtn) triggerBtn.disabled = false;
+      showPortalToast(t("errQueueShuffleFallback", { status: 0 }), { kind: "err" });
+    });
+}
+
+function clearRoomErrorItems(triggerBtn) {
+  var roomId = getSelectedRoom();
+  if (!roomsEnabled) {
+    showPortalToast(t("errRoomsDisabled"), { kind: "err" });
+    return;
+  }
+  if (roomShutdown) {
+    showPortalToast(t("errRoomShutdown"), { kind: "err" });
+    return;
+  }
+  if (triggerBtn) triggerBtn.disabled = true;
+  triggerHaptic(15);
+  fetch("/api/v1/rooms/" + roomId + "/clear-errors", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (triggerBtn) triggerBtn.disabled = false;
+      if (res.status >= 200 && res.status < 300) {
+        var removed = (res.body && typeof res.body.removed === "number") ? res.body.removed : 0;
+        var okTxt = t("msgErrorsCleared", { count: removed });
+        if (pinActionMsg) {
+          pinActionMsg.className = "msg ok";
+          pinActionMsg.classList.remove("hidden");
+          pinActionMsg.textContent = okTxt;
+        }
+        showPortalToast(okTxt, { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          loadRoomState();
+        }
+      } else {
+        var errTxt = extractErrorMsg(res.body, t("errClearErrorsFallback", { status: res.status }));
+        if (pinActionMsg) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.classList.remove("hidden");
+          pinActionMsg.textContent = errTxt;
+        }
+        showPortalToast(errTxt, { kind: "err" });
+      }
+    })
+    .catch(function () {
+      if (triggerBtn) triggerBtn.disabled = false;
+      showPortalToast(t("errClearErrorsFallback", { status: 0 }), { kind: "err" });
+    });
+}
+
+if (shuffleQueueBtn) {
+  shuffleQueueBtn.addEventListener("click", function () {
+    shuffleRoomQueue(shuffleQueueBtn);
+  });
+}
+if (clearErrorItemsBtn) {
+  clearErrorItemsBtn.addEventListener("click", function () {
+    clearRoomErrorItems(clearErrorItemsBtn);
+  });
 }
 
 function renderReactionsState() {
@@ -858,9 +1702,21 @@ function buildRoomStateFingerprint(data) {
       String(it.errorMessage || ""),
       it.hasThumbnail ? 1 : 0,
       typeof it.dynSlot === "number" ? it.dynSlot : -1,
-      (it.chapters && it.chapters.length) || 0
+      (it.chapters && it.chapters.length) || 0,
+      String(it.dedication || ""),
+      Number(it.skipVotes || 0) || 0,
+      Number(it.duration || 0) || 0,
+      it.hasSubtitles ? 1 : 0
     ].join(":"));
   }
+  var pollObj = data.activePoll && typeof data.activePoll === "object" ? data.activePoll : null;
+  var pollSig = pollObj
+    ? (String(pollObj.id || "") + ":" + String(pollObj.totalVotes || 0) + ":" + (Array.isArray(pollObj.options) ? pollObj.options.map(function (o) { return String((o && o.votes) || 0); }).join(",") : ""))
+    : "";
+  var setlistSig = Array.isArray(data.savedSetlists)
+    ? data.savedSetlists.map(function (s) { return String((s && s.id) || "") + ":" + String((s && s.count) || 0); }).join(",")
+    : "";
+  var recentArr = Array.isArray(data.recentPlayed) ? data.recentPlayed : [];
   return JSON.stringify({
     r: data.revision || 0,
     ds: data.displaySeq || 0,
@@ -882,6 +1738,19 @@ function buildRoomStateFingerprint(data) {
     gm: data.guestMaxItems || 2,
     re: data.reactionsEnabled !== false,
     gd: data.guestDspAllowed !== false,
+    alst: Number(data.activeListeners || 0) || 0,
+    vst: Number(data.voteSkipThreshold || 0) || 0,
+    rq: Boolean(data.repeatQueue),
+    dnp: Boolean(data.discordNotifyNowPlaying),
+    ssl: setlistSig,
+    apoll: pollSig,
+    rcnt: recentArr.length,
+    tseq: Number(data.transportSeq || 0) || 0,
+    tpsd: Boolean(data.transportPaused),
+    tpos: Math.floor(Number(data.transportPositionSec || 0) || 0),
+    tupd: Math.floor(Number(data.transportUpdatedAtUnix || 0) || 0),
+    tssk: Number(data.transportSeekSeq || 0) || 0,
+    tvol: typeof data.transportVolume === "number" ? Math.round(data.transportVolume * 100) : -100,
     bm: data.brandingMode || "",
     bl: data.brandingLayout || "",
     bv: data.brandingVersion || "",
@@ -938,18 +1807,47 @@ function renderRoomQueue(data, opts) {
   roomLastAutoSkipAt = String((data && data.lastAutoSkipAt) || "").trim();
   roomReactionsEnabled = !data || data.reactionsEnabled !== false;
   roomGuestDspAllowed = !data || data.guestDspAllowed !== false;
+  roomActiveListeners = (data && typeof data.activeListeners === "number" && isFinite(data.activeListeners))
+    ? Math.max(0, Math.floor(data.activeListeners))
+    : 0;
+  roomVoteSkipThreshold = (data && typeof data.voteSkipThreshold === "number" && isFinite(data.voteSkipThreshold))
+    ? Math.max(0, Math.floor(data.voteSkipThreshold))
+    : 0;
+  roomRepeatQueue = Boolean(data && data.repeatQueue);
+  roomDiscordNowPlaying = Boolean(data && data.discordNotifyNowPlaying);
+  roomSavedSetlists = Array.isArray(data && data.savedSetlists) ? data.savedSetlists : [];
+  roomActivePoll = (data && data.activePoll && typeof data.activePoll === "object") ? data.activePoll : null;
+  roomRecentPlayed = Array.isArray(data && data.recentPlayed) ? data.recentPlayed : [];
+  if (data && typeof data.serverNowUnix === "number" && isFinite(data.serverNowUnix) && data.serverNowUnix > 0) {
+    serverClockOffsetMs = (data.serverNowUnix * 1000) - Date.now();
+  }
 
   if (reactionsEnabledToggle) reactionsEnabledToggle.checked = roomReactionsEnabled;
   if (guestDspAllowedToggle) guestDspAllowedToggle.checked = roomGuestDspAllowed;
 
+  if (roomListenersPill) {
+    if (roomActiveListeners > 0) {
+      roomListenersPill.textContent = "\uD83D\uDC65 " + t("roomListenersLive", { count: roomActiveListeners });
+      roomListenersPill.classList.remove("hidden");
+    } else {
+      roomListenersPill.textContent = "";
+      roomListenersPill.classList.add("hidden");
+    }
+  }
   if (roomHostBadge) roomHostBadge.classList.toggle("hidden", !roomHostOnlyControl);
   if (roomEventSyncBadge) roomEventSyncBadge.classList.toggle("hidden", !roomEventSyncEnabled);
   if (roomUpvoteBadge) roomUpvoteBadge.classList.toggle("hidden", !roomUpvoteQueueEnabled);
   if (roomAutoSkipBadge) roomAutoSkipBadge.classList.toggle("hidden", !roomAutoSkipOnError);
+  if (roomRepeatBadge) roomRepeatBadge.classList.toggle("hidden", !roomRepeatQueue);
   if (hostOnlyToggle) hostOnlyToggle.checked = roomHostOnlyControl;
   if (eventSyncToggle) eventSyncToggle.checked = roomEventSyncEnabled;
   if (upvoteQueueToggle) upvoteQueueToggle.checked = roomUpvoteQueueEnabled;
   if (roomAutoSkipToggle) roomAutoSkipToggle.checked = roomAutoSkipOnError;
+  if (roomRepeatQueueToggle) roomRepeatQueueToggle.checked = roomRepeatQueue;
+  if (roomDiscordNowPlayingToggle) roomDiscordNowPlayingToggle.checked = roomDiscordNowPlaying;
+  if (roomVoteSkipSelect && (!document.activeElement || document.activeElement !== roomVoteSkipSelect)) {
+    roomVoteSkipSelect.value = String(roomVoteSkipThreshold || 0);
+  }
   if (guestMaxInput && (!document.activeElement || document.activeElement !== guestMaxInput)) {
     var gm = Number(data && data.guestMaxItems);
     guestMaxInput.value = String((!isNaN(gm) && gm >= 1 && gm <= 16) ? Math.floor(gm) : 2);
@@ -1033,6 +1931,10 @@ function renderRoomQueue(data, opts) {
   renderRoomLivePill(data);
   renderNowPlayingStage(data);
   renderReactionsState();
+  renderRoomPoll(roomActivePoll);
+  if (typeof renderQuickStartStrip === "function") renderQuickStartStrip();
+  if (typeof renderHostSetlists === "function") renderHostSetlists();
+  if (typeof renderHostPollControls === "function") renderHostPollControls();
   applyMaintenanceFromPayload(data);
   renderMaintenanceBanner();
   renderRoomShutdownState();
@@ -1045,6 +1947,41 @@ function renderRoomQueue(data, opts) {
     if (radioTabLoaded && typeof renderRadioStations === "function") renderRadioStations();
     renderPersonalLibrary();
     if (typeof renderItems === "function") renderItems();
+  }
+  var totalQueueDurSec = 0;
+  var knownDurCount = 0;
+  var errorItemCount = 0;
+  for (var qi = 0; qi < items.length; qi++) {
+    var qIt = items[qi];
+    if (!qIt || typeof qIt !== "object") continue;
+    var qDur = Number(qIt.duration || 0) || 0;
+    if (qDur > 0 && isFinite(qDur)) {
+      totalQueueDurSec += qDur;
+      knownDurCount += 1;
+    }
+    if (String(qIt.playbackStatus || "ready").toLowerCase() === "error") {
+      errorItemCount += 1;
+    }
+  }
+  var lockedByHostHead = roomHostOnlyControl && getCleanPin().length < 4;
+  if (roomQueueDuration) {
+    if (knownDurCount > 0 && totalQueueDurSec > 0) {
+      var totalMins = Math.max(1, Math.round(totalQueueDurSec / 60));
+      roomQueueDuration.textContent = items.length === 1
+        ? t("queueTotalDurationOne", { mins: totalMins })
+        : t("queueTotalDurationMany", { count: items.length, mins: totalMins });
+      roomQueueDuration.classList.remove("hidden");
+    } else {
+      roomQueueDuration.textContent = "";
+      roomQueueDuration.classList.add("hidden");
+    }
+  }
+  if (shuffleQueueBtn) {
+    shuffleQueueBtn.disabled = isRoomControlBlocked() || lockedByHostHead || items.length < 2;
+  }
+  if (clearErrorItemsBtn) {
+    clearErrorItemsBtn.classList.toggle("hidden", errorItemCount < 1);
+    clearErrorItemsBtn.disabled = isRoomControlBlocked() || lockedByHostHead || errorItemCount < 1;
   }
   if (clearRoomBtn) {
     clearRoomBtn.disabled = isRoomControlBlocked() || !items.length;
@@ -1074,10 +2011,19 @@ function renderRoomQueue(data, opts) {
 
   var shown = items.slice(0, 16);
   var lockedByHostMode = roomHostOnlyControl && getCleanPin().length < 4;
+  var cumWaitSec = 0;
+  var activeElapsedSec = getLiveTransportPositionSec();
   shown.forEach(function (it, idx) {
     var itemStatus = String(it.playbackStatus || "ready").toLowerCase();
     var isItemError = itemStatus === "error";
     var isItemPending = itemStatus === "pending";
+    var itemDurSec = Math.max(0, Number(it.duration || 0) || 0);
+    var etaSecForRow = idx > 0 ? cumWaitSec : 0;
+    if (idx === 0) {
+      cumWaitSec += itemDurSec > 0 ? Math.max(0, itemDurSec - activeElapsedSec) : 0;
+    } else {
+      cumWaitSec += itemDurSec;
+    }
 
     var row = document.createElement("div");
     row.className = "queue-item" + (isItemError ? " is-error" : "");
@@ -1113,6 +2059,12 @@ function renderRoomQueue(data, opts) {
     tp.className = "pill " + (mt === "audio" ? "audio" : (mt === "live" ? "live" : ""));
     tp.textContent = mt.toUpperCase();
     left.appendChild(tp);
+    if (idx > 0 && etaSecForRow >= 30) {
+      var etaPill = document.createElement("span");
+      etaPill.className = "pill queue-eta-pill";
+      etaPill.textContent = t("queueEtaMins", { mins: Math.max(1, Math.round(etaSecForRow / 60)) });
+      left.appendChild(etaPill);
+    }
     if (isItemError) {
       var errStatusPill = document.createElement("span");
       errStatusPill.className = "pill status-error";
@@ -1155,6 +2107,13 @@ function renderRoomQueue(data, opts) {
       singerPill.textContent = "\uD83C\uDFA4 " + singerName;
       left.appendChild(singerPill);
     }
+    var dedQuote = String(it.dedication || "").trim();
+    if (dedQuote) {
+      var dedPill = document.createElement("span");
+      dedPill.className = "pill dedication-pill";
+      dedPill.textContent = "\uD83D\uDC8C " + dedQuote;
+      left.appendChild(dedPill);
+    }
     left.appendChild(document.createTextNode(it.title || it.sourceUrl || it.url || t("defaultMediaTitle")));
     if (isItemError) {
       var errNote = document.createElement("span");
@@ -1169,6 +2128,16 @@ function renderRoomQueue(data, opts) {
       : (typeof it.slot === "number" ? it.slot : -1);
     var actWrap = document.createElement("span");
     actWrap.className = "queue-item-actions";
+
+    var qPreviewEntry = {
+      url: String(it.sourceUrl || it.url || "").trim(),
+      title: String(it.title || it.sourceUrl || it.url || t("defaultMediaTitle")),
+      artist: String(it.artist || ""),
+      mediaType: mt,
+      duration: itemDurSec,
+      thumbnailUrl: ""
+    };
+    actWrap.appendChild(createPreviewMediaButton(qPreviewEntry));
 
     var curRoomId = getSelectedRoom();
     var votesCount = (typeof it.votes === "number" && isFinite(it.votes)) ? Math.max(0, Math.floor(it.votes)) : 0;
@@ -1261,6 +2230,10 @@ function reRenderRoomState() {
     renderRoomLivePill(null);
     renderNowPlayingStage(null);
     renderReactionsState();
+    renderRoomPoll(null);
+    if (typeof renderQuickStartStrip === "function") renderQuickStartStrip();
+    if (typeof renderHostSetlists === "function") renderHostSetlists();
+    if (typeof renderHostPollControls === "function") renderHostPollControls();
     renderMaintenanceBanner();
     renderRoomShutdownState();
     renderRoomAutoDjState();

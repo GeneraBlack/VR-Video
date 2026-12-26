@@ -694,6 +694,32 @@
                     jsonPct: formatPercent(telemetry.caches.json.hitRatePct),
                     probes: telemetry.caches.probeEntries,
                   })
+                }}<template v-if="telemetryDnsStaleHits !== null">
+                  &middot;
+                  {{
+                    $t("status.tel_dns_stale_hits", {
+                      count: telemetryDnsStaleHits,
+                    })
+                  }}
+                </template>
+              </div>
+            </div>
+            <div class="analytics-kpi">
+              <div class="analytics-kpi-label">
+                {{ $t("status.tel_thumbnails_label") }}
+              </div>
+              <div class="analytics-kpi-value">
+                {{ formatBytes(telemetryThumbnails.bytes) }}
+              </div>
+              <div class="analytics-kpi-sub">
+                {{
+                  $t("status.tel_thumbnails_sub", {
+                    entries: telemetryThumbnails.entries,
+                    pillow: telemetryThumbnails.pillowConversions,
+                    ffmpeg: telemetryThumbnails.ffmpegConversions,
+                    cooldowns: telemetryThumbnails.cooldownSkips,
+                    hydrated: telemetryThumbnails.diskHydrated,
+                  })
                 }}
               </div>
             </div>
@@ -1706,6 +1732,46 @@
               >
                 {{ $t("status.cache_clear_transcode_btn") }}
               </NsButton>
+              <NsButton
+                kind="tertiary"
+                size="small"
+                :icon="Clean20"
+                :loading="loading.cacheClear && cacheClearScope === 'trim_heap'"
+                :disabled="loading.cacheClear || loading.cacheStatus"
+                @click="clearCache('trim_heap')"
+              >
+                {{ $t("status.cache_trim_heap_btn") }}
+              </NsButton>
+              <NsButton
+                kind="tertiary"
+                size="small"
+                :icon="Renew20"
+                :loading="loading.cacheClear && cacheClearScope === 'dns'"
+                :disabled="loading.cacheClear || loading.cacheStatus"
+                @click="clearCache('dns')"
+              >
+                {{ $t("status.cache_clear_dns_btn") }}
+              </NsButton>
+              <NsButton
+                kind="tertiary"
+                size="small"
+                :icon="TrashCan20"
+                :loading="loading.cacheClear && cacheClearScope === 'negative'"
+                :disabled="loading.cacheClear || loading.cacheStatus"
+                @click="clearCache('negative')"
+              >
+                {{ $t("status.cache_clear_negative_btn") }}
+              </NsButton>
+              <NsButton
+                kind="tertiary"
+                size="small"
+                :icon="TrashCan20"
+                :loading="loading.cacheClear && cacheClearScope === 'thumbnails'"
+                :disabled="loading.cacheClear || loading.cacheStatus"
+                @click="clearCache('thumbnails')"
+              >
+                {{ $t("status.cache_clear_thumbnails_btn") }}
+              </NsButton>
             </div>
             <p class="hint-text cache-preserve-note">
               {{ $t("status.cache_preserve_notice") }}
@@ -2154,6 +2220,7 @@ import WarningAlt20 from "@carbon/icons-vue/es/warning--alt/20";
 import Download20 from "@carbon/icons-vue/es/download/20";
 import DocumentDownload20 from "@carbon/icons-vue/es/document--download/20";
 import Copy20 from "@carbon/icons-vue/es/copy/20";
+import Clean20 from "@carbon/icons-vue/es/clean/20";
 
 const DEFAULT_MAINTENANCE_MESSAGE =
   "Scheduled maintenance: VR-Video backend is updating (~2-5 min brief interruption). Currently playing videos continue; new links will work again shortly.";
@@ -2220,6 +2287,7 @@ export default {
       Download20,
       DocumentDownload20,
       Copy20,
+      Clean20,
       roomActionPanel: null,
       maintenanceEditorOpen: false,
       maintenanceFeedback: "",
@@ -2480,6 +2548,45 @@ export default {
           count5m: Number(entry.count5m || 0) || 0,
         };
       });
+    },
+    telemetryThumbnails() {
+      const raw =
+        this.telemetry &&
+        this.telemetry.caches &&
+        this.telemetry.caches.thumbnails &&
+        typeof this.telemetry.caches.thumbnails === "object"
+          ? this.telemetry.caches.thumbnails
+          : {};
+      return {
+        entries: Math.max(0, Number(raw.entries || 0) || 0),
+        bytes: Math.max(0, Number(raw.bytes || 0) || 0),
+        hotRamBytes: Math.max(0, Number(raw.hotRamBytes || 0) || 0),
+        pillowConversions: Math.max(
+          0,
+          Number(raw.pillowConversions || 0) || 0
+        ),
+        ffmpegConversions: Math.max(
+          0,
+          Number(raw.ffmpegConversions || 0) || 0
+        ),
+        cooldownSkips: Math.max(0, Number(raw.cooldownSkips || 0) || 0),
+        negCacheHits: Math.max(0, Number(raw.negCacheHits || 0) || 0),
+        diskHydrated: Math.max(0, Number(raw.diskHydrated || 0) || 0),
+      };
+    },
+    telemetryDnsStaleHits() {
+      const dns =
+        this.telemetry &&
+        this.telemetry.caches &&
+        this.telemetry.caches.dns &&
+        typeof this.telemetry.caches.dns === "object"
+          ? this.telemetry.caches.dns
+          : null;
+      if (!dns || dns.staleHits === undefined || dns.staleHits === null) {
+        return null;
+      }
+      const num = Number(dns.staleHits);
+      return Number.isFinite(num) ? Math.max(0, Math.round(num)) : 0;
     },
     telemetryRecentErrors() {
       const raw =
@@ -2982,6 +3089,10 @@ export default {
         "resolver",
         "all_non_validator",
         "errors",
+        "dns",
+        "negative",
+        "thumbnails",
+        "trim_heap",
       ].includes(scope)
         ? scope
         : "all_non_validator";
@@ -3062,7 +3173,8 @@ export default {
           if (!isStatus) {
             const cleared =
               out.cleared && typeof out.cleared === "object" ? out.cleared : {};
-            if (payload && payload.scope === "errors") {
+            const activeScope = payload && payload.scope ? payload.scope : "";
+            if (activeScope === "errors") {
               if (this.telemetry && typeof this.telemetry === "object") {
                 this.telemetry = Object.assign({}, this.telemetry, {
                   recentErrors: [],
@@ -3075,12 +3187,122 @@ export default {
               this.telemetryErrorFeedbackKind = "success";
               this.telemetryErrorFeedback = this.$t("status.tel_err_cleared_ok");
               this.getAnalytics();
+            } else if (activeScope === "trim_heap") {
+              const heapInfo =
+                out.heapTrim && typeof out.heapTrim === "object"
+                  ? out.heapTrim
+                  : {};
+              const rawBefore =
+                out.rssBeforeBytes !== undefined
+                  ? out.rssBeforeBytes
+                  : cleared.rssBeforeBytes !== undefined
+                    ? cleared.rssBeforeBytes
+                    : heapInfo.rssBeforeBytes;
+              const rawAfter =
+                out.rssAfterBytes !== undefined
+                  ? out.rssAfterBytes
+                  : cleared.rssAfterBytes !== undefined
+                    ? cleared.rssAfterBytes
+                    : heapInfo.rssAfterBytes;
+              const rawFreed =
+                out.freedBytes !== undefined
+                  ? out.freedBytes
+                  : cleared.freedBytes !== undefined
+                    ? cleared.freedBytes
+                    : heapInfo.freedBytes;
+              const rssBefore = Number(rawBefore);
+              const rssAfter = Number(rawAfter);
+              const freed = Number(rawFreed);
+              if (
+                (rawBefore !== undefined &&
+                  Number.isFinite(rssBefore) &&
+                  rssBefore > 0) ||
+                (rawFreed !== undefined && Number.isFinite(freed) && freed > 0)
+              ) {
+                const safeBefore =
+                  Number.isFinite(rssBefore) && rssBefore > 0 ? rssBefore : 0;
+                const safeFreed =
+                  Number.isFinite(freed) && freed >= 0
+                    ? freed
+                    : Number.isFinite(rssAfter) && safeBefore > 0
+                      ? Math.max(0, safeBefore - rssAfter)
+                      : 0;
+                const safeAfter =
+                  Number.isFinite(rssAfter) && rssAfter > 0
+                    ? rssAfter
+                    : Math.max(0, safeBefore - safeFreed);
+                this.cacheFeedback = this.$t(
+                  "status.cache_trim_heap_feedback_rss",
+                  {
+                    freed: this.formatBytes(safeFreed),
+                    before: this.formatBytes(safeBefore),
+                    after: this.formatBytes(safeAfter),
+                  }
+                );
+              } else {
+                this.cacheFeedback = this.$t("status.cache_trim_heap_feedback");
+              }
+              this.getAnalytics();
+            } else if (activeScope === "dns") {
+              const clearedDns = Math.max(
+                0,
+                Number(
+                  cleared.dnsEntries !== undefined
+                    ? cleared.dnsEntries
+                    : cleared.dns !== undefined
+                      ? cleared.dns
+                      : 0
+                ) || 0
+              );
+              this.cacheFeedback = this.$t("status.cache_cleared_dns_feedback", {
+                count: clearedDns,
+              });
+              this.getAnalytics();
+            } else if (activeScope === "negative") {
+              const clearedNeg = Math.max(
+                0,
+                Number(
+                  cleared.negativeEntries !== undefined
+                    ? cleared.negativeEntries
+                    : cleared.negativeCacheEntries !== undefined
+                      ? cleared.negativeCacheEntries
+                      : cleared.negative !== undefined
+                        ? cleared.negative
+                        : 0
+                ) || 0
+              );
+              this.cacheFeedback = this.$t(
+                "status.cache_cleared_negative_feedback",
+                {
+                  count: clearedNeg,
+                }
+              );
+              this.getAnalytics();
+            } else if (activeScope === "thumbnails") {
+              const clearedThumbs = Math.max(
+                0,
+                Number(
+                  cleared.thumbnailEntries !== undefined
+                    ? cleared.thumbnailEntries
+                    : cleared.thumbnails !== undefined
+                      ? cleared.thumbnails
+                      : 0
+                ) || 0
+              );
+              this.cacheFeedback = this.$t(
+                "status.cache_cleared_thumbnails_feedback",
+                {
+                  count: clearedThumbs,
+                }
+              );
+              this.getAnalytics();
             } else {
               this.cacheFeedback = this.$t("status.cache_cleared_feedback", {
                 files: Math.max(0, Number(cleared.transcodeFiles || 0) || 0),
                 size: this.formatBytes(cleared.transcodeBytes || 0),
                 entries: Math.max(0, Number(cleared.resolverEntries || 0) || 0),
               });
+              this.getAnalytics();
             }
           }
         }
@@ -3573,7 +3795,43 @@ export default {
         const errorEvents = Array.isArray(out.telemetry.errorEvents)
           ? out.telemetry.errorEvents
           : [];
+        const rawCaches =
+          out.telemetry.caches && typeof out.telemetry.caches === "object"
+            ? out.telemetry.caches
+            : {};
+        const rawThumbs =
+          rawCaches.thumbnails && typeof rawCaches.thumbnails === "object"
+            ? rawCaches.thumbnails
+            : {};
+        const normalizedCaches = Object.assign({}, rawCaches, {
+          thumbnails: {
+            entries: Math.max(0, Number(rawThumbs.entries || 0) || 0),
+            bytes: Math.max(0, Number(rawThumbs.bytes || 0) || 0),
+            hotRamBytes: Math.max(0, Number(rawThumbs.hotRamBytes || 0) || 0),
+            pillowConversions: Math.max(
+              0,
+              Number(rawThumbs.pillowConversions || 0) || 0
+            ),
+            ffmpegConversions: Math.max(
+              0,
+              Number(rawThumbs.ffmpegConversions || 0) || 0
+            ),
+            cooldownSkips: Math.max(
+              0,
+              Number(rawThumbs.cooldownSkips || 0) || 0
+            ),
+            negCacheHits: Math.max(
+              0,
+              Number(rawThumbs.negCacheHits || 0) || 0
+            ),
+            diskHydrated: Math.max(
+              0,
+              Number(rawThumbs.diskHydrated || 0) || 0
+            ),
+          },
+        });
         this.telemetry = Object.assign({}, out.telemetry, {
+          caches: normalizedCaches,
           recentErrors,
           errorEvents,
         });

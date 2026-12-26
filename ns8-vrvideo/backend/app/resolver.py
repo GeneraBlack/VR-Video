@@ -4,8 +4,10 @@ import asyncio
 import html
 import json
 import logging
+import os
 import re
 import shutil
+import tempfile
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -1543,6 +1545,31 @@ def select_format_expression(
     )
 
 
+_SNAPSHOT_STRIP_HEADERS: frozenset[str] = frozenset(
+    {"cookie", "x-emby-token", "x-plex-token", "authorization"}
+)
+
+
+def _sanitize_snapshot_headers(headers: Any) -> dict[str, str]:
+    """Strip sensitive auth/cookie headers and control chars before persisting resolver snapshots."""
+    if not isinstance(headers, dict):
+        return {}
+    clean: dict[str, str] = {}
+    for raw_k, raw_v in headers.items():
+        if not isinstance(raw_k, str) or not isinstance(raw_v, str):
+            continue
+        k = raw_k.strip()
+        if not k or k.lower() in _SNAPSHOT_STRIP_HEADERS:
+            continue
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in k):
+            continue
+        v = raw_v.strip()
+        if not v or any(ord(ch) < 32 or ord(ch) == 127 for ch in v):
+            continue
+        clean[k[:64]] = v[:512]
+    return clean
+
+
 class MediaResolver:
     """Resolves media URLs & playlists via yt-dlp with bounded LRU TTL cache,
     singleflight task deduplication, and bounded subprocess concurrency."""
@@ -1678,6 +1705,12 @@ class MediaResolver:
         removed_neg = self._neg_cache.pop(key, None) is not None
         return removed_pos or removed_neg
 
+    def clear_negative_cache(self) -> int:
+        """Clear all negative-cache entries and return the count of cleared entries."""
+        count = len(self._neg_cache)
+        self._neg_cache.clear()
+        return count
+
     def clear_negative_cache_entry(self, source_url: str) -> int:
         """Remove all negative-cache entries matching `source_url` across platforms and modes."""
         clean_url = (source_url or "").strip()
@@ -1687,6 +1720,201 @@ class MediaResolver:
         for key in matching:
             self._neg_cache.pop(key, None)
         return len(matching)
+
+    def export_snapshot(self, *, wall_clock: Callable[[], float] = time.time) -> dict[str, Any]:
+        """Serialize active non-expired positive resolver cache entries without cookies or media tokens."""
+        now_mono = self._clock()
+        self._prune_cache(now_mono)
+        items: list[dict[str, Any]] = []
+        for (source_url, platform, audio_only), rs in self._cache.items():
+            rem = rs.expires_at - now_mono
+            if rem <= 0.5:
+                continue
+            safe_headers = _sanitize_snapshot_headers(rs.http_headers)
+            chapters_out = [
+                {"t": round(float(c.t), 2), "title": sanitize_text(str(c.title or ""), 120)}
+                for c in (rs.chapters or ())[:MAX_CHAPTERS_PER_TRACK]
+                if getattr(c, "title", "")
+            ]
+            items.append(
+                {
+                    "sourceUrl": source_url,
+                    "platform": platform,
+                    "audioOnly": bool(audio_only),
+                    "streamUrl": rs.stream_url,
+                    "mediaType": rs.media_type,
+                    "contentType": rs.content_type,
+                    "isLive": bool(rs.is_live),
+                    "title": rs.title,
+                    "remainingTtlSeconds": round(rem, 3),
+                    "ttlSeconds": round(max(rem, float(rs.ttl_seconds or rem)), 3),
+                    "httpHeaders": safe_headers,
+                    "thumbnailUrl": rs.thumbnail_url,
+                    "hasSubtitles": bool(rs.has_subtitles),
+                    "chapters": chapters_out,
+                    "availableAt": float(rs.available_at or 0.0),
+                }
+            )
+        return {
+            "version": 1,
+            "savedAtUnix": float(wall_clock()),
+            "entries": items,
+        }
+
+    def import_snapshot(
+        self,
+        payload: dict[str, Any],
+        *,
+        wall_clock: Callable[[], float] = time.time,
+    ) -> int:
+        """Restore non-expired positive resolver entries from a snapshot, deducting offline downtime."""
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            return 0
+        raw_entries = payload.get("entries")
+        if not isinstance(raw_entries, list):
+            return 0
+        try:
+            saved_at = float(payload.get("savedAtUnix", 0.0))
+        except (TypeError, ValueError):
+            saved_at = 0.0
+        elapsed = max(0.0, float(wall_clock()) - saved_at) if saved_at > 0.0 else 0.0
+        now_mono = self._clock()
+        self._prune_cache(now_mono)
+        restored = 0
+        for raw in raw_entries:
+            if not isinstance(raw, dict):
+                continue
+            source_url = str(raw.get("sourceUrl") or "").strip()
+            stream_url = str(raw.get("streamUrl") or "").strip()
+            platform = str(raw.get("platform") or "").strip().lower()
+            audio_only = bool(raw.get("audioOnly", False))
+            media_type = str(raw.get("mediaType") or "video").strip().lower()
+            if (
+                not source_url
+                or not stream_url
+                or len(source_url) > 2048
+                or len(stream_url) > 2048
+                or any(ord(ch) < 32 or ch.isspace() for ch in source_url)
+                or any(ord(ch) < 32 or ch.isspace() for ch in stream_url)
+                or platform not in ("pc", "android", "ios")
+                or media_type not in ("video", "audio", "live")
+            ):
+                continue
+            src_parsed = urlparse(source_url)
+            stm_parsed = urlparse(stream_url)
+            if src_parsed.scheme.lower() not in ("http", "https") or not src_parsed.hostname:
+                continue
+            if stm_parsed.scheme.lower() not in ("http", "https", *LIVE_STREAM_SCHEMES) or not stm_parsed.hostname:
+                continue
+            try:
+                rem = float(raw.get("remainingTtlSeconds", 0.0)) - elapsed
+            except (TypeError, ValueError):
+                continue
+            if rem <= 0.5:
+                continue
+            eff_rem = min(rem, 86400.0)
+            try:
+                raw_ttl = float(raw.get("ttlSeconds", eff_rem) or eff_rem)
+            except (TypeError, ValueError):
+                raw_ttl = eff_rem
+            eff_ttl = max(eff_rem, min(raw_ttl, 86400.0))
+
+            safe_headers = _sanitize_snapshot_headers(raw.get("httpHeaders"))
+            raw_thumb = str(raw.get("thumbnailUrl") or "").strip()[:2048]
+            if raw_thumb and (
+                not raw_thumb.lower().startswith(("http://", "https://"))
+                or any(ord(ch) < 32 or ch.isspace() for ch in raw_thumb)
+            ):
+                raw_thumb = ""
+
+            chapters: list[ChapterItem] = []
+            raw_chapters = raw.get("chapters")
+            if isinstance(raw_chapters, list):
+                for ch in raw_chapters[:MAX_CHAPTERS_PER_TRACK]:
+                    if not isinstance(ch, dict):
+                        continue
+                    t_val = ch.get("t")
+                    if isinstance(t_val, bool) or not isinstance(t_val, (int, float)) or t_val < 0:
+                        continue
+                    ch_title = sanitize_text(str(ch.get("title") or ""), 120)
+                    if ch_title:
+                        chapters.append(ChapterItem(t=round(float(t_val), 2), title=ch_title))
+
+            try:
+                available_at = max(0.0, float(raw.get("availableAt", 0.0) or 0.0))
+            except (TypeError, ValueError):
+                available_at = 0.0
+
+            while len(self._cache) >= self._max_cache_entries:
+                self._cache.popitem(last=False)
+
+            typed_platform: Platform = platform  # type: ignore[assignment]
+            typed_media: MediaType = media_type  # type: ignore[assignment]
+            cache_key = (source_url, typed_platform, audio_only)
+            self._cache[cache_key] = ResolvedStream(
+                stream_url=stream_url,
+                media_type=typed_media,
+                content_type=str(raw.get("contentType") or "video/mp4")[:128],
+                is_live=bool(raw.get("isLive", False)),
+                title=sanitize_text(str(raw.get("title") or source_url), 160),
+                expires_at=now_mono + eff_rem,
+                http_headers=safe_headers,
+                thumbnail_url=raw_thumb,
+                has_subtitles=bool(raw.get("hasSubtitles", False)),
+                chapters=chapters,
+                available_at=available_at,
+                ttl_seconds=eff_ttl,
+            )
+            self._cache.move_to_end(cache_key)
+            restored += 1
+        return restored
+
+    def save_snapshot_atomic(
+        self,
+        path: Path,
+        *,
+        wall_clock: Callable[[], float] = time.time,
+    ) -> int:
+        """Atomically persist positive resolver cache (0600) or unlink stale snapshot when empty."""
+        snap = self.export_snapshot(wall_clock=wall_clock)
+        entries = snap["entries"]
+        if not entries:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return 0
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = json.dumps(snap, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".tmp-resolver-snap-", suffix=".json")
+        try:
+            if os.name == "posix":
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(raw)
+            os.replace(tmp_name, path)
+            if os.name == "posix":
+                os.chmod(path, 0o600)
+        except Exception:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+            raise
+        return len(entries)
+
+    def load_snapshot(
+        self,
+        path: Path,
+        *,
+        wall_clock: Callable[[], float] = time.time,
+    ) -> int:
+        """Fail-open restore of persisted positive resolver cache entries from disk."""
+        if not path.is_file():
+            return 0
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return 0
+        return self.import_snapshot(payload, wall_clock=wall_clock)
 
     def _prune_neg_cache(self, now: float) -> None:
         expired = [k for k, (exp, _m, _e) in self._neg_cache.items() if exp <= now]
