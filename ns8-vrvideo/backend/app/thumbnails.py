@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
 import logging
+import math
 import os
+import re
 import shutil
 import struct
 import time
@@ -15,6 +18,7 @@ from urllib.parse import quote, urljoin, urlsplit
 
 import httpx
 
+from . import SERVER_VERSION
 from .models import ServerSettings
 from .security import DnsResolver, UnsafeUrlError, validate_external_url_async
 
@@ -27,14 +31,42 @@ DEFAULT_CACHE_TTL_SECONDS = 12 * 3600  # 12 hours
 DEFAULT_MAX_CACHE_BYTES = 100 * 1024 * 1024  # 100 MB LRU cap
 MAX_REDIRECTS = 5
 MAX_CONCURRENT_CONVERSIONS = 4
+MAX_CONCURRENT_PER_HOST = 2
+MAX_HOST_SEMAPHORES = 128
+MAX_NEGATIVE_CACHE_ENTRIES = 512
+NEGATIVE_CACHE_TTL_PERMANENT_SECONDS = 60.0
+NEGATIVE_CACHE_TTL_RATE_LIMIT_SECONDS = 15.0
+DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 15.0
+MIN_RATE_LIMIT_COOLDOWN_SECONDS = 5.0
+MAX_RATE_LIMIT_COOLDOWN_SECONDS = 60.0
+MAX_INLINE_RETRY_AFTER_SECONDS = 2.0
 FFMPEG_TIMEOUT_SECONDS = 12.0
+PILLOW_MAX_IMAGE_PIXELS = 40_000_000
+ALPHA_COMPOSITE_BG_RGB: tuple[int, int, int] = (18, 22, 32)
+
+DEFAULT_THUMBNAIL_USER_AGENT = (
+    f"VR-Video/{SERVER_VERSION} (+https://github.com/GeneraBlack/VR-Video)"
+)
 
 ALLOWED_IMAGE_CONTENT_TYPES: frozenset[str] = frozenset(
     {
         "image/jpeg",
+        "image/jpg",
         "image/png",
         "image/webp",
+        "image/gif",
     }
+)
+_SNIFFABLE_CONTENT_TYPES: frozenset[str] = frozenset(
+    {
+        "",
+        "application/octet-stream",
+        "binary/octet-stream",
+    }
+)
+_WIKIMEDIA_RAW_SVG_PATH_RE = re.compile(
+    r"^/wikipedia/(?P<project>[A-Za-z0-9_-]+)/(?P<h1>[0-9a-fA-F])/(?P<h2>[0-9a-fA-F]{2})/(?P<filename>[^/]+\.svg)$",
+    re.IGNORECASE,
 )
 
 _JPEG_SOF_MARKERS: frozenset[int] = frozenset(
@@ -51,9 +83,16 @@ _TRANSIENT_THUMBNAIL_ERRORS: tuple[type[BaseException], ...] = (
 class ThumbnailError(RuntimeError):
     """Raised when fetching, validating, or converting a thumbnail fails."""
 
-    def __init__(self, message: str, *, status_code: int = 502) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int = 502,
+        upstream_status: int = 0,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.upstream_status = int(upstream_status or 0)
 
 
 @dataclass(frozen=True)
@@ -76,6 +115,61 @@ class _CacheEntry:
     file_path: Path | None = None
 
 
+@dataclass(frozen=True)
+class _NegativeCacheEntry:
+    message: str
+    status_code: int
+    upstream_status: int
+    expires_at: float
+
+
+def _rewrite_wikimedia_svg_url(url: str) -> str:
+    """Rewrite canonical Wikimedia raw .svg URLs to Wikimedia's 500px PNG raster bucket.
+
+    Only rewrites `https://upload.wikimedia.org/wikipedia/<project>/<h1:1hex>/<h2:2hex>/<filename>.svg`
+    (not already under `/thumb/`), preserving percent-encoding cleanly. All other URLs pass through
+    unchanged so generic `image/svg+xml` responses continue to be rejected with HTTP 415.
+    """
+    raw = (url or "").strip()
+    if not raw or any(ord(ch) < 32 or ch.isspace() for ch in raw):
+        return url
+    parts = urlsplit(raw)
+    if parts.scheme.lower() != "https":
+        return url
+    if parts.username or parts.password:
+        return url
+    if (parts.hostname or "").lower() != "upload.wikimedia.org" or parts.port not in (None, 443):
+        return url
+    if "/thumb/" in parts.path.lower():
+        return url
+    match = _WIKIMEDIA_RAW_SVG_PATH_RE.match(parts.path)
+    if not match:
+        return url
+    project = match.group("project")
+    if project.lower() == "thumb":
+        return url
+    h1 = match.group("h1")
+    h2 = match.group("h2")
+    filename = match.group("filename")
+    return f"https://upload.wikimedia.org/wikipedia/{project}/thumb/{h1}/{h2}/{filename}/500px-{filename}.png"
+
+
+def _parse_retry_after_seconds(value: str | None) -> float | None:
+    """Parse a numeric Retry-After header value into non-negative finite seconds."""
+    if not value:
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    try:
+        parsed = float(raw)
+    except ValueError:
+        return None
+    if not math.isfinite(parsed) or parsed < 0.0:
+        return None
+    return parsed
+
+
 def detect_image_magic(data: bytes) -> str | None:
     """Verify magic header bytes so non-image payloads cannot spoof Content-Type."""
     if len(data) >= 3 and data[:3] == b"\xff\xd8\xff":
@@ -84,6 +178,8 @@ def detect_image_magic(data: bytes) -> str | None:
         return "image/png"
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
+    if len(data) >= 6 and data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
     return None
 
 
@@ -184,6 +280,9 @@ class ThumbnailProxy:
         self._max_hot_ram_bytes: int = min(16 * 1024 * 1024, self._max_cache_bytes)
         self._inflight: dict[str, asyncio.Task[ThumbnailResult]] = {}
         self._convert_semaphore = asyncio.Semaphore(MAX_CONCURRENT_CONVERSIONS)
+        self._host_semaphores: OrderedDict[str, asyncio.Semaphore] = OrderedDict()
+        self._host_cooldowns: OrderedDict[str, float] = OrderedDict()
+        self._neg_cache: OrderedDict[str, _NegativeCacheEntry] = OrderedDict()
 
         if self._cache_dir is not None:
             self._cache_dir.mkdir(parents=True, exist_ok=True)
@@ -207,6 +306,89 @@ class ThumbnailProxy:
         self._hot_ram.clear()
         self._hot_ram_bytes = 0
         self._total_bytes = 0
+        self._neg_cache.clear()
+        self._host_cooldowns.clear()
+
+    def _get_host_semaphore(self, host: str) -> asyncio.Semaphore:
+        key = host or ""
+        sem = self._host_semaphores.get(key)
+        if sem is not None:
+            self._host_semaphores.move_to_end(key)
+            return sem
+        sem = asyncio.Semaphore(MAX_CONCURRENT_PER_HOST)
+        self._host_semaphores[key] = sem
+        self._host_semaphores.move_to_end(key)
+        while len(self._host_semaphores) > MAX_HOST_SEMAPHORES:
+            self._host_semaphores.popitem(last=False)
+        return sem
+
+    def _set_host_cooldown(self, host: str, cooldown_s: float) -> None:
+        if not host:
+            return
+        now = self._clock()
+        expired = [h for h, exp in self._host_cooldowns.items() if exp <= now]
+        for h in expired:
+            self._host_cooldowns.pop(h, None)
+        self._host_cooldowns[host] = now + max(1.0, float(cooldown_s))
+        self._host_cooldowns.move_to_end(host)
+        while len(self._host_cooldowns) > MAX_HOST_SEMAPHORES:
+            self._host_cooldowns.popitem(last=False)
+
+    def _check_host_cooldown(self, host: str) -> None:
+        if not host:
+            return
+        expires_at = self._host_cooldowns.get(host)
+        if expires_at is None:
+            return
+        now = self._clock()
+        if expires_at <= now:
+            self._host_cooldowns.pop(host, None)
+            return
+        remaining = max(1, int(math.ceil(expires_at - now)))
+        raise ThumbnailError(
+            f"Upstream thumbnail host '{host}' is rate-limited (HTTP 429 cooldown, {remaining}s remaining).",
+            status_code=502,
+            upstream_status=429,
+        )
+
+    def _get_negative_cached(self, key: str) -> _NegativeCacheEntry | None:
+        entry = self._neg_cache.get(key)
+        if entry is None:
+            return None
+        if entry.expires_at <= self._clock():
+            self._neg_cache.pop(key, None)
+            return None
+        self._neg_cache.move_to_end(key)
+        return entry
+
+    def _put_negative_cached(self, key: str, exc: ThumbnailError, ttl_seconds: float) -> None:
+        if ttl_seconds <= 0.0:
+            return
+        now = self._clock()
+        expired = [k for k, v in self._neg_cache.items() if v.expires_at <= now]
+        for k in expired:
+            self._neg_cache.pop(k, None)
+        self._neg_cache[key] = _NegativeCacheEntry(
+            message=str(exc),
+            status_code=exc.status_code,
+            upstream_status=exc.upstream_status,
+            expires_at=now + ttl_seconds,
+        )
+        self._neg_cache.move_to_end(key)
+        while len(self._neg_cache) > MAX_NEGATIVE_CACHE_ENTRIES:
+            self._neg_cache.popitem(last=False)
+
+    def _negative_cache_ttl_for_error(self, exc: ThumbnailError, host: str) -> float:
+        if exc.status_code == 415 or exc.upstream_status in (404, 410):
+            return NEGATIVE_CACHE_TTL_PERMANENT_SECONDS
+        if exc.upstream_status == 429:
+            cooldown_exp = self._host_cooldowns.get(host)
+            if cooldown_exp is not None:
+                remaining = cooldown_exp - self._clock()
+                if remaining > 0.0:
+                    return min(NEGATIVE_CACHE_TTL_RATE_LIMIT_SECONDS, remaining)
+            return NEGATIVE_CACHE_TTL_RATE_LIMIT_SECONDS
+        return 0.0
 
     def _evict_entry(self, key: str) -> None:
         entry = self._cache.pop(key, None)
@@ -339,7 +521,15 @@ class ThumbnailProxy:
         mem_data: bytes | None = result.data
         if self._cache_dir is not None:
             self._cache_dir.mkdir(parents=True, exist_ok=True)
-            ext = ".jpg" if result.content_type == "image/jpeg" else (".png" if result.content_type == "image/png" else ".webp")
+            ext = (
+                ".jpg"
+                if result.content_type == "image/jpeg"
+                else (
+                    ".png"
+                    if result.content_type == "image/png"
+                    else (".gif" if result.content_type == "image/gif" else ".webp")
+                )
+            )
             file_path = self._cache_dir / f"{key}{ext}"
             tmp_path = self._cache_dir / f".tmp-{key}-{os.getpid()}"
             try:
@@ -351,6 +541,7 @@ class ThumbnailProxy:
                 file_path = None
                 mem_data = result.data
 
+        self._neg_cache.pop(key, None)
         self._cache[key] = _CacheEntry(
             content_type=result.content_type,
             converted=result.converted,
@@ -373,9 +564,10 @@ class ThumbnailProxy:
     ) -> ThumbnailResult:
         """Fetch, SSRF-validate, normalize (<=512x512 JPEG), and cache a remote cover image."""
         active_settings = settings or ServerSettings()
+        rewritten = _rewrite_wikimedia_svg_url(url)
         try:
             validated = await validate_external_url_async(
-                url,
+                rewritten,
                 allowed_domains=active_settings.allowedDomains or None,
                 blocked_domains=active_settings.blockedDomains or None,
                 dns_resolver=self._dns_resolver,
@@ -390,15 +582,32 @@ class ThumbnailProxy:
         if cached is not None:
             return cached
 
+        neg = self._get_negative_cached(cache_key)
+        if neg is not None:
+            raise ThumbnailError(
+                neg.message,
+                status_code=neg.status_code,
+                upstream_status=neg.upstream_status,
+            )
+
+        start_host = (urlsplit(validated).hostname or "").lower().rstrip(".")
+        self._check_host_cooldown(start_host)
+
         existing = self._inflight.get(cache_key)
         if existing is not None:
             return await asyncio.shield(existing)
 
         async def _run() -> ThumbnailResult:
-            raw_bytes, detected_ct = await self._download_image(
-                validated, active_settings, extra_headers=extra_headers
-            )
-            final_bytes, final_ct, converted = await self._normalize_image(raw_bytes, detected_ct)
+            try:
+                raw_bytes, detected_ct = await self._download_image(
+                    validated, active_settings, extra_headers=extra_headers
+                )
+                final_bytes, final_ct, converted = await self._normalize_image(raw_bytes, detected_ct)
+            except ThumbnailError as exc:
+                neg_ttl = self._negative_cache_ttl_for_error(exc, start_host)
+                if neg_ttl > 0.0:
+                    self._put_negative_cached(cache_key, exc, neg_ttl)
+                raise
             etag = f'"{hashlib.sha256(final_bytes).hexdigest()[:24]}"'
             res = ThumbnailResult(
                 data=final_bytes,
@@ -423,6 +632,8 @@ class ThumbnailProxy:
         client: httpx.AsyncClient,
         url: str,
         headers: dict[str, str],
+        *,
+        host: str = "",
     ) -> tuple[bytes | None, str | None]:
         """Fetch a single validated hop with 1 fresh-connection retry on transient transport drops.
 
@@ -430,6 +641,7 @@ class ThumbnailProxy:
         Wraps both `client.send()` and `resp.aiter_bytes()` so `httpx.HTTPError`/`OSError`
         never escapes as an unhandled HTTP 500.
         """
+        resolved_host = host or (urlsplit(url).hostname or "").lower().rstrip(".")
         for attempt in range(2):
             attempt_headers = headers if attempt == 0 else {**headers, "Connection": "close"}
             resp: httpx.Response | None = None
@@ -440,17 +652,52 @@ class ThumbnailProxy:
                 if resp.status_code in (301, 302, 303, 307, 308):
                     location = resp.headers.get("location")
                     if not location:
-                        raise ThumbnailError("Upstream redirect missing Location header.", status_code=502)
+                        raise ThumbnailError(
+                            "Upstream redirect missing Location header.",
+                            status_code=502,
+                            upstream_status=resp.status_code,
+                        )
                     return None, location
+
+                if resp.status_code == 429:
+                    retry_after_raw = _parse_retry_after_seconds(resp.headers.get("retry-after"))
+                    if (
+                        attempt == 0
+                        and retry_after_raw is not None
+                        and retry_after_raw <= MAX_INLINE_RETRY_AFTER_SECONDS
+                    ):
+                        try:
+                            await resp.aclose()
+                        except (httpx.HTTPError, OSError):
+                            pass
+                        resp = None
+                        if retry_after_raw > 0.0:
+                            await asyncio.sleep(retry_after_raw)
+                        continue
+                    cooldown_s = (
+                        max(
+                            MIN_RATE_LIMIT_COOLDOWN_SECONDS,
+                            min(MAX_RATE_LIMIT_COOLDOWN_SECONDS, retry_after_raw),
+                        )
+                        if retry_after_raw is not None
+                        else DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS
+                    )
+                    self._set_host_cooldown(resolved_host, cooldown_s)
+                    raise ThumbnailError(
+                        "Upstream thumbnail returned HTTP 429.",
+                        status_code=502,
+                        upstream_status=429,
+                    )
 
                 if resp.status_code != 200:
                     raise ThumbnailError(
                         f"Upstream thumbnail returned HTTP {resp.status_code}.",
                         status_code=502,
+                        upstream_status=resp.status_code,
                     )
 
                 raw_ct = (resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
-                if raw_ct not in ALLOWED_IMAGE_CONTENT_TYPES:
+                if raw_ct not in ALLOWED_IMAGE_CONTENT_TYPES and raw_ct not in _SNIFFABLE_CONTENT_TYPES:
                     raise ThumbnailError(
                         f"Unsupported thumbnail content-type '{raw_ct or 'unknown'}'.",
                         status_code=415,
@@ -522,10 +769,17 @@ class ThumbnailProxy:
             http2=False,
             timeout=httpx.Timeout(10.0, read=20.0),
         )
-        req_headers = {"Accept": "image/jpeg,image/png,image/webp,*/*;q=0.1"}
+        req_headers = {
+            "Accept": "image/jpeg,image/png,image/webp,image/gif,*/*;q=0.1",
+            "User-Agent": DEFAULT_THUMBNAIL_USER_AGENT,
+        }
         if extra_headers:
             for k, v in extra_headers.items():
-                if k.lower() in ("x-emby-token", "user-agent", "referer"):
+                lk = k.lower()
+                if lk == "user-agent":
+                    if v:
+                        req_headers["User-Agent"] = v
+                elif lk in ("x-emby-token", "referer"):
                     req_headers[k] = v
 
         current_url = start_url
@@ -533,6 +787,7 @@ class ThumbnailProxy:
         start_origin = (start_parts.scheme.lower(), start_parts.netloc.lower())
         try:
             for _hop in range(MAX_REDIRECTS + 1):
+                current_url = _rewrite_wikimedia_svg_url(current_url)
                 try:
                     await validate_external_url_async(
                         current_url,
@@ -547,17 +802,23 @@ class ThumbnailProxy:
 
                 hop_parts = urlsplit(current_url)
                 hop_origin = (hop_parts.scheme.lower(), hop_parts.netloc.lower())
+                hop_host = (hop_parts.hostname or "").lower().rstrip(".")
                 hop_headers = (
                     dict(req_headers)
                     if hop_origin == start_origin
                     else {k: v for k, v in req_headers.items() if k.lower() != "x-emby-token"}
                 )
 
-                data, redirect_location = await self._fetch_upstream_bytes(
-                    client,
-                    current_url,
-                    hop_headers,
-                )
+                self._check_host_cooldown(hop_host)
+                host_sem = self._get_host_semaphore(hop_host)
+                async with host_sem:
+                    self._check_host_cooldown(hop_host)
+                    data, redirect_location = await self._fetch_upstream_bytes(
+                        client,
+                        current_url,
+                        hop_headers,
+                        host=hop_host,
+                    )
                 if redirect_location is not None:
                     current_url = urljoin(current_url, redirect_location)
                     continue
@@ -577,7 +838,7 @@ class ThumbnailProxy:
                 await client.aclose()
 
     def _needs_conversion(self, data: bytes, content_type: str) -> bool:
-        if content_type == "image/webp":
+        if content_type in ("image/webp", "image/gif"):
             return True
         if len(data) > self._max_passthrough_bytes:
             return True
@@ -588,15 +849,66 @@ class ThumbnailProxy:
                 return True
         return False
 
+    def _convert_to_jpeg_pillow(self, raw_bytes: bytes) -> bytes | None:
+        """Primary in-process Pillow resizer and JPEG encoder (zero subprocess forks)."""
+        try:
+            from PIL import Image, ImageOps, UnidentifiedImageError  # type: ignore[import-not-found]
+        except ImportError:
+            return None
+
+        Image.MAX_IMAGE_PIXELS = PILLOW_MAX_IMAGE_PIXELS
+        try:
+            with Image.open(io.BytesIO(raw_bytes)) as opened:
+                if getattr(opened, "is_animated", False):
+                    opened.seek(0)
+                opened.load()
+                orig_has_transparency = "transparency" in opened.info
+                img = ImageOps.exif_transpose(opened)
+                if img is None:
+                    img = opened
+                has_alpha = (
+                    img.mode in ("RGBA", "LA", "PA", "RGBa", "La")
+                    or (img.mode == "P" and ("transparency" in img.info or orig_has_transparency))
+                )
+                if has_alpha:
+                    rgba = img.convert("RGBA")
+                    bg = Image.new("RGBA", rgba.size, (*ALPHA_COMPOSITE_BG_RGB, 255))
+                    rgb = Image.alpha_composite(bg, rgba).convert("RGB")
+                else:
+                    rgb = img.convert("RGB")
+                rgb.thumbnail((self._max_dimension, self._max_dimension), Image.Resampling.LANCZOS)
+                out = io.BytesIO()
+                rgb.save(out, format="JPEG", quality=85, optimize=True)
+                result = out.getvalue()
+                if result.startswith(b"\xff\xd8\xff"):
+                    return result
+                return None
+        except Image.DecompressionBombError as exc:
+            raise ThumbnailError("Thumbnail image dimensions exceed safety limit.", status_code=413) from exc
+        except (UnidentifiedImageError, OSError, ValueError) as exc:
+            logger.debug(
+                "Pillow could not decode thumbnail payload (%s); falling back if available: %s",
+                type(exc).__name__,
+                exc,
+            )
+            return None
+
     async def _normalize_image(self, data: bytes, content_type: str) -> tuple[bytes, str, bool]:
         if not self._needs_conversion(data, content_type):
             return data, content_type, False
 
-        if not self._ffmpeg_path:
-            logger.warning("ffmpeg not available; serving original %s thumbnail without conversion.", content_type)
-            return data, content_type, False
-
         async with self._convert_semaphore:
+            converted = await asyncio.to_thread(self._convert_to_jpeg_pillow, data)
+            if converted is not None:
+                return converted, "image/jpeg", True
+
+            if not self._ffmpeg_path:
+                logger.warning(
+                    "Pillow could not decode %s and ffmpeg is unavailable; serving original thumbnail.",
+                    content_type,
+                )
+                return data, content_type, False
+
             converted = await self._convert_to_jpeg_ffmpeg(data)
 
         if converted is not None:
@@ -605,7 +917,7 @@ class ThumbnailProxy:
         # Graceful fallback when ffmpeg binary was unavailable or rejected an already-valid JPEG/PNG
         if content_type in ("image/jpeg", "image/png"):
             return data, content_type, False
-        raise ThumbnailError("Failed to convert WebP thumbnail to JPEG.", status_code=415)
+        raise ThumbnailError(f"Failed to convert {content_type} thumbnail to JPEG.", status_code=415)
 
     async def _convert_to_jpeg_ffmpeg(self, raw_bytes: bytes) -> bytes | None:
         if not self._ffmpeg_path:

@@ -180,6 +180,13 @@ function renderNowPlayingStage(data) {
     activeItem = items[0];
   }
 
+  var activeStatus = activeItem ? String(activeItem.playbackStatus || "ready").toLowerCase() : "ready";
+  var isStageError = Boolean(activeItem && activeStatus === "error");
+  var isStagePending = Boolean(activeItem && activeStatus === "pending");
+
+  if (nowPlayingCard) {
+    nowPlayingCard.classList.toggle("has-error", isStageError);
+  }
   if (nowPlayingTitle) {
     if (activeItem) {
       nowPlayingTitle.textContent = String(activeItem.title || activeItem.url || t("defaultMediaTitle"));
@@ -190,7 +197,25 @@ function renderNowPlayingStage(data) {
     }
   }
   if (nowPlayingStatusBadge) {
-    nowPlayingStatusBadge.classList.toggle("hidden", !activeItem);
+    if (!activeItem) {
+      nowPlayingStatusBadge.className = "pill play-now hidden";
+      nowPlayingStatusBadge.classList.add("hidden");
+      nowPlayingStatusBadge.classList.add("play-now");
+      nowPlayingStatusBadge.classList.remove("status-error");
+      nowPlayingStatusBadge.textContent = t("pillPlayNow");
+    } else if (isStageError) {
+      nowPlayingStatusBadge.className = "pill status-error";
+      nowPlayingStatusBadge.classList.remove("hidden");
+      nowPlayingStatusBadge.classList.remove("play-now");
+      nowPlayingStatusBadge.classList.add("status-error");
+      nowPlayingStatusBadge.textContent = "\u26A0 " + t("pillStatusError");
+    } else {
+      nowPlayingStatusBadge.className = "pill play-now";
+      nowPlayingStatusBadge.classList.remove("hidden");
+      nowPlayingStatusBadge.classList.add("play-now");
+      nowPlayingStatusBadge.classList.remove("status-error");
+      nowPlayingStatusBadge.textContent = t("pillPlayNow");
+    }
   }
   if (nowPlayingMeta) {
     clearNode(nowPlayingMeta);
@@ -200,6 +225,13 @@ function renderNowPlayingStage(data) {
       tp.className = "pill " + (mt === "audio" ? "audio" : (mt === "live" ? "live" : ""));
       tp.textContent = mt.toUpperCase();
       nowPlayingMeta.appendChild(tp);
+
+      if (isStagePending) {
+        var pendPill = document.createElement("span");
+        pendPill.className = "pill status-pending";
+        pendPill.textContent = t("pillStatusChecking");
+        nowPlayingMeta.appendChild(pendPill);
+      }
 
       var singerName = String(activeItem.submittedBy || "").trim();
       if (singerName) {
@@ -227,6 +259,17 @@ function renderNowPlayingStage(data) {
         nowPlayingMeta.appendChild(np);
       }
     }
+  }
+  if (nowPlayingErrorBanner) {
+    nowPlayingErrorBanner.classList.toggle("hidden", !isStageError);
+  }
+  if (nowPlayingErrorTitle) {
+    nowPlayingErrorTitle.textContent = t("stagePlaybackErrorTitle");
+  }
+  if (nowPlayingErrorDetail) {
+    nowPlayingErrorDetail.textContent = isStageError
+      ? formatReasonCodeMessage(activeItem.errorCode, activeItem.errorMessage || t("errReasonGeneric"))
+      : "";
   }
 }
 
@@ -551,7 +594,10 @@ function buildRoomStateFingerprint(data) {
       it.pitchSemitones || 0,
       it.playbackSpeed !== undefined ? it.playbackSpeed : 1,
       it.normalizeAudio ? 1 : 0,
-      String(it.submittedBy || "")
+      String(it.submittedBy || ""),
+      String(it.playbackStatus || ""),
+      String(it.errorCode || ""),
+      String(it.errorMessage || "")
     ].join(":"));
   }
   return JSON.stringify({
@@ -760,8 +806,12 @@ function renderRoomQueue(data, opts) {
   var shown = items.slice(0, 16);
   var lockedByHostMode = roomHostOnlyControl && getCleanPin().length < 4;
   shown.forEach(function (it) {
+    var itemStatus = String(it.playbackStatus || "ready").toLowerCase();
+    var isItemError = itemStatus === "error";
+    var isItemPending = itemStatus === "pending";
+
     var row = document.createElement("div");
-    row.className = "queue-item";
+    row.className = "queue-item" + (isItemError ? " is-error" : "");
 
     var left = document.createElement("span");
     left.className = "queue-item-left";
@@ -782,6 +832,17 @@ function renderRoomQueue(data, opts) {
     tp.className = "pill " + (mt === "audio" ? "audio" : (mt === "live" ? "live" : ""));
     tp.textContent = mt.toUpperCase();
     left.appendChild(tp);
+    if (isItemError) {
+      var errStatusPill = document.createElement("span");
+      errStatusPill.className = "pill status-error";
+      errStatusPill.textContent = "\u26A0 " + t("pillStatusError");
+      left.appendChild(errStatusPill);
+    } else if (isItemPending) {
+      var pendStatusPill = document.createElement("span");
+      pendStatusPill.className = "pill status-pending";
+      pendStatusPill.textContent = t("pillStatusChecking");
+      left.appendChild(pendStatusPill);
+    }
     if (it.vocalReduce) {
       var vrPill = document.createElement("span");
       vrPill.className = "pill vocal-reduce";
@@ -814,6 +875,12 @@ function renderRoomQueue(data, opts) {
       left.appendChild(singerPill);
     }
     left.appendChild(document.createTextNode(it.title || it.url || t("defaultMediaTitle")));
+    if (isItemError) {
+      var errNote = document.createElement("span");
+      errNote.className = "queue-item-error-note";
+      errNote.textContent = formatReasonCodeMessage(it.errorCode, it.errorMessage || t("errReasonGeneric"));
+      left.appendChild(errNote);
+    }
     row.appendChild(left);
 
     var itemSeq = (typeof it.seq === "number")

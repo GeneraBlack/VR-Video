@@ -1976,9 +1976,23 @@ button.sm {
   line-height: 1.35;
   word-break: break-word;
 }
+.queue-item.is-error {
+  align-items: flex-start;
+  border-color: rgba(251, 113, 133, 0.48);
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.12), rgba(11, 17, 30, 0.92));
+}
 .queue-item-left {
   flex: 1;
   min-width: 0;
+}
+.queue-item-error-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.76rem;
+  line-height: 1.38;
+  color: #fecdd3;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .queue-item-actions {
   display: inline-flex;
@@ -2381,6 +2395,16 @@ button.fav-btn.fav-active {
 .pill.source-test-failed::before {
   background: #f87171;
 }
+.pill.status-error {
+  background: rgba(225, 29, 72, 0.26);
+  border-color: rgba(251, 113, 133, 0.65);
+  color: #ffe4e6;
+}
+.pill.status-pending {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+}
 .spotify-header-card {
   display: flex;
   gap: 14px;
@@ -2716,6 +2740,10 @@ body {
   flex-direction: column;
   gap: 6px;
 }
+.now-playing-card.has-error {
+  border-color: rgba(251, 113, 133, 0.56);
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.15), rgba(15, 23, 42, 0.88));
+}
 .now-playing-head {
   display: flex;
   align-items: center;
@@ -2741,6 +2769,30 @@ body {
   flex-wrap: wrap;
   gap: 5px;
   align-items: center;
+}
+.now-playing-error {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, rgba(225, 29, 72, 0.24), rgba(127, 29, 29, 0.20));
+  border: 1px solid rgba(251, 113, 133, 0.62);
+  color: #ffe4e6;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.now-playing-error-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.3;
+}
+.now-playing-error-detail {
+  font-size: 0.79rem;
+  color: #fecdd3;
+  line-height: 1.4;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .reactions-bar-wrap {

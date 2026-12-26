@@ -100,7 +100,7 @@ _PLAYLIST_WRAPPER_CONTENT_TYPES: frozenset[str] = frozenset(
 )
 MAX_CACHE_ENTRIES = 1024
 MAX_NEGATIVE_CACHE_ENTRIES = 512
-DEFAULT_NEGATIVE_CACHE_TTL_SECONDS = 25.0
+DEFAULT_NEGATIVE_CACHE_TTL_SECONDS = 45.0
 MAX_CONCURRENT_EXTRACTIONS = 4
 MAX_CHAPTERS_PER_TRACK = 24
 MAX_SKIP_SEGMENTS_PER_TRACK = 32
@@ -287,9 +287,16 @@ def detect_has_subtitles_from_info(info: dict[str, Any], url: str = "") -> bool:
 class ExtractionError(RuntimeError):
     """Raised when media resolution or playlist expansion fails."""
 
-    def __init__(self, message: str, *, stderr: str = "") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        stderr: str = "",
+        from_negative_cache: bool = False,
+    ) -> None:
         super().__init__(message)
         self.stderr = stderr
+        self.from_negative_cache = bool(from_negative_cache)
 
 
 @dataclass
@@ -871,6 +878,138 @@ def _is_format_unavailable_error(exc: ExtractionError) -> bool:
     return "requested format is not available" in haystack
 
 
+def _needs_generic_impersonate_retry(exc: ExtractionError) -> bool:
+    """Return True when yt-dlp failed with a Cloudflare 403 suggesting generic:impersonate."""
+    haystack = f"{exc}\n{exc.stderr}".lower()
+    return "generic:impersonate" in haystack or ("cloudflare" in haystack and "403" in haystack)
+
+
+_COOKIE_ATTR_NAMES: frozenset[str] = frozenset(
+    {"domain", "path", "secure", "expires", "max-age", "version", "samesite", "httponly"}
+)
+
+
+def _cookie_path_matches(target_path: str, cookie_path: str) -> bool:
+    cpath = (cookie_path or "/").strip()
+    if not cpath or cpath == "/":
+        return True
+    tpath = target_path or "/"
+    if tpath == cpath:
+        return True
+    if cpath.endswith("/"):
+        return tpath.startswith(cpath)
+    return tpath.startswith(cpath + "/")
+
+
+def _extract_scoped_cookie_header(
+    raw_cookies: str,
+    target_url: str,
+    *,
+    max_len: int = 2048,
+) -> str:
+    """Parse yt-dlp's Set-Cookie-style `cookies` field and emit only pairs scoped to `target_url`."""
+    if not isinstance(raw_cookies, str) or not raw_cookies.strip() or not target_url:
+        return ""
+    limit = max(0, int(max_len))
+    if limit == 0:
+        return ""
+
+    parsed = urlparse((target_url or "").strip())
+    target_scheme = (parsed.scheme or "").lower()
+    target_host = (parsed.hostname or "").lower().rstrip(".")
+    target_path = parsed.path or "/"
+    if target_scheme not in ("http", "https") or not target_host:
+        return ""
+
+    entries: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+
+    for part in raw_cookies.split(";"):
+        token = part.strip(" ")
+        if not token:
+            continue
+        has_ctrl = any(ord(ch) < 32 or ord(ch) == 127 for ch in token)
+
+        if "=" in token:
+            raw_k, raw_v = token.split("=", 1)
+            k = raw_k.strip(" ")
+            k_low = k.lower()
+            v = raw_v.strip(" ")
+            if k_low in _COOKIE_ATTR_NAMES:
+                if current is not None:
+                    if has_ctrl:
+                        current["invalid"] = True
+                    elif k_low == "domain":
+                        current["domain"] = v.lower()
+                    elif k_low == "path":
+                        current["path"] = v or "/"
+                    elif k_low == "secure":
+                        current["secure"] = True
+                continue
+
+            invalid = has_ctrl or not k or any(ch.isspace() for ch in k)
+            current = {
+                "name": k,
+                "value": v,
+                "domain": None,
+                "path": "/",
+                "secure": False,
+                "invalid": invalid,
+            }
+            entries.append(current)
+        else:
+            flag_low = token.lower()
+            if current is not None:
+                if has_ctrl:
+                    current["invalid"] = True
+                elif flag_low == "secure":
+                    current["secure"] = True
+
+    emitted: list[str] = []
+    cur_len = 0
+    for entry in entries:
+        if entry["invalid"]:
+            continue
+        if entry["secure"] and target_scheme != "https":
+            continue
+        raw_dom = entry["domain"]
+        if raw_dom is not None:
+            dom = raw_dom.strip().lower().lstrip(".").rstrip(".")
+            if not dom or not (target_host == dom or target_host.endswith("." + dom)):
+                continue
+        if not _cookie_path_matches(target_path, entry["path"]):
+            continue
+
+        pair = f"{entry['name']}={entry['value']}"
+        add_len = len(pair) + (2 if emitted else 0)
+        if cur_len + add_len > limit:
+            break
+        emitted.append(pair)
+        cur_len += add_len
+
+    return "; ".join(emitted)
+
+
+def _attach_scoped_cookies(
+    headers: dict[str, str],
+    target_url: str,
+    *raw_cookie_sources: Any,
+) -> dict[str, str]:
+    """Attach a domain-scoped Cookie header from yt-dlp `cookies` fields when not already present."""
+    if not target_url:
+        return headers
+    if any(k.lower() == "cookie" and v.strip() for k, v in headers.items()):
+        return headers
+    for raw in raw_cookie_sources:
+        if isinstance(raw, str) and raw.strip():
+            cookie_hdr = _extract_scoped_cookie_header(raw, target_url)
+            if cookie_hdr:
+                merged = dict(headers)
+                merged["Cookie"] = cookie_hdr
+                return merged
+    return headers
+
+
 _NON_CACHEABLE_NEGATIVE_PATTERNS: tuple[str, ...] = (
     "timed out",
     "timeout",
@@ -898,8 +1037,200 @@ _PERMANENT_NEGATIVE_PATTERNS: tuple[str, ...] = (
     "copyright",
     "bot check",
     "sign in to confirm",
+    "unsupported url",
+    "no video formats found",
+    "cloudflare anti-bot",
+    "got http error 403 caused by cloudflare",
 )
 _PERMANENT_HTTP_STATUS_RE = re.compile(r"\b(?:404|410)\b")
+_GEO_WORD_RE = re.compile(r"\bgeo\b")
+
+
+def classify_user_media_error(
+    *,
+    error_text: str = "",
+    status_code: int = 0,
+    upstream_status: int = 0,
+) -> tuple[str, str]:
+    """Classify a media extraction/proxy error into a privacy-safe `(reason_code, short_english_fallback)` pair."""
+    blob = str(error_text or "").lower()
+    st = int(status_code or 0)
+    up = int(upstream_status or 0)
+
+    if (
+        "cloudflare" in blob
+        or "turnstile" in blob
+        or "generic:impersonate" in blob
+        or "cdn-cgi/challenge" in blob
+    ):
+        return (
+            "CLOUDFLARE_BLOCKED",
+            "Source site blocked playback with a Cloudflare security challenge.",
+        )
+
+    if (
+        "unsupported url" in blob
+        or "no video formats found" in blob
+        or "no playable stream" in blob
+    ):
+        return (
+            "UNSUPPORTED_URL",
+            "This webpage has no public playable video stream or is DRM-protected.",
+        )
+
+    if (
+        "sign in to confirm" in blob
+        or "not a bot" in blob
+        or "bot check" in blob
+        or "po token" in blob
+        or "captcha" in blob
+        or "recaptcha" in blob
+        or "hcaptcha" in blob
+    ):
+        return (
+            "BOT_CHECK",
+            "Source platform requested sign-in or anti-bot verification.",
+        )
+
+    if (
+        "not currently live" in blob
+        or "is offline" in blob
+        or "currently offline" in blob
+        or "live event will begin" in blob
+        or "live stream recording is not available" in blob
+        or "offline" in blob
+    ):
+        return (
+            "OFFLINE",
+            "This livestream or channel is currently offline.",
+        )
+
+    if (
+        "geo-blocked" in blob
+        or "geo-restricted" in blob
+        or "geo blocked" in blob
+        or "geo restricted" in blob
+        or "not available in your country" in blob
+        or "not made this video available in your country" in blob
+        or "blocked it in your country" in blob
+        or "copyright" in blob
+        or "dmca" in blob
+        or _GEO_WORD_RE.search(blob) is not None
+    ):
+        return (
+            "GEO_BLOCKED",
+            "This media is geo-restricted or copyright-blocked in the server's region.",
+        )
+
+    is_transient_unavail = "service unavailable" in blob or "temporarily unavailable" in blob
+    if (
+        up in (404, 410)
+        or st in (404, 410)
+        or "private video" in blob
+        or "this video is private" in blob
+        or "members-only" in blob
+        or "has been removed" in blob
+        or "video removed" in blob
+        or "no longer available" in blob
+        or "deleted" in blob
+        or "does not exist" in blob
+        or "http error 404" in blob
+        or "http 404" in blob
+        or "status 404" in blob
+        or "http error 410" in blob
+        or "http 410" in blob
+        or "status 410" in blob
+        or ("unavailable" in blob and not is_transient_unavail)
+    ):
+        return (
+            "PRIVATE_OR_UNAVAILABLE",
+            "This media is private, removed, or no longer available.",
+        )
+
+    if "use --cookies" in blob or "cookies-from-browser" in blob:
+        return (
+            "BOT_CHECK",
+            "Source platform requested sign-in or anti-bot verification.",
+        )
+
+    if (
+        "mid-stream" in blob
+        or "midstream" in blob
+        or "remoteprotocolerror" in blob
+        or "peer closed" in blob
+        or "connection reset" in blob
+        or "incomplete read" in blob
+        or "shorter than content-length" in blob
+        or "range resume" in blob
+    ):
+        return (
+            "MIDSTREAM_DROP",
+            "The upstream server closed the stream connection unexpectedly.",
+        )
+
+    if (
+        st == 504
+        or up == 504
+        or "timed out" in blob
+        or "timeout" in blob
+        or "readtimeout" in blob
+        or "connecttimeout" in blob
+    ):
+        return (
+            "TIMEOUT",
+            "The source server took too long to respond and timed out.",
+        )
+
+    if (
+        up == 429
+        or st == 429
+        or "http error 429" in blob
+        or "http 429" in blob
+        or "status 429" in blob
+        or "too many requests" in blob
+        or "rate limit" in blob
+        or "rate-limit" in blob
+    ):
+        return (
+            "UPSTREAM_RATE_LIMITED",
+            "The source server is temporarily rate-limiting requests (HTTP 429).",
+        )
+
+    if (
+        up == 401
+        or st == 401
+        or "http error 401" in blob
+        or "http 401" in blob
+        or "status 401" in blob
+        or "unauthorized" in blob
+        or "login required" in blob
+        or "authentication required" in blob
+        or "sign in required" in blob
+    ):
+        return (
+            "UPSTREAM_AUTH_REQUIRED",
+            "The source server requires login or authentication (HTTP 401).",
+        )
+
+    if (
+        up == 403
+        or st == 403
+        or "http error 403" in blob
+        or "http 403" in blob
+        or "status 403" in blob
+        or "403 forbidden" in blob
+        or "access denied" in blob
+        or "forbidden" in blob
+    ):
+        return (
+            "UPSTREAM_FORBIDDEN",
+            "The source server denied access to this stream (HTTP 403).",
+        )
+
+    return (
+        "EXTRACTION_FAILED",
+        "Could not extract a playable media stream from this link.",
+    )
 
 
 def _is_cacheable_negative_error(exc: ExtractionError) -> bool:
@@ -972,9 +1303,15 @@ def _select_fallback_stream(
             return u if low.startswith("https://") else ""
         return u if low.startswith(("http://", "https://")) else ""
 
-    def _headers_for(fmt: dict[str, Any] | None) -> dict[str, str]:
+    def _headers_for(fmt: dict[str, Any] | None, target_url: str = "") -> dict[str, str]:
         raw = (fmt.get("http_headers") if fmt else None) or info.get("http_headers") or {}
-        return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+        hdrs = {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+        return _attach_scoped_cookies(
+            hdrs,
+            target_url,
+            fmt.get("cookies") if fmt else None,
+            info.get("cookies"),
+        )
 
     def _height(fmt: dict[str, Any]) -> int:
         h = fmt.get("height")
@@ -1026,33 +1363,35 @@ def _select_fallback_stream(
                 ct = "audio/mp4"
             else:
                 ct = "audio/mpeg"
-            return best_url, ct, _headers_for(best_fmt), True
+            return best_url, ct, _headers_for(best_fmt, best_url), True
 
         top_manifest = _url_ok(info.get("manifest_url"))
         if top_manifest:
-            return top_manifest, "application/vnd.apple.mpegurl", _headers_for(None), True
+            return top_manifest, "application/vnd.apple.mpegurl", _headers_for(None, top_manifest), True
         for fmt in formats:
             m_url = _url_ok(fmt.get("manifest_url"))
             if m_url:
-                return m_url, "application/vnd.apple.mpegurl", _headers_for(fmt), True
+                return m_url, "application/vnd.apple.mpegurl", _headers_for(fmt, m_url), True
         top_url = _url_ok(info.get("url"))
         if top_url:
             ext = str(info.get("ext") or "").lower()
             ct = "audio/mp4" if ext in ("m4a", "mp4") else "audio/mpeg"
-            return top_url, ct, _headers_for(None), True
+            return top_url, ct, _headers_for(None, top_url), True
         raise ExtractionError("No playable stream URL found for target platform.")
 
     # Optional adaptive master HLS playlist for Twitch when explicitly enabled
     if is_twitch and settings.twitchPreferMasterHls:
         master_manifest = _url_ok(info.get("manifest_url"))
+        master_fmt: dict[str, Any] | None = None
         if not master_manifest:
             for fmt in formats:
                 cand_m = _url_ok(fmt.get("manifest_url"))
                 if cand_m:
                     master_manifest = cand_m
+                    master_fmt = fmt
                     break
         if master_manifest:
-            return master_manifest, "application/vnd.apple.mpegurl", _headers_for(None), False
+            return master_manifest, "application/vnd.apple.mpegurl", _headers_for(master_fmt, master_manifest), False
 
     # 1. Best muxed (vcodec != none AND acodec != none) HTTPS format, preferring avc1 + mp4a within max_height
     muxed_candidates: list[tuple[tuple[int, int, int, int, int, int, float, float], dict[str, Any], str]] = []
@@ -1079,12 +1418,12 @@ def _select_fallback_stream(
         muxed_candidates.sort(key=lambda item: item[0], reverse=True)
         _, best_fmt, best_url = muxed_candidates[0]
         ct = "application/vnd.apple.mpegurl" if _is_hls_format(best_fmt, best_url) else "video/mp4"
-        return best_url, ct, _headers_for(best_fmt), False
+        return best_url, ct, _headers_for(best_fmt, best_url), False
 
     # 2. HLS master manifest_url (contains both audio + adaptive video variants)
     top_manifest = _url_ok(info.get("manifest_url"))
     if top_manifest:
-        return top_manifest, "application/vnd.apple.mpegurl", _headers_for(None), False
+        return top_manifest, "application/vnd.apple.mpegurl", _headers_for(None, top_manifest), False
 
     hls_candidates: list[tuple[tuple[int, int, int, int, int, float], dict[str, Any], str]] = []
     for fmt in formats:
@@ -1105,14 +1444,17 @@ def _select_fallback_stream(
     if hls_candidates:
         hls_candidates.sort(key=lambda item: item[0], reverse=True)
         _, best_fmt, best_manifest = hls_candidates[0]
-        return best_manifest, "application/vnd.apple.mpegurl", _headers_for(best_fmt), False
+        return best_manifest, "application/vnd.apple.mpegurl", _headers_for(best_fmt, best_manifest), False
 
     # 3. Last resort: top-level url or requested_formats[0]
     top_url = _url_ok(info.get("url"))
+    top_fmt: dict[str, Any] | None = None
     if not top_url and isinstance(info.get("requested_formats"), list) and info["requested_formats"]:
         first_rf = info["requested_formats"][0]
         if isinstance(first_rf, dict):
             top_url = _url_ok(first_rf.get("url"))
+            if top_url:
+                top_fmt = first_rf
     if top_url:
         is_audio = str(info.get("vcodec") or "").lower() == "none"
         if is_audio:
@@ -1122,7 +1464,7 @@ def _select_fallback_stream(
             ct = "application/vnd.apple.mpegurl"
         else:
             ct = "video/mp4"
-        return top_url, ct, _headers_for(None), is_audio
+        return top_url, ct, _headers_for(top_fmt, top_url), is_audio
 
     raise ExtractionError("No playable stream URL found for target platform.")
 
@@ -1333,6 +1675,26 @@ class MediaResolver:
             "entries": len(self._neg_cache),
             "hits": self.negative_cache_hits,
         }
+
+    def peek_negative_cache(
+        self,
+        source_url: str,
+        platform: Platform = "pc",
+        audio_only: bool = False,
+    ) -> tuple[str, str] | None:
+        """Read-only lookup for an active negative cooldown entry without incrementing hit counters."""
+        clean_url = (source_url or "").strip()
+        if not clean_url:
+            return None
+        key = (clean_url, platform, bool(audio_only))
+        entry = self._neg_cache.get(key)
+        if entry is None:
+            return None
+        neg_exp, neg_msg, neg_stderr = entry
+        if neg_exp > self._clock():
+            return (neg_msg, neg_stderr)
+        self._neg_cache.pop(key, None)
+        return None
 
     def clear_sponsorblock_cache(self) -> None:
         self._sb_cache.clear()
@@ -1992,7 +2354,7 @@ class MediaResolver:
                 if neg_exp > neg_now:
                     self._neg_cache.move_to_end(cache_key)
                     self.negative_cache_hits += 1
-                    raise ExtractionError(neg_msg, stderr=neg_stderr)
+                    raise ExtractionError(neg_msg, stderr=neg_stderr, from_negative_cache=True)
                 self._neg_cache.pop(cache_key, None)
 
         # Singleflight task map: 40 simultaneous VRChat clients await ONE yt-dlp extraction,
@@ -2388,6 +2750,12 @@ class MediaResolver:
             else:
                 sib_media_type = "video"
 
+            sib_headers = _attach_scoped_cookies(
+                sib_headers,
+                validated_sib_url,
+                info.get("cookies"),
+            )
+
             sib_key = (source_url, sib_platform, sib_audio_only)
             self._prune_cache(store_now)
             self._cache[sib_key] = ResolvedStream(
@@ -2467,38 +2835,76 @@ class MediaResolver:
                 )
                 info = await self._run_ytdlp_json(args, timeout_s=35.0, settings=settings)
         except ExtractionError as exc:
-            if not _is_format_unavailable_error(exc):
-                raise
-            logger.info(
-                "Primary yt-dlp format selector unavailable for %s (%s); retrying with -J fallback.",
-                source_url,
-                platform,
-            )
-            fallback_args = [
-                *base_args,
-                "-J",
-                "--",
-                source_url,
-            ]
-            if timed_out_once:
-                info = await self._run_ytdlp_json(fallback_args, timeout_s=45.0, settings=settings)
-            else:
-                fb_started = time.monotonic()
+            if _needs_generic_impersonate_retry(exc):
+                host = urlparse(source_url).hostname or source_url
+                logger.info(
+                    "yt-dlp hit Cloudflare 403 for host=%s (%s); retrying once with generic:impersonate.",
+                    host,
+                    platform,
+                )
+                imp_args = [
+                    *base_args,
+                    "--extractor-args",
+                    "generic:impersonate",
+                    "--dump-single-json",
+                    "-f",
+                    fmt,
+                    "--",
+                    source_url,
+                ]
                 try:
-                    info = await self._run_ytdlp_json(fallback_args, timeout_s=45.0, settings=settings)
-                except ExtractionError as fb_exc:
-                    if "timed out" not in str(fb_exc).lower():
+                    info = await self._run_ytdlp_json(imp_args, timeout_s=25.0, settings=settings)
+                except ExtractionError as imp_exc:
+                    if not _is_format_unavailable_error(imp_exc):
                         raise
-                    fb_elapsed = time.monotonic() - fb_started
-                    host = urlparse(source_url).hostname or source_url
-                    logger.warning(
-                        "yt-dlp fallback (-J) timed out after %.1fs for host=%s (%s); retrying once with 35s timeout.",
-                        fb_elapsed,
-                        host,
+                    logger.info(
+                        "Impersonated yt-dlp format selector unavailable for %s (%s); retrying with -J fallback.",
+                        source_url,
                         platform,
                     )
-                    info = await self._run_ytdlp_json(fallback_args, timeout_s=35.0, settings=settings)
-            used_fallback = True
+                    imp_fallback_args = [
+                        *base_args,
+                        "--extractor-args",
+                        "generic:impersonate",
+                        "-J",
+                        "--",
+                        source_url,
+                    ]
+                    info = await self._run_ytdlp_json(imp_fallback_args, timeout_s=25.0, settings=settings)
+                    used_fallback = True
+            elif _is_format_unavailable_error(exc):
+                logger.info(
+                    "Primary yt-dlp format selector unavailable for %s (%s); retrying with -J fallback.",
+                    source_url,
+                    platform,
+                )
+                fallback_args = [
+                    *base_args,
+                    "-J",
+                    "--",
+                    source_url,
+                ]
+                if timed_out_once:
+                    info = await self._run_ytdlp_json(fallback_args, timeout_s=45.0, settings=settings)
+                else:
+                    fb_started = time.monotonic()
+                    try:
+                        info = await self._run_ytdlp_json(fallback_args, timeout_s=45.0, settings=settings)
+                    except ExtractionError as fb_exc:
+                        if "timed out" not in str(fb_exc).lower():
+                            raise
+                        fb_elapsed = time.monotonic() - fb_started
+                        host = urlparse(source_url).hostname or source_url
+                        logger.warning(
+                            "yt-dlp fallback (-J) timed out after %.1fs for host=%s (%s); retrying once with 35s timeout.",
+                            fb_elapsed,
+                            host,
+                            platform,
+                        )
+                        info = await self._run_ytdlp_json(fallback_args, timeout_s=35.0, settings=settings)
+                used_fallback = True
+            else:
+                raise
 
         is_live = bool(info.get("is_live"))
         require_https = platform in ("android", "ios")
@@ -2513,6 +2919,7 @@ class MediaResolver:
             return u if low.startswith(("http://", "https://")) else ""
 
         twitch_master_url = ""
+        twitch_master_fmt: dict[str, Any] | None = None
         if is_twitch and not effective_audio_only and settings.twitchPreferMasterHls:
             twitch_master_url = _valid_manifest(info.get("manifest_url"))
             if not twitch_master_url:
@@ -2524,6 +2931,7 @@ class MediaResolver:
                                 cand_m = _valid_manifest(entry.get("manifest_url"))
                                 if cand_m:
                                     twitch_master_url = cand_m
+                                    twitch_master_fmt = entry
                                     break
                     if twitch_master_url:
                         break
@@ -2532,8 +2940,18 @@ class MediaResolver:
             stream_url = twitch_master_url
             content_type = "application/vnd.apple.mpegurl"
             media_type: MediaType = "live" if is_live else "video"
-            raw_headers = info.get("http_headers") or {}
+            raw_headers = (
+                (twitch_master_fmt.get("http_headers") if twitch_master_fmt else None)
+                or info.get("http_headers")
+                or {}
+            )
             headers = {str(k): str(v) for k, v in raw_headers.items()} if isinstance(raw_headers, dict) else {}
+            headers = _attach_scoped_cookies(
+                headers,
+                stream_url,
+                twitch_master_fmt.get("cookies") if twitch_master_fmt else None,
+                info.get("cookies"),
+            )
         elif used_fallback:
             stream_url, content_type, headers, is_audio_stream = _select_fallback_stream(
                 info, platform, settings, audio_only=effective_audio_only, source_url=source_url
@@ -2545,9 +2963,13 @@ class MediaResolver:
             else:
                 media_type = "video"
         else:
+            selected_fmt: dict[str, Any] | None = None
             raw_stream_url = info.get("url")
-            if not raw_stream_url and info.get("requested_formats"):
-                raw_stream_url = info["requested_formats"][0].get("url")
+            if not raw_stream_url and isinstance(info.get("requested_formats"), list) and info["requested_formats"]:
+                first_rf = info["requested_formats"][0]
+                if isinstance(first_rf, dict):
+                    raw_stream_url = first_rf.get("url")
+                    selected_fmt = first_rf
             if not raw_stream_url:
                 raw_stream_url = info.get("manifest_url")
             if (
@@ -2583,8 +3005,27 @@ class MediaResolver:
                     content_type = (
                         "application/vnd.apple.mpegurl" if _is_hls_format(info, stream_url) else "video/mp4"
                     )
-                raw_headers = info.get("http_headers") or {}
+                raw_headers = (
+                    (selected_fmt.get("http_headers") if selected_fmt else None)
+                    or info.get("http_headers")
+                    or {}
+                )
                 headers = {str(k): str(v) for k, v in raw_headers.items()} if isinstance(raw_headers, dict) else {}
+                cookie_sources: list[Any] = [
+                    selected_fmt.get("cookies") if selected_fmt else None,
+                    info.get("cookies"),
+                ]
+                for list_key in ("requested_downloads", "requested_formats", "formats"):
+                    entries = info.get(list_key)
+                    if isinstance(entries, list):
+                        for entry in entries:
+                            if isinstance(entry, dict) and (
+                                str(entry.get("url") or "").strip() == stream_url
+                                or str(entry.get("manifest_url") or "").strip() == stream_url
+                            ):
+                                if entry.get("cookies"):
+                                    cookie_sources.append(entry.get("cookies"))
+                headers = _attach_scoped_cookies(headers, stream_url, *cookie_sources)
 
         # Validate extracted upstream CDN URL against SSRF, blocked_domains, and mobile HTTPS rule
         await validate_external_url_async(

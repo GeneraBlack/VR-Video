@@ -96,6 +96,9 @@ _SENSITIVE_QUERY_KEYS: frozenset[str] = frozenset(
         "id_token",
         "authorization",
         "client_secret",
+        "tt_chain_token",
+        "sid_tt",
+        "sessionid",
     }
 )
 _SENSITIVE_QUERY_SUFFIXES: tuple[str, ...] = (
@@ -117,12 +120,21 @@ _SCHEME_USERINFO_RE = re.compile(
     re.IGNORECASE,
 )
 _RELATIVE_SUBSONIC_RE = re.compile(r"/rest/[^\s'\"<>)}\]]*\?[^\s'\"<>)}\]]+", re.IGNORECASE)
+_REQUESTS_DEP_WARN_RE = re.compile(
+    r"(?:[^\s:]+:\d+:\s*)?RequestsDependencyWarning:(?:[^\r\n]*?(?:\r?\n\s*|\s+)warnings\.warn\(|[^\r\n]*)",
+    re.IGNORECASE,
+)
+_COOKIE_QUOTED_KV_RE = re.compile(
+    r"""(?i)(['"](?:set-)?cookie['"]\s*:\s*)(['"])[^'"]*\2"""
+)
+_COOKIE_HEADER_RE = re.compile(r"(?i)\b((?:set-)?cookie\s*:\s*)([^\r\n]+)")
 _AUTH_HEADER_RE = re.compile(
     r"(?i)\b(authorization\s*[:=]\s*)(?:(?:bearer|basic|mediabrowser|emby|token)\s+)?[^\s,'\";)}\]]+"
 )
 _BEARER_TOKEN_RE = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}")
 _SENSITIVE_HEADER_OR_KV_RE = re.compile(
     r"(?i)\b(api_key|apikey|token|x-emby-token|x-plex-token|x-vrvideo-internal-token|"
+    r"set-cookie|cookie|tt_chain_token|sid_tt|sessionid|"
     r"password|passwd|pwd|signature|auth|secret|access_token|refresh_token|client_secret)"
     r"(\s*[:=]\s*)([^\s&'\",;)}\]]+)"
 )
@@ -219,10 +231,13 @@ def sanitize_diagnostic_text(
             token = token[:-1]
         return sanitize_diagnostic_url(token) + trailing
 
+    text = _REQUESTS_DEP_WARN_RE.sub("", text)
     text = _EMBEDDED_HTTP_URL_RE.sub(_replace_http_url, text)
     text = _SCHEME_USERINFO_RE.sub(r"\1***@", text)
     text = _RELATIVE_SUBSONIC_RE.sub(lambda m: sanitize_diagnostic_url(m.group(0)), text)
     text = _DISCORD_WEBHOOK_PATH_RE.sub(rf"\1{_REDACTED}", text)
+    text = _COOKIE_QUOTED_KV_RE.sub(rf"\1\2{_REDACTED}\2", text)
+    text = _COOKIE_HEADER_RE.sub(rf"\1{_REDACTED}", text)
     text = _AUTH_HEADER_RE.sub(rf"\1{_REDACTED}", text)
     text = _BEARER_TOKEN_RE.sub(rf"\1 {_REDACTED}", text)
     text = _SENSITIVE_HEADER_OR_KV_RE.sub(rf"\1\2{_REDACTED}", text)
@@ -276,6 +291,32 @@ def _infer_error_hint(
         return (
             "Anonymous Jellyfin server rejected native HLS transcoding (HTTP 401). "
             "Add a Jellyfin API key or rely on Direct-Play / NS8 mobile transcode."
+        )
+
+    # 1b. Thumbnail-specific rate limits & unsupported formats
+    if "thumb" in src_low:
+        if up == 429 or st == 429 or "429" in blob or "too many requests" in blob:
+            return (
+                "Image CDN rate-limited thumbnail fetches (HTTP 429). "
+                "Automatic per-host throttling and cooldown are active; wait briefly and retry."
+            )
+        if st == 415 or up == 415:
+            return (
+                "Thumbnail URL returned an unsupported non-image or raw SVG format (HTTP 415). "
+                "Use a direct PNG, JPEG, or WebP cover image URL."
+            )
+
+    # 1c. Cloudflare / Turnstile anti-bot challenges & unsupported non-video webpages
+    if "cloudflare" in blob or "turnstile" in blob or "generic:impersonate" in blob:
+        return (
+            "Origin blocked headless access with a Cloudflare anti-bot or Turnstile challenge. "
+            "Automatic TLS impersonation retry failed or an interactive browser check is required."
+        )
+
+    if "unsupported url" in blob or "no video formats found" in blob:
+        return (
+            "Webpage is DRM-protected, behind a login portal, or has no public video stream extractable by yt-dlp. "
+            "Use a direct media URL or a supported platform instead."
         )
 
     # 2. Generic authentication / authorization errors

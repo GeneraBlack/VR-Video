@@ -52,9 +52,13 @@ var roomEventSyncBadge = document.getElementById("roomEventSyncBadge");
 var roomUpvoteBadge = document.getElementById("roomUpvoteBadge");
 var roomAutoDjBadge = document.getElementById("roomAutoDjBadge");
 
+var nowPlayingCard = document.getElementById("nowPlayingCard");
 var nowPlayingTitle = document.getElementById("nowPlayingTitle");
 var nowPlayingStatusBadge = document.getElementById("nowPlayingStatusBadge");
 var nowPlayingMeta = document.getElementById("nowPlayingMeta");
+var nowPlayingErrorBanner = document.getElementById("nowPlayingErrorBanner");
+var nowPlayingErrorTitle = document.getElementById("nowPlayingErrorTitle");
+var nowPlayingErrorDetail = document.getElementById("nowPlayingErrorDetail");
 var reactionsBarWrap = document.getElementById("reactionsBarWrap");
 var reactionsBar = document.getElementById("reactionsBar");
 var reactionCooldownText = document.getElementById("reactionCooldownText");

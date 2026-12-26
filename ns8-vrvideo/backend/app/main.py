@@ -162,6 +162,7 @@ from .resolver import (
     ExtractionError,
     MediaResolver,
     ResolvedStream,
+    classify_user_media_error,
     infer_media_type_hint,
     is_dash_url,
     is_direct_media_url,
@@ -221,6 +222,11 @@ from .webhooks import DiscordWebhookDispatcher, WebhookError, validate_discord_w
 logger = logging.getLogger(__name__)
 VALID_PLATFORMS: set[str] = {"pc", "android", "ios"}
 MAX_PROXY_REDIRECTS = 5
+MAX_MIDSTREAM_VOD_RESUMES = 4
+MIDSTREAM_VOD_RESUME_BACKOFFS: tuple[float, ...] = (0.15, 0.30, 0.50, 0.75)
+_ROOM_ERROR_UPSTREAM_STATUSES: frozenset[int] = frozenset(
+    {401, 403, 404, 410, 429, 500, 502, 503, 504}
+)
 MAX_CONCURRENT_PREWARMS = 2
 MAX_QUEUED_PREWARM_TASKS = 32
 PLAYLIST_RESOLVE_CACHE_TTL_SECONDS = 600.0  # 10 minutes
@@ -372,7 +378,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.18.0 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.19.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -1021,6 +1027,7 @@ class AppRuntime:
         self._active_prewarm_keys: set[tuple[str, str]] = set()
         self._prewarm_tasks: set[asyncio.Task[None]] = set()
         self._prewarm_pc_events: dict[tuple[str, bool], asyncio.Event] = {}
+        self._prewarm_room_targets: dict[tuple[str, bool], list[tuple[int, int]]] = {}
         self._external_http_client = http_client is not None
         self._http_client: httpx.AsyncClient | None = http_client
         self._last_ytdlp_version: str = self.updater.detect_version_sync()
@@ -1650,6 +1657,8 @@ class AppRuntime:
         platforms: tuple[Platform, ...],
         *,
         media_type_hint: MediaType | None = None,
+        room_id: int | None = None,
+        dyn_slot: int | None = None,
     ) -> int:
         """Schedule bounded, non-blocking background cache pre-warming for target platforms.
 
@@ -1690,14 +1699,25 @@ class AppRuntime:
                 seen_plats.add(plat)
 
         pc_event_key = (clean_url, audio_only)
+        room_ctx: tuple[int, int] | None = (
+            (int(room_id), int(dyn_slot))
+            if (room_id is not None and dyn_slot is not None)
+            else None
+        )
         scheduled = 0
         for plat in ordered_platforms:
             if len(self._prewarm_tasks) >= MAX_QUEUED_PREWARM_TASKS:
                 break
             if self.resolver.has_fresh_cache(clean_url, plat, audio_only=audio_only):
+                if plat == "pc" and room_ctx is not None:
+                    _mark_room_item_ready(self, room_ctx)
                 continue
             dedupe_key = (clean_url, plat)
             if dedupe_key in self._active_prewarm_keys:
+                if plat == "pc" and room_ctx is not None:
+                    targets_list = self._prewarm_room_targets.setdefault(pc_event_key, [])
+                    if room_ctx not in targets_list:
+                        targets_list.append(room_ctx)
                 continue
             self._active_prewarm_keys.add(dedupe_key)
 
@@ -1706,6 +1726,10 @@ class AppRuntime:
             if plat == "pc":
                 signal_pc_event = asyncio.Event()
                 self._prewarm_pc_events[pc_event_key] = signal_pc_event
+                if room_ctx is not None:
+                    targets_list = self._prewarm_room_targets.setdefault(pc_event_key, [])
+                    if room_ctx not in targets_list:
+                        targets_list.append(room_ctx)
             else:
                 wait_for_pc_event = self._prewarm_pc_events.get(pc_event_key)
 
@@ -1733,6 +1757,9 @@ class AppRuntime:
                         if self.resolver.has_fresh_cache(
                             target_url, target_platform, audio_only=target_audio_only
                         ):
+                            if target_platform == "pc":
+                                for ctx in self._prewarm_room_targets.pop(ev_key, []):
+                                    _mark_room_item_ready(self, ctx)
                             return
                         await self.resolver.resolve_stream(
                             target_url,
@@ -1740,8 +1767,32 @@ class AppRuntime:
                             self.settings,
                             audio_only=target_audio_only,
                         )
+                        if target_platform == "pc":
+                            for ctx in self._prewarm_room_targets.pop(ev_key, []):
+                                _mark_room_item_ready(self, ctx)
                 except asyncio.CancelledError:
                     raise
+                except ExtractionError as exc:
+                    if target_platform == "pc":
+                        err_blob = f"{exc}\n{exc.stderr}"
+                        for ctx in self._prewarm_room_targets.pop(ev_key, []):
+                            _mark_room_item_error(self, ctx, error_text=err_blob, status_code=502)
+                    logger.debug(
+                        "Cross-platform pre-warm skipped/failed (fail-open) for %s (%s): %s",
+                        target_url,
+                        target_platform,
+                        exc,
+                    )
+                except UnsafeUrlError as exc:
+                    if target_platform == "pc":
+                        for ctx in self._prewarm_room_targets.pop(ev_key, []):
+                            _mark_room_item_error(self, ctx, error_text=str(exc), status_code=400)
+                    logger.debug(
+                        "Cross-platform pre-warm skipped/failed (fail-open) for %s (%s): %s",
+                        target_url,
+                        target_platform,
+                        exc,
+                    )
                 except Exception as exc:
                     logger.debug(
                         "Cross-platform pre-warm skipped/failed (fail-open) for %s (%s): %s",
@@ -1754,6 +1805,7 @@ class AppRuntime:
                         sig_event.set()
                         if self._prewarm_pc_events.get(ev_key) is sig_event:
                             self._prewarm_pc_events.pop(ev_key, None)
+                            self._prewarm_room_targets.pop(ev_key, None)
                     self._active_prewarm_keys.discard(key)
 
             task = loop.create_task(_run_prewarm(), name=f"prewarm-{plat}")
@@ -1771,6 +1823,7 @@ class AppRuntime:
                     sig_event.set()
                     if self._prewarm_pc_events.get(ev_key) is sig_event:
                         self._prewarm_pc_events.pop(ev_key, None)
+                        self._prewarm_room_targets.pop(ev_key, None)
 
             task.add_done_callback(_on_prewarm_done)
             scheduled += 1
@@ -1788,6 +1841,8 @@ class AppRuntime:
             nxt.source_url,
             ("pc", "android"),
             media_type_hint=nxt.media_type,
+            room_id=nxt.room,
+            dyn_slot=nxt.dyn_slot,
         )
 
     def _init_internal_token(self) -> str:
@@ -2138,6 +2193,7 @@ class AppRuntime:
         self._prewarm_tasks.clear()
         self._active_prewarm_keys.clear()
         self._prewarm_pc_events.clear()
+        self._prewarm_room_targets.clear()
         self._hls_prefetch_tasks.clear()
         self._hls_prefetch_keys.clear()
         if hasattr(self.resolver, "shutdown"):
@@ -2616,6 +2672,69 @@ def _respond_hls_stream(
     return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
 
 
+def _elapsed_ms(started_at: float) -> float:
+    return max(0.1, (time.monotonic() - started_at) * 1000.0)
+
+
+def _matches_resume_content_range(
+    raw_cr: str,
+    resume_start: int,
+    range_end: int | None,
+) -> bool:
+    cr = (raw_cr or "").strip()
+    if not cr:
+        return False
+    m = _CONTENT_RANGE_SPAN_RE.match(cr)
+    if not m:
+        return cr.lower().startswith(f"bytes {resume_start}-")
+    if int(m.group(1)) != resume_start:
+        return False
+    if range_end is not None and int(m.group(2)) != range_end:
+        return False
+    return True
+
+
+def _mark_room_item_ready(
+    runtime: AppRuntime,
+    room_context: tuple[int, int] | None,
+) -> None:
+    if room_context is None:
+        return
+    room_id, dyn_slot = room_context
+    if runtime.room_manager.set_item_playback_status(
+        room_id,
+        dyn_slot=dyn_slot,
+        status="ready",
+    ):
+        runtime.notify_room_event(room_id, "state")
+
+
+def _mark_room_item_error(
+    runtime: AppRuntime,
+    room_context: tuple[int, int] | None,
+    *,
+    error_text: str = "",
+    status_code: int = 0,
+    upstream_status: int = 0,
+) -> None:
+    if room_context is None:
+        return
+    room_id, dyn_slot = room_context
+    reason_code, fallback_msg = classify_user_media_error(
+        error_text=error_text,
+        status_code=status_code,
+        upstream_status=upstream_status,
+    )
+    if runtime.room_manager.set_item_playback_status(
+        room_id,
+        dyn_slot=dyn_slot,
+        status="error",
+        error_code=reason_code,
+        error_message=fallback_msg,
+    ):
+        runtime.notify_room_event(room_id, "state")
+
+
 async def _maybe_live_restream_response(
     runtime: AppRuntime,
     request: Request,
@@ -2626,6 +2745,7 @@ async def _maybe_live_restream_response(
     platform: Platform = "pc",
 ) -> Response | None:
     """Route RTSP/RTMP/SRT/UDP/RTP/MMS, MPEG-TS, FLV, and MPEG-DASH streams through ffmpeg HLS restreamer when required."""
+    t0 = time.monotonic()
     ct_clean = (content_type or "").split(";", 1)[0].strip().lower()
     is_live_proto = is_live_protocol_url(stream_url)
     is_ts_source = is_mpegts_url(stream_url) or ct_clean == "video/mp2t"
@@ -2666,6 +2786,7 @@ async def _maybe_live_restream_response(
             platform=platform,
             error_type=type(exc).__name__,
             detail=f"Live restream busy: {exc}",
+            duration_ms=_elapsed_ms(t0),
         )
         return _error_response(503, "RATE_LIMITED", str(exc))
     except TranscodeError as exc:
@@ -2682,6 +2803,7 @@ async def _maybe_live_restream_response(
             platform=platform,
             error_type=type(exc).__name__,
             detail=redacted_tc,
+            duration_ms=_elapsed_ms(t0),
         )
         return _error_response(exc.status_code, code, str(exc))
 
@@ -2702,6 +2824,166 @@ async def _maybe_live_restream_response(
     )
 
 
+async def _iter_resumable_vod_body(
+    initial_resp: httpx.Response,
+    *,
+    client: httpx.AsyncClient,
+    runtime: AppRuntime,
+    resolved: ResolvedStream,
+    request: Request,
+    platform: Platform,
+    req_headers: dict[str, str],
+    expected_content_length: int,
+    start_offset: int,
+    range_end: int | None,
+    supports_ranges: bool,
+    started_at: float,
+    room_context: tuple[int, int] | None = None,
+    stream_label: str = "Upstream media stream",
+) -> AsyncIterator[bytes]:
+    """Stream a proxied media body with up to MAX_MIDSTREAM_VOD_RESUMES forward-progress Range resumes."""
+    current_resp: httpx.Response | None = initial_resp
+    bytes_sent = 0
+    resume_attempts = 0
+    last_resume_http_status = 0
+    try:
+        while current_resp is not None:
+            bytes_since_last_resume = 0
+            try:
+                async for chunk in current_resp.aiter_bytes():
+                    if chunk:
+                        chunk_len = len(chunk)
+                        bytes_sent += chunk_len
+                        bytes_since_last_resume += chunk_len
+                        yield chunk
+                break
+            except (httpx.HTTPError, OSError) as exc:
+                try:
+                    await current_resp.aclose()
+                except (httpx.HTTPError, OSError):
+                    pass
+                current_resp = None
+
+                can_resume = (
+                    (not resolved.is_live)
+                    and supports_ranges
+                    and bytes_since_last_resume > 0
+                    and resume_attempts < MAX_MIDSTREAM_VOD_RESUMES
+                    and (expected_content_length == 0 or bytes_sent < expected_content_length)
+                )
+                resume_start = start_offset + bytes_sent
+                if can_resume and range_end is not None and resume_start > range_end:
+                    can_resume = False
+
+                if can_resume:
+                    backoff_idx = min(resume_attempts, len(MIDSTREAM_VOD_RESUME_BACKOFFS) - 1)
+                    backoff_s = MIDSTREAM_VOD_RESUME_BACKOFFS[backoff_idx]
+                    resume_attempts += 1
+                    if backoff_s > 0:
+                        await asyncio.sleep(backoff_s)
+
+                    resume_range = (
+                        f"bytes={resume_start}-{range_end}"
+                        if range_end is not None
+                        else f"bytes={resume_start}-"
+                    )
+                    resume_headers = {
+                        k: v
+                        for k, v in req_headers.items()
+                        if k.lower() not in ("range", "connection")
+                    }
+                    resume_headers["Range"] = resume_range
+                    resume_headers["Connection"] = "close"
+                    next_resp, _next_url, err_r = await _fetch_upstream_with_redirects(
+                        client,
+                        resolved.stream_url,
+                        method="GET",
+                        headers=resume_headers,
+                        runtime=runtime,
+                        platform=platform,
+                        stream=True,
+                        enforce_allowlist=True,
+                    )
+                    next_cr = (
+                        (next_resp.headers.get("content-range") or "").strip()
+                        if next_resp is not None
+                        else ""
+                    )
+                    if (
+                        err_r is None
+                        and next_resp is not None
+                        and next_resp.status_code == 206
+                        and _matches_resume_content_range(next_cr, resume_start, range_end)
+                    ):
+                        last_resume_http_status = 0
+                        logger.info(
+                            "Resumed mid-stream VOD drop #%d/%d (%s) at byte %d/%d (%s)",
+                            resume_attempts,
+                            MAX_MIDSTREAM_VOD_RESUMES,
+                            type(exc).__name__,
+                            resume_start,
+                            expected_content_length,
+                            resume_range,
+                        )
+                        current_resp = next_resp
+                        continue
+                    if next_resp is not None:
+                        if next_resp.status_code != 206:
+                            last_resume_http_status = int(next_resp.status_code)
+                        try:
+                            await next_resp.aclose()
+                        except (httpx.HTTPError, OSError):
+                            pass
+
+                request.scope["_vrvideo_stream_aborted"] = True
+                if last_resume_http_status > 0:
+                    resume_suffix = f", resume HTTP {last_resume_http_status}"
+                elif resume_attempts > 0:
+                    resume_suffix = f", after {resume_attempts} resume attempt(s)"
+                else:
+                    resume_suffix = ""
+                logger.warning(
+                    "%s closed/timed out mid-transfer (%s) after %d/%d bytes%s: %s",
+                    stream_label,
+                    type(exc).__name__,
+                    bytes_sent,
+                    expected_content_length,
+                    resume_suffix,
+                    exc,
+                )
+                detail_msg = (
+                    f"{exc} (received {bytes_sent} / {expected_content_length} bytes"
+                    f"{resume_suffix})"
+                )
+                runtime.telemetry.record_error(
+                    source="stream-proxy",
+                    status_code=502,
+                    upstream_status=last_resume_http_status,
+                    message=f"Mid-stream {type(exc).__name__}",
+                    url_or_host=resolved.stream_url,
+                    route=request.url.path,
+                    method=request.method,
+                    platform=platform,
+                    error_type=type(exc).__name__,
+                    detail=detail_msg,
+                    duration_ms=_elapsed_ms(started_at),
+                )
+                _mark_room_item_error(
+                    runtime,
+                    room_context,
+                    error_text=f"Mid-stream {type(exc).__name__}: {detail_msg}",
+                    status_code=502,
+                    upstream_status=last_resume_http_status,
+                )
+                return
+    finally:
+        if current_resp is not None:
+            try:
+                await current_resp.aclose()
+            except (httpx.HTTPError, OSError):
+                pass
+
+
 async def _proxy_stream_response(
     runtime: AppRuntime,
     resolved: ResolvedStream,
@@ -2711,7 +2993,9 @@ async def _proxy_stream_response(
     head_only: bool = False,
     raise_on_stale: bool = False,
     catalog_url: str = "",
+    room_context: tuple[int, int] | None = None,
 ) -> Response:
+    t0 = time.monotonic()
     client = runtime._http_client
     if client is None:
         return _error_response(502, "UPSTREAM_UNAVAILABLE", "Proxy HTTP client unavailable.")
@@ -2757,7 +3041,15 @@ async def _proxy_stream_response(
                         platform=platform,
                         error_type="UpstreamUnavailable",
                         detail=f"Live audio upstream request failed with HTTP {up_err.status_code}.",
+                        duration_ms=_elapsed_ms(t0),
                     )
+                    if up_err.status_code >= 500:
+                        _mark_room_item_error(
+                            runtime,
+                            room_context,
+                            error_text="Live audio upstream unreachable.",
+                            status_code=up_err.status_code,
+                        )
                     raise LiveFanoutOpenError(up_err)
                 assert up_resp is not None
                 if up_resp.status_code not in (200, 206):
@@ -2782,7 +3074,16 @@ async def _proxy_stream_response(
                         platform=platform,
                         error_type="UpstreamHttpError",
                         detail=f"Live audio upstream returned HTTP {st}.",
+                        duration_ms=_elapsed_ms(t0),
                     )
+                    if st in _ROOM_ERROR_UPSTREAM_STATUSES:
+                        _mark_room_item_error(
+                            runtime,
+                            room_context,
+                            error_text=f"Upstream returned HTTP {st}.",
+                            status_code=502,
+                            upstream_status=st,
+                        )
                     raise LiveFanoutOpenError(
                         _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {st}.")
                     )
@@ -2793,6 +3094,7 @@ async def _proxy_stream_response(
 
             try:
                 safe_ct, live_iter = await runtime.live_audio_hub.subscribe(fanout_key, _open_live_upstream)
+                _mark_room_item_ready(runtime, room_context)
                 return StreamingResponse(
                     live_iter,
                     status_code=200,
@@ -2847,7 +3149,15 @@ async def _proxy_stream_response(
                     platform=platform,
                     error_type="UpstreamUnavailable",
                     detail=f"VOD range upstream request failed with HTTP {up_err.status_code} (Range: {range_header}).",
+                    duration_ms=_elapsed_ms(t0),
                 )
+                if up_err.status_code >= 500:
+                    _mark_room_item_error(
+                        runtime,
+                        room_context,
+                        error_text="VOD range upstream unreachable.",
+                        status_code=up_err.status_code,
+                    )
                 return None, up_err
             assert up_resp is not None
             if up_resp.status_code not in (200, 206):
@@ -2872,7 +3182,16 @@ async def _proxy_stream_response(
                     platform=platform,
                     error_type="UpstreamHttpError",
                     detail=f"VOD range upstream returned HTTP {st} (Range: {range_header}).",
+                    duration_ms=_elapsed_ms(t0),
                 )
+                if st in _ROOM_ERROR_UPSTREAM_STATUSES:
+                    _mark_room_item_error(
+                        runtime,
+                        room_context,
+                        error_text=f"Upstream returned HTTP {st}.",
+                        status_code=502,
+                        upstream_status=st,
+                    )
                 return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {st}.")
 
             if catalog_url:
@@ -2902,42 +3221,38 @@ async def _proxy_stream_response(
                 if not has_enc and declared_len > 0:
                     passthrough_headers["Content-Length"] = str(declared_len)
 
-                async def _pt_iter() -> AsyncIterator[bytes]:
-                    pt_bytes_sent = 0
-                    try:
-                        async for ch in up_resp.aiter_bytes():
-                            if ch:
-                                pt_bytes_sent += len(ch)
-                                yield ch
-                    except (httpx.HTTPError, OSError) as exc:
-                        request.scope["_vrvideo_stream_aborted"] = True
-                        logger.warning(
-                            "Upstream VOD passthrough closed/timed out mid-stream (%s) after %d/%d bytes: %s",
-                            type(exc).__name__,
-                            pt_bytes_sent,
-                            declared_len,
-                            exc,
-                        )
-                        runtime.telemetry.record_error(
-                            source="stream-proxy",
-                            status_code=502,
-                            upstream_status=0,
-                            message=f"Mid-stream {type(exc).__name__}",
-                            url_or_host=resolved.stream_url,
-                            route=request.url.path,
-                            method=request.method,
-                            platform=platform,
-                            error_type=type(exc).__name__,
-                            detail=f"{exc} (received {pt_bytes_sent} / {declared_len} bytes)",
-                        )
-                    finally:
-                        try:
-                            await up_resp.aclose()
-                        except (httpx.HTTPError, OSError):
-                            pass
+                pt_expected_len = declared_len if (not has_enc and declared_len > 0) else 0
+                pt_start_offset = 0
+                pt_range_end: int | None = None
+                pt_cr_raw = (up_resp.headers.get("content-range") or "").strip()
+                if pt_cr_raw:
+                    m_pt_span = _CONTENT_RANGE_SPAN_RE.match(pt_cr_raw)
+                    if m_pt_span:
+                        pt_start_offset = int(m_pt_span.group(1))
+                        pt_range_end = int(m_pt_span.group(2))
+                pt_supports_ranges = (not has_enc) and (
+                    (up_resp.status_code == 206)
+                    or ("bytes" in (up_resp.headers.get("accept-ranges") or "").lower())
+                )
 
+                _mark_room_item_ready(runtime, room_context)
                 return None, StreamingResponse(
-                    _pt_iter(),
+                    _iter_resumable_vod_body(
+                        up_resp,
+                        client=client,
+                        runtime=runtime,
+                        resolved=resolved,
+                        request=request,
+                        platform=platform,
+                        req_headers=req_headers,
+                        expected_content_length=pt_expected_len,
+                        start_offset=pt_start_offset,
+                        range_end=pt_range_end,
+                        supports_ranges=pt_supports_ranges,
+                        started_at=t0,
+                        room_context=room_context,
+                        stream_label="Upstream VOD passthrough",
+                    ),
                     status_code=up_resp.status_code,
                     media_type=safe_ct_vod,
                     headers=passthrough_headers,
@@ -2959,6 +3274,9 @@ async def _proxy_stream_response(
                     type(exc).__name__,
                     exc,
                 )
+                detail_vod_read = (
+                    f"{exc} (received {total} / {declared_len} bytes, Range: {range_header})"
+                )
                 runtime.telemetry.record_error(
                     source="stream-proxy",
                     status_code=502,
@@ -2969,7 +3287,14 @@ async def _proxy_stream_response(
                     method=request.method,
                     platform=platform,
                     error_type=type(exc).__name__,
-                    detail=f"{exc} (received {total} / {declared_len} bytes, Range: {range_header})",
+                    detail=detail_vod_read,
+                    duration_ms=_elapsed_ms(t0),
+                )
+                _mark_room_item_error(
+                    runtime,
+                    room_context,
+                    error_text=f"Mid-stream {type(exc).__name__}: {detail_vod_read}",
+                    status_code=502,
                 )
                 return None, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream VOD range stream failed.")
             finally:
@@ -3012,6 +3337,7 @@ async def _proxy_stream_response(
             vod_headers["Content-Range"] = cached_chunk.content_range
         if cached_chunk.accept_ranges:
             vod_headers["Accept-Ranges"] = cached_chunk.accept_ranges
+        _mark_room_item_ready(runtime, room_context)
         return Response(
             content=cached_chunk.data,
             status_code=cached_chunk.status_code,
@@ -3072,6 +3398,13 @@ async def _proxy_stream_response(
                 platform=platform,
                 error_type="UpstreamUnavailable",
                 detail=f"Upstream media {method} request failed with HTTP {err_resp.status_code}.",
+                duration_ms=_elapsed_ms(t0),
+            )
+            _mark_room_item_error(
+                runtime,
+                room_context,
+                error_text="Upstream media source unreachable.",
+                status_code=err_resp.status_code,
             )
         return err_resp
     assert upstream_resp is not None
@@ -3121,6 +3454,13 @@ async def _proxy_stream_response(
                     platform=platform,
                     error_type="UpstreamUnavailable",
                     detail=f"Upstream media HEAD->GET fallback failed with HTTP {err_resp.status_code}.",
+                    duration_ms=_elapsed_ms(t0),
+                )
+                _mark_room_item_error(
+                    runtime,
+                    room_context,
+                    error_text="Upstream media source unreachable.",
+                    status_code=err_resp.status_code,
                 )
             return err_resp
         assert upstream_resp is not None
@@ -3148,7 +3488,16 @@ async def _proxy_stream_response(
             platform=platform,
             error_type="UpstreamHttpError",
             detail=f"Upstream media stream returned HTTP {status}.",
+            duration_ms=_elapsed_ms(t0),
         )
+        if status in _ROOM_ERROR_UPSTREAM_STATUSES:
+            _mark_room_item_error(
+                runtime,
+                room_context,
+                error_text=f"Upstream returned HTTP {status}.",
+                status_code=502,
+                upstream_status=status,
+            )
         return _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream returned HTTP {status}.")
 
     if catalog_url:
@@ -3178,6 +3527,7 @@ async def _proxy_stream_response(
             if cl.isdigit() and int(cl) > 0:
                 out_headers["Content-Length"] = cl
         await upstream_resp.aclose()
+        _mark_room_item_ready(runtime, room_context)
         return _head_response(200, media_type=safe_ct, headers=out_headers)
 
     for h in ("content-range", "accept-ranges"):
@@ -3191,6 +3541,7 @@ async def _proxy_stream_response(
 
     if head_only:
         await upstream_resp.aclose()
+        _mark_room_item_ready(runtime, room_context)
         return _head_response(upstream_resp.status_code, media_type=safe_ct, headers=out_headers)
 
     cl_out = (out_headers.get("Content-Length") or "").strip()
@@ -3203,120 +3554,29 @@ async def _proxy_stream_response(
         if m_span:
             start_offset = int(m_span.group(1))
             range_end = int(m_span.group(2))
-    supports_ranges = (upstream_resp.status_code == 206) or (
-        "bytes" in (upstream_resp.headers.get("accept-ranges") or "").lower()
+    supports_ranges = (not has_encoding) and (
+        (upstream_resp.status_code == 206)
+        or ("bytes" in (upstream_resp.headers.get("accept-ranges") or "").lower())
     )
 
-    async def body_iter() -> AsyncIterator[bytes]:
-        current_resp: httpx.Response | None = upstream_resp
-        bytes_sent = 0
-        resume_attempts = 0
-        try:
-            while current_resp is not None:
-                try:
-                    async for chunk in current_resp.aiter_bytes():
-                        if chunk:
-                            bytes_sent += len(chunk)
-                            yield chunk
-                    break
-                except (httpx.HTTPError, OSError) as exc:
-                    try:
-                        await current_resp.aclose()
-                    except (httpx.HTTPError, OSError):
-                        pass
-                    current_resp = None
-
-                    can_resume = (
-                        (not resolved.is_live)
-                        and supports_ranges
-                        and bytes_sent > 0
-                        and resume_attempts == 0
-                        and (expected_content_length == 0 or bytes_sent < expected_content_length)
-                    )
-                    resume_start = start_offset + bytes_sent
-                    if can_resume and range_end is not None and resume_start > range_end:
-                        can_resume = False
-
-                    if can_resume:
-                        resume_attempts += 1
-                        resume_range = (
-                            f"bytes={resume_start}-{range_end}"
-                            if range_end is not None
-                            else f"bytes={resume_start}-"
-                        )
-                        resume_headers = {
-                            k: v
-                            for k, v in req_headers.items()
-                            if k.lower() not in ("range", "connection")
-                        }
-                        resume_headers["Range"] = resume_range
-                        resume_headers["Connection"] = "close"
-                        next_resp, _next_url, err_r = await _fetch_upstream_with_redirects(
-                            client,
-                            resolved.stream_url,
-                            method="GET",
-                            headers=resume_headers,
-                            runtime=runtime,
-                            platform=platform,
-                            stream=True,
-                            enforce_allowlist=True,
-                        )
-                        next_cr = (
-                            (next_resp.headers.get("content-range") or "").strip().lower()
-                            if next_resp is not None
-                            else ""
-                        )
-                        if (
-                            err_r is None
-                            and next_resp is not None
-                            and next_resp.status_code == 206
-                            and next_cr.startswith(f"bytes {resume_start}-")
-                        ):
-                            logger.info(
-                                "Resumed mid-stream VOD drop (%s) at byte %d/%d (%s)",
-                                type(exc).__name__,
-                                resume_start,
-                                expected_content_length,
-                                resume_range,
-                            )
-                            current_resp = next_resp
-                            continue
-                        if next_resp is not None:
-                            try:
-                                await next_resp.aclose()
-                            except (httpx.HTTPError, OSError):
-                                pass
-
-                    request.scope["_vrvideo_stream_aborted"] = True
-                    logger.warning(
-                        "Upstream media stream closed/timed out mid-transfer (%s) after %d/%d bytes: %s",
-                        type(exc).__name__,
-                        bytes_sent,
-                        expected_content_length,
-                        exc,
-                    )
-                    runtime.telemetry.record_error(
-                        source="stream-proxy",
-                        status_code=502,
-                        upstream_status=0,
-                        message=f"Mid-stream {type(exc).__name__}",
-                        url_or_host=resolved.stream_url,
-                        route=request.url.path,
-                        method=request.method,
-                        platform=platform,
-                        error_type=type(exc).__name__,
-                        detail=f"{exc} (received {bytes_sent} / {expected_content_length} bytes)",
-                    )
-                    return
-        finally:
-            if current_resp is not None:
-                try:
-                    await current_resp.aclose()
-                except (httpx.HTTPError, OSError):
-                    pass
-
+    _mark_room_item_ready(runtime, room_context)
     return StreamingResponse(
-        body_iter(),
+        _iter_resumable_vod_body(
+            upstream_resp,
+            client=client,
+            runtime=runtime,
+            resolved=resolved,
+            request=request,
+            platform=platform,
+            req_headers=req_headers,
+            expected_content_length=expected_content_length,
+            start_offset=start_offset,
+            range_end=range_end,
+            supports_ranges=supports_ranges,
+            started_at=t0,
+            room_context=room_context,
+            stream_label="Upstream media stream",
+        ),
         status_code=upstream_resp.status_code,
         media_type=safe_ct,
         headers=out_headers,
@@ -3343,7 +3603,9 @@ async def _resolve_and_respond_media(
     playback_speed: float = 1.0,
     normalize_audio: bool = False,
     server_list_kind: str = "",
+    room_context: tuple[int, int] | None = None,
 ) -> Response:
+    t0 = time.monotonic()
     eff_lang = audio_lang if audio_lang and audio_lang != "auto" else runtime.settings.preferredAudioLang
     eff_jf_token = (jellyfin_api_key or "").strip() or _extract_jellyfin_api_key_from_url(source_url)
     transcode_tag = ""
@@ -3394,6 +3656,7 @@ async def _resolve_and_respond_media(
                     require_https=(platform in ("android", "ios")),
                 )
             except UnsafeUrlError as exc:
+                _mark_room_item_error(runtime, room_context, error_text=str(exc), status_code=400)
                 return _error_response(400, "INVALID_URL", str(exc))
             resolved = ResolvedStream(
                 stream_url=validated_hls,
@@ -3435,6 +3698,7 @@ async def _resolve_and_respond_media(
                     media_type_hint=media_type,
                 )
         except UnsafeUrlError as exc:
+            _mark_room_item_error(runtime, room_context, error_text=str(exc), status_code=400)
             return _error_response(400, "INVALID_URL", str(exc))
         except ExtractionError as exc:
             runtime.analytics.record_resolve(
@@ -3442,30 +3706,38 @@ async def _resolve_and_respond_media(
                 cache_hit=False,
                 ytdlp_error=True,
             )
-            runtime.webhook_dispatcher.record_ytdlp_error(
-                runtime.settings,
-                error_message=f"{exc}\n{exc.stderr}",
-            )
-            redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
-            redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
-            detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
-            runtime.catalog_validator.record_live_outcome(
-                source_url,
-                ok=False,
-                reason=redacted_exc,
-            )
-            runtime.telemetry.record_error(
-                source="yt-dlp",
+            _mark_room_item_error(
+                runtime,
+                room_context,
+                error_text=f"{exc}\n{exc.stderr}",
                 status_code=502,
-                upstream_status=0,
-                message=redacted_exc,
-                url_or_host=source_url,
-                route=request.url.path,
-                method=request.method,
-                platform=platform,
-                error_type=type(exc).__name__,
-                detail=detail_text,
             )
+            if not getattr(exc, "from_negative_cache", False):
+                runtime.webhook_dispatcher.record_ytdlp_error(
+                    runtime.settings,
+                    error_message=f"{exc}\n{exc.stderr}",
+                )
+                redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
+                redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
+                detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
+                runtime.catalog_validator.record_live_outcome(
+                    source_url,
+                    ok=False,
+                    reason=redacted_exc,
+                )
+                runtime.telemetry.record_error(
+                    source="yt-dlp",
+                    status_code=502,
+                    upstream_status=0,
+                    message=redacted_exc,
+                    url_or_host=source_url,
+                    route=request.url.path,
+                    method=request.method,
+                    platform=platform,
+                    error_type=type(exc).__name__,
+                    detail=detail_text,
+                    duration_ms=_elapsed_ms(t0),
+                )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
     # Live Restream (RTSP / RTMP / MPEG-TS / HTTP-TS / FLV -> HLS for PC, Quest & iOS)
@@ -3478,6 +3750,15 @@ async def _resolve_and_respond_media(
         platform=platform,
     )
     if live_restream_resp is not None:
+        if live_restream_resp.status_code in (200, 206, 302):
+            _mark_room_item_ready(runtime, room_context)
+        elif live_restream_resp.status_code >= 400:
+            _mark_room_item_error(
+                runtime,
+                room_context,
+                error_text=f"Live restream returned HTTP {live_restream_resp.status_code}.",
+                status_code=live_restream_resp.status_code,
+            )
         return live_restream_resp
 
     # Opt-in Karaoke Vocal Reduction & Audio DSP (pitch, playback speed, loudnorm; fail-open on error)
@@ -3499,6 +3780,7 @@ async def _resolve_and_respond_media(
                 )
                 runtime.analytics.record_transcode(vocal_reduce=True)
                 vr_hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{vr_job.job_key}/index.m3u8"
+                _mark_room_item_ready(runtime, room_context)
                 return RedirectResponse(
                     url=vr_hls_url,
                     status_code=302,
@@ -3524,6 +3806,7 @@ async def _resolve_and_respond_media(
                 )
                 runtime.analytics.record_transcode(vocal_reduce=want_vocal)
                 dsp_hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{dsp_job.job_key}/index.m3u8"
+                _mark_room_item_ready(runtime, room_context)
                 return RedirectResponse(
                     url=dsp_hls_url,
                     status_code=302,
@@ -3564,6 +3847,7 @@ async def _resolve_and_respond_media(
                 )
                 runtime.analytics.record_transcode(vocal_reduce=False)
                 hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{job.job_key}/index.m3u8"
+                _mark_room_item_ready(runtime, room_context)
                 return RedirectResponse(
                     url=hls_url,
                     status_code=302,
@@ -3585,13 +3869,15 @@ async def _resolve_and_respond_media(
                 platform=platform,
                 error_type=type(exc).__name__,
                 detail=f"Mobile HLS transcode busy: {exc}",
+                duration_ms=_elapsed_ms(t0),
             )
+            _mark_room_item_error(runtime, room_context, error_text=str(exc), status_code=503)
             return _error_response(503, "RATE_LIMITED", str(exc))
         except TranscodeError as exc:
             logger.warning("Mobile transcode probe/start skipped (fail-open): %s", exc)
 
     if is_hls_resolved(resolved):
-        return _respond_hls_stream(
+        hls_resp = _respond_hls_stream(
             runtime,
             request,
             resolved,
@@ -3600,6 +3886,11 @@ async def _resolve_and_respond_media(
             transcode_tag=transcode_tag,
             catalog_url=source_url,
         )
+        if hls_resp.status_code in (200, 206, 302):
+            _mark_room_item_ready(runtime, room_context)
+        elif hls_resp.status_code >= 400:
+            _mark_room_item_error(runtime, room_context, status_code=hls_resp.status_code)
+        return hls_resp
 
     use_proxy = runtime.settings.proxyMode and mode != "redirect"
     if use_proxy:
@@ -3612,6 +3903,7 @@ async def _resolve_and_respond_media(
                 head_only=(request.method == "HEAD"),
                 raise_on_stale=resolved.from_cache,
                 catalog_url=source_url,
+                room_context=room_context,
             )
         except _UpstreamStaleError as stale_exc:
             logger.info(
@@ -3635,31 +3927,40 @@ async def _resolve_and_respond_media(
                         jellyfin_token=eff_jf_token,
                     )
             except UnsafeUrlError as exc:
+                _mark_room_item_error(runtime, room_context, error_text=str(exc), status_code=400)
                 return _error_response(400, "INVALID_URL", str(exc))
             except ExtractionError as exc:
-                redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
-                redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
-                detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
-                runtime.catalog_validator.record_live_outcome(
-                    source_url,
-                    ok=False,
-                    reason=redacted_exc,
-                )
-                runtime.telemetry.record_error(
-                    source="yt-dlp",
+                _mark_room_item_error(
+                    runtime,
+                    room_context,
+                    error_text=f"{exc}\n{exc.stderr}",
                     status_code=502,
-                    upstream_status=0,
-                    message=redacted_exc,
-                    url_or_host=source_url,
-                    route=request.url.path,
-                    method=request.method,
-                    platform=platform,
-                    error_type=type(exc).__name__,
-                    detail=f"Re-resolve after stale upstream failed: {detail_text}",
                 )
+                if not getattr(exc, "from_negative_cache", False):
+                    redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
+                    redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
+                    detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
+                    runtime.catalog_validator.record_live_outcome(
+                        source_url,
+                        ok=False,
+                        reason=redacted_exc,
+                    )
+                    runtime.telemetry.record_error(
+                        source="yt-dlp",
+                        status_code=502,
+                        upstream_status=0,
+                        message=redacted_exc,
+                        url_or_host=source_url,
+                        route=request.url.path,
+                        method=request.method,
+                        platform=platform,
+                        error_type=type(exc).__name__,
+                        detail=f"Re-resolve after stale upstream failed: {detail_text}",
+                        duration_ms=_elapsed_ms(t0),
+                    )
                 return _error_response(502, "EXTRACTION_FAILED", str(exc))
             if is_hls_resolved(resolved):
-                return _respond_hls_stream(
+                hls_resp_retry = _respond_hls_stream(
                     runtime,
                     request,
                     resolved,
@@ -3668,6 +3969,11 @@ async def _resolve_and_respond_media(
                     transcode_tag=transcode_tag,
                     catalog_url=source_url,
                 )
+                if hls_resp_retry.status_code in (200, 206, 302):
+                    _mark_room_item_ready(runtime, room_context)
+                elif hls_resp_retry.status_code >= 400:
+                    _mark_room_item_error(runtime, room_context, status_code=hls_resp_retry.status_code)
+                return hls_resp_retry
             return await _proxy_stream_response(
                 runtime,
                 resolved,
@@ -3676,9 +3982,16 @@ async def _resolve_and_respond_media(
                 head_only=(request.method == "HEAD"),
                 raise_on_stale=False,
                 catalog_url=source_url,
+                room_context=room_context,
             )
 
     if platform in ("android", "ios") and resolved.stream_url.lower().startswith("http://"):
+        _mark_room_item_error(
+            runtime,
+            room_context,
+            error_text="Direct media URL must use HTTPS on Android/Quest and iOS.",
+            status_code=400,
+        )
         return _error_response(400, "INVALID_URL", "Direct media URL must use HTTPS on Android/Quest and iOS.")
     out_headers: dict[str, str] = {
         "Cache-Control": "no-store",
@@ -3686,6 +3999,7 @@ async def _resolve_and_respond_media(
     }
     if transcode_tag:
         out_headers["X-VRVideo-Transcode"] = transcode_tag
+    _mark_room_item_ready(runtime, room_context)
     return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
 
 
@@ -4601,6 +4915,7 @@ def create_app(
 
     @app.get("/api/v1/thumb/{slot}.jpg")
     async def get_catalog_thumbnail(slot: int, request: Request) -> Response:
+        t0 = time.monotonic()
         if slot < 0 or slot >= MAX_SLOTS:
             return _error_response(404, "SLOT_NOT_FOUND", f"Slot {slot} is out of valid range 0..{MAX_SLOTS - 1}.")
         target = runtime.catalog_manager.get_slot(slot)
@@ -4618,7 +4933,7 @@ def create_app(
             runtime.telemetry.record_error(
                 source="thumbnail",
                 status_code=exc.status_code,
-                upstream_status=0,
+                upstream_status=getattr(exc, "upstream_status", 0),
                 message=redacted_th,
                 url_or_host=target.thumbnailUrl,
                 route=request.url.path,
@@ -4626,6 +4941,7 @@ def create_app(
                 platform="",
                 error_type=type(exc).__name__,
                 detail=redacted_th,
+                duration_ms=_elapsed_ms(t0),
             )
             return _error_response(exc.status_code, code, str(exc))
         headers = {
@@ -4643,6 +4959,7 @@ def create_app(
 
     @app.get("/api/v1/server-lists/thumb/{slot}.jpg")
     async def get_server_list_thumbnail(slot: int, request: Request) -> Response:
+        t0 = time.monotonic()
         if slot < 0 or slot >= MAX_SERVER_LIST_SLOTS:
             return _error_response(
                 404,
@@ -4664,7 +4981,7 @@ def create_app(
             runtime.telemetry.record_error(
                 source="thumbnail",
                 status_code=exc.status_code,
-                upstream_status=0,
+                upstream_status=getattr(exc, "upstream_status", 0),
                 message=redacted_th,
                 url_or_host=target.thumbnailUrl,
                 route=request.url.path,
@@ -4672,6 +4989,7 @@ def create_app(
                 platform="",
                 error_type=type(exc).__name__,
                 detail=redacted_th,
+                duration_ms=_elapsed_ms(t0),
             )
             return _error_response(exc.status_code, code, str(exc))
         headers = {
@@ -5541,6 +5859,55 @@ def create_app(
             "avpro" if (detected_type == "live" and body.preferredBackend == "auto") else body.preferredBackend
         )
 
+        neg_hit = runtime.resolver.peek_negative_cache(
+            validated_internal,
+            "pc",
+            audio_only=(detected_type == "audio"),
+        )
+        if neg_hit is not None:
+            neg_msg, neg_stderr = neg_hit
+            reason_code, fallback_msg = classify_user_media_error(
+                error_text=f"{neg_msg}\n{neg_stderr}",
+            )
+            return _error_response(
+                422,
+                "EXTRACTION_FAILED",
+                fallback_msg,
+                details={"reasonCode": reason_code},
+            )
+
+        is_http_url = validated_internal.lower().startswith(("http://", "https://"))
+        known_radio_custom = {
+            st.url.strip().lower() for st in runtime.settings.radioCustomStations
+        }
+        needs_extract = (
+            is_http_url
+            and (not is_direct_media_url(validated_internal, runtime.settings.defaults.audioExtensions))
+            and (
+                not any(
+                    m in validated_internal
+                    for m in ("/Videos/", "/Audio/", "/Items/", "/library/parts/", "/rest/stream")
+                )
+            )
+            and (not is_radio_audio_stream_url(validated_internal, known_radio_urls=known_radio_custom))
+            and (
+                not runtime.resolver.has_fresh_cache(
+                    validated_internal,
+                    "pc",
+                    audio_only=(detected_type == "audio"),
+                )
+            )
+        )
+        initial_playback_status: Literal["pending", "ready"] = (
+            "pending"
+            if (
+                needs_extract
+                and runtime.settings.enableCrossPlatformPrewarm
+                and runtime.settings.relayEnabled
+            )
+            else "ready"
+        )
+
         runtime.sync_room_auto_dj_defaults()
         client_key = runtime.make_client_key(client_ip)
         try:
@@ -5563,6 +5930,7 @@ def create_app(
                 playback_speed=float(body.playbackSpeed),
                 normalize_audio=bool(body.normalizeAudio),
                 client_key=client_key,
+                initial_playback_status=initial_playback_status,
             )
         except RoomPinError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
@@ -5574,11 +5942,23 @@ def create_app(
 
         runtime.increment_community_play_count(public_url or validated_internal)
         runtime.analytics.record_room_enqueue(source="spotify" if spotify_bridged else "")
-        runtime.schedule_cross_platform_prewarm(
+        prewarm_scheduled = runtime.schedule_cross_platform_prewarm(
             validated_internal,
             ("pc", "android"),
             media_type_hint=detected_type,
+            room_id=target.room,
+            dyn_slot=target.dyn_slot,
         )
+        if (
+            initial_playback_status == "pending"
+            and prewarm_scheduled == 0
+            and (validated_internal, "pc") not in runtime._active_prewarm_keys
+        ):
+            runtime.room_manager.set_item_playback_status(
+                target.room,
+                dyn_slot=target.dyn_slot,
+                status="ready",
+            )
         runtime.prewarm_room_next_slot(room)
 
         state = runtime.get_room_state(room, mark_polled=False)
@@ -7832,6 +8212,7 @@ def create_app(
             pitch_semitones=target.pitch_semitones,
             playback_speed=target.playback_speed,
             normalize_audio=target.normalize_audio,
+            room_context=(target.room, target.dyn_slot),
         )
 
     @app.api_route("/api/v1/rooms/{room}/s/{slot}", methods=["GET", "HEAD"])
@@ -7890,6 +8271,7 @@ def create_app(
             pitch_semitones=target.pitch_semitones,
             playback_speed=target.playback_speed,
             normalize_audio=target.normalize_audio,
+            room_context=(target.room, target.dyn_slot),
         )
 
     @app.api_route("/api/v1/rooms/{room}/{platform}/{slot}", methods=["GET", "HEAD"])
@@ -7959,6 +8341,7 @@ def create_app(
             pitch_semitones=target.pitch_semitones,
             playback_speed=target.playback_speed,
             normalize_audio=target.normalize_audio,
+            room_context=(target.room, target.dyn_slot),
         )
 
     # ------------------------------------------------------------------
@@ -8025,6 +8408,7 @@ def create_app(
 
     @app.api_route("/api/v1/hls/{token}.{ext}", methods=["GET", "HEAD"])
     async def proxy_hls_asset(token: str, ext: str, request: Request) -> Response:
+        t0 = time.monotonic()
         ext_low = ext.lower()
         if ext_low not in ALLOWED_HLS_EXTENSIONS:
             return _error_response(404, "SLOT_NOT_FOUND", "Unsupported HLS asset extension.")
@@ -8083,6 +8467,7 @@ def create_app(
                             platform=entry.platform,
                             error_type="UpstreamUnavailable",
                             detail=f"Upstream HLS manifest fetch failed with HTTP {up_err.status_code}.",
+                            duration_ms=_elapsed_ms(t0),
                         )
                     return None, up_err
                 assert up_resp is not None
@@ -8106,6 +8491,7 @@ def create_app(
                         platform=entry.platform,
                         error_type="UpstreamHttpError",
                         detail=f"Upstream HLS manifest returned HTTP {st}.",
+                        duration_ms=_elapsed_ms(t0),
                     )
                     return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {st}.")
                 if entry.catalog_url:
@@ -8140,6 +8526,7 @@ def create_app(
                         platform=entry.platform,
                         error_type=type(exc).__name__,
                         detail=f"{exc} (received {total_m} bytes)",
+                        duration_ms=_elapsed_ms(t0),
                     )
                     return None, _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream HLS manifest stream failed.")
                 finally:
@@ -8250,6 +8637,7 @@ def create_app(
                                 platform=entry.platform,
                                 error_type="UpstreamUnavailable",
                                 detail=f"Upstream HLS segment (.{ext_low}) fetch failed with HTTP {up_err.status_code}.",
+                                duration_ms=_elapsed_ms(t0),
                             )
                         return None, up_err
                     assert up_resp is not None
@@ -8273,6 +8661,7 @@ def create_app(
                             platform=entry.platform,
                             error_type="UpstreamHttpError",
                             detail=f"Upstream HLS segment (.{ext_low}) returned HTTP {st}.",
+                            duration_ms=_elapsed_ms(t0),
                         )
                         return None, _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {st}.")
 
@@ -8317,6 +8706,7 @@ def create_app(
                                     platform=entry.platform,
                                     error_type=type(exc).__name__,
                                     detail=f"{exc} (received {big_bytes_sent} / {declared} bytes)",
+                                    duration_ms=_elapsed_ms(t0),
                                 )
                             finally:
                                 try:
@@ -8358,6 +8748,7 @@ def create_app(
                             platform=entry.platform,
                             error_type=type(exc).__name__,
                             detail=f"{exc} (received {seg_total} / {declared} bytes)",
+                            duration_ms=_elapsed_ms(t0),
                         )
                         try:
                             await up_resp.aclose()
@@ -8403,6 +8794,7 @@ def create_app(
                                     platform=entry.platform,
                                     error_type=type(exc).__name__,
                                     detail=f"{exc} (received {ovf_bytes_sent} bytes)",
+                                    duration_ms=_elapsed_ms(t0),
                                 )
                             finally:
                                 try:
@@ -8518,6 +8910,7 @@ def create_app(
                 platform=entry.platform,
                 error_type="UpstreamHttpError",
                 detail=f"Upstream HLS (.{ext_low}) returned HTTP {status}.",
+                duration_ms=_elapsed_ms(t0),
             )
             return _error_response(502, "UPSTREAM_UNAVAILABLE", f"Upstream HLS returned HTTP {status}.")
 
@@ -8563,6 +8956,7 @@ def create_app(
                     platform=entry.platform,
                     error_type=type(exc).__name__,
                     detail=f"{exc} (received {total_bytes} bytes)",
+                    duration_ms=_elapsed_ms(t0),
                 )
                 return _error_response(502, "UPSTREAM_UNAVAILABLE", "Upstream HLS manifest stream failed.")
             finally:
@@ -8661,6 +9055,7 @@ def create_app(
                     platform=entry.platform,
                     error_type=type(exc).__name__,
                     detail=f"{exc} (received {seg_bytes_sent} / {seg_expected_len} bytes)",
+                    duration_ms=_elapsed_ms(t0),
                 )
             finally:
                 try:
@@ -8684,6 +9079,7 @@ def create_app(
         media: Literal["auto", "audio", "video"] = Query(default="auto"),
         mode: Literal["auto", "redirect", "proxy"] = Query(default="auto"),
     ):
+        t0 = time.monotonic()
         if not runtime.settings.relayEnabled:
             return _error_response(
                 403,
@@ -8725,30 +9121,32 @@ def create_app(
                 cache_hit=False,
                 ytdlp_error=True,
             )
-            runtime.webhook_dispatcher.record_ytdlp_error(
-                runtime.settings,
-                error_message=f"{exc}\n{exc.stderr}",
-            )
-            redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
-            redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
-            detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
-            runtime.catalog_validator.record_live_outcome(
-                u,
-                ok=False,
-                reason=redacted_exc,
-            )
-            runtime.telemetry.record_error(
-                source=f"resolver:{relay_source}",
-                status_code=502,
-                upstream_status=0,
-                message=redacted_exc,
-                url_or_host=u,
-                route=request.url.path,
-                method=request.method,
-                platform=typed_platform,
-                error_type=type(exc).__name__,
-                detail=detail_text,
-            )
+            if not getattr(exc, "from_negative_cache", False):
+                runtime.webhook_dispatcher.record_ytdlp_error(
+                    runtime.settings,
+                    error_message=f"{exc}\n{exc.stderr}",
+                )
+                redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
+                redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
+                detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
+                runtime.catalog_validator.record_live_outcome(
+                    u,
+                    ok=False,
+                    reason=redacted_exc,
+                )
+                runtime.telemetry.record_error(
+                    source=f"resolver:{relay_source}",
+                    status_code=502,
+                    upstream_status=0,
+                    message=redacted_exc,
+                    url_or_host=u,
+                    route=request.url.path,
+                    method=request.method,
+                    platform=typed_platform,
+                    error_type=type(exc).__name__,
+                    detail=detail_text,
+                    duration_ms=_elapsed_ms(t0),
+                )
             return _error_response(502, "EXTRACTION_FAILED", str(exc))
 
         live_restream_resp = await _maybe_live_restream_response(
@@ -8800,26 +9198,28 @@ def create_app(
                 except UnsafeUrlError as exc:
                     return _error_response(400, "INVALID_URL", str(exc))
                 except ExtractionError as exc:
-                    redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
-                    redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
-                    detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
-                    runtime.catalog_validator.record_live_outcome(
-                        u,
-                        ok=False,
-                        reason=redacted_exc,
-                    )
-                    runtime.telemetry.record_error(
-                        source=f"resolver:{relay_source}",
-                        status_code=502,
-                        upstream_status=0,
-                        message=redacted_exc,
-                        url_or_host=u,
-                        route=request.url.path,
-                        method=request.method,
-                        platform=typed_platform,
-                        error_type=type(exc).__name__,
-                        detail=f"Re-resolve after stale upstream failed: {detail_text}",
-                    )
+                    if not getattr(exc, "from_negative_cache", False):
+                        redacted_exc = redact_secrets(str(exc), runtime.settings) or "EXTRACTION_FAILED"
+                        redacted_stderr = redact_secrets(exc.stderr or "", runtime.settings)
+                        detail_text = f"{redacted_exc}\n{redacted_stderr}".strip() if redacted_stderr else redacted_exc
+                        runtime.catalog_validator.record_live_outcome(
+                            u,
+                            ok=False,
+                            reason=redacted_exc,
+                        )
+                        runtime.telemetry.record_error(
+                            source=f"resolver:{relay_source}",
+                            status_code=502,
+                            upstream_status=0,
+                            message=redacted_exc,
+                            url_or_host=u,
+                            route=request.url.path,
+                            method=request.method,
+                            platform=typed_platform,
+                            error_type=type(exc).__name__,
+                            detail=f"Re-resolve after stale upstream failed: {detail_text}",
+                            duration_ms=_elapsed_ms(t0),
+                        )
                     return _error_response(502, "EXTRACTION_FAILED", str(exc))
                 if is_hls_resolved(resolved):
                     return _respond_hls_stream(

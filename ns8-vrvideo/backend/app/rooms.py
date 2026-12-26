@@ -462,6 +462,10 @@ class RoomMediaTarget:
     normalize_audio: bool = False
     client_key: str = ""
     voter_keys: set[str] = field(default_factory=set, repr=False)
+    playback_status: Literal["pending", "ready", "error"] = "ready"
+    error_code: str = ""
+    error_message: str = ""
+    error_at: str = ""
 
     def to_state_item(self) -> dict[str, Any]:
         return {
@@ -486,6 +490,10 @@ class RoomMediaTarget:
             "playbackSpeed": self.playback_speed,
             "normalizeAudio": self.normalize_audio,
             "sourceUrl": self.public_source_url,
+            "playbackStatus": self.playback_status,
+            "errorCode": self.error_code,
+            "errorMessage": self.error_message,
+            "errorAt": self.error_at,
         }
 
 
@@ -2529,6 +2537,7 @@ class RoomManager:
         playback_speed: float = 1.0,
         normalize_audio: bool = False,
         client_key: str = "",
+        initial_playback_status: Literal["pending", "ready", "error"] = "ready",
     ) -> RoomMediaTarget:
         """Push a validated media URL into the room's next rotating slot (0..15) and bump revision."""
         rid = self.validate_room_id(room_id)
@@ -2610,6 +2619,13 @@ class RoomManager:
         dyn_slot = self._allocate_dyn_slot()
         pin_tag = compute_room_pin_tag(rid, seq, pin)
 
+        raw_init_status = (initial_playback_status or "ready").strip().lower()
+        norm_playback_status: Literal["pending", "ready", "error"] = (
+            raw_init_status  # type: ignore[assignment]
+            if raw_init_status in ("pending", "ready", "error")
+            else "ready"
+        )
+
         target = RoomMediaTarget(
             room=rid,
             slot=slot,
@@ -2636,6 +2652,7 @@ class RoomManager:
             playback_speed=norm_speed,
             normalize_audio=bool(normalize_audio),
             client_key=clean_client_key,
+            playback_status=norm_playback_status,
         )
 
         overwritten = room.slots.get(slot)
@@ -2955,6 +2972,72 @@ class RoomManager:
         rid = global_slot // self.slots_per_room
         sid = global_slot % self.slots_per_room
         return self.get_slot(rid, sid)
+
+    def set_item_playback_status(
+        self,
+        room_id: int,
+        *,
+        dyn_slot: int | None = None,
+        slot: int | None = None,
+        status: Literal["pending", "ready", "error"],
+        error_code: str = "",
+        error_message: str = "",
+    ) -> bool:
+        """Update runtime playback status/error on a queued room item and bump revision only on change."""
+        if (
+            not isinstance(room_id, int)
+            or isinstance(room_id, bool)
+            or room_id < 0
+            or room_id >= self.max_rooms
+        ):
+            return False
+        clean_status = (status or "").strip().lower()
+        if clean_status not in ("pending", "ready", "error"):
+            return False
+
+        room = self._rooms[room_id]
+        if self._check_expiry(room):
+            return False
+
+        target: RoomMediaTarget | None = None
+        if dyn_slot is not None and not isinstance(dyn_slot, bool) and int(dyn_slot) >= 0:
+            ds_int = int(dyn_slot)
+            cand = self._dyn_slots.get(ds_int)
+            if cand is not None and cand.room == room_id and room.slots.get(cand.slot) is cand:
+                target = cand
+            else:
+                for item in room.slots.values():
+                    if item.dyn_slot == ds_int:
+                        target = item
+                        break
+        elif slot is not None and not isinstance(slot, bool):
+            target = room.slots.get(int(slot))
+
+        if target is None:
+            return False
+
+        if clean_status == "error":
+            new_code = sanitize_text(error_code, 64)
+            new_msg = sanitize_text(error_message, 200)
+        else:
+            new_code = ""
+            new_msg = ""
+
+        if (target.playback_status, target.error_code, target.error_message) == (
+            clean_status,
+            new_code,
+            new_msg,
+        ):
+            return False
+
+        now_iso = utc_now_iso()
+        target.playback_status = clean_status  # type: ignore[assignment]
+        target.error_code = new_code
+        target.error_message = new_msg
+        target.error_at = now_iso if clean_status == "error" else ""
+        room.revision += 1
+        room.updated_at = now_iso
+        return True
 
     def get_state(
         self,

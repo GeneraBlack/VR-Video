@@ -57,9 +57,9 @@ _MEDIA_TYPE_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])TYPE=([A-Z-]+)')
 _MEDIA_GROUP_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])GROUP-ID="([^"]*)"')
 _MEDIA_DEFAULT_YES_RE = re.compile(r'(?<![A-Za-z0-9_-])DEFAULT=YES\b')
 _ALLOWED_FORWARD_HEADERS: frozenset[str] = frozenset(
-    {"user-agent", "referer", "origin", "x-emby-token", "x-plex-token"}
+    {"user-agent", "referer", "origin", "x-emby-token", "x-plex-token", "cookie"}
 )
-_AUTH_FORWARD_HEADERS: frozenset[str] = frozenset({"x-emby-token", "x-plex-token"})
+_AUTH_FORWARD_HEADERS: frozenset[str] = frozenset({"x-emby-token", "x-plex-token", "cookie"})
 
 
 def url_origin(url: str) -> tuple[str, str, int]:
@@ -106,19 +106,23 @@ def is_hls_resolved(resolved: ResolvedStream) -> bool:
 
 
 def sanitize_hls_headers(headers: dict[str, str] | None) -> dict[str, str]:
-    """Keep only safe outbound headers (User-Agent, Referer, Origin, media auth tokens) without CRLF/control chars."""
+    """Keep only safe outbound headers (User-Agent, Referer, Origin, media auth tokens, scoped Cookie) without CRLF/control chars."""
     if not headers:
         return {}
     clean: dict[str, str] = {}
     for k, v in headers.items():
         if not isinstance(k, str) or not isinstance(v, str):
             continue
-        if k.lower() not in _ALLOWED_FORWARD_HEADERS:
+        k_low = k.lower()
+        if k_low not in _ALLOWED_FORWARD_HEADERS:
+            continue
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in v):
             continue
         val = v.strip()
-        if not val or any(ord(ch) < 32 or ord(ch) == 127 for ch in val):
+        if not val:
             continue
-        clean[k] = val[:512]
+        max_len = 2048 if k_low == "cookie" else 512
+        clean[k] = val[:max_len]
     return clean
 
 

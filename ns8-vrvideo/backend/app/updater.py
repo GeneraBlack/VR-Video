@@ -24,6 +24,74 @@ MIN_RAM_DISK_FREE_BYTES = 150 * 1024 * 1024
 DEFAULT_RAM_SITE_DIR_NAME = "vrvideo-ytdlp-site"
 DEFAULT_POSIX_XDG_CACHE_HOME = "/tmp/ytdlp-cache"
 LEGACY_DISK_XDG_CACHE_HOME = "/data/ytdlp/.cache"
+_NATIVE_EXTENSION_SUFFIXES: frozenset[str] = frozenset({".so", ".pyd", ".dll"})
+
+
+def _is_native_extension_file(path: Path) -> bool:
+    """Return True if path's filename indicates a compiled shared library (.so/.pyd/.dll)."""
+    suffixes = [s.lower() for s in path.suffixes]
+    if not suffixes:
+        return False
+    if suffixes[-1] in _NATIVE_EXTENSION_SUFFIXES:
+        return True
+    if ".so" in suffixes:
+        return True
+    return False
+
+
+def _entry_contains_native_extension(path: Path) -> bool:
+    """Return True if path is a .so/.pyd/.dll file or a directory containing any."""
+    try:
+        if path.is_dir():
+            for _root, _dirs, files in os.walk(path):
+                for fname in files:
+                    if _is_native_extension_file(Path(fname)):
+                        return True
+            return False
+        if path.is_file() or path.is_symlink():
+            return _is_native_extension_file(path)
+    except OSError:
+        return False
+    return False
+
+
+def _mirror_pure_python_site(src_dir: Path, staging_dir: Path) -> tuple[int, int]:
+    """Selectively mirror only pure-Python top-level entries from src_dir into staging_dir.
+
+    Skips `__pycache__`, any top-level entry containing native binaries (`.so`/`.pyd`/`.dll`),
+    and `brotli.py` whenever a `_brotli*` native extension is present in `src_dir`, so `noexec`
+    RAM disks (`/tmp`) never break native extensions supplied by system `site-packages`.
+    """
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    entries = list(src_dir.iterdir())
+    has_native_brotli = any(
+        entry.name.lower().startswith("_brotli") and _entry_contains_native_extension(entry)
+        for entry in entries
+    )
+
+    copied = 0
+    skipped_native = 0
+    for entry in entries:
+        name = entry.name
+        if name == "__pycache__":
+            continue
+        if _entry_contains_native_extension(entry):
+            skipped_native += 1
+            continue
+        if has_native_brotli and name.lower() == "brotli.py":
+            skipped_native += 1
+            continue
+
+        dest = staging_dir / name
+        if entry.is_dir():
+            shutil.copytree(entry, dest, symlinks=False)
+        elif entry.is_file():
+            shutil.copy2(entry, dest)
+        else:
+            continue
+        copied += 1
+
+    return copied, skipped_native
 
 
 @dataclass
@@ -92,9 +160,11 @@ class YtdlpUpdater:
                 return None
 
             src_dir = self.site_dir.resolve()
+            copied_count = 0
+            skipped_native_count = 0
             if os.name != "nt":
                 staging_dir = parent_dir / f".{target_dir.name}-rel-{uuid.uuid4().hex[:8]}"
-                shutil.copytree(src_dir, staging_dir, symlinks=False)
+                copied_count, skipped_native_count = _mirror_pure_python_site(src_dir, staging_dir)
                 if not (staging_dir / "yt_dlp").exists():
                     raise OSError("Staged RAM-disk mirror is missing yt_dlp package.")
 
@@ -119,7 +189,7 @@ class YtdlpUpdater:
                     shutil.rmtree(old_resolved, ignore_errors=True)
             else:
                 staging_dir = parent_dir / f".{target_dir.name}-stage-{uuid.uuid4().hex[:8]}"
-                shutil.copytree(src_dir, staging_dir, symlinks=False)
+                copied_count, skipped_native_count = _mirror_pure_python_site(src_dir, staging_dir)
                 if not (staging_dir / "yt_dlp").exists():
                     raise OSError("Staged RAM-disk mirror is missing yt_dlp package.")
 
@@ -142,7 +212,12 @@ class YtdlpUpdater:
                     shutil.rmtree(backup_dir, ignore_errors=True)
 
             self._ram_site_dir = target_dir
-            logger.info("Mirrored yt-dlp site package to RAM cache: %s", target_dir)
+            logger.info(
+                "Mirrored yt-dlp pure-Python site to RAM cache: %s (copied=%d, skipped_native=%d)",
+                target_dir,
+                copied_count,
+                skipped_native_count,
+            )
             return target_dir
         except Exception as exc:
             logger.warning(

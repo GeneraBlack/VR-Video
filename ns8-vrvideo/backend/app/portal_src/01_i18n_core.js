@@ -729,7 +729,22 @@ en: {
     mixerMixUpdatedOk: "Mixer updated ✓",
     errMixerUrlRequired: "Enter a stream URL for this deck first.",
     errMixerFallback: "Mixer request failed (HTTP {status}).",
-    errMixerNetwork: "Network error in Program Mixer."
+    errMixerNetwork: "Network error in Program Mixer.",
+    stagePlaybackErrorTitle: "Playback failed",
+    pillStatusChecking: "Checking…",
+    pillStatusError: "Error",
+    errReasonCloudflare: "Blocked by website anti-bot protection (Cloudflare). This link cannot be streamed automatically.",
+    errReasonUnsupportedUrl: "This page does not contain a supported public video or audio stream (or is DRM-protected).",
+    errReasonBotCheck: "Platform requested a sign-in or bot check. Try again later or ask the server admin to update cookies.",
+    errReasonOffline: "This livestream or channel is currently offline.",
+    errReasonPrivate: "This video is private, deleted, or no longer available.",
+    errReasonGeo: "This media is blocked in the server’s region or restricted by copyright.",
+    errReasonForbidden: "Access denied by the media host (HTTP 403). The link may have expired or disallow external playback.",
+    errReasonAuth: "This source requires a login or account access and cannot be played publicly.",
+    errReasonRateLimited: "Too many requests to the media host (HTTP 429). Please wait a moment and try again.",
+    errReasonTimeout: "The media source did not respond in time. Please try again in a moment.",
+    errReasonMidstream: "Connection to the media server dropped during playback and could not resume.",
+    errReasonGeneric: "Could not load or play this media link. Check the URL or try another source."
 },
 de: {
   pageTitle: "VR-Video — Globaler Katalog & Web-Remote",
@@ -1456,7 +1471,22 @@ de: {
     mixerMixUpdatedOk: "Mixer aktualisiert ✓",
     errMixerUrlRequired: "Bitte zuerst eine Stream-URL für dieses Deck eingeben.",
     errMixerFallback: "Mixer-Anfrage fehlgeschlagen (HTTP {status}).",
-    errMixerNetwork: "Netzwerkfehler im Program-Mixer."
+    errMixerNetwork: "Netzwerkfehler im Program-Mixer.",
+    stagePlaybackErrorTitle: "Wiedergabe fehlgeschlagen",
+    pillStatusChecking: "Prüfe…",
+    pillStatusError: "Fehler",
+    errReasonCloudflare: "Von Website-Schutz (Cloudflare) blockiert. Dieser Link kann nicht automatisch abgespielt werden.",
+    errReasonUnsupportedUrl: "Diese Seite enthält keinen unterstützten öffentlichen Video- oder Audiostream (oder ist DRM-geschützt).",
+    errReasonBotCheck: "Plattform verlangt Anmeldung oder Bot-Prüfung. Später erneut versuchen oder Admin um Cookie-Update bitten.",
+    errReasonOffline: "Dieser Livestream oder Kanal ist derzeit offline.",
+    errReasonPrivate: "Dieses Video ist privat, gelöscht oder nicht mehr verfügbar.",
+    errReasonGeo: "Dieses Medium ist in der Server-Region gesperrt oder urheberrechtlich eingeschränkt.",
+    errReasonForbidden: "Zugriff vom Medien-Host verweigert (HTTP 403). Der Link ist abgelaufen oder verbietet externe Wiedergabe.",
+    errReasonAuth: "Diese Quelle erfordert eine Anmeldung oder Zugangsdaten und kann nicht öffentlich abgespielt werden.",
+    errReasonRateLimited: "Zu viele Anfragen an den Medien-Host (HTTP 429). Bitte kurz warten und erneut versuchen.",
+    errReasonTimeout: "Die Medienquelle hat nicht rechtzeitig geantwortet. Bitte gleich noch einmal versuchen.",
+    errReasonMidstream: "Verbindung zum Medienserver während der Wiedergabe abgebrochen und konnte nicht fortgesetzt werden.",
+    errReasonGeneric: "Dieser Medien-Link konnte nicht geladen oder abgespielt werden. Prüfe die URL oder versuche eine andere Quelle."
 },
 ja: {
   pageTitle: "VR-Video — グローバルカタログ＆Webリモート",
@@ -2183,7 +2213,22 @@ ja: {
     mixerMixUpdatedOk: "ミキサーを更新しました ✓",
     errMixerUrlRequired: "先にこのデッキのストリームURLを入力してください。",
     errMixerFallback: "ミキサーリクエストに失敗しました (HTTP {status})。",
-    errMixerNetwork: "プログラムミキサーでネットワークエラーが発生しました。"
+    errMixerNetwork: "プログラムミキサーでネットワークエラーが発生しました。",
+    stagePlaybackErrorTitle: "再生に失敗しました",
+    pillStatusChecking: "確認中…",
+    pillStatusError: "エラー",
+    errReasonCloudflare: "サイトのボット対策（Cloudflare）によりブロックされました。このリンクは自動再生できません。",
+    errReasonUnsupportedUrl: "このページには対応する公開動画・音声ストリームが含まれていません（またはDRM保護されています）。",
+    errReasonBotCheck: "プラットフォームからログインまたはボット確認を求められました。後でもう一度試すか、管理者にCookieの更新を依頼してください。",
+    errReasonOffline: "このライブ配信またはチャンネルは現在オフラインです。",
+    errReasonPrivate: "この動画は非公開、削除済み、または利用できなくなっています。",
+    errReasonGeo: "このメディアはサーバーの地域で制限されているか、著作権によりブロックされています。",
+    errReasonForbidden: "メディアホストによりアクセスが拒否されました（HTTP 403）。リンクの期限切れか外部再生が禁止されています。",
+    errReasonAuth: "このソースはログインまたはアカウント認証が必要なため、公開再生できません。",
+    errReasonRateLimited: "メディアホストへのリクエストが多すぎます（HTTP 429）。少し待ってから再試行してください。",
+    errReasonTimeout: "メディアソースからの応答がタイムアウトしました。少し待ってから再試行してください。",
+    errReasonMidstream: "再生中にメディアサーバーとの接続が切断され、再開できませんでした。",
+    errReasonGeneric: "このメディアリンクを読み込めませんでした。URLを確認するか、別のソースをお試しください。"
 },
 fr: {
   pageTitle: "VR-Video — Catalogue mondial & Télécommande Web",
@@ -2910,7 +2955,22 @@ fr: {
     mixerMixUpdatedOk: "Mixeur mis à jour ✓",
     errMixerUrlRequired: "Saisissez d’abord une URL de flux pour cette platine.",
     errMixerFallback: "Échec requête mixeur (HTTP {status}).",
-    errMixerNetwork: "Erreur réseau dans le mixeur programme."
+    errMixerNetwork: "Erreur réseau dans le mixeur programme.",
+    stagePlaybackErrorTitle: "Échec de la lecture",
+    pillStatusChecking: "Vérification…",
+    pillStatusError: "Erreur",
+    errReasonCloudflare: "Bloqué par la protection anti-bot du site (Cloudflare). Ce lien ne peut pas être lu automatiquement.",
+    errReasonUnsupportedUrl: "Cette page ne contient aucun flux vidéo ou audio public pris en charge (ou est protégée par DRM).",
+    errReasonBotCheck: "La plateforme demande une connexion ou une vérification anti-bot. Réessayez plus tard ou demandez à l’admin de mettre à jour les cookies.",
+    errReasonOffline: "Ce direct ou cette chaîne est actuellement hors ligne.",
+    errReasonPrivate: "Cette vidéo est privée, supprimée ou n’est plus disponible.",
+    errReasonGeo: "Ce média est bloqué dans la région du serveur ou restreint pour droits d’auteur.",
+    errReasonForbidden: "Accès refusé par l’hébergeur (HTTP 403). Le lien a peut-être expiré ou bloque la lecture externe.",
+    errReasonAuth: "Cette source nécessite une connexion ou un compte et ne peut pas être lue publiquement.",
+    errReasonRateLimited: "Trop de requêtes vers l’hébergeur (HTTP 429). Veuillez patienter un instant et réessayer.",
+    errReasonTimeout: "La source média n’a pas répondu à temps. Veuillez réessayer dans un instant.",
+    errReasonMidstream: "La connexion au serveur média a été interrompue pendant la lecture et n’a pas pu reprendre.",
+    errReasonGeneric: "Impossible de charger ou lire ce lien média. Vérifiez l’URL ou essayez une autre source."
 },
 es: {
   pageTitle: "VR-Video — Catálogo global y control remoto web",
@@ -3637,7 +3697,22 @@ es: {
     mixerMixUpdatedOk: "Mezclador actualizado ✓",
     errMixerUrlRequired: "Introduce primero una URL de transmisión para este deck.",
     errMixerFallback: "Error en solicitud de mezclador (HTTP {status}).",
-    errMixerNetwork: "Error de red en el mezclador de programa."
+    errMixerNetwork: "Error de red en el mezclador de programa.",
+    stagePlaybackErrorTitle: "Error de reproducción",
+    pillStatusChecking: "Comprobando…",
+    pillStatusError: "Error",
+    errReasonCloudflare: "Bloqueado por la protección antibots del sitio (Cloudflare). Este enlace no se puede reproducir automáticamente.",
+    errReasonUnsupportedUrl: "Esta página no contiene una transmisión pública de vídeo o audio compatible (o está protegida por DRM).",
+    errReasonBotCheck: "La plataforma solicita iniciar sesión o verificación antibots. Inténtalo más tarde o pide al administrador que actualice las cookies.",
+    errReasonOffline: "Esta transmisión en vivo o canal está sin conexión en este momento.",
+    errReasonPrivate: "Este vídeo es privado, ha sido eliminado o ya no está disponible.",
+    errReasonGeo: "Este contenido está bloqueado en la región del servidor o restringido por derechos de autor.",
+    errReasonForbidden: "Acceso denegado por el servidor de origen (HTTP 403). El enlace puede haber caducado o bloquear la reproducción externa.",
+    errReasonAuth: "Esta fuente requiere iniciar sesión o acceso con cuenta y no puede reproducirse públicamente.",
+    errReasonRateLimited: "Demasiadas solicitudes al servidor de medios (HTTP 429). Espera un momento e inténtalo de nuevo.",
+    errReasonTimeout: "La fuente multimedia no respondió a tiempo. Inténtalo de nuevo en un momento.",
+    errReasonMidstream: "Se perdió la conexión con el servidor multimedia durante la reproducción y no pudo reanudarse.",
+    errReasonGeneric: "No se pudo cargar o reproducir este enlace multimedia. Comprueba la URL o prueba otra fuente."
 }
 };
 
@@ -4017,8 +4092,59 @@ function readJsonSafe(response) {
   });
 }
 
+function formatReasonCodeMessage(code, fallback) {
+  var c = String(code || "").trim().toUpperCase();
+  if (c === "CLOUDFLARE_BLOCKED") return t("errReasonCloudflare");
+  else if (c === "UNSUPPORTED_URL") return t("errReasonUnsupportedUrl");
+  else if (c === "BOT_CHECK") return t("errReasonBotCheck");
+  else if (c === "OFFLINE") return t("errReasonOffline");
+  else if (c === "PRIVATE_OR_UNAVAILABLE") return t("errReasonPrivate");
+  else if (c === "GEO_BLOCKED") return t("errReasonGeo");
+  else if (c === "UPSTREAM_FORBIDDEN") return t("errReasonForbidden");
+  else if (c === "UPSTREAM_AUTH_REQUIRED") return t("errReasonAuth");
+  else if (c === "UPSTREAM_RATE_LIMITED") return t("errReasonRateLimited");
+  else if (c === "TIMEOUT") return t("errReasonTimeout");
+  else if (c === "MIDSTREAM_DROP") return t("errReasonMidstream");
+  else if (c === "EXTRACTION_FAILED") return t("errReasonGeneric");
+  var fb = String(fallback || "").trim();
+  return fb || t("errReasonGeneric");
+}
+
 function extractErrorMsg(body, fallback) {
-  if (body && body.error && body.error.message) return String(body.error.message);
-  if (body && typeof body.detail === "string") return body.detail;
-  return fallback;
+  var rawError = fallback;
+  if (body && body.error && typeof body.error === "object" && body.error.message) {
+    rawError = String(body.error.message);
+  } else if (body && typeof body.error === "string" && body.error) {
+    rawError = body.error;
+  } else if (body && typeof body.detail === "string" && body.detail) {
+    rawError = body.detail;
+  }
+  if (body && typeof body === "object") {
+    var reasonCode = "";
+    if (typeof body.reasonCode === "string" && body.reasonCode.trim()) {
+      reasonCode = body.reasonCode.trim();
+    } else if (
+      body.details &&
+      typeof body.details === "object" &&
+      typeof body.details.reasonCode === "string" &&
+      body.details.reasonCode.trim()
+    ) {
+      reasonCode = body.details.reasonCode.trim();
+    } else if (body.error && typeof body.error === "object") {
+      if (typeof body.error.reasonCode === "string" && body.error.reasonCode.trim()) {
+        reasonCode = body.error.reasonCode.trim();
+      } else if (
+        body.error.details &&
+        typeof body.error.details === "object" &&
+        typeof body.error.details.reasonCode === "string" &&
+        body.error.details.reasonCode.trim()
+      ) {
+        reasonCode = body.error.details.reasonCode.trim();
+      }
+    }
+    if (reasonCode) {
+      return formatReasonCodeMessage(reasonCode, rawError);
+    }
+  }
+  return rawError;
 }

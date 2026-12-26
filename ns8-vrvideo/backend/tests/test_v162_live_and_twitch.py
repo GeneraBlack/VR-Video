@@ -19,6 +19,7 @@ from app.hls_proxy import (
     is_hls_resolved,
     is_ip_bound_stream_url,
     rewrite_hls_manifest,
+    strip_cross_origin_auth_headers,
 )
 from app.main import create_app
 from app.models import PlaylistEntrySource, PlaylistSourceConfig, ServerSettings
@@ -131,12 +132,27 @@ def test_hls_proxy_store_dedupe_ttl_eviction_and_header_sanitization() -> None:
             "User-Agent": "VRVideo/1.6.2",
             "Referer": "https://www.youtube.com/",
             "Authorization": "Bearer TOPSECRET",
-            "Cookie": "sid=bad",
+            "X-Arbitrary-Secret": "dropme",
+            "Cookie": "sid=same-origin-token",
             "Origin": "bad\r\ninjection",
         },
         platform="android",
     )
-    assert e1.headers == {"User-Agent": "VRVideo/1.6.2", "Referer": "https://www.youtube.com/"}
+    # v2.19.0: same-origin scoped Cookie is allowed in HLS forwarding (e.g. TikTok tt_chain_token),
+    # while Authorization, unknown headers, and CRLF injections are stripped; cross-origin hops strip Cookie.
+    assert e1.headers == {
+        "User-Agent": "VRVideo/1.6.2",
+        "Referer": "https://www.youtube.com/",
+        "Cookie": "sid=same-origin-token",
+    }
+    assert strip_cross_origin_auth_headers(
+        e1.headers,
+        e1.url,
+        "https://other-cdn.example.com/seg.ts",
+    ) == {
+        "User-Agent": "VRVideo/1.6.2",
+        "Referer": "https://www.youtube.com/",
+    }
     assert len(e1.token) >= 16
 
     # Dedupe by (url, kind) returns same token without adding a duplicate entry

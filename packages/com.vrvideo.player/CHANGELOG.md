@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.19.0] - 2026-12-26
+- **Thumbnail Proxy Overhaul (`thumbnails.py`):**
+  - Replaces `ffmpeg` subprocess scaling with an in-process Pillow primary resizer and JPEG encoder (`asyncio.to_thread`, eliminating `ffmpeg` conversion timeouts), sends a Wikimedia-compliant `User-Agent`, rewrites canonical Wikimedia raw `.svg` URLs to `500px` PNG thumbnails (preserving the generic SVG `HTTP 415` guard), adds `application/octet-stream` and `image/gif` magic-byte sniffing, enforces a per-host concurrency cap (`2`), honors `HTTP 429` `Retry-After` cooldowns, adds per-URL negative caching, and propagates `upstream_status` on thumbnail errors.
+- **`noexec /tmp` Native `.so` Exclusion (`updater.py`):**
+  - Excludes compiled native extension packages (`.so`/`.pyd`/`.dll`, plus paired `brotli.py`) from the RAM-disk `/tmp/vrvideo-ytdlp-site` mirror so native extensions (`charset_normalizer`, `brotli`, `Cryptodome` AES, `websockets`) load cleanly from executable system `site-packages` while keeping `/tmp` hardened `noexec,nosuid` and pure-Python `yt_dlp` / `yt_dlp_ejs` in RAM.
+- **Scoped `yt-dlp` Cookies, Cloudflare Impersonation & Negative Cache (`resolver.py`, `hls_proxy.py`, `telemetry.py`):**
+  - Extracts domain/path/secure-scoped `Cookie` headers from `yt-dlp` JSON for cookie-gated CDNs (e.g., TikTok), forwards same-origin `Cookie` headers (`<= 2048` chars, strictly stripped cross-origin and redacted in telemetry), adds a 1x automatic `--extractor-args generic:impersonate` retry on Cloudflare `HTTP 403` blocks, caches `Unsupported URL`/`No video formats found`/Cloudflare failures for `45s` with a duplicate error/webhook flood guard, and provides sharper diagnostic hints.
+- **Unified Multi-Resume VOD Proxy & Real Telemetry Durations (`main.py`):**
+  - Introduces a unified `_iter_resumable_vod_body()` helper supporting up to 4 forward-progress `Range` resumes (`0.15s..0.75s` backoff) across both `body_iter()` and `_pt_iter()`, propagates upstream HTTP statuses on resume rejection, and passes real elapsed `duration_ms` across all 29 error telemetry call sites.
+- **Real-Time Web-Remote User Feedback (`rooms.py`, `main.py`, `portal_src/`):**
+  - Adds a structured 12-code user error classifier (`classify_user_media_error()`), immediate `HTTP 422` pre-checks on known-bad negative-cached URLs, live SSE `playbackStatus`/`errorCode`/`errorMessage` pushes from prewarm and dynamic playback, and Stage `#nowPlayingErrorBanner` alerts plus per-queue-item error pills and inline explanations across all 5 portal languages (`en`/`de`/`ja`/`fr`/`es`).
+
 ## [2.18.0] - 2026-12-25
 - **Anonymous Jellyfin Stage-1 Guard (`main.py`):**
   - Skips Jellyfin-native HLS `/master.m3u8` -> `/main.m3u8` when no `apiKey` is configured (eliminating `HTTP 401` bursts on public anonymous Jellyfin catalogs), falling through cleanly to Direct-Play or NS8 FFmpeg Stage-2 HLS while keeping Stage-1 intact for authenticated Jellyfin servers.
