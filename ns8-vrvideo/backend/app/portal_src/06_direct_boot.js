@@ -27,6 +27,13 @@ function sendDirectTabUrl(playNow) {
   );
 }
 
+if (directTabUrlInput) {
+  directTabUrlInput.addEventListener("input", function () {
+    if (typeof renderUrlHintBar === "function") {
+      renderUrlHintBar(directTabUrlHint, directTabUrlInput.value);
+    }
+  });
+}
 if (directTabPlayNowBtn) {
   directTabPlayNowBtn.addEventListener("click", function () { sendDirectTabUrl(true); });
 }
@@ -87,12 +94,77 @@ function updateRoomQrShareCard() {
   if (roomShareUrlInput) {
     roomShareUrlInput.value = origin + "/r/" + String(roomId + 1);
   }
+  if (shareRoomLinkBtn) {
+    var canNativeShare = typeof navigator !== "undefined" && navigator && typeof navigator.share === "function";
+    shareRoomLinkBtn.classList.toggle("hidden", !canNativeShare);
+  }
 }
 
 if (copyRoomShareLinkBtn) {
   copyRoomShareLinkBtn.addEventListener("click", function () {
     if (!roomShareUrlInput || !roomShareUrlInput.value) return;
     copyText(roomShareUrlInput.value, qrShareMsg, t("msgSlotLinkCopied", { url: roomShareUrlInput.value }));
+  });
+}
+
+if (shareRoomLinkBtn) {
+  shareRoomLinkBtn.addEventListener("click", function () {
+    if (typeof navigator === "undefined" || !navigator || typeof navigator.share !== "function") return;
+    var shareUrl = (roomShareUrlInput && roomShareUrlInput.value) || "";
+    if (!shareUrl) return;
+    var rLabel = formatRoomLabel(getSelectedRoom());
+    var shareTitle = activeRoomLabel
+      ? ("VR-Video \u00b7 " + rLabel + " (" + activeRoomLabel + ")")
+      : ("VR-Video \u00b7 " + rLabel);
+    try {
+      Promise.resolve(navigator.share({ title: shareTitle, url: shareUrl }))
+        .then(function () {
+          if (qrShareMsg) {
+            qrShareMsg.className = "msg ok";
+            qrShareMsg.classList.remove("hidden");
+            qrShareMsg.textContent = t("msgRoomShared");
+          }
+          showPortalToast(t("msgRoomShared"), { kind: "ok" });
+        })
+        .catch(function () {});
+    } catch (_shErr) {}
+  });
+}
+
+// ---- Desktop Keyboard Shortcuts ('/' -> Discover search, 'Escape' -> dismiss toast / blur) ----
+function isEditableKeyboardTarget(el) {
+  if (!el) return false;
+  var tag = String(el.tagName || "").toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (el.isContentEditable) return true;
+  return false;
+}
+
+if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
+  document.addEventListener("keydown", function (ev) {
+    if (!ev) return;
+    var key = String(ev.key || "");
+    if (key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      var target = ev.target || document.activeElement;
+      if (isEditableKeyboardTarget(target)) return;
+      if (typeof ev.preventDefault === "function") ev.preventDefault();
+      setNav("discover");
+      setTab("remote", { keepNav: true });
+      if (liveQuery && typeof liveQuery.focus === "function") {
+        liveQuery.focus();
+      }
+    } else if (key === "Escape") {
+      if (portalToast && portalToast.classList && !portalToast.classList.contains("hidden")) {
+        hidePortalToast();
+      } else if (roomQuickPopover && roomQuickPopover.classList && !roomQuickPopover.classList.contains("hidden")) {
+        roomQuickPopover.classList.add("hidden");
+        if (headerRoomBtn && typeof headerRoomBtn.setAttribute === "function") {
+          headerRoomBtn.setAttribute("aria-expanded", "false");
+        }
+      } else if (liveQuery && document.activeElement === liveQuery && typeof liveQuery.blur === "function") {
+        liveQuery.blur();
+      }
+    }
   });
 }
 
@@ -120,6 +192,10 @@ function setLanguage(lang, persist) {
   }
   reRenderRoomState();
   reRenderSearchState();
+  if (typeof renderUrlHintBar === "function") {
+    if (liveQuery) renderUrlHintBar(liveUrlHintBar, liveQuery.value);
+    if (directTabUrlInput) renderUrlHintBar(directTabUrlHint, directTabUrlInput.value);
+  }
   renderPersonalLibrary();
   renderCatalogSafetyInfo();
   renderItems();

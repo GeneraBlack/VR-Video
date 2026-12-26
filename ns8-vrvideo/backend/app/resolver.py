@@ -1637,6 +1637,22 @@ class MediaResolver:
         cached = self._cache.get(key)
         return cached is not None and cached.expires_at > time.monotonic()
 
+    def peek_fresh_cache(
+        self,
+        source_url: str,
+        platform: Platform,
+        audio_only: bool = False,
+    ) -> ResolvedStream | None:
+        """Return a non-expired cached ResolvedStream without triggering SWR or extraction."""
+        clean_url = (source_url or "").strip()
+        if not clean_url:
+            return None
+        key = (clean_url, platform, bool(audio_only))
+        cached = self._cache.get(key)
+        if cached is not None and cached.expires_at > time.monotonic():
+            return cached
+        return None
+
     async def shutdown(self) -> None:
         """Cancel any still-running extraction & SWR background tasks cleanly on server shutdown."""
         pending: list[asyncio.Task[Any]] = [*self._inflight_tasks, *self._swr_tasks]
@@ -1661,6 +1677,16 @@ class MediaResolver:
         removed_pos = self._cache.pop(key, None) is not None
         removed_neg = self._neg_cache.pop(key, None) is not None
         return removed_pos or removed_neg
+
+    def clear_negative_cache_entry(self, source_url: str) -> int:
+        """Remove all negative-cache entries matching `source_url` across platforms and modes."""
+        clean_url = (source_url or "").strip()
+        if not clean_url:
+            return 0
+        matching = [key for key in self._neg_cache if key[0] == clean_url]
+        for key in matching:
+            self._neg_cache.pop(key, None)
+        return len(matching)
 
     def _prune_neg_cache(self, now: float) -> None:
         expired = [k for k, (exp, _m, _e) in self._neg_cache.items() if exp <= now]

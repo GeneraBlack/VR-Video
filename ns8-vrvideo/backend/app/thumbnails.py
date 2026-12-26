@@ -72,6 +72,13 @@ _WIKIMEDIA_RAW_SVG_PATH_RE = re.compile(
 _JPEG_SOF_MARKERS: frozenset[int] = frozenset(
     {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
 )
+_DISK_CACHE_EXT_TO_CT: dict[str, str] = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+}
 _TRANSIENT_THUMBNAIL_ERRORS: tuple[type[BaseException], ...] = (
     httpx.RemoteProtocolError,
     httpx.ReadError,
@@ -283,9 +290,14 @@ class ThumbnailProxy:
         self._host_semaphores: OrderedDict[str, asyncio.Semaphore] = OrderedDict()
         self._host_cooldowns: OrderedDict[str, float] = OrderedDict()
         self._neg_cache: OrderedDict[str, _NegativeCacheEntry] = OrderedDict()
+        self._pillow_conversions: int = 0
+        self._ffmpeg_conversions: int = 0
+        self._cooldown_skips: int = 0
+        self._neg_cache_hits: int = 0
+        self._disk_hydrated: int = 0
 
         if self._cache_dir is not None:
-            self._cache_dir.mkdir(parents=True, exist_ok=True)
+            self._hydrate_disk_cache()
 
     def set_http_client(self, client: httpx.AsyncClient | None) -> None:
         self._http_client = client
@@ -298,10 +310,113 @@ class ThumbnailProxy:
     def cache_entries(self) -> int:
         return len(self._cache)
 
+    def stats(self) -> dict[str, int]:
+        return {
+            "entries": len(self._cache),
+            "bytes": self._total_bytes,
+            "hotRamBytes": self._hot_ram_bytes,
+            "pillowConversions": self._pillow_conversions,
+            "ffmpegConversions": self._ffmpeg_conversions,
+            "cooldownSkips": self._cooldown_skips,
+            "negCacheHits": self._neg_cache_hits,
+            "diskHydrated": self._disk_hydrated,
+        }
+
+    def _hydrate_disk_cache(self) -> int:
+        """Scan `cache_dir` on startup and lazily register valid non-expired thumbnails without loading into RAM."""
+        if self._cache_dir is None or not self._cache_dir.is_dir():
+            return 0
+        wall_now = time.time()
+        mono_now = self._clock()
+        valid_candidates: list[tuple[float, int, Path, str, str, int]] = []
+        try:
+            dir_entries = list(self._cache_dir.iterdir())
+        except OSError:
+            return 0
+
+        for path in dir_entries:
+            name = path.name
+            if not name or name.startswith(".tmp-") or name.startswith("."):
+                continue
+            ext = path.suffix.lower()
+            content_type = _DISK_CACHE_EXT_TO_CT.get(ext)
+            if content_type is None:
+                continue
+            key = path.stem
+            if not key:
+                continue
+            try:
+                if not path.is_file():
+                    continue
+                st = path.stat()
+            except OSError:
+                continue
+
+            age = max(0.0, wall_now - st.st_mtime)
+            if age >= self._cache_ttl_seconds:
+                path.unlink(missing_ok=True)
+                continue
+
+            size = int(st.st_size)
+            if size <= 0:
+                path.unlink(missing_ok=True)
+                continue
+            if size > self._max_cache_bytes:
+                continue
+
+            valid_candidates.append((st.st_mtime, st.st_mtime_ns, path, key, content_type, size))
+
+        # Newest files win when cache_dir exceeds max_cache_bytes
+        valid_candidates.sort(key=lambda item: item[0], reverse=True)
+
+        selected: list[tuple[float, int, Path, str, str, int]] = []
+        seen_keys: set[str] = set()
+        planned_bytes = self._total_bytes
+        for item in valid_candidates:
+            mtime, mtime_ns, path, key, content_type, size = item
+            if key in seen_keys or key in self._cache:
+                path.unlink(missing_ok=True)
+                continue
+            if planned_bytes + size > self._max_cache_bytes:
+                path.unlink(missing_ok=True)
+                continue
+            seen_keys.add(key)
+            planned_bytes += size
+            selected.append(item)
+
+        # Insert oldest-to-newest so newest entries sit at the MRU end of OrderedDict
+        hydrated = 0
+        for mtime, mtime_ns, path, key, content_type, size in reversed(selected):
+            age = max(0.0, wall_now - mtime)
+            remaining_ttl = max(0.001, self._cache_ttl_seconds - age)
+            etag_seed = f"{key}:{size}:{mtime_ns}".encode("utf-8")
+            etag = f'"{hashlib.sha256(etag_seed).hexdigest()[:24]}"'
+            self._cache[key] = _CacheEntry(
+                content_type=content_type,
+                converted=False,
+                etag=etag,
+                size=size,
+                expires_at=mono_now + remaining_ttl,
+                data=None,
+                file_path=path,
+            )
+            self._total_bytes += size
+            hydrated += 1
+
+        self._disk_hydrated += hydrated
+        return hydrated
+
     def clear_cache(self) -> None:
         for entry in self._cache.values():
             if entry.file_path is not None:
                 entry.file_path.unlink(missing_ok=True)
+        if self._cache_dir is not None and self._cache_dir.is_dir():
+            try:
+                for item in self._cache_dir.iterdir():
+                    if item.is_file() and item.suffix.lower() in _DISK_CACHE_EXT_TO_CT:
+                        item.unlink(missing_ok=True)
+            except OSError:
+                pass
         self._cache.clear()
         self._hot_ram.clear()
         self._hot_ram_bytes = 0
@@ -345,6 +460,7 @@ class ThumbnailProxy:
             self._host_cooldowns.pop(host, None)
             return
         remaining = max(1, int(math.ceil(expires_at - now)))
+        self._cooldown_skips += 1
         raise ThumbnailError(
             f"Upstream thumbnail host '{host}' is rate-limited (HTTP 429 cooldown, {remaining}s remaining).",
             status_code=502,
@@ -584,6 +700,7 @@ class ThumbnailProxy:
 
         neg = self._get_negative_cached(cache_key)
         if neg is not None:
+            self._neg_cache_hits += 1
             raise ThumbnailError(
                 neg.message,
                 status_code=neg.status_code,
@@ -900,6 +1017,7 @@ class ThumbnailProxy:
         async with self._convert_semaphore:
             converted = await asyncio.to_thread(self._convert_to_jpeg_pillow, data)
             if converted is not None:
+                self._pillow_conversions += 1
                 return converted, "image/jpeg", True
 
             if not self._ffmpeg_path:
@@ -912,6 +1030,7 @@ class ThumbnailProxy:
             converted = await self._convert_to_jpeg_ffmpeg(data)
 
         if converted is not None:
+            self._ffmpeg_conversions += 1
             return converted, "image/jpeg", True
 
         # Graceful fallback when ffmpeg binary was unavailable or rejected an already-valid JPEG/PNG

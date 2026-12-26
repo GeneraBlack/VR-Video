@@ -744,7 +744,37 @@ en: {
     errReasonRateLimited: "Too many requests to the media host (HTTP 429). Please wait a moment and try again.",
     errReasonTimeout: "The media source did not respond in time. Please try again in a moment.",
     errReasonMidstream: "Connection to the media server dropped during playback and could not resume.",
-    errReasonGeneric: "Could not load or play this media link. Check the URL or try another source."
+    errReasonGeneric: "Could not load or play this media link. Check the URL or try another source.",
+    btnRetryTrack: "Retry",
+    btnSkipTrack: "Skip",
+    msgRetryingTrack: "Retrying track extraction…",
+    errRetryTrackFallback: "Could not retry track (HTTP {status}).",
+    stageChaptersLabel: "Chapters",
+    autoSkipNoticePrefix: "Auto-skipped: {notice}",
+    btnDismissNoticeAria: "Dismiss notification",
+    btnMoveUpTitle: "Move up in queue",
+    btnMoveDownTitle: "Move down in queue",
+    toastItemRemoved: "Removed “{title}” from queue",
+    btnUndo: "Undo",
+    toastUndoRestored: "Restored “{title}” to queue ✓",
+    errUndoFailed: "Could not restore removed track.",
+    dupAlreadyInQueue: "Already in queue at #{pos}.",
+    btnUpvoteExisting: "Upvote #{pos} (👍)",
+    btnAddAnyway: "Add anyway",
+    pastePlatformLabel: "Detected: {platform}",
+    pasteDrmWarning: "{platform} uses DRM / subscription login and cannot be played in VRChat.",
+    roomAutoSkipLabel: "Auto-Skip Broken Tracks (skip errored track after 4s if next track is queued)",
+    roomAutoSkipHint: "Only skips when at least one more track is waiting in the queue.",
+    roomAutoSkipBadge: "Auto-Skip",
+    btnFavQueueAll: "Queue All",
+    btnFavExport: "Export JSON",
+    btnFavImport: "Import JSON",
+    msgFavQueuedAll: "Queued {count} favorite(s) in {room} ✓",
+    msgFavExported: "Exported {count} favorite(s) ✓",
+    msgFavImported: "Imported {count} favorite(s) ✓",
+    errFavImportInvalid: "No valid http:// or https:// favorites found in JSON file.",
+    btnShareLink: "Share Room",
+    msgRoomShared: "Room link shared ✓"
 },
 de: {
   pageTitle: "VR-Video — Globaler Katalog & Web-Remote",
@@ -1486,7 +1516,37 @@ de: {
     errReasonRateLimited: "Zu viele Anfragen an den Medien-Host (HTTP 429). Bitte kurz warten und erneut versuchen.",
     errReasonTimeout: "Die Medienquelle hat nicht rechtzeitig geantwortet. Bitte gleich noch einmal versuchen.",
     errReasonMidstream: "Verbindung zum Medienserver während der Wiedergabe abgebrochen und konnte nicht fortgesetzt werden.",
-    errReasonGeneric: "Dieser Medien-Link konnte nicht geladen oder abgespielt werden. Prüfe die URL oder versuche eine andere Quelle."
+    errReasonGeneric: "Dieser Medien-Link konnte nicht geladen oder abgespielt werden. Prüfe die URL oder versuche eine andere Quelle.",
+    btnRetryTrack: "Erneut versuchen",
+    btnSkipTrack: "Überspringen",
+    msgRetryingTrack: "Track wird erneut geladen…",
+    errRetryTrackFallback: "Erneuter Versuch fehlgeschlagen (HTTP {status}).",
+    stageChaptersLabel: "Kapitel",
+    autoSkipNoticePrefix: "Auto-Skip: {notice}",
+    btnDismissNoticeAria: "Hinweis schließen",
+    btnMoveUpTitle: "In der Warteschlange nach oben",
+    btnMoveDownTitle: "In der Warteschlange nach unten",
+    toastItemRemoved: "„{title}“ aus der Warteschlange entfernt",
+    btnUndo: "Rückgängig",
+    toastUndoRestored: "„{title}“ wiederhergestellt ✓",
+    errUndoFailed: "Entfernter Track konnte nicht wiederhergestellt werden.",
+    dupAlreadyInQueue: "Bereits in der Warteschlange auf Platz #{pos}.",
+    btnUpvoteExisting: "Upvote #{pos} (👍)",
+    btnAddAnyway: "Trotzdem hinzufügen",
+    pastePlatformLabel: "Erkannt: {platform}",
+    pasteDrmWarning: "{platform} nutzt DRM / Abo-Login und kann in VRChat nicht abgespielt werden.",
+    roomAutoSkipLabel: "Defekte Tracks automatisch überspringen (nach 4s, falls nächster Track wartet)",
+    roomAutoSkipHint: "Überspringt nur, wenn mindestens ein weiterer Track in der Warteschlange ist.",
+    roomAutoSkipBadge: "Auto-Skip",
+    btnFavQueueAll: "Alle einreihen",
+    btnFavExport: "JSON exportieren",
+    btnFavImport: "JSON importieren",
+    msgFavQueuedAll: "{count} Favorit(en) in {room} eingereiht ✓",
+    msgFavExported: "{count} Favorit(en) exportiert ✓",
+    msgFavImported: "{count} Favorit(en) importiert ✓",
+    errFavImportInvalid: "Keine gültigen http://- oder https://-Favoriten in der JSON-Datei gefunden.",
+    btnShareLink: "Raum teilen",
+    msgRoomShared: "Raum-Link geteilt ✓"
 },
 ja: {
   pageTitle: "VR-Video — グローバルカタログ＆Webリモート",
@@ -2228,7 +2288,37 @@ ja: {
     errReasonRateLimited: "メディアホストへのリクエストが多すぎます（HTTP 429）。少し待ってから再試行してください。",
     errReasonTimeout: "メディアソースからの応答がタイムアウトしました。少し待ってから再試行してください。",
     errReasonMidstream: "再生中にメディアサーバーとの接続が切断され、再開できませんでした。",
-    errReasonGeneric: "このメディアリンクを読み込めませんでした。URLを確認するか、別のソースをお試しください。"
+    errReasonGeneric: "このメディアリンクを読み込めませんでした。URLを確認するか、別のソースをお試しください。",
+    btnRetryTrack: "再試行",
+    btnSkipTrack: "スキップ",
+    msgRetryingTrack: "トラックを再取得中…",
+    errRetryTrackFallback: "再試行できませんでした (HTTP {status})。",
+    stageChaptersLabel: "チャプター",
+    autoSkipNoticePrefix: "自動スキップ: {notice}",
+    btnDismissNoticeAria: "通知を閉じる",
+    btnMoveUpTitle: "キューの上へ移動",
+    btnMoveDownTitle: "キューの下へ移動",
+    toastItemRemoved: "「{title}」をキューから削除しました",
+    btnUndo: "元に戻す",
+    toastUndoRestored: "「{title}」をキューに戻しました ✓",
+    errUndoFailed: "削除したトラックを復元できませんでした。",
+    dupAlreadyInQueue: "すでにキューの #{pos} にあります。",
+    btnUpvoteExisting: "#{pos} に投票 (👍)",
+    btnAddAnyway: "そのまま追加",
+    pastePlatformLabel: "検出: {platform}",
+    pasteDrmWarning: "{platform} はDRMまたは有料ログイン保護のためVRChatでは再生できません。",
+    roomAutoSkipLabel: "エラー曲を自動スキップ（次の曲があれば4秒後にスキップ）",
+    roomAutoSkipHint: "キューに次のトラックが1件以上ある場合のみ自動でスキップします。",
+    roomAutoSkipBadge: "自動スキップ",
+    btnFavQueueAll: "すべてキュー追加",
+    btnFavExport: "JSON書出",
+    btnFavImport: "JSON読込",
+    msgFavQueuedAll: "お気に入り{count}件を{room}に追加しました ✓",
+    msgFavExported: "お気に入り{count}件を書き出しました ✓",
+    msgFavImported: "お気に入り{count}件を読み込みました ✓",
+    errFavImportInvalid: "JSONファイル内に有効な http:// または https:// のお気に入りが見つかりません。",
+    btnShareLink: "ルームを共有",
+    msgRoomShared: "ルームリンクを共有しました ✓"
 },
 fr: {
   pageTitle: "VR-Video — Catalogue mondial & Télécommande Web",
@@ -2970,7 +3060,37 @@ fr: {
     errReasonRateLimited: "Trop de requêtes vers l’hébergeur (HTTP 429). Veuillez patienter un instant et réessayer.",
     errReasonTimeout: "La source média n’a pas répondu à temps. Veuillez réessayer dans un instant.",
     errReasonMidstream: "La connexion au serveur média a été interrompue pendant la lecture et n’a pas pu reprendre.",
-    errReasonGeneric: "Impossible de charger ou lire ce lien média. Vérifiez l’URL ou essayez une autre source."
+    errReasonGeneric: "Impossible de charger ou lire ce lien média. Vérifiez l’URL ou essayez une autre source.",
+    btnRetryTrack: "Réessayer",
+    btnSkipTrack: "Passer",
+    msgRetryingTrack: "Nouvelle tentative d’extraction…",
+    errRetryTrackFallback: "Impossible de relancer la piste (HTTP {status}).",
+    stageChaptersLabel: "Chapitres",
+    autoSkipNoticePrefix: "Passage auto : {notice}",
+    btnDismissNoticeAria: "Fermer la notification",
+    btnMoveUpTitle: "Monter dans la file",
+    btnMoveDownTitle: "Descendre dans la file",
+    toastItemRemoved: "« {title} » retiré de la file",
+    btnUndo: "Annuler",
+    toastUndoRestored: "« {title} » restauré dans la file ✓",
+    errUndoFailed: "Impossible de restaurer la piste supprimée.",
+    dupAlreadyInQueue: "Déjà dans la file en position #{pos}.",
+    btnUpvoteExisting: "Voter #{pos} (👍)",
+    btnAddAnyway: "Ajouter quand même",
+    pastePlatformLabel: "Détecté : {platform}",
+    pasteDrmWarning: "{platform} utilise un DRM / compte abonné et ne peut pas être lu dans VRChat.",
+    roomAutoSkipLabel: "Passer auto. les pistes en erreur (après 4s si une piste suit)",
+    roomAutoSkipHint: "Ne passe la piste que si au moins une autre attend dans la file.",
+    roomAutoSkipBadge: "Auto-Skip",
+    btnFavQueueAll: "Tout ajouter",
+    btnFavExport: "Exporter JSON",
+    btnFavImport: "Importer JSON",
+    msgFavQueuedAll: "{count} favori(s) ajouté(s) dans {room} ✓",
+    msgFavExported: "{count} favori(s) exporté(s) ✓",
+    msgFavImported: "{count} favori(s) importé(s) ✓",
+    errFavImportInvalid: "Aucun favori http:// ou https:// valide trouvé dans le fichier JSON.",
+    btnShareLink: "Partager la salle",
+    msgRoomShared: "Lien de la salle partagé ✓"
 },
 es: {
   pageTitle: "VR-Video — Catálogo global y control remoto web",
@@ -3712,7 +3832,37 @@ es: {
     errReasonRateLimited: "Demasiadas solicitudes al servidor de medios (HTTP 429). Espera un momento e inténtalo de nuevo.",
     errReasonTimeout: "La fuente multimedia no respondió a tiempo. Inténtalo de nuevo en un momento.",
     errReasonMidstream: "Se perdió la conexión con el servidor multimedia durante la reproducción y no pudo reanudarse.",
-    errReasonGeneric: "No se pudo cargar o reproducir este enlace multimedia. Comprueba la URL o prueba otra fuente."
+    errReasonGeneric: "No se pudo cargar o reproducir este enlace multimedia. Comprueba la URL o prueba otra fuente.",
+    btnRetryTrack: "Reintentar",
+    btnSkipTrack: "Saltar",
+    msgRetryingTrack: "Reintentando extracción de pista…",
+    errRetryTrackFallback: "No se pudo reintentar la pista (HTTP {status}).",
+    stageChaptersLabel: "Capítulos",
+    autoSkipNoticePrefix: "Salto automático: {notice}",
+    btnDismissNoticeAria: "Cerrar notificación",
+    btnMoveUpTitle: "Subir en la cola",
+    btnMoveDownTitle: "Bajar en la cola",
+    toastItemRemoved: "“{title}” eliminado de la cola",
+    btnUndo: "Deshacer",
+    toastUndoRestored: "“{title}” restaurado en la cola ✓",
+    errUndoFailed: "No se pudo restaurar la pista eliminada.",
+    dupAlreadyInQueue: "Ya está en la cola en la posición #{pos}.",
+    btnUpvoteExisting: "Votar #{pos} (👍)",
+    btnAddAnyway: "Añadir igualmente",
+    pastePlatformLabel: "Detectado: {platform}",
+    pasteDrmWarning: "{platform} usa DRM / suscripción y no puede reproducirse en VRChat.",
+    roomAutoSkipLabel: "Saltar automáticamente pistas con error (tras 4s si hay otra en cola)",
+    roomAutoSkipHint: "Solo salta si hay al menos una pista más esperando en la cola.",
+    roomAutoSkipBadge: "Auto-Salto",
+    btnFavQueueAll: "Añadir todos",
+    btnFavExport: "Exportar JSON",
+    btnFavImport: "Importar JSON",
+    msgFavQueuedAll: "{count} favorito(s) añadido(s) a {room} ✓",
+    msgFavExported: "{count} favorito(s) exportado(s) ✓",
+    msgFavImported: "{count} favorito(s) importado(s) ✓",
+    errFavImportInvalid: "No se encontraron favoritos http:// o https:// válidos en el archivo JSON.",
+    btnShareLink: "Compartir sala",
+    msgRoomShared: "Enlace de sala compartido ✓"
 }
 };
 
@@ -4147,4 +4297,101 @@ function extractErrorMsg(body, fallback) {
     }
   }
   return rawError;
+}
+
+function formatChapterTime(seconds) {
+  var s = Math.max(0, Math.floor(Number(seconds) || 0));
+  var hrs = Math.floor(s / 3600);
+  var mins = Math.floor((s % 3600) / 60);
+  var secs = s % 60;
+  if (hrs > 0) {
+    return String(hrs) + ":" + pad2(mins) + ":" + pad2(secs);
+  }
+  return String(mins) + ":" + pad2(secs);
+}
+
+function triggerHaptic(ms) {
+  try {
+    if (typeof navigator !== "undefined" && navigator && typeof navigator.vibrate === "function") {
+      navigator.vibrate(typeof ms === "number" && ms > 0 ? ms : 15);
+    }
+  } catch (_vibErr) {}
+}
+
+var portalToastTimer = null;
+var portalToastActionFn = null;
+var portalToastSecondaryFn = null;
+
+function hidePortalToast() {
+  if (portalToastTimer && typeof clearTimeout === "function") {
+    clearTimeout(portalToastTimer);
+    portalToastTimer = null;
+  }
+  portalToastActionFn = null;
+  portalToastSecondaryFn = null;
+  var box = (typeof portalToast !== "undefined" && portalToast) || (typeof document !== "undefined" && document && document.getElementById("portalToast"));
+  var actBtn = (typeof portalToastActionBtn !== "undefined" && portalToastActionBtn) || (typeof document !== "undefined" && document && document.getElementById("portalToastActionBtn"));
+  var secBtn = (typeof portalToastSecondaryBtn !== "undefined" && portalToastSecondaryBtn) || (typeof document !== "undefined" && document && document.getElementById("portalToastSecondaryBtn"));
+  if (box && box.classList) {
+    box.classList.add("hidden");
+    box.classList.remove("is-ok");
+    box.classList.remove("is-err");
+    box.classList.remove("is-warn");
+  }
+  if (actBtn && actBtn.classList) actBtn.classList.add("hidden");
+  if (secBtn && secBtn.classList) secBtn.classList.add("hidden");
+}
+
+function showPortalToast(text, opts) {
+  var msg = String(text || "").trim();
+  if (!msg) return;
+  var options = (opts && typeof opts === "object") ? opts : {};
+  var box = (typeof portalToast !== "undefined" && portalToast) || (typeof document !== "undefined" && document && document.getElementById("portalToast"));
+  var txtEl = (typeof portalToastText !== "undefined" && portalToastText) || (typeof document !== "undefined" && document && document.getElementById("portalToastText"));
+  var actBtn = (typeof portalToastActionBtn !== "undefined" && portalToastActionBtn) || (typeof document !== "undefined" && document && document.getElementById("portalToastActionBtn"));
+  var secBtn = (typeof portalToastSecondaryBtn !== "undefined" && portalToastSecondaryBtn) || (typeof document !== "undefined" && document && document.getElementById("portalToastSecondaryBtn"));
+  if (!box) return;
+  if (portalToastTimer && typeof clearTimeout === "function") {
+    clearTimeout(portalToastTimer);
+    portalToastTimer = null;
+  }
+  if (txtEl) txtEl.textContent = msg;
+  portalToastActionFn = (typeof options.onAction === "function") ? options.onAction : null;
+  portalToastSecondaryFn = (typeof options.onSecondary === "function") ? options.onSecondary : null;
+  if (actBtn) {
+    var actLbl = String(options.actionLabel || "").trim();
+    if (actLbl && portalToastActionFn) {
+      actBtn.textContent = actLbl;
+      if (actBtn.classList) actBtn.classList.remove("hidden");
+    } else {
+      actBtn.textContent = "";
+      if (actBtn.classList) actBtn.classList.add("hidden");
+    }
+  }
+  if (secBtn) {
+    var secLbl = String(options.secondaryLabel || "").trim();
+    if (secLbl && portalToastSecondaryFn) {
+      secBtn.textContent = secLbl;
+      if (secBtn.classList) secBtn.classList.remove("hidden");
+    } else {
+      secBtn.textContent = "";
+      if (secBtn.classList) secBtn.classList.add("hidden");
+    }
+  }
+  var kind = String(options.kind || "").toLowerCase();
+  if (box.classList) {
+    box.classList.remove("hidden");
+    box.classList.toggle("is-ok", kind === "ok");
+    box.classList.toggle("is-err", kind === "err");
+    box.classList.toggle("is-warn", kind === "warn");
+  }
+  var durationMs = (typeof options.durationMs === "number" && isFinite(options.durationMs) && options.durationMs > 0)
+    ? options.durationMs
+    : 4500;
+  if (typeof setTimeout === "function") {
+    portalToastTimer = setTimeout(function () {
+      portalToastTimer = null;
+      hidePortalToast();
+    }, durationMs);
+  }
 }

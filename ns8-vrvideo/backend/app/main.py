@@ -3,9 +3,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import ctypes
 import functools
+import gc
 import hashlib
 import hmac
+import inspect
 import io
 import ipaddress
 import json
@@ -229,6 +232,7 @@ _ROOM_ERROR_UPSTREAM_STATUSES: frozenset[int] = frozenset(
 )
 MAX_CONCURRENT_PREWARMS = 2
 MAX_QUEUED_PREWARM_TASKS = 32
+AUTO_SKIP_GRACE_SECONDS = 4.0
 PLAYLIST_RESOLVE_CACHE_TTL_SECONDS = 600.0  # 10 minutes
 MAX_PLAYLIST_CACHE_ENTRIES = 128
 MAX_PLAYLIST_RESOLVE_ITEMS = 30
@@ -378,7 +382,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.19.0 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.20.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -851,6 +855,20 @@ class SimpleRateLimiter:
         return True
 
 
+def _release_process_heap() -> None:
+    """Reclaim unreachable Python objects and nudge glibc to return free heap pages to the OS."""
+    try:
+        gc.collect()
+    except Exception:
+        pass
+    if os.name == "posix":
+        try:
+            libc = ctypes.CDLL("libc.so.6")
+            libc.malloc_trim(0)
+        except Exception:
+            pass
+
+
 class AppRuntime:
     """Holds mutable runtime dependencies so tests and production share identical logic."""
 
@@ -896,6 +914,7 @@ class AppRuntime:
             http_client=http_client,
             dns_resolver=self.resolver._dns_resolver,
             resolve_dns=self.resolver._resolve_dns,
+            cache_dir=self.store.data_dir / "thumb-cache",
         )
         self.search_service = search_service or LiveSearchService(
             self.updater,
@@ -1028,6 +1047,8 @@ class AppRuntime:
         self._prewarm_tasks: set[asyncio.Task[None]] = set()
         self._prewarm_pc_events: dict[tuple[str, bool], asyncio.Event] = {}
         self._prewarm_room_targets: dict[tuple[str, bool], list[tuple[int, int]]] = {}
+        self.auto_skip_grace_seconds: float = AUTO_SKIP_GRACE_SECONDS
+        self._auto_skip_tasks: dict[tuple[int, int], asyncio.Task[None]] = {}
         self._external_http_client = http_client is not None
         self._http_client: httpx.AsyncClient | None = http_client
         self._last_ytdlp_version: str = self.updater.detect_version_sync()
@@ -1419,19 +1440,27 @@ class AppRuntime:
         active_transcodes = sum(
             1 for proc in self.transcode_manager._active_procs.values() if proc.returncode is None
         )
-        return self.telemetry.snapshot(
-            hls_stats=self.hls_ram_cache.stats(),
-            vod_stats=self.vod_range_cache.stats(),
-            local_seg_stats=self.local_seg_cache.stats(),
-            radio_hub_stats=self.live_audio_hub.stats(),
-            dns_stats=get_dns_cache_stats(),
-            json_stats=self.json_cache.stats(),
-            sse_clients=sse_clients,
-            active_transcodes=active_transcodes,
-            active_program_mixers=self.program_mixer.active_room_count(),
-            probe_cache_entries=len(self.transcode_manager._probe_cache),
-            tmp_dir=self.transcode_manager.work_dir,
+        thumb_stats = (
+            self.thumbnail_proxy.stats()
+            if hasattr(self.thumbnail_proxy, "stats")
+            else None
         )
+        snap_kwargs: dict[str, Any] = {
+            "hls_stats": self.hls_ram_cache.stats(),
+            "vod_stats": self.vod_range_cache.stats(),
+            "local_seg_stats": self.local_seg_cache.stats(),
+            "radio_hub_stats": self.live_audio_hub.stats(),
+            "dns_stats": get_dns_cache_stats(),
+            "json_stats": self.json_cache.stats(),
+            "sse_clients": sse_clients,
+            "active_transcodes": active_transcodes,
+            "active_program_mixers": self.program_mixer.active_room_count(),
+            "probe_cache_entries": len(self.transcode_manager._probe_cache),
+            "tmp_dir": self.transcode_manager.work_dir,
+        }
+        if "thumbnail_stats" in inspect.signature(self.telemetry.snapshot).parameters:
+            snap_kwargs["thumbnail_stats"] = thumb_stats
+        return self.telemetry.snapshot(**snap_kwargs)
 
     def schedule_hls_segment_prefetch(self, token: str, ext: str) -> bool:
         """Prefetch the next/latest rewritten HLS segment into RAM so even the 1st client gets a cache hit."""
@@ -1643,6 +1672,43 @@ class AppRuntime:
         for grp, lat in tel["latency"].items():
             lines.append(f'vrvideo_request_latency_p50_ms{{group="{grp}"}} {lat["p50Ms"]}')
             lines.append(f'vrvideo_request_latency_p95_ms{{group="{grp}"}} {lat["p95Ms"]}')
+        thumb_stats = (
+            self.thumbnail_proxy.stats()
+            if hasattr(self.thumbnail_proxy, "stats")
+            else None
+        )
+        if hasattr(self.telemetry, "format_prometheus_metrics"):
+            extra_prom = self.telemetry.format_prometheus_metrics(
+                tel,
+                dns_stats=dns_stats,
+                thumbnail_stats=thumb_stats,
+            )
+            if extra_prom:
+                lines.extend(line for line in extra_prom.splitlines() if line)
+        else:
+            ts_fb = thumb_stats or (
+                tel.get("caches", {}).get("thumbnails") if isinstance(tel.get("caches"), dict) else None
+            ) or {}
+            lines.extend(
+                [
+                    "# HELP vrvideo_dns_stale_hits_total Total SSRF DNS stale-on-error fallback hits.",
+                    "# TYPE vrvideo_dns_stale_hits_total counter",
+                    f"vrvideo_dns_stale_hits_total {int(dns_stats.get('staleHits', 0))}",
+                    "# HELP vrvideo_thumbnail_cache_entries Number of cached thumbnails tracked by ThumbnailProxy.",
+                    "# TYPE vrvideo_thumbnail_cache_entries gauge",
+                    f"vrvideo_thumbnail_cache_entries {int(ts_fb.get('entries', 0))}",
+                    "# HELP vrvideo_thumbnail_cache_bytes Total bytes stored across cached thumbnails.",
+                    "# TYPE vrvideo_thumbnail_cache_bytes gauge",
+                    f"vrvideo_thumbnail_cache_bytes {int(ts_fb.get('bytes', 0))}",
+                    "# HELP vrvideo_thumbnail_conversions_total Thumbnail resize/re-encode conversions partitioned by engine.",
+                    "# TYPE vrvideo_thumbnail_conversions_total counter",
+                    f'vrvideo_thumbnail_conversions_total{{engine="pillow"}} {int(ts_fb.get("pillowConversions", 0))}',
+                    f'vrvideo_thumbnail_conversions_total{{engine="ffmpeg"}} {int(ts_fb.get("ffmpegConversions", 0))}',
+                    "# HELP vrvideo_thumbnail_cooldown_skips_total Thumbnail requests short-circuited by per-host 429 cooldown.",
+                    "# TYPE vrvideo_thumbnail_cooldown_skips_total counter",
+                    f"vrvideo_thumbnail_cooldown_skips_total {int(ts_fb.get('cooldownSkips', 0))}",
+                ]
+            )
         return "\n".join(lines) + "\n"
 
     def get_radio_catalog_count(self) -> int:
@@ -1710,7 +1776,12 @@ class AppRuntime:
                 break
             if self.resolver.has_fresh_cache(clean_url, plat, audio_only=audio_only):
                 if plat == "pc" and room_ctx is not None:
-                    _mark_room_item_ready(self, room_ctx)
+                    cached_resolved = (
+                        self.resolver.peek_fresh_cache(clean_url, plat, audio_only=audio_only)
+                        if hasattr(self.resolver, "peek_fresh_cache")
+                        else None
+                    )
+                    _mark_room_item_ready(self, room_ctx, resolved=cached_resolved)
                 continue
             dedupe_key = (clean_url, plat)
             if dedupe_key in self._active_prewarm_keys:
@@ -1758,10 +1829,17 @@ class AppRuntime:
                             target_url, target_platform, audio_only=target_audio_only
                         ):
                             if target_platform == "pc":
+                                cached_resolved = (
+                                    self.resolver.peek_fresh_cache(
+                                        target_url, target_platform, audio_only=target_audio_only
+                                    )
+                                    if hasattr(self.resolver, "peek_fresh_cache")
+                                    else None
+                                )
                                 for ctx in self._prewarm_room_targets.pop(ev_key, []):
-                                    _mark_room_item_ready(self, ctx)
+                                    _mark_room_item_ready(self, ctx, resolved=cached_resolved)
                             return
-                        await self.resolver.resolve_stream(
+                        resolved = await self.resolver.resolve_stream(
                             target_url,
                             target_platform,
                             self.settings,
@@ -1769,7 +1847,7 @@ class AppRuntime:
                         )
                         if target_platform == "pc":
                             for ctx in self._prewarm_room_targets.pop(ev_key, []):
-                                _mark_room_item_ready(self, ctx)
+                                _mark_room_item_ready(self, ctx, resolved=resolved)
                 except asyncio.CancelledError:
                     raise
                 except ExtractionError as exc:
@@ -1916,6 +1994,7 @@ class AppRuntime:
                 restored_rooms,
                 restored_hls,
             )
+        await asyncio.to_thread(_release_process_heap)
         if self.enable_background_tasks:
             self._tasks.append(asyncio.create_task(self._config_watch_loop(), name="config-watch"))
             self._tasks.append(asyncio.create_task(self._playlist_refresh_loop(), name="playlist-refresh"))
@@ -2185,7 +2264,7 @@ class AppRuntime:
         self._tasks.clear()
         self._validator_watchdog_task = None
         self._validator_task = None
-        pending_prewarms = [*self._prewarm_tasks, *self._hls_prefetch_tasks]
+        pending_prewarms = [*self._prewarm_tasks, *self._hls_prefetch_tasks, *self._auto_skip_tasks.values()]
         for prewarm_task in pending_prewarms:
             prewarm_task.cancel()
         if pending_prewarms:
@@ -2196,6 +2275,7 @@ class AppRuntime:
         self._prewarm_room_targets.clear()
         self._hls_prefetch_tasks.clear()
         self._hls_prefetch_keys.clear()
+        self._auto_skip_tasks.clear()
         if hasattr(self.resolver, "shutdown"):
             await self.resolver.shutdown()
         self.flush_community_play_counts(force=True)
@@ -2251,12 +2331,17 @@ class AppRuntime:
             )
         self.catalog_validator.sync_source("web_radio", targets)
 
+    async def _rebuild_server_lists_and_trim(self) -> None:
+        await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
+        await asyncio.to_thread(_release_process_heap)
+
     async def _warm_refresh_radio_directory(self) -> None:
         try:
             count = await self.radio_directory.refresh_directory(self.settings)
             if count > 0:
                 self.sync_radio_validation_targets()
                 logger.info("Refreshed cached Web Radio directory (%d stations).", count)
+            await asyncio.to_thread(_release_process_heap)
         except Exception as exc:
             logger.debug("Background Web Radio directory refresh skipped: %s", exc)
 
@@ -2303,14 +2388,14 @@ class AppRuntime:
                     if self.enable_background_tasks:
                         self._tasks.append(
                             asyncio.create_task(
-                                self.server_list_manager.rebuild(self.settings, self.server_list_sources),
+                                self._rebuild_server_lists_and_trim(),
                                 name="server-lists-warm-refresh",
                             )
                         )
                     else:
-                        await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
+                        await self._rebuild_server_lists_and_trim()
                 return
-        await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
+        await self._rebuild_server_lists_and_trim()
 
     async def _config_watch_loop(self) -> None:
         def _poll_disk_state() -> tuple[str, bool]:
@@ -2351,7 +2436,7 @@ class AppRuntime:
             try:
                 self.server_list_sources = self.store.load_server_list_sources()
                 await self.rebuild_catalog_with_community()
-                await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
+                await self._rebuild_server_lists_and_trim()
                 if self.settings.enableRadioDirectory and self.radio_directory.is_stale():
                     await self._warm_refresh_radio_directory()
                 else:
@@ -2694,18 +2779,139 @@ def _matches_resume_content_range(
     return True
 
 
+def _resolve_jellyfin_token_for_thumbnail(
+    source_url: str,
+    thumb_url: str,
+    server_list_sources: list[ServerListSourceConfig],
+) -> str:
+    """Return Jellyfin X-Emby-Token only when `thumb_url` shares origin with a Jellyfin item/source."""
+    thumb_origin = url_origin(thumb_url)
+    if not thumb_origin:
+        return ""
+    tok = _extract_jellyfin_api_key_from_url(thumb_url)
+    if tok:
+        return tok
+    src_tok = _extract_jellyfin_api_key_from_url(source_url)
+    if src_tok and url_origin(source_url) == thumb_origin:
+        return src_tok
+    for src in server_list_sources:
+        if src.kind != "jellyfin" or not src.baseUrl or not src.apiKey:
+            continue
+        if url_origin(src.baseUrl.strip()) == thumb_origin:
+            return src.apiKey.strip()
+    return ""
+
+
+def _cancel_auto_skip_task(runtime: AppRuntime, room_id: int, seq: int) -> None:
+    task = runtime._auto_skip_tasks.pop((room_id, seq), None)
+    if task is not None and not task.done():
+        task.cancel()
+
+
+def _maybe_schedule_auto_skip(
+    runtime: AppRuntime,
+    room_id: int,
+    dyn_slot: int,
+    reason_code: str,
+    *,
+    fallback_msg: str = "",
+) -> bool:
+    """Schedule a deduplicated grace-period auto-skip when the active Stage item fails."""
+    try:
+        if not runtime.room_manager.is_auto_skip_enabled(room_id):
+            return False
+        ordered = runtime.room_manager.get_ordered_items(room_id)
+    except RoomNotFoundError:
+        return False
+    if len(ordered) <= 1:
+        return False
+    active = next((it for it in ordered if it.play_now), ordered[0])
+    if active.dyn_slot != dyn_slot or active.playback_status != "error":
+        return False
+
+    target_seq = active.seq
+    task_key = (room_id, target_seq)
+    existing = runtime._auto_skip_tasks.get(task_key)
+    if existing is not None and not existing.done():
+        return False
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+
+    async def _run_auto_skip() -> None:
+        try:
+            grace = max(0.0, float(runtime.auto_skip_grace_seconds))
+            if grace > 0.0:
+                await asyncio.sleep(grace)
+            if not runtime.room_manager.is_auto_skip_enabled(room_id):
+                return
+            ordered_now = runtime.room_manager.get_ordered_items(room_id)
+            if len(ordered_now) <= 1:
+                return
+            active_now = next((it for it in ordered_now if it.play_now), ordered_now[0])
+            if active_now.seq != target_seq or active_now.playback_status != "error":
+                return
+            removed = runtime.room_manager.system_remove_item(room_id, target_seq)
+            if removed is None:
+                return
+            reason_text = sanitize_text(removed.error_message or fallback_msg or reason_code, 120)
+            notice = f"{removed.title}: {reason_text}" if reason_text else removed.title
+            runtime.room_manager.set_auto_skip_notice(room_id, notice)
+            runtime.prewarm_room_next_slot(room_id)
+            runtime.notify_room_event(room_id, "state")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.debug("Auto-skip task skipped for room %s seq %s: %s", room_id, target_seq, exc)
+        finally:
+            if runtime._auto_skip_tasks.get(task_key) is asyncio.current_task():
+                runtime._auto_skip_tasks.pop(task_key, None)
+
+    task = loop.create_task(_run_auto_skip(), name=f"auto-skip-r{room_id}-s{target_seq}")
+    runtime._auto_skip_tasks[task_key] = task
+    return True
+
+
 def _mark_room_item_ready(
     runtime: AppRuntime,
     room_context: tuple[int, int] | None,
+    *,
+    resolved: ResolvedStream | None = None,
 ) -> None:
     if room_context is None:
         return
     room_id, dyn_slot = room_context
-    if runtime.room_manager.set_item_playback_status(
+    try:
+        target_now = runtime.room_manager.get_dynamic_slot(dyn_slot)
+        if target_now is not None and target_now.room == room_id:
+            _cancel_auto_skip_task(runtime, room_id, target_now.seq)
+    except RoomSlotNotFoundError:
+        pass
+    enriched = False
+    if resolved is not None:
+        raw_chapters = getattr(resolved, "chapters", None) or []
+        chapters: list[dict[str, Any]] = []
+        for ch in raw_chapters[:24]:
+            if isinstance(ch, dict):
+                chapters.append({"t": ch.get("t", 0.0), "title": ch.get("title", "")})
+            else:
+                chapters.append({"t": getattr(ch, "t", 0.0), "title": getattr(ch, "title", "")})
+        enriched = runtime.room_manager.enrich_item_metadata(
+            room_id,
+            dyn_slot=dyn_slot,
+            title=getattr(resolved, "title", "") or "",
+            thumbnail_url=getattr(resolved, "thumbnail_url", "") or "",
+            has_subtitles=bool(getattr(resolved, "has_subtitles", False)),
+            chapters=chapters,
+        )
+    status_changed = runtime.room_manager.set_item_playback_status(
         room_id,
         dyn_slot=dyn_slot,
         status="ready",
-    ):
+    )
+    if enriched or status_changed:
         runtime.notify_room_event(room_id, "state")
 
 
@@ -2733,6 +2939,7 @@ def _mark_room_item_error(
         error_message=fallback_msg,
     ):
         runtime.notify_room_event(room_id, "state")
+    _maybe_schedule_auto_skip(runtime, room_id, dyn_slot, reason_code, fallback_msg=fallback_msg)
 
 
 async def _maybe_live_restream_response(
@@ -4478,6 +4685,7 @@ def create_app(
         return {
             "status": "ok",
             "protocolVersion": PROTOCOL_VERSION,
+            "version": SERVER_VERSION,
             "serverVersion": SERVER_VERSION,
             "ytdlpVersion": runtime.updater.detect_version_sync(),
             "ytdlpLastCheckedAt": runtime.updater.last_checked_at,
@@ -4984,6 +5192,66 @@ def create_app(
                 upstream_status=getattr(exc, "upstream_status", 0),
                 message=redacted_th,
                 url_or_host=target.thumbnailUrl,
+                route=request.url.path,
+                method=request.method,
+                platform="",
+                error_type=type(exc).__name__,
+                detail=redacted_th,
+                duration_ms=_elapsed_ms(t0),
+            )
+            return _error_response(exc.status_code, code, str(exc))
+        headers = {
+            "Cache-Control": "public, max-age=3600",
+            "ETag": res.etag,
+            "X-Content-Type-Options": "nosniff",
+        }
+        if matches_if_none_match(request.headers.get("if-none-match"), res.etag):
+            return Response(status_code=304, headers=headers)
+        return Response(
+            content=res.data,
+            media_type=res.content_type,
+            headers=headers,
+        )
+
+    @app.get("/api/v1/dyn/thumb/{slot}.jpg")
+    async def get_dynamic_slot_thumbnail(slot: int, request: Request) -> Response:
+        t0 = time.monotonic()
+        if slot < 0 or slot >= MAX_DYNAMIC_SLOTS:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Dynamic slot {slot} is out of valid range 0..{MAX_DYNAMIC_SLOTS - 1}.",
+            )
+        try:
+            target = runtime.room_manager.get_dynamic_slot(slot)
+        except RoomSlotNotFoundError:
+            target = None
+        if target is None or not target.thumbnail_url:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"No thumbnail available for dynamic slot {slot}.",
+            )
+        jf_token = _resolve_jellyfin_token_for_thumbnail(
+            target.source_url,
+            target.thumbnail_url,
+            runtime.server_list_sources,
+        )
+        try:
+            res = await runtime.thumbnail_proxy.fetch_thumbnail(
+                target.thumbnail_url,
+                runtime.settings,
+                extra_headers={"X-Emby-Token": jf_token} if jf_token else None,
+            )
+        except ThumbnailError as exc:
+            code: ErrorCode = "INVALID_URL" if exc.status_code in (400, 413, 415) else "UPSTREAM_UNAVAILABLE"
+            redacted_th = redact_secrets(str(exc), runtime.settings) or "Thumbnail fetch failed."
+            runtime.telemetry.record_error(
+                source="thumbnail",
+                status_code=exc.status_code,
+                upstream_status=getattr(exc, "upstream_status", 0),
+                message=redacted_th,
+                url_or_host=target.thumbnail_url,
                 route=request.url.path,
                 method=request.method,
                 platform="",
@@ -5859,6 +6127,23 @@ def create_app(
             "avpro" if (detected_type == "live" and body.preferredBackend == "auto") else body.preferredBackend
         )
 
+        if not body.allowDuplicate:
+            dup = runtime.room_manager.find_duplicate_item(room, public_url or validated_internal)
+            if dup is not None:
+                pos, existing = dup
+                return _error_response(
+                    409,
+                    "INVALID_URL",
+                    f"Track is already in queue at position #{pos}.",
+                    details={
+                        "reasonCode": "DUPLICATE_IN_QUEUE",
+                        "existingSlot": existing.slot,
+                        "existingSeq": existing.seq,
+                        "existingPosition": pos,
+                        "existingTitle": existing.title,
+                    },
+                )
+
         neg_hit = runtime.resolver.peek_negative_cache(
             validated_internal,
             "pc",
@@ -6274,6 +6559,76 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.post("/api/v1/rooms/{room}/items/{seq}/retry")
+    async def retry_room_queue_item(
+        room: int,
+        seq: int,
+        request: Request,
+        body: RoomPinRequest | None = None,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Room queue rate limit exceeded. Please retry shortly.")
+        raw_pin = body.pin if body is not None else ""
+        pin_err = _verify_room_host_pin_or_error(room, request, raw_pin, action_label="track retry")
+        if pin_err is not None:
+            return pin_err
+
+        item = runtime.room_manager.get_item_by_seq(room, seq)
+        if item is None:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"Queue item seq {seq} not found in room {room}.",
+                details={"room": room, "seq": seq},
+            )
+
+        _cancel_auto_skip_task(runtime, room, seq)
+        runtime.resolver.clear_negative_cache_entry(item.source_url)
+        retry_audio_only = item.media_type == "audio"
+        for retry_plat in ("pc", "android", "ios"):
+            runtime.resolver.evict_cache(item.source_url, retry_plat, audio_only=retry_audio_only)
+        runtime.room_manager.set_item_playback_status(
+            room,
+            dyn_slot=item.dyn_slot,
+            status="pending",
+        )
+        prewarm_scheduled = runtime.schedule_cross_platform_prewarm(
+            item.source_url,
+            ("pc", "android"),
+            media_type_hint=item.media_type,
+            room_id=room,
+            dyn_slot=item.dyn_slot,
+        )
+        clean_retry_src = (item.source_url or "").strip()
+        if (
+            prewarm_scheduled == 0
+            and (clean_retry_src, "pc") not in runtime._active_prewarm_keys
+        ):
+            runtime.room_manager.set_item_playback_status(
+                room,
+                dyn_slot=item.dyn_slot,
+                status="ready",
+            )
+        state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", state)
+        return JSONResponse(
+            status_code=200,
+            content={
+                "ok": True,
+                "room": room,
+                "seq": seq,
+                "revision": state["revision"],
+                "state": state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.post("/api/v1/rooms/{room}/items/{seq}/vote")
     async def vote_room_queue_item(
         room: int,
@@ -6318,6 +6673,7 @@ def create_app(
         )
 
     @app.post("/api/v1/rooms/{room}/meta")
+    @app.post("/api/v1/rooms/{room}/settings")
     async def set_room_meta(room: int, body: RoomMetaRequest, request: Request) -> JSONResponse:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
@@ -6362,6 +6718,7 @@ def create_app(
                 or body.guestMaxItems is not None
                 or body.eventSyncEnabled is not None
                 or body.upvoteQueueEnabled is not None
+                or body.autoSkipOnError is not None
                 or body.autoDjMode is not None
                 or validated_auto_dj_url is not None
                 or body.autoDjTitle is not None
@@ -6397,6 +6754,7 @@ def create_app(
                     guest_max_items=body.guestMaxItems,
                     event_sync_enabled=body.eventSyncEnabled,
                     upvote_queue_enabled=body.upvoteQueueEnabled,
+                    auto_skip_on_error=body.autoSkipOnError,
                     auto_dj_mode=body.autoDjMode,
                     auto_dj_url=validated_auto_dj_url,
                     auto_dj_title=body.autoDjTitle,
@@ -6523,6 +6881,12 @@ def create_app(
             "eventTitle": state["eventTitle"],
             "eventTicker": state["eventTicker"],
         }
+        if (
+            body.autoSkipOnError is not None
+            or bool(state["autoSkipOnError"])
+            or request.url.path.endswith("/settings")
+        ):
+            response_content["autoSkipOnError"] = state["autoSkipOnError"]
         has_room_extras = (
             body.reactionsEnabled is not None
             or body.guestDspAllowed is not None

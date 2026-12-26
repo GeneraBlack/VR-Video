@@ -3,7 +3,7 @@ var SINGER_STORAGE_KEY = "vrvideo_singer_name";
 var LAST_ROOM_STORAGE_KEY = "vrvideo_last_room";
 var FAVORITES_STORAGE_KEY = "vrvideo_favorites";
 var HISTORY_STORAGE_KEY = "vrvideo_history";
-var MAX_FAVORITES = 50;
+var MAX_FAVORITES = 200;
 var MAX_HISTORY = 30;
 var REACTION_COOLDOWN_MS = 3000;
 
@@ -50,15 +50,28 @@ var roomLabelTag = document.getElementById("roomLabelTag");
 var roomHostBadge = document.getElementById("roomHostBadge");
 var roomEventSyncBadge = document.getElementById("roomEventSyncBadge");
 var roomUpvoteBadge = document.getElementById("roomUpvoteBadge");
+var roomAutoSkipBadge = document.getElementById("roomAutoSkipBadge");
 var roomAutoDjBadge = document.getElementById("roomAutoDjBadge");
 
 var nowPlayingCard = document.getElementById("nowPlayingCard");
+var nowPlayingThumbImg = document.getElementById("nowPlayingThumbImg");
 var nowPlayingTitle = document.getElementById("nowPlayingTitle");
 var nowPlayingStatusBadge = document.getElementById("nowPlayingStatusBadge");
 var nowPlayingMeta = document.getElementById("nowPlayingMeta");
+var nowPlayingChaptersWrap = document.getElementById("nowPlayingChaptersWrap");
 var nowPlayingErrorBanner = document.getElementById("nowPlayingErrorBanner");
 var nowPlayingErrorTitle = document.getElementById("nowPlayingErrorTitle");
 var nowPlayingErrorDetail = document.getElementById("nowPlayingErrorDetail");
+var nowPlayingRetryBtn = document.getElementById("nowPlayingRetryBtn");
+var nowPlayingSkipBtn = document.getElementById("nowPlayingSkipBtn");
+var roomAutoSkipNotice = document.getElementById("roomAutoSkipNotice");
+var roomAutoSkipNoticeText = document.getElementById("roomAutoSkipNoticeText");
+var roomAutoSkipDismissBtn = document.getElementById("roomAutoSkipDismissBtn");
+var portalToast = document.getElementById("portalToast");
+var portalToastText = document.getElementById("portalToastText");
+var portalToastActionBtn = document.getElementById("portalToastActionBtn");
+var portalToastSecondaryBtn = document.getElementById("portalToastSecondaryBtn");
+var portalToastCloseBtn = document.getElementById("portalToastCloseBtn");
 var reactionsBarWrap = document.getElementById("reactionsBarWrap");
 var reactionsBar = document.getElementById("reactionsBar");
 var reactionCooldownText = document.getElementById("reactionCooldownText");
@@ -107,6 +120,7 @@ var hostOnlyToggle = document.getElementById("hostOnlyToggle");
 var guestMaxInput = document.getElementById("guestMaxInput");
 var eventSyncToggle = document.getElementById("eventSyncToggle");
 var upvoteQueueToggle = document.getElementById("upvoteQueueToggle");
+var roomAutoSkipToggle = document.getElementById("roomAutoSkipToggle");
 var saveHostPolicyBtn = document.getElementById("saveHostPolicyBtn");
 var reactionsEnabledToggle = document.getElementById("reactionsEnabledToggle");
 var guestDspAllowedToggle = document.getElementById("guestDspAllowedToggle");
@@ -359,6 +373,7 @@ var dspPitchSelect = document.getElementById("dspPitchSelect");
 var dspSpeedSelect = document.getElementById("dspSpeedSelect");
 var dspNormalizeToggle = document.getElementById("dspNormalizeToggle");
 var dspLockedHint = document.getElementById("dspLockedHint");
+var liveUrlHintBar = document.getElementById("liveUrlHintBar");
 var directUrlBar = document.getElementById("directUrlBar");
 var directTwitchBadge = document.getElementById("directTwitchBadge");
 var directSoundcloudBadge = document.getElementById("directSoundcloudBadge");
@@ -388,16 +403,23 @@ var personalLibraryDetails = document.getElementById("personalLibraryDetails");
 var personalLibSummaryCount = document.getElementById("personalLibSummaryCount");
 var libTabFavs = document.getElementById("libTabFavs");
 var libTabHist = document.getElementById("libTabHist");
+var favBatchToolbar = document.getElementById("favBatchToolbar");
+var favQueueAllBtn = document.getElementById("favQueueAllBtn");
+var favExportBtn = document.getElementById("favExportBtn");
+var favImportBtn = document.getElementById("favImportBtn");
+var favImportInput = document.getElementById("favImportInput");
 var clearHistoryBtn = document.getElementById("clearHistoryBtn");
 var personalLibList = document.getElementById("personalLibList");
 
 var directTabUrlInput = document.getElementById("directTabUrlInput");
+var directTabUrlHint = document.getElementById("directTabUrlHint");
 var directTabPlayNowBtn = document.getElementById("directTabPlayNowBtn");
 var directTabQueueBtn = document.getElementById("directTabQueueBtn");
 var directTabMsg = document.getElementById("directTabMsg");
 var roomQrImg = document.getElementById("roomQrImg");
 var roomShareUrlInput = document.getElementById("roomShareUrlInput");
 var copyRoomShareLinkBtn = document.getElementById("copyRoomShareLinkBtn");
+var shareRoomLinkBtn = document.getElementById("shareRoomLinkBtn");
 var qrShareMsg = document.getElementById("qrShareMsg");
 
 var srvEl = document.getElementById("srvInfo");
@@ -573,6 +595,15 @@ var roomPinProtected = false;
 var roomHostOnlyControl = false;
 var roomEventSyncEnabled = false;
 var roomUpvoteQueueEnabled = false;
+var roomAutoSkipOnError = false;
+var roomLastAutoSkipNotice = "";
+var roomLastAutoSkipAt = "";
+var dismissedAutoSkipKey = "";
+var lastAutoSkipKeySeen = "";
+var autoSkipShownOnSeq = -1;
+var currentActiveStageSeq = -1;
+var stageRetryInFlight = false;
+var stageBrokenThumbUrl = "";
 var votedSeqsByRoom = {};
 var pendingSharedLink = null;
 var liveChannelsData = [];
@@ -934,6 +965,15 @@ function renderPersonalLibrary() {
   if (clearHistoryBtn) {
     clearHistoryBtn.classList.toggle("hidden", isFavTab || !localHistory.length);
   }
+  if (favBatchToolbar) {
+    favBatchToolbar.classList.toggle("hidden", !isFavTab);
+  }
+  if (favQueueAllBtn) {
+    favQueueAllBtn.disabled = !localFavorites.length || isRoomControlBlocked();
+  }
+  if (favExportBtn) {
+    favExportBtn.disabled = !localFavorites.length;
+  }
   if (!personalLibList) return;
   clearNode(personalLibList);
   var list = isFavTab ? localFavorites : localHistory;
@@ -1038,6 +1078,238 @@ if (clearHistoryBtn) {
   });
 }
 
+function queueAllFavorites(triggerBtn) {
+  var roomId = getSelectedRoom();
+  var rLabel = formatRoomLabel(roomId);
+  if (!roomsEnabled) {
+    showPortalToast(t("errRoomsDisabled"), { kind: "err" });
+    return;
+  }
+  if (roomShutdown) {
+    showPortalToast(t("errRoomShutdown"), { kind: "err" });
+    return;
+  }
+  var playable = [];
+  for (var i = 0; i < localFavorites.length; i++) {
+    var fav = localFavorites[i];
+    var favUrl = String((fav && fav.url) || "").trim();
+    if (favUrl) playable.push(fav);
+  }
+  if (!playable.length) return;
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = t("btnSending");
+  }
+  var pinVal = getCleanPin();
+  var singerVal = getActiveSubmittedBy();
+  var queuedCount = 0;
+  var idx = 0;
+
+  function finishFavQueue(errMsg) {
+    if (triggerBtn) {
+      triggerBtn.disabled = !localFavorites.length || isRoomControlBlocked();
+      triggerBtn.textContent = t("btnFavQueueAll");
+    }
+    if (queuedCount > 0) {
+      var okTxt = t("msgFavQueuedAll", { count: queuedCount, room: rLabel });
+      if (remoteMsg) {
+        remoteMsg.className = "msg ok";
+        remoteMsg.textContent = okTxt;
+      }
+      showPortalToast(okTxt, { kind: "ok" });
+      triggerHaptic(18);
+      loadRoomState();
+    } else if (errMsg) {
+      if (remoteMsg) {
+        remoteMsg.className = "msg err";
+        remoteMsg.textContent = errMsg;
+      }
+      showPortalToast(errMsg, { kind: "err" });
+    }
+  }
+
+  function nextFav() {
+    if (idx >= playable.length) {
+      finishFavQueue("");
+      return;
+    }
+    var cur = playable[idx];
+    idx += 1;
+    var rawThumb = String(cur.thumbnailUrl || "").trim();
+    var safeThumb = /^https?:\/\//i.test(rawThumb) ? rawThumb : "";
+    var mt = normalizeMediaType(cur.mediaType || "auto");
+    var payload = {
+      url: String(cur.url || "").trim(),
+      title: String(cur.title || "").slice(0, 160),
+      artist: String(cur.artist || "").slice(0, 120),
+      mediaType: mt,
+      pin: pinVal,
+      duration: Number(cur.duration || 0) || 0,
+      thumbnailUrl: safeThumb,
+      submittedBy: singerVal,
+      sourceId: "",
+      jellyfinItemId: "",
+      playNow: false,
+      allowDuplicate: true
+    };
+    if (typeof shouldApplyVocalReduce === "function" && shouldApplyVocalReduce(cur, mt)) {
+      payload.vocalReduce = true;
+    }
+    if (typeof applyDspOptionsToPayload === "function") {
+      applyDspOptionsToPayload(payload, mt);
+    }
+    fetch("/api/v1/rooms/" + roomId + "/enqueue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    })
+      .then(readJsonSafe)
+      .then(function (res) {
+        if (res.status >= 200 && res.status < 300) {
+          queuedCount += 1;
+          nextFav();
+        } else if (res.status === 403 || res.status === 429) {
+          finishFavQueue(extractErrorMsg(res.body, t("errSendRoomFallback", { room: rLabel, status: res.status })));
+        } else {
+          nextFav();
+        }
+      })
+      .catch(function () {
+        finishFavQueue(t("errSendRoomNetwork", { room: rLabel }));
+      });
+  }
+  nextFav();
+}
+
+function exportFavoritesJson() {
+  if (!localFavorites.length) return;
+  var jsonStr = JSON.stringify({ version: 1, favorites: localFavorites }, null, 2);
+  try {
+    if (typeof Blob === "function" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+      var blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+      var objUrl = URL.createObjectURL(blob);
+      var link = document.createElement("a");
+      link.href = objUrl;
+      link.download = "vrvideo-favorites.json";
+      if (document.body && typeof document.body.appendChild === "function") {
+        document.body.appendChild(link);
+        if (typeof link.click === "function") link.click();
+        document.body.removeChild(link);
+      } else if (typeof link.click === "function") {
+        link.click();
+      }
+      if (typeof URL.revokeObjectURL === "function") {
+        setTimeout(function () { URL.revokeObjectURL(objUrl); }, 1000);
+      }
+    }
+  } catch (_expErr) {}
+  showPortalToast(t("msgFavExported", { count: localFavorites.length }), { kind: "ok" });
+}
+
+function importFavoritesJson(rawJsonText) {
+  var parsed = null;
+  try {
+    parsed = JSON.parse(String(rawJsonText || ""));
+  } catch (_parseErr) {
+    showPortalToast(t("errFavImportInvalid"), { kind: "err" });
+    return 0;
+  }
+  var arr = Array.isArray(parsed)
+    ? parsed
+    : ((parsed && Array.isArray(parsed.favorites))
+      ? parsed.favorites
+      : ((parsed && Array.isArray(parsed.items)) ? parsed.items : null));
+  if (!arr) {
+    showPortalToast(t("errFavImportInvalid"), { kind: "err" });
+    return 0;
+  }
+  var seen = {};
+  var merged = [];
+  for (var e = 0; e < localFavorites.length && merged.length < MAX_FAVORITES; e++) {
+    var existing = localFavorites[e];
+    if (existing && existing.url && !seen[existing.url]) {
+      seen[existing.url] = true;
+      merged.push(existing);
+    }
+  }
+  var importedCount = 0;
+  for (var i = 0; i < arr.length && merged.length < MAX_FAVORITES; i++) {
+    var rec = arr[i];
+    if (!rec || typeof rec !== "object") continue;
+    var validUrl = parsePrefillHttpUrl(rec.url || "");
+    if (!validUrl) continue;
+    if (seen[validUrl]) continue;
+    seen[validUrl] = true;
+    var rawThumb = String(rec.thumbnailUrl || "").trim();
+    var safeThumb = parsePrefillHttpUrl(rawThumb);
+    merged.push({
+      url: validUrl,
+      title: String(rec.title || validUrl).slice(0, 160),
+      artist: String(rec.artist || "").slice(0, 120),
+      mediaType: normalizeMediaType(rec.mediaType || "auto"),
+      duration: Math.max(0, Number(rec.duration || 0) || 0),
+      thumbnailUrl: safeThumb
+    });
+    importedCount += 1;
+  }
+  if (importedCount <= 0) {
+    showPortalToast(t("errFavImportInvalid"), { kind: "err" });
+    return 0;
+  }
+  localFavorites = merged.slice(0, MAX_FAVORITES);
+  writeStoredList(FAVORITES_STORAGE_KEY, localFavorites, MAX_FAVORITES);
+  syncAllFavoriteButtons();
+  renderPersonalLibrary();
+  showPortalToast(t("msgFavImported", { count: importedCount }), { kind: "ok" });
+  return importedCount;
+}
+
+if (favQueueAllBtn) {
+  favQueueAllBtn.addEventListener("click", function () {
+    queueAllFavorites(favQueueAllBtn);
+  });
+}
+if (favExportBtn) {
+  favExportBtn.addEventListener("click", exportFavoritesJson);
+}
+if (favImportBtn && favImportInput) {
+  favImportBtn.addEventListener("click", function () {
+    if (typeof favImportInput.click === "function") favImportInput.click();
+  });
+  favImportInput.addEventListener("change", function () {
+    var file = favImportInput.files && favImportInput.files[0];
+    if (!file || typeof FileReader === "undefined") return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      importFavoritesJson(String(reader.result || ""));
+      favImportInput.value = "";
+    };
+    reader.onerror = function () {
+      showPortalToast(t("errFavImportInvalid"), { kind: "err" });
+      favImportInput.value = "";
+    };
+    reader.readAsText(file);
+  });
+}
+
+if (portalToastActionBtn) {
+  portalToastActionBtn.addEventListener("click", function () {
+    var fn = portalToastActionFn;
+    hidePortalToast();
+    if (typeof fn === "function") fn();
+  });
+}
+if (portalToastSecondaryBtn) {
+  portalToastSecondaryBtn.addEventListener("click", function () {
+    var fn = portalToastSecondaryFn;
+    hidePortalToast();
+    if (typeof fn === "function") fn();
+  });
+}
+if (portalToastCloseBtn) {
+  portalToastCloseBtn.addEventListener("click", hidePortalToast);
+}
+
 function readStoredSingerName() {
   try {
     var st = getStorageSafe();
@@ -1104,7 +1376,7 @@ function updateQueueActionLockState() {
   var lockedByHostMode = roomHostOnlyControl && getCleanPin().length < 4;
   for (var i = 0; i < activeQueueActionBtns.length; i++) {
     var rec = activeQueueActionBtns[i];
-    rec.btn.disabled = isRoomControlBlocked() || rec.seq < 0 || lockedByHostMode;
+    rec.btn.disabled = isRoomControlBlocked() || rec.seq < 0 || lockedByHostMode || Boolean(rec.edgeDisabled);
   }
 }
 
@@ -1823,6 +2095,15 @@ function applyRoomSelection(nextRoomId) {
   roomBroadcastText = "";
   roomReactionsEnabled = true;
   roomGuestDspAllowed = true;
+  roomAutoSkipOnError = false;
+  roomLastAutoSkipNotice = "";
+  roomLastAutoSkipAt = "";
+  dismissedAutoSkipKey = "";
+  lastAutoSkipKeySeen = "";
+  autoSkipShownOnSeq = -1;
+  currentActiveStageSeq = -1;
+  stageRetryInFlight = false;
+  stageBrokenThumbUrl = "";
   lastReactionSeq = -1;
   lastSeenPushToastSeq = -1;
   if (pushToastTimer) {

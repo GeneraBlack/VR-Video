@@ -9,8 +9,11 @@ import math
 import os
 import re
 import secrets
+import sys
 import tempfile
 import time
+from array import array
+from bisect import bisect_left
 from collections import OrderedDict
 from html.parser import HTMLParser
 from pathlib import Path
@@ -89,6 +92,64 @@ _SUBTITLE_LANG_SUFFIX_RE = re.compile(r"\.[a-z]{2,3}(?:-[a-z]{2,4})?$", re.IGNOR
 _ARCHIVE_PLAYABLE_VIDEO_EXTS: tuple[str, ...] = (
     ".mp4", ".m4v", ".webm", ".mkv", ".mov", ".avi", ".ogv", ".flv", ".wmv", ".3gp"
 )
+
+
+def _intersect_sorted_u32(arrays: list[array]) -> list[int]:
+    """Intersect one or more strictly-ascending sorted ``array('I')`` posting lists."""
+    if not arrays:
+        return []
+    ordered = sorted(arrays, key=len)
+    if not ordered[0]:
+        return []
+    if len(ordered) == 1:
+        return ordered[0].tolist()
+
+    unique_arrays: list[array] = [ordered[0]]
+    seen_ids: set[int] = {id(ordered[0])}
+    for arr in ordered[1:]:
+        arr_id = id(arr)
+        if arr_id not in seen_ids:
+            seen_ids.add(arr_id)
+            unique_arrays.append(arr)
+    if len(unique_arrays) == 1:
+        return unique_arrays[0].tolist()
+
+    candidates: list[int] = unique_arrays[0].tolist()
+    for other in unique_arrays[1:]:
+        if not candidates:
+            return []
+        other_len = len(other)
+        if other_len == 0:
+            return []
+        next_candidates: list[int] = []
+        if other_len >= len(candidates) * 4:
+            pos = 0
+            for val in candidates:
+                pos = bisect_left(other, val, pos, other_len)
+                if pos >= other_len:
+                    break
+                if other[pos] == val:
+                    next_candidates.append(val)
+                    pos += 1
+                    if pos >= other_len:
+                        break
+        else:
+            i = 0
+            j = 0
+            cand_len = len(candidates)
+            while i < cand_len and j < other_len:
+                a = candidates[i]
+                b = other[j]
+                if a == b:
+                    next_candidates.append(a)
+                    i += 1
+                    j += 1
+                elif a < b:
+                    i += 1
+                else:
+                    j += 1
+        candidates = next_candidates
+    return candidates
 
 
 def _coerce_nonneg_int(val: Any) -> int | None:
@@ -972,12 +1033,12 @@ class ServerListManager:
         self._web_rows: list[dict[str, Any]] = []
         self._web_blobs: list[str] = []
         self._web_search_targets: list[ResolvedServerListTarget] = []
-        self._web_indices_by_list: dict[str, list[int]] = {}
-        self._web_index_sets_by_list: dict[str, set[int]] = {}
+        self._web_indices_by_list: dict[str, array] = {}
+        self._web_index_sets_by_list: dict[str, array] = {}
         self._web_lists_meta: list[dict[str, Any]] = []
         self._web_source_kinds_by_id: dict[str, str] = {}
         self._web_total_catalog_items: int = 0
-        self._web_trigrams: dict[str, set[int]] = {}
+        self._web_trigrams: dict[str, array] = {}
         self._web_query_cache: OrderedDict[tuple[str, str], list[int]] = OrderedDict()
 
     @staticmethod
@@ -1333,36 +1394,40 @@ class ServerListManager:
         )
 
     def _build_web_catalog_index(self) -> None:
-        """Pre-compute API payloads, per-list index slices, and an inverted trigram search index."""
+        """Pre-compute API payloads, per-list index slices, and a compact uint32 trigram search index."""
         summary_by_id = {s.id: s for s in self._index.lists}
         lists_meta: list[dict[str, Any]] = []
         source_kinds_by_id: dict[str, str] = {}
         web_rows: list[dict[str, Any]] = []
         web_blobs: list[str] = []
         web_targets: list[ResolvedServerListTarget] = []
-        indices_by_list: dict[str, list[int]] = {}
-        index_sets_by_list: dict[str, set[int]] = {}
-        trigrams: dict[str, set[int]] = {}
+        indices_by_list: dict[str, array] = {}
+        index_sets_by_list: dict[str, array] = {}
+        trigrams: dict[str, array] = {}
         total_catalog_items = 0
+        karaoke_source_tag = sys.intern("karaoke")
 
         for source, entries in self._catalog_entries:
             total_catalog_items += len(entries)
-            source_kinds_by_id[source.id] = source.kind
-            sm = summary_by_id.get(source.id)
+            list_id = sys.intern(source.id)
+            list_title = sys.intern(source.title)
+            source_kind = sys.intern(source.kind)
+            source_preferred = sys.intern(source.preferredBackend)
+            source_kinds_by_id[list_id] = source_kind
+            sm = summary_by_id.get(list_id)
             lists_meta.append(
                 {
-                    "id": source.id,
-                    "title": source.title,
-                    "kind": source.kind,
+                    "id": list_id,
+                    "title": list_title,
+                    "kind": source_kind,
                     "itemCount": len(entries),
                     "inWorldCount": sm.itemCount if sm is not None else 0,
                     "truncated": len(entries) > (sm.itemCount if sm is not None else 0),
                 }
             )
-            list_bucket: list[int] = []
-            list_set: set[int] = set()
-            source_title_low = source.title.lower()
-            source_id_low = source.id.lower()
+            list_bucket = array("I")
+            source_title_low = list_title.lower()
+            source_id_low = list_id.lower()
 
             for entry in entries:
                 raw_url = entry.url.strip()
@@ -1376,10 +1441,14 @@ class ServerListManager:
                 slot = self._catalog_slot_by_obj_id.get(id(entry), -1)
                 public_url = self._strip_api_key(raw_url)[:2048]
                 if slot < 0:
-                    slot = self._catalog_slot_by_key.get((source.id, public_url, title), -1)
+                    slot = self._catalog_slot_by_key.get((list_id, public_url, title), -1)
 
-                media_type = self._catalog_resolved_media_types.get(id(entry)) or entry.mediaType or "video"
-                preferred = entry.preferredBackend if entry.preferredBackend != "auto" else source.preferredBackend
+                media_type = sys.intern(
+                    self._catalog_resolved_media_types.get(id(entry)) or entry.mediaType or "video"
+                )
+                preferred = sys.intern(
+                    entry.preferredBackend if entry.preferredBackend != "auto" else source_preferred
+                )
                 has_thumb = False
                 thumb_url = ""
                 if slot >= 0 and entry.thumbnailUrl:
@@ -1387,7 +1456,7 @@ class ServerListManager:
                     thumb_url = f"/api/v1/server-lists/thumb/{slot}.jpg"
                 elif (
                     entry.thumbnailUrl
-                    and source.kind in _PUBLIC_CATALOG_KINDS
+                    and source_kind in _PUBLIC_CATALOG_KINDS
                     and entry.thumbnailUrl.lower().startswith("https://")
                     and "api_key=" not in entry.thumbnailUrl.lower()
                     and "x-plex-token=" not in entry.thumbnailUrl.lower()
@@ -1400,15 +1469,15 @@ class ServerListManager:
                 public_sub_url = self._strip_api_key(raw_sub_url)[:2048]
                 has_subs = bool(entry.hasSubtitles or raw_sub_url)
 
-                is_karaoke = source.id.startswith("karamoe") or ("karaoke" in subtitle.lower())
+                is_karaoke = list_id.startswith("karamoe") or ("karaoke" in subtitle.lower())
                 row_idx = len(web_rows)
                 web_rows.append(
                     {
                         "slot": slot,
-                        "listId": source.id,
-                        "sourceId": source.id,
-                        "sourceName": source.title,
-                        "source": "karaoke" if is_karaoke else source.kind,
+                        "listId": list_id,
+                        "sourceId": list_id,
+                        "sourceName": list_title,
+                        "source": karaoke_source_tag if is_karaoke else source_kind,
                         "title": title or public_url,
                         "subtitle": subtitle,
                         "duration": duration,
@@ -1427,7 +1496,7 @@ class ServerListManager:
                 web_targets.append(
                     ResolvedServerListTarget(
                         slot=slot,
-                        listId=source.id,
+                        listId=list_id,
                         sourceUrl=raw_url,
                         publicSourceUrl=public_url,
                         title=title or public_url,
@@ -1435,7 +1504,7 @@ class ServerListManager:
                         duration=duration,
                         mediaType=media_type,
                         preferredBackend=preferred,
-                        thumbnailUrl=entry.thumbnailUrl[:2048] if (slot >= 0 or source.kind in _PUBLIC_CATALOG_KINDS) else "",
+                        thumbnailUrl=entry.thumbnailUrl[:2048] if (slot >= 0 or source_kind in _PUBLIC_CATALOG_KINDS) else "",
                         hasSubtitles=has_subs,
                         subtitleUrl=raw_sub_url,
                         jellyfinItemId=entry.jellyfinItemId,
@@ -1450,16 +1519,15 @@ class ServerListManager:
                 blob = f"{title} {subtitle} {series_name} {source_title_low} {source_id_low}".lower()
                 web_blobs.append(blob)
                 list_bucket.append(row_idx)
-                list_set.add(row_idx)
                 for tg in self._extract_search_trigrams(blob):
                     bucket = trigrams.get(tg)
                     if bucket is None:
-                        trigrams[tg] = {row_idx}
-                    else:
-                        bucket.add(row_idx)
+                        bucket = array("I")
+                        trigrams[tg] = bucket
+                    bucket.append(row_idx)
 
-            indices_by_list[source.id] = list_bucket
-            index_sets_by_list[source.id] = list_set
+            indices_by_list[list_id] = list_bucket
+            index_sets_by_list[list_id] = list_bucket
 
         self._web_rows = web_rows
         self._web_blobs = web_blobs
@@ -1478,7 +1546,8 @@ class ServerListManager:
         if not clean_q:
             if clean_list == "all":
                 return list(range(len(self._web_rows)))
-            return self._web_indices_by_list.get(clean_list, [])
+            arr = self._web_indices_by_list.get(clean_list)
+            return arr.tolist() if arr is not None else []
 
         cache_key = (clean_list, clean_q)
         cached = self._web_query_cache.get(cache_key)
@@ -1490,13 +1559,15 @@ class ServerListManager:
         if not tokens:
             return []
 
-        candidate_sets: list[set[int]] = []
+        candidate_arrays: list[array] = []
         if clean_list != "all":
-            list_set = self._web_index_sets_by_list.get(clean_list)
-            if not list_set:
+            list_arr = self._web_index_sets_by_list.get(clean_list)
+            if not list_arr:
                 self._web_query_cache[cache_key] = []
+                while len(self._web_query_cache) > MAX_WEB_QUERY_CACHE:
+                    self._web_query_cache.popitem(last=False)
                 return []
-            candidate_sets.append(list_set)
+            candidate_arrays.append(list_arr)
 
         for tok in tokens:
             for sub in _TRIGRAM_TOKEN_RE.findall(tok):
@@ -1507,18 +1578,17 @@ class ServerListManager:
                     posting = self._web_trigrams.get(tg)
                     if not posting:
                         self._web_query_cache[cache_key] = []
+                        while len(self._web_query_cache) > MAX_WEB_QUERY_CACHE:
+                            self._web_query_cache.popitem(last=False)
                         return []
-                    candidate_sets.append(posting)
+                    candidate_arrays.append(posting)
 
         blobs = self._web_blobs
-        if candidate_sets:
-            candidate_sets.sort(key=len)
-            narrowed = candidate_sets[0]
-            if len(candidate_sets) > 1:
-                narrowed = narrowed.intersection(*candidate_sets[1:])
-            matched = [idx for idx in sorted(narrowed) if all(tok in blobs[idx] for tok in tokens)]
+        if candidate_arrays:
+            narrowed = _intersect_sorted_u32(candidate_arrays)
+            matched = [idx for idx in narrowed if all(tok in blobs[idx] for tok in tokens)]
         else:
-            base_indices = range(len(blobs)) if clean_list == "all" else self._web_indices_by_list.get(clean_list, [])
+            base_indices = range(len(blobs)) if clean_list == "all" else self._web_indices_by_list.get(clean_list, ())
             matched = [idx for idx in base_indices if all(tok in blobs[idx] for tok in tokens)]
 
         self._web_query_cache[cache_key] = matched
@@ -1562,9 +1632,9 @@ class ServerListManager:
         if clean_status != "all" and self._validator is not None:
             if not clean_q:
                 if clean_list_id == "all":
-                    base_indices: list[int] | range = range(len(self._web_rows))
+                    base_indices: list[int] | range | array = range(len(self._web_rows))
                 else:
-                    base_indices = self._web_indices_by_list.get(clean_list_id, [])
+                    base_indices = self._web_indices_by_list.get(clean_list_id, ())
             else:
                 base_indices = self._query_matching_indices(clean_list_id, clean_q)
             matching = [
@@ -1592,7 +1662,7 @@ class ServerListManager:
                 start = safe_page * safe_limit
                 slice_indices = list(range(start, min(total_items, start + safe_limit)))
             else:
-                list_indices = self._web_indices_by_list.get(clean_list_id, [])
+                list_indices = self._web_indices_by_list.get(clean_list_id, ())
                 total_items = len(list_indices)
                 total_pages = math.ceil(total_items / safe_limit) if total_items > 0 else 0
                 if total_pages > 0 and safe_page >= total_pages:

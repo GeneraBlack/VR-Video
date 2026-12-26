@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import sys
 import tempfile
 import time
 from collections import OrderedDict
@@ -203,7 +204,7 @@ class RadioDirectoryError(RuntimeError):
     """Raised when querying the Radio-Browser API fails across all servers."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class RadioStation:
     station_uuid: str
     name: str
@@ -293,17 +294,19 @@ def _curated_station(
     codec: str,
     favicon: str = "",
 ) -> RadioStation:
+    interned_country = sys.intern(country)
+    interned_codec = sys.intern(codec)
     return RadioStation(
         station_uuid=station_uuid,
         name=name,
         url=url,
-        country=country,
+        country=interned_country,
         tags=tags,
         bitrate=bitrate,
-        codec=codec,
+        codec=interned_codec,
         favicon=favicon,
         hls=False,
-        subtitle=_format_station_subtitle(country, tags, bitrate, codec, False),
+        subtitle=_format_station_subtitle(interned_country, tags, bitrate, interned_codec, False),
     )
 
 
@@ -578,15 +581,17 @@ def _custom_to_radio_station(custom: CustomRadioStation, idx: int, settings: Ser
             favicon = ""
 
     hls_flag = ".m3u8" in validated_url.lower()
-    subtitle = _format_station_subtitle(country, genre, 0, "RADIO" if not hls_flag else "HLS", hls_flag)
+    interned_country = sys.intern(country)
+    interned_codec = sys.intern("HLS" if hls_flag else "RADIO")
+    subtitle = _format_station_subtitle(interned_country, genre, 0, interned_codec, hls_flag)
     return RadioStation(
         station_uuid=f"custom-{idx}-{hashlib.sha256(validated_url.encode('utf-8')).hexdigest()[:8]}",
         name=name,
         url=validated_url[:2048],
-        country=country,
+        country=interned_country,
         tags=genre,
         bitrate=0,
-        codec="HLS" if hls_flag else "RADIO",
+        codec=interned_codec,
         favicon=favicon,
         hls=hls_flag,
         subtitle=subtitle,
@@ -798,7 +803,7 @@ def _parse_station_entry(raw: dict[str, Any], settings: ServerSettings) -> Radio
 
     country_code = sanitize_text(str(raw.get("countrycode") or ""), 8).upper()
     country_full = sanitize_text(str(raw.get("country") or ""), 48)
-    country = country_code or country_full
+    country = sys.intern(country_code or country_full)
 
     raw_tags = str(raw.get("tags") or "")
     tag_list = [sanitize_text(tok, 24) for tok in raw_tags.split(",") if sanitize_text(tok, 24)]
@@ -824,7 +829,8 @@ def _parse_station_entry(raw: dict[str, Any], settings: ServerSettings) -> Radio
             favicon = ""
 
     uuid_str = sanitize_text(str(raw.get("stationuuid") or ""), 64)
-    subtitle = _format_station_subtitle(country, tags_display, bitrate, codec, hls_flag)
+    normalized_codec = sys.intern(codec.upper() if codec else ("HLS" if hls_flag else ""))
+    subtitle = _format_station_subtitle(country, tags_display, bitrate, normalized_codec, hls_flag)
     return RadioStation(
         station_uuid=uuid_str,
         name=name,
@@ -832,7 +838,7 @@ def _parse_station_entry(raw: dict[str, Any], settings: ServerSettings) -> Radio
         country=country,
         tags=tags_display,
         bitrate=bitrate,
-        codec=codec.upper() if codec else ("HLS" if hls_flag else ""),
+        codec=normalized_codec,
         favicon=favicon,
         hls=hls_flag,
         subtitle=subtitle,
@@ -1203,10 +1209,10 @@ class RadioDirectoryManager:
             if key in seen:
                 continue
             seen.add(key)
-            country = sanitize_text(str(row.get("c") or ""), 16)
+            country = sys.intern(sanitize_text(str(row.get("c") or ""), 16))
             tags = sanitize_text(str(row.get("t") or ""), 64)
             bitrate = max(0, int(row.get("b") or 0))
-            codec = sanitize_text(str(row.get("k") or ""), 16)
+            codec = sys.intern(sanitize_text(str(row.get("k") or ""), 16))
             favicon = str(row.get("f") or "")[:2048]
             hls = bool(row.get("h"))
             restored.append(

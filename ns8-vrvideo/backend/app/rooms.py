@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import MAX_ROOM_BRANDING_CACHE_BYTES
 from .branding_atlas import VALID_BRANDING_SLOTS
-from .community import default_title_from_url, sanitize_text
+from .community import canonical_dedupe_key, default_title_from_url, sanitize_text
 from .models import (
     AutoDjMode,
     BrandingLayout,
@@ -344,6 +344,7 @@ class RoomEnqueueRequest(BaseModel):
     pitchSemitones: int = Field(default=0, ge=-4, le=4)
     playbackSpeed: float = Field(default=1.0)
     normalizeAudio: bool = False
+    allowDuplicate: bool = True
 
     @field_validator("playbackSpeed")
     @classmethod
@@ -379,7 +380,11 @@ class RoomMetaRequest(BaseModel):
     ambilightPreset: str | None = Field(default=None, max_length=24)
     reactionsEnabled: bool | None = None
     guestDspAllowed: bool | None = None
+    autoSkipOnError: bool | None = None
     pin: str = Field(default="", max_length=16)
+
+
+RoomSettingsRequest = RoomMetaRequest
 
 
 class RoomMoveItemRequest(BaseModel):
@@ -466,6 +471,7 @@ class RoomMediaTarget:
     error_code: str = ""
     error_message: str = ""
     error_at: str = ""
+    chapters: list[dict[str, Any]] = field(default_factory=list)
 
     def to_state_item(self) -> dict[str, Any]:
         return {
@@ -494,6 +500,7 @@ class RoomMediaTarget:
             "errorCode": self.error_code,
             "errorMessage": self.error_message,
             "errorAt": self.error_at,
+            "chapters": [dict(c) for c in self.chapters[:24]],
         }
 
 
@@ -516,6 +523,9 @@ class _RoomChannel:
     event_sync_enabled: bool = False
     event_started_at_epoch: float = 0.0
     upvote_queue_enabled: bool = False
+    auto_skip_on_error: bool = False
+    last_auto_skip_notice: str = ""
+    last_auto_skip_at: str = ""
     auto_dj_mode: AutoDjMode = "global"
     auto_dj_url: str = ""
     auto_dj_title: str = ""
@@ -788,6 +798,36 @@ class RoomManager:
         )
         room.ordered_seqs = [pinned, *rest]
 
+    @classmethod
+    def _ordered_items(cls, room: _RoomChannel) -> list[RoomMediaTarget]:
+        return cls._sync_ordered_seqs(room)
+
+    @staticmethod
+    def _sanitize_chapters(raw_chapters: Any) -> list[dict[str, Any]]:
+        if not isinstance(raw_chapters, list):
+            return []
+        cleaned: list[dict[str, Any]] = []
+        for entry in raw_chapters:
+            if isinstance(entry, dict):
+                t_raw = entry.get("t")
+                if t_raw is None:
+                    t_raw = entry.get("start_time")
+                title_raw = entry.get("title")
+            else:
+                t_raw = getattr(entry, "t", None)
+                title_raw = getattr(entry, "title", "")
+            if isinstance(t_raw, bool) or not isinstance(t_raw, (int, float)):
+                continue
+            t_val = float(t_raw)
+            if not math.isfinite(t_val) or t_val < 0.0:
+                continue
+            title_clean = sanitize_text(str(title_raw or ""), 120)
+            if not title_clean:
+                continue
+            cleaned.append({"t": round(t_val, 2), "title": title_clean})
+        cleaned.sort(key=lambda item: item["t"])
+        return cleaned[:24]
+
     @staticmethod
     def _compute_has_activity(room: _RoomChannel) -> bool:
         return bool(
@@ -797,6 +837,7 @@ class RoomManager:
             or room.host_only_control
             or room.event_sync_enabled
             or room.upvote_queue_enabled
+            or room.auto_skip_on_error
             or room.auto_dj_url
             or room.auto_dj_mode != "global"
             or room.branding_bytes
@@ -903,6 +944,9 @@ class RoomManager:
         room.event_sync_enabled = False
         room.event_started_at_epoch = 0.0
         room.upvote_queue_enabled = False
+        room.auto_skip_on_error = False
+        room.last_auto_skip_notice = ""
+        room.last_auto_skip_at = ""
         room.auto_dj_mode = "global"
         room.auto_dj_url = ""
         room.auto_dj_title = ""
@@ -974,6 +1018,7 @@ class RoomManager:
         now = self._clock()
         has_state = bool(
             room.has_activity
+            or room.auto_skip_on_error
             or room.branding_bytes
             or room.branding_slots
             or room.branding_mode != "global"
@@ -1553,6 +1598,7 @@ class RoomManager:
         guest_max_items: int | None = None,
         event_sync_enabled: bool | None = None,
         upvote_queue_enabled: bool | None = None,
+        auto_skip_on_error: bool | None = None,
         auto_dj_mode: AutoDjMode | None = None,
         auto_dj_url: str | None = None,
         auto_dj_title: str | None = None,
@@ -1624,6 +1670,9 @@ class RoomManager:
             if room.upvote_queue_enabled:
                 self._apply_upvote_sort(room)
 
+        if auto_skip_on_error is not None:
+            room.auto_skip_on_error = bool(auto_skip_on_error)
+
         if reactions_enabled is not None:
             room.reactions_enabled = bool(reactions_enabled)
         if guest_dsp_allowed is not None:
@@ -1663,6 +1712,7 @@ class RoomManager:
             "guestMaxItems": room.guest_max_items,
             "eventSyncEnabled": room.event_sync_enabled,
             "upvoteQueueEnabled": room.upvote_queue_enabled,
+            "autoSkipOnError": room.auto_skip_on_error,
             "autoDjMode": room.auto_dj_mode,
             "autoDjUrl": room.auto_dj_url,
             "autoDjTitle": room.auto_dj_title,
@@ -1671,6 +1721,40 @@ class RoomManager:
             "reactionsEnabled": room.reactions_enabled,
             "guestDspAllowed": room.guest_dsp_allowed,
         }
+
+    def set_room_settings(
+        self,
+        room_id: int,
+        *,
+        host_only_control: bool | None = None,
+        guest_max_items: int | None = None,
+        event_sync_enabled: bool | None = None,
+        upvote_queue_enabled: bool | None = None,
+        auto_skip_on_error: bool | None = None,
+        auto_dj_mode: AutoDjMode | None = None,
+        auto_dj_url: str | None = None,
+        auto_dj_title: str | None = None,
+        reactions_enabled: bool | None = None,
+        guest_dsp_allowed: bool | None = None,
+        pin: str = "",
+        require_pin_for_host_controls: bool = False,
+    ) -> dict[str, Any]:
+        """Alias for `configure_room_policy()` exposing room policy & auto-skip toggles."""
+        return self.configure_room_policy(
+            room_id,
+            host_only_control=host_only_control,
+            guest_max_items=guest_max_items,
+            event_sync_enabled=event_sync_enabled,
+            upvote_queue_enabled=upvote_queue_enabled,
+            auto_skip_on_error=auto_skip_on_error,
+            auto_dj_mode=auto_dj_mode,
+            auto_dj_url=auto_dj_url,
+            auto_dj_title=auto_dj_title,
+            reactions_enabled=reactions_enabled,
+            guest_dsp_allowed=guest_dsp_allowed,
+            pin=pin,
+            require_pin_for_host_controls=require_pin_for_host_controls,
+        )
 
     def set_room_display_controls(
         self,
@@ -2113,6 +2197,196 @@ class RoomManager:
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
         room.has_activity = self._compute_has_activity(room)
+        return True
+
+    def system_remove_item(self, room_id: int, seq: int) -> RoomMediaTarget | None:
+        """Trusted server-automated item removal (e.g. Auto-Skip on Error), bypassing PIN."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        if room.room_shutdown:
+            return None
+
+        ordered_before = self._ordered_items(room)
+        active_before = (
+            next((it for it in ordered_before if it.play_now), ordered_before[0])
+            if ordered_before
+            else None
+        )
+        was_head = bool(active_before and active_before.seq == seq)
+
+        target_slot: int | None = None
+        target_obj: RoomMediaTarget | None = None
+        for s, tgt in room.slots.items():
+            if tgt.seq == seq:
+                target_slot = s
+                target_obj = tgt
+                break
+        if target_slot is None or target_obj is None:
+            return None
+
+        del room.slots[target_slot]
+        if target_obj.dyn_slot >= 0 and self._dyn_slots.get(target_obj.dyn_slot) is target_obj:
+            del self._dyn_slots[target_obj.dyn_slot]
+            self._dyn_alloc_order.pop(target_obj.dyn_slot, None)
+        room.ordered_seqs = [s for s in room.ordered_seqs if s != seq]
+        if not room.slots:
+            room.event_started_at_epoch = 0.0
+        elif was_head and room.event_sync_enabled:
+            room.event_started_at_epoch = float(self._wall_clock())
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
+        room.last_activity_mono = self._clock()
+        room.has_activity = self._compute_has_activity(room)
+        return target_obj
+
+    def get_ordered_items(self, room_id: int) -> list[RoomMediaTarget]:
+        """Return active queued items for `room_id` in display/playback order."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        return self._ordered_items(room)
+
+    def get_item_by_seq(self, room_id: int, seq: int) -> RoomMediaTarget | None:
+        """Return a queued room item matching `seq`, or None if absent."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        for tgt in room.slots.values():
+            if tgt.seq == seq:
+                return tgt
+        return None
+
+    def is_auto_skip_enabled(self, room_id: int) -> bool:
+        """Return True when opt-in Auto-Skip on Error is enabled for `room_id`."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        return bool(room.auto_skip_on_error)
+
+    def set_auto_skip_notice(self, room_id: int, notice: str) -> None:
+        """Store a sanitized runtime auto-skip notice and timestamp on the room."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        clean_notice = sanitize_text(notice, 220)
+        now_iso = utc_now_iso()
+        room.last_auto_skip_notice = clean_notice
+        room.last_auto_skip_at = now_iso if clean_notice else ""
+        room.revision += 1
+        room.updated_at = now_iso
+
+    def find_duplicate_item(self, room_id: int, url: str) -> tuple[int, RoomMediaTarget] | None:
+        """Return `(position_1_based, target)` if `url` matches an active queued item in `room_id`."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        self._check_expiry(room)
+        raw_url = (url or "").strip()
+        if not raw_url:
+            return None
+        target_key = canonical_dedupe_key(raw_url)
+        if not target_key:
+            return None
+        for pos, item in enumerate(self._ordered_items(room), start=1):
+            if (
+                canonical_dedupe_key(item.public_source_url) == target_key
+                or canonical_dedupe_key(item.source_url) == target_key
+            ):
+                return (pos, item)
+        return None
+
+    def enrich_item_metadata(
+        self,
+        room_id: int,
+        *,
+        dyn_slot: int,
+        title: str = "",
+        thumbnail_url: str = "",
+        has_subtitles: bool | None = None,
+        chapters: list[dict[str, Any]] | None = None,
+    ) -> bool:
+        """Enrich an active room item's metadata (title, thumbnail, subtitles, chapters) after extraction.
+
+        Bumps `room.revision` and `room.updated_at` ONLY when at least one field actually changes.
+        """
+        if (
+            not isinstance(room_id, int)
+            or isinstance(room_id, bool)
+            or room_id < 0
+            or room_id >= self.max_rooms
+        ):
+            return False
+        if isinstance(dyn_slot, bool) or not isinstance(dyn_slot, int) or dyn_slot < 0:
+            return False
+
+        room = self._rooms[room_id]
+        if self._check_expiry(room):
+            return False
+
+        target: RoomMediaTarget | None = None
+        cand = self._dyn_slots.get(dyn_slot)
+        if cand is not None and cand.room == room_id and room.slots.get(cand.slot) is cand:
+            target = cand
+        else:
+            for item in room.slots.values():
+                if item.dyn_slot == dyn_slot:
+                    target = item
+                    break
+        if target is None:
+            return False
+
+        changed = False
+
+        clean_new_title = sanitize_text(title, 160)
+        if clean_new_title and clean_new_title != target.title:
+            cur_title = (target.title or "").strip()
+            pub_url = (target.public_source_url or "").strip()
+            src_url = (target.source_url or "").strip()
+            default_pub = default_title_from_url(pub_url) if pub_url else ""
+            default_src = default_title_from_url(src_url) if src_url else ""
+            is_replaceable_title = (
+                not cur_title
+                or cur_title.lower().startswith(("http://", "https://"))
+                or cur_title == pub_url
+                or cur_title == src_url
+                or (bool(default_pub) and cur_title == default_pub)
+                or (bool(default_src) and cur_title == default_src)
+            )
+            if is_replaceable_title:
+                target.title = clean_new_title
+                for hist in room.session_history:
+                    if hist.get("seq") == target.seq:
+                        hist["title"] = clean_new_title
+                        break
+                changed = True
+
+        if not target.thumbnail_url:
+            clean_thumb = (thumbnail_url or "").strip()[:2048]
+            if (
+                clean_thumb
+                and clean_thumb.lower().startswith(("http://", "https://"))
+                and not any(ord(ch) < 32 or ch.isspace() for ch in clean_thumb)
+            ):
+                target.thumbnail_url = clean_thumb
+                target.has_thumbnail = True
+                changed = True
+
+        if has_subtitles is True and not target.has_subtitles:
+            target.has_subtitles = True
+            changed = True
+
+        if chapters is not None and not target.chapters:
+            sanitized_chapters = self._sanitize_chapters(chapters)
+            if sanitized_chapters:
+                target.chapters = sanitized_chapters
+                changed = True
+
+        if not changed:
+            return False
+
+        room.revision += 1
+        room.updated_at = utc_now_iso()
         return True
 
     def move_item(
@@ -3147,6 +3421,9 @@ class RoomManager:
             "guestMaxItems": room.guest_max_items,
             "eventSyncEnabled": room.event_sync_enabled,
             "upvoteQueueEnabled": room.upvote_queue_enabled,
+            "autoSkipOnError": room.auto_skip_on_error,
+            "lastAutoSkipNotice": room.last_auto_skip_notice,
+            "lastAutoSkipAt": room.last_auto_skip_at,
             "autoDjMode": room.auto_dj_mode,
             "autoDjUrl": room.auto_dj_url,
             "autoDjTitle": room.auto_dj_title,
@@ -3380,6 +3657,7 @@ class RoomManager:
                 or r.branding_mode != "global"
                 or r.venue_mode != "default"
                 or r.event_sync_enabled
+                or r.auto_skip_on_error
                 or r.cues
             )
             if not is_interesting:
@@ -3412,6 +3690,7 @@ class RoomManager:
                         "pitchSemitones": t.pitch_semitones,
                         "playbackSpeed": t.playback_speed,
                         "normalizeAudio": t.normalize_audio,
+                        "chapters": [dict(c) for c in t.chapters[:24]],
                         "enqueuedAgeSeconds": round(max(0.0, now_mono - t.enqueued_mono), 3),
                     }
                 )
@@ -3434,6 +3713,7 @@ class RoomManager:
                     "eventSyncEnabled": r.event_sync_enabled,
                     "eventStartedAtEpoch": r.event_started_at_epoch,
                     "upvoteQueueEnabled": r.upvote_queue_enabled,
+                    "autoSkipOnError": r.auto_skip_on_error,
                     "autoDjMode": r.auto_dj_mode,
                     "autoDjUrl": r.auto_dj_url,
                     "autoDjTitle": r.auto_dj_title,
@@ -3560,6 +3840,9 @@ class RoomManager:
             except (TypeError, ValueError):
                 room.event_started_at_epoch = 0.0
             room.upvote_queue_enabled = bool(raw.get("upvoteQueueEnabled", False))
+            room.auto_skip_on_error = bool(raw.get("autoSkipOnError", False))
+            room.last_auto_skip_notice = ""
+            room.last_auto_skip_at = ""
             adj_mode = str(raw.get("autoDjMode") or "global")
             room.auto_dj_mode = adj_mode if adj_mode in ("global", "custom", "off") else "global"  # type: ignore[assignment]
             room.auto_dj_url = str(raw.get("autoDjUrl") or "")[:2048]
@@ -3687,6 +3970,7 @@ class RoomManager:
                         pitch_semitones=max(-4, min(4, int(rs.get("pitchSemitones", 0) or 0))),
                         playback_speed=float(rs.get("playbackSpeed", 1.0) or 1.0),
                         normalize_audio=bool(rs.get("normalizeAudio", False)),
+                        chapters=self._sanitize_chapters(rs.get("chapters")),
                     )
                     room.slots[s_idx] = target
                     if 0 <= dyn_slot < self.max_dynamic_slots:

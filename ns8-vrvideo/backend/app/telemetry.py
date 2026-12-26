@@ -930,6 +930,7 @@ class ServerTelemetry:
         active_program_mixers: int,
         probe_cache_entries: int,
         tmp_dir: Path | None = None,
+        thumbnail_stats: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         now = self._clock()
         cutoff_5m = now - LATENCY_WINDOW_SECONDS
@@ -998,6 +999,25 @@ class ServerTelemetry:
 
         error_events = [dict(ev) for ev in list(reversed(self._error_events))[:MAX_ERROR_EVENTS_SNAPSHOT]]
 
+        dns_cache: dict[str, Any] = {
+            **dns_stats,
+            "hitRatePct": _hit_rate(dns_stats.get("hits", 0), dns_stats.get("misses", 0)),
+        }
+        if "staleHits" in dns_stats:
+            dns_cache["staleHits"] = int(dns_stats.get("staleHits", 0) or 0)
+
+        thumb_in = thumbnail_stats if isinstance(thumbnail_stats, dict) else {}
+        thumbnails_cache: dict[str, int] = {
+            "entries": int(thumb_in.get("entries", 0) or 0),
+            "bytes": int(thumb_in.get("bytes", 0) or 0),
+            "hotRamBytes": int(thumb_in.get("hotRamBytes", 0) or 0),
+            "pillowConversions": int(thumb_in.get("pillowConversions", 0) or 0),
+            "ffmpegConversions": int(thumb_in.get("ffmpegConversions", 0) or 0),
+            "cooldownSkips": int(thumb_in.get("cooldownSkips", 0) or 0),
+            "negCacheHits": int(thumb_in.get("negCacheHits", 0) or 0),
+            "diskHydrated": int(thumb_in.get("diskHydrated", 0) or 0),
+        }
+
         return {
             "live": {
                 "activeStreams": self.active_streams,
@@ -1029,20 +1049,75 @@ class ServerTelemetry:
                     "hitRatePct": _hit_rate(local_seg_stats.get("hits", 0), local_seg_stats.get("misses", 0)),
                 },
                 "radioFanout": dict(radio_hub_stats),
-                "dns": {
-                    **dns_stats,
-                    "hitRatePct": _hit_rate(dns_stats.get("hits", 0), dns_stats.get("misses", 0)),
-                },
+                "dns": dns_cache,
                 "json": {
                     **json_stats,
                     "hitRatePct": _hit_rate(json_stats.get("hits", 0), json_stats.get("misses", 0)),
                 },
+                "thumbnails": thumbnails_cache,
                 "probeEntries": int(probe_cache_entries),
             },
             "system": self.collect_system_health(tmp_dir=tmp_dir),
             "recentErrors": recent_errors,
             "errorEvents": error_events,
         }
+
+    def format_prometheus_metrics(
+        self,
+        snapshot: dict[str, Any] | None = None,
+        *,
+        dns_stats: dict[str, Any] | None = None,
+        thumbnail_stats: dict[str, Any] | None = None,
+    ) -> str:
+        """Render DNS stale-hit and thumbnail proxy cache metrics in Prometheus text exposition format."""
+        return format_prometheus_metrics(
+            snapshot,
+            dns_stats=dns_stats,
+            thumbnail_stats=thumbnail_stats,
+        )
+
+
+def format_prometheus_metrics(
+    snapshot: dict[str, Any] | None = None,
+    *,
+    dns_stats: dict[str, Any] | None = None,
+    thumbnail_stats: dict[str, Any] | None = None,
+) -> str:
+    """Render DNS stale-hit and thumbnail proxy cache metrics in Prometheus text exposition format."""
+    caches = snapshot.get("caches", {}) if isinstance(snapshot, dict) else {}
+    dns_in = dns_stats if isinstance(dns_stats, dict) else (caches.get("dns", {}) if isinstance(caches, dict) else {})
+    thumb_in = (
+        thumbnail_stats
+        if isinstance(thumbnail_stats, dict)
+        else (caches.get("thumbnails", {}) if isinstance(caches, dict) else {})
+    )
+
+    dns_stale_hits = int(dns_in.get("staleHits", 0) or 0) if isinstance(dns_in, dict) else 0
+    thumb_entries = int(thumb_in.get("entries", 0) or 0) if isinstance(thumb_in, dict) else 0
+    thumb_bytes = int(thumb_in.get("bytes", 0) or 0) if isinstance(thumb_in, dict) else 0
+    thumb_pillow = int(thumb_in.get("pillowConversions", 0) or 0) if isinstance(thumb_in, dict) else 0
+    thumb_ffmpeg = int(thumb_in.get("ffmpegConversions", 0) or 0) if isinstance(thumb_in, dict) else 0
+    thumb_cooldown_skips = int(thumb_in.get("cooldownSkips", 0) or 0) if isinstance(thumb_in, dict) else 0
+
+    lines = [
+        "# HELP vrvideo_dns_stale_hits_total Total SSRF DNS stale-if-error fallback hits during transient resolver failures.",
+        "# TYPE vrvideo_dns_stale_hits_total counter",
+        f"vrvideo_dns_stale_hits_total {dns_stale_hits}",
+        "# HELP vrvideo_thumbnail_cache_entries Number of cached thumbnails currently tracked by the thumbnail proxy.",
+        "# TYPE vrvideo_thumbnail_cache_entries gauge",
+        f"vrvideo_thumbnail_cache_entries {thumb_entries}",
+        "# HELP vrvideo_thumbnail_cache_bytes Total bytes stored in the thumbnail proxy cache.",
+        "# TYPE vrvideo_thumbnail_cache_bytes gauge",
+        f"vrvideo_thumbnail_cache_bytes {thumb_bytes}",
+        "# HELP vrvideo_thumbnail_conversions_total Total thumbnail image conversions partitioned by engine.",
+        "# TYPE vrvideo_thumbnail_conversions_total counter",
+        f'vrvideo_thumbnail_conversions_total{{engine="pillow"}} {thumb_pillow}',
+        f'vrvideo_thumbnail_conversions_total{{engine="ffmpeg"}} {thumb_ffmpeg}',
+        "# HELP vrvideo_thumbnail_cooldown_skips_total Total thumbnail requests short-circuited by per-host HTTP 429 cooldown.",
+        "# TYPE vrvideo_thumbnail_cooldown_skips_total counter",
+        f"vrvideo_thumbnail_cooldown_skips_total {thumb_cooldown_skips}",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 # ---------------------------------------------------------------------------

@@ -369,8 +369,77 @@ function clearRoomQueue() {
 setPinBtn.addEventListener("click", submitRoomPin);
 if (saveRoomLabelBtn) saveRoomLabelBtn.addEventListener("click", submitRoomLabel);
 if (saveHostPolicyBtn) saveHostPolicyBtn.addEventListener("click", submitHostPolicy);
+if (roomAutoSkipToggle) roomAutoSkipToggle.addEventListener("change", submitAutoSkipToggle);
 if (clearRoomBtn) clearRoomBtn.addEventListener("click", clearRoomQueue);
 refreshRoomBtn.addEventListener("click", loadRoomState);
+
+function submitAutoSkipToggle() {
+  var roomId = getSelectedRoom();
+  var rLabel = formatRoomLabel(roomId);
+  if (!roomsEnabled) {
+    if (roomAutoSkipToggle) roomAutoSkipToggle.checked = roomAutoSkipOnError;
+    if (pinActionMsg) {
+      pinActionMsg.className = "msg err";
+      pinActionMsg.textContent = t("errRoomsDisabled");
+    }
+    showPortalToast(t("errRoomsDisabled"), { kind: "err" });
+    return;
+  }
+  if (roomShutdown) {
+    if (roomAutoSkipToggle) roomAutoSkipToggle.checked = roomAutoSkipOnError;
+    if (pinActionMsg) {
+      pinActionMsg.className = "msg err";
+      pinActionMsg.textContent = t("errRoomShutdown");
+    }
+    showPortalToast(t("errRoomShutdown"), { kind: "err" });
+    return;
+  }
+  var desired = Boolean(roomAutoSkipToggle && roomAutoSkipToggle.checked);
+  if (roomAutoSkipToggle) roomAutoSkipToggle.disabled = true;
+  fetch("/api/v1/rooms/" + roomId + "/meta", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      autoSkipOnError: desired,
+      pin: getCleanPin()
+    })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (roomAutoSkipToggle) roomAutoSkipToggle.disabled = false;
+      if (res.status >= 200 && res.status < 300) {
+        roomAutoSkipOnError = (res.body && typeof res.body.autoSkipOnError === "boolean")
+          ? res.body.autoSkipOnError
+          : desired;
+        if (roomAutoSkipToggle) roomAutoSkipToggle.checked = roomAutoSkipOnError;
+        if (roomAutoSkipBadge) roomAutoSkipBadge.classList.toggle("hidden", !roomAutoSkipOnError);
+        if (pinActionMsg) {
+          pinActionMsg.className = "msg ok";
+          pinActionMsg.textContent = t("hostPolicySaved");
+        }
+        showPortalToast(t("hostPolicySaved"), { kind: "ok" });
+      } else {
+        if (roomAutoSkipToggle) roomAutoSkipToggle.checked = roomAutoSkipOnError;
+        var errTxt = extractErrorMsg(res.body, t("errHostPolicyFallback", { room: rLabel, status: res.status }));
+        if (pinActionMsg) {
+          pinActionMsg.className = "msg err";
+          pinActionMsg.textContent = errTxt;
+        }
+        showPortalToast(errTxt, { kind: "err" });
+      }
+    })
+    .catch(function () {
+      if (roomAutoSkipToggle) {
+        roomAutoSkipToggle.disabled = false;
+        roomAutoSkipToggle.checked = roomAutoSkipOnError;
+      }
+      if (pinActionMsg) {
+        pinActionMsg.className = "msg err";
+        pinActionMsg.textContent = t("errHostPolicyNetwork");
+      }
+      showPortalToast(t("errHostPolicyNetwork"), { kind: "err" });
+    });
+}
 
 function submitHostPolicy() {
   var roomId = getSelectedRoom();
@@ -403,6 +472,7 @@ function submitHostPolicy() {
       guestMaxItems: guestLimit,
       eventSyncEnabled: Boolean(eventSyncToggle && eventSyncToggle.checked),
       upvoteQueueEnabled: Boolean(upvoteQueueToggle && upvoteQueueToggle.checked),
+      autoSkipOnError: Boolean(roomAutoSkipToggle && roomAutoSkipToggle.checked),
       pin: getCleanPin()
     })
   })

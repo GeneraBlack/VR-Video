@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.20.0] - 2026-12-26
+- **Server RAM, GC Lag, DNS & Persistent Thumbnail Cache (`Containerfile`, `radio.py`, `server_lists.py`, `security.py`, `thumbnails.py`, `main.py`, `telemetry.py`):**
+  - Adds `MALLOC_ARENA_MAX=2` plus post-load `gc.collect()`/`malloc_trim(0)`, converts `RadioStation` to `@dataclass(frozen=True, slots=True)` with string interning, compacts `ServerListManager` trigram and list posting indices into sorted `array('I')` arrays, raises the SSRF DNS TTL to `300s` with a `15m` Stale-If-Error fallback (`staleHits`), persists `/data/state/thumb-cache` with disk hydration across container restarts, adds the `/api/v1/health` `version` alias, and exposes thumbnail and DNS Prometheus metrics.
+- **Prewarm Metadata Enrichment, Dynamic Cover Proxy, Retry, Auto-Skip & Duplicate Check (`resolver.py`, `rooms.py`, `main.py`):**
+  - Enriches queued room items during background prewarm with `title`, `thumbnailUrl`, `hasSubtitles`, and `chapters` (pushed live via SSE), adds the `GET /api/v1/dyn/thumb/{slot}.jpg` Pillow cover proxy with `ETag`/`304`, adds `POST /api/v1/rooms/{room}/items/{seq}/retry` (clearing negative and stale positive cache), adds opt-in `autoSkipOnError` per room (`4s` grace period + SSE notice), and adds opt-in `allowDuplicate=false` (`HTTP 409 DUPLICATE_IN_QUEUE`) duplicate detection.
+- **Rich Web-Remote Stage, Queue UX & Mobile PWA Polish (`portal_src/`):**
+  - Adds Stage cover art, Error Banner 1-click **Retry** & **Skip** buttons, collapsible chapter chips, compact queue thumbnails, **Up/Down/Next** queue reordering, a floating bottom toast with **5s Undo** after delete, a `409` duplicate **Upvote / Add anyway** prompt, paste-time platform badges & DRM pre-warnings, Host Studio Auto-Skip toggle, Favorites **Queue All / Export / Import JSON**, native mobile Share (`navigator.share`), haptics, desktop shortcuts (`/` & `Escape`), and 5-language i18n parity (`en`/`de`/`ja`/`fr`/`es`).
+
 ## [2.19.0] - 2026-12-26
 - **Thumbnail Proxy Overhaul (`thumbnails.py`):**
   - Replaces `ffmpeg` subprocess scaling with an in-process Pillow primary resizer and JPEG encoder (`asyncio.to_thread`, eliminating `ffmpeg` conversion timeouts), sends a Wikimedia-compliant `User-Agent`, rewrites canonical Wikimedia raw `.svg` URLs to `500px` PNG thumbnails (preserving the generic SVG `HTTP 415` guard), adds `application/octet-stream` and `image/gif` magic-byte sniffing, enforces a per-host concurrency cap (`2`), honors `HTTP 429` `Retry-After` cooldowns, adds per-URL negative caching, and propagates `upstream_status` on thumbnail errors.

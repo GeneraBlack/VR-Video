@@ -119,23 +119,27 @@ function applyDspOptionsToPayload(payload, normalizedType) {
   }
 }
 
-function sendToRoom(entry, triggerBtn, feedbackEl, playNow) {
+function sendToRoom(entry, triggerBtn, feedbackEl, playNow, opts) {
   var roomId = getSelectedRoom();
   var rLabel = formatRoomLabel(roomId);
   var outEl = feedbackEl || remoteMsg;
   var immediate = Boolean(playNow);
+  var allowDuplicate = Boolean(opts && opts.allowDuplicate);
   if (!roomsEnabled) {
+    clearNode(outEl);
     outEl.className = "msg err";
     outEl.textContent = t("errRoomsDisabled");
     return;
   }
   if (roomShutdown) {
+    clearNode(outEl);
     outEl.className = "msg err";
     outEl.textContent = t("errRoomShutdown");
     return;
   }
   var targetUrl = String(entry.url || "").trim();
   if (!targetUrl) {
+    clearNode(outEl);
     outEl.className = "msg err";
     outEl.textContent = t("errNoPlayableUrl");
     return;
@@ -145,6 +149,7 @@ function sendToRoom(entry, triggerBtn, feedbackEl, playNow) {
     triggerBtn.disabled = true;
     triggerBtn.textContent = immediate ? t("btnStarting") : t("btnSending");
   }
+  clearNode(outEl);
   outEl.className = "msg info";
   outEl.textContent = immediate
     ? t("msgStartingNow", { room: rLabel })
@@ -165,7 +170,8 @@ function sendToRoom(entry, triggerBtn, feedbackEl, playNow) {
     submittedBy: getActiveSubmittedBy(),
     sourceId: String(entry.sourceId || "").slice(0, 64),
     jellyfinItemId: String(entry.jellyfinItemId || "").slice(0, 128),
-    playNow: immediate
+    playNow: immediate,
+    allowDuplicate: allowDuplicate
   };
   if (shouldApplyVocalReduce(entry, normMt)) {
     payload.vocalReduce = true;
@@ -203,13 +209,17 @@ function sendToRoom(entry, triggerBtn, feedbackEl, playNow) {
         if (roomPinProtected && payload.pin && payload.pin.length >= 4) {
           activeRoomPin = payload.pin;
         }
+        clearNode(outEl);
         outEl.className = "msg ok";
         var slotInfo = (res.body && typeof res.body.slot === "number")
           ? t("slotSuffix", { slot: res.body.slot })
           : "";
-        outEl.textContent = immediate
+        var okMsg = immediate
           ? t("msgStartedNow", { room: rLabel, slot: slotInfo })
           : t("msgQueued", { room: rLabel, slot: slotInfo });
+        outEl.textContent = okMsg;
+        triggerHaptic(18);
+        showPortalToast(okMsg, { durationMs: 3200, kind: "ok" });
         if (triggerBtn) {
           triggerBtn.textContent = immediate ? t("btnStartedOk") : t("btnQueuedOk");
           setTimeout(restoreTriggerBtn, 1600);
@@ -223,8 +233,74 @@ function sendToRoom(entry, triggerBtn, feedbackEl, playNow) {
           thumbnailUrl: safeRemoteThumb
         });
         loadRoomState();
+      } else if (res.status === 409) {
+        restoreTriggerBtn();
+        var dupDetails = (res.body && res.body.error && res.body.error.details && typeof res.body.error.details === "object")
+          ? res.body.error.details
+          : ((res.body && res.body.details && typeof res.body.details === "object") ? res.body.details : null);
+        var isDupQueue = Boolean(dupDetails && String(dupDetails.reasonCode || "").toUpperCase() === "DUPLICATE_IN_QUEUE");
+        if (isDupQueue) {
+          var existingSeq = (typeof dupDetails.existingSeq === "number") ? dupDetails.existingSeq : -1;
+          var existingPos = (typeof dupDetails.existingPosition === "number" && dupDetails.existingPosition > 0)
+            ? dupDetails.existingPosition
+            : ((typeof dupDetails.existingSlot === "number" && dupDetails.existingSlot >= 0) ? (dupDetails.existingSlot + 1) : 1);
+          var dupText = t("dupAlreadyInQueue", { pos: existingPos });
+          clearNode(outEl);
+          outEl.className = "msg info dup-feedback-bar";
+          if (outEl.classList) outEl.classList.remove("hidden");
+
+          var dupMsgSpan = document.createElement("span");
+          dupMsgSpan.textContent = dupText;
+          outEl.appendChild(dupMsgSpan);
+
+          var dupActWrap = document.createElement("span");
+          dupActWrap.className = "dup-feedback-actions";
+          if (existingSeq >= 0) {
+            var dupUpBtn = document.createElement("button");
+            dupUpBtn.type = "button";
+            dupUpBtn.className = "sec sm";
+            dupUpBtn.setAttribute("data-role", "dup-upvote-btn");
+            dupUpBtn.textContent = t("btnUpvoteExisting", { pos: existingPos });
+            dupUpBtn.addEventListener("click", function () {
+              hidePortalToast();
+              toggleItemVote(existingSeq, dupUpBtn);
+            });
+            dupActWrap.appendChild(dupUpBtn);
+          }
+
+          var dupAddBtn = document.createElement("button");
+          dupAddBtn.type = "button";
+          dupAddBtn.className = "primary sm";
+          dupAddBtn.setAttribute("data-role", "dup-add-anyway-btn");
+          dupAddBtn.textContent = t("btnAddAnyway");
+          dupAddBtn.addEventListener("click", function () {
+            hidePortalToast();
+            sendToRoom(entry, triggerBtn, feedbackEl, playNow, { allowDuplicate: true });
+          });
+          dupActWrap.appendChild(dupAddBtn);
+          outEl.appendChild(dupActWrap);
+
+          showPortalToast(dupText, {
+            durationMs: 6500,
+            kind: "warn",
+            actionLabel: existingSeq >= 0 ? t("btnUpvoteExisting", { pos: existingPos }) : "",
+            onAction: existingSeq >= 0 ? function () { toggleItemVote(existingSeq); } : null,
+            secondaryLabel: t("btnAddAnyway"),
+            onSecondary: function () {
+              sendToRoom(entry, triggerBtn, feedbackEl, playNow, { allowDuplicate: true });
+            }
+          });
+        } else {
+          clearNode(outEl);
+          outEl.className = "msg err";
+          outEl.textContent = extractErrorMsg(
+            res.body,
+            t("errSendRoomFallback", { room: rLabel, status: res.status })
+          );
+        }
       } else {
         restoreTriggerBtn();
+        clearNode(outEl);
         outEl.className = "msg err";
         outEl.textContent = extractErrorMsg(
           res.body,
@@ -234,6 +310,7 @@ function sendToRoom(entry, triggerBtn, feedbackEl, playNow) {
     })
     .catch(function () {
       restoreTriggerBtn();
+      clearNode(outEl);
       outEl.className = "msg err";
       outEl.textContent = t("errSendRoomNetwork", { room: rLabel });
     });
@@ -1979,7 +2056,124 @@ function detectDirectMediaType(normUrl) {
   return "auto";
 }
 
+function inspectPastedUrlHint(rawUrl) {
+  var raw = String(rawUrl || "").trim();
+  if (!raw || /\s/.test(raw)) return null;
+  var candidate = normalizeMediaUrl(raw);
+  if (!candidate) {
+    if (/^(?:www\.|m\.|tv\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?$/i.test(raw)) {
+      candidate = "https://" + raw;
+    } else {
+      return null;
+    }
+  }
+  if (/^(?:rtsps?|rtmps?|srt|udp|rtp|mmsh?):\/\//i.test(candidate)) {
+    return { platformLabel: "HLS / Direct Stream", isKnownDrm: false };
+  }
+  var host = "";
+  var pathname = "";
+  try {
+    var parsed = new URL(candidate);
+    host = String(parsed.hostname || "").toLowerCase().replace(/\.$/, "");
+    pathname = String(parsed.pathname || "").toLowerCase();
+  } catch (_uErr) {
+    return null;
+  }
+  if (!host) return null;
+
+  function hostMatches(domain) {
+    return host === domain || host.slice(-(domain.length + 1)) === ("." + domain);
+  }
+
+  var drmDomains = [
+    { domain: "netflix.com", label: "Netflix" },
+    { domain: "disneyplus.com", label: "Disney+" },
+    { domain: "primevideo.com", label: "Prime Video" },
+    { domain: "tv.blue.ch", label: "blue TV" },
+    { domain: "dazn.com", label: "DAZN" },
+    { domain: "wowtv.de", label: "WOW" },
+    { domain: "rtlplus.com", label: "RTL+" },
+    { domain: "crunchyroll.com", label: "Crunchyroll" },
+    { domain: "max.com", label: "Max" },
+    { domain: "hulu.com", label: "Hulu" }
+  ];
+  for (var i = 0; i < drmDomains.length; i++) {
+    if (hostMatches(drmDomains[i].domain)) {
+      return { platformLabel: drmDomains[i].label, isKnownDrm: true };
+    }
+  }
+  if (/^(?:[a-z0-9-]+\.)*skygo\.(?:[a-z0-9-]+\.)*[a-z]{2,}$/i.test(host)) {
+    return { platformLabel: "Sky Go", isKnownDrm: true };
+  }
+  if (/^(?:[a-z0-9-]+\.)*joyn\.(?:[a-z0-9-]+\.)*[a-z]{2,}$/i.test(host)) {
+    return { platformLabel: "Joyn", isKnownDrm: true };
+  }
+  if (host === "tv.apple.com" || (hostMatches("apple.com") && /^\/(?:[a-z]{2}\/)?tv(?:\/|$)/i.test(pathname))) {
+    return { platformLabel: "Apple TV+", isKnownDrm: true };
+  }
+
+  if (hostMatches("youtube.com") || host === "youtu.be" || host === "www.youtu.be") {
+    return { platformLabel: "YouTube", isKnownDrm: false };
+  }
+  if (hostMatches("twitch.tv")) {
+    return { platformLabel: "Twitch", isKnownDrm: false };
+  }
+  if (hostMatches("tiktok.com")) {
+    return { platformLabel: "TikTok", isKnownDrm: false };
+  }
+  if (hostMatches("soundcloud.com")) {
+    return { platformLabel: "SoundCloud", isKnownDrm: false };
+  }
+  if (hostMatches("spotify.com")) {
+    return { platformLabel: "Spotify", isKnownDrm: false };
+  }
+  if (
+    host.indexOf("peertube") >= 0
+    || /^\/w\/[a-z0-9_-]+/i.test(pathname)
+    || /^\/videos\/watch\/[a-z0-9_-]+/i.test(pathname)
+  ) {
+    return { platformLabel: "PeerTube", isKnownDrm: false };
+  }
+  if (
+    /\.(?:m3u8|mpd|ts|m2ts|mts|mp4|m4v|webm|mkv|mov|mp3|ogg|wav|flac|aac|m4a|opus)(?:[?#]|$)/i.test(candidate)
+    || isDashUrl(candidate)
+  ) {
+    return { platformLabel: "HLS / Direct Stream", isKnownDrm: false };
+  }
+  return null;
+}
+
+function renderUrlHintBar(barEl, rawVal) {
+  if (!barEl) return;
+  var info = inspectPastedUrlHint(rawVal);
+  if (!info || !info.platformLabel) {
+    barEl.textContent = "";
+    barEl.className = "url-hint-bar hidden";
+    if (barEl.classList) {
+      barEl.classList.add("hidden");
+      barEl.classList.remove("is-drm");
+    }
+    return;
+  }
+  if (info.isKnownDrm) {
+    barEl.className = "url-hint-bar is-drm";
+    if (barEl.classList) {
+      barEl.classList.remove("hidden");
+      barEl.classList.add("is-drm");
+    }
+    barEl.textContent = "\u26A0 " + t("pasteDrmWarning", { platform: info.platformLabel });
+  } else {
+    barEl.className = "url-hint-bar";
+    if (barEl.classList) {
+      barEl.classList.remove("hidden");
+      barEl.classList.remove("is-drm");
+    }
+    barEl.textContent = t("pastePlatformLabel", { platform: info.platformLabel });
+  }
+}
+
 function updateDirectUrlBar() {
+  renderUrlHintBar(liveUrlHintBar, liveQuery ? liveQuery.value : "");
   var norm = normalizeMediaUrl(liveQuery.value);
   if (norm) {
     var twitchLive = isTwitchLiveUrl(norm);

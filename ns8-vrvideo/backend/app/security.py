@@ -16,11 +16,12 @@ class UnsafeUrlError(ValueError):
 
 DnsResolver = Callable[[str], list[str]]
 
-DNS_CACHE_TTL_SECONDS = 45.0
-DNS_CACHE_MAX_ENTRIES = 1024
+DNS_CACHE_TTL_SECONDS = 300.0
+DNS_CACHE_STALE_SECONDS = 900.0
+DNS_CACHE_MAX_ENTRIES = 2048
 _DNS_CACHE_LOCK = threading.Lock()
-_DNS_CACHE: OrderedDict[str, tuple[float, tuple[str, ...]]] = OrderedDict()
-_DNS_CACHE_STATS: dict[str, int] = {"hits": 0, "misses": 0}
+_DNS_CACHE: OrderedDict[str, tuple[float, float, tuple[str, ...]]] = OrderedDict()
+_DNS_CACHE_STATS: dict[str, int] = {"hits": 0, "misses": 0, "staleHits": 0}
 
 
 def clear_dns_cache() -> int:
@@ -35,13 +36,15 @@ def get_dns_cache_stats() -> dict[str, int]:
     """Return live stats for the SSRF DNS TTL cache."""
     now = time.monotonic()
     with _DNS_CACHE_LOCK:
-        expired = [k for k, (exp, _) in _DNS_CACHE.items() if exp <= now]
+        expired = [k for k, (_, stale_exp, _) in _DNS_CACHE.items() if stale_exp <= now]
         for k in expired:
             _DNS_CACHE.pop(k, None)
+        fresh_entries = sum(1 for fresh_exp, _, _ in _DNS_CACHE.values() if fresh_exp > now)
         return {
-            "entries": len(_DNS_CACHE),
+            "entries": fresh_entries,
             "hits": _DNS_CACHE_STATS["hits"],
             "misses": _DNS_CACHE_STATS["misses"],
+            "staleHits": _DNS_CACHE_STATS["staleHits"],
         }
 
 
@@ -50,10 +53,25 @@ def _lookup_cached_dns(hostname: str) -> list[str] | None:
     with _DNS_CACHE_LOCK:
         hit = _DNS_CACHE.get(hostname)
         if hit is not None:
-            exp, ips = hit
-            if exp > now:
+            fresh_exp, stale_exp, ips = hit
+            if fresh_exp > now:
                 _DNS_CACHE.move_to_end(hostname)
                 _DNS_CACHE_STATS["hits"] += 1
+                return list(ips)
+            if stale_exp <= now:
+                _DNS_CACHE.pop(hostname, None)
+    return None
+
+
+def _lookup_stale_dns(hostname: str) -> list[str] | None:
+    now = time.monotonic()
+    with _DNS_CACHE_LOCK:
+        hit = _DNS_CACHE.get(hostname)
+        if hit is not None:
+            _fresh_exp, stale_exp, ips = hit
+            if stale_exp > now:
+                _DNS_CACHE.move_to_end(hostname)
+                _DNS_CACHE_STATS["staleHits"] += 1
                 return list(ips)
             _DNS_CACHE.pop(hostname, None)
     return None
@@ -63,8 +81,10 @@ def _store_cached_dns(hostname: str, ips: list[str]) -> None:
     if not ips:
         return
     now = time.monotonic()
+    fresh_exp = now + DNS_CACHE_TTL_SECONDS
+    stale_exp = fresh_exp + DNS_CACHE_STALE_SECONDS
     with _DNS_CACHE_LOCK:
-        _DNS_CACHE[hostname] = (now + DNS_CACHE_TTL_SECONDS, tuple(ips))
+        _DNS_CACHE[hostname] = (fresh_exp, stale_exp, tuple(ips))
         _DNS_CACHE.move_to_end(hostname)
         while len(_DNS_CACHE) > DNS_CACHE_MAX_ENTRIES:
             _DNS_CACHE.popitem(last=False)
@@ -86,7 +106,13 @@ def _cached_default_dns_resolver(hostname: str) -> list[str]:
         return cached
     with _DNS_CACHE_LOCK:
         _DNS_CACHE_STATS["misses"] += 1
-    ips = default_dns_resolver(hostname)
+    try:
+        ips = default_dns_resolver(hostname)
+    except OSError:
+        stale_ips = _lookup_stale_dns(hostname)
+        if stale_ips is not None:
+            return stale_ips
+        raise
     if ips:
         _store_cached_dns(hostname, ips)
     return ips
