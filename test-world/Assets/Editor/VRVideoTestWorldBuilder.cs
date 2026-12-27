@@ -896,6 +896,14 @@ namespace VRVideo.TestWorld
 
                 CaptureShotMultiDir(cam, rt, tex, outDirs, "04_branding_v2_pavilion.png",
                     new Vector3(0.00f, 2.75f, -35.65f), new Vector3(0.00f, 1.85f, -46.80f), 78f);
+
+                // Shot 05: Close-up West Bay Sculpted Blender Prefabs (PhotoWall Truss, SelfieFrame, VIP Lounge Sofa, CocktailTable, VelvetRope, Karaoke)
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "05_pavilion_west_sculpted_closeup.png",
+                    new Vector3(-2.60f, 1.85f, -38.40f), new Vector3(-8.20f, 1.25f, -45.60f), 64f);
+
+                // Shot 06: Close-up East & Stage Sculpted Blender Prefabs (Branded DJ Booth, TalkPanel, Bar Counter, Expo Booth, Mirror, Totem, NowPlaying)
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "06_pavilion_east_sculpted_closeup.png",
+                    new Vector3(0.40f, 1.95f, -38.10f), new Vector3(7.60f, 1.35f, -45.20f), 68f);
             }
             finally
             {
@@ -7359,7 +7367,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_MerchGlowstick",
                 "Pavilion_CocktailTable_MerchGlowstick",
                 layerRoots[7].transform,
-                new Vector3(-7.55f, 0.96f, -42.15f),
+                new Vector3(-7.55f, 1.06f, -42.15f),
                 new Vector3(0f, 25f, 0f));
             if (pavTableGlow != null) brandingObjects.Add(pavTableGlow);
 
@@ -7452,7 +7460,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_LogoGobo",
                 "Pavilion_EventBrand_LogoGobo",
                 showcaseRoot.transform,
-                new Vector3(0f, 0.032f, -36.85f),
+                new Vector3(0f, 0.032f, -41.55f),
                 Vector3.zero);
             if (pavGobo != null) brandingObjects.Add(pavGobo);
 
@@ -7485,7 +7493,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_MerchGlowstick",
                 "Pavilion_Bar_MerchGlowstick_A",
                 showcaseRoot.transform,
-                new Vector3(8.75f, 1.08f, -46.45f),
+                new Vector3(8.75f, 1.135f, -46.45f),
                 new Vector3(0f, 120f, 0f));
             if (pavBarGlowA != null) brandingObjects.Add(pavBarGlowA);
 
@@ -7493,7 +7501,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_MerchGlowstick",
                 "Pavilion_Bar_MerchGlowstick_B",
                 showcaseRoot.transform,
-                new Vector3(9.40f, 1.08f, -47.05f),
+                new Vector3(9.40f, 1.135f, -47.05f),
                 new Vector3(0f, 145f, 0f));
             if (pavBarGlowB != null) brandingObjects.Add(pavBarGlowB);
 
@@ -7517,7 +7525,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_Addon_NowPlayingTickerBoard",
                 "Pavilion_Addon_NowPlayingTickerBoard",
                 showcaseRoot.transform,
-                new Vector3(11.95f, 2.40f, -43.20f),
+                new Vector3(11.95f, 2.58f, -43.75f),
                 new Vector3(0f, 90f, 0f));
             if (pavNowPlaying != null) brandingObjects.Add(pavNowPlaying);
 
@@ -7525,7 +7533,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_Addon_MirrorToggleStation",
                 "Pavilion_Addon_MirrorToggleStation",
                 showcaseRoot.transform,
-                new Vector3(5.40f, 0f, -49.50f),
+                new Vector3(6.35f, 0f, -49.55f),
                 new Vector3(0f, 180f, 0f));
             if (pavMirror != null) brandingObjects.Add(pavMirror);
 
@@ -8808,6 +8816,27 @@ namespace VRVideo.TestWorld
                 CreateBox(pavShell.transform, "PavSkyDiffL_" + i, new Vector3(-8.40f, 7.125f, pavSkyZs[i]), new Vector3(2.60f, 0.03f, 2.20f), mat.LedSoftWhite, Vector3.zero, false, false);
                 CreateBox(pavShell.transform, "PavSkyFrameR_" + i, new Vector3(8.40f, 7.15f, pavSkyZs[i]), new Vector3(2.80f, 0.06f, 2.40f), mat.Gunmetal, Vector3.zero, false, false);
                 CreateBox(pavShell.transform, "PavSkyDiffR_" + i, new Vector3(8.40f, 7.125f, pavSkyZs[i]), new Vector3(2.60f, 0.03f, 2.20f), mat.LedSoftWhite, Vector3.zero, false, false);
+            }
+
+            // 3 Quest-safe soft showroom fill lights so sculpted PBR brass, walnut, titanium trusses & cushions gleam
+            float[] pavLightXs = new float[] { -7.80f, 0.0f, 7.80f };
+            Color[] pavLightCols = new Color[]
+            {
+                new Color(0.92f, 0.95f, 1.00f, 1.0f),
+                new Color(0.96f, 0.95f, 0.98f, 1.0f),
+                new Color(1.00f, 0.95f, 0.90f, 1.0f)
+            };
+            for (int i = 0; i < pavLightXs.Length; i++)
+            {
+                GameObject plGo = new GameObject("PavilionShowroomFillLight_" + i);
+                plGo.transform.SetParent(pavShell.transform, false);
+                plGo.transform.localPosition = new Vector3(pavLightXs[i], 4.65f, -43.20f);
+                Light pl = plGo.AddComponent<Light>();
+                pl.type = LightType.Point;
+                pl.range = 17.5f;
+                pl.intensity = 1.25f;
+                pl.color = pavLightCols[i];
+                pl.shadows = LightShadows.None;
             }
 
             CreateCompactBanner(

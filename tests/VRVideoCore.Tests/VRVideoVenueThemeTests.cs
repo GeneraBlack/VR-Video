@@ -1065,7 +1065,49 @@ namespace VRVideoCore.Tests
                 Assert.Contains("m_Name: " + layerName, cinemaRigYaml);
             }
 
-            // 5. SetupWindow batchmode & 1-click auto-attach entrypoints
+            // 5. All 28 sculpted v2.22.x Blender 5.3 FBX models (+ 26 core FBX = 54 total) exist with valid .meta files
+            string modelsDir = Path.Combine(prefabsDir, "Models");
+            string[] expectedV222Fbx = new string[]
+            {
+                "VRV_Brand_Holo3DPedestal",
+                "VRV_Brand_LogoGoboProjector",
+                "VRV_Brand_PhotoWallRig",
+                "VRV_Brand_SelfieFrame",
+                "VRV_Brand_WelcomeArch",
+                "VRV_Brand_StandingTotem",
+                "VRV_Brand_FloatingLogoMount",
+                "VRV_Brand_ConfettiCannon",
+                "VRV_Brand_FestivalFlagPole",
+                "VRV_Brand_LedTickerHousing",
+                "VRV_Brand_MerchGlowstick",
+                "VRV_Venue_BrandedDjBooth",
+                "VRV_Venue_BrandedBarCounter",
+                "VRV_Venue_VipLoungeSofa",
+                "VRV_Venue_CocktailTable",
+                "VRV_Venue_VipVelvetRope",
+                "VRV_Venue_KaraokeMicStand",
+                "VRV_Venue_KaraokeMic",
+                "VRV_Venue_TalkPanelDesk",
+                "VRV_Venue_SponsorBackwall",
+                "VRV_Venue_ExpoBooth",
+                "VRV_Venue_CurtainValanceRig",
+                "VRV_Addon_MirrorFrame",
+                "VRV_Addon_NowPlayingHousing",
+                "VRV_Light_BrandLaserPillar",
+                "VRV_Light_SkyNeonRing",
+                "VRV_Mod_StaffWristband",
+                "VRV_Addon_AudioZonePylon"
+            };
+            foreach (string fbxName in expectedV222Fbx)
+            {
+                string fbxPath = Path.Combine(modelsDir, fbxName + ".fbx");
+                Assert.True(File.Exists(fbxPath), "Missing sculpted FBX model: " + fbxName + ".fbx");
+                Assert.True(File.Exists(fbxPath + ".meta"), "Missing sculpted FBX meta: " + fbxName + ".fbx.meta");
+                Assert.True(new FileInfo(fbxPath).Length > 4096, "Sculpted FBX model unexpectedly small: " + fbxName);
+            }
+            Assert.True(Directory.GetFiles(modelsDir, "*.fbx", SearchOption.TopDirectoryOnly).Length >= 54);
+
+            // 6. SetupWindow batchmode & 1-click auto-attach entrypoints
             Assert.Contains("public static void RebuildAllPrefabsBatch()", setupWinSrc);
             Assert.Contains("public static int AutoAttachAllSceneBrandingAndVenueProps(", setupWinSrc);
             Assert.Contains("CreateCompleteBrandingShowcaseKitInScene()", setupWinSrc);

@@ -422,22 +422,21 @@ namespace VRVideoCore.Tests
             Assert.True(File.Exists(prefabPath), "Missing VRVideo_Mod_HandheldAndWristband.prefab");
             string yaml = File.ReadAllText(prefabPath);
 
-            // 1. SetupWindow ergonomics & zero-truncation contracts
-            Assert.Contains("const int cuffSides = 12;", setupWinSrc);
-            Assert.Contains("const float cuffRadius = 0.056f;", setupWinSrc);
-            Assert.Contains("const float ringRadius = 0.0585f;", setupWinSrc);
+            // 1. SetupWindow ergonomics, sculpted Blender cuff & zero-truncation contracts
+            Assert.Contains("\"VRV_Mod_StaffWristband\"", setupWinSrc);
             Assert.Contains("badgeModTmp.margin = Vector4.zero;", setupWinSrc);
             Assert.Contains("TextOverflowModes.Overflow", setupWinSrc);
             Assert.Contains("VRVideoModerationManager.ACTION_CYCLE_WRISTBAND_FIT", setupWinSrc);
             Assert.Contains("tracker.logoBadgeRenderers =", setupWinSrc);
             Assert.Contains("tracker.brandAccentRenderers =", setupWinSrc);
 
-            // 2. Smooth 12-segment ergonomic cuff baked into prefab (Cuff_Stave_0 .. Cuff_Stave_11)
-            for (int i = 0; i < 12; i++)
-            {
-                Assert.Contains("m_Name: Cuff_Stave_" + i, yaml);
-            }
-            Assert.DoesNotContain("m_Name: Cuff_Stave_12", yaml);
+            // 2. Smooth 24-segment sculpted Blender FBX ergonomic cuff baked into prefab
+            string wristFbx = Path.Combine(pkgDir, "Runtime", "Prefabs", "Models", "VRV_Mod_StaffWristband.fbx");
+            Assert.True(File.Exists(wristFbx), "Missing VRV_Mod_StaffWristband.fbx");
+            Assert.True(File.Exists(wristFbx + ".meta"), "Missing VRV_Mod_StaffWristband.fbx.meta");
+            Assert.Contains("m_Name: VRV_Mod_StaffWristband", yaml);
+            Assert.Contains("m_Name: Wristband_CuffBody", yaml);
+            Assert.Contains("m_Name: WristAccent_Rings", yaml);
 
             // 3. Group Logo micro-plate & Clipboard Wrist Fit button (actionCode 53)
             Assert.Contains("m_Name: Badge_GroupLogo", yaml);

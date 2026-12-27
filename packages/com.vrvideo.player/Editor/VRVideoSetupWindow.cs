@@ -3174,6 +3174,22 @@ namespace VRVideo.Editor
                 if (r == null) continue;
                 string n = r.gameObject.name;
                 string sh = (r.sharedMaterial != null && r.sharedMaterial.shader != null) ? r.sharedMaterial.shader.name : "";
+                bool hasBrandTintSlot = (sh == "VRVideo/BrandTintSurface");
+                if (!hasBrandTintSlot)
+                {
+                    Material[] mats = r.sharedMaterials;
+                    if (mats != null)
+                    {
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            if (mats[m] != null && mats[m].shader != null && mats[m].shader.name == "VRVideo/BrandTintSurface")
+                            {
+                                hasBrandTintSlot = true;
+                                break;
+                            }
+                        }
+                    }
+                }
 
                 if (n.StartsWith("MerchLogo", StringComparison.OrdinalIgnoreCase))
                 {
@@ -3211,7 +3227,7 @@ namespace VRVideo.Editor
                 {
                     if (!gobos.Contains(r)) gobos.Add(r);
                 }
-                else if (sh == "VRVideo/BrandTintSurface" || n.StartsWith("WorldSkin", StringComparison.OrdinalIgnoreCase))
+                else if (hasBrandTintSlot || n.StartsWith("WorldSkin", StringComparison.OrdinalIgnoreCase))
                 {
                     if (!worldSkins.Contains(r)) worldSkins.Add(r);
                 }
@@ -3528,22 +3544,64 @@ namespace VRVideo.Editor
             _lastStatus = "Spawned Complete Branding Showcase Kit (" + placements.Length + " props) and 1-Click Auto-Attached " + wired + " items.";
         }
 
-        // ---- v2.22.0 26 NEW Self-Contained Quest-Safe Creator Prefab Builders ----
+        // ---- v2.22.x 26 Sculpted Blender 5.3 FBX Self-Contained Quest-Safe Creator Prefab Builders ----
+
+        private static Dictionary<string, Material> CreateBrandTintOverrides(VenueBrandingAssetBundle brand)
+        {
+            Dictionary<string, Material> map = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            if (brand.BrandTintSurfaceMat != null)
+            {
+                map["VRV_Mat_MatteChassis"] = brand.BrandTintSurfaceMat;
+            }
+            return map;
+        }
+
+        private static void ConfigureSculptedEmissiveShadows(GameObject modelRoot, bool disableAllShadows = false)
+        {
+            if (modelRoot == null) return;
+            Renderer[] rends = modelRoot.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < rends.Length; i++)
+            {
+                Renderer r = rends[i];
+                if (r == null) continue;
+                string n = r.gameObject.name;
+                if (disableAllShadows ||
+                    n.StartsWith("NeonColorA", StringComparison.OrdinalIgnoreCase) ||
+                    n.StartsWith("NeonColorB", StringComparison.OrdinalIgnoreCase) ||
+                    n.StartsWith("MerchAccent", StringComparison.OrdinalIgnoreCase) ||
+                    n.StartsWith("WristAccent", StringComparison.OrdinalIgnoreCase))
+                {
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                }
+            }
+        }
+
+        private static BoxCollider AddTargetedBoxCollider(Transform parent, string name, Vector3 center, Vector3 size)
+        {
+            GameObject colGo = new GameObject(name);
+            colGo.transform.SetParent(parent, false);
+            colGo.transform.localPosition = Vector3.zero;
+            BoxCollider col = colGo.AddComponent<BoxCollider>();
+            col.center = center;
+            col.size = size;
+            return col;
+        }
 
         // 1. VRVideo_EventBrand_FloatingLogo
         public static GameObject CreateEventBrandFloatingLogoPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_FloatingLogo");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Floating Cutout Logo");
 
-            CreateBrandingSurfaceQuad(root.transform, "CutoutLogo_Front", Vector3.zero, Quaternion.identity, new Vector2(1.80f, 1.80f), brand.BrandingCutoutMat);
-            AddModStyledBox(root.transform, "MountBar_Top", new Vector3(0.0f, 0.96f, 0.02f), new Vector3(0.76f, 0.032f, 0.032f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_TopBar", new Vector3(0.0f, 0.94f, -0.005f), new Vector3(0.68f, 0.012f, 0.012f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_BotBar", new Vector3(0.0f, -0.94f, -0.005f), new Vector3(0.56f, 0.010f, 0.010f), pbr["VRV_Mat_EmissiveMagenta"]);
+            GameObject mountObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_FloatingLogoMount", root.transform, Vector3.zero, Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(mountObj);
+
+            CreateBrandingSurfaceQuad(root.transform, "CutoutLogo_Front", new Vector3(0.0f, 0.0f, -0.004f), Quaternion.identity, new Vector2(1.54f, 1.54f), brand.BrandingCutoutMat);
             return root;
         }
 
@@ -3551,29 +3609,14 @@ namespace VRVideo.Editor
         public static GameObject CreateEventBrandHolo3DCenterpiecePrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_Holo3DCenterpiece");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Holo3D Centerpiece");
 
-            AddBrandingCylinder(root.transform, "HoloBase_Plinth", new Vector3(0.0f, 0.07f, 0.0f), new Vector3(1.18f, 0.07f, 1.18f), pbr["VRV_Mat_AnodizedDark"], true);
-            AddBrandingCylinder(root.transform, "HoloBase_BrassCollar", new Vector3(0.0f, 0.145f, 0.0f), new Vector3(1.06f, 0.018f, 1.06f), pbr["VRV_Mat_SatinBrass"], false);
-            AddBrandingCylinder(root.transform, "HoloBase_LensWell", new Vector3(0.0f, 0.165f, 0.0f), new Vector3(0.84f, 0.014f, 0.84f), pbr["VRV_Mat_DarkGlass"], false);
-
-            const int ringSegs = 8;
-            for (int i = 0; i < ringSegs; i++)
-            {
-                float ang = i * (360.0f / ringSegs);
-                float rad = ang * Mathf.Deg2Rad;
-                Vector3 posA = new Vector3(Mathf.Sin(rad) * 0.56f, 0.16f, Mathf.Cos(rad) * 0.56f);
-                Renderer rA = AddBrandingEmissiveTrim(root.transform, "NeonColorA_Ring_" + i, posA, new Vector3(0.42f, 0.014f, 0.016f), pbr["VRV_Mat_EmissiveCyan"]);
-                rA.transform.localRotation = Quaternion.Euler(0.0f, ang, 0.0f);
-
-                Vector3 posB = new Vector3(Mathf.Sin(rad) * 0.42f, 0.18f, Mathf.Cos(rad) * 0.42f);
-                Renderer rB = AddBrandingEmissiveTrim(root.transform, "NeonColorB_Inner_" + i, posB, new Vector3(0.31f, 0.010f, 0.012f), pbr["VRV_Mat_EmissiveMagenta"]);
-                rB.transform.localRotation = Quaternion.Euler(0.0f, ang, 0.0f);
-            }
+            GameObject pedObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_Holo3DPedestal", root.transform, Vector3.zero, Vector3.zero, dir, true);
+            ConfigureSculptedEmissiveShadows(pedObj);
 
             GameObject spinPivot = new GameObject("HoloSpinPivot");
             spinPivot.transform.SetParent(root.transform, false);
@@ -3588,7 +3631,6 @@ namespace VRVideo.Editor
         public static GameObject CreateEventBrandLogoGoboPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_LogoGobo");
@@ -3600,13 +3642,10 @@ namespace VRVideo.Editor
 
             CreateBrandingSurfaceQuad(spinPivot.transform, "LogoGobo_Projection", Vector3.zero, Quaternion.Euler(90.0f, 0.0f, 0.0f), new Vector2(3.20f, 3.20f), brand.BrandingGoboMat);
 
-            // Overhead compact projector housing (zero collider so dancefloor clearance stays 100% open)
-            GameObject projector = new GameObject("Gobo_OverheadProjector");
-            projector.transform.SetParent(root.transform, false);
-            projector.transform.localPosition = new Vector3(0.0f, 3.60f, 0.0f);
-            AddBrandingCylinder(projector.transform, "Projector_Body", Vector3.zero, new Vector3(0.24f, 0.16f, 0.24f), pbr["VRV_Mat_AnodizedDark"], false);
-            AddBrandingCylinder(projector.transform, "Projector_BrassBezel", new Vector3(0.0f, -0.15f, 0.0f), new Vector3(0.26f, 0.02f, 0.26f), pbr["VRV_Mat_SatinBrass"], false);
-            AddBrandingEmissiveTrim(projector.transform, "NeonColorA_ProjectorRim", new Vector3(0.0f, -0.17f, 0.0f), new Vector3(0.18f, 0.012f, 0.18f), pbr["VRV_Mat_EmissiveCyan"]);
+            // Overhead sculpted machined stage gobo luminaire (zero collider so dancefloor stays 100% open)
+            GameObject projectorObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_LogoGoboProjector", root.transform, new Vector3(0.0f, 3.60f, 0.0f), Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(projectorObj);
             return root;
         }
 
@@ -3614,25 +3653,19 @@ namespace VRVideo.Editor
         public static GameObject CreateEventBrandPhotoWallPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_PhotoWall");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create VIP Photo Wall");
 
-            AddModStyledBox(root.transform, "Frame_FootL", new Vector3(-2.02f, 0.03f, 0.0f), new Vector3(0.24f, 0.06f, 0.86f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Frame_FootR", new Vector3(2.02f, 0.03f, 0.0f), new Vector3(0.24f, 0.06f, 0.86f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Frame_PostL", new Vector3(-2.02f, 1.36f, 0.0f), new Vector3(0.11f, 2.66f, 0.11f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Frame_PostR", new Vector3(2.02f, 1.36f, 0.0f), new Vector3(0.11f, 2.66f, 0.11f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Frame_TopBeam", new Vector3(0.0f, 2.68f, 0.0f), new Vector3(4.18f, 0.11f, 0.12f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            AddModStyledBox(root.transform, "Frame_BotBeam", new Vector3(0.0f, 0.09f, 0.0f), new Vector3(4.12f, 0.08f, 0.10f), pbr["VRV_Mat_SatinBrass"], false, false);
-            AddModStyledBox(root.transform, "Wall_Backplate", new Vector3(0.0f, 1.38f, 0.02f), new Vector3(3.94f, 2.52f, 0.06f), pbr["VRV_Mat_MatteChassis"], true, false);
+            GameObject rigObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_PhotoWallRig", root.transform, Vector3.zero, Vector3.zero, dir, false, CreateBrandTintOverrides(brand));
+            ConfigureSculptedEmissiveShadows(rigObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "PhotoWall_Backdrop", new Vector3(0.0f, 1.38f, -0.016f), Quaternion.identity, new Vector2(3.86f, 2.44f), brand.BrandingPhotoWallMat);
-            AddModStyledBox(root.transform, "WorldSkin_VipCarpet", new Vector3(0.0f, 0.012f, -0.88f), new Vector3(4.20f, 0.024f, 1.64f), brand.BrandTintSurfaceMat, false, false);
+            // Collider strictly on the rear wall/truss frame so guests walk freely over the front VIP carpet
+            AddTargetedBoxCollider(root.transform, "PhotoWall_WallCollider", new Vector3(0.0f, 1.44f, 0.08f), new Vector3(4.24f, 2.88f, 0.24f));
 
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_TopBar", new Vector3(0.0f, 2.62f, -0.064f), new Vector3(3.94f, 0.022f, 0.020f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_BotBar", new Vector3(0.0f, 0.13f, -0.064f), new Vector3(3.94f, 0.020f, 0.020f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "PhotoWall_Backdrop", new Vector3(0.0f, 1.42f, -0.008f), Quaternion.identity, new Vector2(3.92f, 2.52f), brand.BrandingPhotoWallMat);
             return root;
         }
 
@@ -3640,39 +3673,35 @@ namespace VRVideo.Editor
         public static GameObject CreateEventBrandSelfieFramePrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_SelfieFrame");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create 3D Event Selfie Frame");
 
-            // Walkable hollow frame (2.10m wide x 2.52m tall; center opening clear for posing!)
-            AddModStyledBox(root.transform, "Frame_BasePlinth", new Vector3(0.0f, 0.04f, 0.0f), new Vector3(2.26f, 0.08f, 0.56f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Frame_BottomCard", new Vector3(0.0f, 0.28f, 0.0f), new Vector3(2.10f, 0.42f, 0.11f), pbr["VRV_Mat_MatteChassis"], true, false);
-            AddModStyledBox(root.transform, "Frame_PostL", new Vector3(-0.98f, 1.38f, 0.0f), new Vector3(0.14f, 1.82f, 0.11f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Frame_PostR", new Vector3(0.98f, 1.38f, 0.0f), new Vector3(0.14f, 1.82f, 0.11f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Frame_TopHeader", new Vector3(0.0f, 2.38f, 0.0f), new Vector3(2.14f, 0.34f, 0.12f), pbr["VRV_Mat_AnodizedDark"], false, false);
+            // Walkable hollow Polaroid frame (2.16m W x 2.56m H; center opening clear for posing!)
+            GameObject frameObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_SelfieFrame", root.transform, Vector3.zero, Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(frameObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_Header", new Vector3(0.0f, 2.38f, -0.068f), Quaternion.identity, new Vector2(0.30f, 0.30f), brand.BrandingSurfaceMat);
+            AddTargetedBoxCollider(root.transform, "SelfieFrame_BaseCol", new Vector3(0.0f, 0.045f, 0.0f), new Vector3(2.24f, 0.09f, 0.68f));
+            AddTargetedBoxCollider(root.transform, "SelfieFrame_PillarLCol", new Vector3(-0.98f, 1.32f, 0.0f), new Vector3(0.20f, 2.50f, 0.20f));
+            AddTargetedBoxCollider(root.transform, "SelfieFrame_PillarRCol", new Vector3(0.98f, 1.32f, 0.0f), new Vector3(0.20f, 2.50f, 0.20f));
 
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_Left", new Vector3(-0.90f, 1.38f, -0.060f), new Vector3(0.018f, 1.76f, 0.018f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_Right", new Vector3(0.90f, 1.38f, -0.060f), new Vector3(0.018f, 1.76f, 0.018f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_Top", new Vector3(0.0f, 2.22f, -0.062f), new Vector3(1.86f, 0.018f, 0.018f), pbr["VRV_Mat_EmissiveMagenta"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_Bot", new Vector3(0.0f, 0.49f, -0.062f), new Vector3(1.86f, 0.018f, 0.018f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_Header", new Vector3(0.0f, 2.36f, -0.072f), Quaternion.identity, new Vector2(0.32f, 0.32f), brand.BrandingSurfaceMat);
 
             GameObject canvasObj = new GameObject("SelfieFrameCanvas");
             canvasObj.transform.SetParent(root.transform, false);
-            canvasObj.transform.localPosition = new Vector3(0.0f, 0.28f, -0.062f);
+            canvasObj.transform.localPosition = new Vector3(0.0f, 0.29f, -0.074f);
             canvasObj.transform.localRotation = Quaternion.identity;
             canvasObj.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
             Canvas c = canvasObj.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
-            canvasObj.GetComponent<RectTransform>().sizeDelta = new Vector2(1860f, 340f);
+            canvasObj.GetComponent<RectTransform>().sizeDelta = new Vector2(1800f, 300f);
             Image bg = canvasObj.AddComponent<Image>();
             bg.color = new Color(0.05f, 0.07f, 0.12f, 0.94f);
 
-            CreateBrandingLegacyText(canvasObj.transform, "EventTitleText", "VR-Video Live Event", new Vector2(0f, 62f), new Vector2(1760f, 110f), Color.white, 72, 30, FontStyle.Bold);
-            CreateBrandingLegacyText(canvasObj.transform, "EventTickerText", "#VRVideo  |  Pose Inside & Snap a Photo!", new Vector2(0f, -72f), new Vector2(1760f, 84f), new Color(0.46f, 0.94f, 0.86f, 1f), 46, 22, FontStyle.Normal);
+            CreateBrandingLegacyText(canvasObj.transform, "EventTitleText", "VR-Video Live Event", new Vector2(0f, 56f), new Vector2(1700f, 104f), Color.white, 70, 30, FontStyle.Bold);
+            CreateBrandingLegacyText(canvasObj.transform, "EventTickerText", "#VRVideo  |  Pose Inside & Snap a Photo!", new Vector2(0f, -66f), new Vector2(1700f, 80f), new Color(0.46f, 0.94f, 0.86f, 1f), 44, 22, FontStyle.Normal);
             return root;
         }
 
@@ -3680,21 +3709,18 @@ namespace VRVideo.Editor
         public static GameObject CreateEventBrandConfettiDropPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_ConfettiDrop");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Brand-Drop Confetti Cannon");
 
-            AddModStyledBox(root.transform, "Cannon_TrussBar", new Vector3(0.0f, 0.0f, 0.0f), new Vector3(2.40f, 0.12f, 0.14f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            AddBrandingCylinder(root.transform, "Cannon_NozzleL", new Vector3(-0.85f, -0.10f, 0.0f), new Vector3(0.18f, 0.09f, 0.18f), pbr["VRV_Mat_SatinBrass"], false);
-            AddBrandingCylinder(root.transform, "Cannon_NozzleR", new Vector3(0.85f, -0.10f, 0.0f), new Vector3(0.18f, 0.09f, 0.18f), pbr["VRV_Mat_SatinBrass"], false);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_EmitterBar", new Vector3(0.0f, -0.07f, -0.075f), new Vector3(2.24f, 0.016f, 0.016f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_EmitterBack", new Vector3(0.0f, -0.07f, 0.075f), new Vector3(2.24f, 0.016f, 0.016f), pbr["VRV_Mat_EmissiveMagenta"]);
+            GameObject cannonObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_ConfettiCannon", root.transform, Vector3.zero, Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(cannonObj);
 
             GameObject emitterGo = new GameObject("BrandDropEmitter_Main");
             emitterGo.transform.SetParent(root.transform, false);
-            emitterGo.transform.localPosition = new Vector3(0.0f, -0.18f, 0.0f);
+            emitterGo.transform.localPosition = new Vector3(0.0f, -0.34f, 0.0f);
             emitterGo.transform.localRotation = Quaternion.Euler(90.0f, 0.0f, 0.0f);
 
             ParticleSystem ps = emitterGo.AddComponent<ParticleSystem>();
@@ -3755,11 +3781,14 @@ namespace VRVideo.Editor
         public static GameObject CreateEventBrandLedTickerRingPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_LedTickerRing");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create 360 LED Ticker Ring");
+
+            GameObject housingObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_LedTickerHousing", root.transform, Vector3.zero, Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(housingObj);
 
             GameObject ringMeshGo = new GameObject("LedTicker_RingMesh");
             ringMeshGo.transform.SetParent(root.transform, false);
@@ -3769,22 +3798,6 @@ namespace VRVideo.Editor
             mr.sharedMaterial = brand.BrandingLedTickerMat;
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
-
-            const int bezelSegs = 12;
-            const float ringR = 2.52f;
-            float segLen = (2.0f * Mathf.PI * ringR / bezelSegs) + 0.04f;
-            for (int i = 0; i < bezelSegs; i++)
-            {
-                float ang = i * (360.0f / bezelSegs);
-                float rad = ang * Mathf.Deg2Rad;
-                Vector3 basePos = new Vector3(Mathf.Sin(rad) * ringR, 0.0f, Mathf.Cos(rad) * ringR);
-                Quaternion rot = Quaternion.Euler(0.0f, ang, 0.0f);
-
-                Renderer topA = AddBrandingEmissiveTrim(root.transform, "NeonColorA_RingTop_" + i, basePos + new Vector3(0.0f, 0.255f, 0.0f), new Vector3(segLen, 0.022f, 0.055f), pbr["VRV_Mat_EmissiveCyan"]);
-                topA.transform.localRotation = rot;
-                Renderer botB = AddBrandingEmissiveTrim(root.transform, "NeonColorB_RingBot_" + i, basePos + new Vector3(0.0f, -0.255f, 0.0f), new Vector3(segLen, 0.022f, 0.055f), pbr["VRV_Mat_EmissiveMagenta"]);
-                botB.transform.localRotation = rot;
-            }
             return root;
         }
 
@@ -3792,30 +3805,26 @@ namespace VRVideo.Editor
         public static GameObject CreateEventBrandFestivalFlagPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_FestivalFlag");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Waving Festival Flag");
 
-            AddBrandingCylinder(root.transform, "Flag_BasePlinth", new Vector3(0.0f, 0.05f, 0.0f), new Vector3(0.56f, 0.05f, 0.56f), pbr["VRV_Mat_AnodizedDark"], true);
-            AddBrandingCylinder(root.transform, "Flag_Mast", new Vector3(0.0f, 1.82f, 0.0f), new Vector3(0.065f, 1.80f, 0.065f), pbr["VRV_Mat_BrushedTitanium"], true);
-            AddBrandingCylinder(root.transform, "Flag_Finial", new Vector3(0.0f, 3.66f, 0.0f), new Vector3(0.11f, 0.06f, 0.11f), pbr["VRV_Mat_SatinBrass"], false);
-            AddModStyledBox(root.transform, "Flag_Crossbar", new Vector3(0.56f, 3.48f, 0.0f), new Vector3(1.18f, 0.045f, 0.045f), pbr["VRV_Mat_AnodizedDark"], false, false);
+            GameObject poleObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_FestivalFlagPole", root.transform, Vector3.zero, Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(poleObj);
+            AddTargetedBoxCollider(root.transform, "FlagPole_Collider", new Vector3(0.0f, 1.80f, 0.0f), new Vector3(0.36f, 3.60f, 0.36f));
 
             GameObject clothGo = new GameObject("ClothFlag_Fabric");
             clothGo.transform.SetParent(root.transform, false);
-            clothGo.transform.localPosition = new Vector3(0.59f, 2.38f, 0.0f);
-            clothGo.transform.localScale = new Vector3(1.08f, 2.14f, 1.0f);
+            clothGo.transform.localPosition = new Vector3(0.0f, 2.29f, -0.06f);
+            clothGo.transform.localScale = new Vector3(1.18f, 2.26f, 1.0f);
             MeshFilter mf = clothGo.AddComponent<MeshFilter>();
             mf.sharedMesh = brand.ClothFlagMesh;
             MeshRenderer mr = clothGo.AddComponent<MeshRenderer>();
             mr.sharedMaterial = brand.BrandingClothMat;
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
-
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_CrossbarStrip", new Vector3(0.56f, 3.51f, -0.026f), new Vector3(1.12f, 0.014f, 0.014f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_BaseGlow", new Vector3(0.0f, 0.11f, 0.0f), new Vector3(0.42f, 0.016f, 0.42f), pbr["VRV_Mat_EmissiveMagenta"]);
             return root;
         }
 
@@ -3823,43 +3832,36 @@ namespace VRVideo.Editor
         public static GameObject CreateEventBrandWelcomeArchPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_WelcomeArch");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Welcome Arch");
 
-            // 4.40m clear walkable center opening (colliders strictly on left/right columns!)
-            AddModStyledBox(root.transform, "Arch_PlinthL", new Vector3(-2.45f, 0.08f, 0.0f), new Vector3(0.76f, 0.16f, 0.76f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Arch_PlinthR", new Vector3(2.45f, 0.08f, 0.0f), new Vector3(0.76f, 0.16f, 0.76f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Arch_PillarL", new Vector3(-2.45f, 1.85f, 0.0f), new Vector3(0.56f, 3.40f, 0.56f), pbr["VRV_Mat_MatteChassis"], true, false);
-            AddModStyledBox(root.transform, "Arch_PillarR", new Vector3(2.45f, 1.85f, 0.0f), new Vector3(0.56f, 3.40f, 0.56f), pbr["VRV_Mat_MatteChassis"], true, false);
-            AddModStyledBox(root.transform, "Arch_HeaderBeam", new Vector3(0.0f, 3.68f, 0.0f), new Vector3(5.68f, 0.98f, 0.58f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            AddModStyledBox(root.transform, "Arch_BrassCrown", new Vector3(0.0f, 4.20f, 0.0f), new Vector3(5.80f, 0.08f, 0.64f), pbr["VRV_Mat_SatinBrass"], false, false);
+            // 4.10m clear walkable center opening (colliders strictly on left/right columns!)
+            GameObject archObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_WelcomeArch", root.transform, Vector3.zero, Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(archObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_ArchHeader", new Vector3(0.0f, 3.74f, -0.298f), Quaternion.identity, new Vector2(4.40f, 0.74f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_PillarL", new Vector3(-2.45f, 2.25f, -0.288f), Quaternion.identity, new Vector2(0.46f, 0.46f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_PillarR", new Vector3(2.45f, 2.25f, -0.288f), Quaternion.identity, new Vector2(0.46f, 0.46f), brand.BrandingSurfaceMat);
+            AddTargetedBoxCollider(root.transform, "Arch_PillarL_Col", new Vector3(-2.38f, 1.78f, 0.0f), new Vector3(0.72f, 3.56f, 0.72f));
+            AddTargetedBoxCollider(root.transform, "Arch_PillarR_Col", new Vector3(2.38f, 1.78f, 0.0f), new Vector3(0.72f, 3.56f, 0.72f));
 
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_ArchTop", new Vector3(0.0f, 4.14f, -0.305f), new Vector3(5.52f, 0.026f, 0.024f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_PillarL", new Vector3(-2.16f, 1.72f, -0.285f), new Vector3(0.024f, 3.10f, 0.024f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_ArchBot", new Vector3(0.0f, 3.21f, -0.305f), new Vector3(5.52f, 0.026f, 0.024f), pbr["VRV_Mat_EmissiveMagenta"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_PillarR", new Vector3(2.16f, 1.72f, -0.285f), new Vector3(0.024f, 3.10f, 0.024f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_ArchHeader", new Vector3(0.0f, 3.74f, -0.288f), Quaternion.identity, new Vector2(4.40f, 0.74f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_PillarL", new Vector3(-2.38f, 2.08f, -0.296f), Quaternion.identity, new Vector2(0.46f, 0.46f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_PillarR", new Vector3(2.38f, 2.08f, -0.296f), Quaternion.identity, new Vector2(0.46f, 0.46f), brand.BrandingSurfaceMat);
 
-            // Archway Event Title / Ticker strip
             GameObject archCanvas = new GameObject("WelcomeArchCanvas");
             archCanvas.transform.SetParent(root.transform, false);
-            archCanvas.transform.localPosition = new Vector3(0.0f, 3.28f, -0.304f);
+            archCanvas.transform.localPosition = new Vector3(0.0f, 3.26f, -0.298f);
             archCanvas.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
             Canvas c = archCanvas.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
-            archCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(4200f, 210f);
+            archCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(4200f, 200f);
             Image archBg = archCanvas.AddComponent<Image>();
             archBg.color = new Color(0.04f, 0.06f, 0.11f, 0.94f);
-            CreateBrandingLegacyText(archCanvas.transform, "EventTitleText", "WELCOME TO VR-VIDEO LIVE", new Vector2(0f, 46f), new Vector2(4000f, 96f), Color.white, 74, 30, FontStyle.Bold);
-            CreateBrandingLegacyText(archCanvas.transform, "EventTickerText", "Enjoy the Show  |  Scan Web Remote QR to Customize!", new Vector2(0f, -54f), new Vector2(4000f, 70f), new Color(0.46f, 0.94f, 0.86f, 1f), 46, 22, FontStyle.Normal);
+            CreateBrandingLegacyText(archCanvas.transform, "EventTitleText", "WELCOME TO VR-VIDEO LIVE", new Vector2(0f, 44f), new Vector2(4000f, 92f), Color.white, 72, 30, FontStyle.Bold);
+            CreateBrandingLegacyText(archCanvas.transform, "EventTickerText", "Enjoy the Show  |  Scan Web Remote QR to Customize!", new Vector2(0f, -52f), new Vector2(4000f, 68f), new Color(0.46f, 0.94f, 0.86f, 1f), 44, 22, FontStyle.Normal);
 
-            // Optional Auto-Fade Welcome Toast HUD (starts SetActive(false) -> 0 idle GPU cost; wired to driver.welcomeToastRoot / welcomeToastCanvasGroup!)
+            // Optional Auto-Fade Welcome Toast HUD (starts SetActive(false) -> 0 idle GPU cost)
             GameObject toastHud = new GameObject("WelcomeToast_HUD");
             toastHud.transform.SetParent(root.transform, false);
             toastHud.transform.localPosition = new Vector3(0.0f, 2.05f, -0.35f);
@@ -3883,7 +3885,6 @@ namespace VRVideo.Editor
         public static GameObject CreateEventBrandMerchGlowstickPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_MerchGlowstick");
@@ -3895,8 +3896,8 @@ namespace VRVideo.Editor
 
             BoxCollider col = root.AddComponent<BoxCollider>();
             col.isTrigger = false;
-            col.center = new Vector3(0.0f, 0.15f, 0.0f);
-            col.size = new Vector3(0.055f, 0.34f, 0.055f);
+            col.center = new Vector3(0.0f, 0.18f, 0.0f);
+            col.size = new Vector3(0.06f, 0.38f, 0.06f);
 
             VRCPickup pickup = root.AddComponent<VRCPickup>();
             pickup.pickupable = true;
@@ -3904,15 +3905,12 @@ namespace VRVideo.Editor
             pickup.orientation = VRC_Pickup.PickupOrientation.Grip;
             pickup.InteractionText = "Grab Event Glowstick";
 
-            AddBrandingCylinder(root.transform, "Glowstick_Handle", new Vector3(0.0f, 0.055f, 0.0f), new Vector3(0.036f, 0.055f, 0.036f), pbr["VRV_Mat_MatteChassis"], false);
-            AddBrandingCylinder(root.transform, "Glowstick_BrassCollar", new Vector3(0.0f, 0.115f, 0.0f), new Vector3(0.044f, 0.012f, 0.044f), pbr["VRV_Mat_SatinBrass"], false);
-            GameObject shaft = AddBrandingCylinder(root.transform, "MerchAccent_GlowShaft", new Vector3(0.0f, 0.215f, 0.0f), new Vector3(0.030f, 0.095f, 0.030f), pbr["VRV_Mat_EmissiveCyan"], false);
-            DisableShadows(shaft);
-            GameObject tip = AddBrandingCylinder(root.transform, "NeonColorB_TipCap", new Vector3(0.0f, 0.312f, 0.0f), new Vector3(0.032f, 0.012f, 0.032f), pbr["VRV_Mat_EmissiveMagenta"], false);
-            DisableShadows(tip);
+            GameObject wandObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_MerchGlowstick", root.transform, Vector3.zero, Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(wandObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "MerchLogo_CollarFront", new Vector3(0.0f, 0.145f, -0.025f), Quaternion.identity, new Vector2(0.048f, 0.048f), brand.BrandingCutoutMat);
-            CreateBrandingSurfaceQuad(root.transform, "MerchLogo_CollarBack", new Vector3(0.0f, 0.145f, 0.025f), Quaternion.Euler(0.0f, 180.0f, 0.0f), new Vector2(0.048f, 0.048f), brand.BrandingCutoutMat);
+            CreateBrandingSurfaceQuad(root.transform, "MerchLogo_CollarFront", new Vector3(0.0f, 0.142f, -0.029f), Quaternion.identity, new Vector2(0.044f, 0.044f), brand.BrandingCutoutMat);
+            CreateBrandingSurfaceQuad(root.transform, "MerchLogo_CollarBack", new Vector3(0.0f, 0.142f, 0.029f), Quaternion.Euler(0.0f, 180.0f, 0.0f), new Vector2(0.044f, 0.044f), brand.BrandingCutoutMat);
             return root;
         }
 
@@ -3920,34 +3918,30 @@ namespace VRVideo.Editor
         public static GameObject CreateEventBrandStandingInfoTotemPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_EventBrand_StandingInfoTotem");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Standing Info Totem");
 
-            AddModStyledBox(root.transform, "Totem_Plinth", new Vector3(0.0f, 0.05f, 0.0f), new Vector3(1.12f, 0.10f, 0.52f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Totem_Chassis", new Vector3(0.0f, 1.12f, 0.0f), new Vector3(0.96f, 2.06f, 0.18f), pbr["VRV_Mat_MatteChassis"], true, false);
-            AddModStyledBox(root.transform, "Totem_TopCap", new Vector3(0.0f, 2.17f, 0.0f), new Vector3(1.02f, 0.05f, 0.22f), pbr["VRV_Mat_SatinBrass"], false, false);
+            GameObject totemObj = InstantiateModelWithSharedPbr(
+                "VRV_Brand_StandingTotem", root.transform, Vector3.zero, Vector3.zero, dir, true);
+            ConfigureSculptedEmissiveShadows(totemObj);
 
             // Double-sided Poster / Lineup / Rules & QR / 4-Slide Carousel surfaces
-            CreateBrandingSurfaceQuad(root.transform, "PosterMesh_TotemFront", new Vector3(0.0f, 1.24f, -0.095f), Quaternion.identity, new Vector2(0.84f, 1.32f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "PosterMesh_TotemBack", new Vector3(0.0f, 1.24f, 0.095f), Quaternion.Euler(0.0f, 180.0f, 0.0f), new Vector2(0.84f, 1.32f), brand.BrandingSurfaceMat);
-
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_RailL", new Vector3(-0.49f, 1.12f, 0.0f), new Vector3(0.020f, 2.02f, 0.20f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_RailR", new Vector3(0.49f, 1.12f, 0.0f), new Vector3(0.020f, 2.02f, 0.20f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "PosterMesh_TotemFront", new Vector3(0.0f, 1.52f, -0.108f), Quaternion.identity, new Vector2(0.84f, 1.32f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "PosterMesh_TotemBack", new Vector3(0.0f, 1.52f, 0.108f), Quaternion.Euler(0.0f, 180.0f, 0.0f), new Vector2(0.84f, 1.32f), brand.BrandingSurfaceMat);
 
             GameObject canvasObj = new GameObject("TotemFooterCanvas");
             canvasObj.transform.SetParent(root.transform, false);
-            canvasObj.transform.localPosition = new Vector3(0.0f, 0.34f, -0.096f);
+            canvasObj.transform.localPosition = new Vector3(0.0f, 0.40f, -0.114f);
             canvasObj.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
             Canvas c = canvasObj.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
-            canvasObj.GetComponent<RectTransform>().sizeDelta = new Vector2(840f, 340f);
+            canvasObj.GetComponent<RectTransform>().sizeDelta = new Vector2(840f, 320f);
             Image bg = canvasObj.AddComponent<Image>();
             bg.color = new Color(0.045f, 0.065f, 0.115f, 0.96f);
-            CreateBrandingLegacyText(canvasObj.transform, "EventTitleText", "LINEUP & INFO", new Vector2(0f, 68f), new Vector2(780f, 110f), Color.white, 56, 22, FontStyle.Bold);
-            CreateBrandingLegacyText(canvasObj.transform, "EventTickerText", "Live Schedule, Rules & Web-Remote QR", new Vector2(0f, -64f), new Vector2(780f, 110f), new Color(0.46f, 0.94f, 0.86f, 1f), 34, 16, FontStyle.Normal);
+            CreateBrandingLegacyText(canvasObj.transform, "EventTitleText", "LINEUP & INFO", new Vector2(0f, 64f), new Vector2(780f, 106f), Color.white, 56, 22, FontStyle.Bold);
+            CreateBrandingLegacyText(canvasObj.transform, "EventTickerText", "Live Schedule, Rules & Web-Remote QR", new Vector2(0f, -60f), new Vector2(780f, 106f), new Color(0.46f, 0.94f, 0.86f, 1f), 34, 16, FontStyle.Normal);
             return root;
         }
 
@@ -3955,30 +3949,17 @@ namespace VRVideo.Editor
         public static GameObject CreateVenueDjBoothBrandedPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_Venue_DjBooth_Branded");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Branded DJ Booth");
 
-            AddModStyledBox(root.transform, "Booth_Plinth", new Vector3(0.0f, 0.04f, 0.0f), new Vector3(2.48f, 0.08f, 0.98f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "WorldSkin_BoothFront", new Vector3(0.0f, 0.58f, -0.34f), new Vector3(2.38f, 1.02f, 0.22f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "WorldSkin_BoothWingL", new Vector3(-1.14f, 0.58f, 0.04f), new Vector3(0.14f, 1.02f, 0.86f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "WorldSkin_BoothWingR", new Vector3(1.14f, 0.58f, 0.04f), new Vector3(0.14f, 1.02f, 0.86f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "Booth_TopDeck", new Vector3(0.0f, 1.08f, 0.02f), new Vector3(2.46f, 0.06f, 0.92f), pbr["VRV_Mat_WalnutWood"], true, false);
+            GameObject boothObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_BrandedDjBooth", root.transform, Vector3.zero, Vector3.zero, dir, true, CreateBrandTintOverrides(brand));
+            ConfigureSculptedEmissiveShadows(boothObj);
 
-            // Stylized CDJ + Mixer deck props on top surface
-            AddModStyledBox(root.transform, "DeckProp_CDJ_L", new Vector3(-0.62f, 1.135f, 0.04f), new Vector3(0.36f, 0.05f, 0.42f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            AddModStyledBox(root.transform, "DeckProp_Mixer", new Vector3(0.0f, 1.14f, 0.04f), new Vector3(0.42f, 0.06f, 0.44f), pbr["VRV_Mat_MatteChassis"], false, false);
-            AddModStyledBox(root.transform, "DeckProp_CDJ_R", new Vector3(0.62f, 1.135f, 0.04f), new Vector3(0.36f, 0.05f, 0.42f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            AddBrandingCylinder(root.transform, "DeckProp_JogL", new Vector3(-0.62f, 1.168f, 0.08f), new Vector3(0.22f, 0.012f, 0.22f), pbr["VRV_Mat_BrushedTitanium"], false);
-            AddBrandingCylinder(root.transform, "DeckProp_JogR", new Vector3(0.62f, 1.168f, 0.08f), new Vector3(0.22f, 0.012f, 0.22f), pbr["VRV_Mat_BrushedTitanium"], false);
-
-            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_DjFront", new Vector3(0.0f, 0.58f, -0.456f), Quaternion.identity, new Vector2(2.08f, 0.74f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "CutoutLogo_DjFront", new Vector3(0.0f, 0.62f, -0.495f), Quaternion.identity, new Vector2(0.58f, 0.58f), brand.BrandingCutoutMat);
-
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_TopEdge", new Vector3(0.0f, 1.04f, -0.462f), new Vector3(2.38f, 0.022f, 0.022f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_PlinthGlow", new Vector3(0.0f, 0.09f, -0.462f), new Vector3(2.38f, 0.022f, 0.022f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_DjFront", new Vector3(0.0f, 0.58f, -0.472f), Quaternion.identity, new Vector2(2.08f, 0.68f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "CutoutLogo_DjFront", new Vector3(0.0f, 0.60f, -0.502f), Quaternion.identity, new Vector2(0.54f, 0.54f), brand.BrandingCutoutMat);
             return root;
         }
 
@@ -3986,27 +3967,16 @@ namespace VRVideo.Editor
         public static GameObject CreateVenueBrandedBarCounterPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_Venue_BrandedBarCounter");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Branded Bar Counter");
 
-            AddModStyledBox(root.transform, "Bar_Plinth", new Vector3(0.0f, 0.04f, 0.0f), new Vector3(3.26f, 0.08f, 0.86f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "WorldSkin_BarBody", new Vector3(0.0f, 0.56f, 0.02f), new Vector3(3.14f, 0.98f, 0.68f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "Bar_CounterTop", new Vector3(0.0f, 1.08f, -0.04f), new Vector3(3.32f, 0.065f, 0.90f), pbr["VRV_Mat_WalnutWood"], true, false);
-            AddModStyledBox(root.transform, "Bar_BrassFootRail", new Vector3(0.0f, 0.18f, -0.44f), new Vector3(3.04f, 0.036f, 0.036f), pbr["VRV_Mat_SatinBrass"], false, false);
+            GameObject barObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_BrandedBarCounter", root.transform, Vector3.zero, Vector3.zero, dir, true, CreateBrandTintOverrides(brand));
+            ConfigureSculptedEmissiveShadows(barObj);
 
-            // Backlit group logo plaque centered on bar front
-            AddModStyledBox(root.transform, "LogoPlaque_Rim", new Vector3(0.0f, 0.58f, -0.335f), new Vector3(0.64f, 0.64f, 0.028f), pbr["VRV_Mat_SatinBrass"], false, false);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_BarFront", new Vector3(0.0f, 0.58f, -0.354f), Quaternion.identity, new Vector2(0.56f, 0.56f), brand.BrandingSurfaceMat);
-
-            // Merch dock spots on bar top
-            AddBrandingCylinder(root.transform, "MerchDock_Left", new Vector3(-1.12f, 1.116f, -0.14f), new Vector3(0.22f, 0.008f, 0.22f), pbr["VRV_Mat_SatinBrass"], false);
-            AddBrandingCylinder(root.transform, "MerchDock_Right", new Vector3(1.12f, 1.116f, -0.14f), new Vector3(0.22f, 0.008f, 0.22f), pbr["VRV_Mat_SatinBrass"], false);
-
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_UnderCounter", new Vector3(0.0f, 1.035f, -0.44f), new Vector3(3.22f, 0.020f, 0.020f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_FootGlow", new Vector3(0.0f, 0.09f, -0.34f), new Vector3(3.16f, 0.018f, 0.020f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_BarFront", new Vector3(0.0f, 0.58f, -0.402f), Quaternion.identity, new Vector2(0.64f, 0.64f), brand.BrandingSurfaceMat);
             return root;
         }
 
@@ -4045,20 +4015,22 @@ namespace VRVideo.Editor
             }
             hook.houseLights = lights;
 
-            // Emissive sconce trims smoothly dimmed during video playback
-            Renderer sconceL = AddBrandingEmissiveTrim(root.transform, "NeonColorA_HouseSconceL", new Vector3(-3.6f, 2.8f, 0.0f), new Vector3(0.06f, 0.90f, 0.06f), pbr["VRV_Mat_EmissiveCyan"]);
-            Renderer sconceR = AddBrandingEmissiveTrim(root.transform, "NeonColorB_HouseSconceR", new Vector3(3.6f, 2.8f, 0.0f), new Vector3(0.06f, 0.90f, 0.06f), pbr["VRV_Mat_EmissiveMagenta"]);
+            // Sculpted theatrical proscenium pelmet header + motorized track + 4 proscenium downlights
+            GameObject valanceObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_CurtainValanceRig", root.transform, new Vector3(0.0f, 4.52f, 0.0f), Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(valanceObj);
+
+            Renderer sconceL = AddBrandingEmissiveTrim(root.transform, "NeonColorA_HouseSconceL", new Vector3(-3.72f, 2.75f, 0.0f), new Vector3(0.055f, 0.92f, 0.055f), pbr["VRV_Mat_EmissiveCyan"]);
+            Renderer sconceR = AddBrandingEmissiveTrim(root.transform, "NeonColorB_HouseSconceR", new Vector3(3.72f, 2.75f, 0.0f), new Vector3(0.055f, 0.92f, 0.055f), pbr["VRV_Mat_EmissiveMagenta"]);
             hook.houseEmissiveRenderers = new Renderer[] { sconceL, sconceR };
 
-            // Waving Branded Stage Curtains (Left & Right) + overhead curtain rail
-            AddModStyledBox(root.transform, "Curtain_TopRail", new Vector3(0.0f, 4.55f, 0.0f), new Vector3(7.60f, 0.09f, 0.12f), pbr["VRV_Mat_AnodizedDark"], false, false);
             float[] curtainXs = new float[] { -2.85f, 2.85f };
             string[] curtainNames = new string[] { "ClothCurtain_Left", "ClothCurtain_Right" };
             for (int i = 0; i < 2; i++)
             {
                 GameObject cGo = new GameObject(curtainNames[i]);
                 cGo.transform.SetParent(root.transform, false);
-                cGo.transform.localPosition = new Vector3(curtainXs[i], 2.35f, 0.0f);
+                cGo.transform.localPosition = new Vector3(curtainXs[i], 2.30f, 0.0f);
                 cGo.transform.localScale = new Vector3(1.85f, 4.35f, 1.0f);
                 MeshFilter mf = cGo.AddComponent<MeshFilter>();
                 mf.sharedMesh = brand.ClothFlagMesh;
@@ -4097,36 +4069,31 @@ namespace VRVideo.Editor
         public static GameObject CreateVenueVipLoungeSofaPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_Venue_VipLoungeSofa");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create VIP Lounge Sofa");
 
-            AddModStyledBox(root.transform, "Sofa_Plinth", new Vector3(0.0f, 0.06f, 0.0f), new Vector3(2.38f, 0.12f, 0.88f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "WorldSkin_SeatCushion", new Vector3(0.0f, 0.28f, -0.04f), new Vector3(2.14f, 0.30f, 0.78f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "WorldSkin_Backrest", new Vector3(0.0f, 0.62f, 0.32f), new Vector3(2.36f, 0.56f, 0.22f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "WorldSkin_ArmL", new Vector3(-1.11f, 0.44f, 0.0f), new Vector3(0.18f, 0.44f, 0.86f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "WorldSkin_ArmR", new Vector3(1.11f, 0.44f, 0.0f), new Vector3(0.18f, 0.44f, 0.86f), brand.BrandTintSurfaceMat, true, false);
+            GameObject sofaObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_VipLoungeSofa", root.transform, Vector3.zero, Vector3.zero, dir, true, CreateBrandTintOverrides(brand));
+            ConfigureSculptedEmissiveShadows(sofaObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_SofaCenter", new Vector3(0.0f, 0.68f, 0.205f), Quaternion.identity, new Vector2(0.28f, 0.28f), brand.BrandingSurfaceMat);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_PlinthFront", new Vector3(0.0f, 0.07f, -0.445f), new Vector3(2.32f, 0.018f, 0.018f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_BackAccent", new Vector3(0.0f, 0.90f, 0.32f), new Vector3(2.26f, 0.018f, 0.018f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_SofaCenter", new Vector3(0.0f, 0.69f, 0.156f), Quaternion.Euler(12.0f, 0.0f, 0.0f), new Vector2(0.26f, 0.26f), brand.BrandingSurfaceMat);
 
-            // 3 VRChat VRCStation seats cleanly spaced along the sofa facing -Z
-            float[] seatXs = new float[] { -0.68f, 0.0f, 0.68f };
+            // 3 VRChat VRCStation seats cleanly aligned with the 3 plush sculpted cushions facing -Z
+            float[] seatXs = new float[] { -0.78f, 0.0f, 0.78f };
             string[] seatNames = new string[] { "VipSeat_Left", "VipSeat_Center", "VipSeat_Right" };
             for (int i = 0; i < seatXs.Length; i++)
             {
                 GameObject seatGo = new GameObject(seatNames[i]);
                 seatGo.transform.SetParent(root.transform, false);
-                seatGo.transform.localPosition = new Vector3(seatXs[i], 0.42f, -0.05f);
+                seatGo.transform.localPosition = new Vector3(seatXs[i], 0.45f, -0.06f);
                 seatGo.transform.localRotation = Quaternion.Euler(0.0f, 180.0f, 0.0f);
 
                 BoxCollider seatCol = seatGo.AddComponent<BoxCollider>();
                 seatCol.isTrigger = true;
                 seatCol.center = new Vector3(0.0f, 0.12f, 0.0f);
-                seatCol.size = new Vector3(0.62f, 0.42f, 0.62f);
+                seatCol.size = new Vector3(0.70f, 0.42f, 0.66f);
 
                 GameObject enterPt = new GameObject("EnterPoint");
                 enterPt.transform.SetParent(seatGo.transform, false);
@@ -4135,7 +4102,7 @@ namespace VRVideo.Editor
 
                 GameObject exitPt = new GameObject("ExitPoint");
                 exitPt.transform.SetParent(seatGo.transform, false);
-                exitPt.transform.localPosition = new Vector3(0.0f, -0.42f, 0.78f);
+                exitPt.transform.localPosition = new Vector3(0.0f, -0.45f, 0.80f);
                 exitPt.transform.localRotation = Quaternion.identity;
 
                 VRC.SDK3.Components.VRCStation station = seatGo.AddComponent<VRC.SDK3.Components.VRCStation>();
@@ -4157,27 +4124,16 @@ namespace VRVideo.Editor
             GameObject root = new GameObject("VRVideo_Venue_CocktailTable_QR");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Illuminated Cocktail Table");
 
-            AddBrandingCylinder(root.transform, "Table_Base", new Vector3(0.0f, 0.03f, 0.0f), new Vector3(0.54f, 0.03f, 0.54f), pbr["VRV_Mat_AnodizedDark"], true);
-            AddBrandingCylinder(root.transform, "WorldSkin_ColumnWrap", new Vector3(0.0f, 0.52f, 0.0f), new Vector3(0.11f, 0.48f, 0.11f), brand.BrandTintSurfaceMat, true);
-            AddBrandingCylinder(root.transform, "Table_TopDisk", new Vector3(0.0f, 1.02f, 0.0f), new Vector3(0.76f, 0.025f, 0.76f), pbr["VRV_Mat_AnodizedDark"], true);
+            GameObject tableObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_CocktailTable", root.transform, Vector3.zero, Vector3.zero, dir, true, CreateBrandTintOverrides(brand));
+            ConfigureSculptedEmissiveShadows(tableObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_Tabletop", new Vector3(0.0f, 1.048f, 0.0f), Quaternion.Euler(90.0f, 0.0f, 0.0f), new Vector2(0.54f, 0.54f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_Tabletop", new Vector3(0.0f, 1.044f, 0.0f), Quaternion.Euler(90.0f, 0.0f, 0.0f), new Vector2(0.54f, 0.54f), brand.BrandingSurfaceMat);
 
-            // Mini angled tabletop QR / Rules placard
-            GameObject placard = AddModStyledBox(root.transform, "QrPlacard_Stand", new Vector3(0.0f, 1.17f, 0.18f), new Vector3(0.22f, 0.26f, 0.018f), pbr["VRV_Mat_SatinBrass"], false, false);
+            // Mini angled satin-brass tabletop QR / Rules placard
+            GameObject placard = AddModStyledBox(root.transform, "QrPlacard_Stand", new Vector3(0.0f, 1.18f, 0.20f), new Vector3(0.22f, 0.26f, 0.016f), pbr["VRV_Mat_SatinBrass"], false, false);
             placard.transform.localRotation = Quaternion.Euler(14.0f, 0.0f, 0.0f);
-            CreateBrandingSurfaceQuad(placard.transform, "PosterMesh_QrCard", new Vector3(0.0f, 0.0f, -0.012f), Quaternion.identity, new Vector2(0.20f, 0.24f), brand.BrandingSurfaceMat);
-
-            const int rimSegs = 8;
-            for (int i = 0; i < rimSegs; i++)
-            {
-                float ang = i * (360.0f / rimSegs);
-                float rad = ang * Mathf.Deg2Rad;
-                Renderer topRim = AddBrandingEmissiveTrim(root.transform, "NeonColorA_TableRim_" + i, new Vector3(Mathf.Sin(rad) * 0.385f, 1.02f, Mathf.Cos(rad) * 0.385f), new Vector3(0.295f, 0.018f, 0.014f), pbr["VRV_Mat_EmissiveCyan"]);
-                topRim.transform.localRotation = Quaternion.Euler(0.0f, ang, 0.0f);
-                Renderer botRim = AddBrandingEmissiveTrim(root.transform, "NeonColorB_BaseRim_" + i, new Vector3(Mathf.Sin(rad) * 0.275f, 0.062f, Mathf.Cos(rad) * 0.275f), new Vector3(0.21f, 0.012f, 0.012f), pbr["VRV_Mat_EmissiveMagenta"]);
-                botRim.transform.localRotation = Quaternion.Euler(0.0f, ang, 0.0f);
-            }
+            CreateBrandingSurfaceQuad(placard.transform, "PosterMesh_QrCard", new Vector3(0.0f, 0.0f, -0.010f), Quaternion.identity, new Vector2(0.20f, 0.24f), brand.BrandingSurfaceMat);
             return root;
         }
 
@@ -4185,7 +4141,6 @@ namespace VRVideo.Editor
         public static GameObject CreateVenueVipVelvetRopePrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_Venue_VipVelvetRope");
@@ -4193,42 +4148,14 @@ namespace VRVideo.Editor
 
             BoxCollider barrierCol = root.AddComponent<BoxCollider>();
             barrierCol.center = new Vector3(0.0f, 0.50f, 0.0f);
-            barrierCol.size = new Vector3(2.04f, 1.00f, 0.28f);
+            barrierCol.size = new Vector3(2.36f, 1.00f, 0.34f);
 
-            float[] postXs = new float[] { -0.95f, 0.95f };
-            for (int i = 0; i < 2; i++)
-            {
-                string side = i == 0 ? "L" : "R";
-                AddBrandingCylinder(root.transform, "Stanchion_Base_" + side, new Vector3(postXs[i], 0.025f, 0.0f), new Vector3(0.32f, 0.025f, 0.32f), pbr["VRV_Mat_AnodizedDark"], false);
-                AddBrandingCylinder(root.transform, "Stanchion_Post_" + side, new Vector3(postXs[i], 0.48f, 0.0f), new Vector3(0.055f, 0.45f, 0.055f), pbr["VRV_Mat_SatinBrass"], false);
-                AddBrandingCylinder(root.transform, "Stanchion_Crown_" + side, new Vector3(postXs[i], 0.95f, 0.0f), new Vector3(0.095f, 0.04f, 0.095f), pbr["VRV_Mat_SatinBrass"], false);
-            }
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_PostRingL", new Vector3(-0.95f, 0.89f, 0.0f), new Vector3(0.072f, 0.016f, 0.072f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_PostRingR", new Vector3(0.95f, 0.89f, 0.0f), new Vector3(0.072f, 0.016f, 0.072f), pbr["VRV_Mat_EmissiveMagenta"]);
+            GameObject ropeObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_VipVelvetRope", root.transform, Vector3.zero, Vector3.zero, dir, false, CreateBrandTintOverrides(brand));
+            ConfigureSculptedEmissiveShadows(ropeObj);
 
-            // 5-segment gently sagging branded velvet rope
-            const int ropeSegs = 5;
-            for (int i = 0; i < ropeSegs; i++)
-            {
-                float t0 = i / (float)ropeSegs;
-                float t1 = (i + 1) / (float)ropeSegs;
-                float x0 = Mathf.Lerp(-0.92f, 0.92f, t0);
-                float x1 = Mathf.Lerp(-0.92f, 0.92f, t1);
-                float y0 = 0.86f - Mathf.Sin(t0 * Mathf.PI) * 0.24f;
-                float y1 = 0.86f - Mathf.Sin(t1 * Mathf.PI) * 0.24f;
-                Vector3 p0 = new Vector3(x0, y0, 0.0f);
-                Vector3 p1 = new Vector3(x1, y1, 0.0f);
-                Vector3 mid = (p0 + p1) * 0.5f;
-                Vector3 diff = p1 - p0;
-                float len = diff.magnitude;
-                GameObject seg = AddModStyledBox(root.transform, "WorldSkin_VelvetRope_" + i, mid, new Vector3(len + 0.02f, 0.042f, 0.042f), brand.BrandTintSurfaceMat, false, false);
-                seg.transform.localRotation = Quaternion.Euler(0.0f, 0.0f, Mathf.Atan2(diff.y, diff.x) * Mathf.Rad2Deg);
-            }
-
-            // Hanging center VIP Logo Placard
-            AddModStyledBox(root.transform, "RopePlacard_Backing", new Vector3(0.0f, 0.44f, 0.0f), new Vector3(0.40f, 0.40f, 0.022f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_RopeFront", new Vector3(0.0f, 0.44f, -0.014f), Quaternion.identity, new Vector2(0.34f, 0.34f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_RopeBack", new Vector3(0.0f, 0.44f, 0.014f), Quaternion.Euler(0.0f, 180.0f, 0.0f), new Vector2(0.34f, 0.34f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_RopeFront", new Vector3(0.0f, 0.45f, -0.020f), Quaternion.identity, new Vector2(0.34f, 0.34f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_RopeBack", new Vector3(0.0f, 0.45f, 0.020f), Quaternion.Euler(0.0f, 180.0f, 0.0f), new Vector2(0.34f, 0.34f), brand.BrandingSurfaceMat);
             return root;
         }
 
@@ -4236,76 +4163,55 @@ namespace VRVideo.Editor
         public static GameObject CreateVenueKaraokeMicStandPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
-            ClubLightshowAssetBundle lightAssets = EnsureClubLightshowAssets(dir);
 
             GameObject root = new GameObject("VRVideo_Venue_KaraokeMicStand");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Karaoke Mic Stand");
 
-            AddBrandingCylinder(root.transform, "MicStand_Base", new Vector3(0.0f, 0.025f, 0.0f), new Vector3(0.44f, 0.025f, 0.44f), pbr["VRV_Mat_AnodizedDark"], true);
-            AddBrandingCylinder(root.transform, "MicStand_Stem", new Vector3(0.0f, 0.74f, 0.0f), new Vector3(0.032f, 0.72f, 0.032f), pbr["VRV_Mat_BrushedTitanium"], false);
-            AddModStyledBox(root.transform, "MicStand_Clip", new Vector3(0.0f, 1.48f, -0.03f), new Vector3(0.055f, 0.055f, 0.085f), pbr["VRV_Mat_SatinBrass"], false, false);
+            GameObject standObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_KaraokeMicStand", root.transform, Vector3.zero, Vector3.zero, dir, false, CreateBrandTintOverrides(brand));
+            ConfigureSculptedEmissiveShadows(standObj);
 
-            // AudioLink Neon Ring around stand base
-            const int ringSegs = 8;
-            for (int i = 0; i < ringSegs; i++)
-            {
-                float ang = i * (360.0f / ringSegs);
-                float rad = ang * Mathf.Deg2Rad;
-                Renderer ring = AddBrandingEmissiveTrim(root.transform, "NeonColorA_AudioRing_" + i, new Vector3(Mathf.Sin(rad) * 0.25f, 0.042f, Mathf.Cos(rad) * 0.25f), new Vector3(0.19f, 0.016f, 0.018f), lightAssets.LedPixelBarMat);
-                ring.transform.localRotation = Quaternion.Euler(0.0f, ang, 0.0f);
-            }
+            AddTargetedBoxCollider(root.transform, "Karaoke_BaseCol", new Vector3(0.0f, 0.025f, 0.14f), new Vector3(0.42f, 0.05f, 0.42f));
+            AddTargetedBoxCollider(root.transform, "Karaoke_WedgeCol", new Vector3(0.0f, 0.21f, -0.56f), new Vector3(0.78f, 0.42f, 0.44f));
 
-            // Pickable VRC_Pickup Karaoke Microphone (0 VRCObjectSync -> zero sync bottleneck!)
+            // Pickable sculpted Blender VRC_Pickup Karaoke Microphone seated inside the brass spring cradle
             GameObject micGo = new GameObject("Karaoke_PickupMic");
             micGo.transform.SetParent(root.transform, false);
-            micGo.transform.localPosition = new Vector3(0.0f, 1.50f, -0.04f);
+            micGo.transform.localPosition = new Vector3(0.0f, 1.56f, -0.17f);
             micGo.transform.localRotation = Quaternion.Euler(72.0f, 0.0f, 0.0f);
 
             Rigidbody rb = micGo.AddComponent<Rigidbody>();
             rb.isKinematic = true;
             rb.useGravity = false;
             BoxCollider micCol = micGo.AddComponent<BoxCollider>();
-            micCol.size = new Vector3(0.06f, 0.24f, 0.06f);
+            micCol.size = new Vector3(0.065f, 0.25f, 0.065f);
             VRCPickup micPickup = micGo.AddComponent<VRCPickup>();
             micPickup.pickupable = true;
             micPickup.AutoHold = VRC_Pickup.AutoHoldMode.Yes;
             micPickup.orientation = VRC_Pickup.PickupOrientation.Grip;
             micPickup.InteractionText = "Grab Karaoke Microphone";
 
-            AddBrandingCylinder(micGo.transform, "Mic_Handle", new Vector3(0.0f, -0.03f, 0.0f), new Vector3(0.034f, 0.085f, 0.034f), pbr["VRV_Mat_MatteChassis"], false);
-            AddBrandingCylinder(micGo.transform, "MerchAccent_MicRing", new Vector3(0.0f, 0.055f, 0.0f), new Vector3(0.040f, 0.010f, 0.040f), pbr["VRV_Mat_EmissiveCyan"], false);
-            GameObject grille = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            grille.name = "Mic_Grille";
-            grille.transform.SetParent(micGo.transform, false);
-            grille.transform.localPosition = new Vector3(0.0f, 0.095f, 0.0f);
-            grille.transform.localScale = new Vector3(0.062f, 0.068f, 0.062f);
-            DestroyImmediate(grille.GetComponent<Collider>());
-            grille.GetComponent<Renderer>().sharedMaterial = pbr["VRV_Mat_AcousticGrille"];
+            GameObject micMeshObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_KaraokeMic", micGo.transform, Vector3.zero, Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(micMeshObj);
 
-            // Angled floor Karaoke Lyrics Monitor Wedge
-            GameObject wedge = new GameObject("Karaoke_LyricsWedge");
-            wedge.transform.SetParent(root.transform, false);
-            wedge.transform.localPosition = new Vector3(0.0f, 0.19f, -0.68f);
-            wedge.transform.localRotation = Quaternion.Euler(38.0f, 0.0f, 0.0f);
-            AddModStyledBox(wedge.transform, "WorldSkin_MonitorBody", Vector3.zero, new Vector3(0.76f, 0.44f, 0.12f), brand.BrandTintSurfaceMat, true, false);
-            AddBrandingEmissiveTrim(wedge.transform, "NeonColorB_MonitorTrim", new Vector3(0.0f, 0.22f, -0.062f), new Vector3(0.74f, 0.014f, 0.014f), pbr["VRV_Mat_EmissiveMagenta"]);
-
+            // Stage Wedge Lyrics Prompter Canvas flush above the 36-deg angled monitor face (Euler +54 deg X matches normal!)
             GameObject canvasObj = new GameObject("KaraokeLyricsCanvas");
-            canvasObj.transform.SetParent(wedge.transform, false);
-            canvasObj.transform.localPosition = new Vector3(0.0f, 0.0f, -0.066f);
+            canvasObj.transform.SetParent(root.transform, false);
+            canvasObj.transform.localPosition = new Vector3(0.0f, 0.382f, -0.668f);
+            canvasObj.transform.localRotation = Quaternion.Euler(54.0f, 0.0f, 0.0f);
             canvasObj.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
             Canvas c = canvasObj.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
-            canvasObj.GetComponent<RectTransform>().sizeDelta = new Vector2(700f, 380f);
+            canvasObj.GetComponent<RectTransform>().sizeDelta = new Vector2(640f, 185f);
             Image bg = canvasObj.AddComponent<Image>();
             bg.color = new Color(0.04f, 0.055f, 0.10f, 0.96f);
 
-            TextMeshProUGUI lyricsTmp = CreateLabel(canvasObj.transform, "LyricsDisplay_TMP", "KARAOKE STAGE MONITOR\nReady for Live Lyrics", Vector2.zero, new Vector2(640f, 240f), 32f);
+            TextMeshProUGUI lyricsTmp = CreateLabel(canvasObj.transform, "LyricsDisplay_TMP", "KARAOKE STAGE MONITOR\nReady for Live Lyrics", new Vector2(0f, -18f), new Vector2(590f, 125f), 26f);
             lyricsTmp.alignment = TextAlignmentOptions.Center;
             lyricsTmp.fontStyle = FontStyles.Bold;
-            CreateBrandingLegacyText(canvasObj.transform, "EventTitleText", "VR-Video Karaoke Stage", new Vector2(0f, 152f), new Vector2(640f, 44f), new Color(0.42f, 0.90f, 1.0f, 1f), 24, 14, FontStyle.Bold);
+            CreateBrandingLegacyText(canvasObj.transform, "EventTitleText", "VR-Video Karaoke Stage", new Vector2(0f, 64f), new Vector2(590f, 36f), new Color(0.42f, 0.90f, 1.0f, 1f), 20, 14, FontStyle.Bold);
             return root;
         }
 
@@ -4313,33 +4219,17 @@ namespace VRVideo.Editor
         public static GameObject CreateVenueTalkPanelDeskPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_Venue_TalkPanelDesk");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Talk Panel Desk");
 
-            AddModStyledBox(root.transform, "Desk_Plinth", new Vector3(0.0f, 0.03f, 0.0f), new Vector3(3.26f, 0.06f, 0.88f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "WorldSkin_DeskFront", new Vector3(0.0f, 0.40f, -0.32f), new Vector3(3.16f, 0.72f, 0.16f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "WorldSkin_SideL", new Vector3(-1.54f, 0.40f, 0.04f), new Vector3(0.12f, 0.72f, 0.80f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "WorldSkin_SideR", new Vector3(1.54f, 0.40f, 0.04f), new Vector3(0.12f, 0.72f, 0.80f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "Desk_Top", new Vector3(0.0f, 0.78f, 0.02f), new Vector3(3.28f, 0.055f, 0.86f), pbr["VRV_Mat_WalnutWood"], true, false);
+            GameObject deskObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_TalkPanelDesk", root.transform, Vector3.zero, Vector3.zero, dir, true, CreateBrandTintOverrides(brand));
+            ConfigureSculptedEmissiveShadows(deskObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_PanelFront", new Vector3(0.0f, 0.40f, -0.406f), Quaternion.identity, new Vector2(2.60f, 0.58f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_DeskCenter", new Vector3(0.0f, 0.40f, -0.415f), Quaternion.identity, new Vector2(0.32f, 0.32f), brand.BrandingCutoutMat);
-
-            // 3 Speaker Gooseneck Mic Props
-            float[] micXs = new float[] { -1.00f, 0.0f, 1.00f };
-            for (int i = 0; i < micXs.Length; i++)
-            {
-                AddModStyledBox(root.transform, "PanelMic_Base_" + (i + 1), new Vector3(micXs[i], 0.82f, -0.14f), new Vector3(0.11f, 0.025f, 0.14f), pbr["VRV_Mat_AnodizedDark"], false, false);
-                GameObject neck = AddBrandingCylinder(root.transform, "PanelMic_Stem_" + (i + 1), new Vector3(micXs[i], 0.96f, -0.06f), new Vector3(0.012f, 0.14f, 0.012f), pbr["VRV_Mat_BrushedTitanium"], false);
-                neck.transform.localRotation = Quaternion.Euler(26.0f, 0.0f, 0.0f);
-                AddBrandingCylinder(root.transform, "PanelMic_Tip_" + (i + 1), new Vector3(micXs[i], 1.09f, 0.01f), new Vector3(0.028f, 0.032f, 0.028f), pbr["VRV_Mat_AcousticGrille"], false);
-            }
-
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_FrontTop", new Vector3(0.0f, 0.73f, -0.412f), new Vector3(3.12f, 0.018f, 0.018f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_FrontBot", new Vector3(0.0f, 0.08f, -0.412f), new Vector3(3.12f, 0.018f, 0.018f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_PanelFront", new Vector3(0.0f, 0.50f, -0.384f), Quaternion.identity, new Vector2(2.34f, 0.64f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_DeskCenter", new Vector3(0.0f, 0.50f, -0.402f), Quaternion.identity, new Vector2(0.34f, 0.34f), brand.BrandingCutoutMat);
             return root;
         }
 
@@ -4347,23 +4237,18 @@ namespace VRVideo.Editor
         public static GameObject CreateVenueSponsorBackwallPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_Venue_SponsorBackwall");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create 6m Sponsor Backwall");
 
-            AddModStyledBox(root.transform, "Sponsor_BaseL", new Vector3(-2.95f, 0.04f, 0.0f), new Vector3(0.32f, 0.08f, 0.96f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Sponsor_BaseR", new Vector3(2.95f, 0.04f, 0.0f), new Vector3(0.32f, 0.08f, 0.96f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Sponsor_Backboard", new Vector3(0.0f, 1.44f, 0.03f), new Vector3(6.00f, 2.80f, 0.10f), pbr["VRV_Mat_MatteChassis"], true, false);
-            AddModStyledBox(root.transform, "Sponsor_TopTruss", new Vector3(0.0f, 2.88f, 0.0f), new Vector3(6.24f, 0.12f, 0.16f), pbr["VRV_Mat_AnodizedDark"], false, false);
+            GameObject wallObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_SponsorBackwall", root.transform, Vector3.zero, Vector3.zero, dir, true);
+            ConfigureSculptedEmissiveShadows(wallObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_SponsorWall", new Vector3(0.0f, 1.46f, -0.026f), Quaternion.identity, new Vector2(4.40f, 2.48f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_SidePillarL", new Vector3(-2.60f, 1.46f, -0.028f), Quaternion.identity, new Vector2(0.66f, 0.66f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_SidePillarR", new Vector3(2.60f, 1.46f, -0.028f), Quaternion.identity, new Vector2(0.66f, 0.66f), brand.BrandingSurfaceMat);
-
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_TopBeam", new Vector3(0.0f, 2.81f, -0.068f), new Vector3(5.96f, 0.026f, 0.024f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_BotBeam", new Vector3(0.0f, 0.09f, -0.068f), new Vector3(5.96f, 0.024f, 0.024f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_SponsorWall", new Vector3(0.0f, 1.58f, 0.002f), Quaternion.identity, new Vector2(4.32f, 2.52f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_SidePillarL", new Vector3(-2.712f, 1.56f, -0.171f), Quaternion.Euler(0.0f, -14.0f, 0.0f), new Vector2(0.80f, 0.80f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_SidePillarR", new Vector3(2.712f, 1.56f, -0.171f), Quaternion.Euler(0.0f, 14.0f, 0.0f), new Vector2(0.80f, 0.80f), brand.BrandingSurfaceMat);
             return root;
         }
 
@@ -4371,35 +4256,25 @@ namespace VRVideo.Editor
         public static GameObject CreateAddonExpoBoothModulePrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             VenueBrandingAssetBundle brand = EnsureVenueBrandingAssets(dir);
 
             GameObject root = new GameObject("VRVideo_Addon_ExpoBoothModule");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create 3m Expo Booth Module");
 
-            AddModStyledBox(root.transform, "WorldSkin_BoothFloor", new Vector3(0.0f, 0.015f, 0.0f), new Vector3(3.00f, 0.03f, 3.00f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "Expo_Backwall", new Vector3(0.0f, 1.45f, 1.44f), new Vector3(2.96f, 2.84f, 0.10f), pbr["VRV_Mat_MatteChassis"], true, false);
-            AddModStyledBox(root.transform, "Expo_PostFL", new Vector3(-1.44f, 1.45f, -1.44f), new Vector3(0.10f, 2.86f, 0.10f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Expo_PostFR", new Vector3(1.44f, 1.45f, -1.44f), new Vector3(0.10f, 2.86f, 0.10f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Expo_HeaderFascia", new Vector3(0.0f, 2.74f, -1.44f), new Vector3(3.04f, 0.56f, 0.14f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            AddModStyledBox(root.transform, "Expo_TopBeamL", new Vector3(-1.44f, 2.86f, 0.0f), new Vector3(0.09f, 0.09f, 2.94f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            AddModStyledBox(root.transform, "Expo_TopBeamR", new Vector3(1.44f, 2.86f, 0.0f), new Vector3(0.09f, 0.09f, 2.94f), pbr["VRV_Mat_AnodizedDark"], false, false);
+            GameObject boothObj = InstantiateModelWithSharedPbr(
+                "VRV_Venue_ExpoBooth", root.transform, Vector3.zero, Vector3.zero, dir, false, CreateBrandTintOverrides(brand));
+            ConfigureSculptedEmissiveShadows(boothObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "PosterMesh_ExpoBackwall", new Vector3(0.0f, 1.48f, 1.384f), Quaternion.identity, new Vector2(2.48f, 2.04f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_ExpoHeader", new Vector3(0.0f, 2.74f, -1.516f), Quaternion.identity, new Vector2(2.74f, 0.44f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_Overhead", new Vector3(0.0f, 2.40f, 0.0f), Quaternion.identity, new Vector2(0.56f, 0.56f), brand.BrandingCutoutMat);
+            AddTargetedBoxCollider(root.transform, "Expo_FloorCol", new Vector3(0.0f, 0.035f, 0.0f), new Vector3(3.20f, 0.07f, 3.00f));
+            AddTargetedBoxCollider(root.transform, "Expo_BackwallCol", new Vector3(0.0f, 1.44f, 1.34f), new Vector3(2.96f, 2.74f, 0.16f));
+            AddTargetedBoxCollider(root.transform, "Expo_CounterCol", new Vector3(0.46f, 0.54f, -0.94f), new Vector3(1.88f, 1.05f, 0.68f));
+            AddTargetedBoxCollider(root.transform, "Expo_BrochureCol", new Vector3(-1.14f, 0.70f, -0.92f), new Vector3(0.46f, 1.24f, 0.36f));
 
-            // Front Expo Reception Counter + QR Placard
-            AddModStyledBox(root.transform, "WorldSkin_ExpoCounter", new Vector3(0.0f, 0.52f, -0.78f), new Vector3(1.42f, 0.96f, 0.52f), brand.BrandTintSurfaceMat, true, false);
-            AddModStyledBox(root.transform, "Expo_CounterTop", new Vector3(0.0f, 1.02f, -0.78f), new Vector3(1.52f, 0.05f, 0.60f), pbr["VRV_Mat_WalnutWood"], true, false);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_CounterFront", new Vector3(0.0f, 0.56f, -1.046f), Quaternion.identity, new Vector2(0.42f, 0.42f), brand.BrandingSurfaceMat);
-
-            GameObject qrCard = AddModStyledBox(root.transform, "Expo_QrStand", new Vector3(0.46f, 1.18f, -0.74f), new Vector3(0.24f, 0.28f, 0.02f), pbr["VRV_Mat_SatinBrass"], false, false);
-            qrCard.transform.localRotation = Quaternion.Euler(14.0f, 0.0f, 0.0f);
-            CreateBrandingSurfaceQuad(qrCard.transform, "PosterMesh_ExpoQr", new Vector3(0.0f, 0.0f, -0.014f), Quaternion.identity, new Vector2(0.21f, 0.25f), brand.BrandingSurfaceMat);
-
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_HeaderTop", new Vector3(0.0f, 3.01f, -1.515f), new Vector3(2.96f, 0.022f, 0.022f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_CounterTrim", new Vector3(0.0f, 0.98f, -1.06f), new Vector3(1.46f, 0.018f, 0.018f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "PosterMesh_ExpoBackwall", new Vector3(0.0f, 1.48f, 1.262f), Quaternion.identity, new Vector2(2.16f, 2.08f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_ExpoHeader", new Vector3(0.0f, 2.82f, -1.508f), Quaternion.identity, new Vector2(2.86f, 0.38f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_Overhead", new Vector3(0.0f, 2.38f, 0.0f), Quaternion.identity, new Vector2(0.56f, 0.56f), brand.BrandingCutoutMat);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_CounterFront", new Vector3(0.46f, 0.55f, -1.238f), Quaternion.identity, new Vector2(0.48f, 0.48f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "PosterMesh_ExpoQr", new Vector3(-1.14f, 0.99f, -1.118f), Quaternion.Euler(16.0f, 0.0f, 0.0f), new Vector2(0.32f, 0.38f), brand.BrandingSurfaceMat);
             return root;
         }
 
@@ -4423,27 +4298,32 @@ namespace VRVideo.Editor
             zone.fadeDurationSeconds = 0.45f;
             zone.zoneLabel = "Chill Zone";
 
-            // 4 Subtle low-profile floor corner L-markers (0 collider interference)
+            // 4 Sculpted minimalist acoustic zone corner beacons (zero collider interference)
             Vector2[] corners = new Vector2[]
             {
-                new Vector2(-2.45f, -2.45f),
-                new Vector2(2.45f, -2.45f),
-                new Vector2(-2.45f, 2.45f),
-                new Vector2(2.45f, 2.45f)
+                new Vector2(-2.42f, -2.42f),
+                new Vector2(2.42f, -2.42f),
+                new Vector2(-2.42f, 2.42f),
+                new Vector2(2.42f, 2.42f)
             };
             for (int i = 0; i < corners.Length; i++)
             {
-                float sx = corners[i].x < 0f ? 1f : -1f;
-                float sz = corners[i].y < 0f ? 1f : -1f;
-                AddModStyledBox(root.transform, "ZoneCorner_X_" + i, new Vector3(corners[i].x + sx * 0.16f, 0.012f, corners[i].y), new Vector3(0.36f, 0.016f, 0.045f), pbr["VRV_Mat_AnodizedDark"], false, false);
-                AddModStyledBox(root.transform, "ZoneCorner_Z_" + i, new Vector3(corners[i].x, 0.012f, corners[i].y + sz * 0.16f), new Vector3(0.045f, 0.016f, 0.36f), pbr["VRV_Mat_AnodizedDark"], false, false);
-                AddBrandingEmissiveTrim(root.transform, "NeonColorA_CornerMarker_" + i, new Vector3(corners[i].x, 0.022f, corners[i].y), new Vector3(0.065f, 0.010f, 0.065f), pbr["VRV_Mat_EmissiveCyan"]);
+                GameObject beacon = InstantiateModelWithSharedPbr(
+                    "VRV_Addon_AudioZonePylon",
+                    root.transform,
+                    new Vector3(corners[i].x, 0.0f, corners[i].y),
+                    Vector3.zero,
+                    dir,
+                    false);
+                beacon.name = "AudioZone_CornerBeacon_" + i;
+                beacon.transform.localScale = new Vector3(0.85f, 0.85f, 0.85f);
+                ConfigureSculptedEmissiveShadows(beacon);
             }
 
             GameObject insideInd = new GameObject("InsideZone_Indicator");
             insideInd.transform.SetParent(root.transform, false);
-            AddBrandingEmissiveTrim(insideInd.transform, "NeonColorB_ActiveBorderF", new Vector3(0.0f, 0.016f, -2.46f), new Vector3(4.20f, 0.010f, 0.018f), pbr["VRV_Mat_EmissiveMagenta"]);
-            AddBrandingEmissiveTrim(insideInd.transform, "NeonColorB_ActiveBorderB", new Vector3(0.0f, 0.016f, 2.46f), new Vector3(4.20f, 0.010f, 0.018f), pbr["VRV_Mat_EmissiveMagenta"]);
+            AddBrandingEmissiveTrim(insideInd.transform, "NeonColorB_ActiveBorderF", new Vector3(0.0f, 0.016f, -2.42f), new Vector3(4.30f, 0.012f, 0.020f), pbr["VRV_Mat_EmissiveMagenta"]);
+            AddBrandingEmissiveTrim(insideInd.transform, "NeonColorB_ActiveBorderB", new Vector3(0.0f, 0.016f, 2.42f), new Vector3(4.30f, 0.012f, 0.020f), pbr["VRV_Mat_EmissiveMagenta"]);
             insideInd.SetActive(false);
             zone.insideZoneIndicator = insideInd;
 
@@ -4455,7 +4335,6 @@ namespace VRVideo.Editor
         public static GameObject CreateAddonNowPlayingTickerBoardPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
 
             GameObject root = new GameObject("VRVideo_Addon_NowPlayingTickerBoard");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Now Playing Ticker Board");
@@ -4463,17 +4342,27 @@ namespace VRVideo.Editor
             VRVideoNowPlayingBoard board = root.AddUdonSharpComponent<VRVideoNowPlayingBoard>();
             board.idleHeadline = "Standby - Ready for Next Track";
 
-            AddModStyledBox(root.transform, "Board_Housing", new Vector3(0.0f, 0.0f, 0.04f), new Vector3(2.24f, 0.96f, 0.08f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Board_BrassBezel", new Vector3(0.0f, 0.0f, 0.01f), new Vector3(2.16f, 0.88f, 0.05f), pbr["VRV_Mat_SatinBrass"], false, false);
-            AddModStyledBox(root.transform, "Board_ScreenBacking", new Vector3(0.0f, 0.0f, 0.0f), new Vector3(2.10f, 0.82f, 0.045f), pbr["VRV_Mat_MatteChassis"], false, false);
+            GameObject housingObj = InstantiateModelWithSharedPbr(
+                "VRV_Addon_NowPlayingHousing", root.transform, Vector3.zero, Vector3.zero, dir, true);
+            ConfigureSculptedEmissiveShadows(housingObj);
 
-            Renderer trimTop = AddBrandingEmissiveTrim(root.transform, "NeonColorA_TopFrame", new Vector3(0.0f, 0.47f, -0.025f), new Vector3(2.18f, 0.020f, 0.020f), pbr["VRV_Mat_EmissiveCyan"]);
-            Renderer trimBot = AddBrandingEmissiveTrim(root.transform, "NeonColorB_BotFrame", new Vector3(0.0f, -0.47f, -0.025f), new Vector3(2.18f, 0.020f, 0.020f), pbr["VRV_Mat_EmissiveMagenta"]);
-            board.accentRenderers = new Renderer[] { trimTop, trimBot };
+            List<Renderer> boardAccents = new List<Renderer>(2);
+            Renderer[] housingRends = housingObj.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < housingRends.Length; i++)
+            {
+                if (housingRends[i] == null) continue;
+                string rn = housingRends[i].gameObject.name;
+                if (rn.StartsWith("NeonColorA", StringComparison.OrdinalIgnoreCase) ||
+                    rn.StartsWith("NeonColorB", StringComparison.OrdinalIgnoreCase))
+                {
+                    boardAccents.Add(housingRends[i]);
+                }
+            }
+            board.accentRenderers = boardAccents.ToArray();
 
             GameObject canvasObj = new GameObject("NowPlayingBoardCanvas");
             canvasObj.transform.SetParent(root.transform, false);
-            canvasObj.transform.localPosition = new Vector3(0.0f, 0.0f, -0.028f);
+            canvasObj.transform.localPosition = new Vector3(0.0f, 0.0f, -0.034f);
             canvasObj.transform.localScale = new Vector3(0.0019f, 0.0019f, 0.0019f);
             Canvas c = canvasObj.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
@@ -4547,23 +4436,19 @@ namespace VRVideo.Editor
             toggle.defaultMirrorLayers = -1;
             toggle.playerOnlyLayers = (1 << 9) | (1 << 10) | (1 << 18);
 
-            // Grounded branded mirror frame + top logo header
-            AddModStyledBox(root.transform, "Mirror_Plinth", new Vector3(0.0f, 0.08f, 0.0f), new Vector3(3.32f, 0.16f, 0.36f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Mirror_Backboard", new Vector3(0.0f, 1.18f, 0.05f), new Vector3(3.22f, 2.08f, 0.08f), pbr["VRV_Mat_MatteChassis"], true, false);
-            AddModStyledBox(root.transform, "Mirror_HeaderCap", new Vector3(0.0f, 2.34f, 0.02f), new Vector3(3.30f, 0.24f, 0.14f), pbr["VRV_Mat_AnodizedDark"], false, false);
+            // Sculpted luxury dressing mirror cabinet with walnut surround, vanity shelf, logo crown & integrated control wing
+            GameObject frameObj = InstantiateModelWithSharedPbr(
+                "VRV_Addon_MirrorFrame", root.transform, Vector3.zero, Vector3.zero, dir, true);
+            ConfigureSculptedEmissiveShadows(frameObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_MirrorHeader", new Vector3(0.0f, 2.34f, -0.056f), Quaternion.identity, new Vector2(0.22f, 0.22f), brand.BrandingSurfaceMat);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_MirrorTop", new Vector3(0.0f, 2.22f, -0.045f), new Vector3(3.16f, 0.022f, 0.022f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_MirrorL", new Vector3(-1.58f, 1.18f, -0.045f), new Vector3(0.022f, 2.04f, 0.022f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_MirrorR", new Vector3(1.58f, 1.18f, -0.045f), new Vector3(0.022f, 2.04f, 0.022f), pbr["VRV_Mat_EmissiveMagenta"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_MirrorBase", new Vector3(0.0f, 0.17f, -0.185f), new Vector3(3.24f, 0.020f, 0.020f), pbr["VRV_Mat_EmissiveMagenta"]);
+            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_MirrorHeader", new Vector3(0.0f, 2.38f, -0.122f), Quaternion.identity, new Vector2(0.22f, 0.22f), brand.BrandingSurfaceMat);
 
             // Actual VRCMirrorReflection Quad (starts inactive since defaultMirrorMode = MIRROR_OFF -> 0 idle GPU cost!)
             GameObject mirrorSurf = GameObject.CreatePrimitive(PrimitiveType.Quad);
             mirrorSurf.name = "Mirror_Surface";
             mirrorSurf.layer = 4; // Water layer (VRChat standard mirror surface layer)
             mirrorSurf.transform.SetParent(root.transform, false);
-            mirrorSurf.transform.localPosition = new Vector3(0.0f, 1.18f, -0.002f);
+            mirrorSurf.transform.localPosition = new Vector3(0.0f, 1.18f, -0.012f);
             mirrorSurf.transform.localScale = new Vector3(3.04f, 1.94f, 1.0f);
             DestroyImmediate(mirrorSurf.GetComponent<Collider>());
             MeshRenderer mirrorMr = mirrorSurf.GetComponent<MeshRenderer>();
@@ -4579,11 +4464,10 @@ namespace VRVideo.Editor
             toggle.mirrorReflection = mirrorRef;
             toggle.mirrorSurfaceObject = mirrorSurf;
 
-            // Direct-interact collider on plinth control bar so players can also click directly to cycle
             BoxCollider interactCol = root.AddComponent<BoxCollider>();
             interactCol.isTrigger = true;
-            interactCol.center = new Vector3(0.0f, 0.12f, -0.22f);
-            interactCol.size = new Vector3(0.84f, 0.16f, 0.12f);
+            interactCol.center = new Vector3(0.0f, 0.18f, -0.26f);
+            interactCol.size = new Vector3(0.84f, 0.16f, 0.14f);
 
             UdonBehaviour toggleBacking = UdonSharpEditorUtility.GetBackingUdonBehaviour(toggle);
             if (toggleBacking != null)
@@ -4593,11 +4477,11 @@ namespace VRVideo.Editor
                 EditorUtility.SetDirty(toggleBacking);
             }
 
-            // WorldSpace VRCUiShape 3-Button HQ / LQ / OFF Panel mounted on right frame pillar
+            // WorldSpace VRCUiShape 3-Button HQ / LQ / OFF Panel mounted flush on integrated right control wing
             GameObject uiCanvas = CreateVrcUiCanvasOverlay(
                 root.transform,
                 "MirrorControlCanvas",
-                new Vector3(1.88f, 1.25f, -0.06f),
+                new Vector3(1.88f, 1.25f, -0.056f),
                 Quaternion.identity,
                 new Vector2(280.0f, 360.0f));
             Image uiBg = uiCanvas.AddComponent<Image>();
@@ -4617,9 +4501,9 @@ namespace VRVideo.Editor
             CreateButtonWithRef(uiCanvas.transform, "Btn_MirrorOff", "Mirror OFF", new Vector2(0f, -106f), new Vector2(236f, 64f), toggle, "SetMirrorOff", out offBtn);
             offBtn.GetComponent<Image>().color = new Color(0.32f, 0.16f, 0.24f, 1.0f);
 
-            GameObject hqInd = AddModStyledBox(root.transform, "Ind_HQ", new Vector3(1.74f, 1.304f, -0.064f), new Vector3(0.022f, 0.056f, 0.012f), pbr["VRV_Mat_EmissiveCyan"], false, false);
-            GameObject lqInd = AddModStyledBox(root.transform, "Ind_LQ", new Vector3(1.74f, 1.224f, -0.064f), new Vector3(0.022f, 0.056f, 0.012f), pbr["VRV_Mat_EmissiveCyan"], false, false);
-            GameObject offInd = AddModStyledBox(root.transform, "Ind_OFF", new Vector3(1.74f, 1.144f, -0.064f), new Vector3(0.022f, 0.056f, 0.012f), pbr["VRV_Mat_EmissiveMagenta"], false, false);
+            GameObject hqInd = AddModStyledBox(root.transform, "Ind_HQ", new Vector3(1.74f, 1.304f, -0.060f), new Vector3(0.022f, 0.056f, 0.012f), pbr["VRV_Mat_EmissiveCyan"], false, false);
+            GameObject lqInd = AddModStyledBox(root.transform, "Ind_LQ", new Vector3(1.74f, 1.224f, -0.060f), new Vector3(0.022f, 0.056f, 0.012f), pbr["VRV_Mat_EmissiveCyan"], false, false);
+            GameObject offInd = AddModStyledBox(root.transform, "Ind_OFF", new Vector3(1.74f, 1.144f, -0.060f), new Vector3(0.022f, 0.056f, 0.012f), pbr["VRV_Mat_EmissiveMagenta"], false, false);
             hqInd.SetActive(false);
             lqInd.SetActive(false);
             offInd.SetActive(true);
@@ -4642,20 +4526,17 @@ namespace VRVideo.Editor
             GameObject root = new GameObject("VRVideo_Lightshow_BrandLaserPillar");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create Brand Laser Pillar");
 
-            AddModStyledBox(root.transform, "Pillar_Base", new Vector3(0.0f, 0.06f, 0.0f), new Vector3(0.62f, 0.12f, 0.62f), pbr["VRV_Mat_AnodizedDark"], true, false);
-            AddModStyledBox(root.transform, "Pillar_Column", new Vector3(0.0f, 1.32f, 0.0f), new Vector3(0.36f, 2.40f, 0.36f), pbr["VRV_Mat_MatteChassis"], true, false);
-            AddModStyledBox(root.transform, "Pillar_Cap", new Vector3(0.0f, 2.54f, 0.0f), new Vector3(0.46f, 0.06f, 0.46f), pbr["VRV_Mat_SatinBrass"], false, false);
+            GameObject pillarObj = InstantiateModelWithSharedPbr(
+                "VRV_Light_BrandLaserPillar", root.transform, Vector3.zero, Vector3.zero, dir, true);
+            ConfigureSculptedEmissiveShadows(pillarObj);
 
-            // 4 AudioLink LED Pixel vertical light strips (auto-wired to VRVideoClubLightshowDriver.ledBarRenderers[])
-            AddBrandingEmissiveTrim(root.transform, "LedBar_Front", new Vector3(0.0f, 1.32f, -0.19f), new Vector3(0.10f, 2.28f, 0.022f), lightAssets.LedPixelBarMat);
-            AddBrandingEmissiveTrim(root.transform, "LedBar_Back", new Vector3(0.0f, 1.32f, 0.19f), new Vector3(0.10f, 2.28f, 0.022f), lightAssets.LedPixelBarMat);
-            AddBrandingEmissiveTrim(root.transform, "LedBar_Left", new Vector3(-0.19f, 1.32f, 0.0f), new Vector3(0.022f, 2.28f, 0.10f), lightAssets.LedPixelBarMat);
-            AddBrandingEmissiveTrim(root.transform, "LedBar_Right", new Vector3(0.19f, 1.32f, 0.0f), new Vector3(0.022f, 2.28f, 0.10f), lightAssets.LedPixelBarMat);
+            // 4 AudioLink LED Pixel vertical light strips nestled along the 4 cardinal channels
+            AddBrandingEmissiveTrim(root.transform, "LedBar_Front", new Vector3(0.0f, 1.32f, -0.205f), new Vector3(0.075f, 2.16f, 0.020f), lightAssets.LedPixelBarMat);
+            AddBrandingEmissiveTrim(root.transform, "LedBar_Back", new Vector3(0.0f, 1.32f, 0.205f), new Vector3(0.075f, 2.16f, 0.020f), lightAssets.LedPixelBarMat);
+            AddBrandingEmissiveTrim(root.transform, "LedBar_Left", new Vector3(-0.205f, 1.32f, 0.0f), new Vector3(0.020f, 2.16f, 0.075f), lightAssets.LedPixelBarMat);
+            AddBrandingEmissiveTrim(root.transform, "LedBar_Right", new Vector3(0.205f, 1.32f, 0.0f), new Vector3(0.020f, 2.16f, 0.075f), lightAssets.LedPixelBarMat);
 
-            AddBrandingEmissiveTrim(root.transform, "NeonColorA_PillarCap", new Vector3(0.0f, 2.58f, 0.0f), new Vector3(0.42f, 0.018f, 0.42f), pbr["VRV_Mat_EmissiveCyan"]);
-            AddBrandingEmissiveTrim(root.transform, "NeonColorB_PillarBase", new Vector3(0.0f, 0.13f, 0.0f), new Vector3(0.56f, 0.018f, 0.56f), pbr["VRV_Mat_EmissiveMagenta"]);
-
-            // Rotating Group Logo Cube on top (auto-wired to driver.holoLogoTransforms[] + logoRenderers[]!)
+            // Rotating Group Logo Cube hovering cleanly above the sculpted emitter cradle dish
             GameObject spinPivot = new GameObject("HoloSpinPivot_LogoCube");
             spinPivot.transform.SetParent(root.transform, false);
             spinPivot.transform.localPosition = new Vector3(0.0f, 2.94f, 0.0f);
@@ -4671,41 +4552,27 @@ namespace VRVideo.Editor
         public static GameObject CreateLightshowSkyNeonRingPrefabObject(string assetsDir, bool registerUndo = false)
         {
             string dir = string.IsNullOrEmpty(assetsDir) ? GeneratedAssetsDir : assetsDir;
-            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
             ClubLightshowAssetBundle lightAssets = EnsureClubLightshowAssets(dir);
 
             GameObject root = new GameObject("VRVideo_Lightshow_SkyNeonRing");
             if (registerUndo) Undo.RegisterCreatedObjectUndo(root, "Create 8m Sky Neon Ring");
 
+            GameObject ringObj = InstantiateModelWithSharedPbr(
+                "VRV_Light_SkyNeonRing", root.transform, Vector3.zero, Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(ringObj);
+
+            // 16 AudioLink LED Pixel segments along the inner truss channel (auto-wired to ClubLightshowDriver!)
             const int segs = 16;
-            const float ringR = 4.00f;
-            float segLen = (2.0f * Mathf.PI * ringR / segs) + 0.08f;
+            const float ledR = 3.74f;
+            float segLen = (2.0f * Mathf.PI * ledR / segs) * 0.88f;
             for (int i = 0; i < segs; i++)
             {
                 float ang = i * (360.0f / segs);
                 float rad = ang * Mathf.Deg2Rad;
-                Vector3 pos = new Vector3(Mathf.Sin(rad) * ringR, 0.0f, Mathf.Cos(rad) * ringR);
-                Quaternion rot = Quaternion.Euler(0.0f, ang, 0.0f);
-
-                GameObject trussSeg = AddModStyledBox(root.transform, "SkyRing_Truss_" + i, pos, new Vector3(segLen, 0.22f, 0.22f), pbr["VRV_Mat_AnodizedDark"], false, false);
-                trussSeg.transform.localRotation = rot;
-                DisableShadows(trussSeg);
-
-                Vector3 ledPos = new Vector3(Mathf.Sin(rad) * (ringR - 0.125f), 0.0f, Mathf.Cos(rad) * (ringR - 0.125f));
-                Renderer ledR = AddBrandingEmissiveTrim(root.transform, "LedPixel_SkyRing_" + i, ledPos, new Vector3(segLen * 0.94f, 0.12f, 0.032f), lightAssets.LedPixelBarMat);
-                ledR.transform.localRotation = rot;
-
-                Vector3 outPos = new Vector3(Mathf.Sin(rad) * (ringR + 0.12f), 0.08f, Mathf.Cos(rad) * (ringR + 0.12f));
-                string trimName = (i % 2 == 0) ? ("NeonColorA_SkyTrim_" + i) : ("NeonColorB_SkyTrim_" + i);
-                Material trimMat = (i % 2 == 0) ? pbr["VRV_Mat_EmissiveCyan"] : pbr["VRV_Mat_EmissiveMagenta"];
-                Renderer trimR = AddBrandingEmissiveTrim(root.transform, trimName, outPos, new Vector3(segLen * 0.94f, 0.036f, 0.024f), trimMat);
-                trimR.transform.localRotation = rot;
+                Vector3 ledPos = new Vector3(Mathf.Sin(rad) * ledR, -0.055f, Mathf.Cos(rad) * ledR);
+                Renderer ledRComp = AddBrandingEmissiveTrim(root.transform, "LedPixel_SkyRing_" + i, ledPos, new Vector3(segLen, 0.075f, 0.030f), lightAssets.LedPixelBarMat);
+                ledRComp.transform.localRotation = Quaternion.Euler(0.0f, ang, 0.0f);
             }
-
-            // 4 Structural cross-spokes to central mount hub (ideal for Holo3D or ConfettiDrop!)
-            AddModStyledBox(root.transform, "SkyRing_SpokeX", new Vector3(0.0f, 0.06f, 0.0f), new Vector3(8.00f, 0.06f, 0.06f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            AddModStyledBox(root.transform, "SkyRing_SpokeZ", new Vector3(0.0f, 0.06f, 0.0f), new Vector3(0.06f, 0.06f, 8.00f), pbr["VRV_Mat_AnodizedDark"], false, false);
-            AddBrandingCylinder(root.transform, "SkyRing_CenterHub", new Vector3(0.0f, 0.02f, 0.0f), new Vector3(0.54f, 0.08f, 0.54f), pbr["VRV_Mat_SatinBrass"], false);
 
             GameObject mountPoint = new GameObject("CenterMountPoint");
             mountPoint.transform.SetParent(root.transform, false);
@@ -5534,7 +5401,7 @@ namespace VRVideo.Editor
 
             clipboardGo.SetActive(false);
 
-            // 3. Active-Controller / Inactive-Visual Staff Wristband (Post-IK LateUpdate + KeyCode.M, Ergonomic 12-Segment Cuff v2.22.0)
+            // 3. Active-Controller / Inactive-Visual Staff Wristband (Post-IK LateUpdate + KeyCode.M, Sculpted 24-Segment Blender Cuff)
             VenueBrandingAssetBundle wristBrandAssets = EnsureVenueBrandingAssets(dir);
 
             GameObject wristCtrlGo = new GameObject("Mod_StaffWristbandController");
@@ -5544,47 +5411,26 @@ namespace VRVideo.Editor
             wristVisual.transform.SetParent(wristCtrlGo.transform, false);
             wristVisual.transform.localPosition = new Vector3(0.0f, -20.0f, 0.0f);
 
-            const int cuffSides = 12;
-            const float cuffRadius = 0.056f;
-            const float ringRadius = 0.0585f;
-            List<Renderer> wristAccentRenderers = new List<Renderer>(cuffSides * 2);
-            for (int s = 0; s < cuffSides; s++)
+            // Smooth 24-segment ergonomic sculpted cuff + beveled brass watch bezel + obsidian face + tactile crown
+            GameObject cuffModel = InstantiateModelWithSharedPbr(
+                "VRV_Mod_StaffWristband", wristVisual.transform, Vector3.zero, Vector3.zero, dir, false);
+            ConfigureSculptedEmissiveShadows(cuffModel, true);
+
+            List<Renderer> wristAccentRenderers = new List<Renderer>(2);
+            Renderer[] cuffRends = cuffModel.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < cuffRends.Length; i++)
             {
-                float angDeg = s * (360.0f / cuffSides);
-                float rad = angDeg * Mathf.Deg2Rad;
-                float cx = Mathf.Sin(rad) * cuffRadius;
-                float cy = Mathf.Cos(rad) * cuffRadius;
-                Quaternion segRot = Quaternion.Euler(0.0f, 0.0f, -angDeg);
-
-                GameObject stave = AddModStyledBox(wristVisual.transform, "Cuff_Stave_" + s, new Vector3(cx, cy, 0.0f), new Vector3(0.032f, 0.007f, 0.056f), matChassis, false, false);
-                stave.transform.localRotation = segRot;
-                DisableShadows(stave);
-
-                float rx = Mathf.Sin(rad) * ringRadius;
-                float ry = Mathf.Cos(rad) * ringRadius;
-                GameObject ringB = AddModStyledBox(wristVisual.transform, "Cuff_BrassRingB_" + s, new Vector3(rx, ry, -0.025f), new Vector3(0.034f, 0.005f, 0.005f), matBrass, false, false);
-                ringB.transform.localRotation = segRot;
-                DisableShadows(ringB);
-                Renderer ringBRend = ringB.GetComponent<Renderer>();
-                if (ringBRend != null) wristAccentRenderers.Add(ringBRend);
-
-                GameObject ringF = AddModStyledBox(wristVisual.transform, "Cuff_BrassRingF_" + s, new Vector3(rx, ry, 0.025f), new Vector3(0.034f, 0.005f, 0.005f), matBrass, false, false);
-                ringF.transform.localRotation = segRot;
-                DisableShadows(ringF);
-                Renderer ringFRend = ringF.GetComponent<Renderer>();
-                if (ringFRend != null) wristAccentRenderers.Add(ringFRend);
+                if (cuffRends[i] != null && cuffRends[i].gameObject.name.StartsWith("WristAccent", StringComparison.OrdinalIgnoreCase))
+                {
+                    wristAccentRenderers.Add(cuffRends[i]);
+                }
             }
 
-            GameObject badgeRim = AddModStyledBox(wristVisual.transform, "Badge_BrassRim", new Vector3(0.0f, 0.060f, 0.0f), new Vector3(0.064f, 0.010f, 0.046f), matBrass, false, false);
-            DisableShadows(badgeRim);
-            GameObject badgeFace = AddModStyledBox(wristVisual.transform, "Badge_ChassisFace", new Vector3(0.0f, 0.064f, 0.0f), new Vector3(0.058f, 0.008f, 0.040f), matChassis, false, false);
-            DisableShadows(badgeFace);
-
-            // Crisp Group Logo micro-plate seated flush on the lower-left badge face (+Y outward normal)
+            // Crisp Group Logo micro-plate seated flush on the watch glass face (+Y outward normal, top at Y=0.0755m)
             Renderer badgeLogoRend = CreateBrandingSurfaceQuad(
                 wristVisual.transform,
                 "Badge_GroupLogo",
-                new Vector3(-0.019f, 0.0692f, -0.0135f),
+                new Vector3(-0.018f, 0.0762f, -0.0115f),
                 Quaternion.Euler(90.0f, 0.0f, 0.0f),
                 new Vector2(0.011f, 0.011f),
                 wristBrandAssets.BrandingSurfaceMat);
@@ -5594,9 +5440,9 @@ namespace VRVideo.Editor
             TMP_Text badgeModTmp = CreateModWorldText(
                 wristVisual.transform,
                 "Badge_MOD_TMP",
-                new Vector3(0.0f, 0.0705f, 0.004f),
+                new Vector3(0.0f, 0.0772f, 0.004f),
                 Quaternion.Euler(90.0f, 0.0f, 0.0f),
-                new Vector2(0.054f, 0.022f),
+                new Vector2(0.052f, 0.020f),
                 "MOD",
                 0.075f,
                 TextAlignmentOptions.Center,
@@ -5611,15 +5457,15 @@ namespace VRVideo.Editor
                 badgeModTmp.margin = Vector4.zero;
             }
 
-            GameObject ledOpen = AddModStyledBox(wristVisual.transform, "WristLed_Open", new Vector3(0.007f, 0.0695f, -0.0135f), new Vector3(0.034f, 0.004f, 0.005f), matPrimary, false, false);
+            GameObject ledOpen = AddModStyledBox(wristVisual.transform, "WristLed_Open", new Vector3(0.007f, 0.0765f, -0.0115f), new Vector3(0.032f, 0.003f, 0.004f), matPrimary, false, false);
             DisableShadows(ledOpen);
             ledOpen.SetActive(false);
 
-            GameObject ledStowed = AddModStyledBox(wristVisual.transform, "WristLed_Stowed", new Vector3(0.007f, 0.0695f, -0.0135f), new Vector3(0.034f, 0.004f, 0.005f), matBrass, false, false);
+            GameObject ledStowed = AddModStyledBox(wristVisual.transform, "WristLed_Stowed", new Vector3(0.007f, 0.0765f, -0.0115f), new Vector3(0.032f, 0.003f, 0.004f), matBrass, false, false);
             DisableShadows(ledStowed);
             ledStowed.SetActive(true);
 
-            GameObject ledArmed = AddModStyledBox(wristVisual.transform, "WristLed_Armed", new Vector3(0.0f, 0.0708f, 0.017f), new Vector3(0.044f, 0.005f, 0.005f), matPrimary, false, false);
+            GameObject ledArmed = AddModStyledBox(wristVisual.transform, "WristLed_Armed", new Vector3(0.0f, 0.0774f, 0.0155f), new Vector3(0.042f, 0.004f, 0.004f), matPrimary, false, false);
             DisableShadows(ledArmed);
             ledArmed.SetActive(false);
 
@@ -5634,7 +5480,7 @@ namespace VRVideo.Editor
             GameObject wristUiCanvas = CreateVrcUiCanvasOverlay(
                 wristVisual.transform,
                 "Wristband_UICanvas",
-                new Vector3(0.0f, 0.0720f, 0.0f),
+                new Vector3(0.0f, 0.0785f, 0.0f),
                 Quaternion.Euler(90.0f, 0.0f, 0.0f),
                 new Vector2(64.0f, 46.0f));
             wristUiCanvas.SetActive(false);

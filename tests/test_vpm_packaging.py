@@ -964,6 +964,35 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
         "Runtime/Prefabs/Models/VRV_Brand_WallSign.fbx",
         "Runtime/Prefabs/Models/VRV_Brand_StageBanner.fbx",
         "Runtime/Prefabs/Models/VRV_Brand_VenueConsole.fbx",
+        # 28 Sculpted Blender 5.3 Branding Engine v2, Venue Furniture, Add-On & Staff Wristband PBR models (v2.22.x)
+        "Runtime/Prefabs/Models/VRV_Brand_Holo3DPedestal.fbx",
+        "Runtime/Prefabs/Models/VRV_Brand_LogoGoboProjector.fbx",
+        "Runtime/Prefabs/Models/VRV_Brand_PhotoWallRig.fbx",
+        "Runtime/Prefabs/Models/VRV_Brand_SelfieFrame.fbx",
+        "Runtime/Prefabs/Models/VRV_Brand_WelcomeArch.fbx",
+        "Runtime/Prefabs/Models/VRV_Brand_StandingTotem.fbx",
+        "Runtime/Prefabs/Models/VRV_Brand_FloatingLogoMount.fbx",
+        "Runtime/Prefabs/Models/VRV_Brand_ConfettiCannon.fbx",
+        "Runtime/Prefabs/Models/VRV_Brand_FestivalFlagPole.fbx",
+        "Runtime/Prefabs/Models/VRV_Brand_LedTickerHousing.fbx",
+        "Runtime/Prefabs/Models/VRV_Brand_MerchGlowstick.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_BrandedDjBooth.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_BrandedBarCounter.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_VipLoungeSofa.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_CocktailTable.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_VipVelvetRope.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_KaraokeMicStand.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_KaraokeMic.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_TalkPanelDesk.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_SponsorBackwall.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_ExpoBooth.fbx",
+        "Runtime/Prefabs/Models/VRV_Venue_CurtainValanceRig.fbx",
+        "Runtime/Prefabs/Models/VRV_Addon_MirrorFrame.fbx",
+        "Runtime/Prefabs/Models/VRV_Addon_NowPlayingHousing.fbx",
+        "Runtime/Prefabs/Models/VRV_Light_BrandLaserPillar.fbx",
+        "Runtime/Prefabs/Models/VRV_Light_SkyNeonRing.fbx",
+        "Runtime/Prefabs/Models/VRV_Mod_StaffWristband.fbx",
+        "Runtime/Prefabs/Models/VRV_Addon_AudioZonePylon.fbx",
     )
     expected_v260_shaders_and_scripts = (
         "Runtime/Shaders/VRVideoClubLightBeam.shader",
@@ -1004,7 +1033,7 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
     assert len(expected_moderation_6_prefabs) == 6
     assert len(expected_v2220_26_prefabs) == 26
     assert len(expected_all_48_prefabs) == 48
-    assert len(expected_fbx_models) == 26
+    assert len(expected_fbx_models) == 54
 
     actual_prefabs = sorted(
         p.relative_to(PACKAGE_DIR).as_posix()
@@ -1020,7 +1049,7 @@ def test_v260_branding_atlas_and_venue_theme_assets_metadata_and_listing(tmp_pat
         for p in (PACKAGE_DIR / "Runtime" / "Prefabs" / "Models").rglob("*.fbx")
     )
     assert actual_fbx == sorted(expected_fbx_models), (
-        f"Expected exactly 26 Blender PBR .fbx models, found {len(actual_fbx)}: {actual_fbx}"
+        f"Expected exactly 54 Blender PBR .fbx models, found {len(actual_fbx)}: {actual_fbx}"
     )
 
     build_vpm_repo(tmp_path, "https://generablack.github.io/VR-Video")
