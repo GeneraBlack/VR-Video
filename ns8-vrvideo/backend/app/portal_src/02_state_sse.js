@@ -8,6 +8,10 @@ var MAX_HISTORY = 30;
 var REACTION_COOLDOWN_MS = 3000;
 
 var headerRoomBtn = document.getElementById("headerRoomBtn");
+var heroBrandMark = document.getElementById("heroBrandMark");
+var heroBrandSvg = document.getElementById("heroBrandSvg");
+var heroBrandLogoImg = document.getElementById("heroBrandLogoImg");
+var heroEventTitlePill = document.getElementById("heroEventTitlePill");
 var headerRoomQuickText = document.getElementById("headerRoomQuickText");
 var roomQuickPopover = document.getElementById("roomQuickPopover");
 var roomQuickInput = document.getElementById("roomQuickInput");
@@ -258,6 +262,74 @@ var studioEventTitleInput = document.getElementById("studioEventTitleInput");
 var studioEventTickerInput = document.getElementById("studioEventTickerInput");
 var studioSaveThemeBtn = document.getElementById("studioSaveThemeBtn");
 var studioApplyAtlasBtn = document.getElementById("studioApplyAtlasBtn");
+var studioLiveActionsBar = document.getElementById("studioLiveActionsBar");
+var studioBrandDropKindSelect = document.getElementById("studioBrandDropKindSelect");
+var studioBrandDropBtn = document.getElementById("studioBrandDropBtn");
+var studioStingerControlsWrap = document.getElementById("studioStingerControlsWrap");
+var studioPlayStingerBtn = document.getElementById("studioPlayStingerBtn");
+var studioStingerJingleFile = document.getElementById("studioStingerJingleFile");
+var studioStingerUploadBtn = document.getElementById("studioStingerUploadBtn");
+var studioStingerClearBtn = document.getElementById("studioStingerClearBtn");
+var studioStingerJingleBadge = document.getElementById("studioStingerJingleBadge");
+var studioBrandKitsDetails = document.getElementById("studioBrandKitsDetails");
+var studioKitsCountPill = document.getElementById("studioKitsCountPill");
+var studioBrandKitSelect = document.getElementById("studioBrandKitSelect");
+var studioKitApplyBtn = document.getElementById("studioKitApplyBtn");
+var studioKitExportBtn = document.getElementById("studioKitExportBtn");
+var studioKitImportBtn = document.getElementById("studioKitImportBtn");
+var studioKitImportFile = document.getElementById("studioKitImportFile");
+var studioKitDeleteBtn = document.getElementById("studioKitDeleteBtn");
+var studioKitNameInput = document.getElementById("studioKitNameInput");
+var studioKitDescInput = document.getElementById("studioKitDescInput");
+var studioKitSaveBtn = document.getElementById("studioKitSaveBtn");
+var studioExtractColorsBtn = document.getElementById("studioExtractColorsBtn");
+var studioTransformSlotTabs = document.getElementById("studioTransformSlotTabs");
+var studioFitModeSelect = document.getElementById("studioFitModeSelect");
+var studioZoomRange = document.getElementById("studioZoomRange");
+var studioZoomVal = document.getElementById("studioZoomVal");
+var studioPaddingRange = document.getElementById("studioPaddingRange");
+var studioPaddingVal = document.getElementById("studioPaddingVal");
+var studioOffsetXRange = document.getElementById("studioOffsetXRange");
+var studioOffsetXVal = document.getElementById("studioOffsetXVal");
+var studioOffsetYRange = document.getElementById("studioOffsetYRange");
+var studioOffsetYVal = document.getElementById("studioOffsetYVal");
+var studioAutoTrimToggle = document.getElementById("studioAutoTrimToggle");
+var studioLogoTransparentToggle = document.getElementById("studioLogoTransparentToggle");
+var studioFrameStyleChips = document.getElementById("studioFrameStyleChips");
+var studioFontStyleChips = document.getElementById("studioFontStyleChips");
+var studioPosterModeSelect = document.getElementById("studioPosterModeSelect");
+var studioBannerModeSelect = document.getElementById("studioBannerModeSelect");
+var studioLineupEditor = document.getElementById("studioLineupEditor");
+var studioLineupHeadingInput = document.getElementById("studioLineupHeadingInput");
+var studioLineupRows = document.getElementById("studioLineupRows");
+var studioLineupAddBtn = document.getElementById("studioLineupAddBtn");
+var studioQrRulesEditor = document.getElementById("studioQrRulesEditor");
+var studioQrUrlInput = document.getElementById("studioQrUrlInput");
+var studioQrLabelInput = document.getElementById("studioQrLabelInput");
+var studioRulesFieldsWrap = document.getElementById("studioRulesFieldsWrap");
+var studioRulesHeadingInput = document.getElementById("studioRulesHeadingInput");
+var studioRulesLinesInput = document.getElementById("studioRulesLinesInput");
+var studioCarouselEditor = document.getElementById("studioCarouselEditor");
+var studioCarouselIntervalSelect = document.getElementById("studioCarouselIntervalSelect");
+var studioPartnersEditor = document.getElementById("studioPartnersEditor");
+var studioColorSurfaceInput = document.getElementById("studioColorSurfaceInput");
+var studioColorSurfaceHex = document.getElementById("studioColorSurfaceHex");
+var studioClearSurfaceColorBtn = document.getElementById("studioClearSurfaceColorBtn");
+var studioBrightnessAutoToggle = document.getElementById("studioBrightnessAutoToggle");
+var studioBrightnessRange = document.getElementById("studioBrightnessRange");
+var studioBrightnessVal = document.getElementById("studioBrightnessVal");
+var studioNeonAutoToggle = document.getElementById("studioNeonAutoToggle");
+var studioNeonRange = document.getElementById("studioNeonRange");
+var studioNeonVal = document.getElementById("studioNeonVal");
+var studioFogAutoToggle = document.getElementById("studioFogAutoToggle");
+var studioFogRange = document.getElementById("studioFogRange");
+var studioFogVal = document.getElementById("studioFogVal");
+var studioPhotoWallTilesSelect = document.getElementById("studioPhotoWallTilesSelect");
+var studioSignageFxChips = document.getElementById("studioSignageFxChips");
+var studioGoboEnabledToggle = document.getElementById("studioGoboEnabledToggle");
+var studioGoboRotateToggle = document.getElementById("studioGoboRotateToggle");
+var studioWelcomeBannerToggle = document.getElementById("studioWelcomeBannerToggle");
+var studioSceneLayerChips = document.getElementById("studioSceneLayerChips");
 var roomBrandingFileInput = document.getElementById("roomBrandingFileInput");
 var roomBrandingUploadBtn = document.getElementById("roomBrandingUploadBtn");
 var roomBrandingResetBtn = document.getElementById("roomBrandingResetBtn");
@@ -534,29 +606,89 @@ var MAX_ROOM_BRANDING_BYTES = 2 * 1024 * 1024;
 var STUDIO_AUTO_RESIZE_THRESHOLD_BYTES = 1536 * 1024;
 var MAX_STUDIO_CLIENT_FILE_BYTES = 25 * 1024 * 1024;
 var STUDIO_SLOTS = ["logo", "poster", "banner"];
+var STUDIO_ALL_SLOTS = ["logo", "poster", "banner", "partner1", "partner2", "partner3", "slide1", "slide2", "slide3", "slide4"];
 var STUDIO_VENUE_MODES = ["default", "club", "bar", "cinema", "karaoke", "panel", "expo"];
 var STUDIO_SLOT_LIMITS = {
   logo: { maxW: 768, maxH: 768 },
   poster: { maxW: 1280, maxH: 1280 },
-  banner: { maxW: 1600, maxH: 800 }
+  banner: { maxW: 1600, maxH: 800 },
+  partner1: { maxW: 768, maxH: 768 },
+  partner2: { maxW: 768, maxH: 768 },
+  partner3: { maxW: 768, maxH: 768 },
+  slide1: { maxW: 1024, maxH: 1024 },
+  slide2: { maxW: 1024, maxH: 1024 },
+  slide3: { maxW: 1024, maxH: 1024 },
+  slide4: { maxW: 1024, maxH: 1024 }
 };
 var roomBrandingEnabled = true;
 var roomBrandingRequirePin = false;
+var enableRoomBrandKits = true;
+var enableBrandStinger = true;
+var configSceneLayerLabels = [];
+var roomSceneLayerLabels = [];
 var globalIdleBrandingAvailable = false;
 var roomBrandingMode = "global";
 var roomBrandingLayout = "single";
 var roomBrandingVersion = "";
+var roomBrandingMediaType = "image/jpeg";
 var roomHasCustomBranding = false;
+var roomHasStingerJingle = false;
+var roomBrandDropSeq = 0;
+var roomBrandDropKind = "confetti";
 var roomBrandingBusy = false;
+var studioBrandKits = [];
+var studioBrandKitsLoaded = false;
 var studioVenueMode = "default";
 var studioBrandColorA = "";
 var studioBrandColorB = "";
+var studioBrandColorSurface = "";
 var studioEventTitle = "";
 var studioEventTicker = "";
-var studioPendingSlots = { logo: "", poster: "", banner: "" };
-var studioPendingDataUrls = { logo: "", poster: "", banner: "" };
-var studioClearedSlots = { logo: false, poster: false, banner: false };
-var studioSlotBroken = { logo: false, poster: false, banner: false };
+var studioActiveTransformSlot = "logo";
+var studioPendingSlots = { logo: "", poster: "", banner: "", partner1: "", partner2: "", partner3: "", slide1: "", slide2: "", slide3: "", slide4: "" };
+var studioPendingDataUrls = { logo: "", poster: "", banner: "", partner1: "", partner2: "", partner3: "", slide1: "", slide2: "", slide3: "", slide4: "" };
+var studioClearedSlots = { logo: false, poster: false, banner: false, partner1: false, partner2: false, partner3: false, slide1: false, slide2: false, slide3: false, slide4: false };
+var studioSlotBroken = { logo: false, poster: false, banner: false, partner1: false, partner2: false, partner3: false, slide1: false, slide2: false, slide3: false, slide4: false };
+var whiteLabelLogoUrl = "";
+var whiteLabelLogoBroken = false;
+var lastBrandingV2Fingerprint = "";
+var studioV2Config = {
+  fontStyle: "modern",
+  frameStyle: "neon",
+  logoBgMode: "studio",
+  posterMode: "image",
+  bannerMode: "image",
+  slotTransforms: {
+    logo: { fit: "contain", zoom: 1.0, offsetX: 0.0, offsetY: 0.0, padding: 36, autoTrim: true },
+    poster: { fit: "contain", zoom: 1.0, offsetX: 0.0, offsetY: 0.0, padding: 0, autoTrim: false },
+    banner: { fit: "contain", zoom: 1.0, offsetX: 0.0, offsetY: 0.0, padding: 0, autoTrim: false }
+  },
+  boardConfig: {
+    lineupHeading: "",
+    lineup: [],
+    rulesHeading: "",
+    rulesLines: [],
+    qrUrl: "",
+    qrLabel: "",
+    partnersHeading: "",
+    carouselSources: ["poster", "lineup", "info_qr", "auto"]
+  },
+  atmosphere: {
+    signageEffect: "static",
+    roomBrightnessPct: 127,
+    neonIntensityPct: 127,
+    fogDensityPct: 127,
+    goboEnabled: false,
+    goboRotate: false
+  },
+  sceneLayerMask: 0,
+  sceneLayerOverrideMask: 0,
+  carouselSlides: 0,
+  carouselIntervalSec: 15,
+  welcomeBannerEnabled: false,
+  brandDropKind: "confetti",
+  photoWallTileCount: 3
+};
 var roomDisplayState = {
   visualizerMode: "inherit",
   lightshowPreset: "inherit",
@@ -844,6 +976,9 @@ function setHostSubTab(subName) {
     if (map[i].panel) {
       map[i].panel.classList.toggle("hidden", !isAct);
     }
+  }
+  if (next === "branding" && hostUnlocked && enableRoomBrandKits && typeof loadBrandKits === "function") {
+    loadBrandKits({ silent: true });
   }
   if (next === "mixer" && hostUnlocked && programMixerAvailable && typeof loadMixerStatus === "function") {
     loadMixerStatus({ silent: true });
@@ -1926,6 +2061,25 @@ function scheduleSseReconnect(targetRoomId) {
   }, delayMs);
 }
 
+function buildBrandingV2Fingerprint(data) {
+  if (!data || typeof data !== "object") return "";
+  try {
+    return JSON.stringify({
+      cs: data.brandColorSurface || "",
+      mt: data.brandingMediaType || "",
+      fx: data.brandingFxPacked !== undefined ? data.brandingFxPacked : "",
+      ex: data.brandingExtrasPacked !== undefined ? data.brandingExtrasPacked : "",
+      ds: data.brandDropSeq !== undefined ? data.brandDropSeq : 0,
+      dk: data.brandDropKind || "",
+      sj: Boolean(data.hasStingerJingle),
+      sl: Array.isArray(data.sceneLayerLabels) ? data.sceneLayerLabels : [],
+      st: data.brandingStudio || null
+    });
+  } catch (_fpErr) {
+    return "";
+  }
+}
+
 function connectRoomEvents() {
   if (typeof EventSource !== "function") {
     updateSsePill();
@@ -1965,7 +2119,9 @@ function connectRoomEvents() {
         if (stateObj && typeof stateObj === "object" && (Array.isArray(stateObj.items) || typeof stateObj.revision === "number")) {
           if (typeof buildRoomStateFingerprint === "function" && typeof renderRoomQueue === "function") {
             var nextFp = buildRoomStateFingerprint(stateObj);
-            if (lastRoomStateStatus !== "loaded" || nextFp !== lastRoomStateFingerprint) {
+            var nextV2Fp = buildBrandingV2Fingerprint(stateObj);
+            if (lastRoomStateStatus !== "loaded" || nextFp !== lastRoomStateFingerprint || nextV2Fp !== lastBrandingV2Fingerprint) {
+              lastBrandingV2Fingerprint = nextV2Fp;
               renderRoomQueue(stateObj, { silent: true });
             } else {
               lastRoomStateData = stateObj;
@@ -1979,6 +2135,9 @@ function connectRoomEvents() {
     }
 
     es.addEventListener("state", function (ev) {
+      handleStatePayload(ev && ev.data);
+    });
+    es.addEventListener("branding", function (ev) {
       handleStatePayload(ev && ev.data);
     });
     es.addEventListener("show", function (ev) {
@@ -2122,11 +2281,13 @@ function loadRoomState(opts) {
         if (typeof applyMaintenanceFromPayload === "function") applyMaintenanceFromPayload(res.body);
         if (typeof renderMaintenanceBanner === "function") renderMaintenanceBanner();
         var nextFp = typeof buildRoomStateFingerprint === "function" ? buildRoomStateFingerprint(res.body) : "";
-        if (silent && lastRoomStateStatus === "loaded" && nextFp && nextFp === lastRoomStateFingerprint) {
+        var nextV2Fp = buildBrandingV2Fingerprint(res.body);
+        if (silent && lastRoomStateStatus === "loaded" && nextFp && nextFp === lastRoomStateFingerprint && nextV2Fp === lastBrandingV2Fingerprint) {
           lastRoomStateData = res.body;
           if (typeof renderRoomLivePill === "function") renderRoomLivePill(res.body);
           return;
         }
+        lastBrandingV2Fingerprint = nextV2Fp;
         if (typeof renderRoomQueue === "function") renderRoomQueue(res.body, { silent: silent });
       } else if ((res.status === 502 || res.status === 503) && maintenanceActive) {
         maintenanceReconnecting = true;
@@ -2201,15 +2362,26 @@ function applyRoomSelection(nextRoomId) {
   roomBrandingMode = "global";
   roomBrandingLayout = "single";
   roomBrandingVersion = "";
+  roomBrandingMediaType = "image/jpeg";
   roomHasCustomBranding = false;
+  roomHasStingerJingle = false;
+  roomBrandDropSeq = 0;
+  roomBrandDropKind = "confetti";
+  roomSceneLayerLabels = [];
   studioThemeTouched = false;
   lastRoomStateFingerprint = "";
+  lastBrandingV2Fingerprint = "";
   lastRoomFetchAtMs = 0;
   studioVenueMode = "default";
   studioBrandColorA = "";
   studioBrandColorB = "";
+  studioBrandColorSurface = "";
   studioEventTitle = "";
   studioEventTicker = "";
+  whiteLabelLogoUrl = "";
+  whiteLabelLogoBroken = false;
+  if (typeof resetStudioV2Defaults === "function") resetStudioV2Defaults();
+  if (typeof applyWhiteLabelTheme === "function") applyWhiteLabelTheme(null);
   if (studioEventTitleInput) studioEventTitleInput.value = "";
   if (studioEventTickerInput) studioEventTickerInput.value = "";
   if (typeof resetStudioSlotDrafts === "function") resetStudioSlotDrafts();
@@ -2484,6 +2656,9 @@ function loadHealth() {
       liveIngestEnabled = h.liveIngestEnabled !== false;
       roomBrandingEnabled = h.roomBrandingEnabled !== false;
       roomBrandingRequirePin = Boolean(h.roomBrandingRequirePin);
+      if (h.enableRoomBrandKits !== undefined) enableRoomBrandKits = Boolean(h.enableRoomBrandKits);
+      if (h.enableBrandStinger !== undefined) enableBrandStinger = Boolean(h.enableBrandStinger);
+      if (Array.isArray(h.sceneLayerLabels)) configSceneLayerLabels = h.sceneLayerLabels.slice(0, 8);
       globalIdleBrandingAvailable = Boolean(h.hasIdleBranding);
       programMixerAvailable = (h.programMixerEnabled !== undefined)
         ? Boolean(h.programMixerEnabled)
@@ -2502,6 +2677,7 @@ function loadHealth() {
         liveChannelsData = [];
         if (typeof renderLiveChannels === "function") renderLiveChannels();
       }
+      loadPortalRemoteConfig();
     })
     .catch(function () {
       lastHealthData = null;
@@ -2512,4 +2688,20 @@ function loadHealth() {
       }
       renderHealthFooter();
     });
+}
+
+function loadPortalRemoteConfig() {
+  fetch("/api/v1/config.json", { cache: "no-store" })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (res.status < 200 || res.status >= 300 || !res.body || typeof res.body !== "object") return;
+      var cfg = res.body;
+      if (cfg.enableRoomBrandKits !== undefined) enableRoomBrandKits = Boolean(cfg.enableRoomBrandKits);
+      if (cfg.enableBrandStinger !== undefined) enableBrandStinger = Boolean(cfg.enableBrandStinger);
+      if (Array.isArray(cfg.sceneLayerLabels)) {
+        configSceneLayerLabels = cfg.sceneLayerLabels.slice(0, 8);
+      }
+      if (typeof renderRoomBrandingState === "function") renderRoomBrandingState();
+    })
+    .catch(function () {});
 }

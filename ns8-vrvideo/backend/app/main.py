@@ -56,10 +56,28 @@ from . import (
     SERVER_VERSION,
 )
 from .analytics import AnalyticsTracker, classify_media_source
+from .brand_kits import (
+    MAX_BRAND_KITS,
+    MAX_IMPORT_BUNDLE_BYTES,
+    BrandKitError,
+    DiskBrandKitStore,
+)
 from .branding_atlas import (
+    ALL_BRANDING_SLOTS,
+    BRANDING_EXTRAS_DEFAULT,
+    BRANDING_FX_DEFAULT,
     BrandingAtlasError,
     compose_branding_atlas,
+    detect_atlas_media_type,
+    extract_dominant_palette,
     normalize_atlas_slot_image,
+    normalize_branding_studio_config,
+)
+from .branding_stinger import (
+    MAX_STINGER_JINGLE_BYTES,
+    BrandStingerError,
+    BrandStingerManager,
+    decode_base64_audio_payload,
 )
 from .branding_store import DiskBrandingStore
 from .catalog import CatalogManager
@@ -115,6 +133,10 @@ from .media_cache import (
 )
 from .models import (
     DEFAULT_MAINTENANCE_MESSAGE,
+    BrandDropRequest,
+    BrandKitSaveRequest,
+    BrandStingerJingleRequest,
+    BrandStingerPlayRequest,
     CommunitySubmission,
     CommunitySubmitRequest,
     DefaultBrandingAtlasRequest,
@@ -133,6 +155,7 @@ from .models import (
     ServerListSourceConfig,
     ServerSettings,
     VenueMode,
+    normalize_scene_layer_labels,
     sanitize_donation_url,
     utc_now_iso,
 )
@@ -286,13 +309,80 @@ class RoomBrandingAtlasRequest(BaseModel):
     logoBase64: str | None = None
     posterBase64: str | None = None
     bannerBase64: str | None = None
-    clearSlots: list[str] = Field(default_factory=list, max_length=3)
+    partner1Base64: str | None = None
+    partner2Base64: str | None = None
+    partner3Base64: str | None = None
+    slide1Base64: str | None = None
+    slide2Base64: str | None = None
+    slide3Base64: str | None = None
+    slide4Base64: str | None = None
+    clearSlots: list[str] = Field(default_factory=list, max_length=10)
     venueMode: VenueMode | None = None
     brandColorA: str | None = Field(default=None, max_length=7)
     brandColorB: str | None = Field(default=None, max_length=7)
+    brandColorSurface: str | None = Field(default=None, max_length=7)
     eventTitle: str | None = Field(default=None, max_length=80)
     eventTicker: str | None = Field(default=None, max_length=160)
+    brandingStudio: dict[str, Any] | None = None
     pin: str = Field(default="", max_length=16)
+
+
+class ExtractBrandColorsRequest(BaseModel):
+    imageBase64: str | None = None
+    useServerLogo: bool = False
+    slot: str = Field(default="logo", max_length=16)
+    profileSlug: str = Field(default="", max_length=32)
+
+
+class BrandKitApplyRequest(BaseModel):
+    pin: str = Field(default="", max_length=16)
+
+
+class InternalBrandKitSaveRequest(BaseModel):
+    id: str | None = Field(default=None, max_length=48)
+    kitId: str | None = Field(default=None, max_length=48)
+    name: str = Field(min_length=1, max_length=64)
+    description: str = Field(default="", max_length=160)
+    fromGlobal: bool = False
+    roomId: int | None = Field(default=None, ge=0, le=511)
+    venueMode: VenueMode | None = None
+    brandColorA: str | None = Field(default=None, max_length=7)
+    brandColorB: str | None = Field(default=None, max_length=7)
+    brandColorSurface: str | None = Field(default=None, max_length=7)
+    eventTitle: str | None = Field(default=None, max_length=80)
+    eventTicker: str | None = Field(default=None, max_length=160)
+    brandingStudio: dict[str, Any] | None = None
+    logoBase64: str | None = None
+    posterBase64: str | None = None
+    bannerBase64: str | None = None
+    partner1Base64: str | None = None
+    partner2Base64: str | None = None
+    partner3Base64: str | None = None
+    slide1Base64: str | None = None
+    slide2Base64: str | None = None
+    slide3Base64: str | None = None
+    slide4Base64: str | None = None
+    clearSlots: list[str] = Field(default_factory=list, max_length=10)
+    jingleBase64: str | None = None
+    clearJingle: bool = False
+
+
+_SLOT_B64_ATTRS: tuple[tuple[str, str], ...] = (
+    ("logo", "logoBase64"),
+    ("poster", "posterBase64"),
+    ("banner", "bannerBase64"),
+    ("partner1", "partner1Base64"),
+    ("partner2", "partner2Base64"),
+    ("partner3", "partner3Base64"),
+    ("slide1", "slide1Base64"),
+    ("slide2", "slide2Base64"),
+    ("slide3", "slide3Base64"),
+    ("slide4", "slide4Base64"),
+)
+
+
+def _extract_slot_b64_map(model_obj: Any) -> dict[str, str | None]:
+    return {slot_name: getattr(model_obj, attr_name, None) for slot_name, attr_name in _SLOT_B64_ATTRS}
 
 
 class LiveChannelCreateRequest(BaseModel):
@@ -396,7 +486,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.21.0 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.22.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -778,7 +868,7 @@ def _serve_branding_bytes(
     data: bytes | None = None,
     file_path: Path | None = None,
     version: str,
-    media_type: str,
+    media_type: str = "auto",
     cache_control: str = "public, max-age=300",
     not_found_detail: str = "Branding image unavailable.",
 ) -> Response:
@@ -795,24 +885,30 @@ def _serve_branding_bytes(
         try:
             if request.method == "HEAD":
                 size = file_path.stat().st_size
+                eff_media = media_type
+                if not eff_media or eff_media == "auto":
+                    with file_path.open("rb") as fh:
+                        eff_media = detect_atlas_media_type(fh.read(16))
                 return Response(
                     status_code=200,
-                    media_type=media_type,
+                    media_type=eff_media,
                     headers={**headers, "Content-Length": str(size)},
                 )
             raw = file_path.read_bytes()
         except OSError:
             return _error_response(404, "SLOT_NOT_FOUND", not_found_detail)
-        return Response(content=raw, media_type=media_type, headers=headers)
+        eff_media = detect_atlas_media_type(raw) if (not media_type or media_type == "auto") else media_type
+        return Response(content=raw, media_type=eff_media, headers=headers)
     if data is None:
         return _error_response(404, "SLOT_NOT_FOUND", not_found_detail)
+    eff_media = detect_atlas_media_type(data) if (not media_type or media_type == "auto") else media_type
     if request.method == "HEAD":
         return Response(
             status_code=200,
-            media_type=media_type,
+            media_type=eff_media,
             headers={**headers, "Content-Length": str(len(data))},
         )
-    return Response(content=data, media_type=media_type, headers=headers)
+    return Response(content=data, media_type=eff_media, headers=headers)
 
 
 def _sanitize_proxy_content_type(raw_ct: str | None, fallback: str) -> str:
@@ -933,6 +1029,8 @@ class AppRuntime:
         search_rate_limit_per_min: int = 10,
         room_rate_limit_per_min: int = 20,
         room_branding_rate_limit_per_10min: int = ROOM_BRANDING_UPLOAD_LIMIT_PER_10MIN,
+        stinger_rate_limit_per_5min: int = 4,
+        color_extract_rate_limit_per_min: int = 30,
         thumbnail_proxy: ThumbnailProxy | None = None,
         search_service: LiveSearchService | None = None,
         room_manager: RoomManager | None = None,
@@ -948,8 +1046,11 @@ class AppRuntime:
         catalog_validator: CatalogSourceValidator | None = None,
         radio_directory: RadioDirectoryManager | None = None,
         program_mixer: ProgramMixerManager | None = None,
+        brand_kit_store: DiskBrandKitStore | None = None,
+        stinger_manager: BrandStingerManager | None = None,
     ) -> None:
         self.store = StateStore(data_dir)
+        self.data_dir: Path = self.store.data_dir
         self.updater = updater or YtdlpUpdater(ytdlp_dir)
         self.resolver = resolver or MediaResolver(self.updater, http_client=http_client, data_dir=self.store.data_dir)
         if self.resolver._data_dir is None:
@@ -1054,6 +1155,12 @@ class AppRuntime:
             image_path=self.store.data_dir / "idle-branding.jpg",
             allow_inherit_venue=False,
         )
+        self.brand_kit_store = brand_kit_store or DiskBrandKitStore(
+            self.store.data_dir / "brand-kits"
+        )
+        self.stinger_manager = stinger_manager or BrandStingerManager(
+            ffmpeg_path=self.transcode_manager._ffmpeg_path,
+        )
         self.global_moderation = DiskModerationStore(
             self.store.data_dir / "moderation.json",
             is_profile=False,
@@ -1075,6 +1182,14 @@ class AppRuntime:
         self.room_branding_upload_limiter = SimpleRateLimiter(
             max_requests=room_branding_rate_limit_per_10min,
             window_seconds=600.0,
+        )
+        self.stinger_render_limiter = SimpleRateLimiter(
+            max_requests=max(1, int(stinger_rate_limit_per_5min)),
+            window_seconds=300.0,
+        )
+        self.color_extract_limiter = SimpleRateLimiter(
+            max_requests=max(1, int(color_extract_rate_limit_per_min)),
+            window_seconds=60.0,
         )
         self.room_pin_fail_limiter = SimpleRateLimiter(max_requests=5, window_seconds=900.0)
         self.mixer_preview_limiter = SimpleRateLimiter(max_requests=60, window_seconds=60.0)
@@ -1227,6 +1342,7 @@ class AppRuntime:
             maintenance_state=self.get_effective_maintenance(),
             global_reactions_enabled=self.settings.enableAudienceReactions,
             active_listeners=active_listeners,
+            scene_layer_labels=self.settings.defaultSceneLayerLabels,
         )
 
     def _notify_sse_presence_change(
@@ -4517,6 +4633,8 @@ def create_app(
     search_rate_limit_per_min: int = 10,
     room_rate_limit_per_min: int = 20,
     room_branding_rate_limit_per_10min: int = ROOM_BRANDING_UPLOAD_LIMIT_PER_10MIN,
+    stinger_rate_limit_per_5min: int = 4,
+    color_extract_rate_limit_per_min: int = 30,
     thumbnail_proxy: ThumbnailProxy | None = None,
     search_service: LiveSearchService | None = None,
     room_manager: RoomManager | None = None,
@@ -4532,6 +4650,8 @@ def create_app(
     catalog_validator: CatalogSourceValidator | None = None,
     radio_directory: RadioDirectoryManager | None = None,
     program_mixer: ProgramMixerManager | None = None,
+    brand_kit_store: DiskBrandKitStore | None = None,
+    stinger_manager: BrandStingerManager | None = None,
 ) -> FastAPI:
     resolved_data = data_dir or Path(os.environ.get("VRVIDEO_DATA_DIR", "/data/state"))
     resolved_ytdlp = ytdlp_dir or Path(os.environ.get("VRVIDEO_YTDLP_DIR", "/data/ytdlp"))
@@ -4546,6 +4666,8 @@ def create_app(
         search_rate_limit_per_min=search_rate_limit_per_min,
         room_rate_limit_per_min=room_rate_limit_per_min,
         room_branding_rate_limit_per_10min=room_branding_rate_limit_per_10min,
+        stinger_rate_limit_per_5min=stinger_rate_limit_per_5min,
+        color_extract_rate_limit_per_min=color_extract_rate_limit_per_min,
         thumbnail_proxy=thumbnail_proxy,
         search_service=search_service,
         room_manager=room_manager,
@@ -4561,6 +4683,8 @@ def create_app(
         catalog_validator=catalog_validator,
         radio_directory=radio_directory,
         program_mixer=program_mixer,
+        brand_kit_store=brand_kit_store,
+        stinger_manager=stinger_manager,
     )
 
     @asynccontextmanager
@@ -4703,6 +4827,7 @@ def create_app(
         theme: str = Query(default="glass", max_length=16),
         compact: str = Query(default="0", max_length=8),
         align: str = Query(default="left", max_length=16),
+        branded: str = Query(default="1", max_length=8),
     ) -> Response:
         if room_num < 1 or room_num > MAX_ROOMS:
             return _error_response(
@@ -4712,11 +4837,13 @@ def create_app(
                 details={"room": room_num},
             )
         is_compact = (compact or "").strip().lower() in ("1", "true", "yes", "on")
+        is_branded = (branded or "1").strip().lower() not in ("0", "false", "no", "off")
         html_doc = render_overlay_html(
             room_num - 1,
             theme=theme,
             compact=is_compact,
             align=align,
+            branded=is_branded,
         )
         return HTMLResponse(
             content=html_doc,
@@ -5232,6 +5359,8 @@ def create_app(
             "hasIdleBranding": has_branding,
             "roomBrandingEnabled": runtime.settings.enableRoomBranding,
             "roomBrandingRequirePin": runtime.settings.roomBrandingRequirePin,
+            "enableRoomBrandKits": runtime.settings.enableRoomBrandKits,
+            "enableBrandStinger": runtime.settings.enableBrandStinger,
             "liveIngestEnabled": runtime.settings.enableLiveIngest,
             "audioDspEnabled": runtime.settings.enableAudioDsp,
             "autoLoudnessNormEnabled": runtime.settings.enableAutoLoudnessNorm,
@@ -5266,8 +5395,15 @@ def create_app(
             default_venue_mode = branding_bundle["defaultVenueMode"]
             default_color_a = branding_bundle["defaultBrandColorA"]
             default_color_b = branding_bundle["defaultBrandColorB"]
+            default_color_surface = str(branding_bundle.get("defaultBrandColorSurface") or "")
             default_event_title = branding_bundle["defaultEventTitle"]
             default_event_ticker = branding_bundle["defaultEventTicker"]
+            default_fx_packed = int(branding_bundle.get("defaultBrandingFxPacked", 134217664))
+            default_extras_packed = int(branding_bundle.get("defaultBrandingExtrasPacked", 0))
+            scene_layer_labels = normalize_scene_layer_labels(
+                branding_bundle.get("sceneLayerLabels"),
+                fallback_to_defaults=True,
+            )
         else:
             g_state = runtime.global_branding.get_state()
             has_branding = bool(g_state["hasIdleBranding"])
@@ -5276,8 +5412,15 @@ def create_app(
             default_venue_mode = g_state["venueMode"] or "default"
             default_color_a = g_state["brandColorA"]
             default_color_b = g_state["brandColorB"]
+            default_color_surface = str(g_state.get("brandColorSurface") or "")
             default_event_title = g_state["eventTitle"]
             default_event_ticker = g_state["eventTicker"]
+            default_fx_packed = int(g_state.get("brandingFxPacked", 134217664))
+            default_extras_packed = int(g_state.get("brandingExtrasPacked", 0))
+            scene_layer_labels = normalize_scene_layer_labels(
+                runtime.settings.defaultSceneLayerLabels,
+                fallback_to_defaults=True,
+            )
         if moderation_bundle is None:
             _, moderation_bundle = resolve_effective_moderation(runtime.global_moderation)
         maint = runtime.get_effective_maintenance()
@@ -5306,10 +5449,16 @@ def create_app(
             defaultVenueMode=default_venue_mode,
             defaultBrandColorA=default_color_a,
             defaultBrandColorB=default_color_b,
+            defaultBrandColorSurface=default_color_surface,
             defaultEventTitle=default_event_title,
             defaultEventTicker=default_event_ticker,
+            defaultBrandingFxPacked=default_fx_packed,
+            defaultBrandingExtrasPacked=default_extras_packed,
+            sceneLayerLabels=scene_layer_labels,
             roomBrandingEnabled=runtime.settings.enableRoomBranding,
             roomBrandingRequirePin=runtime.settings.roomBrandingRequirePin,
+            enableRoomBrandKits=runtime.settings.enableRoomBrandKits,
+            enableBrandStinger=runtime.settings.enableBrandStinger,
             requirePinForHostControls=runtime.settings.requirePinForHostControls,
             enableAudienceReactions=runtime.settings.enableAudienceReactions,
             radioDirectoryEnabled=runtime.settings.enableRadioDirectory,
@@ -5363,6 +5512,9 @@ def create_app(
             s.preferredAudioLang,
             s.enableRoomBranding,
             s.roomBrandingRequirePin,
+            s.enableRoomBrandKits,
+            s.enableBrandStinger,
+            tuple(s.defaultSceneLayerLabels),
             s.requirePinForHostControls,
             s.enableAudienceReactions,
             s.enableRadioDirectory,
@@ -5387,11 +5539,24 @@ def create_app(
                 bool(g_state.get("hasIdleBranding")),
                 str(g_state.get("idleBrandingVersion") or ""),
                 str(g_state.get("idleBrandingLayout") or g_state.get("brandingLayout") or ""),
+                str(g_state.get("idleBrandingMediaType") or g_state.get("brandingMediaType") or ""),
                 str(g_state.get("defaultVenueMode") or g_state.get("venueMode") or ""),
                 str(g_state.get("defaultBrandColorA") or g_state.get("brandColorA") or ""),
                 str(g_state.get("defaultBrandColorB") or g_state.get("brandColorB") or ""),
+                str(g_state.get("defaultBrandColorSurface") or g_state.get("brandColorSurface") or ""),
                 str(g_state.get("defaultEventTitle") or g_state.get("eventTitle") or ""),
                 str(g_state.get("defaultEventTicker") or g_state.get("eventTicker") or ""),
+                int(
+                    g_state.get("defaultBrandingFxPacked")
+                    if g_state.get("defaultBrandingFxPacked") is not None
+                    else g_state.get("brandingFxPacked", 134217664)
+                ),
+                int(
+                    g_state.get("defaultBrandingExtrasPacked")
+                    if g_state.get("defaultBrandingExtrasPacked") is not None
+                    else g_state.get("brandingExtrasPacked", 0)
+                ),
+                tuple(g_state.get("sceneLayerLabels") or ()),
             ),
             (
                 bool(maint.get("active")),
@@ -6466,6 +6631,16 @@ def create_app(
             state.get("programMixerUrl"),
             state.get("brandingVersion"),
             state.get("brandingMode"),
+            state.get("brandingSeq"),
+            state.get("brandColorSurface"),
+            state.get("brandingFxPacked"),
+            state.get("brandingExtrasPacked"),
+            state.get("brandDropSeq"),
+            state.get("brandDropKind"),
+            state.get("brandingMediaType"),
+            state.get("hasStingerJingle"),
+            tuple(state.get("sceneLayerLabels") or ()),
+            json.dumps(state.get("brandingStudio") or {}, sort_keys=True, separators=(",", ":")),
             bool(state.get("maintenanceActive")),
             state.get("maintenanceMessage"),
             state.get("maintenanceStartedAtUnix"),
@@ -6487,7 +6662,7 @@ def create_app(
             png = runtime.room_manager.get_room_qr_png(room, _get_public_base_url(request))
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         return Response(
             content=png,
@@ -6866,7 +7041,7 @@ def create_app(
             )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         runtime.reaction_ip_limiter.record(client_ip)
@@ -6982,7 +7157,7 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         return Response(
@@ -7068,7 +7243,7 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         if not moved:
             return _error_response(
@@ -7176,7 +7351,7 @@ def create_app(
             result = runtime.room_manager.toggle_item_vote(room, seq, client_key, int(body.vote))
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         if result is None:
             return _error_response(
@@ -7258,8 +7433,10 @@ def create_app(
                 body.venueMode is not None
                 or body.brandColorA is not None
                 or body.brandColorB is not None
+                or body.brandColorSurface is not None
                 or body.eventTitle is not None
                 or body.eventTicker is not None
+                or body.brandingStudio is not None
             )
             has_display_fields = (
                 body.visualizerMode is not None
@@ -7316,12 +7493,33 @@ def create_app(
                     venue_mode=body.venueMode,
                     brand_color_a=body.brandColorA,
                     brand_color_b=body.brandColorB,
+                    brand_color_surface=body.brandColorSurface,
                     event_title=body.eventTitle,
                     event_ticker=body.eventTicker,
+                    branding_studio=body.brandingStudio,
                     pin=body.pin,
                     require_pin=require_branding_pin,
                     bump_branding_seq=(body.brandingMode is None),
                 )
+                snap_after = runtime.room_manager.get_room_branding_snapshot(room)
+                if (
+                    snap_after["brandingLayout"] == "atlas2048"
+                    and (snap_after["hasRoomBranding"] or snap_after["slots"])
+                    and snap_after["brandingMode"] != "none"
+                ):
+                    recomposed_atlas = await asyncio.to_thread(
+                        compose_branding_atlas,
+                        slots=snap_after["slots"],
+                        venue_mode=snap_after["venueMode"],
+                        brand_color_a=snap_after["brandColorA"],
+                        brand_color_b=snap_after["brandColorB"],
+                        brand_color_surface=snap_after["brandColorSurface"],
+                        event_title=snap_after["eventTitle"],
+                        event_ticker=snap_after["eventTicker"],
+                        branding_studio=snap_after["brandingStudio"],
+                        ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+                    )
+                    runtime.room_manager.update_room_branding_atlas_bytes(room, recomposed_atlas)
             if has_display_fields:
                 runtime.room_manager.set_room_display_controls(
                     room,
@@ -7352,7 +7550,7 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         auto_dj_started_now = False
@@ -7413,6 +7611,29 @@ def create_app(
             "eventTitle": state["eventTitle"],
             "eventTicker": state["eventTicker"],
         }
+        has_branding_v2_fields = (
+            body.brandColorSurface is not None
+            or body.brandingStudio is not None
+            or bool(state["brandColorSurface"])
+            or state["brandingFxPacked"] != BRANDING_FX_DEFAULT
+            or state["brandingExtrasPacked"] != BRANDING_EXTRAS_DEFAULT
+            or state["brandDropSeq"] > 0
+            or state["brandingMediaType"] != "image/jpeg"
+            or bool(state["hasStingerJingle"])
+        )
+        if has_branding_v2_fields:
+            response_content.update(
+                {
+                    "brandingMediaType": state["brandingMediaType"],
+                    "brandColorSurface": state["brandColorSurface"],
+                    "brandingFxPacked": state["brandingFxPacked"],
+                    "brandingExtrasPacked": state["brandingExtrasPacked"],
+                    "brandDropSeq": state["brandDropSeq"],
+                    "brandDropKind": state["brandDropKind"],
+                    "brandingStudio": state["brandingStudio"],
+                    "hasStingerJingle": state["hasStingerJingle"],
+                }
+            )
         if (
             body.autoSkipOnError is not None
             or bool(state["autoSkipOnError"])
@@ -7498,7 +7719,7 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         return None
 
@@ -7541,7 +7762,7 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         if body.audioDucking is not None and runtime.program_mixer.is_room_enabled(room):
@@ -7603,7 +7824,7 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         if body.action in ("play", "skip", "restart"):
@@ -7633,7 +7854,7 @@ def create_app(
             res = runtime.room_manager.toggle_skip_vote(room, client_key=client_key)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         if res["triggered"]:
@@ -7681,7 +7902,7 @@ def create_app(
             )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         runtime.prewarm_room_next_slot(room)
         state = runtime.get_room_state(room, mark_polled=False)
@@ -7722,7 +7943,7 @@ def create_app(
             )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         runtime.prewarm_room_next_slot(room)
         state = runtime.get_room_state(room, mark_polled=False)
@@ -7763,7 +7984,7 @@ def create_app(
             )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         runtime.prewarm_room_next_slot(room)
         runtime.maybe_notify_now_playing(room, base_url=_get_public_base_url(request))
@@ -7806,7 +8027,7 @@ def create_app(
             )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         state = runtime.get_room_state(room, mark_polled=False)
         runtime.notify_room_event(room, "state", state)
@@ -7849,7 +8070,7 @@ def create_app(
             )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         loaded = 0
@@ -7948,7 +8169,7 @@ def create_app(
             )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         if not deleted:
             return _error_response(404, "SLOT_NOT_FOUND", f"Saved setlist '{preset_id}' not found.")
@@ -7991,7 +8212,7 @@ def create_app(
             )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         state = runtime.get_room_state(room, mark_polled=False)
         runtime.notify_room_event(room, "state", state)
@@ -8025,7 +8246,7 @@ def create_app(
             poll = runtime.room_manager.vote_poll(room, body.optionIndex, client_key=client_key)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         state = runtime.get_room_state(room, mark_polled=False)
         runtime.notify_room_event(room, "state", state)
@@ -8062,7 +8283,7 @@ def create_app(
             )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         state = runtime.get_room_state(room, mark_polled=False)
         runtime.notify_room_event(room, "state", state)
@@ -8384,7 +8605,7 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         runtime.sync_room_auto_dj_defaults()
@@ -8438,7 +8659,7 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         runtime.sync_room_auto_dj_defaults()
@@ -8462,7 +8683,8 @@ def create_app(
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
         if branding is None:
             return _error_response(404, "SLOT_NOT_FOUND", f"No custom idle branding configured for room {room}.")
-        jpeg_bytes, version = branding
+        img_bytes, version = branding
+        media_type = detect_atlas_media_type(img_bytes)
         etag = f'"{version}"'
         headers = {
             "ETag": etag,
@@ -8475,10 +8697,10 @@ def create_app(
         if request.method == "HEAD":
             return Response(
                 status_code=200,
-                media_type="image/jpeg",
-                headers={**headers, "Content-Length": str(len(jpeg_bytes))},
+                media_type=media_type,
+                headers={**headers, "Content-Length": str(len(img_bytes))},
             )
-        return Response(content=jpeg_bytes, media_type="image/jpeg", headers=headers)
+        return Response(content=img_bytes, media_type=media_type, headers=headers)
 
     @app.api_route("/api/v1/rooms/{room}/branding/slot/{slot}", methods=["GET", "HEAD"])
     async def get_room_branding_slot_image(room: int, slot: str, request: Request) -> Response:
@@ -8556,11 +8778,7 @@ def create_app(
 
         runtime.room_branding_upload_limiter.record(client_ip)
 
-        slot_inputs = (
-            ("logo", body.logoBase64),
-            ("poster", body.posterBase64),
-            ("banner", body.bannerBase64),
-        )
+        slot_inputs = tuple(_extract_slot_b64_map(body).items())
         normalized_slots: dict[str, bytes] = {}
         for slot_name, raw_val in slot_inputs:
             if raw_val is None or not raw_val.strip():
@@ -8584,8 +8802,10 @@ def create_app(
                 venue_mode=body.venueMode,
                 brand_color_a=body.brandColorA,
                 brand_color_b=body.brandColorB,
+                brand_color_surface=body.brandColorSurface,
                 event_title=body.eventTitle,
                 event_ticker=body.eventTicker,
+                branding_studio=body.brandingStudio,
                 pin=body.pin,
                 require_pin=require_branding_pin,
             )
@@ -8595,8 +8815,10 @@ def create_app(
                 venue_mode=prepared["venue_mode"],
                 brand_color_a=prepared["brand_color_a"],
                 brand_color_b=prepared["brand_color_b"],
+                brand_color_surface=prepared["brand_color_surface"],
                 event_title=prepared["event_title"],
                 event_ticker=prepared["event_ticker"],
+                branding_studio=prepared["branding_studio"],
                 ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
             )
             res = runtime.room_manager.set_room_branding_atlas(
@@ -8606,8 +8828,10 @@ def create_app(
                 venue_mode=body.venueMode,
                 brand_color_a=body.brandColorA,
                 brand_color_b=body.brandColorB,
+                brand_color_surface=body.brandColorSurface,
                 event_title=body.eventTitle,
                 event_ticker=body.eventTicker,
+                branding_studio=body.brandingStudio,
                 compose_fn=lambda **_kw: atlas_bytes,
                 pin=body.pin,
                 require_pin=require_branding_pin,
@@ -8630,13 +8854,457 @@ def create_app(
                 "room": room,
                 "brandingMode": res["brandingMode"],
                 "brandingLayout": res["brandingLayout"],
+                "brandingMediaType": res["brandingMediaType"],
                 "brandingVersion": res["brandingVersion"],
                 "brandingSeq": res["brandingSeq"],
                 "sizeBytes": res["sizeBytes"],
+                "venueMode": res["venueMode"],
+                "brandColorA": res["brandColorA"],
+                "brandColorB": res["brandColorB"],
+                "brandColorSurface": res["brandColorSurface"],
+                "eventTitle": res["eventTitle"],
+                "eventTicker": res["eventTicker"],
+                "brandingFxPacked": res["brandingFxPacked"],
+                "brandingExtrasPacked": res["brandingExtrasPacked"],
+                "brandingStudio": res["brandingStudio"],
+                "slots": res["slots"],
                 "brandingUrl": f"/api/v1/rooms/{room}/branding/idle.jpg",
                 "state": atlas_state,
             },
             headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/branding/kits/{kit_id}/apply")
+    async def apply_brand_kit_to_room_endpoint(
+        room: int,
+        kit_id: str,
+        body: BrandKitApplyRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+        if not runtime.settings.enableRoomBrandKits:
+            return _error_response(403, "INVALID_URL", "Group Brand-Kits are disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        if runtime.room_branding_upload_limiter.is_limited(client_ip):
+            return _error_response(
+                429,
+                "RATE_LIMITED",
+                "Room branding upload rate limit exceeded. Please try again later.",
+            )
+
+        eff_pin = _extract_room_pin(request, body.pin)
+        require_branding_pin = bool(
+            runtime.settings.roomBrandingRequirePin or runtime.settings.requirePinForHostControls
+        )
+        try:
+            runtime.room_manager.check_branding_pin(room, eff_pin, require_pin=require_branding_pin)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        kit_payload = runtime.brand_kit_store.get_kit_payload(kit_id)
+        if kit_payload is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Brand-Kit '{kit_id}' not found.")
+
+        runtime.room_branding_upload_limiter.record(client_ip)
+        try:
+            atlas_bytes = await asyncio.to_thread(
+                compose_branding_atlas,
+                slots=kit_payload.get("slotBytes") or {},
+                venue_mode=kit_payload["venueMode"],
+                brand_color_a=kit_payload["brandColorA"],
+                brand_color_b=kit_payload["brandColorB"],
+                brand_color_surface=kit_payload["brandColorSurface"],
+                event_title=kit_payload["eventTitle"],
+                event_ticker=kit_payload["eventTicker"],
+                branding_studio=kit_payload["brandingStudio"],
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+            res = runtime.room_manager.apply_brand_kit_to_room(
+                room,
+                kit_payload,
+                atlas_bytes,
+                pin=eff_pin,
+                require_pin=require_branding_pin,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except (RoomError, BrandingAtlasError, BrandKitError) as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        runtime.sync_room_auto_dj_defaults()
+        applied_state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", applied_state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                **res,
+                "brandingUrl": f"/api/v1/rooms/{room}/branding/idle.jpg",
+                "state": applied_state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/branding/drop")
+    async def trigger_room_brand_drop_endpoint(
+        room: int,
+        body: BrandDropRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+
+        client_ip = _get_client_ip(request)
+        if not runtime.room_enqueue_limiter.allow(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Brand-Drop rate limit exceeded. Please retry shortly.")
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+
+        eff_pin = _extract_room_pin(request, body.pin)
+        require_branding_pin = bool(
+            runtime.settings.roomBrandingRequirePin or runtime.settings.requirePinForHostControls
+        )
+        try:
+            res = runtime.room_manager.trigger_room_brand_drop(
+                room,
+                kind=body.kind,
+                pin=eff_pin,
+                require_pin=require_branding_pin,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        drop_state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", drop_state)
+        runtime.notify_room_event(room, "show", drop_state)
+        return JSONResponse(
+            content={"ok": True, **res, "state": drop_state},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/branding/stinger/jingle")
+    async def set_room_stinger_jingle_endpoint(
+        room: int,
+        body: BrandStingerJingleRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+        if not runtime.settings.enableBrandStinger:
+            return _error_response(403, "INVALID_URL", "HD Brand Intro Stinger is disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        if runtime.room_branding_upload_limiter.is_limited(client_ip):
+            return _error_response(
+                429,
+                "RATE_LIMITED",
+                "Room branding upload rate limit exceeded. Please try again later.",
+            )
+
+        eff_pin = _extract_room_pin(request, body.pin)
+        require_branding_pin = bool(
+            runtime.settings.roomBrandingRequirePin or runtime.settings.requirePinForHostControls
+        )
+        try:
+            runtime.room_manager.check_branding_pin(room, eff_pin, require_pin=require_branding_pin)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        duration_sec = 0.0
+        jingle_bytes = b""
+        jingle_media_type = ""
+        if not body.clear and body.audioBase64 and body.audioBase64.strip():
+            runtime.room_branding_upload_limiter.record(client_ip)
+            try:
+                decoded_audio = decode_base64_audio_payload(
+                    body.audioBase64, max_bytes=MAX_STINGER_JINGLE_BYTES
+                )
+                jingle_bytes, jingle_media_type, duration_sec = await asyncio.to_thread(
+                    runtime.stinger_manager.validate_jingle,
+                    decoded_audio,
+                )
+            except BrandStingerError as exc:
+                return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        elif not body.clear:
+            return _error_response(400, "INVALID_URL", "audioBase64 is required unless clear=true.")
+
+        try:
+            res = runtime.room_manager.set_room_stinger_jingle(
+                room,
+                jingle_bytes,
+                media_type=jingle_media_type,
+                pin=eff_pin,
+                require_pin=require_branding_pin,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        jingle_state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", jingle_state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                **res,
+                "durationSeconds": duration_sec,
+                "state": jingle_state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/rooms/{room}/branding/stinger/play")
+    async def play_room_brand_stinger_endpoint(
+        room: int,
+        body: BrandStingerPlayRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+        if not runtime.settings.enableBrandStinger:
+            return _error_response(403, "INVALID_URL", "HD Brand Intro Stinger is disabled on this server.")
+        shut_resp = _room_shutdown_error_response(room)
+        if shut_resp is not None:
+            return shut_resp
+
+        client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+
+        eff_pin = _extract_room_pin(request, body.pin)
+        require_branding_pin = bool(
+            runtime.settings.roomBrandingRequirePin or runtime.settings.requirePinForHostControls
+        )
+        try:
+            runtime.room_manager.check_branding_pin(room, eff_pin, require_pin=require_branding_pin)
+            snap = runtime.room_manager.get_room_branding_snapshot(room)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        if not runtime.stinger_render_limiter.allow(client_ip):
+            return _error_response(
+                429,
+                "RATE_LIMITED",
+                "Brand Intro Stinger rate limit exceeded (max 4 per 5 minutes). Please retry later.",
+            )
+
+        logo_bytes: bytes | None = snap["slots"].get("logo")
+        jingle_bytes: bytes | None = snap["jingleBytes"] or None
+        venue_mode = snap["venueMode"]
+        color_a = snap["brandColorA"]
+        color_b = snap["brandColorB"]
+        color_surface = snap["brandColorSurface"]
+        event_title = snap["eventTitle"]
+        event_ticker = snap["eventTicker"]
+        font_style = str((snap["brandingStudio"] or {}).get("fontStyle") or "modern")
+
+        # When room inherits global branding, fall back gracefully to global studio defaults
+        if snap["brandingMode"] == "global":
+            g_state = runtime.global_branding.get_state()
+            if logo_bytes is None:
+                g_logo = runtime.global_branding.get_slot("logo")
+                if g_logo is not None:
+                    logo_bytes = g_logo[0]
+            if jingle_bytes is None:
+                g_jingle = runtime.global_branding.get_jingle()
+                if g_jingle is not None:
+                    jingle_bytes = g_jingle[0]
+            if venue_mode == "default" and g_state.get("venueMode"):
+                venue_mode = g_state["venueMode"]
+            color_a = color_a or g_state.get("brandColorA", "")
+            color_b = color_b or g_state.get("brandColorB", "")
+            color_surface = color_surface or g_state.get("brandColorSurface", "")
+            event_title = event_title or g_state.get("eventTitle", "")
+            event_ticker = event_ticker or g_state.get("eventTicker", "")
+            if font_style == "modern" and isinstance(g_state.get("brandingStudio"), dict):
+                font_style = str(g_state["brandingStudio"].get("fontStyle") or "modern")
+
+        try:
+            render_res = await asyncio.to_thread(
+                runtime.stinger_manager.get_or_render,
+                logo_bytes=logo_bytes,
+                brand_color_a=color_a,
+                brand_color_b=color_b,
+                brand_color_surface=color_surface,
+                venue_mode=venue_mode,
+                event_title=event_title,
+                event_ticker=event_ticker,
+                font_style=font_style,
+                jingle_bytes=jingle_bytes,
+            )
+        except BrandStingerError as exc:
+            err_code: ErrorCode = "UPSTREAM_UNAVAILABLE" if exc.status_code == 503 else "INTERNAL_ERROR"
+            if exc.status_code < 500:
+                err_code = "INVALID_URL"
+            return _error_response(exc.status_code, err_code, str(exc))
+
+        stinger_hash = str(render_res["hash"])
+        public_stinger_url = (
+            f"{_get_public_base_url(request)}/api/v1/rooms/{room}/branding/stinger.mp4?h={stinger_hash}"
+        )
+        intro_title = f"{event_title} — Intro" if event_title else "Brand Intro"
+        try:
+            target = runtime.room_manager.enqueue_room_stinger(
+                room,
+                stinger_url=public_stinger_url,
+                stinger_hash=stinger_hash,
+                title=intro_title,
+                duration=float(render_res.get("durationSeconds") or 6.0),
+                pin=eff_pin,
+                require_pin=require_branding_pin,
+            )
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        except RoomError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        stinger_state = runtime.get_room_state(room, mark_polled=False)
+        runtime.notify_room_event(room, "state", stinger_state)
+        return JSONResponse(
+            content={
+                "ok": True,
+                "room": room,
+                "hash": stinger_hash,
+                "cached": bool(render_res["cached"]),
+                "sizeBytes": int(render_res["sizeBytes"]),
+                "durationSeconds": float(render_res["durationSeconds"]),
+                "stingerUrl": f"/api/v1/rooms/{room}/branding/stinger.mp4?h={stinger_hash}",
+                "item": target.to_state_item(),
+                "state": stinger_state,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/rooms/{room}/branding/stinger.mp4", methods=["GET", "HEAD"])
+    async def stream_room_brand_stinger_mp4(
+        room: int,
+        request: Request,
+        h: str = Query(default="", max_length=32),
+    ) -> Response:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        if not runtime.settings.enableBrandStinger:
+            return _error_response(404, "SLOT_NOT_FOUND", "HD Brand Intro Stinger is disabled on this server.")
+        try:
+            room_hash = runtime.room_manager.get_room_stinger_hash(room)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        eff_hash = (h or "").strip().lower() or room_hash
+        if not eff_hash:
+            return _error_response(404, "SLOT_NOT_FOUND", f"No brand stinger rendered for room {room}.")
+
+        cached = runtime.stinger_manager.get_cached(eff_hash)
+        if cached is None:
+            return _error_response(404, "SLOT_NOT_FOUND", "Brand stinger clip is not cached.")
+
+        mp4_path, total_size, etag = cached
+        base_headers = {
+            "ETag": etag,
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "public, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        }
+        if matches_if_none_match(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=base_headers)
+
+        range_header = (request.headers.get("range") or "").strip()
+        if range_header:
+            parsed_range = parse_single_byte_range(range_header, total_size)
+            if parsed_range is None:
+                return Response(
+                    status_code=416,
+                    headers={**base_headers, "Content-Range": f"bytes */{total_size}"},
+                )
+            start, end = parsed_range
+            chunk_len = end - start + 1
+            range_headers = {
+                **base_headers,
+                "Content-Range": f"bytes {start}-{end}/{total_size}",
+                "Content-Length": str(chunk_len),
+            }
+            if request.method == "HEAD":
+                return Response(status_code=206, media_type="video/mp4", headers=range_headers)
+            try:
+                def _read_slice() -> bytes:
+                    with mp4_path.open("rb") as fh:
+                        fh.seek(start)
+                        return fh.read(chunk_len)
+
+                slice_bytes = await asyncio.to_thread(_read_slice)
+            except OSError:
+                return _error_response(404, "SLOT_NOT_FOUND", "Brand stinger clip is no longer available.")
+            return Response(
+                content=slice_bytes,
+                status_code=206,
+                media_type="video/mp4",
+                headers=range_headers,
+            )
+
+        full_headers = {**base_headers, "Content-Length": str(total_size)}
+        if request.method == "HEAD":
+            return Response(status_code=200, media_type="video/mp4", headers=full_headers)
+        try:
+            full_bytes = await asyncio.to_thread(mp4_path.read_bytes)
+        except OSError:
+            return _error_response(404, "SLOT_NOT_FOUND", "Brand stinger clip is no longer available.")
+        return Response(
+            content=full_bytes,
+            status_code=200,
+            media_type="video/mp4",
+            headers=full_headers,
         )
 
     @app.post("/api/v1/rooms/{room}/branding")
@@ -8703,7 +9371,7 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         runtime.sync_room_auto_dj_defaults()
@@ -8794,7 +9462,7 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
         runtime.sync_room_auto_dj_defaults()
@@ -8921,7 +9589,7 @@ def create_app(
             res = runtime.room_manager.admin_set_room_staff(room, staff_arg)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         state = runtime.get_room_state(room, mark_polled=False)
         runtime.notify_room_event(room, "state", state)
@@ -9339,7 +10007,7 @@ def create_app(
             request,
             file_path=runtime.idle_branding_path,
             version=version,
-            media_type="image/jpeg",
+            media_type=runtime.global_branding.get_media_type(),
             cache_control="public, max-age=300",
             not_found_detail="Idle branding image is no longer available.",
         )
@@ -9362,16 +10030,474 @@ def create_app(
             not_found_detail="Global branding slot unavailable.",
         )
 
+    @app.post("/api/v1/branding/extract-colors")
+    async def extract_branding_colors_endpoint(
+        body: ExtractBrandColorsRequest,
+        request: Request,
+    ) -> JSONResponse:
+        client_ip = _get_client_ip(request)
+        if not _verify_internal_token(request, runtime) and not runtime.color_extract_limiter.allow(client_ip):
+            return _error_response(
+                429,
+                "RATE_LIMITED",
+                "Color extraction rate limit exceeded. Please retry shortly.",
+            )
+
+        raw_image_bytes: bytes | None = None
+        if body.imageBase64 and body.imageBase64.strip():
+            try:
+                raw_image_bytes = _decode_base64_image_payload(body.imageBase64)
+            except _BrandingValidationError as exc:
+                return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        elif body.useServerLogo:
+            slot_key = (body.slot or "logo").strip().lower()
+            if slot_key not in ALL_BRANDING_SLOTS:
+                slot_key = "logo"
+            slug = (body.profileSlug or "").strip().lower()
+            found_slot: tuple[bytes, str, str] | None = None
+            if slug:
+                profile = runtime.profile_manager.get_profile(slug)
+                if profile is not None:
+                    try:
+                        found_slot = runtime.profile_manager.get_branding_slot(profile.slug, slot_key)
+                    except (ProfileError, BrandingAtlasError):
+                        found_slot = None
+            if found_slot is None:
+                try:
+                    found_slot = runtime.global_branding.get_slot(slot_key)
+                except BrandingAtlasError:
+                    found_slot = None
+            if found_slot is None:
+                return _error_response(
+                    404,
+                    "SLOT_NOT_FOUND",
+                    f"No server branding image found in slot '{slot_key}'.",
+                )
+            raw_image_bytes = found_slot[0]
+        else:
+            return _error_response(
+                400,
+                "INVALID_URL",
+                "Provide imageBase64 or set useServerLogo=true.",
+            )
+
+        try:
+            palette = await asyncio.to_thread(extract_dominant_palette, raw_image_bytes)
+        except BrandingAtlasError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        return JSONResponse(
+            content={"ok": True, **palette},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/v1/branding/kits")
+    async def list_public_brand_kits() -> JSONResponse:
+        if not runtime.settings.enableRoomBrandKits:
+            return JSONResponse(
+                content={
+                    "ok": True,
+                    "enabled": False,
+                    "maxKits": runtime.brand_kit_store.max_kits,
+                    "kits": [],
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+        return JSONResponse(
+            content={
+                "ok": True,
+                "enabled": True,
+                "maxKits": runtime.brand_kit_store.max_kits,
+                "kits": runtime.brand_kit_store.list_kits(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/branding/kits")
+    async def save_public_brand_kit(
+        body: BrandKitSaveRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+        if not runtime.settings.enableRoomBrandKits:
+            return _error_response(403, "INVALID_URL", "Group Brand-Kits are disabled on this server.")
+
+        client_ip = _get_client_ip(request)
+        is_internal = _verify_internal_token(request, runtime)
+        if not is_internal:
+            if runtime.room_pin_fail_limiter.is_limited(client_ip):
+                return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+            if runtime.room_branding_upload_limiter.is_limited(client_ip):
+                return _error_response(
+                    429,
+                    "RATE_LIMITED",
+                    "Brand-Kit save rate limit exceeded. Please try again later.",
+                )
+
+        eff_pin = _extract_room_pin(request, body.pin)
+        require_branding_pin = bool(
+            runtime.settings.roomBrandingRequirePin or runtime.settings.requirePinForHostControls
+        )
+
+        room_snap: dict[str, Any] | None = None
+        if body.roomId is not None:
+            shut_resp = _room_shutdown_error_response(body.roomId)
+            if shut_resp is not None:
+                return shut_resp
+            try:
+                if not is_internal:
+                    runtime.room_manager.check_branding_pin(
+                        body.roomId, eff_pin, require_pin=require_branding_pin
+                    )
+                room_snap = runtime.room_manager.get_room_branding_snapshot(body.roomId)
+            except RoomNotFoundError as exc:
+                return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+            except RoomPinError as exc:
+                if exc.status_code == 403 and runtime.room_manager.has_pin(body.roomId):
+                    runtime.room_pin_fail_limiter.record(client_ip)
+                return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        elif require_branding_pin and not is_internal:
+            return _error_response(403, "INVALID_URL", "Room PIN required to save Brand-Kits.")
+
+        if not is_internal:
+            runtime.room_branding_upload_limiter.record(client_ip)
+
+        explicit_slots = _extract_slot_b64_map(body)
+        merged_slots: dict[str, bytes | str | None] = (
+            dict(room_snap["slots"]) if room_snap is not None else {}
+        )
+        for slot_k, raw_v in explicit_slots.items():
+            if raw_v is not None and raw_v.strip():
+                merged_slots[slot_k] = raw_v
+
+        venue_mode = (
+            body.venueMode
+            if body.venueMode is not None
+            else (room_snap["venueMode"] if room_snap is not None else "default")
+        )
+        color_a = (
+            body.brandColorA
+            if body.brandColorA is not None
+            else (room_snap["brandColorA"] if room_snap is not None else "")
+        )
+        color_b = (
+            body.brandColorB
+            if body.brandColorB is not None
+            else (room_snap["brandColorB"] if room_snap is not None else "")
+        )
+        color_surface = (
+            body.brandColorSurface
+            if body.brandColorSurface is not None
+            else (room_snap["brandColorSurface"] if room_snap is not None else "")
+        )
+        event_title = (
+            body.eventTitle
+            if body.eventTitle is not None
+            else (room_snap["eventTitle"] if room_snap is not None else "")
+        )
+        event_ticker = (
+            body.eventTicker
+            if body.eventTicker is not None
+            else (room_snap["eventTicker"] if room_snap is not None else "")
+        )
+        if body.brandingStudio is not None:
+            studio_cfg = normalize_branding_studio_config(
+                body.brandingStudio,
+                base=(room_snap["brandingStudio"] if room_snap is not None else None),
+            )
+        elif room_snap is not None:
+            studio_cfg = room_snap["brandingStudio"]
+        else:
+            studio_cfg = None
+
+        jingle_payload: bytes | str | None = None
+        if not body.clearJingle:
+            if body.jingleBase64 and body.jingleBase64.strip():
+                jingle_payload = body.jingleBase64
+            elif room_snap is not None and room_snap["jingleBytes"]:
+                jingle_payload = room_snap["jingleBytes"]
+
+        try:
+            saved = await asyncio.to_thread(
+                runtime.brand_kit_store.save_kit,
+                name=body.name,
+                description=body.description,
+                kit_id=body.kitId,
+                overwrite=bool(body.kitId),
+                venue_mode=venue_mode,
+                brand_color_a=color_a,
+                brand_color_b=color_b,
+                brand_color_surface=color_surface,
+                event_title=event_title,
+                event_ticker=event_ticker,
+                branding_studio=studio_cfg,
+                slots=merged_slots,
+                replace_slots=True,
+                jingle_bytes=jingle_payload,
+                clear_jingle=bool(body.clearJingle or jingle_payload is None),
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except BrandKitError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "kit": saved,
+                "kits": runtime.brand_kit_store.list_kits(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/branding/kits/import")
+    async def import_public_brand_kit(request: Request) -> JSONResponse:
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+        if not runtime.settings.enableRoomBrandKits:
+            return _error_response(403, "INVALID_URL", "Group Brand-Kits are disabled on this server.")
+
+        client_ip = _get_client_ip(request)
+        is_internal = _verify_internal_token(request, runtime)
+        if not is_internal:
+            if runtime.room_pin_fail_limiter.is_limited(client_ip):
+                return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+            if runtime.room_branding_upload_limiter.is_limited(client_ip):
+                return _error_response(
+                    429,
+                    "RATE_LIMITED",
+                    "Brand-Kit import rate limit exceeded. Please try again later.",
+                )
+
+        cl_hdr = request.headers.get("content-length")
+        if cl_hdr:
+            try:
+                if int(cl_hdr) > MAX_IMPORT_BUNDLE_BYTES + 65536:
+                    return _error_response(
+                        413,
+                        "INVALID_URL",
+                        "Brand-Kit bundle exceeds the 6 MB maximum size limit.",
+                    )
+            except ValueError:
+                pass
+
+        raw_body = await request.body()
+        if len(raw_body) > MAX_IMPORT_BUNDLE_BYTES + 65536:
+            return _error_response(
+                413,
+                "INVALID_URL",
+                "Brand-Kit bundle exceeds the 6 MB maximum size limit.",
+            )
+        try:
+            parsed = json.loads(raw_body.decode("utf-8-sig")) if raw_body else None
+        except (UnicodeDecodeError, ValueError):
+            return _error_response(400, "INVALID_URL", "Invalid JSON in Brand-Kit import payload.")
+        if not isinstance(parsed, dict):
+            return _error_response(400, "INVALID_URL", "Brand-Kit import payload must be a JSON object.")
+
+        if "bundle" in parsed and isinstance(parsed["bundle"], dict):
+            bundle_obj = parsed["bundle"]
+            name_override = str(parsed.get("name") or "").strip() or None
+            raw_room_id = parsed.get("roomId")
+            body_pin = str(parsed.get("pin") or "").strip()
+        else:
+            bundle_obj = parsed
+            name_override = None
+            raw_room_id = request.query_params.get("roomId")
+            body_pin = request.query_params.get("pin", "")
+
+        eff_pin = _extract_room_pin(request, body_pin)
+        require_branding_pin = bool(
+            runtime.settings.roomBrandingRequirePin or runtime.settings.requirePinForHostControls
+        )
+
+        if raw_room_id is not None and str(raw_room_id).strip() != "":
+            try:
+                rid = int(raw_room_id)
+            except (TypeError, ValueError):
+                return _error_response(400, "INVALID_URL", "Invalid roomId parameter.")
+            shut_resp = _room_shutdown_error_response(rid)
+            if shut_resp is not None:
+                return shut_resp
+            try:
+                if not is_internal:
+                    runtime.room_manager.check_branding_pin(rid, eff_pin, require_pin=require_branding_pin)
+            except RoomNotFoundError as exc:
+                return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+            except RoomPinError as exc:
+                if exc.status_code == 403 and runtime.room_manager.has_pin(rid):
+                    runtime.room_pin_fail_limiter.record(client_ip)
+                return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        elif require_branding_pin and not is_internal:
+            return _error_response(403, "INVALID_URL", "Room PIN required to import Brand-Kits.")
+
+        if not is_internal:
+            runtime.room_branding_upload_limiter.record(client_ip)
+
+        try:
+            saved = await asyncio.to_thread(
+                runtime.brand_kit_store.import_kit,
+                bundle_obj,
+                name_override=name_override,
+                overwrite=False,
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except BrandKitError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "kit": saved,
+                "kits": runtime.brand_kit_store.list_kits(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/v1/branding/kits/{kit_id}")
+    async def get_public_brand_kit(kit_id: str) -> JSONResponse:
+        if not runtime.settings.enableRoomBrandKits:
+            return _error_response(403, "INVALID_URL", "Group Brand-Kits are disabled on this server.")
+        kit = runtime.brand_kit_store.get_kit(kit_id)
+        if kit is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Brand-Kit '{kit_id}' not found.")
+        return JSONResponse(
+            content={"ok": True, "kit": kit},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.api_route("/api/v1/branding/kits/{kit_id}/slot/{slot}", methods=["GET", "HEAD"])
+    async def get_public_brand_kit_slot(kit_id: str, slot: str, request: Request) -> Response:
+        if not runtime.settings.enableRoomBrandKits:
+            return _error_response(403, "INVALID_URL", "Group Brand-Kits are disabled on this server.")
+        try:
+            found = runtime.brand_kit_store.get_kit_slot(kit_id, slot)
+        except BrandKitError as exc:
+            return _error_response(exc.status_code, "SLOT_NOT_FOUND", str(exc))
+        if found is None:
+            return _error_response(
+                404,
+                "SLOT_NOT_FOUND",
+                f"No slot '{slot}' found in Brand-Kit '{kit_id}'.",
+            )
+        slot_bytes, version, media_type = found
+        return _serve_branding_bytes(
+            request,
+            data=slot_bytes,
+            version=version,
+            media_type=media_type,
+            cache_control="no-cache",
+            not_found_detail="Brand-Kit slot unavailable.",
+        )
+
+    @app.get("/api/v1/branding/kits/{kit_id}/export")
+    async def export_public_brand_kit(kit_id: str) -> Response:
+        if not runtime.settings.enableRoomBrandKits:
+            return _error_response(403, "INVALID_URL", "Group Brand-Kits are disabled on this server.")
+        try:
+            bundle = await asyncio.to_thread(runtime.brand_kit_store.export_kit, kit_id)
+        except BrandKitError as exc:
+            code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, code, str(exc))
+        safe_id = bundle["kit"]["id"]
+        return JSONResponse(
+            content=bundle,
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": f'attachment; filename="{safe_id}.vrbrand.json"',
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @app.delete("/api/v1/branding/kits/{kit_id}")
+    async def delete_public_brand_kit(
+        kit_id: str,
+        request: Request,
+        roomId: int | None = Query(default=None, ge=0, le=511),
+        pin: str = Query(default="", max_length=16),
+    ) -> JSONResponse:
+        if not runtime.settings.enableRoomBranding:
+            return _error_response(403, "INVALID_URL", "Per-room idle branding is disabled on this server.")
+        if not runtime.settings.enableRoomBrandKits:
+            return _error_response(403, "INVALID_URL", "Group Brand-Kits are disabled on this server.")
+
+        client_ip = _get_client_ip(request)
+        is_internal = _verify_internal_token(request, runtime)
+        if not is_internal and runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+
+        body_data: dict[str, Any] = {}
+        raw_body = await request.body()
+        if raw_body and raw_body.strip():
+            try:
+                parsed = json.loads(raw_body)
+            except ValueError:
+                return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+            if not isinstance(parsed, dict):
+                return _error_response(400, "INVALID_URL", "Invalid JSON body.")
+            body_data = parsed
+
+        body_pin = str(body_data.get("pin") or "").strip() if isinstance(body_data.get("pin"), str) else ""
+        eff_pin = _extract_room_pin(request, (pin or "").strip() or body_pin)
+        eff_room_id = roomId
+        if eff_room_id is None and body_data.get("roomId") is not None:
+            try:
+                eff_room_id = int(body_data["roomId"])
+            except (TypeError, ValueError):
+                return _error_response(400, "INVALID_URL", "Invalid roomId parameter.")
+
+        require_branding_pin = bool(
+            runtime.settings.roomBrandingRequirePin or runtime.settings.requirePinForHostControls
+        )
+        if eff_room_id is not None:
+            shut_resp = _room_shutdown_error_response(eff_room_id)
+            if shut_resp is not None:
+                return shut_resp
+            try:
+                if not is_internal:
+                    runtime.room_manager.check_branding_pin(
+                        eff_room_id, eff_pin, require_pin=require_branding_pin
+                    )
+            except RoomNotFoundError as exc:
+                return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+            except RoomPinError as exc:
+                if exc.status_code == 403 and runtime.room_manager.has_pin(eff_room_id):
+                    runtime.room_pin_fail_limiter.record(client_ip)
+                return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        elif require_branding_pin and not is_internal:
+            return _error_response(403, "INVALID_URL", "Room PIN required to delete Brand-Kits.")
+
+        try:
+            deleted = runtime.brand_kit_store.delete_kit(kit_id)
+        except BrandKitError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        if not deleted:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Brand-Kit '{kit_id}' not found.")
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "kitId": kit_id.strip().lower(),
+                "deleted": True,
+                "kits": runtime.brand_kit_store.list_kits(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.get("/api/v1/internal/branding")
     async def internal_get_branding_state(request: Request) -> JSONResponse:
         if not _verify_internal_token(request, runtime):
             return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
         return JSONResponse(
-            content={"ok": True, **runtime.global_branding.get_state()},
+            content={
+                "ok": True,
+                **runtime.global_branding.get_state(),
+                "sceneLayerLabels": list(runtime.settings.defaultSceneLayerLabels),
+            },
             headers={"Cache-Control": "no-store"},
         )
 
     @app.post("/api/v1/internal/branding/atlas")
+    @app.post("/api/v1/internal/branding/studio")
     async def internal_save_global_branding_atlas(
         body: DefaultBrandingAtlasRequest,
         request: Request,
@@ -9381,23 +10507,35 @@ def create_app(
         try:
             state = await asyncio.to_thread(
                 runtime.global_branding.save_atlas,
-                slot_updates={
-                    "logo": body.logoBase64,
-                    "poster": body.posterBase64,
-                    "banner": body.bannerBase64,
-                },
+                slot_updates=_extract_slot_b64_map(body),
                 clear_slots=body.clearSlots,
                 venue_mode=body.venueMode,
                 brand_color_a=body.brandColorA,
                 brand_color_b=body.brandColorB,
+                brand_color_surface=body.brandColorSurface,
                 event_title=body.eventTitle,
                 event_ticker=body.eventTicker,
+                branding_studio=body.brandingStudio,
+                jingle_bytes=body.stingerJingleBase64,
+                clear_jingle=body.clearStingerJingle,
                 ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
             )
         except BrandingAtlasError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        if body.sceneLayerLabels is not None:
+            runtime.settings.defaultSceneLayerLabels = normalize_scene_layer_labels(
+                body.sceneLayerLabels, fallback_to_defaults=True
+            )
+            try:
+                runtime._persist_settings_sync()
+            except OSError as exc:
+                logger.warning("Failed to persist defaultSceneLayerLabels: %s", exc)
         return JSONResponse(
-            content={"ok": True, **state},
+            content={
+                "ok": True,
+                **state,
+                "sceneLayerLabels": list(runtime.settings.defaultSceneLayerLabels),
+            },
             headers={"Cache-Control": "no-store"},
         )
 
@@ -9414,14 +10552,207 @@ def create_app(
                 venue_mode=body.venueMode,
                 brand_color_a=body.brandColorA,
                 brand_color_b=body.brandColorB,
+                brand_color_surface=body.brandColorSurface,
                 event_title=body.eventTitle,
                 event_ticker=body.eventTicker,
+                branding_studio=body.brandingStudio,
                 ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
             )
         except BrandingAtlasError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        if body.sceneLayerLabels is not None:
+            runtime.settings.defaultSceneLayerLabels = normalize_scene_layer_labels(
+                body.sceneLayerLabels, fallback_to_defaults=True
+            )
+            try:
+                runtime._persist_settings_sync()
+            except OSError as exc:
+                logger.warning("Failed to persist defaultSceneLayerLabels: %s", exc)
         return JSONResponse(
-            content={"ok": True, **state},
+            content={
+                "ok": True,
+                **state,
+                "sceneLayerLabels": list(runtime.settings.defaultSceneLayerLabels),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/v1/internal/branding/kits")
+    async def internal_list_brand_kits(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        return JSONResponse(
+            content={
+                "ok": True,
+                "maxKits": runtime.brand_kit_store.max_kits,
+                "kits": runtime.brand_kit_store.list_kits(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/branding/kits")
+    async def internal_save_brand_kit(
+        body: InternalBrandKitSaveRequest,
+        request: Request,
+    ) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+
+        base_state: dict[str, Any] = {}
+        base_slots: dict[str, bytes] = {}
+        base_jingle: bytes | None = None
+        if body.roomId is not None:
+            try:
+                snap = runtime.room_manager.get_room_branding_snapshot(body.roomId)
+            except RoomNotFoundError as exc:
+                return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+            base_state = snap
+            base_slots = dict(snap["slots"])
+            base_jingle = snap["jingleBytes"] or None
+        elif body.fromGlobal:
+            base_state = runtime.global_branding.get_state()
+            base_slots = runtime.global_branding.get_all_slots()
+            g_jingle = runtime.global_branding.get_jingle()
+            base_jingle = g_jingle[0] if g_jingle is not None else None
+
+        merged_slots: dict[str, bytes | str | None] = dict(base_slots)
+        for clear_k in body.clearSlots:
+            merged_slots.pop(str(clear_k or "").strip().lower(), None)
+        for slot_k, raw_v in _extract_slot_b64_map(body).items():
+            if raw_v is not None and raw_v.strip():
+                merged_slots[slot_k] = raw_v
+
+        venue_mode = body.venueMode if body.venueMode is not None else (base_state.get("venueMode") or "default")
+        color_a = body.brandColorA if body.brandColorA is not None else str(base_state.get("brandColorA") or "")
+        color_b = body.brandColorB if body.brandColorB is not None else str(base_state.get("brandColorB") or "")
+        color_surface = (
+            body.brandColorSurface
+            if body.brandColorSurface is not None
+            else str(base_state.get("brandColorSurface") or "")
+        )
+        event_title = body.eventTitle if body.eventTitle is not None else str(base_state.get("eventTitle") or "")
+        event_ticker = body.eventTicker if body.eventTicker is not None else str(base_state.get("eventTicker") or "")
+        if body.brandingStudio is not None:
+            studio_cfg = normalize_branding_studio_config(
+                body.brandingStudio,
+                base=base_state.get("brandingStudio") if isinstance(base_state.get("brandingStudio"), dict) else None,
+            )
+        else:
+            studio_cfg = (
+                base_state.get("brandingStudio")
+                if isinstance(base_state.get("brandingStudio"), dict)
+                else None
+            )
+
+        jingle_payload: bytes | str | None = None
+        if not body.clearJingle:
+            if body.jingleBase64 and body.jingleBase64.strip():
+                jingle_payload = body.jingleBase64
+            elif base_jingle:
+                jingle_payload = base_jingle
+
+        target_kit_id = body.kitId or body.id
+        try:
+            saved = await asyncio.to_thread(
+                runtime.brand_kit_store.save_kit,
+                name=body.name,
+                description=body.description,
+                kit_id=target_kit_id,
+                overwrite=bool(target_kit_id),
+                venue_mode=venue_mode,
+                brand_color_a=color_a,
+                brand_color_b=color_b,
+                brand_color_surface=color_surface,
+                event_title=event_title,
+                event_ticker=event_ticker,
+                branding_studio=studio_cfg,
+                slots=merged_slots,
+                replace_slots=True,
+                jingle_bytes=jingle_payload,
+                clear_jingle=bool(body.clearJingle or jingle_payload is None),
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except BrandKitError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "kit": saved,
+                "kits": runtime.brand_kit_store.list_kits(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/v1/internal/branding/kits/import")
+    async def internal_import_brand_kit(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        raw_body = await request.body()
+        if len(raw_body) > MAX_IMPORT_BUNDLE_BYTES + 65536:
+            return _error_response(413, "INVALID_URL", "Brand-Kit bundle exceeds the 6 MB maximum size limit.")
+        try:
+            parsed = json.loads(raw_body.decode("utf-8-sig")) if raw_body else None
+        except (UnicodeDecodeError, ValueError):
+            return _error_response(400, "INVALID_URL", "Invalid JSON in Brand-Kit import payload.")
+        if not isinstance(parsed, dict):
+            return _error_response(400, "INVALID_URL", "Brand-Kit import payload must be a JSON object.")
+
+        if "bundle" in parsed and isinstance(parsed["bundle"], dict):
+            bundle_obj = parsed["bundle"]
+            name_override = str(parsed.get("name") or "").strip() or None
+        else:
+            bundle_obj = parsed
+            name_override = None
+
+        try:
+            saved = await asyncio.to_thread(
+                runtime.brand_kit_store.import_kit,
+                bundle_obj,
+                name_override=name_override,
+                overwrite=False,
+                ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
+            )
+        except BrandKitError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "kit": saved,
+                "kits": runtime.brand_kit_store.list_kits(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/v1/internal/branding/kits/{kit_id}/export")
+    async def internal_export_brand_kit(kit_id: str, request: Request) -> Response:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            bundle = await asyncio.to_thread(runtime.brand_kit_store.export_kit, kit_id)
+        except BrandKitError as exc:
+            code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
+            return _error_response(exc.status_code, code, str(exc))
+        return JSONResponse(content=bundle, headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/v1/internal/branding/kits/{kit_id}")
+    async def internal_delete_brand_kit(kit_id: str, request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        try:
+            deleted = runtime.brand_kit_store.delete_kit(kit_id)
+        except BrandKitError as exc:
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        if not deleted:
+            return _error_response(404, "SLOT_NOT_FOUND", f"Brand-Kit '{kit_id}' not found.")
+        return JSONResponse(
+            content={
+                "ok": True,
+                "kitId": kit_id.strip().lower(),
+                "deleted": True,
+                "kits": runtime.brand_kit_store.list_kits(),
+            },
             headers={"Cache-Control": "no-store"},
         )
 
@@ -9490,7 +10821,7 @@ def create_app(
             if exc.status_code == 403:
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         runtime.notify_room_event(room, "state")
         return JSONResponse(
@@ -9525,12 +10856,27 @@ def create_app(
             if exc.status_code == 403 and runtime.room_manager.has_pin(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
-        except RoomError as exc:
+        except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         runtime.notify_room_event(room, "state")
         return JSONResponse(
             content={"ok": True, "room": room, "cleared": cleared},
             headers={"Cache-Control": "no-store"},
+        )
+
+    def _try_self_hosted_stinger_redirect(request: Request, target: Any) -> RedirectResponse | None:
+        stinger_hash = str(getattr(target, "stinger_hash", "") or "").strip().lower()
+        if not stinger_hash or not runtime.settings.enableBrandStinger:
+            return None
+        if runtime.stinger_manager.get_cached(stinger_hash) is None:
+            return None
+        stinger_url = (
+            f"{_get_public_base_url(request)}/api/v1/rooms/{target.room}/branding/stinger.mp4?h={stinger_hash}"
+        )
+        return RedirectResponse(
+            url=stinger_url,
+            status_code=302,
+            headers={"Cache-Control": "no-store", "X-VRVideo-Brand-Stinger": "1"},
         )
 
     @app.api_route("/api/v1/dyn/{platform}/{slot}", methods=["GET", "HEAD"])
@@ -9583,6 +10929,10 @@ def create_app(
                 status_code=302,
                 headers={"Cache-Control": "no-store", "X-VRVideo-Program-Mixer": "1"},
             )
+
+        stinger_redir = _try_self_hosted_stinger_redirect(request, target)
+        if stinger_redir is not None:
+            return stinger_redir
 
         typed_platform: Platform = platform  # type: ignore[assignment]
         is_direct_server_stream = any(
@@ -9644,6 +10994,9 @@ def create_app(
                 f"Room {room} slot {slot} is not assigned.",
                 details={"room": room, "slot": slot},
             )
+        stinger_redir = _try_self_hosted_stinger_redirect(request, target)
+        if stinger_redir is not None:
+            return stinger_redir
         is_direct_server_stream = any(
             marker in target.source_url
             for marker in ("/Videos/", "/Audio/", "/Items/", "/library/parts/", "/rest/stream")
@@ -9712,6 +11065,10 @@ def create_app(
                 f"Room {room} slot {slot} is not assigned.",
                 details={"room": room, "slot": slot},
             )
+
+        stinger_redir = _try_self_hosted_stinger_redirect(request, target)
+        if stinger_redir is not None:
+            return stinger_redir
 
         typed_platform: Platform = platform  # type: ignore[assignment]
         is_direct_server_stream = any(
@@ -11064,6 +12421,7 @@ def create_app(
         bundle = runtime.profile_manager.get_effective_branding_bundle(
             profile.slug,
             runtime.global_branding,
+            global_scene_layer_labels=runtime.settings.defaultSceneLayerLabels,
         )
         _, mod_bundle = runtime.profile_manager.get_effective_moderation_bundle(
             profile.slug,
@@ -11087,6 +12445,7 @@ def create_app(
         bundle = runtime.profile_manager.get_effective_branding_bundle(
             profile.slug,
             runtime.global_branding,
+            global_scene_layer_labels=runtime.settings.defaultSceneLayerLabels,
         )
         img_path = bundle["imagePath"]
         if not bundle["hasIdleBranding"] or img_path is None:
@@ -11095,7 +12454,7 @@ def create_app(
             request,
             file_path=img_path,
             version=bundle["idleBrandingVersion"],
-            media_type="image/jpeg",
+            media_type=str(bundle.get("idleBrandingMediaType") or "auto"),
             cache_control="public, max-age=300",
             not_found_detail="Idle branding image is no longer available.",
         )
@@ -11193,6 +12552,7 @@ def create_app(
         )
 
     @app.post("/api/v1/internal/profiles/{slug}/branding/atlas")
+    @app.post("/api/v1/internal/profiles/{slug}/branding/studio")
     async def internal_save_profile_branding_atlas(
         slug: str,
         body: DefaultBrandingAtlasRequest,
@@ -11207,26 +12567,33 @@ def create_app(
             state = await asyncio.to_thread(
                 runtime.profile_manager.save_branding_atlas,
                 profile.slug,
-                slot_updates={
-                    "logo": body.logoBase64,
-                    "poster": body.posterBase64,
-                    "banner": body.bannerBase64,
-                },
+                slot_updates=_extract_slot_b64_map(body),
                 clear_slots=body.clearSlots,
                 venue_mode=body.venueMode,
                 brand_color_a=body.brandColorA,
                 brand_color_b=body.brandColorB,
+                brand_color_surface=body.brandColorSurface,
                 event_title=body.eventTitle,
                 event_ticker=body.eventTicker,
+                branding_studio=body.brandingStudio,
+                jingle_bytes=body.stingerJingleBase64,
+                clear_jingle=body.clearStingerJingle,
                 ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
             )
+            if body.sceneLayerLabels is not None:
+                runtime.profile_manager.upsert_profile(
+                    profile.model_copy(update={"sceneLayerLabels": body.sceneLayerLabels})
+                )
         except ProfileError as exc:
             code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
             return _error_response(exc.status_code, code, str(exc))
         except BrandingAtlasError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        eff_labels = runtime.profile_manager.get_effective_scene_layer_labels(
+            profile.slug, global_labels=runtime.settings.defaultSceneLayerLabels
+        )
         return JSONResponse(
-            content={"ok": True, "slug": profile.slug, **state},
+            content={"ok": True, "slug": profile.slug, **state, "sceneLayerLabels": eff_labels},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -11248,17 +12615,26 @@ def create_app(
                 venue_mode=body.venueMode,
                 brand_color_a=body.brandColorA,
                 brand_color_b=body.brandColorB,
+                brand_color_surface=body.brandColorSurface,
                 event_title=body.eventTitle,
                 event_ticker=body.eventTicker,
+                branding_studio=body.brandingStudio,
                 ffmpeg_path=runtime.transcode_manager._ffmpeg_path,
             )
+            if body.sceneLayerLabels is not None:
+                runtime.profile_manager.upsert_profile(
+                    profile.model_copy(update={"sceneLayerLabels": body.sceneLayerLabels})
+                )
         except ProfileError as exc:
             code: ErrorCode = "SLOT_NOT_FOUND" if exc.status_code == 404 else "INVALID_URL"
             return _error_response(exc.status_code, code, str(exc))
         except BrandingAtlasError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
+        eff_labels = runtime.profile_manager.get_effective_scene_layer_labels(
+            profile.slug, global_labels=runtime.settings.defaultSceneLayerLabels
+        )
         return JSONResponse(
-            content={"ok": True, "slug": profile.slug, **state},
+            content={"ok": True, "slug": profile.slug, **state, "sceneLayerLabels": eff_labels},
             headers={"Cache-Control": "no-store"},
         )
 

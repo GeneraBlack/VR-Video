@@ -17,6 +17,7 @@ from vrvideo_config import (
     read_server_lists,
     read_settings,
     sanitize_radio_custom_stations,
+    sanitize_scene_layer_labels,
     write_playlists,
     write_server_lists,
     write_settings,
@@ -68,6 +69,8 @@ for bool_key in (
     "enableWebRemoteRooms",
     "enableRoomBranding",
     "roomBrandingRequirePin",
+    "enableRoomBrandKits",
+    "enableBrandStinger",
     "requirePinForHostControls",
     "enableAudienceReactions",
     "enableSpotifyBridge",
@@ -112,6 +115,9 @@ if "radioCatalogMaxItems" in data:
 
 if "radioCustomStations" in data and isinstance(data["radioCustomStations"], list):
     settings["radioCustomStations"] = sanitize_radio_custom_stations(data["radioCustomStations"])
+
+if "defaultSceneLayerLabels" in data and isinstance(data["defaultSceneLayerLabels"], list):
+    settings["defaultSceneLayerLabels"] = sanitize_scene_layer_labels(data["defaultSceneLayerLabels"])
 
 if not str(settings.get("autoDjDefaultTitle", "") or "").strip():
     settings["autoDjDefaultTitle"] = "24/7 Auto-DJ"

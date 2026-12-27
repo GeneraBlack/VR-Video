@@ -53,6 +53,9 @@ namespace VRVideo
         [Tooltip("Fallback idle texture when nothing is playing (optional).")]
         public Texture idleTexture;
 
+        [Tooltip("Atlas slot shown on idle screens when an Atlas 2048 branding texture is active (0=Logo, 1=Poster, 2=Banner, 3=Full).")]
+        public int idleAtlasSlot = VRVideoRules.BRANDING_SLOT_POSTER;
+
         [Header("Audio-Only Visualizer Transitions")]
         public bool enableAudioVisualizer = true;
         public float visualizerFadeSpeed = 4f;
@@ -638,13 +641,18 @@ namespace VRVideo
             Vector4 idleBrandingSt = new Vector4(1f, 1f, 0f, 0f);
             if (_customIdleTexture != null && _idleBrandingLayout == VRVideoRules.BRANDING_LAYOUT_ATLAS_2048)
             {
+                int slot = idleAtlasSlot;
+                if (slot < VRVideoRules.BRANDING_SLOT_LOGO || slot > VRVideoRules.BRANDING_SLOT_FULL)
+                {
+                    slot = VRVideoRules.BRANDING_SLOT_POSTER;
+                }
                 float sx;
                 float sy;
                 float ox;
                 float oy;
                 VRVideoRules.GetBrandingSlotUvRect(
                     VRVideoRules.BRANDING_LAYOUT_ATLAS_2048,
-                    VRVideoRules.BRANDING_SLOT_POSTER,
+                    slot,
                     out sx,
                     out sy,
                     out ox,

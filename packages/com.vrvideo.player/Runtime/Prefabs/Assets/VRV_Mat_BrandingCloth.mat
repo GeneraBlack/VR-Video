@@ -1,0 +1,49 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: VRV_Mat_BrandingCloth
+  m_Shader: {fileID: 4800000, guid: 34b3d7017fa6496ab04b6bc11e502c27, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _MainTex:
+        m_Texture: {fileID: 2800000, guid: bdb5a19a404aa3a4eb95f501af506de8, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _VRV_AtlasTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _VRV_Bass: 0
+    - _VRV_EffectMode: 0
+    - _VRV_HasAtlasTex: 0
+    - _VRV_NeonIntensity: 1
+    - _VRV_PinEdge: 0
+    - _VRV_WaveFrequency: 5.5
+    - _VRV_WindSpeed: 2.1
+    - _VRV_WindStrength: 0.075
+    m_Colors:
+    - _VRV_AtlasST: {r: 0.5, g: 0.5, b: 0.5, a: 0.5}
+    - _VRV_ColorA: {r: 0, g: 0.9, b: 1, a: 1}
+    - _VRV_ColorB: {r: 1, g: 0.12, b: 0.68, a: 1}
+    - _VRV_SurfaceColor: {r: 0.08, g: 0.05, b: 0.12, a: 1}
+  m_BuildTextureStacks: []

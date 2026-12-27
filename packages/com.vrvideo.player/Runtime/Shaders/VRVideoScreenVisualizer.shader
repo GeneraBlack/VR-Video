@@ -198,6 +198,10 @@ Shader "VRVideo/ScreenVisualizer"
                     {
                         srcAspect *= abs(_AVProTexST.x) / abs(_AVProTexST.y);
                     }
+                    else if (_VRV_IsPlaying <= 0.5 && _HasIdleTex > 0.5 && abs(_IdleBrandingST.x) > 0.001 && abs(_IdleBrandingST.y) > 0.001)
+                    {
+                        srcAspect *= abs(_IdleBrandingST.x) / abs(_IdleBrandingST.y);
+                    }
                     if (stereoMode > 0.5 && stereoMode < 1.5)
                     {
                         srcAspect *= 0.5;

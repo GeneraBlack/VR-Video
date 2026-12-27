@@ -20,6 +20,7 @@ from vrvideo_config import (
     read_server_lists,
     read_settings,
     sanitize_radio_custom_stations,
+    sanitize_scene_layer_labels,
 )
 
 settings = read_settings()
@@ -82,13 +83,18 @@ def _read_global_branding_summary() -> dict:
 
     has_image = False
     image_version = ""
+    media_type = "image/jpeg"
     try:
         if img_path.is_file() and img_path.stat().st_size > 0:
+            raw_img = img_path.read_bytes()
             has_image = True
-            image_version = hashlib.sha256(img_path.read_bytes()).hexdigest()[:16]
+            image_version = hashlib.sha256(raw_img).hexdigest()[:16]
+            if raw_img.startswith(b"\x89PNG\r\n\x1a\n"):
+                media_type = "image/png"
     except OSError:
         has_image = False
         image_version = ""
+        media_type = "image/jpeg"
 
     raw_meta = {}
     if meta_path.is_file():
@@ -105,16 +111,31 @@ def _read_global_branding_summary() -> dict:
     venue_mode = raw_venue if raw_venue in _VALID_VENUES else "default"
     raw_a = str(raw_meta.get("brandColorA", "") or "").strip()
     raw_b = str(raw_meta.get("brandColorB", "") or "").strip()
+    raw_surface = str(raw_meta.get("brandColorSurface", "") or "").strip()
     color_a = raw_a.upper() if _HEX6_RE.match(raw_a) else ""
     color_b = raw_b.upper() if _HEX6_RE.match(raw_b) else ""
+    color_surface = raw_surface.upper() if _HEX6_RE.match(raw_surface) else ""
     event_title = str(raw_meta.get("eventTitle", "") or "").strip()[:80]
     event_ticker = str(raw_meta.get("eventTicker", "") or "").strip()[:160]
+    raw_studio = raw_meta.get("brandingStudio")
+    branding_studio = raw_studio if isinstance(raw_studio, dict) else {}
 
     raw_versions = raw_meta.get("slotVersions")
     meta_versions = raw_versions if isinstance(raw_versions, dict) else {}
     slots = []
     slot_versions = {}
-    for slot_key in ("logo", "poster", "banner"):
+    for slot_key in (
+        "logo",
+        "poster",
+        "banner",
+        "partner1",
+        "partner2",
+        "partner3",
+        "slide1",
+        "slide2",
+        "slide3",
+        "slide4",
+    ):
         for ext in (".png", ".jpg"):
             candidate = slots_dir / f"{slot_key}{ext}"
             if candidate.is_file():
@@ -134,11 +155,14 @@ def _read_global_branding_summary() -> dict:
         "hasIdleBranding": has_image,
         "idleBrandingVersion": image_version,
         "brandingLayout": layout,
+        "brandingMediaType": media_type,
         "venueMode": venue_mode,
         "brandColorA": color_a,
         "brandColorB": color_b,
+        "brandColorSurface": color_surface,
         "eventTitle": event_title,
         "eventTicker": event_ticker,
+        "brandingStudio": branding_studio,
         "slots": slots,
         "slotVersions": slot_versions,
     }
@@ -183,6 +207,9 @@ config = {
     "abandonedRoomClearMinutes": abandoned_room_clear_minutes,
     "enableRoomBranding": bool(settings.get("enableRoomBranding", True)),
     "roomBrandingRequirePin": bool(settings.get("roomBrandingRequirePin", False)),
+    "enableRoomBrandKits": bool(settings.get("enableRoomBrandKits", True)),
+    "enableBrandStinger": bool(settings.get("enableBrandStinger", True)),
+    "defaultSceneLayerLabels": sanitize_scene_layer_labels(settings.get("defaultSceneLayerLabels", [])),
     "requirePinForHostControls": bool(settings.get("requirePinForHostControls", False)),
     "enableAudienceReactions": bool(settings.get("enableAudienceReactions", True)),
     "enableSpotifyBridge": bool(settings.get("enableSpotifyBridge", True)),

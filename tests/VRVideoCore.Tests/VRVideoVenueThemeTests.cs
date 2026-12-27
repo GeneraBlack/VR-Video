@@ -341,7 +341,7 @@ namespace VRVideoCore.Tests
                 "public Text statusSummaryText;",
                 "public Color defaultColorA = new Color(0.0f, 0.90f, 1.0f, 1.0f);",
                 "public Color defaultColorB = new Color(1.0f, 0.12f, 0.68f, 1.0f);",
-                "public string defaultEventTitle = \"VR-Video v2.21.0 Live Showcase\";",
+                "public string defaultEventTitle = \"VR-Video v2.22.0 Live Showcase\";",
                 "public string defaultEventTicker = \"Scan Web Remote QR to upload Logo, Poster, Banner, Colors & Venue Mode live in 60s!\";",
                 "public bool syncLightshowColors = true;",
                 "public bool syncLightshowPreset = true;",
@@ -574,6 +574,501 @@ namespace VRVideoCore.Tests
             Assert.NotEqual(validTag, VRVideoRules.ComputeRoomPinTag(2, 8, "1234"));
             Assert.NotEqual(validTag, VRVideoRules.ComputeRoomPinTag(3, 7, "1234"));
             Assert.NotEqual(validTag, VRVideoRules.ComputeRoomPinTag(2, 7, "9999"));
+        }
+
+        [Fact]
+        public void V2220BrandingFxAndExtrasBitPackingRoundTripAndParity()
+        {
+            Assert.Equal(134217664, VRVideoRules.BRANDING_FX_DEFAULT);
+            Assert.Equal((127 << 6) | (127 << 13) | (127 << 20), VRVideoRules.BRANDING_FX_DEFAULT);
+            Assert.Equal(0, VRVideoRules.BRANDING_EXTRAS_DEFAULT);
+
+            // Default unpack invariants
+            VRVideoRules.UnpackBrandingFx(
+                VRVideoRules.BRANDING_FX_DEFAULT,
+                out int dFx, out int dFrame, out bool dTrans,
+                out int dBright, out int dNeon, out int dFog,
+                out bool dGobo, out bool dGoboRot, out int dCar);
+            Assert.Equal(VRVideoRules.SIGNAGE_FX_STATIC, dFx);
+            Assert.Equal(VRVideoRules.FRAME_STYLE_NEON, dFrame);
+            Assert.False(dTrans);
+            Assert.Equal(127, dBright);
+            Assert.Equal(127, dNeon);
+            Assert.Equal(127, dFog);
+            Assert.False(dGobo);
+            Assert.False(dGoboRot);
+            Assert.Equal(0, dCar);
+
+            // Exact bit-position parity vector (must match Python pack_branding_fx bit-for-bit)
+            int expectedFx = 4 | (2 << 3) | (1 << 5) | (75 << 6) | (80 << 13) | (40 << 20) | (1 << 27) | (1 << 28) | (3 << 29);
+            int packedFx = VRVideoRules.PackBrandingFx(4, 2, true, 75, 80, 40, true, true, 3);
+            Assert.Equal(expectedFx, packedFx);
+            Assert.True(packedFx >= 0, "Packed FX must remain strictly non-negative 31-bit int");
+
+            VRVideoRules.UnpackBrandingFx(
+                packedFx,
+                out int uFx, out int uFrame, out bool uTrans,
+                out int uBright, out int uNeon, out int uFog,
+                out bool uGobo, out bool uGoboRot, out int uCar);
+            Assert.Equal(4, uFx);
+            Assert.Equal(2, uFrame);
+            Assert.True(uTrans);
+            Assert.Equal(75, uBright);
+            Assert.Equal(80, uNeon);
+            Assert.Equal(40, uFog);
+            Assert.True(uGobo);
+            Assert.True(uGoboRot);
+            Assert.Equal(3, uCar);
+
+            // Clamping & edge cases for negative / overflow inputs
+            Assert.Equal(VRVideoRules.BRANDING_FX_DEFAULT, VRVideoRules.SanitizeBrandingFxPacked(-42));
+            Assert.Equal(VRVideoRules.BRANDING_EXTRAS_DEFAULT, VRVideoRules.SanitizeBrandingExtrasPacked(-99));
+            int clampedFx = VRVideoRules.PackBrandingFx(99, 99, false, 150, -5, 127, false, true, 9);
+            VRVideoRules.UnpackBrandingFx(
+                clampedFx,
+                out uFx, out uFrame, out uTrans,
+                out uBright, out uNeon, out uFog,
+                out uGobo, out uGoboRot, out uCar);
+            Assert.Equal(VRVideoRules.SIGNAGE_FX_AUDIOLINK, uFx);
+            Assert.Equal(VRVideoRules.FRAME_STYLE_NONE, uFrame);
+            Assert.Equal(127, uBright);
+            Assert.Equal(127, uNeon);
+            Assert.Equal(127, uFog);
+            Assert.Equal(3, uCar);
+
+            // Exact bit-position parity vector for Extras (must match Python pack_branding_extras bit-for-bit)
+            int expectedExtras = 0xA5 | (0xFF << 8) | (2 << 16) | (1 << 18) | (2 << 19) | (3 << 21);
+            int packedExtras = VRVideoRules.PackBrandingExtras(0xA5, 0xFF, 2, true, 2, 3);
+            Assert.Equal(expectedExtras, packedExtras);
+            Assert.True(packedExtras >= 0 && packedExtras <= 0x00FFFFFF);
+
+            VRVideoRules.UnpackBrandingExtras(
+                packedExtras,
+                out int uLayers, out int uOverrides, out int uInterval,
+                out bool uWelcome, out int uDrop, out int uTile);
+            Assert.Equal(0xA5, uLayers);
+            Assert.Equal(0xFF, uOverrides);
+            Assert.Equal(2, uInterval);
+            Assert.True(uWelcome);
+            Assert.Equal(2, uDrop);
+            Assert.Equal(3, uTile);
+
+            // Parsers & lookup helpers
+            Assert.Equal(VRVideoRules.SIGNAGE_FX_STATIC, VRVideoRules.ParseSignageEffect("static"));
+            Assert.Equal(VRVideoRules.SIGNAGE_FX_PULSE, VRVideoRules.ParseSignageEffect(" PULSE "));
+            Assert.Equal(VRVideoRules.SIGNAGE_FX_SCANLINE, VRVideoRules.ParseSignageEffect("scanline"));
+            Assert.Equal(VRVideoRules.SIGNAGE_FX_SWEEP, VRVideoRules.ParseSignageEffect("sweep"));
+            Assert.Equal(VRVideoRules.SIGNAGE_FX_AUDIOLINK, VRVideoRules.ParseSignageEffect("audiolink"));
+            Assert.Equal(VRVideoRules.SIGNAGE_FX_STATIC, VRVideoRules.ParseSignageEffect(null));
+
+            Assert.Equal(VRVideoRules.FRAME_STYLE_NEON, VRVideoRules.ParseFrameStyle("neon"));
+            Assert.Equal(VRVideoRules.FRAME_STYLE_MINIMAL, VRVideoRules.ParseFrameStyle("minimal"));
+            Assert.Equal(VRVideoRules.FRAME_STYLE_NONE, VRVideoRules.ParseFrameStyle("none"));
+
+            Assert.Equal(VRVideoRules.BRAND_DROP_CONFETTI, VRVideoRules.ParseBrandDropKind("confetti"));
+            Assert.Equal(VRVideoRules.BRAND_DROP_SPARK, VRVideoRules.ParseBrandDropKind("spark"));
+            Assert.Equal(VRVideoRules.BRAND_DROP_BURST, VRVideoRules.ParseBrandDropKind("burst"));
+
+            Assert.Equal(1, VRVideoRules.GetCarouselSlideCount(0));
+            Assert.Equal(2, VRVideoRules.GetCarouselSlideCount(1));
+            Assert.Equal(3, VRVideoRules.GetCarouselSlideCount(2));
+            Assert.Equal(4, VRVideoRules.GetCarouselSlideCount(3));
+            Assert.Equal(0, VRVideoRules.EncodeCarouselSlideCount(1));
+            Assert.Equal(3, VRVideoRules.EncodeCarouselSlideCount(4));
+
+            Assert.Equal(10f, VRVideoRules.GetCarouselIntervalSeconds(0), 3);
+            Assert.Equal(15f, VRVideoRules.GetCarouselIntervalSeconds(1), 3);
+            Assert.Equal(20f, VRVideoRules.GetCarouselIntervalSeconds(2), 3);
+            Assert.Equal(30f, VRVideoRules.GetCarouselIntervalSeconds(3), 3);
+
+            Assert.Equal(3, VRVideoRules.GetPhotoWallTileCount(0));
+            Assert.Equal(2, VRVideoRules.GetPhotoWallTileCount(1));
+            Assert.Equal(4, VRVideoRules.GetPhotoWallTileCount(2));
+            Assert.Equal(5, VRVideoRules.GetPhotoWallTileCount(3));
+
+            // 8 Custom Scene Layer resolution
+            Assert.True(VRVideoRules.ResolveCustomSceneLayerActive(0, 0x01, 0x01, false));
+            Assert.False(VRVideoRules.ResolveCustomSceneLayerActive(0, 0x00, 0x01, true));
+            Assert.True(VRVideoRules.ResolveCustomSceneLayerActive(1, 0x00, 0x01, true));
+            Assert.False(VRVideoRules.ResolveCustomSceneLayerActive(1, 0xFF, 0x00, false));
+            Assert.True(VRVideoRules.ResolveCustomSceneLayerActive(99, 0x00, 0xFF, true));
+        }
+
+        [Fact]
+        public void V2220AllNineBrandingShadersAndScreenVisualizerPassStereoAsciiAndMetaChecks()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string shadersDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Shaders");
+
+            var expectedShaders = new (string FileName, string ShaderName)[]
+            {
+                ("VRVideoBrandingSurface.shader", "VRVideo/BrandingSurface"),
+                ("VRVideoBrandingCutout.shader", "VRVideo/BrandingCutout"),
+                ("VRVideoBrandingGobo.shader", "VRVideo/BrandingGobo"),
+                ("VRVideoBrandingPhotoWall.shader", "VRVideo/BrandingPhotoWall"),
+                ("VRVideoBrandingHolo3D.shader", "VRVideo/BrandingHolo3D"),
+                ("VRVideoBrandingParticle.shader", "VRVideo/BrandingParticle"),
+                ("VRVideoBrandingLedTicker.shader", "VRVideo/BrandingLedTicker"),
+                ("VRVideoBrandingCloth.shader", "VRVideo/BrandingCloth"),
+                ("VRVideoBrandTintSurface.shader", "VRVideo/BrandTintSurface")
+            };
+
+            string[] requiredStereoMacros = new string[]
+            {
+                "#pragma target 3.0",
+                "UNITY_INITIALIZE_OUTPUT(v2f, o);",
+                "UNITY_VERTEX_INPUT_INSTANCE_ID",
+                "UNITY_VERTEX_OUTPUT_STEREO",
+                "UNITY_SETUP_INSTANCE_ID(v);",
+                "UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);",
+                "UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);"
+            };
+
+            foreach (var entry in expectedShaders)
+            {
+                string shaderPath = Path.Combine(shadersDir, entry.FileName);
+                string metaPath = shaderPath + ".meta";
+                Assert.True(File.Exists(shaderPath), "Missing shader: " + entry.FileName);
+                Assert.True(File.Exists(metaPath), "Missing shader meta: " + entry.FileName + ".meta");
+
+                string src = File.ReadAllText(shaderPath);
+                Assert.False(Regex.IsMatch(src, @"[^\x00-\x7F]"), entry.FileName + " must remain pure ASCII");
+                Assert.Contains("Shader \"" + entry.ShaderName + "\"", src);
+                Assert.DoesNotContain("AudioLink.cginc", src);
+                Assert.Contains("_AudioTexture", src);
+                Assert.Contains("_VRV_Bass", src);
+
+                foreach (string macro in requiredStereoMacros)
+                {
+                    Assert.Contains(macro, src);
+                }
+
+                string metaSrc = File.ReadAllText(metaPath);
+                Assert.Contains("fileFormatVersion: 2", metaSrc);
+                Assert.Contains("ShaderImporter:", metaSrc);
+                Assert.Matches(@"(?m)^guid:\s*[0-9a-f]{32}\s*$", metaSrc);
+            }
+
+            // VRVideoBrandingSurface v2.22.0 extended properties & 4-slide GPU carousel
+            string surfSrc = File.ReadAllText(Path.Combine(shadersDir, "VRVideoBrandingSurface.shader"));
+            foreach (string prop in new string[]
+            {
+                "_VRV_SurfaceColor",
+                "_VRV_SurfaceAspect",
+                "_VRV_SlotAspect",
+                "_VRV_EffectMode",
+                "_VRV_FrameStyle",
+                "_VRV_NeonIntensity",
+                "_VRV_CarouselSlides",
+                "_VRV_CarouselInterval",
+                "ComputeCarouselAtlasUV"
+            })
+            {
+                Assert.Contains(prop, surfSrc);
+            }
+
+            // VRVideoScreenVisualizer idle atlas aspect fix
+            string screenSrc = File.ReadAllText(Path.Combine(shadersDir, "VRVideoScreenVisualizer.shader"));
+            Assert.Contains("_VRV_IsPlaying <= 0.5 && _HasIdleTex > 0.5", screenSrc);
+            Assert.Contains("srcAspect *= abs(_IdleBrandingST.x) / abs(_IdleBrandingST.y);", screenSrc);
+        }
+
+        [Fact]
+        public void V2220RuntimeSyncDriverAndThreeHelperScriptsPassUdonSharpLintAndContracts()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string runtimeDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime");
+
+            string remoteSrc = File.ReadAllText(Path.Combine(runtimeDir, "Core", "VRVideoRemoteClient.cs"));
+            string coreSrc = File.ReadAllText(Path.Combine(runtimeDir, "Core", "VRVideoPlayerCore.cs"));
+            string screenMgrSrc = File.ReadAllText(Path.Combine(runtimeDir, "Core", "VRVideoScreenManager.cs"));
+            string themeSrc = File.ReadAllText(Path.Combine(runtimeDir, "Visualizer", "VRVideoVenueThemeDriver.cs"));
+
+            string audioZonePath = Path.Combine(runtimeDir, "UI", "VRVideoAudioZoneTrigger.cs");
+            string nowPlayingPath = Path.Combine(runtimeDir, "UI", "VRVideoNowPlayingBoard.cs");
+            string mirrorPath = Path.Combine(runtimeDir, "UI", "VRVideoMirrorToggle.cs");
+
+            Assert.True(File.Exists(audioZonePath), "Missing VRVideoAudioZoneTrigger.cs");
+            Assert.True(File.Exists(nowPlayingPath), "Missing VRVideoNowPlayingBoard.cs");
+            Assert.True(File.Exists(mirrorPath), "Missing VRVideoMirrorToggle.cs");
+
+            string audioZoneSrc = File.ReadAllText(audioZonePath);
+            string nowPlayingSrc = File.ReadAllText(nowPlayingPath);
+            string mirrorSrc = File.ReadAllText(mirrorPath);
+
+            // Strict pure-ASCII & UdonSharp safety checks on all 3 new helpers
+            foreach (var entry in new (string Name, string Src)[]
+            {
+                ("VRVideoAudioZoneTrigger.cs", audioZoneSrc),
+                ("VRVideoNowPlayingBoard.cs", nowPlayingSrc),
+                ("VRVideoMirrorToggle.cs", mirrorSrc)
+            })
+            {
+                Assert.False(Regex.IsMatch(entry.Src, @"[^\x00-\x7F]"), entry.Name + " must remain pure ASCII");
+                Assert.Contains("namespace VRVideo", entry.Src);
+                Assert.Contains("[UdonBehaviourSyncMode(BehaviourSyncMode.None)]", entry.Src);
+                Assert.False(Regex.IsMatch(entry.Src, @"(?<![A-Za-z0-9_])Shader\.PropertyToID\("), entry.Name + " must use VRCShader.PropertyToID");
+                Assert.False(Regex.IsMatch(entry.Src, @"\bforeach\s*\("), entry.Name + " must not use foreach");
+                Assert.False(Regex.IsMatch(entry.Src, @"\bSystem\.Linq\b"), entry.Name + " must not use LINQ");
+                Assert.False(Regex.IsMatch(entry.Src, @"\bList\s*<"), entry.Name + " must not use List<T>");
+                Assert.False(Regex.IsMatch(entry.Src, @"\bArray\.Resize\b"), entry.Name + " must not use Array.Resize");
+                Assert.False(Regex.IsMatch(entry.Src, @"\bToLowerInvariant\b"), entry.Name + " must not use ToLowerInvariant");
+                Assert.False(Regex.IsMatch(entry.Src, @"\bStringComparison\."), entry.Name + " must not use StringComparison");
+                Assert.False(Regex.IsMatch(entry.Src, @"\bout\s+_\b"), entry.Name + " must not use out _ discards");
+            }
+
+            // RemoteClient v2.22.0 JSON keys
+            foreach (string key in new string[]
+            {
+                "\"defaultBrandColorSurface\"",
+                "\"defaultBrandingFxPacked\"",
+                "\"defaultBrandingExtrasPacked\"",
+                "\"brandColorSurface\"",
+                "\"brandingFxPacked\"",
+                "\"brandingExtrasPacked\"",
+                "\"brandDropSeq\""
+            })
+            {
+                Assert.Contains(key, remoteSrc);
+            }
+
+            // PlayerCore v2.22.0 4 synced fields + Brand-Drop event
+            foreach (string contract in new string[]
+            {
+                "[UdonSynced] private string _syncedBrandColorSurfaceHex = \"\";",
+                "[UdonSynced] private int _syncedBrandingFxPacked = VRVideoRules.BRANDING_FX_DEFAULT;",
+                "[UdonSynced] private int _syncedBrandingExtrasPacked = VRVideoRules.BRANDING_EXTRAS_DEFAULT;",
+                "[UdonSynced] private int _syncedBrandDropSeq = 0;",
+                "public string GetBrandColorSurfaceHex()",
+                "public int GetBrandingFxPacked()",
+                "public int GetBrandingExtrasPacked()",
+                "public int GetBrandDropSeq()",
+                "NotifyCreatorEvent(\"OnVRVideoBrandDropTriggered\")"
+            })
+            {
+                Assert.Contains(contract, coreSrc);
+            }
+
+            // ScreenManager optional idleAtlasSlot
+            Assert.Contains("public int idleAtlasSlot = VRVideoRules.BRANDING_SLOT_POSTER;", screenMgrSrc);
+
+            // VenueThemeDriver v2.22.0 spatial props, atmosphere, 8 scene layers, Brand-Drop, Welcome Toast, Wristband hook
+            foreach (string item in new string[]
+            {
+                "public Renderer[] cutoutLogoRenderers;",
+                "public Renderer[] holoLogoRenderers;",
+                "public Transform[] holoLogoTransforms;",
+                "public Renderer[] photoWallRenderers;",
+                "public Renderer[] ledTickerRenderers;",
+                "public Renderer[] clothFlagRenderers;",
+                "public Renderer[] goboRenderers;",
+                "public Renderer[] worldSkinRenderers;",
+                "public Renderer[] merchLogoRenderers;",
+                "public Renderer[] merchAccentRenderers;",
+                "public VRVideoStaffWristbandTracker staffWristbandTracker;",
+                "public ParticleSystem[] brandDropParticles;",
+                "public Renderer[] brandDropRenderers;",
+                "public Light[] roomLights;",
+                "public VRVideoCinemaLightingHook cinemaLightingHook;",
+                "public bool syncFogAtmosphere = false;",
+                "public string[] customLayerNames = new string[8];",
+                "public GameObject[] customLayerRoots = new GameObject[8];",
+                "public bool[] customLayerDefaults = new bool[8];",
+                "public GameObject welcomeToastRoot;",
+                "public CanvasGroup welcomeToastCanvasGroup;",
+                "public void OnVRVideoBrandDropTriggered()",
+                "public void TriggerLocalBrandDrop()",
+                "public void ShowWelcomeToast()"
+            })
+            {
+                Assert.Contains(item, themeSrc);
+            }
+
+            // 3 Zero-Code Helper Script contracts
+            Assert.Contains("public VRVideoAudioLinkBridge audioBridge;", audioZoneSrc);
+            Assert.Contains("OnPlayerTriggerEnter(VRCPlayerApi player)", audioZoneSrc);
+            Assert.Contains("OnPlayerTriggerExit(VRCPlayerApi player)", audioZoneSrc);
+            Assert.Contains("audioBridge.SetZoneVolumeMultiplier(", audioZoneSrc);
+
+            Assert.Contains("public void OnVRVideoTrackStarted()", nowPlayingSrc);
+            Assert.Contains("public void OnVRVideoPlaybackStateChanged()", nowPlayingSrc);
+            Assert.Contains("public void OnVRVideoVenueThemeChanged()", nowPlayingSrc);
+            Assert.Contains("public void RefreshBoard()", nowPlayingSrc);
+
+            Assert.Contains("public VRCMirrorReflection mirrorReflection;", mirrorSrc);
+            Assert.Contains("public LayerMask defaultMirrorLayers", mirrorSrc);
+            Assert.Contains("public LayerMask playerOnlyLayers", mirrorSrc);
+            Assert.Contains("public void CycleMirrorMode()", mirrorSrc);
+            Assert.Contains("public void SetMirrorHq()", mirrorSrc);
+            Assert.Contains("public void SetMirrorLq()", mirrorSrc);
+            Assert.Contains("public void SetMirrorOff()", mirrorSrc);
+        }
+
+        [Fact]
+        public void V2220All48CreatorPrefabsSharedMaterialsAndThreeHelperAssetsExist()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string pkgDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player");
+            string prefabsDir = Path.Combine(pkgDir, "Runtime", "Prefabs");
+            string assetsDir = Path.Combine(prefabsDir, "Assets");
+            string uiDir = Path.Combine(pkgDir, "Runtime", "UI");
+            string setupWinSrc = File.ReadAllText(Path.Combine(pkgDir, "Editor", "VRVideoSetupWindow.cs"));
+
+            // 1. Exact 48 self-contained Quest-safe Creator Prefabs + .meta files
+            string[] expectedPrefabs = new string[]
+            {
+                // 4 Rigs
+                "VRVideo_ModernGlass",
+                "VRVideo_CinemaConsole",
+                "VRVideo_ClubDJDeck",
+                "VRVideo_WallMountTV",
+                // 4 Core Add-Ons
+                "VRVideo_PortableRemote",
+                "VRVideo_SecondaryScreen_TV",
+                "VRVideo_SpeakerTower_AudioLink",
+                "VRVideo_QRStand_Tabletop",
+                // 5 Core Club Lightshow
+                "VRVideo_MovingHead_Beam",
+                "VRVideo_LaserArray_Bar",
+                "VRVideo_LED_StrobeBar",
+                "VRVideo_Dancefloor_Visualizer",
+                "VRVideo_ClubLightshow_TrussRig",
+                // 3 Core Branding
+                "VRVideo_EventBrand_WallSign",
+                "VRVideo_EventBrand_StageBanner",
+                "VRVideo_VenueTheme_Controller",
+                // 6 Moderation
+                "VRVideo_Moderation_Core",
+                "VRVideo_ModConsole_CheckInDesk",
+                "VRVideo_ModConsole_ControlBooth",
+                "VRVideo_Mod_HandheldAndWristband",
+                "VRVideo_Mod_ComicWarningRig",
+                "VRVideo_Mod_StaffBarrier_And_Banner",
+                // 10 NEW Spatial Branding & Merch
+                "VRVideo_EventBrand_FloatingLogo",
+                "VRVideo_EventBrand_Holo3DCenterpiece",
+                "VRVideo_EventBrand_LogoGobo",
+                "VRVideo_EventBrand_PhotoWall",
+                "VRVideo_EventBrand_SelfieFrame",
+                "VRVideo_EventBrand_ConfettiDrop",
+                "VRVideo_EventBrand_LedTickerRing",
+                "VRVideo_EventBrand_FestivalFlag",
+                "VRVideo_EventBrand_WelcomeArch",
+                "VRVideo_EventBrand_MerchGlowstick",
+                // 10 NEW Venue Furniture, Stage, Karaoke, Panel & Sponsor
+                "VRVideo_EventBrand_StandingInfoTotem",
+                "VRVideo_Venue_DjBooth_Branded",
+                "VRVideo_Venue_BrandedBarCounter",
+                "VRVideo_Venue_CinemaAtmosphereRig",
+                "VRVideo_Venue_VipLoungeSofa",
+                "VRVideo_Venue_CocktailTable_QR",
+                "VRVideo_Venue_VipVelvetRope",
+                "VRVideo_Venue_KaraokeMicStand",
+                "VRVideo_Venue_TalkPanelDesk",
+                "VRVideo_Venue_SponsorBackwall",
+                // 4 NEW Creator Utility & Add-On Prefabs
+                "VRVideo_Addon_ExpoBoothModule",
+                "VRVideo_Addon_AudioZoneTrigger",
+                "VRVideo_Addon_NowPlayingTickerBoard",
+                "VRVideo_Addon_MirrorToggleStation",
+                // 2 NEW Branded Club Lightshow Prefabs
+                "VRVideo_Lightshow_BrandLaserPillar",
+                "VRVideo_Lightshow_SkyNeonRing"
+            };
+
+            Assert.Equal(48, expectedPrefabs.Length);
+            string[] actualPrefabs = Directory.GetFiles(prefabsDir, "*.prefab", SearchOption.TopDirectoryOnly);
+            Assert.Equal(48, actualPrefabs.Length);
+
+            foreach (string prefabName in expectedPrefabs)
+            {
+                string pPath = Path.Combine(prefabsDir, prefabName + ".prefab");
+                string mPath = pPath + ".meta";
+                Assert.True(File.Exists(pPath), "Missing baked prefab: " + prefabName + ".prefab");
+                Assert.True(File.Exists(mPath), "Missing baked prefab meta: " + prefabName + ".prefab.meta");
+                Assert.True(new FileInfo(pPath).Length > 200, "Baked prefab appears empty: " + prefabName);
+            }
+
+            // 2. All 9 Branding v2 shared materials + .meta exist and bind their EXACT custom shader GUID (never Unlit/Texture fallback!)
+            var expectedBrandMats = new (string MatName, string ShaderFile)[]
+            {
+                ("VRV_Mat_BrandingSurface.mat", "VRVideoBrandingSurface.shader"),
+                ("VRV_Mat_BrandingCutout.mat", "VRVideoBrandingCutout.shader"),
+                ("VRV_Mat_BrandingGobo.mat", "VRVideoBrandingGobo.shader"),
+                ("VRV_Mat_BrandingPhotoWall.mat", "VRVideoBrandingPhotoWall.shader"),
+                ("VRV_Mat_BrandingHolo3D.mat", "VRVideoBrandingHolo3D.shader"),
+                ("VRV_Mat_BrandingParticle.mat", "VRVideoBrandingParticle.shader"),
+                ("VRV_Mat_BrandingLedTicker.mat", "VRVideoBrandingLedTicker.shader"),
+                ("VRV_Mat_BrandingCloth.mat", "VRVideoBrandingCloth.shader"),
+                ("VRV_Mat_BrandTintSurface.mat", "VRVideoBrandTintSurface.shader")
+            };
+            string shadersDir = Path.Combine(pkgDir, "Runtime", "Shaders");
+            foreach (var entry in expectedBrandMats)
+            {
+                string matPath = Path.Combine(assetsDir, entry.MatName);
+                Assert.True(File.Exists(matPath), "Missing shared Branding v2 material: " + entry.MatName);
+                Assert.True(File.Exists(matPath + ".meta"), "Missing material meta: " + entry.MatName + ".meta");
+
+                string shaderMeta = File.ReadAllText(Path.Combine(shadersDir, entry.ShaderFile + ".meta"));
+                Match shaderGuidMatch = Regex.Match(shaderMeta, @"(?m)^guid:\s*([0-9a-fA-F]{32})\s*$");
+                Assert.True(shaderGuidMatch.Success, "Missing shader GUID in " + entry.ShaderFile + ".meta");
+                string expectedGuid = shaderGuidMatch.Groups[1].Value;
+
+                string matYaml = File.ReadAllText(matPath);
+                Assert.Contains("guid: " + expectedGuid, matYaml);
+            }
+
+            // 3. All 3 new UI helper scripts have valid .cs.meta + compiled UdonSharp .asset + .asset.meta
+            string[] helperNames = new string[]
+            {
+                "VRVideoAudioZoneTrigger",
+                "VRVideoNowPlayingBoard",
+                "VRVideoMirrorToggle"
+            };
+            foreach (string helper in helperNames)
+            {
+                string csPath = Path.Combine(uiDir, helper + ".cs");
+                string csMeta = csPath + ".meta";
+                string assetPath = Path.Combine(uiDir, helper + ".asset");
+                string assetMeta = assetPath + ".meta";
+                Assert.True(File.Exists(csPath), "Missing helper script: " + csPath);
+                Assert.True(File.Exists(csMeta), "Missing helper script meta: " + csMeta);
+                Assert.True(File.Exists(assetPath), "Missing compiled UdonSharp asset: " + assetPath);
+                Assert.True(File.Exists(assetMeta), "Missing compiled UdonSharp asset meta: " + assetMeta);
+
+                string assetYaml = File.ReadAllText(assetPath);
+                Assert.DoesNotContain("error CS", assetYaml);
+            }
+
+            // 4. Key baked prefab structural contracts
+            string confettiYaml = File.ReadAllText(Path.Combine(prefabsDir, "VRVideo_EventBrand_ConfettiDrop.prefab"));
+            Assert.Contains("playOnAwake: 0", confettiYaml);
+            Assert.Contains("maxNumParticles: 80", confettiYaml);
+
+            string welcomeArchYaml = File.ReadAllText(Path.Combine(prefabsDir, "VRVideo_EventBrand_WelcomeArch.prefab"));
+            Assert.Contains("m_Name: WelcomeToast_HUD", welcomeArchYaml);
+
+            string cinemaRigYaml = File.ReadAllText(Path.Combine(prefabsDir, "VRVideo_Venue_CinemaAtmosphereRig.prefab"));
+            string[] expectedLayers = new string[]
+            {
+                "Layer_01_VIP_Barrier",
+                "Layer_02_Stage_FX",
+                "Layer_03_Lounge_Tables",
+                "Layer_04_Bar_Area",
+                "Layer_05_Karaoke_Corner",
+                "Layer_06_Expo_Booths",
+                "Layer_07_Club_Lights",
+                "Layer_08_Photo_Zone"
+            };
+            foreach (string layerName in expectedLayers)
+            {
+                Assert.Contains("m_Name: " + layerName, cinemaRigYaml);
+            }
+
+            // 5. SetupWindow batchmode & 1-click auto-attach entrypoints
+            Assert.Contains("public static void RebuildAllPrefabsBatch()", setupWinSrc);
+            Assert.Contains("public static int AutoAttachAllSceneBrandingAndVenueProps(", setupWinSrc);
+            Assert.Contains("CreateCompleteBrandingShowcaseKitInScene()", setupWinSrc);
         }
     }
 }

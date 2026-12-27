@@ -33,7 +33,27 @@ ServerListKind = Literal[
 ]
 RoomBrandingMode = Literal["global", "custom", "none"]
 BrandingLayout = Literal["single", "atlas2048"]
-BrandingSlotName = Literal["logo", "poster", "banner"]
+BrandingPrimarySlotName = Literal["logo", "poster", "banner"]
+BrandingSlotName = Literal[
+    "logo",
+    "poster",
+    "banner",
+    "partner1",
+    "partner2",
+    "partner3",
+    "slide1",
+    "slide2",
+    "slide3",
+    "slide4",
+]
+BrandingFontStyle = Literal["modern", "cyber", "lounge", "bold"]
+BrandingFrameStyle = Literal["neon", "minimal", "none"]
+BrandingLogoBgMode = Literal["studio", "transparent", "solid_dark", "color_glow"]
+BrandingSlotFitMode = Literal["contain", "cover", "blur_backdrop"]
+BrandingPosterMode = Literal["image", "lineup", "info_qr", "hybrid_qr", "carousel"]
+BrandingBannerMode = Literal["image", "auto_stage", "partners"]
+SignageEffect = Literal["static", "pulse", "scanline", "sweep", "audiolink"]
+BrandDropKind = Literal["confetti", "spark", "burst"]
 VenueMode = Literal["default", "club", "bar", "cinema", "karaoke", "panel", "expo"]
 ProfileVenueMode = Literal["", "default", "club", "bar", "cinema", "karaoke", "panel", "expo"]
 AutoDjMode = Literal["global", "custom", "off"]
@@ -92,6 +112,39 @@ DEFAULT_AUDIO_EXTENSIONS: list[str] = [
 ]
 
 DEFAULT_SUBTITLE_EXTENSIONS: tuple[str, ...] = (".vtt", ".srt", ".ass", ".ssa")
+
+DEFAULT_SCENE_LAYER_LABELS: list[str] = [
+    "VIP Barrier",
+    "Stage Fog",
+    "Lounge Tables",
+    "Photo Wall",
+    "DJ Booth",
+    "Dancefloor FX",
+    "Stage Curtain",
+    "Extra Decor",
+]
+
+MAX_SCENE_LAYERS = 8
+MAX_SCENE_LAYER_LABEL_LEN = 32
+
+
+def normalize_scene_layer_labels(
+    value: Any,
+    *,
+    fallback_to_defaults: bool = False,
+) -> list[str]:
+    """Sanitize up to 8 positional custom scene-layer labels."""
+    if value is None:
+        return list(DEFAULT_SCENE_LAYER_LABELS) if fallback_to_defaults else []
+    if not isinstance(value, (list, tuple)):
+        return list(DEFAULT_SCENE_LAYER_LABELS) if fallback_to_defaults else []
+    cleaned: list[str] = []
+    for item in list(value)[:MAX_SCENE_LAYERS]:
+        raw = "".join(" " if (ord(ch) < 32 or ord(ch) == 127) else ch for ch in str(item or ""))
+        cleaned.append(" ".join(raw.split())[:MAX_SCENE_LAYER_LABEL_LEN])
+    if not any(cleaned):
+        return list(DEFAULT_SCENE_LAYER_LABELS) if fallback_to_defaults else []
+    return cleaned
 
 
 def utc_now_iso() -> str:
@@ -180,10 +233,16 @@ class RemoteConfigPayload(BaseModel):
     defaultVenueMode: VenueMode = "default"
     defaultBrandColorA: str = ""
     defaultBrandColorB: str = ""
+    defaultBrandColorSurface: str = ""
     defaultEventTitle: str = Field(default="", max_length=80)
     defaultEventTicker: str = Field(default="", max_length=160)
+    defaultBrandingFxPacked: int = Field(default=134217664, ge=0, le=0x7FFFFFFF)
+    defaultBrandingExtrasPacked: int = Field(default=0, ge=0, le=0xFFFFFF)
+    sceneLayerLabels: list[str] = Field(default_factory=lambda: list(DEFAULT_SCENE_LAYER_LABELS))
     roomBrandingEnabled: bool = True
     roomBrandingRequirePin: bool = False
+    enableRoomBrandKits: bool = True
+    enableBrandStinger: bool = True
     requirePinForHostControls: bool = False
     enableAudienceReactions: bool = True
     radioDirectoryEnabled: bool = True
@@ -368,6 +427,11 @@ class ServerSettings(BaseModel):
     enableAudienceReactions: bool = True
     enableRoomBranding: bool = True
     roomBrandingRequirePin: bool = False
+    enableRoomBrandKits: bool = True
+    enableBrandStinger: bool = True
+    defaultSceneLayerLabels: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_SCENE_LAYER_LABELS)
+    )
     abandonedRoomClearMinutes: int = Field(default=15, ge=5, le=720)
     enableSpotifyBridge: bool = True
     enableKaraokeLyrics: bool = True
@@ -403,6 +467,11 @@ class ServerSettings(BaseModel):
     @classmethod
     def _norm_donation_url(cls, value: Any) -> str:
         return sanitize_donation_url(value)
+
+    @field_validator("defaultSceneLayerLabels", mode="before")
+    @classmethod
+    def _norm_scene_layer_labels(cls, value: Any) -> list[str]:
+        return normalize_scene_layer_labels(value, fallback_to_defaults=True)
     defaults: ClientDefaults = Field(default_factory=ClientDefaults)
     domainBackendOverrides: dict[str, BackendChoice] = Field(
         default_factory=lambda: {
@@ -593,21 +662,168 @@ class CommunitySubmitRequest(BaseModel):
     passcode: str = Field(default="", max_length=128)
 
 
+class SlotTransformConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    fit: BrandingSlotFitMode = "contain"
+    zoom: float = Field(default=1.0, ge=0.6, le=1.5)
+    offsetX: float = Field(default=0.0, ge=-0.5, le=0.5)
+    offsetY: float = Field(default=0.0, ge=-0.5, le=0.5)
+    padding: int = Field(default=36, ge=0, le=120)
+    autoTrim: bool = True
+
+
+class LineupEntry(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    time: str = Field(default="", max_length=24)
+    act: str = Field(default="", max_length=64)
+    active: bool = False
+
+
+class BrandingBoardConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    lineupHeading: str = Field(default="", max_length=48)
+    lineup: list[LineupEntry] = Field(default_factory=list, max_length=8)
+    rulesHeading: str = Field(default="", max_length=48)
+    rulesLines: list[str] = Field(default_factory=list, max_length=6)
+    qrUrl: str = Field(default="", max_length=512)
+    qrLabel: str = Field(default="", max_length=48)
+    partnersHeading: str = Field(default="", max_length=48)
+    carouselSources: list[str] = Field(default_factory=lambda: ["auto", "auto", "auto", "auto"], max_length=4)
+
+
+class BrandingAtmosphereConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    signageEffect: SignageEffect = "static"
+    roomBrightnessPct: int = Field(default=127, ge=0, le=127)
+    neonIntensityPct: int = Field(default=127, ge=0, le=127)
+    fogDensityPct: int = Field(default=127, ge=0, le=127)
+    goboEnabled: bool = False
+    goboRotate: bool = False
+
+
+class BrandingStudioConfig(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    fontStyle: BrandingFontStyle = "modern"
+    frameStyle: BrandingFrameStyle = "neon"
+    logoBgMode: BrandingLogoBgMode = "studio"
+    posterMode: BrandingPosterMode = "image"
+    bannerMode: BrandingBannerMode = "image"
+    slotTransforms: dict[str, SlotTransformConfig] = Field(default_factory=dict)
+    boardConfig: BrandingBoardConfig = Field(default_factory=BrandingBoardConfig)
+    atmosphere: BrandingAtmosphereConfig = Field(default_factory=BrandingAtmosphereConfig)
+    sceneLayerMask: int = Field(default=0, ge=0, le=255)
+    sceneLayerOverrideMask: int = Field(default=0, ge=0, le=255)
+    carouselSlides: int = Field(default=0, ge=0, le=4)
+    carouselIntervalSec: int = Field(default=15, ge=10, le=30)
+    welcomeBannerEnabled: bool = False
+    brandDropKind: BrandDropKind = "confetti"
+    photoWallTileCount: int = Field(default=3, ge=2, le=5)
+
+
 class DefaultBrandingAtlasRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     logoBase64: str | None = None
     posterBase64: str | None = None
     bannerBase64: str | None = None
-    clearSlots: list[str] = Field(default_factory=list, max_length=3)
+    partner1Base64: str | None = None
+    partner2Base64: str | None = None
+    partner3Base64: str | None = None
+    slide1Base64: str | None = None
+    slide2Base64: str | None = None
+    slide3Base64: str | None = None
+    slide4Base64: str | None = None
+    clearSlots: list[str] = Field(default_factory=list, max_length=10)
     venueMode: ProfileVenueMode | None = None
     brandColorA: str | None = Field(default=None, max_length=7)
     brandColorB: str | None = Field(default=None, max_length=7)
+    brandColorSurface: str | None = Field(default=None, max_length=7)
     eventTitle: str | None = Field(default=None, max_length=80)
     eventTicker: str | None = Field(default=None, max_length=160)
+    brandingStudio: dict[str, Any] | None = None
+    sceneLayerLabels: list[str] | None = None
+    stingerJingleBase64: str | None = None
+    clearStingerJingle: bool = False
 
 
 class DefaultBrandingMetaRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     venueMode: ProfileVenueMode | None = None
     brandColorA: str | None = Field(default=None, max_length=7)
     brandColorB: str | None = Field(default=None, max_length=7)
+    brandColorSurface: str | None = Field(default=None, max_length=7)
     eventTitle: str | None = Field(default=None, max_length=80)
     eventTicker: str | None = Field(default=None, max_length=160)
+    brandingStudio: dict[str, Any] | None = None
+    sceneLayerLabels: list[str] | None = None
+
+
+class BrandColorExtractRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    imageBase64: str = Field(min_length=1)
+
+
+class BrandDropRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    kind: BrandDropKind | None = None
+    pin: str = Field(default="", max_length=16)
+
+
+class BrandStingerJingleRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    audioBase64: str | None = None
+    clear: bool = False
+    pin: str = Field(default="", max_length=16)
+
+
+class BrandStingerPlayRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    pin: str = Field(default="", max_length=16)
+
+
+class BrandKitSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    kitId: str | None = Field(default=None, max_length=48)
+    name: str = Field(min_length=1, max_length=64)
+    description: str = Field(default="", max_length=160)
+    roomId: int | None = Field(default=None, ge=0, le=511)
+    pin: str = Field(default="", max_length=16)
+    venueMode: VenueMode | None = None
+    brandColorA: str | None = Field(default=None, max_length=7)
+    brandColorB: str | None = Field(default=None, max_length=7)
+    brandColorSurface: str | None = Field(default=None, max_length=7)
+    eventTitle: str | None = Field(default=None, max_length=80)
+    eventTicker: str | None = Field(default=None, max_length=160)
+    brandingStudio: dict[str, Any] | None = None
+    logoBase64: str | None = None
+    posterBase64: str | None = None
+    bannerBase64: str | None = None
+    partner1Base64: str | None = None
+    partner2Base64: str | None = None
+    partner3Base64: str | None = None
+    slide1Base64: str | None = None
+    slide2Base64: str | None = None
+    slide3Base64: str | None = None
+    slide4Base64: str | None = None
+    jingleBase64: str | None = None
+    clearJingle: bool = False
+
+
+class BrandKitImportRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    bundle: dict[str, Any]
+    name: str | None = Field(default=None, max_length=64)
+    roomId: int | None = Field(default=None, ge=0, le=511)
+    pin: str = Field(default="", max_length=16)

@@ -1592,12 +1592,23 @@
             :branding-state="globalBranding"
             :public-origin="publicOrigin"
             :loading="loading.manageBranding"
+            :extracting-colors="loading.extractColors"
+            :scene-layer-labels="defaultSceneLayerLabels"
+            :brand-kits="brandKits"
+            :kits-loading="loading.manageBrandKits"
             :error-msg="error.manageBranding"
             :success-msg="brandingSuccessMsg"
             @save-studio="saveGlobalStudio"
             @save-meta="saveGlobalMeta"
             @upload-legacy="uploadGlobalLegacyBranding"
             @clear="clearIdleBranding"
+            @extract-colors="extractColorsForGlobal"
+            @update:scene-layer-labels="onGlobalSceneLayerLabelsUpdated"
+            @refresh-kits="loadBrandKits"
+            @save-kit="saveBrandKit"
+            @export-kit="exportBrandKit"
+            @import-kit="importBrandKit"
+            @delete-kit="deleteBrandKit"
             @clear-error="error.manageBranding = ''"
             @clear-success="brandingSuccessMsg = ''"
           />
@@ -1635,6 +1646,32 @@
             </NsToggle>
             <p class="hint-text mg-bottom">
               {{ $t("settings.room_branding_require_pin_hint") }}
+            </p>
+            <NsToggle
+              value="enableRoomBrandKits"
+              :label="$t('settings.enable_room_brand_kits')"
+              v-model="enableRoomBrandKits"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.enable_room_brand_kits_hint") }}
+            </p>
+            <NsToggle
+              value="enableBrandStinger"
+              :label="$t('settings.enable_brand_stinger')"
+              v-model="enableBrandStinger"
+              :disabled="loading.getConfiguration || loading.configureModule"
+              class="mg-bottom-sm"
+            >
+              <template slot="text-left">{{ $t("common.disabled") }}</template>
+              <template slot="text-right">{{ $t("common.enabled") }}</template>
+            </NsToggle>
+            <p class="hint-text mg-bottom">
+              {{ $t("settings.enable_brand_stinger_hint") }}
             </p>
             <div class="inline-actions">
               <NsButton
@@ -1751,7 +1788,11 @@
                     {{ $t("settings.venue_mode_" + prof.venueMode) }}
                   </span>
                   <span
-                    v-if="prof.brandColorA || prof.brandColorB"
+                    v-if="
+                      prof.brandColorA ||
+                      prof.brandColorB ||
+                      prof.brandColorSurface
+                    "
                     class="profile-color-dots"
                   >
                     <span
@@ -1765,6 +1806,12 @@
                       class="profile-color-dot"
                       :style="{ backgroundColor: prof.brandColorB }"
                       :title="prof.brandColorB"
+                    ></span>
+                    <span
+                      v-if="prof.brandColorSurface"
+                      class="profile-color-dot"
+                      :style="{ backgroundColor: prof.brandColorSurface }"
+                      :title="prof.brandColorSurface"
                     ></span>
                   </span>
                   <span v-if="prof.defaultServerListId" class="meta-chip">
@@ -1880,14 +1927,17 @@
             :profile-slug="selectedBrandingProfile.slug"
             :profile-name="selectedBrandingProfile.name"
             :branding-state="selectedProfileBrandingState"
+            :scene-layer-labels="selectedProfileSceneLayerLabels"
             :public-origin="publicOrigin"
             :loading="loading.manageProfiles"
+            :extracting-colors="loading.extractColors"
             :error-msg="error.manageProfiles"
             :success-msg="profilesSuccessMsg"
             @save-studio="saveProfileStudio"
             @save-meta="saveProfileMeta"
             @upload-legacy="uploadProfileLegacyBranding"
             @clear="clearProfileBranding(selectedBrandingProfile.slug)"
+            @extract-colors="extractColorsForProfile"
             @close="selectedBrandingProfileSlug = ''"
             @clear-error="error.manageProfiles = ''"
             @clear-success="profilesSuccessMsg = ''"
@@ -2128,21 +2178,54 @@ function emptyProfileDraft() {
     notice: "",
     defaultServerListId: "",
     autoDjUrl: "",
+    sceneLayerLabels: null,
   };
 }
 
+const ALL_BRANDING_SLOT_KEYS = [
+  "logo",
+  "poster",
+  "banner",
+  "partner1",
+  "partner2",
+  "partner3",
+  "slide1",
+  "slide2",
+  "slide3",
+  "slide4",
+];
+
+function normalizeSceneLayerLabelsList(raw) {
+  const arr = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (let i = 0; i < 8; i += 1) {
+    out.push(String(arr[i] || "").trim().slice(0, 32));
+  }
+  return out;
+}
+
 function emptyBrandingState(mode = "global") {
+  const slots = {};
+  const slotVersions = {};
+  for (const key of ALL_BRANDING_SLOT_KEYS) {
+    slots[key] = false;
+    slotVersions[key] = "";
+  }
   return {
     hasIdleBranding: false,
     idleBrandingVersion: "",
     brandingLayout: "single",
+    brandingMediaType: "image/jpeg",
     venueMode: mode === "profile" ? "" : "default",
     brandColorA: "",
     brandColorB: "",
+    brandColorSurface: "",
     eventTitle: "",
     eventTicker: "",
-    slots: { logo: false, poster: false, banner: false },
-    slotVersions: { logo: "", poster: "", banner: "" },
+    brandingStudio: {},
+    sceneLayerLabels: ["", "", "", "", "", "", "", ""],
+    slots,
+    slotVersions,
   };
 }
 
@@ -2159,10 +2242,20 @@ function normalizeBrandingState(raw, mode = "global") {
     }
     return false;
   };
+  const slots = {};
+  const slotVersions = {};
+  for (const key of ALL_BRANDING_SLOT_KEYS) {
+    slots[key] = hasSlot(key);
+    slotVersions[key] = String(rawVersions[key] || "");
+  }
   const rawVm =
     src.venueMode !== undefined && src.venueMode !== null
       ? String(src.venueMode).trim().toLowerCase()
       : "";
+  const brandingStudio =
+    src.brandingStudio && typeof src.brandingStudio === "object"
+      ? src.brandingStudio
+      : {};
   return {
     hasIdleBranding: Boolean(src.hasIdleBranding),
     idleBrandingVersion: String(src.idleBrandingVersion || ""),
@@ -2172,21 +2265,21 @@ function normalizeBrandingState(raw, mode = "global") {
       ).toLowerCase() === "atlas2048"
         ? "atlas2048"
         : "single",
+    brandingMediaType: String(src.brandingMediaType || "image/jpeg"),
     venueMode: mode === "profile" ? rawVm : rawVm || "default",
     brandColorA: String(src.brandColorA || ""),
     brandColorB: String(src.brandColorB || ""),
+    brandColorSurface: String(src.brandColorSurface || ""),
     eventTitle: String(src.eventTitle || ""),
     eventTicker: String(src.eventTicker || ""),
-    slots: {
-      logo: hasSlot("logo"),
-      poster: hasSlot("poster"),
-      banner: hasSlot("banner"),
-    },
-    slotVersions: {
-      logo: String(rawVersions.logo || ""),
-      poster: String(rawVersions.poster || ""),
-      banner: String(rawVersions.banner || ""),
-    },
+    brandingStudio,
+    sceneLayerLabels: normalizeSceneLayerLabelsList(
+      Array.isArray(src.sceneLayerLabels)
+        ? src.sceneLayerLabels
+        : brandingStudio.sceneLayerLabels
+    ),
+    slots,
+    slotVersions,
   };
 }
 
@@ -2274,6 +2367,20 @@ export default {
       }
       return normalizeBrandingState(this.selectedBrandingProfile, "profile");
     },
+    selectedProfileSceneLayerLabels() {
+      if (
+        this.selectedBrandingProfile &&
+        Array.isArray(this.selectedBrandingProfile.sceneLayerLabels) &&
+        this.selectedBrandingProfile.sceneLayerLabels.some((x) =>
+          String(x || "").trim()
+        )
+      ) {
+        return normalizeSceneLayerLabelsList(
+          this.selectedBrandingProfile.sceneLayerLabels
+        );
+      }
+      return normalizeSceneLayerLabelsList(this.defaultSceneLayerLabels);
+    },
     selectedModerationProfile() {
       if (!this.selectedModerationProfileSlug) return null;
       return (
@@ -2340,6 +2447,10 @@ export default {
       abandonedRoomClearMinutes: 15,
       enableRoomBranding: true,
       roomBrandingRequirePin: false,
+      enableRoomBrandKits: true,
+      enableBrandStinger: true,
+      defaultSceneLayerLabels: ["", "", "", "", "", "", "", ""],
+      brandKits: [],
       requirePinForHostControls: false,
       enableAudienceReactions: true,
       enableSpotifyBridge: true,
@@ -2407,6 +2518,8 @@ export default {
         getConfiguration: false,
         configureModule: false,
         manageBranding: false,
+        extractColors: false,
+        manageBrandKits: false,
         manageModeration: false,
         manageLive: false,
         manageSchedules: false,
@@ -2450,6 +2563,7 @@ export default {
   created() {
     this.getConfiguration();
     this.loadGlobalBranding();
+    this.loadBrandKits();
     this.loadGlobalModeration();
     this.loadLiveChannels();
     this.loadSchedules();
@@ -2618,6 +2732,19 @@ export default {
           ? Boolean(cfg.enableRoomBranding)
           : true;
       this.roomBrandingRequirePin = Boolean(cfg.roomBrandingRequirePin);
+      this.enableRoomBrandKits =
+        cfg.enableRoomBrandKits !== undefined
+          ? Boolean(cfg.enableRoomBrandKits)
+          : true;
+      this.enableBrandStinger =
+        cfg.enableBrandStinger !== undefined
+          ? Boolean(cfg.enableBrandStinger)
+          : true;
+      if (Array.isArray(cfg.defaultSceneLayerLabels)) {
+        this.defaultSceneLayerLabels = normalizeSceneLayerLabelsList(
+          cfg.defaultSceneLayerLabels
+        );
+      }
       this.requirePinForHostControls = Boolean(cfg.requirePinForHostControls);
       this.enableAudienceReactions =
         cfg.enableAudienceReactions !== undefined
@@ -3003,6 +3130,11 @@ export default {
         ),
         enableRoomBranding: Boolean(this.enableRoomBranding),
         roomBrandingRequirePin: Boolean(this.roomBrandingRequirePin),
+        enableRoomBrandKits: Boolean(this.enableRoomBrandKits),
+        enableBrandStinger: Boolean(this.enableBrandStinger),
+        defaultSceneLayerLabels: normalizeSceneLayerLabelsList(
+          this.defaultSceneLayerLabels
+        ),
         requirePinForHostControls: Boolean(this.requirePinForHostControls),
         enableAudienceReactions: Boolean(this.enableAudienceReactions),
         enableSpotifyBridge: Boolean(this.enableSpotifyBridge),
@@ -3461,6 +3593,9 @@ export default {
         notice: prof.notice || "",
         defaultServerListId: prof.defaultServerListId || "",
         autoDjUrl: prof.autoDjUrl || "",
+        sceneLayerLabels: Array.isArray(prof.sceneLayerLabels)
+          ? prof.sceneLayerLabels.slice(0, 8)
+          : null,
       };
     },
     profileHasThemeOverride(prof) {
@@ -3469,6 +3604,7 @@ export default {
         String(prof.venueMode || "").trim() ||
           String(prof.brandColorA || "").trim() ||
           String(prof.brandColorB || "").trim() ||
+          String(prof.brandColorSurface || "").trim() ||
           String(prof.eventTitle || "").trim() ||
           String(prof.eventTicker || "").trim()
       );
@@ -3594,7 +3730,7 @@ export default {
     saveWorldProfile() {
       const slug = String(this.profileDraft.slug || "").trim().toLowerCase();
       if (!slug) return;
-      this.runManageProfiles({
+      const payload = {
         action: "save",
         slug,
         name: String(this.profileDraft.name || "").trim() || slug,
@@ -3603,7 +3739,13 @@ export default {
           this.profileDraft.defaultServerListId || ""
         ).trim(),
         autoDjUrl: String(this.profileDraft.autoDjUrl || "").trim(),
-      });
+      };
+      if (Array.isArray(this.profileDraft.sceneLayerLabels)) {
+        payload.sceneLayerLabels = normalizeSceneLayerLabelsList(
+          this.profileDraft.sceneLayerLabels
+        );
+      }
+      this.runManageProfiles(payload);
     },
     deleteWorldProfile(slug) {
       this.runManageProfiles({ action: "delete", slug });
@@ -3613,16 +3755,29 @@ export default {
     },
 
     // ---- Global Idle Branding Studio (manage-branding) ----
+    onGlobalSceneLayerLabelsUpdated(labels) {
+      this.defaultSceneLayerLabels = normalizeSceneLayerLabelsList(labels);
+    },
     loadGlobalBranding() {
       this.runManageBranding({ action: "get" }, true);
     },
     saveGlobalStudio(payload) {
+      if (payload && Array.isArray(payload.sceneLayerLabels)) {
+        this.defaultSceneLayerLabels = normalizeSceneLayerLabelsList(
+          payload.sceneLayerLabels
+        );
+      }
       this.runManageBranding({
         action: "save-studio",
         ...payload,
       });
     },
     saveGlobalMeta(payload) {
+      if (payload && Array.isArray(payload.sceneLayerLabels)) {
+        this.defaultSceneLayerLabels = normalizeSceneLayerLabelsList(
+          payload.sceneLayerLabels
+        );
+      }
       this.runManageBranding({
         action: "save-meta",
         ...payload,
@@ -3637,6 +3792,217 @@ export default {
     },
     async clearIdleBranding() {
       await this.runManageBranding({ action: "clear" });
+    },
+    extractColorsForGlobal(payload) {
+      this.runExtractColors(payload, "global");
+    },
+    extractColorsForProfile(payload) {
+      this.runExtractColors(payload, "profile");
+    },
+    async runExtractColors(payload, targetMode = "global") {
+      this.loading.extractColors = true;
+      if (targetMode === "profile") {
+        this.error.manageProfiles = "";
+        this.profilesSuccessMsg = "";
+      } else {
+        this.error.manageBranding = "";
+        this.brandingSuccessMsg = "";
+      }
+      const taskAction = "manage-branding";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(`${taskAction}-aborted-${eventId}`, (res, ctx) => {
+        console.error(`${ctx.action} aborted`, res);
+        if (targetMode === "profile") {
+          this.error.manageProfiles = this.$t("error.generic_error");
+        } else {
+          this.error.manageBranding = this.$t("error.generic_error");
+        }
+        this.loading.extractColors = false;
+      });
+      this.core.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
+        this.loading.extractColors = false;
+        const out = (res && res.output) || {};
+        if (out.ok === false) {
+          const msg = out.error || this.$t("error.generic_error");
+          if (targetMode === "profile") {
+            this.error.manageProfiles = msg;
+          } else {
+            this.error.manageBranding = msg;
+          }
+          return;
+        }
+        const studioRef =
+          targetMode === "profile"
+            ? this.$refs.profileBrandingStudio
+            : this.$refs.globalBrandingStudio;
+        if (studioRef && typeof studioRef.applyExtractedColors === "function") {
+          studioRef.applyExtractedColors(out);
+        }
+        if (targetMode === "profile") {
+          this.profilesSuccessMsg = this.$t("settings.studio_colors_extracted_ok");
+        } else {
+          this.brandingSuccessMsg = this.$t("settings.studio_colors_extracted_ok");
+        }
+      });
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data: {
+            action: "extract-colors",
+            ...(payload || {}),
+          },
+          extra: {
+            title: this.$t("action." + taskAction),
+            isNotificationHidden: true,
+            eventId,
+          },
+        })
+      );
+      if (res[0]) {
+        console.error(`error creating task ${taskAction}`, res[0]);
+        const msg = this.getErrorMessage(res[0]);
+        if (targetMode === "profile") {
+          this.error.manageProfiles = msg;
+        } else {
+          this.error.manageBranding = msg;
+        }
+        this.loading.extractColors = false;
+      }
+    },
+    downloadBrandKitJson(bundle, nameHint) {
+      try {
+        const cleanSlug =
+          String(nameHint || "brand-kit")
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 48) || "brand-kit";
+        const blob = new Blob([JSON.stringify(bundle, null, 2)], {
+          type: "application/json;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${cleanSlug}.vrbrand.json`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (err) {
+        console.error("Failed to download .vrbrand.json", err);
+      }
+    },
+    loadBrandKits() {
+      this.runManageBrandKits({ action: "list-kits" }, true);
+    },
+    saveBrandKit(payload) {
+      this.runManageBrandKits({ action: "save-kit", ...(payload || {}) }, false);
+    },
+    deleteBrandKit(payload) {
+      if (!payload || !payload.kitId) return;
+      this.runManageBrandKits(
+        { action: "delete-kit", kitId: payload.kitId },
+        false
+      );
+    },
+    exportBrandKit(payload) {
+      if (!payload || !payload.kitId) return;
+      this.runManageBrandKits(
+        { action: "export-kit", kitId: payload.kitId },
+        false,
+        payload.kitName || payload.kitId
+      );
+    },
+    importBrandKit(payload) {
+      if (!payload || !payload.bundle) return;
+      this.runManageBrandKits(
+        { action: "import-kit", bundle: payload.bundle },
+        false
+      );
+    },
+    async runManageBrandKits(data, silent = false, exportNameHint = "") {
+      this.loading.manageBrandKits = true;
+      if (!silent) {
+        this.error.manageBranding = "";
+        this.brandingSuccessMsg = "";
+      }
+      const taskAction = "manage-branding";
+      const eventId = this.getUuid();
+
+      this.core.$root.$once(`${taskAction}-aborted-${eventId}`, (res, ctx) => {
+        console.error(`${ctx.action} aborted`, res);
+        if (!silent) {
+          this.error.manageBranding = this.$t("error.generic_error");
+        }
+        this.loading.manageBrandKits = false;
+      });
+      this.core.$root.$once(`${taskAction}-completed-${eventId}`, (_ctx, res) => {
+        this.loading.manageBrandKits = false;
+        const out = (res && res.output) || {};
+        if (out.ok === false) {
+          if (!silent || !out.offline) {
+            this.error.manageBranding =
+              out.error || this.$t("error.generic_error");
+          }
+          return;
+        }
+        if (data.action === "list-kits") {
+          this.brandKits = Array.isArray(out.kits) ? out.kits : [];
+          return;
+        }
+        if (data.action === "save-kit") {
+          if (this.$refs.globalBrandingStudio) {
+            this.$refs.globalBrandingStudio.resetKitDraft();
+          }
+          this.brandingSuccessMsg = this.$t("settings.studio_kit_saved_ok");
+          this.loadBrandKits();
+          return;
+        }
+        if (data.action === "delete-kit") {
+          this.brandingSuccessMsg = this.$t("settings.studio_kit_deleted_ok");
+          this.loadBrandKits();
+          return;
+        }
+        if (data.action === "export-kit") {
+          const bundle =
+            out.bundle && typeof out.bundle === "object" ? out.bundle : out;
+          this.downloadBrandKitJson(
+            bundle,
+            exportNameHint || (bundle && bundle.name) || data.kitId
+          );
+          this.brandingSuccessMsg = this.$t("settings.studio_kit_exported_ok");
+          return;
+        }
+        if (data.action === "import-kit") {
+          if (this.$refs.globalBrandingStudio) {
+            this.$refs.globalBrandingStudio.resetKitDraft();
+          }
+          this.brandingSuccessMsg = this.$t("settings.studio_kit_imported_ok");
+          this.loadBrandKits();
+        }
+      });
+
+      const res = await to(
+        this.createModuleTaskForApp(this.instanceName, {
+          action: taskAction,
+          data,
+          extra: {
+            title: this.$t("action." + taskAction),
+            description: this.$t("common.processing"),
+            isNotificationHidden: silent,
+            eventId,
+          },
+        })
+      );
+      if (res[0]) {
+        console.error(`error creating task ${taskAction}`, res[0]);
+        if (!silent) {
+          this.error.manageBranding = this.getErrorMessage(res[0]);
+        }
+        this.loading.manageBrandKits = false;
+      }
     },
     async runManageBranding(data, silent = false) {
       this.loading.manageBranding = true;
@@ -3692,6 +4058,12 @@ export default {
         return;
       }
       if (action === "upload") {
+        const clearedSlots = {};
+        const clearedVersions = {};
+        for (const key of ALL_BRANDING_SLOT_KEYS) {
+          clearedSlots[key] = false;
+          clearedVersions[key] = "";
+        }
         this.globalBranding = {
           ...this.globalBranding,
           hasIdleBranding: Boolean(out.hasIdleBranding),
@@ -3700,8 +4072,9 @@ export default {
             String(out.brandingLayout || "single").toLowerCase() === "atlas2048"
               ? "atlas2048"
               : "single",
-          slots: { logo: false, poster: false, banner: false },
-          slotVersions: { logo: "", poster: "", banner: "" },
+          brandingMediaType: String(out.brandingMediaType || "image/jpeg"),
+          slots: clearedSlots,
+          slotVersions: clearedVersions,
         };
         this.hasIdleBranding = Boolean(this.globalBranding.hasIdleBranding);
         if (this.$refs.globalBrandingStudio) {

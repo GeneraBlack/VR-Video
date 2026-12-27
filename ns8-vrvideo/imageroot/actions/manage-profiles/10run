@@ -99,10 +99,42 @@ def _call_internal_api(
         return False, None, "Invalid JSON response from VR-Video backend.", False
 
 
+_SLOT_BASE64_KEYS = (
+    "logoBase64",
+    "posterBase64",
+    "bannerBase64",
+    "partner1Base64",
+    "partner2Base64",
+    "partner3Base64",
+    "slide1Base64",
+    "slide2Base64",
+    "slide3Base64",
+    "slide4Base64",
+)
+
+_META_STRING_FIELDS = (
+    "venueMode",
+    "brandColorA",
+    "brandColorB",
+    "brandColorSurface",
+    "eventTitle",
+    "eventTicker",
+)
+
+
+def _sanitize_scene_layer_labels(raw_labels: object) -> list[str]:
+    if not isinstance(raw_labels, list):
+        return []
+    cleaned = [str(item or "").strip()[:32] for item in raw_labels[:8]]
+    while cleaned and not cleaned[-1]:
+        cleaned.pop()
+    return cleaned
+
+
 def _build_branding_body(data: dict, *, include_slots: bool) -> dict:
     body: dict = {}
     if include_slots:
-        for slot_key in ("logoBase64", "posterBase64", "bannerBase64"):
+        for slot_key in _SLOT_BASE64_KEYS:
             val = data.get(slot_key)
             if isinstance(val, str) and val.strip():
                 body[slot_key] = val.strip()
@@ -113,9 +145,14 @@ def _build_branding_body(data: dict, *, include_slots: bool) -> dict:
                 for item in clear_slots
                 if str(item or "").strip()
             ]
-    for field in ("venueMode", "brandColorA", "brandColorB", "eventTitle", "eventTicker"):
+    for field in _META_STRING_FIELDS:
         if field in data and data[field] is not None:
             body[field] = str(data[field])
+    studio = data.get("brandingStudio")
+    if isinstance(studio, dict):
+        body["brandingStudio"] = studio
+    if isinstance(data.get("sceneLayerLabels"), list):
+        body["sceneLayerLabels"] = _sanitize_scene_layer_labels(data["sceneLayerLabels"])
     return body
 
 
@@ -225,6 +262,8 @@ def main() -> int:
             "defaultServerListId": str(data.get("defaultServerListId", "") or "").strip()[:64],
             "autoDjUrl": str(data.get("autoDjUrl", "") or "").strip()[:2048],
         }
+        if isinstance(data.get("sceneLayerLabels"), list):
+            body["sceneLayerLabels"] = _sanitize_scene_layer_labels(data["sceneLayerLabels"])
         ok, payload, err, offline = _call_internal_api("POST", base, token, body_dict=body, timeout=15)
         if not ok or payload is None:
             _emit({"ok": False, "offline": offline, "error": err})

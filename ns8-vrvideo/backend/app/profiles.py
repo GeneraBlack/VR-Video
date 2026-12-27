@@ -11,9 +11,19 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from . import MAX_WORLD_PROFILES
+from .branding_atlas import (
+    BRANDING_EXTRAS_DEFAULT,
+    BRANDING_FX_DEFAULT,
+    default_branding_studio_config,
+)
 from .branding_store import DiskBrandingStore
 from .community import sanitize_text
-from .models import utc_now_iso
+from .models import (
+    DEFAULT_SCENE_LAYER_LABELS,
+    MAX_SCENE_LAYERS,
+    normalize_scene_layer_labels,
+    utc_now_iso,
+)
 from .moderation_store import (
     _UNSET,
     DiskModerationStore,
@@ -48,6 +58,7 @@ class WorldProfile(BaseModel):
     notice: str = Field(default="", max_length=240)
     defaultServerListId: str = Field(default="", max_length=64)
     autoDjUrl: str = Field(default="", max_length=2048)
+    sceneLayerLabels: list[str] = Field(default_factory=list)
     updatedAt: str = Field(default_factory=utc_now_iso)
 
     @field_validator("slug", mode="before")
@@ -83,6 +94,11 @@ class WorldProfile(BaseModel):
         if raw and not raw.lower().startswith(("http://", "https://")):
             raise ValueError("autoDjUrl must use http:// or https:// scheme.")
         return raw
+
+    @field_validator("sceneLayerLabels", mode="before")
+    @classmethod
+    def _val_scene_layer_labels(cls, value: Any) -> list[str]:
+        return normalize_scene_layer_labels(value, fallback_to_defaults=False)
 
 
 class WorldProfileManager:
@@ -260,12 +276,51 @@ class WorldProfileManager:
     def get_branding_slot(self, slug: str, slot: str) -> tuple[bytes, str, str] | None:
         return self._require_branding_store(slug).get_slot(slot)
 
+    def get_branding_jingle(self, slug: str) -> tuple[bytes, str, str] | None:
+        return self._require_branding_store(slug).get_jingle()
+
+    def save_branding_jingle(
+        self,
+        slug: str,
+        raw_payload: bytes | str,
+        *,
+        ffprobe_path: str | None = "auto",
+        ffmpeg_path: str | None = "auto",
+    ) -> dict[str, Any]:
+        return self._require_branding_store(slug).save_jingle(
+            raw_payload,
+            ffprobe_path=ffprobe_path,
+            ffmpeg_path=ffmpeg_path,
+        )
+
+    def clear_branding_jingle(self, slug: str) -> dict[str, Any]:
+        return self._require_branding_store(slug).clear_jingle()
+
+    def get_effective_scene_layer_labels(
+        self,
+        slug: str,
+        global_labels: list[str] | None = None,
+    ) -> list[str]:
+        """Resolve 8 positional scene-layer labels with profile -> global -> default fallback."""
+        prof = self.get_profile(slug)
+        p_labels = prof.sceneLayerLabels if prof is not None else []
+        g_labels = normalize_scene_layer_labels(global_labels, fallback_to_defaults=True)
+        resolved: list[str] = []
+        for idx in range(MAX_SCENE_LAYERS):
+            p_val = p_labels[idx] if idx < len(p_labels) else ""
+            g_val = g_labels[idx] if idx < len(g_labels) else ""
+            d_val = DEFAULT_SCENE_LAYER_LABELS[idx] if idx < len(DEFAULT_SCENE_LAYER_LABELS) else f"Layer {idx + 1}"
+            resolved.append(p_val or g_val or d_val)
+        return resolved
+
     def get_effective_branding_bundle(
         self,
         slug: str,
         global_store: DiskBrandingStore,
+        *,
+        global_scene_layer_labels: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Resolve effective idle branding & theme fields with field-level Global fallback."""
+        """Resolve effective idle branding & v2 theme/studio fields with field-level Global fallback."""
         store = self._require_branding_store(slug)
         p_state = store.get_state()
         g_state = global_store.get_state()
@@ -273,25 +328,48 @@ class WorldProfileManager:
             has_branding = True
             branding_version = p_state["idleBrandingVersion"]
             branding_layout = p_state["brandingLayout"]
+            branding_media_type = p_state["brandingMediaType"]
             image_path: Path | None = store.image_path
             image_from_profile = True
         else:
             has_branding = g_state["hasIdleBranding"]
             branding_version = g_state["idleBrandingVersion"]
             branding_layout = g_state["brandingLayout"]
+            branding_media_type = g_state["brandingMediaType"]
             image_path = global_store.image_path if g_state["hasIdleBranding"] else None
             image_from_profile = False
+
+        use_profile_studio = bool(p_state.get("hasCustomStudio")) or bool(p_state["hasIdleBranding"])
+        eff_fx_packed = (
+            p_state["brandingFxPacked"] if use_profile_studio else g_state["brandingFxPacked"]
+        )
+        eff_extras_packed = (
+            p_state["brandingExtrasPacked"] if use_profile_studio else g_state["brandingExtrasPacked"]
+        )
+        eff_studio = (
+            p_state["brandingStudio"] if use_profile_studio else g_state["brandingStudio"]
+        )
+
         return {
             "hasIdleBranding": has_branding,
             "idleBrandingVersion": branding_version,
             "idleBrandingLayout": branding_layout,
+            "idleBrandingMediaType": branding_media_type,
             "imagePath": image_path,
             "imageFromProfile": image_from_profile,
             "defaultVenueMode": p_state["venueMode"] or g_state["venueMode"] or "default",
             "defaultBrandColorA": p_state["brandColorA"] or g_state["brandColorA"],
             "defaultBrandColorB": p_state["brandColorB"] or g_state["brandColorB"],
+            "defaultBrandColorSurface": p_state["brandColorSurface"] or g_state["brandColorSurface"],
             "defaultEventTitle": p_state["eventTitle"] or g_state["eventTitle"],
             "defaultEventTicker": p_state["eventTicker"] or g_state["eventTicker"],
+            "defaultBrandingFxPacked": eff_fx_packed,
+            "defaultBrandingExtrasPacked": eff_extras_packed,
+            "defaultBrandingStudio": eff_studio,
+            "hasStingerJingle": bool(p_state["hasStingerJingle"] or g_state["hasStingerJingle"]),
+            "sceneLayerLabels": self.get_effective_scene_layer_labels(
+                slug, global_labels=global_scene_layer_labels
+            ),
         }
 
     def _format_profile(self, prof: WorldProfile) -> dict[str, Any]:
@@ -303,11 +381,17 @@ class WorldProfileManager:
                 "hasIdleBranding": False,
                 "idleBrandingVersion": "",
                 "brandingLayout": "single",
+                "brandingMediaType": "image/jpeg",
                 "venueMode": "",
                 "brandColorA": "",
                 "brandColorB": "",
+                "brandColorSurface": "",
                 "eventTitle": "",
                 "eventTicker": "",
+                "brandingFxPacked": BRANDING_FX_DEFAULT,
+                "brandingExtrasPacked": BRANDING_EXTRAS_DEFAULT,
+                "brandingStudio": default_branding_studio_config(),
+                "hasStingerJingle": False,
                 "slots": [],
                 "slotVersions": {},
             }
@@ -318,11 +402,17 @@ class WorldProfileManager:
             "hasIdleBranding": state["hasIdleBranding"],
             "idleBrandingVersion": state["idleBrandingVersion"],
             "idleBrandingLayout": state["brandingLayout"],
+            "brandingMediaType": state["brandingMediaType"],
             "venueMode": state["venueMode"],
             "brandColorA": state["brandColorA"],
             "brandColorB": state["brandColorB"],
+            "brandColorSurface": state["brandColorSurface"],
             "eventTitle": state["eventTitle"],
             "eventTicker": state["eventTicker"],
+            "brandingFxPacked": state["brandingFxPacked"],
+            "brandingExtrasPacked": state["brandingExtrasPacked"],
+            "brandingStudio": state["brandingStudio"],
+            "hasStingerJingle": state["hasStingerJingle"],
             "brandingSlots": state["slots"],
             "slotVersions": state["slotVersions"],
             "moderation": mod_state,
@@ -376,9 +466,14 @@ class WorldProfileManager:
         venue_mode: str | None = None,
         brand_color_a: str | None = None,
         brand_color_b: str | None = None,
+        brand_color_surface: str | None = None,
         event_title: str | None = None,
         event_ticker: str | None = None,
+        branding_studio: dict[str, Any] | None = None,
+        jingle_bytes: bytes | str | None = None,
+        clear_jingle: bool = False,
         ffmpeg_path: str | None = "auto",
+        ffprobe_path: str | None = "auto",
     ) -> dict[str, Any]:
         return self._require_branding_store(slug).save_atlas(
             slot_updates=slot_updates,
@@ -386,9 +481,14 @@ class WorldProfileManager:
             venue_mode=venue_mode,
             brand_color_a=brand_color_a,
             brand_color_b=brand_color_b,
+            brand_color_surface=brand_color_surface,
             event_title=event_title,
             event_ticker=event_ticker,
+            branding_studio=branding_studio,
+            jingle_bytes=jingle_bytes,
+            clear_jingle=clear_jingle,
             ffmpeg_path=ffmpeg_path,
+            ffprobe_path=ffprobe_path,
         )
 
     def save_branding_meta(
@@ -398,16 +498,20 @@ class WorldProfileManager:
         venue_mode: str | None = None,
         brand_color_a: str | None = None,
         brand_color_b: str | None = None,
+        brand_color_surface: str | None = None,
         event_title: str | None = None,
         event_ticker: str | None = None,
+        branding_studio: dict[str, Any] | None = None,
         ffmpeg_path: str | None = "auto",
     ) -> dict[str, Any]:
         return self._require_branding_store(slug).save_meta(
             venue_mode=venue_mode,
             brand_color_a=brand_color_a,
             brand_color_b=brand_color_b,
+            brand_color_surface=brand_color_surface,
             event_title=event_title,
             event_ticker=event_ticker,
+            branding_studio=branding_studio,
             ffmpeg_path=ffmpeg_path,
         )
 

@@ -134,6 +134,9 @@ namespace VRVideo
         [HideInInspector] public int remoteDefaultVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;
         [HideInInspector] public string remoteDefaultBrandColorA = "";
         [HideInInspector] public string remoteDefaultBrandColorB = "";
+        [HideInInspector] public string remoteDefaultBrandColorSurface = "";
+        [HideInInspector] public int remoteDefaultBrandingFxPacked = VRVideoRules.BRANDING_FX_DEFAULT;
+        [HideInInspector] public int remoteDefaultBrandingExtrasPacked = VRVideoRules.BRANDING_EXTRAS_DEFAULT;
         [HideInInspector] public string remoteDefaultEventTitle = "";
         [HideInInspector] public string remoteDefaultEventTicker = "";
 
@@ -259,6 +262,10 @@ namespace VRVideo
         [HideInInspector] public int roomStateVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;
         [HideInInspector] public string roomStateBrandColorA = "";
         [HideInInspector] public string roomStateBrandColorB = "";
+        [HideInInspector] public string roomStateBrandColorSurface = "";
+        [HideInInspector] public int roomStateBrandingFxPacked = VRVideoRules.BRANDING_FX_DEFAULT;
+        [HideInInspector] public int roomStateBrandingExtrasPacked = VRVideoRules.BRANDING_EXTRAS_DEFAULT;
+        [HideInInspector] public int roomStateBrandDropSeq = 0;
         [HideInInspector] public string roomStateEventTitle = "";
         [HideInInspector] public string roomStateEventTicker = "";
         [HideInInspector] public int roomStateDisplaySeq = 0;
@@ -1016,6 +1023,10 @@ namespace VRVideo
             roomStateVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;
             roomStateBrandColorA = "";
             roomStateBrandColorB = "";
+            roomStateBrandColorSurface = "";
+            roomStateBrandingFxPacked = VRVideoRules.BRANDING_FX_DEFAULT;
+            roomStateBrandingExtrasPacked = VRVideoRules.BRANDING_EXTRAS_DEFAULT;
+            roomStateBrandDropSeq = 0;
             roomStateEventTitle = "";
             roomStateEventTicker = "";
             roomStateDisplaySeq = 0;
@@ -2013,6 +2024,11 @@ namespace VRVideo
             remoteDefaultVenueMode = VRVideoRules.ParseVenueMode(ReadString(root, "defaultVenueMode", "default"));
             remoteDefaultBrandColorA = NormalizeHexColor6(ReadString(root, "defaultBrandColorA", ""));
             remoteDefaultBrandColorB = NormalizeHexColor6(ReadString(root, "defaultBrandColorB", ""));
+            remoteDefaultBrandColorSurface = NormalizeHexColor6(ReadString(root, "defaultBrandColorSurface", ""));
+            remoteDefaultBrandingFxPacked = VRVideoRules.SanitizeBrandingFxPacked(
+                ReadInt(root, "defaultBrandingFxPacked", VRVideoRules.BRANDING_FX_DEFAULT, 0, 2147483647));
+            remoteDefaultBrandingExtrasPacked = VRVideoRules.SanitizeBrandingExtrasPacked(
+                ReadInt(root, "defaultBrandingExtrasPacked", VRVideoRules.BRANDING_EXTRAS_DEFAULT, 0, 16777215));
             remoteDefaultEventTitle = VRVideoRules.TrimSyncedTitle(ReadString(root, "defaultEventTitle", ""), 80);
             remoteDefaultEventTicker = VRVideoRules.TrimSyncedTitle(ReadString(root, "defaultEventTicker", ""), 160);
             remoteLiveIngestEnabled = ReadBool(root, "liveIngestEnabled", remoteLiveIngestEnabled);
@@ -2053,6 +2069,21 @@ namespace VRVideo
                 if (featColorB != null)
                 {
                     remoteDefaultBrandColorB = NormalizeHexColor6(featColorB);
+                }
+                string featColorSurface = ReadString(feats, "defaultBrandColorSurface", null);
+                if (featColorSurface != null)
+                {
+                    remoteDefaultBrandColorSurface = NormalizeHexColor6(featColorSurface);
+                }
+                int featFxPacked = ReadInt(feats, "defaultBrandingFxPacked", -1, -1, 2147483647);
+                if (featFxPacked >= 0)
+                {
+                    remoteDefaultBrandingFxPacked = VRVideoRules.SanitizeBrandingFxPacked(featFxPacked);
+                }
+                int featExtrasPacked = ReadInt(feats, "defaultBrandingExtrasPacked", -1, -1, 16777215);
+                if (featExtrasPacked >= 0)
+                {
+                    remoteDefaultBrandingExtrasPacked = VRVideoRules.SanitizeBrandingExtrasPacked(featExtrasPacked);
                 }
                 string featTitle = ReadString(feats, "defaultEventTitle", null);
                 if (featTitle != null)
@@ -2798,6 +2829,12 @@ namespace VRVideo
             int venueMode = VRVideoRules.ParseVenueMode(ReadString(root, "venueMode", "default"));
             string brandColorA = NormalizeHexColor6(ReadString(root, "brandColorA", ""));
             string brandColorB = NormalizeHexColor6(ReadString(root, "brandColorB", ""));
+            string brandColorSurface = NormalizeHexColor6(ReadString(root, "brandColorSurface", ""));
+            int brandingFxPacked = VRVideoRules.SanitizeBrandingFxPacked(
+                ReadInt(root, "brandingFxPacked", VRVideoRules.BRANDING_FX_DEFAULT, 0, 2147483647));
+            int brandingExtrasPacked = VRVideoRules.SanitizeBrandingExtrasPacked(
+                ReadInt(root, "brandingExtrasPacked", VRVideoRules.BRANDING_EXTRAS_DEFAULT, 0, 16777215));
+            int brandDropSeq = ReadInt(root, "brandDropSeq", 0, 0, 2000000000);
             string eventTitle = VRVideoRules.TrimSyncedTitle(ReadString(root, "eventTitle", ""), 80);
             string eventTicker = VRVideoRules.TrimSyncedTitle(ReadString(root, "eventTicker", ""), 160);
             int displaySeq = ReadInt(root, "displaySeq", 0, 0, 2000000000);
@@ -2939,6 +2976,10 @@ namespace VRVideo
             roomStateVenueMode = venueMode;
             roomStateBrandColorA = brandColorA;
             roomStateBrandColorB = brandColorB;
+            roomStateBrandColorSurface = brandColorSurface;
+            roomStateBrandingFxPacked = brandingFxPacked;
+            roomStateBrandingExtrasPacked = brandingExtrasPacked;
+            roomStateBrandDropSeq = brandDropSeq;
             roomStateEventTitle = eventTitle;
             roomStateEventTicker = eventTicker;
             roomStateDisplaySeq = displaySeq;

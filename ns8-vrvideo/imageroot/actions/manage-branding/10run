@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Upload or clear the custom idle-screen event branding image via the local backend internal API."""
+"""Manage global idle-screen branding studio v2, color extraction, and Brand-Kits via local backend API."""
 from __future__ import annotations
 
+import base64
 import json
 import os
+import re
 import shutil
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -14,6 +17,46 @@ STATE_DATA_DIR = Path.home() / ".config" / "state" / "data"
 TOKEN_FILE = STATE_DATA_DIR / ".internal-token"
 BRANDING_FILE = STATE_DATA_DIR / "idle-branding.jpg"
 BRANDING_DIR = STATE_DATA_DIR / "branding"
+PROFILES_DIR = STATE_DATA_DIR / "profiles"
+
+_KIT_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
+
+_SLOT_BASE64_KEYS = (
+    "logoBase64",
+    "posterBase64",
+    "bannerBase64",
+    "partner1Base64",
+    "partner2Base64",
+    "partner3Base64",
+    "slide1Base64",
+    "slide2Base64",
+    "slide3Base64",
+    "slide4Base64",
+)
+
+_META_STRING_FIELDS = (
+    "venueMode",
+    "brandColorA",
+    "brandColorB",
+    "brandColorSurface",
+    "eventTitle",
+    "eventTicker",
+)
+
+_SUPPORTED_ACTIONS = (
+    "get",
+    "save-studio",
+    "save-meta",
+    "upload",
+    "clear",
+    "extract-colors",
+    "list-kits",
+    "save-kit",
+    "delete-kit",
+    "export-kit",
+    "import-kit",
+)
 
 
 def _emit(payload: dict) -> None:
@@ -49,9 +92,10 @@ def _call_internal_api(
     timeout: int = 20,
 ) -> tuple[bool, dict | None, str, bool]:
     headers = {
-        "X-VRVideo-Internal-Token": token,
         "Accept": "application/json",
     }
+    if token:
+        headers["X-VRVideo-Internal-Token"] = token
     raw_data = None
     if body_dict is not None:
         raw_data = json.dumps(body_dict).encode("utf-8")
@@ -110,10 +154,31 @@ def _clear_local_branding_files() -> None:
         pass
 
 
+def _read_server_slot_base64(slot_name: str = "logo", profile_slug: str = "") -> str:
+    slot_key = str(slot_name or "logo").strip().lower()
+    if slot_key not in ("logo", "poster", "banner"):
+        slot_key = "logo"
+    slug = str(profile_slug or "").strip().lower()
+    if slug and _SLUG_RE.match(slug):
+        slots_dir = PROFILES_DIR / slug / "branding" / "slots"
+    else:
+        slots_dir = BRANDING_DIR / "slots"
+    for ext in (".png", ".jpg"):
+        candidate = slots_dir / f"{slot_key}{ext}"
+        if candidate.is_file():
+            try:
+                raw = candidate.read_bytes()
+                if raw:
+                    return base64.b64encode(raw).decode("ascii")
+            except OSError:
+                continue
+    return ""
+
+
 def _build_branding_body(data: dict, *, include_slots: bool) -> dict:
     body: dict = {}
     if include_slots:
-        for slot_key in ("logoBase64", "posterBase64", "bannerBase64"):
+        for slot_key in _SLOT_BASE64_KEYS:
             val = data.get(slot_key)
             if isinstance(val, str) and val.strip():
                 body[slot_key] = val.strip()
@@ -124,10 +189,26 @@ def _build_branding_body(data: dict, *, include_slots: bool) -> dict:
                 for item in clear_slots
                 if str(item or "").strip()
             ]
-    for field in ("venueMode", "brandColorA", "brandColorB", "eventTitle", "eventTicker"):
+    for field in _META_STRING_FIELDS:
         if field in data and data[field] is not None:
             body[field] = str(data[field])
+    studio = data.get("brandingStudio")
+    if isinstance(studio, dict):
+        body["brandingStudio"] = studio
+    scene_labels = data.get("sceneLayerLabels")
+    if isinstance(scene_labels, list):
+        cleaned_labels = [str(item or "").strip()[:32] for item in scene_labels[:8]]
+        while cleaned_labels and not cleaned_labels[-1]:
+            cleaned_labels.pop()
+        body["sceneLayerLabels"] = cleaned_labels
     return body
+
+
+def _extract_kit_id(data: dict) -> str:
+    raw = str(data.get("kitId") or data.get("id") or "").strip()
+    if not raw or not _KIT_ID_RE.match(raw):
+        return ""
+    return raw
 
 
 def main() -> int:
@@ -141,7 +222,7 @@ def main() -> int:
         data = {}
 
     action = str(data.get("action", "get") or "get").strip().lower()
-    if action not in ("get", "save-studio", "save-meta", "upload", "clear"):
+    if action not in _SUPPORTED_ACTIONS:
         _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "error": f"Unsupported manage-branding action: {action}"})
         return 0
 
@@ -173,6 +254,32 @@ def main() -> int:
     if not port:
         _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "offline": True, "error": "TCP_PORT is not configured."})
         return 0
+
+    if action == "extract-colors":
+        image_b64 = str(data.get("imageBase64", "") or "").strip()
+        if not image_b64 and data.get("useServerLogo"):
+            image_b64 = _read_server_slot_base64(
+                slot_name=str(data.get("slot", "logo") or "logo"),
+                profile_slug=str(data.get("profileSlug", "") or ""),
+            )
+        if not image_b64:
+            _emit({"ok": False, "error": "Missing logo image payload for color extraction."})
+            return 0
+        ok, payload, err, offline = _call_internal_api(
+            "POST",
+            f"http://127.0.0.1:{port}/api/v1/branding/extract-colors",
+            token,
+            body_dict={"imageBase64": image_b64},
+            timeout=15,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
     if not token:
         _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "offline": True, "error": "Internal API token not found (backend not started yet)."})
         return 0
@@ -218,6 +325,130 @@ def main() -> int:
         )
         if not ok or payload is None:
             _emit({"ok": False, "hasIdleBranding": BRANDING_FILE.exists(), "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    if action == "list-kits":
+        ok, payload, err, offline = _call_internal_api(
+            "GET",
+            f"http://127.0.0.1:{port}/api/v1/internal/branding/kits",
+            token,
+            timeout=10,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "kits": [], "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        result.setdefault("kits", [])
+        _emit(result)
+        return 0
+
+    if action == "save-kit":
+        kit_name = str(data.get("name", "") or "").strip()[:64]
+        if not kit_name:
+            _emit({"ok": False, "error": "Brand-Kit name is required."})
+            return 0
+        kit_body = _build_branding_body(data, include_slots=True)
+        kit_body["name"] = kit_name
+        kit_body["description"] = str(data.get("description", "") or "").strip()[:160]
+        kit_id = _extract_kit_id(data)
+        if kit_id:
+            kit_body["id"] = kit_id
+        if data.get("fromGlobal") is not None:
+            kit_body["fromGlobal"] = bool(data.get("fromGlobal"))
+        else:
+            kit_body["fromGlobal"] = True
+        ok, payload, err, offline = _call_internal_api(
+            "POST",
+            f"http://127.0.0.1:{port}/api/v1/internal/branding/kits",
+            token,
+            body_dict=kit_body,
+            timeout=30,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        _emit(result)
+        return 0
+
+    if action == "delete-kit":
+        kit_id = _extract_kit_id(data)
+        if not kit_id:
+            _emit({"ok": False, "error": "Invalid or missing Brand-Kit ID."})
+            return 0
+        quoted_id = urllib.parse.quote(kit_id, safe="")
+        ok, payload, err, offline = _call_internal_api(
+            "DELETE",
+            f"http://127.0.0.1:{port}/api/v1/internal/branding/kits/{quoted_id}",
+            token,
+            timeout=15,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "kitId": kit_id, "offline": offline, "error": err})
+            return 0
+        result = dict(payload)
+        result.setdefault("ok", True)
+        result.setdefault("kitId", kit_id)
+        _emit(result)
+        return 0
+
+    if action == "export-kit":
+        kit_id = _extract_kit_id(data)
+        if not kit_id:
+            _emit({"ok": False, "error": "Invalid or missing Brand-Kit ID."})
+            return 0
+        quoted_id = urllib.parse.quote(kit_id, safe="")
+        ok, payload, err, offline = _call_internal_api(
+            "GET",
+            f"http://127.0.0.1:{port}/api/v1/internal/branding/kits/{quoted_id}/export",
+            token,
+            timeout=20,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "kitId": kit_id, "offline": offline, "error": err})
+            return 0
+        if "bundle" in payload and isinstance(payload["bundle"], dict):
+            result = dict(payload)
+            result.setdefault("ok", True)
+            result.setdefault("kitId", kit_id)
+        else:
+            result = {"ok": True, "kitId": kit_id, "bundle": payload}
+        _emit(result)
+        return 0
+
+    if action == "import-kit":
+        raw_bundle = data.get("bundle")
+        bundle_obj = None
+        if isinstance(raw_bundle, dict):
+            bundle_obj = raw_bundle
+        elif isinstance(raw_bundle, str) and raw_bundle.strip():
+            try:
+                parsed = json.loads(raw_bundle)
+                if isinstance(parsed, dict):
+                    bundle_obj = parsed
+            except ValueError:
+                bundle_obj = None
+        if not isinstance(bundle_obj, dict):
+            _emit({"ok": False, "error": "Invalid or missing .vrbrand.json bundle."})
+            return 0
+        import_body: dict = {"bundle": bundle_obj}
+        if isinstance(data.get("name"), str) and data["name"].strip():
+            import_body["name"] = data["name"].strip()[:64]
+        ok, payload, err, offline = _call_internal_api(
+            "POST",
+            f"http://127.0.0.1:{port}/api/v1/internal/branding/kits/import",
+            token,
+            body_dict=import_body,
+            timeout=30,
+        )
+        if not ok or payload is None:
+            _emit({"ok": False, "offline": offline, "error": err})
             return 0
         result = dict(payload)
         result.setdefault("ok", True)

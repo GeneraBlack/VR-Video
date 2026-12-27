@@ -137,6 +137,30 @@ namespace VRVideo
         public const int FIXTURE_DANCEFLOOR = 16;
         public const int FIXTURE_ALL = 31;
 
+        // ---- v2.22.0 Branding Engine v2 Packed Bitfields & Signage Constants ----
+        public const int BRANDING_FX_DEFAULT = 134217664; // (127 << 6) | (127 << 13) | (127 << 20)
+        public const int BRANDING_EXTRAS_DEFAULT = 0;
+        public const int BRANDING_PCT_INHERIT = 127;
+
+        public const int SIGNAGE_FX_STATIC = 0;
+        public const int SIGNAGE_FX_PULSE = 1;
+        public const int SIGNAGE_FX_SCANLINE = 2;
+        public const int SIGNAGE_FX_SWEEP = 3;
+        public const int SIGNAGE_FX_AUDIOLINK = 4;
+        public const int SIGNAGE_FX_COUNT = 5;
+
+        public const int FRAME_STYLE_NEON = 0;
+        public const int FRAME_STYLE_MINIMAL = 1;
+        public const int FRAME_STYLE_NONE = 2;
+        public const int FRAME_STYLE_COUNT = 3;
+
+        public const int BRAND_DROP_CONFETTI = 0;
+        public const int BRAND_DROP_SPARK = 1;
+        public const int BRAND_DROP_BURST = 2;
+        public const int BRAND_DROP_COUNT = 3;
+
+        public const int MAX_CUSTOM_SCENE_LAYERS = 8;
+
         public static string[] GetDefaultAudioExtensions()
         {
             return new string[]
@@ -3096,6 +3120,273 @@ namespace VRVideo
             }
 
             return (float)target;
+        }
+
+        // ---- v2.22.0 Branding Engine v2 Bit-Packing & Atmosphere Helpers ----
+
+        public static int ClampBrandingPct(int pct)
+        {
+            if (pct < 0 || pct >= BRANDING_PCT_INHERIT)
+            {
+                return BRANDING_PCT_INHERIT;
+            }
+            if (pct > 100)
+            {
+                return 100;
+            }
+            return pct;
+        }
+
+        public static int SanitizeBrandingFxPacked(int raw)
+        {
+            if (raw < 0)
+            {
+                return BRANDING_FX_DEFAULT;
+            }
+            return raw & 0x7FFFFFFF;
+        }
+
+        public static int SanitizeBrandingExtrasPacked(int raw)
+        {
+            if (raw < 0)
+            {
+                return BRANDING_EXTRAS_DEFAULT;
+            }
+            return raw & 0x00FFFFFF;
+        }
+
+        /// <summary>
+        /// Packs 9 Branding FX / Atmosphere fields into a strictly non-negative 31-bit integer
+        /// (bits 0..30, matching Python pack_branding_fx bit-for-bit):
+        ///   bits 0..2:   signageEffect (0..4)
+        ///   bits 3..4:   frameStyle (0..2)
+        ///   bit  5:      logoTransparent (0/1)
+        ///   bits 6..12:  roomBrightnessPct (0..100, 127=inherit)
+        ///   bits 13..19: neonIntensityPct (0..100 -> 0..2.0, 127=inherit)
+        ///   bits 20..26: fogDensityPct (0..100, 127=inherit)
+        ///   bit  27:     goboEnabled (0/1)
+        ///   bit  28:     goboRotate (0/1)
+        ///   bits 29..30: carouselSlides (0=off/1, 1=2, 2=3, 3=4)
+        /// </summary>
+        public static int PackBrandingFx(
+            int signageEffect,
+            int frameStyle,
+            bool logoTransparent,
+            int roomBrightnessPct,
+            int neonIntensityPct,
+            int fogDensityPct,
+            bool goboEnabled,
+            bool goboRotate,
+            int carouselSlides)
+        {
+            int fx = signageEffect;
+            if (fx < SIGNAGE_FX_STATIC) fx = SIGNAGE_FX_STATIC;
+            if (fx >= SIGNAGE_FX_COUNT) fx = SIGNAGE_FX_COUNT - 1;
+
+            int frame = frameStyle;
+            if (frame < FRAME_STYLE_NEON) frame = FRAME_STYLE_NEON;
+            if (frame >= FRAME_STYLE_COUNT) frame = FRAME_STYLE_COUNT - 1;
+
+            int bright = ClampBrandingPct(roomBrightnessPct);
+            int neon = ClampBrandingPct(neonIntensityPct);
+            int fog = ClampBrandingPct(fogDensityPct);
+
+            int car = carouselSlides;
+            if (car < 0) car = 0;
+            if (car > 3) car = 3;
+
+            int packed = (fx & 0x7)
+                | ((frame & 0x3) << 3)
+                | ((logoTransparent ? 1 : 0) << 5)
+                | ((bright & 0x7F) << 6)
+                | ((neon & 0x7F) << 13)
+                | ((fog & 0x7F) << 20)
+                | ((goboEnabled ? 1 : 0) << 27)
+                | ((goboRotate ? 1 : 0) << 28)
+                | ((car & 0x3) << 29);
+
+            return packed & 0x7FFFFFFF;
+        }
+
+        /// <summary>
+        /// Unpacks a 31-bit Branding FX packed integer into all 9 fields.
+        /// </summary>
+        public static void UnpackBrandingFx(
+            int packed,
+            out int signageEffect,
+            out int frameStyle,
+            out bool logoTransparent,
+            out int roomBrightnessPct,
+            out int neonIntensityPct,
+            out int fogDensityPct,
+            out bool goboEnabled,
+            out bool goboRotate,
+            out int carouselSlides)
+        {
+            int p = SanitizeBrandingFxPacked(packed);
+
+            int fx = p & 0x7;
+            if (fx >= SIGNAGE_FX_COUNT) fx = SIGNAGE_FX_STATIC;
+            signageEffect = fx;
+
+            int frame = (p >> 3) & 0x3;
+            if (frame >= FRAME_STYLE_COUNT) frame = FRAME_STYLE_NEON;
+            frameStyle = frame;
+
+            logoTransparent = ((p >> 5) & 0x1) != 0;
+            roomBrightnessPct = ClampBrandingPct((p >> 6) & 0x7F);
+            neonIntensityPct = ClampBrandingPct((p >> 13) & 0x7F);
+            fogDensityPct = ClampBrandingPct((p >> 20) & 0x7F);
+            goboEnabled = ((p >> 27) & 0x1) != 0;
+            goboRotate = ((p >> 28) & 0x1) != 0;
+            carouselSlides = (p >> 29) & 0x3;
+        }
+
+        /// <summary>
+        /// Packs 6 Branding Extras fields into a strictly non-negative 24-bit integer
+        /// (bits 0..23, matching Python pack_branding_extras bit-for-bit):
+        ///   bits 0..7:   sceneLayerMask (8 layers)
+        ///   bits 8..15:  sceneLayerOverrideMask (8 layers)
+        ///   bits 16..17: carouselIntervalIdx (0=10s, 1=15s, 2=20s, 3=30s)
+        ///   bit  18:     welcomeBannerEnabled (0/1)
+        ///   bits 19..20: brandDropKind (0=confetti, 1=spark, 2=burst)
+        ///   bits 21..23: photoWallTileIdx (0=3x, 1=2x, 2=4x, 3=5x)
+        /// </summary>
+        public static int PackBrandingExtras(
+            int sceneLayerMask,
+            int sceneLayerOverrideMask,
+            int carouselIntervalIdx,
+            bool welcomeBannerEnabled,
+            int brandDropKind,
+            int photoWallTileIdx)
+        {
+            int layerMask = sceneLayerMask & 0xFF;
+            int overrideMask = sceneLayerOverrideMask & 0xFF;
+
+            int interval = carouselIntervalIdx;
+            if (interval < 0) interval = 0;
+            if (interval > 3) interval = 3;
+
+            int drop = brandDropKind;
+            if (drop < BRAND_DROP_CONFETTI) drop = BRAND_DROP_CONFETTI;
+            if (drop >= BRAND_DROP_COUNT) drop = BRAND_DROP_CONFETTI;
+
+            int tile = photoWallTileIdx;
+            if (tile < 0) tile = 0;
+            if (tile > 7) tile = 0;
+
+            int packed = layerMask
+                | (overrideMask << 8)
+                | ((interval & 0x3) << 16)
+                | ((welcomeBannerEnabled ? 1 : 0) << 18)
+                | ((drop & 0x3) << 19)
+                | ((tile & 0x7) << 21);
+
+            return packed & 0x00FFFFFF;
+        }
+
+        /// <summary>
+        /// Unpacks a 24-bit Branding Extras packed integer into all 6 fields.
+        /// </summary>
+        public static void UnpackBrandingExtras(
+            int packed,
+            out int sceneLayerMask,
+            out int sceneLayerOverrideMask,
+            out int carouselIntervalIdx,
+            out bool welcomeBannerEnabled,
+            out int brandDropKind,
+            out int photoWallTileIdx)
+        {
+            int p = SanitizeBrandingExtrasPacked(packed);
+            sceneLayerMask = p & 0xFF;
+            sceneLayerOverrideMask = (p >> 8) & 0xFF;
+            carouselIntervalIdx = (p >> 16) & 0x3;
+            welcomeBannerEnabled = ((p >> 18) & 0x1) != 0;
+
+            int drop = (p >> 19) & 0x3;
+            if (drop >= BRAND_DROP_COUNT) drop = BRAND_DROP_CONFETTI;
+            brandDropKind = drop;
+
+            photoWallTileIdx = (p >> 21) & 0x7;
+        }
+
+        public static int ParseSignageEffect(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return SIGNAGE_FX_STATIC;
+            string lower = raw.Trim().ToLower();
+            if (lower == "pulse") return SIGNAGE_FX_PULSE;
+            if (lower == "scanline" || lower == "scanlines") return SIGNAGE_FX_SCANLINE;
+            if (lower == "sweep") return SIGNAGE_FX_SWEEP;
+            if (lower == "audiolink" || lower == "audio") return SIGNAGE_FX_AUDIOLINK;
+            return SIGNAGE_FX_STATIC;
+        }
+
+        public static int ParseFrameStyle(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return FRAME_STYLE_NEON;
+            string lower = raw.Trim().ToLower();
+            if (lower == "minimal" || lower == "thin") return FRAME_STYLE_MINIMAL;
+            if (lower == "none" || lower == "off") return FRAME_STYLE_NONE;
+            return FRAME_STYLE_NEON;
+        }
+
+        public static int ParseBrandDropKind(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return BRAND_DROP_CONFETTI;
+            string lower = raw.Trim().ToLower();
+            if (lower == "spark" || lower == "sparks") return BRAND_DROP_SPARK;
+            if (lower == "burst") return BRAND_DROP_BURST;
+            return BRAND_DROP_CONFETTI;
+        }
+
+        public static int GetCarouselSlideCount(int carouselSlidesCode)
+        {
+            if (carouselSlidesCode <= 0) return 1;
+            if (carouselSlidesCode == 1) return 2;
+            if (carouselSlidesCode == 2) return 3;
+            return 4;
+        }
+
+        public static int EncodeCarouselSlideCount(int slideCount)
+        {
+            if (slideCount <= 1) return 0;
+            if (slideCount == 2) return 1;
+            if (slideCount == 3) return 2;
+            return 3;
+        }
+
+        public static float GetCarouselIntervalSeconds(int intervalIdx)
+        {
+            if (intervalIdx == 1) return 15.0f;
+            if (intervalIdx == 2) return 20.0f;
+            if (intervalIdx == 3) return 30.0f;
+            return 10.0f;
+        }
+
+        public static int GetPhotoWallTileCount(int tileIdx)
+        {
+            if (tileIdx == 1) return 2;
+            if (tileIdx == 2) return 4;
+            if (tileIdx == 3) return 5;
+            return 3;
+        }
+
+        public static bool ResolveCustomSceneLayerActive(
+            int layerIndex,
+            int sceneLayerMask,
+            int sceneLayerOverrideMask,
+            bool defaultActive)
+        {
+            if (layerIndex < 0 || layerIndex >= MAX_CUSTOM_SCENE_LAYERS)
+            {
+                return defaultActive;
+            }
+            int bit = 1 << layerIndex;
+            if ((sceneLayerOverrideMask & bit) != 0)
+            {
+                return (sceneLayerMask & bit) != 0;
+            }
+            return defaultActive;
         }
     }
 }

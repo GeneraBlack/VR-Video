@@ -6,11 +6,13 @@ using VRC.SDKBase;
 namespace VRVideo
 {
     /// <summary>
-    /// Quest-safe live room branding atlas and venue theme router (v2.21.0).
+    /// Quest-safe live room branding atlas, spatial showcase &amp; venue theme router (v2.22.0).
     /// Subscribes to VRVideoPlayerCore.creatorEventListeners[] (zero network overhead)
-    /// to route the 2048x2048 Logo/Poster/Banner atlas, dual brand colors, event title/ticker,
-    /// and 6 venue modes (Club, Bar, Cinema, Karaoke, Panel, Expo) onto world signage,
-    /// neon trim renderers, venue-mode props, Club Lightshow, and Ambilight.
+    /// to route the 2048x2048 Logo/Poster/Banner atlas (opaque JPEG or transparent RGBA PNG),
+    /// tri-tone brand colors (A, B, Surface), event title/ticker, 5 signage FX modes,
+    /// 3 frame styles, 4-slide GPU carousel, Atmosphere dimmer/fog, 8 named custom scene layers,
+    /// Brand-Drop logo particle cannons, spatial props (Cutout, Holo3D, PhotoWall, LED Ticker,
+    /// Cloth Flags, Club Gobo, World Skin, Merch, Staff Wristband), and auto-fade Spawn Welcome Toast.
     /// </summary>
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
     public class VRVideoVenueThemeDriver : UdonSharpBehaviour
@@ -48,7 +50,8 @@ namespace VRVideo
         [Header("Default Venue Theme")]
         public Color defaultColorA = new Color(0.0f, 0.90f, 1.0f, 1.0f);
         public Color defaultColorB = new Color(1.0f, 0.12f, 0.68f, 1.0f);
-        public string defaultEventTitle = "VR-Video v2.21.0 Live Showcase";
+        public Color defaultSurfaceColor = new Color(0.05f, 0.06f, 0.11f, 1.0f);
+        public string defaultEventTitle = "VR-Video v2.22.0 Live Showcase";
         public string defaultEventTicker = "Scan Web Remote QR to upload Logo, Poster, Banner, Colors & Venue Mode live in 60s!";
 
         [Header("Lighting Synchronization")]
@@ -63,6 +66,46 @@ namespace VRVideo
         public GameObject[] panelModeObjects;
         public GameObject[] expoModeObjects;
 
+        [Header("v2.22.0 Spatial Branding Renderers")]
+        public Renderer[] cutoutLogoRenderers;
+        public Renderer[] holoLogoRenderers;
+        public Transform[] holoLogoTransforms;
+        public float holoRotateSpeed = 28.0f;
+        public Renderer[] photoWallRenderers;
+        public Renderer[] ledTickerRenderers;
+        public Renderer[] clothFlagRenderers;
+        public Renderer[] goboRenderers;
+        public Transform[] goboTransforms;
+        public float goboRotateSpeed = 20.0f;
+
+        [Header("v2.22.0 World Skin & Live Merch Hooks")]
+        public Renderer[] worldSkinRenderers;
+        public Renderer[] merchLogoRenderers;
+        public Renderer[] merchAccentRenderers;
+        public VRVideoStaffWristbandTracker staffWristbandTracker;
+
+        [Header("v2.22.0 Brand-Drop Particle Cannons")]
+        public ParticleSystem[] brandDropParticles;
+        public Renderer[] brandDropRenderers;
+        public int brandDropBurstCount = 48;
+
+        [Header("v2.22.0 Atmosphere & Lighting")]
+        public Light[] roomLights;
+        public VRVideoCinemaLightingHook cinemaLightingHook;
+        public bool syncFogAtmosphere = false;
+        public float maxFogDensity = 0.045f;
+
+        [Header("v2.22.0 8 Named Custom Scene Layers")]
+        public string[] customLayerNames = new string[8];
+        public GameObject[] customLayerRoots = new GameObject[8];
+        public bool[] customLayerDefaults = new bool[8];
+
+        [Header("v2.22.0 Spawn Welcome Toast Overlay")]
+        public GameObject welcomeToastRoot;
+        public CanvasGroup welcomeToastCanvasGroup;
+        public float welcomeToastDuration = 5.0f;
+        public bool showWelcomeOnJoin = true;
+
         // ---- Internal State ----
         private MaterialPropertyBlock _mpb;
         private bool _initialized = false;
@@ -73,6 +116,20 @@ namespace VRVideo
         private int _propAtlasST;
         private int _propVrvColorA;
         private int _propVrvColorB;
+        private int _propVrvSurfaceColor;
+        private int _propVrvSurfaceAspect;
+        private int _propVrvSlotAspect;
+        private int _propVrvEffectMode;
+        private int _propVrvFrameStyle;
+        private int _propVrvNeonIntensity;
+        private int _propVrvCarouselSlides;
+        private int _propVrvCarouselInterval;
+        private int _propVrvLogoTransparent;
+        private int _propVrvGoboEnabled;
+        private int _propVrvGoboRotate;
+        private int _propVrvTileCount;
+        private int _propVrvDropKind;
+        private int _propVrvRoomBrightness;
         private int _propColor;
         private int _propEmissionColor;
         private int _propSecondaryColor;
@@ -83,8 +140,40 @@ namespace VRVideo
         private int _activeVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;
         private Color _activeColorA = new Color(0.0f, 0.90f, 1.0f, 1.0f);
         private Color _activeColorB = new Color(1.0f, 0.12f, 0.68f, 1.0f);
+        private Color _activeSurfaceColor = new Color(0.05f, 0.06f, 0.11f, 1.0f);
         private string _activeTitle = "";
         private string _activeTicker = "";
+
+        private int _activeSignageEffect = VRVideoRules.SIGNAGE_FX_STATIC;
+        private int _activeFrameStyle = VRVideoRules.FRAME_STYLE_NEON;
+        private bool _activeLogoTransparent = false;
+        private float _activeRoomBrightness = 1.0f;
+        private float _activeNeonIntensity = 1.0f;
+        private bool _activeGoboEnabled = false;
+        private bool _activeGoboRotate = false;
+        private int _activeCarouselSlides = 1;
+        private float _activeCarouselInterval = 15.0f;
+        private int _activeBrandDropKind = VRVideoRules.BRAND_DROP_CONFETTI;
+        private int _activePhotoWallTileCount = 3;
+        private bool _activeWelcomeEnabled = false;
+
+        private Texture _lastLiveTexture;
+        private int _lastLiveLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
+
+        private float[] _baseRoomLightIntensities;
+        private bool _capturedRoomLights = false;
+        private float _baseCinemaIdleIntensity = 1.0f;
+        private bool _capturedCinemaBase = false;
+        private bool _capturedFogBaseline = false;
+        private bool _baseFogEnabled = false;
+        private Color _baseFogColor = Color.black;
+        private float _baseFogDensity = 0.01f;
+
+        private bool _holoAnimActive = false;
+        private bool _goboAnimActive = false;
+        private bool _welcomeToastActive = false;
+        private bool _welcomeShownOnce = false;
+        private float _welcomeToastStartTime = 0f;
 
         private string _builtTickerSource = "";
         private string[] _tickerFrames = new string[0];
@@ -96,25 +185,87 @@ namespace VRVideo
         private void Start()
         {
             EnsureInitialized();
+            if (welcomeToastRoot != null)
+            {
+                welcomeToastRoot.SetActive(false);
+            }
             ApplyThemeAndBranding(false);
         }
 
         private void Update()
         {
-            if (!_tickerScrollActive || _tickerFrameCount <= 0)
+            // Fast-exit when no ticker, holo, gobo, or welcome toast animation is active (0 idle CPU cost!)
+            if (!_tickerScrollActive && !_holoAnimActive && !_goboAnimActive && !_welcomeToastActive)
             {
                 return;
             }
 
+            float dt = Time.deltaTime;
             float now = Time.time;
-            if (now < _nextTickerStepTime)
+
+            if (_tickerScrollActive && _tickerFrameCount > 0 && now >= _nextTickerStepTime)
             {
-                return;
+                _nextTickerStepTime = now + TICKER_STEP_INTERVAL;
+                _tickerFrameIndex = (_tickerFrameIndex + 1) % _tickerFrameCount;
+                PushTickerText(_tickerFrames[_tickerFrameIndex]);
             }
 
-            _nextTickerStepTime = now + TICKER_STEP_INTERVAL;
-            _tickerFrameIndex = (_tickerFrameIndex + 1) % _tickerFrameCount;
-            PushTickerText(_tickerFrames[_tickerFrameIndex]);
+            if (_holoAnimActive && holoLogoTransforms != null)
+            {
+                float yawStep = holoRotateSpeed * dt;
+                for (int i = 0; i < holoLogoTransforms.Length; i++)
+                {
+                    Transform tf = holoLogoTransforms[i];
+                    if (tf != null && tf.gameObject.activeInHierarchy)
+                    {
+                        tf.Rotate(0.0f, yawStep, 0.0f, Space.Self);
+                    }
+                }
+            }
+
+            if (_goboAnimActive && goboTransforms != null)
+            {
+                float rotStep = goboRotateSpeed * dt;
+                for (int i = 0; i < goboTransforms.Length; i++)
+                {
+                    Transform tf = goboTransforms[i];
+                    if (tf != null && tf.gameObject.activeInHierarchy)
+                    {
+                        tf.Rotate(0.0f, rotStep, 0.0f, Space.Self);
+                    }
+                }
+            }
+
+            if (_welcomeToastActive)
+            {
+                float duration = welcomeToastDuration > 1.0f ? welcomeToastDuration : 5.0f;
+                float elapsed = now - _welcomeToastStartTime;
+                if (elapsed >= duration)
+                {
+                    _welcomeToastActive = false;
+                    if (welcomeToastCanvasGroup != null)
+                    {
+                        welcomeToastCanvasGroup.alpha = 0.0f;
+                    }
+                    if (welcomeToastRoot != null)
+                    {
+                        welcomeToastRoot.SetActive(false);
+                    }
+                }
+                else if (welcomeToastCanvasGroup != null)
+                {
+                    float alpha = 1.0f;
+                    if (elapsed < 0.45f)
+                    {
+                        alpha = elapsed / 0.45f;
+                    }
+                    else if (elapsed > duration - 0.85f)
+                    {
+                        alpha = Mathf.Clamp01((duration - elapsed) / 0.85f);
+                    }
+                    welcomeToastCanvasGroup.alpha = alpha;
+                }
+            }
         }
 
         // ---- Creator Event-API Callbacks (Invoked by VRVideoPlayerCore) ----
@@ -130,9 +281,38 @@ namespace VRVideo
             ApplyThemeAndBranding(true);
         }
 
+        public void OnVRVideoBrandDropTriggered()
+        {
+            EnsureInitialized();
+            TriggerBrandDropParticlesInternal();
+        }
+
         public void RefreshVenueTheme()
         {
             ApplyThemeAndBranding(false);
+        }
+
+        public void TriggerLocalBrandDrop()
+        {
+            EnsureInitialized();
+            TriggerBrandDropParticlesInternal();
+        }
+
+        public void ShowWelcomeToast()
+        {
+            EnsureInitialized();
+            if (welcomeToastRoot == null)
+            {
+                return;
+            }
+            welcomeToastRoot.SetActive(true);
+            if (welcomeToastCanvasGroup != null)
+            {
+                welcomeToastCanvasGroup.alpha = 0.0f;
+            }
+            _welcomeToastStartTime = Time.time;
+            _welcomeToastActive = true;
+            _welcomeShownOnce = true;
         }
 
         // ---- Local Per-Player Demo Overrides (Zero Network Traffic) ----
@@ -205,6 +385,11 @@ namespace VRVideo
             return _activeColorB;
         }
 
+        public Color GetActiveSurfaceColor()
+        {
+            return _activeSurfaceColor;
+        }
+
         public string GetActiveEventTitle()
         {
             return _activeTitle != null ? _activeTitle : "";
@@ -218,6 +403,51 @@ namespace VRVideo
         public bool IsLocalDemoActive()
         {
             return _localDemoActive;
+        }
+
+        public int GetActiveSignageEffect()
+        {
+            return _activeSignageEffect;
+        }
+
+        public int GetActiveFrameStyle()
+        {
+            return _activeFrameStyle;
+        }
+
+        public bool IsLogoTransparent()
+        {
+            return _activeLogoTransparent;
+        }
+
+        public float GetActiveNeonIntensity()
+        {
+            return _activeNeonIntensity;
+        }
+
+        public float GetActiveRoomBrightness()
+        {
+            return _activeRoomBrightness;
+        }
+
+        public bool IsGoboEnabled()
+        {
+            return _activeGoboEnabled;
+        }
+
+        public int GetActiveCarouselSlides()
+        {
+            return _activeCarouselSlides;
+        }
+
+        public int GetActiveBrandDropKind()
+        {
+            return _activeBrandDropKind;
+        }
+
+        public int GetActivePhotoWallTileCount()
+        {
+            return _activePhotoWallTileCount;
         }
 
         // ---- Internal Implementation ----
@@ -244,9 +474,48 @@ namespace VRVideo
             _propAtlasST = VRCShader.PropertyToID("_VRV_AtlasST");
             _propVrvColorA = VRCShader.PropertyToID("_VRV_ColorA");
             _propVrvColorB = VRCShader.PropertyToID("_VRV_ColorB");
+            _propVrvSurfaceColor = VRCShader.PropertyToID("_VRV_SurfaceColor");
+            _propVrvSurfaceAspect = VRCShader.PropertyToID("_VRV_SurfaceAspect");
+            _propVrvSlotAspect = VRCShader.PropertyToID("_VRV_SlotAspect");
+            _propVrvEffectMode = VRCShader.PropertyToID("_VRV_EffectMode");
+            _propVrvFrameStyle = VRCShader.PropertyToID("_VRV_FrameStyle");
+            _propVrvNeonIntensity = VRCShader.PropertyToID("_VRV_NeonIntensity");
+            _propVrvCarouselSlides = VRCShader.PropertyToID("_VRV_CarouselSlides");
+            _propVrvCarouselInterval = VRCShader.PropertyToID("_VRV_CarouselInterval");
+            _propVrvLogoTransparent = VRCShader.PropertyToID("_VRV_LogoTransparent");
+            _propVrvGoboEnabled = VRCShader.PropertyToID("_VRV_GoboEnabled");
+            _propVrvGoboRotate = VRCShader.PropertyToID("_VRV_GoboRotate");
+            _propVrvTileCount = VRCShader.PropertyToID("_VRV_TileCount");
+            _propVrvDropKind = VRCShader.PropertyToID("_VRV_DropKind");
+            _propVrvRoomBrightness = VRCShader.PropertyToID("_VRV_RoomBrightness");
             _propColor = VRCShader.PropertyToID("_Color");
             _propEmissionColor = VRCShader.PropertyToID("_EmissionColor");
             _propSecondaryColor = VRCShader.PropertyToID("_SecondaryColor");
+
+            if (!_capturedRoomLights && roomLights != null)
+            {
+                _baseRoomLightIntensities = new float[roomLights.Length];
+                for (int i = 0; i < roomLights.Length; i++)
+                {
+                    _baseRoomLightIntensities[i] = roomLights[i] != null ? roomLights[i].intensity : 1.0f;
+                }
+                _capturedRoomLights = true;
+            }
+
+            if (!_capturedCinemaBase && cinemaLightingHook != null)
+            {
+                _baseCinemaIdleIntensity = cinemaLightingHook.idleIntensity;
+                _capturedCinemaBase = true;
+            }
+
+            if (!_capturedFogBaseline)
+            {
+                _baseFogEnabled = RenderSettings.fog;
+                _baseFogColor = RenderSettings.fogColor;
+                _baseFogDensity = RenderSettings.fogDensity;
+                _capturedFogBaseline = true;
+            }
+
             _initialized = true;
         }
 
@@ -282,6 +551,7 @@ namespace VRVideo
 
             Color colA = defaultColorA;
             Color colB = defaultColorB;
+            Color colSurface = defaultSurfaceColor;
             if (_localDemoActive)
             {
                 ResolveDemoPalette(venueMode, out colA, out colB);
@@ -293,6 +563,7 @@ namespace VRVideo
                 float b;
                 string hexA = core != null ? core.GetBrandColorAHex() : remoteClient.remoteDefaultBrandColorA;
                 string hexB = core != null ? core.GetBrandColorBHex() : remoteClient.remoteDefaultBrandColorB;
+                string hexSurf = core != null ? core.GetBrandColorSurfaceHex() : remoteClient.remoteDefaultBrandColorSurface;
                 if (VRVideoRules.TryParseHexColor6(hexA, out r, out g, out b))
                 {
                     colA = new Color(r, g, b, 1.0f);
@@ -301,7 +572,73 @@ namespace VRVideo
                 {
                     colB = new Color(r, g, b, 1.0f);
                 }
+                if (VRVideoRules.TryParseHexColor6(hexSurf, out r, out g, out b))
+                {
+                    colSurface = new Color(r, g, b, 1.0f);
+                }
             }
+
+            int fxPacked = VRVideoRules.BRANDING_FX_DEFAULT;
+            int extrasPacked = VRVideoRules.BRANDING_EXTRAS_DEFAULT;
+            if (!_localDemoActive)
+            {
+                if (core != null)
+                {
+                    fxPacked = core.GetBrandingFxPacked();
+                    extrasPacked = core.GetBrandingExtrasPacked();
+                }
+                else if (remoteClient != null)
+                {
+                    fxPacked = remoteClient.remoteDefaultBrandingFxPacked;
+                    extrasPacked = remoteClient.remoteDefaultBrandingExtrasPacked;
+                }
+            }
+
+            int signageEffect;
+            int frameStyle;
+            bool logoTransparent;
+            int roomBrightnessPct;
+            int neonIntensityPct;
+            int fogDensityPct;
+            bool goboEnabled;
+            bool goboRotate;
+            int carouselCode;
+            VRVideoRules.UnpackBrandingFx(
+                fxPacked,
+                out signageEffect,
+                out frameStyle,
+                out logoTransparent,
+                out roomBrightnessPct,
+                out neonIntensityPct,
+                out fogDensityPct,
+                out goboEnabled,
+                out goboRotate,
+                out carouselCode);
+
+            int sceneLayerMask;
+            int sceneLayerOverrideMask;
+            int carouselIntervalIdx;
+            bool welcomeBannerEnabled;
+            int brandDropKind;
+            int photoWallTileIdx;
+            VRVideoRules.UnpackBrandingExtras(
+                extrasPacked,
+                out sceneLayerMask,
+                out sceneLayerOverrideMask,
+                out carouselIntervalIdx,
+                out welcomeBannerEnabled,
+                out brandDropKind,
+                out photoWallTileIdx);
+
+            float roomBrightnessMult = roomBrightnessPct >= VRVideoRules.BRANDING_PCT_INHERIT
+                ? 1.0f
+                : Mathf.Clamp(roomBrightnessPct / 100.0f, 0.0f, 1.5f);
+            float neonMult = neonIntensityPct >= VRVideoRules.BRANDING_PCT_INHERIT
+                ? 1.0f
+                : Mathf.Clamp((neonIntensityPct / 100.0f) * 2.0f, 0.0f, 2.0f);
+            int carouselSlideCount = VRVideoRules.GetCarouselSlideCount(carouselCode);
+            float carouselIntervalSec = VRVideoRules.GetCarouselIntervalSeconds(carouselIntervalIdx);
+            int photoWallTiles = VRVideoRules.GetPhotoWallTileCount(photoWallTileIdx);
 
             string syncedTitle = "";
             string syncedTicker = "";
@@ -340,22 +677,66 @@ namespace VRVideo
             _activeVenueMode = venueMode;
             _activeColorA = colA;
             _activeColorB = colB;
+            _activeSurfaceColor = colSurface;
             _activeTitle = title;
             _activeTicker = ticker;
 
-            ApplySlotRenderers(logoRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, defaultLogoTexture, colA, colB);
-            ApplySlotRenderers(posterRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_POSTER, defaultPosterTexture, colA, colB);
-            ApplySlotRenderers(bannerRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_BANNER, defaultBannerTexture, colA, colB);
+            _activeSignageEffect = signageEffect;
+            _activeFrameStyle = frameStyle;
+            _activeLogoTransparent = logoTransparent;
+            _activeRoomBrightness = roomBrightnessMult;
+            _activeNeonIntensity = neonMult;
+            _activeGoboEnabled = goboEnabled;
+            _activeGoboRotate = goboRotate;
+            _activeCarouselSlides = carouselSlideCount;
+            _activeCarouselInterval = carouselIntervalSec;
+            _activeBrandDropKind = brandDropKind;
+            _activePhotoWallTileCount = photoWallTiles;
+            _activeWelcomeEnabled = welcomeBannerEnabled;
+            _lastLiveTexture = liveTex;
+            _lastLiveLayout = layout;
 
-            ApplyNeonColorRenderers(neonColorARenderers, colA);
-            ApplyNeonColorRenderers(neonColorBRenderers, colB);
+            // Core 3 Signage Surfaces (with aspect auto-compute, FX, Frame Style, and Poster 4-Slide Carousel)
+            ApplySlotRenderers(logoRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, defaultLogoTexture, colA, colB, colSurface, signageEffect, frameStyle, neonMult, 0, carouselIntervalSec);
+            ApplySlotRenderers(posterRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_POSTER, defaultPosterTexture, colA, colB, colSurface, signageEffect, frameStyle, neonMult, carouselSlideCount > 1 ? carouselSlideCount : 0, carouselIntervalSec);
+            ApplySlotRenderers(bannerRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_BANNER, defaultBannerTexture, colA, colB, colSurface, signageEffect, frameStyle, neonMult, 0, carouselIntervalSec);
 
+            // Spatial Branding Shaders (Cutout, Holo3D, PhotoWall, LED Ticker, Cloth, Gobo, World Skin, Merch, Brand-Drop)
+            ApplySpatialLogoRenderers(cutoutLogoRenderers, liveTex, layout, defaultLogoTexture, colA, colB, colSurface, logoTransparent, signageEffect, neonMult);
+            ApplySpatialLogoRenderers(holoLogoRenderers, liveTex, layout, defaultLogoTexture, colA, colB, colSurface, logoTransparent, signageEffect, neonMult);
+            ApplySpatialLogoRenderers(merchLogoRenderers, liveTex, layout, defaultLogoTexture, colA, colB, colSurface, logoTransparent, signageEffect, neonMult);
+            ApplyPhotoWallRenderers(photoWallRenderers, liveTex, layout, defaultLogoTexture, colA, colB, colSurface, logoTransparent, signageEffect, neonMult, photoWallTiles);
+            ApplyLedTickerRenderers(ledTickerRenderers, liveTex, layout, defaultBannerTexture, colA, colB, colSurface, signageEffect, neonMult);
+            ApplyClothFlagRenderers(clothFlagRenderers, liveTex, layout, defaultPosterTexture, colA, colB, colSurface, signageEffect, neonMult);
+            ApplyGoboRenderers(goboRenderers, liveTex, layout, defaultLogoTexture, colA, colB, logoTransparent, goboEnabled, goboRotate, neonMult);
+            ApplyWorldSkinRenderers(worldSkinRenderers, colA, colB, colSurface, neonMult, roomBrightnessMult);
+            ApplyBrandDropRendererProperties(liveTex, layout, colA, colB, logoTransparent, brandDropKind, neonMult);
+
+            // Neon trim & merch accents
+            ApplyNeonColorRenderers(neonColorARenderers, colA, neonMult);
+            ApplyNeonColorRenderers(neonColorBRenderers, colB, neonMult);
+            ApplyNeonColorRenderers(merchAccentRenderers, colA, neonMult);
+
+            if (staffWristbandTracker != null)
+            {
+                staffWristbandTracker.ApplyBrandTheme(liveTex, layout, colA, colB);
+            }
+
+            // Room Lighting & Opt-In Fog Atmosphere
+            ApplyAtmosphereLightingAndFog(roomBrightnessPct, roomBrightnessMult, fogDensityPct, colSurface);
+
+            // Venue Mode Prop Groups & 8 Named Custom Scene Layers
             SetObjectsActive(clubModeObjects, venueMode == VRVideoRules.VENUE_MODE_CLUB);
             SetObjectsActive(barModeObjects, venueMode == VRVideoRules.VENUE_MODE_BAR);
             SetObjectsActive(cinemaModeObjects, venueMode == VRVideoRules.VENUE_MODE_CINEMA);
             SetObjectsActive(karaokeModeObjects, venueMode == VRVideoRules.VENUE_MODE_KARAOKE);
             SetObjectsActive(panelModeObjects, venueMode == VRVideoRules.VENUE_MODE_PANEL);
             SetObjectsActive(expoModeObjects, venueMode == VRVideoRules.VENUE_MODE_EXPO);
+            ApplyCustomSceneLayers(sceneLayerMask, sceneLayerOverrideMask);
+
+            // Track whether lightweight Update() animations need to run
+            _holoAnimActive = holoLogoTransforms != null && holoLogoTransforms.Length > 0 && Mathf.Abs(holoRotateSpeed) > 0.01f;
+            _goboAnimActive = goboEnabled && goboRotate && goboTransforms != null && goboTransforms.Length > 0 && Mathf.Abs(goboRotateSpeed) > 0.01f;
 
             if (screenManager != null)
             {
@@ -398,6 +779,11 @@ namespace VRVideo
             PushTitleText(title);
             ConfigureTicker(ticker);
             UpdateStatusSummary(venueMode, layout);
+
+            if (showWelcomeOnJoin && welcomeBannerEnabled && !_welcomeShownOnce && welcomeToastRoot != null)
+            {
+                ShowWelcomeToast();
+            }
         }
 
         private void ResolveDemoPalette(int venueMode, out Color colA, out Color colB)
@@ -454,6 +840,37 @@ namespace VRVideo
             else lightshowDriver.SetPresetAuto();
         }
 
+        private float ComputeSlotAspect(int layout, int slot, Texture liveTex)
+        {
+            if (layout == VRVideoRules.BRANDING_LAYOUT_ATLAS_2048)
+            {
+                if (slot == VRVideoRules.BRANDING_SLOT_BANNER)
+                {
+                    return 2.0f;
+                }
+                return 1.0f;
+            }
+
+            if (liveTex != null && liveTex.width > 16 && liveTex.height > 16)
+            {
+                return (float)liveTex.width / (float)liveTex.height;
+            }
+            return 1.0f;
+        }
+
+        private float ComputeRendererSurfaceAspect(Renderer r)
+        {
+            if (r == null) return 1.0f;
+            Vector3 lossy = r.transform.lossyScale;
+            float sx = Mathf.Abs(lossy.x);
+            float sy = Mathf.Abs(lossy.y);
+            if (sy < 0.001f)
+            {
+                sy = Mathf.Abs(lossy.z);
+            }
+            return sx / Mathf.Max(0.001f, sy);
+        }
+
         private void ApplySlotRenderers(
             Renderer[] renderers,
             Texture liveTex,
@@ -461,7 +878,13 @@ namespace VRVideo
             int slot,
             Texture fallbackTex,
             Color colA,
-            Color colB)
+            Color colB,
+            Color colSurface,
+            int signageEffect,
+            int frameStyle,
+            float neonMult,
+            int carouselSlides,
+            float carouselInterval)
         {
             if (renderers == null || renderers.Length == 0 || _mpb == null)
             {
@@ -473,6 +896,184 @@ namespace VRVideo
             float ox;
             float oy;
             VRVideoRules.GetBrandingSlotUvRect(layout, slot, out sx, out sy, out ox, out oy);
+            Vector4 st = new Vector4(sx, sy, ox, oy);
+            bool hasAtlas = liveTex != null;
+            float slotAspect = ComputeSlotAspect(layout, slot, liveTex);
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+
+                r.GetPropertyBlock(_mpb);
+                if (hasAtlas)
+                {
+                    _mpb.SetTexture(_propAtlasTex, liveTex);
+                    _mpb.SetFloat(_propHasAtlasTex, 1.0f);
+                }
+                else
+                {
+                    _mpb.SetFloat(_propHasAtlasTex, 0.0f);
+                }
+
+                if (fallbackTex != null)
+                {
+                    _mpb.SetTexture(_propMainTex, fallbackTex);
+                }
+
+                _mpb.SetVector(_propAtlasST, st);
+                _mpb.SetColor(_propVrvColorA, colA);
+                _mpb.SetColor(_propVrvColorB, colB);
+                _mpb.SetColor(_propVrvSurfaceColor, colSurface);
+                _mpb.SetFloat(_propVrvSurfaceAspect, ComputeRendererSurfaceAspect(r));
+                _mpb.SetFloat(_propVrvSlotAspect, slotAspect);
+                _mpb.SetFloat(_propVrvEffectMode, (float)signageEffect);
+                _mpb.SetFloat(_propVrvFrameStyle, (float)frameStyle);
+                _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
+                _mpb.SetFloat(_propVrvCarouselSlides, (float)carouselSlides);
+                _mpb.SetFloat(_propVrvCarouselInterval, carouselInterval);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private void ApplySpatialLogoRenderers(
+            Renderer[] renderers,
+            Texture liveTex,
+            int layout,
+            Texture fallbackTex,
+            Color colA,
+            Color colB,
+            Color colSurface,
+            bool logoTransparent,
+            int signageEffect,
+            float neonMult)
+        {
+            if (renderers == null || renderers.Length == 0 || _mpb == null)
+            {
+                return;
+            }
+
+            float sx;
+            float sy;
+            float ox;
+            float oy;
+            VRVideoRules.GetBrandingSlotUvRect(layout, VRVideoRules.BRANDING_SLOT_LOGO, out sx, out sy, out ox, out oy);
+            Vector4 st = new Vector4(sx, sy, ox, oy);
+            bool hasAtlas = liveTex != null;
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+
+                r.GetPropertyBlock(_mpb);
+                if (hasAtlas)
+                {
+                    _mpb.SetTexture(_propAtlasTex, liveTex);
+                    _mpb.SetFloat(_propHasAtlasTex, 1.0f);
+                }
+                else
+                {
+                    _mpb.SetFloat(_propHasAtlasTex, 0.0f);
+                }
+
+                if (fallbackTex != null)
+                {
+                    _mpb.SetTexture(_propMainTex, fallbackTex);
+                }
+
+                _mpb.SetVector(_propAtlasST, st);
+                _mpb.SetFloat(_propVrvLogoTransparent, logoTransparent ? 1.0f : 0.0f);
+                _mpb.SetColor(_propVrvColorA, colA);
+                _mpb.SetColor(_propVrvColorB, colB);
+                _mpb.SetColor(_propVrvSurfaceColor, colSurface);
+                _mpb.SetFloat(_propVrvEffectMode, (float)signageEffect);
+                _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private void ApplyPhotoWallRenderers(
+            Renderer[] renderers,
+            Texture liveTex,
+            int layout,
+            Texture fallbackTex,
+            Color colA,
+            Color colB,
+            Color colSurface,
+            bool logoTransparent,
+            int signageEffect,
+            float neonMult,
+            int tileCount)
+        {
+            if (renderers == null || renderers.Length == 0 || _mpb == null)
+            {
+                return;
+            }
+
+            float sx;
+            float sy;
+            float ox;
+            float oy;
+            VRVideoRules.GetBrandingSlotUvRect(layout, VRVideoRules.BRANDING_SLOT_LOGO, out sx, out sy, out ox, out oy);
+            Vector4 st = new Vector4(sx, sy, ox, oy);
+            bool hasAtlas = liveTex != null;
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+
+                r.GetPropertyBlock(_mpb);
+                if (hasAtlas)
+                {
+                    _mpb.SetTexture(_propAtlasTex, liveTex);
+                    _mpb.SetFloat(_propHasAtlasTex, 1.0f);
+                }
+                else
+                {
+                    _mpb.SetFloat(_propHasAtlasTex, 0.0f);
+                }
+
+                if (fallbackTex != null)
+                {
+                    _mpb.SetTexture(_propMainTex, fallbackTex);
+                }
+
+                _mpb.SetVector(_propAtlasST, st);
+                _mpb.SetFloat(_propVrvLogoTransparent, logoTransparent ? 1.0f : 0.0f);
+                _mpb.SetColor(_propVrvColorA, colA);
+                _mpb.SetColor(_propVrvColorB, colB);
+                _mpb.SetColor(_propVrvSurfaceColor, colSurface);
+                _mpb.SetFloat(_propVrvTileCount, (float)tileCount);
+                _mpb.SetFloat(_propVrvSurfaceAspect, ComputeRendererSurfaceAspect(r));
+                _mpb.SetFloat(_propVrvEffectMode, (float)signageEffect);
+                _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private void ApplyLedTickerRenderers(
+            Renderer[] renderers,
+            Texture liveTex,
+            int layout,
+            Texture fallbackTex,
+            Color colA,
+            Color colB,
+            Color colSurface,
+            int signageEffect,
+            float neonMult)
+        {
+            if (renderers == null || renderers.Length == 0 || _mpb == null)
+            {
+                return;
+            }
+
+            float sx;
+            float sy;
+            float ox;
+            float oy;
+            VRVideoRules.GetBrandingSlotUvRect(layout, VRVideoRules.BRANDING_SLOT_BANNER, out sx, out sy, out ox, out oy);
             Vector4 st = new Vector4(sx, sy, ox, oy);
             bool hasAtlas = liveTex != null;
 
@@ -500,18 +1101,321 @@ namespace VRVideo
                 _mpb.SetVector(_propAtlasST, st);
                 _mpb.SetColor(_propVrvColorA, colA);
                 _mpb.SetColor(_propVrvColorB, colB);
+                _mpb.SetColor(_propVrvSurfaceColor, colSurface);
+                _mpb.SetFloat(_propVrvEffectMode, (float)signageEffect);
+                _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
                 r.SetPropertyBlock(_mpb);
             }
         }
 
-        private void ApplyNeonColorRenderers(Renderer[] renderers, Color color)
+        private void ApplyClothFlagRenderers(
+            Renderer[] renderers,
+            Texture liveTex,
+            int layout,
+            Texture fallbackTex,
+            Color colA,
+            Color colB,
+            Color colSurface,
+            int signageEffect,
+            float neonMult)
         {
             if (renderers == null || renderers.Length == 0 || _mpb == null)
             {
                 return;
             }
 
-            Color emission = new Color(color.r * 1.4f, color.g * 1.4f, color.b * 1.4f, 1.0f);
+            float sx;
+            float sy;
+            float ox;
+            float oy;
+            VRVideoRules.GetBrandingSlotUvRect(layout, VRVideoRules.BRANDING_SLOT_POSTER, out sx, out sy, out ox, out oy);
+            Vector4 st = new Vector4(sx, sy, ox, oy);
+            bool hasAtlas = liveTex != null;
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+
+                r.GetPropertyBlock(_mpb);
+                if (hasAtlas)
+                {
+                    _mpb.SetTexture(_propAtlasTex, liveTex);
+                    _mpb.SetFloat(_propHasAtlasTex, 1.0f);
+                }
+                else
+                {
+                    _mpb.SetFloat(_propHasAtlasTex, 0.0f);
+                }
+
+                if (fallbackTex != null)
+                {
+                    _mpb.SetTexture(_propMainTex, fallbackTex);
+                }
+
+                _mpb.SetVector(_propAtlasST, st);
+                _mpb.SetColor(_propVrvColorA, colA);
+                _mpb.SetColor(_propVrvColorB, colB);
+                _mpb.SetColor(_propVrvSurfaceColor, colSurface);
+                _mpb.SetFloat(_propVrvEffectMode, (float)signageEffect);
+                _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private void ApplyGoboRenderers(
+            Renderer[] renderers,
+            Texture liveTex,
+            int layout,
+            Texture fallbackTex,
+            Color colA,
+            Color colB,
+            bool logoTransparent,
+            bool goboEnabled,
+            bool goboRotate,
+            float neonMult)
+        {
+            if (renderers == null || renderers.Length == 0 || _mpb == null)
+            {
+                return;
+            }
+
+            float sx;
+            float sy;
+            float ox;
+            float oy;
+            VRVideoRules.GetBrandingSlotUvRect(layout, VRVideoRules.BRANDING_SLOT_LOGO, out sx, out sy, out ox, out oy);
+            Vector4 st = new Vector4(sx, sy, ox, oy);
+            bool hasAtlas = liveTex != null;
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+
+                r.GetPropertyBlock(_mpb);
+                if (hasAtlas)
+                {
+                    _mpb.SetTexture(_propAtlasTex, liveTex);
+                    _mpb.SetFloat(_propHasAtlasTex, 1.0f);
+                }
+                else
+                {
+                    _mpb.SetFloat(_propHasAtlasTex, 0.0f);
+                }
+
+                if (fallbackTex != null)
+                {
+                    _mpb.SetTexture(_propMainTex, fallbackTex);
+                }
+
+                _mpb.SetVector(_propAtlasST, st);
+                _mpb.SetFloat(_propVrvLogoTransparent, logoTransparent ? 1.0f : 0.0f);
+                _mpb.SetColor(_propVrvColorA, colA);
+                _mpb.SetColor(_propVrvColorB, colB);
+                _mpb.SetFloat(_propVrvGoboEnabled, goboEnabled ? 1.0f : 0.0f);
+                _mpb.SetFloat(_propVrvGoboRotate, goboRotate ? 1.0f : 0.0f);
+                _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private void ApplyWorldSkinRenderers(
+            Renderer[] renderers,
+            Color colA,
+            Color colB,
+            Color colSurface,
+            float neonMult,
+            float roomBrightnessMult)
+        {
+            if (renderers == null || renderers.Length == 0 || _mpb == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+
+                r.GetPropertyBlock(_mpb);
+                _mpb.SetColor(_propVrvColorA, colA);
+                _mpb.SetColor(_propVrvColorB, colB);
+                _mpb.SetColor(_propVrvSurfaceColor, colSurface);
+                _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
+                _mpb.SetFloat(_propVrvRoomBrightness, roomBrightnessMult);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private void ApplyBrandDropRendererProperties(
+            Texture liveTex,
+            int layout,
+            Color colA,
+            Color colB,
+            bool logoTransparent,
+            int dropKind,
+            float neonMult)
+        {
+            if (brandDropRenderers == null || brandDropRenderers.Length == 0 || _mpb == null)
+            {
+                return;
+            }
+
+            float sx;
+            float sy;
+            float ox;
+            float oy;
+            VRVideoRules.GetBrandingSlotUvRect(layout, VRVideoRules.BRANDING_SLOT_LOGO, out sx, out sy, out ox, out oy);
+            Vector4 st = new Vector4(sx, sy, ox, oy);
+            bool hasAtlas = liveTex != null;
+
+            for (int i = 0; i < brandDropRenderers.Length; i++)
+            {
+                Renderer r = brandDropRenderers[i];
+                if (r == null) continue;
+
+                r.GetPropertyBlock(_mpb);
+                if (hasAtlas)
+                {
+                    _mpb.SetTexture(_propAtlasTex, liveTex);
+                    _mpb.SetFloat(_propHasAtlasTex, 1.0f);
+                }
+                else
+                {
+                    _mpb.SetFloat(_propHasAtlasTex, 0.0f);
+                }
+
+                _mpb.SetVector(_propAtlasST, st);
+                _mpb.SetFloat(_propVrvLogoTransparent, logoTransparent ? 1.0f : 0.0f);
+                _mpb.SetColor(_propVrvColorA, colA);
+                _mpb.SetColor(_propVrvColorB, colB);
+                _mpb.SetFloat(_propVrvDropKind, (float)dropKind);
+                _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
+                r.SetPropertyBlock(_mpb);
+            }
+        }
+
+        private void TriggerBrandDropParticlesInternal()
+        {
+            ApplyBrandDropRendererProperties(
+                _lastLiveTexture,
+                _lastLiveLayout,
+                _activeColorA,
+                _activeColorB,
+                _activeLogoTransparent,
+                _activeBrandDropKind,
+                _activeNeonIntensity);
+
+            if (brandDropParticles == null || brandDropParticles.Length == 0)
+            {
+                return;
+            }
+
+            int burstCount = brandDropBurstCount > 0 ? brandDropBurstCount : 48;
+            if (_activeBrandDropKind == VRVideoRules.BRAND_DROP_BURST)
+            {
+                burstCount = (int)(burstCount * 1.4f);
+            }
+            if (burstCount > 120)
+            {
+                burstCount = 120;
+            }
+
+            for (int i = 0; i < brandDropParticles.Length; i++)
+            {
+                ParticleSystem ps = brandDropParticles[i];
+                if (ps == null) continue;
+                ps.Emit(burstCount);
+            }
+        }
+
+        private void ApplyAtmosphereLightingAndFog(
+            int roomBrightnessPct,
+            float roomBrightnessMult,
+            int fogDensityPct,
+            Color surfaceColor)
+        {
+            if (roomLights != null && _capturedRoomLights && _baseRoomLightIntensities != null)
+            {
+                int count = roomLights.Length < _baseRoomLightIntensities.Length
+                    ? roomLights.Length
+                    : _baseRoomLightIntensities.Length;
+                for (int i = 0; i < count; i++)
+                {
+                    if (roomLights[i] != null)
+                    {
+                        roomLights[i].intensity = roomBrightnessPct >= VRVideoRules.BRANDING_PCT_INHERIT
+                            ? _baseRoomLightIntensities[i]
+                            : (_baseRoomLightIntensities[i] * roomBrightnessMult);
+                    }
+                }
+            }
+
+            if (cinemaLightingHook != null && _capturedCinemaBase)
+            {
+                cinemaLightingHook.idleIntensity = roomBrightnessPct >= VRVideoRules.BRANDING_PCT_INHERIT
+                    ? _baseCinemaIdleIntensity
+                    : (_baseCinemaIdleIntensity * roomBrightnessMult);
+            }
+
+            if (syncFogAtmosphere && _capturedFogBaseline)
+            {
+                if (fogDensityPct >= VRVideoRules.BRANDING_PCT_INHERIT)
+                {
+                    RenderSettings.fog = _baseFogEnabled;
+                    RenderSettings.fogColor = _baseFogColor;
+                    RenderSettings.fogDensity = _baseFogDensity;
+                }
+                else
+                {
+                    float maxFog = maxFogDensity > 0.001f ? maxFogDensity : 0.045f;
+                    float density = Mathf.Clamp01(fogDensityPct / 100.0f) * maxFog;
+                    RenderSettings.fog = density > 0.0005f;
+                    RenderSettings.fogColor = surfaceColor;
+                    RenderSettings.fogDensity = density;
+                }
+            }
+        }
+
+        private void ApplyCustomSceneLayers(int layerMask, int overrideMask)
+        {
+            if (customLayerRoots == null || customLayerRoots.Length == 0)
+            {
+                return;
+            }
+
+            int count = customLayerRoots.Length;
+            if (count > VRVideoRules.MAX_CUSTOM_SCENE_LAYERS)
+            {
+                count = VRVideoRules.MAX_CUSTOM_SCENE_LAYERS;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                GameObject layerRoot = customLayerRoots[i];
+                if (layerRoot == null) continue;
+
+                bool defaultActive = (customLayerDefaults != null && i < customLayerDefaults.Length)
+                    ? customLayerDefaults[i]
+                    : layerRoot.activeSelf;
+                bool active = VRVideoRules.ResolveCustomSceneLayerActive(i, layerMask, overrideMask, defaultActive);
+                if (layerRoot.activeSelf != active)
+                {
+                    layerRoot.SetActive(active);
+                }
+            }
+        }
+
+        private void ApplyNeonColorRenderers(Renderer[] renderers, Color color, float neonMult)
+        {
+            if (renderers == null || renderers.Length == 0 || _mpb == null)
+            {
+                return;
+            }
+
+            float emGain = 1.4f * Mathf.Clamp(neonMult, 0.0f, 2.5f);
+            Color emission = new Color(color.r * emGain, color.g * emGain, color.b * emGain, 1.0f);
             for (int i = 0; i < renderers.Length; i++)
             {
                 Renderer r = renderers[i];

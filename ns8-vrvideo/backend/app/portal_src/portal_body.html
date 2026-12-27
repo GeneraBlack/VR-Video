@@ -1,15 +1,19 @@
 <main class="wrap">
   <header class="hero compact-header">
     <div class="hero-brand">
-      <div class="brand-mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <div class="brand-mark" id="heroBrandMark" aria-hidden="true">
+        <svg id="heroBrandSvg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="2" y="4" width="20" height="14" rx="3" />
           <polygon points="10 8.5 15.5 11 10 13.5 10 8.5" fill="currentColor" stroke="none" />
           <path d="M7 21h10" />
         </svg>
+        <img id="heroBrandLogoImg" class="brand-mark-logo hidden" alt="" />
       </div>
       <div class="hero-title">
-        <h1 data-i18n="heroTitle">VR-Video — Global Catalog</h1>
+        <div class="hero-title-row">
+          <h1 data-i18n="heroTitle">VR-Video — Global Catalog</h1>
+          <span id="heroEventTitlePill" class="hero-event-pill hidden"></span>
+        </div>
         <p class="hero-sub" data-i18n="heroSub">Live search, smartphone remote for VRChat rooms &amp; community catalog</p>
       </div>
       <div class="header-room-wrap">
@@ -1006,6 +1010,48 @@
             </div>
             <div id="studioLiveTickerText" class="studio-live-ticker hidden"></div>
           </div>
+
+          <div id="studioLiveActionsBar" class="studio-live-actions-bar">
+            <div class="studio-live-action-row">
+              <select id="studioBrandDropKindSelect" aria-label="Brand-Drop effect" data-i18n-aria="studioBrandDropKindAria">
+                <option value="confetti" data-i18n="studioDropConfetti">Confetti</option>
+                <option value="spark" data-i18n="studioDropSpark">Spark</option>
+                <option value="burst" data-i18n="studioDropBurst">Burst</option>
+              </select>
+              <button id="studioBrandDropBtn" type="button" class="play-now sm" data-i18n="studioBrandDropBtn">&#127881; Brand-Drop</button>
+            </div>
+            <div id="studioStingerControlsWrap" class="studio-live-action-row">
+              <button id="studioPlayStingerBtn" type="button" class="primary sm" data-i18n="studioPlayStingerBtn">&#127916; Play HD Intro</button>
+              <input id="studioStingerJingleFile" type="file" accept=".mp3,.ogg,.wav,.m4a,audio/mpeg,audio/ogg,audio/wav,audio/mp4" class="hidden" aria-label="Upload intro jingle" data-i18n-aria="studioStingerJingleAria" />
+              <button id="studioStingerUploadBtn" type="button" class="sec sm" data-i18n="studioStingerUploadBtn">&#127925; Jingle</button>
+              <button id="studioStingerClearBtn" type="button" class="sec danger sm hidden" data-i18n="studioStingerClearBtn">Clear Jingle</button>
+              <span id="studioStingerJingleBadge" class="pill hidden" data-i18n="studioStingerHasJingle">Jingle Ready</span>
+            </div>
+          </div>
+
+          <details id="studioBrandKitsDetails" class="studio-module-details">
+            <summary>
+              <span data-i18n="studioBrandKitsHeading">Saved Brand-Kits</span>
+              <span id="studioKitsCountPill" class="pill">0</span>
+            </summary>
+            <div class="studio-module-body">
+              <select id="studioBrandKitSelect" aria-label="Select Brand-Kit" data-i18n-aria="studioBrandKitSelectAria">
+                <option value="" data-i18n="studioBrandKitSelectPlaceholder">Choose a Brand-Kit&hellip;</option>
+              </select>
+              <div class="studio-kit-actions">
+                <button id="studioKitApplyBtn" type="button" class="primary sm" data-i18n="studioKitApplyBtn">Apply Kit</button>
+                <button id="studioKitExportBtn" type="button" class="sec sm" data-i18n="studioKitExportBtn">Export .vrbrand.json</button>
+                <button id="studioKitImportBtn" type="button" class="sec sm" data-i18n="studioKitImportBtn">Import</button>
+                <button id="studioKitDeleteBtn" type="button" class="sec danger sm" data-i18n="studioKitDeleteBtn">Delete</button>
+              </div>
+              <input id="studioKitImportFile" type="file" accept=".json,.vrbrand.json,application/json" class="hidden" aria-label="Import" data-i18n-aria="studioKitImportBtn" />
+              <div class="studio-kit-save-row">
+                <input id="studioKitNameInput" type="text" maxlength="60" placeholder="Kit name (e.g. Friday Club Night)" data-i18n-placeholder="studioKitNamePlaceholder" autocomplete="off" />
+                <input id="studioKitDescInput" type="text" maxlength="120" placeholder="Description (optional)" data-i18n-placeholder="studioKitDescPlaceholder" autocomplete="off" />
+                <button id="studioKitSaveBtn" type="button" class="sec sm" data-i18n="studioKitSaveBtn">Save Current as Kit</button>
+              </div>
+            </div>
+          </details>
           <div id="studioAtlasWrap">
             <span class="studio-subhead" data-i18n="studioAtlasHeading">Stage Atlas (Logo &middot; Poster &middot; Banner)</span>
             <div id="studioAtlasGrid" class="studio-atlas-grid">
@@ -1097,7 +1143,361 @@
                 <span data-i18n="paletteArcticHolo">Arctic Holo</span>
               </button>
             </div>
+            <button id="studioExtractColorsBtn" type="button" class="sec sm studio-extract-btn" data-i18n="studioExtractColorsBtn">&#10024; Extract Colors from Logo</button>
           </div>
+
+          <details id="studioSmartScaleDetails" class="studio-module-details">
+            <summary>
+              <span data-i18n="studioSmartScaleHeading">Smart Scaling &amp; Style</span>
+            </summary>
+            <div class="studio-module-body">
+              <div id="studioTransformSlotTabs" class="studio-chips" role="group" aria-label="Active slot" data-i18n-aria="studioTransformSlotAria">
+                <button type="button" class="chip studio-venue-chip active" data-transform-slot="logo" aria-pressed="true" data-i18n="studioSlotLogo">Logo</button>
+                <button type="button" class="chip studio-venue-chip" data-transform-slot="poster" aria-pressed="false" data-i18n="studioSlotPoster">Poster</button>
+                <button type="button" class="chip studio-venue-chip" data-transform-slot="banner" aria-pressed="false" data-i18n="studioSlotBanner">Stage Banner</button>
+              </div>
+              <div>
+                <label for="studioFitModeSelect" data-i18n="studioFitModeLabel">Fit Mode</label>
+                <select id="studioFitModeSelect">
+                  <option value="contain" data-i18n="studioFitContain">Contain</option>
+                  <option value="cover" data-i18n="studioFitCover">Cover</option>
+                  <option value="blur_backdrop" data-i18n="studioFitBlur">Blurred Backdrop</option>
+                </select>
+              </div>
+              <div class="studio-sliders-grid">
+                <div class="studio-range-card">
+                  <div class="studio-range-head">
+                    <label for="studioZoomRange" data-i18n="studioZoomLabel">Zoom</label>
+                    <span id="studioZoomVal" class="show-range-val">100%</span>
+                  </div>
+                  <input id="studioZoomRange" type="range" min="60" max="150" step="5" value="100" />
+                </div>
+                <div class="studio-range-card">
+                  <div class="studio-range-head">
+                    <label for="studioPaddingRange" data-i18n="studioPaddingLabel">Padding</label>
+                    <span id="studioPaddingVal" class="show-range-val">36px</span>
+                  </div>
+                  <input id="studioPaddingRange" type="range" min="0" max="120" step="4" value="36" />
+                </div>
+                <div class="studio-range-card">
+                  <div class="studio-range-head">
+                    <label for="studioOffsetXRange" data-i18n="studioOffsetXLabel">Offset X</label>
+                    <span id="studioOffsetXVal" class="show-range-val">0%</span>
+                  </div>
+                  <input id="studioOffsetXRange" type="range" min="-50" max="50" step="5" value="0" />
+                </div>
+                <div class="studio-range-card">
+                  <div class="studio-range-head">
+                    <label for="studioOffsetYRange" data-i18n="studioOffsetYLabel">Offset Y</label>
+                    <span id="studioOffsetYVal" class="show-range-val">0%</span>
+                  </div>
+                  <input id="studioOffsetYRange" type="range" min="-50" max="50" step="5" value="0" />
+                </div>
+              </div>
+              <label class="check-row" for="studioAutoTrimToggle">
+                <input id="studioAutoTrimToggle" type="checkbox" checked />
+                <span data-i18n="studioAutoTrimLabel">Auto-Trim Transparent Margins</span>
+              </label>
+              <label class="check-row" for="studioLogoTransparentToggle">
+                <input id="studioLogoTransparentToggle" type="checkbox" />
+                <span data-i18n="studioLogoTransparentLabel">Transparent Logo Cutout (RGBA PNG)</span>
+              </label>
+              <div>
+                <span class="studio-subhead" data-i18n="studioFrameStyleLabel">Frame Style</span>
+                <div id="studioFrameStyleChips" class="studio-chips" role="group" aria-label="Frame Style" data-i18n-aria="studioFrameStyleLabel">
+                  <button type="button" class="chip studio-venue-chip active" data-frame-style="neon" aria-pressed="true" data-i18n="studioFrameNeon">Neon</button>
+                  <button type="button" class="chip studio-venue-chip" data-frame-style="minimal" aria-pressed="false" data-i18n="studioFrameMinimal">Minimal</button>
+                  <button type="button" class="chip studio-venue-chip" data-frame-style="none" aria-pressed="false" data-i18n="studioFrameNone">None</button>
+                </div>
+              </div>
+              <div>
+                <span class="studio-subhead" data-i18n="studioFontStyleLabel">Font Style</span>
+                <div id="studioFontStyleChips" class="studio-chips" role="group" aria-label="Font Style" data-i18n-aria="studioFontStyleLabel">
+                  <button type="button" class="chip studio-venue-chip active" data-font-style="modern" aria-pressed="true" data-i18n="studioFontModern">Modern</button>
+                  <button type="button" class="chip studio-venue-chip" data-font-style="cyber" aria-pressed="false" data-i18n="studioFontCyber">Cyber</button>
+                  <button type="button" class="chip studio-venue-chip" data-font-style="lounge" aria-pressed="false" data-i18n="studioFontLounge">Lounge</button>
+                  <button type="button" class="chip studio-venue-chip" data-font-style="bold" aria-pressed="false" data-i18n="studioFontBold">Bold</button>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <details id="studioBoardsDetails" class="studio-module-details">
+            <summary>
+              <span data-i18n="studioBoardsHeading">Dynamic Boards &amp; 4-Slide Carousel</span>
+            </summary>
+            <div class="studio-module-body">
+              <div class="row">
+                <div>
+                  <label for="studioPosterModeSelect" data-i18n="studioPosterModeLabel">Poster Mode</label>
+                  <select id="studioPosterModeSelect" aria-label="Poster Mode" data-i18n-aria="studioPosterModeLabel">
+                    <option value="image" data-i18n="studioPosterModeImage">Image</option>
+                    <option value="lineup" data-i18n="studioPosterModeLineup">DJ Lineup</option>
+                    <option value="info_qr" data-i18n="studioPosterModeQr">Rules &amp; QR</option>
+                    <option value="hybrid_qr" data-i18n="studioPosterModeHybridQr">Image + QR</option>
+                    <option value="carousel" data-i18n="studioPosterModeCarousel">4-Slide Carousel</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="studioBannerModeSelect" data-i18n="studioBannerModeLabel">Banner Mode</label>
+                  <select id="studioBannerModeSelect" aria-label="Banner Mode" data-i18n-aria="studioBannerModeLabel">
+                    <option value="image" data-i18n="studioBannerModeImage">Image</option>
+                    <option value="auto_stage" data-i18n="studioBannerModeAutoStage">Auto Stage</option>
+                    <option value="partners" data-i18n="studioBannerModePartners">Partner Logos</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="studioLineupEditor" class="studio-board-subbox hidden">
+                <div>
+                  <label for="studioLineupHeadingInput" data-i18n="studioLineupHeadingLabel">Lineup Heading</label>
+                  <input id="studioLineupHeadingInput" type="text" maxlength="60" placeholder="e.g. TONIGHT'S LINEUP" data-i18n-placeholder="studioLineupHeadingPlaceholder" autocomplete="off" />
+                </div>
+                <div id="studioLineupRows" class="studio-lineup-rows"></div>
+                <button id="studioLineupAddBtn" type="button" class="sec sm" data-i18n="studioLineupAddBtn">+ Add DJ / Act</button>
+              </div>
+
+              <div id="studioQrRulesEditor" class="studio-board-subbox hidden">
+                <div class="row">
+                  <div>
+                    <label for="studioQrUrlInput" data-i18n="studioQrUrlLabel">Social / Discord QR URL</label>
+                    <input id="studioQrUrlInput" type="url" maxlength="300" placeholder="https://discord.gg/..." data-i18n-placeholder="studioQrUrlPlaceholder" autocomplete="off" />
+                  </div>
+                  <div>
+                    <label for="studioQrLabelInput" data-i18n="studioQrLabelLabel">QR Label</label>
+                    <input id="studioQrLabelInput" type="text" maxlength="40" placeholder="e.g. Join Discord" data-i18n-placeholder="studioQrLabelPlaceholder" autocomplete="off" />
+                  </div>
+                </div>
+                <div id="studioRulesFieldsWrap">
+                  <label for="studioRulesHeadingInput" data-i18n="studioRulesHeadingLabel">Rules Heading</label>
+                  <input id="studioRulesHeadingInput" type="text" maxlength="60" placeholder="e.g. HOUSE RULES" data-i18n-placeholder="studioRulesHeadingPlaceholder" autocomplete="off" />
+                  <label for="studioRulesLinesInput" data-i18n="studioRulesLinesLabel">Rules Lines (max 6, one per line)</label>
+                  <textarea id="studioRulesLinesInput" rows="4" placeholder="1. Be respectful&#10;2. No crasher avatars&#10;3. Enjoy the music!" data-i18n-placeholder="studioRulesLinesPlaceholder"></textarea>
+                </div>
+              </div>
+
+              <div id="studioCarouselEditor" class="studio-board-subbox hidden">
+                <div>
+                  <label for="studioCarouselIntervalSelect" data-i18n="studioCarouselIntervalLabel">Slide Interval</label>
+                  <select id="studioCarouselIntervalSelect" aria-label="Slide Interval" data-i18n-aria="studioCarouselIntervalLabel">
+                    <option value="10">10s</option>
+                    <option value="15" selected>15s</option>
+                    <option value="20">20s</option>
+                    <option value="30">30s</option>
+                  </select>
+                </div>
+                <span class="studio-subhead" data-i18n="studioCarouselSlidesHeading">Carousel Slides (up to 4)</span>
+                <div id="studioCarouselGrid" class="studio-extra-slots-grid">
+                  <div id="studioTileSlide1" class="studio-tile" data-slot="slide1">
+                    <div class="studio-tile-top">
+                      <span class="studio-tile-label" data-i18n="studioSlide1">Slide 1</span>
+                      <button id="studioClearSlide1Btn" type="button" class="studio-tile-clear hidden" data-slot="slide1" title="Clear image slot" data-i18n-title="studioClearSlotTitle">&times;</button>
+                    </div>
+                    <select id="studioSlideMode1" class="studio-slide-select">
+                      <option value="poster" data-i18n="studioSlideSrcPoster">Poster</option>
+                      <option value="image" data-i18n="studioSlideSrcImage">Custom Image</option>
+                      <option value="lineup" data-i18n="studioSlideSrcLineup">DJ Lineup</option>
+                      <option value="info_qr" data-i18n="studioSlideSrcQr">Rules &amp; QR</option>
+                      <option value="partners" data-i18n="studioSlideSrcPartners">Partners</option>
+                    </select>
+                    <label for="studioFileSlide1" class="studio-tile-drop">
+                      <img id="studioPreviewSlide1" class="studio-tile-img hidden" alt="" />
+                      <span id="studioEmptySlide1" class="studio-tile-empty" data-i18n="studioSlotPosterHint">1:1 / 16:9</span>
+                    </label>
+                    <input id="studioFileSlide1" type="file" accept="image/png,image/jpeg" class="studio-tile-file" />
+                  </div>
+                  <div id="studioTileSlide2" class="studio-tile" data-slot="slide2">
+                    <div class="studio-tile-top">
+                      <span class="studio-tile-label" data-i18n="studioSlide2">Slide 2</span>
+                      <button id="studioClearSlide2Btn" type="button" class="studio-tile-clear hidden" data-slot="slide2" title="Clear image slot" data-i18n-title="studioClearSlotTitle">&times;</button>
+                    </div>
+                    <select id="studioSlideMode2" class="studio-slide-select">
+                      <option value="lineup" selected data-i18n="studioSlideSrcLineup">DJ Lineup</option>
+                      <option value="image" data-i18n="studioSlideSrcImage">Custom Image</option>
+                      <option value="poster" data-i18n="studioSlideSrcPoster">Poster</option>
+                      <option value="info_qr" data-i18n="studioSlideSrcQr">Rules &amp; QR</option>
+                      <option value="partners" data-i18n="studioSlideSrcPartners">Partners</option>
+                    </select>
+                    <label for="studioFileSlide2" class="studio-tile-drop">
+                      <img id="studioPreviewSlide2" class="studio-tile-img hidden" alt="" />
+                      <span id="studioEmptySlide2" class="studio-tile-empty" data-i18n="studioSlotPosterHint">1:1 / 16:9</span>
+                    </label>
+                    <input id="studioFileSlide2" type="file" accept="image/png,image/jpeg" class="studio-tile-file" />
+                  </div>
+                  <div id="studioTileSlide3" class="studio-tile" data-slot="slide3">
+                    <div class="studio-tile-top">
+                      <span class="studio-tile-label" data-i18n="studioSlide3">Slide 3</span>
+                      <button id="studioClearSlide3Btn" type="button" class="studio-tile-clear hidden" data-slot="slide3" title="Clear image slot" data-i18n-title="studioClearSlotTitle">&times;</button>
+                    </div>
+                    <select id="studioSlideMode3" class="studio-slide-select">
+                      <option value="info_qr" selected data-i18n="studioSlideSrcQr">Rules &amp; QR</option>
+                      <option value="image" data-i18n="studioSlideSrcImage">Custom Image</option>
+                      <option value="poster" data-i18n="studioSlideSrcPoster">Poster</option>
+                      <option value="lineup" data-i18n="studioSlideSrcLineup">DJ Lineup</option>
+                      <option value="partners" data-i18n="studioSlideSrcPartners">Partners</option>
+                      <option value="off" data-i18n="studioSlideSrcOff">Off</option>
+                    </select>
+                    <label for="studioFileSlide3" class="studio-tile-drop">
+                      <img id="studioPreviewSlide3" class="studio-tile-img hidden" alt="" />
+                      <span id="studioEmptySlide3" class="studio-tile-empty" data-i18n="studioSlotPosterHint">1:1 / 16:9</span>
+                    </label>
+                    <input id="studioFileSlide3" type="file" accept="image/png,image/jpeg" class="studio-tile-file" />
+                  </div>
+                  <div id="studioTileSlide4" class="studio-tile" data-slot="slide4">
+                    <div class="studio-tile-top">
+                      <span class="studio-tile-label" data-i18n="studioSlide4">Slide 4</span>
+                      <button id="studioClearSlide4Btn" type="button" class="studio-tile-clear hidden" data-slot="slide4" title="Clear image slot" data-i18n-title="studioClearSlotTitle">&times;</button>
+                    </div>
+                    <select id="studioSlideMode4" class="studio-slide-select">
+                      <option value="off" selected data-i18n="studioSlideSrcOff">Off</option>
+                      <option value="image" data-i18n="studioSlideSrcImage">Custom Image</option>
+                      <option value="poster" data-i18n="studioSlideSrcPoster">Poster</option>
+                      <option value="lineup" data-i18n="studioSlideSrcLineup">DJ Lineup</option>
+                      <option value="info_qr" data-i18n="studioSlideSrcQr">Rules &amp; QR</option>
+                      <option value="partners" data-i18n="studioSlideSrcPartners">Partners</option>
+                    </select>
+                    <label for="studioFileSlide4" class="studio-tile-drop">
+                      <img id="studioPreviewSlide4" class="studio-tile-img hidden" alt="" />
+                      <span id="studioEmptySlide4" class="studio-tile-empty" data-i18n="studioSlotPosterHint">1:1 / 16:9</span>
+                    </label>
+                    <input id="studioFileSlide4" type="file" accept="image/png,image/jpeg" class="studio-tile-file" />
+                  </div>
+                </div>
+              </div>
+
+              <div id="studioPartnersEditor" class="studio-board-subbox hidden">
+                <span class="studio-subhead" data-i18n="studioPartnersHeading">Partner / Co-Host Logos</span>
+                <div id="studioPartnersGrid" class="studio-atlas-grid">
+                  <div id="studioTilePartner1" class="studio-tile" data-slot="partner1">
+                    <div class="studio-tile-top">
+                      <span class="studio-tile-label" data-i18n="studioPartner1">Partner 1</span>
+                      <button id="studioClearPartner1Btn" type="button" class="studio-tile-clear hidden" data-slot="partner1" title="Clear image slot" data-i18n-title="studioClearSlotTitle">&times;</button>
+                    </div>
+                    <label for="studioFilePartner1" class="studio-tile-drop">
+                      <img id="studioPreviewPartner1" class="studio-tile-img hidden" alt="" />
+                      <span id="studioEmptyPartner1" class="studio-tile-empty" data-i18n="studioSlotLogoHint">PNG / JPG</span>
+                    </label>
+                    <input id="studioFilePartner1" type="file" accept="image/png,image/jpeg" class="studio-tile-file" />
+                  </div>
+                  <div id="studioTilePartner2" class="studio-tile" data-slot="partner2">
+                    <div class="studio-tile-top">
+                      <span class="studio-tile-label" data-i18n="studioPartner2">Partner 2</span>
+                      <button id="studioClearPartner2Btn" type="button" class="studio-tile-clear hidden" data-slot="partner2" title="Clear image slot" data-i18n-title="studioClearSlotTitle">&times;</button>
+                    </div>
+                    <label for="studioFilePartner2" class="studio-tile-drop">
+                      <img id="studioPreviewPartner2" class="studio-tile-img hidden" alt="" />
+                      <span id="studioEmptyPartner2" class="studio-tile-empty" data-i18n="studioSlotLogoHint">PNG / JPG</span>
+                    </label>
+                    <input id="studioFilePartner2" type="file" accept="image/png,image/jpeg" class="studio-tile-file" />
+                  </div>
+                  <div id="studioTilePartner3" class="studio-tile" data-slot="partner3">
+                    <div class="studio-tile-top">
+                      <span class="studio-tile-label" data-i18n="studioPartner3">Partner 3</span>
+                      <button id="studioClearPartner3Btn" type="button" class="studio-tile-clear hidden" data-slot="partner3" title="Clear image slot" data-i18n-title="studioClearSlotTitle">&times;</button>
+                    </div>
+                    <label for="studioFilePartner3" class="studio-tile-drop">
+                      <img id="studioPreviewPartner3" class="studio-tile-img hidden" alt="" />
+                      <span id="studioEmptyPartner3" class="studio-tile-empty" data-i18n="studioSlotLogoHint">PNG / JPG</span>
+                    </label>
+                    <input id="studioFilePartner3" type="file" accept="image/png,image/jpeg" class="studio-tile-file" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <details id="studioAtmosphereDetails" class="studio-module-details">
+            <summary>
+              <span data-i18n="studioAtmosphereHeading">Atmosphere, Spatial FX &amp; Scene Layers</span>
+            </summary>
+            <div class="studio-module-body">
+              <div class="studio-surface-color-row">
+                <label class="studio-color-picker" for="studioColorSurfaceInput">
+                  <span data-i18n="studioColorSurfaceLabel">Surface / Fog Color</span>
+                  <span class="studio-color-ctrl">
+                    <input id="studioColorSurfaceInput" type="color" value="#1E293B" />
+                    <code id="studioColorSurfaceHex">Auto</code>
+                  </span>
+                </label>
+                <button id="studioClearSurfaceColorBtn" type="button" class="sec sm studio-clear-colors-btn" title="Reset brand colors to automatic" data-i18n-title="studioClearColorsTitle" data-i18n="studioClearColorsBtn">Auto</button>
+              </div>
+
+              <div class="studio-sliders-grid">
+                <div class="studio-range-card">
+                  <div class="studio-range-head">
+                    <label for="studioBrightnessRange" data-i18n="studioRoomBrightnessLabel">Room Brightness</label>
+                    <label class="studio-range-auto" for="studioBrightnessAutoToggle">
+                      <input id="studioBrightnessAutoToggle" type="checkbox" checked />
+                      <span data-i18n="studioColorAuto">Auto</span>
+                    </label>
+                    <span id="studioBrightnessVal" class="show-range-val">Auto</span>
+                  </div>
+                  <input id="studioBrightnessRange" type="range" min="0" max="100" step="5" value="100" />
+                </div>
+                <div class="studio-range-card">
+                  <div class="studio-range-head">
+                    <label for="studioNeonRange" data-i18n="studioNeonIntensityLabel">Neon Intensity</label>
+                    <label class="studio-range-auto" for="studioNeonAutoToggle">
+                      <input id="studioNeonAutoToggle" type="checkbox" checked />
+                      <span data-i18n="studioColorAuto">Auto</span>
+                    </label>
+                    <span id="studioNeonVal" class="show-range-val">Auto</span>
+                  </div>
+                  <input id="studioNeonRange" type="range" min="0" max="200" step="5" value="100" />
+                </div>
+                <div class="studio-range-card">
+                  <div class="studio-range-head">
+                    <label for="studioFogRange" data-i18n="studioFogDensityLabel">Fog Density</label>
+                    <label class="studio-range-auto" for="studioFogAutoToggle">
+                      <input id="studioFogAutoToggle" type="checkbox" checked />
+                      <span data-i18n="studioColorAuto">Auto</span>
+                    </label>
+                    <span id="studioFogVal" class="show-range-val">Auto</span>
+                  </div>
+                  <input id="studioFogRange" type="range" min="0" max="100" step="5" value="20" />
+                </div>
+                <div class="studio-range-card">
+                  <label for="studioPhotoWallTilesSelect" style="margin:0" data-i18n="studioPhotoWallTilesLabel">Photo-Wall Density</label>
+                  <select id="studioPhotoWallTilesSelect" aria-label="Photo-Wall Density" data-i18n-aria="studioPhotoWallTilesLabel">
+                    <option value="2">2&times;</option>
+                    <option value="3" selected>3&times;</option>
+                    <option value="4">4&times;</option>
+                    <option value="5">5&times;</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <span class="studio-subhead" data-i18n="studioSignageFxLabel">Signage FX</span>
+                <div id="studioSignageFxChips" class="studio-chips" role="group" aria-label="Signage FX" data-i18n-aria="studioSignageFxLabel">
+                  <button type="button" class="chip studio-venue-chip active" data-signage-fx="static" aria-pressed="true" data-i18n="studioFxStatic">Static</button>
+                  <button type="button" class="chip studio-venue-chip" data-signage-fx="pulse" aria-pressed="false" data-i18n="studioFxPulse">Pulse</button>
+                  <button type="button" class="chip studio-venue-chip" data-signage-fx="scanline" aria-pressed="false" data-i18n="studioFxScanline">Scanline</button>
+                  <button type="button" class="chip studio-venue-chip" data-signage-fx="sweep" aria-pressed="false" data-i18n="studioFxSweep">Sweep</button>
+                  <button type="button" class="chip studio-venue-chip" data-signage-fx="audiolink" aria-pressed="false" data-i18n="studioFxAudioLink">AudioLink</button>
+                </div>
+              </div>
+
+              <label class="check-row" for="studioGoboEnabledToggle">
+                <input id="studioGoboEnabledToggle" type="checkbox" />
+                <span data-i18n="studioGoboEnabledLabel">Logo Gobo Spotlight</span>
+              </label>
+              <label class="check-row" for="studioGoboRotateToggle">
+                <input id="studioGoboRotateToggle" type="checkbox" />
+                <span data-i18n="studioGoboRotateLabel">Rotate Logo Gobo</span>
+              </label>
+              <label class="check-row" for="studioWelcomeBannerToggle">
+                <input id="studioWelcomeBannerToggle" type="checkbox" />
+                <span data-i18n="studioWelcomeBannerLabel">Spawn Welcome Overlay on Join</span>
+              </label>
+
+              <div id="studioSceneLayersWrap">
+                <span class="studio-subhead" data-i18n="studioSceneLayersHeading">Scene Layers (8 World Toggles)</span>
+                <div class="host-toggle-hint" style="margin-left:0;" data-i18n="studioSceneLayersHint">Click a layer chip to cycle: Inherit &rarr; On &rarr; Off.</div>
+                <div id="studioSceneLayerChips" class="studio-chips"></div>
+              </div>
+            </div>
+          </details>
           <div class="studio-text-fields">
             <div>
               <label for="studioEventTitleInput" data-i18n="studioEventTitleLabel">Event Title (max 80)</label>

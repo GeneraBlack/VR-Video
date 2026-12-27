@@ -132,6 +132,10 @@ namespace VRVideo
         [UdonSynced] private int _syncedVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;
         [UdonSynced] private string _syncedBrandColorAHex = "";
         [UdonSynced] private string _syncedBrandColorBHex = "";
+        [UdonSynced] private string _syncedBrandColorSurfaceHex = "";
+        [UdonSynced] private int _syncedBrandingFxPacked = VRVideoRules.BRANDING_FX_DEFAULT;
+        [UdonSynced] private int _syncedBrandingExtrasPacked = VRVideoRules.BRANDING_EXTRAS_DEFAULT;
+        [UdonSynced] private int _syncedBrandDropSeq = 0;
         [UdonSynced] private string _syncedEventTitle = "";
         [UdonSynced] private string _syncedEventTicker = "";
         [UdonSynced] private bool _syncedWorldPinEnabled = false;
@@ -250,8 +254,14 @@ namespace VRVideo
         private int _lastVenueThemeMode = -1;
         private string _lastVenueThemeColorA = "";
         private string _lastVenueThemeColorB = "";
+        private string _lastVenueThemeColorSurface = "";
+        private int _lastVenueThemeFxPacked = VRVideoRules.BRANDING_FX_DEFAULT;
+        private int _lastVenueThemeExtrasPacked = VRVideoRules.BRANDING_EXTRAS_DEFAULT;
         private string _lastVenueThemeTitle = "";
         private string _lastVenueThemeTicker = "";
+        private int _lastPolledBrandDropRoom = -2;
+        private int _lastHandledBrandDropRoom = -2;
+        private int _lastHandledBrandDropSeq = -1;
         private bool _lastHandledConfigModLoaded = false;
         private int _lastHandledConfigModRevision = -1;
         private int _lastCreatorModRoomId = -2;
@@ -1556,6 +1566,13 @@ namespace VRVideo
             _syncedVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;
             _syncedBrandColorAHex = "";
             _syncedBrandColorBHex = "";
+            _syncedBrandColorSurfaceHex = "";
+            _syncedBrandingFxPacked = VRVideoRules.BRANDING_FX_DEFAULT;
+            _syncedBrandingExtrasPacked = VRVideoRules.BRANDING_EXTRAS_DEFAULT;
+            _syncedBrandDropSeq = 0;
+            _lastPolledBrandDropRoom = -2;
+            _lastHandledBrandDropRoom = -2;
+            _lastHandledBrandDropSeq = -1;
             _syncedEventTitle = "";
             _syncedEventTicker = "";
             ResetSyncedRoomModerationState();
@@ -1651,6 +1668,13 @@ namespace VRVideo
             _syncedVenueMode = VRVideoRules.VENUE_MODE_DEFAULT;
             _syncedBrandColorAHex = "";
             _syncedBrandColorBHex = "";
+            _syncedBrandColorSurfaceHex = "";
+            _syncedBrandingFxPacked = VRVideoRules.BRANDING_FX_DEFAULT;
+            _syncedBrandingExtrasPacked = VRVideoRules.BRANDING_EXTRAS_DEFAULT;
+            _syncedBrandDropSeq = 0;
+            _lastPolledBrandDropRoom = -2;
+            _lastHandledBrandDropRoom = -2;
+            _lastHandledBrandDropSeq = -1;
             _syncedEventTitle = "";
             _syncedEventTicker = "";
             ResetSyncedRoomModerationState();
@@ -1720,6 +1744,44 @@ namespace VRVideo
             return remoteClient != null && remoteClient.remoteDefaultBrandColorB != null
                 ? remoteClient.remoteDefaultBrandColorB
                 : "";
+        }
+
+        public string GetBrandColorSurfaceHex()
+        {
+            if (_syncedRemoteRoom >= 0 && !string.IsNullOrEmpty(_syncedBrandColorSurfaceHex))
+            {
+                return _syncedBrandColorSurfaceHex;
+            }
+            return remoteClient != null && remoteClient.remoteDefaultBrandColorSurface != null
+                ? remoteClient.remoteDefaultBrandColorSurface
+                : "";
+        }
+
+        public int GetBrandingFxPacked()
+        {
+            if (_syncedRemoteRoom >= 0 && _syncedBrandingFxPacked != VRVideoRules.BRANDING_FX_DEFAULT)
+            {
+                return VRVideoRules.SanitizeBrandingFxPacked(_syncedBrandingFxPacked);
+            }
+            return remoteClient != null && remoteClient.remoteConfigLoaded
+                ? VRVideoRules.SanitizeBrandingFxPacked(remoteClient.remoteDefaultBrandingFxPacked)
+                : VRVideoRules.BRANDING_FX_DEFAULT;
+        }
+
+        public int GetBrandingExtrasPacked()
+        {
+            if (_syncedRemoteRoom >= 0 && _syncedBrandingExtrasPacked != VRVideoRules.BRANDING_EXTRAS_DEFAULT)
+            {
+                return VRVideoRules.SanitizeBrandingExtrasPacked(_syncedBrandingExtrasPacked);
+            }
+            return remoteClient != null && remoteClient.remoteConfigLoaded
+                ? VRVideoRules.SanitizeBrandingExtrasPacked(remoteClient.remoteDefaultBrandingExtrasPacked)
+                : VRVideoRules.BRANDING_EXTRAS_DEFAULT;
+        }
+
+        public int GetBrandDropSeq()
+        {
+            return _syncedBrandDropSeq;
         }
 
         public string GetEventTitle()
@@ -2462,12 +2524,21 @@ namespace VRVideo
                 int nextVenueMode = VRVideoRules.ClampVenueMode(remoteClient.roomStateVenueMode);
                 string nextColorA = remoteClient.roomStateBrandColorA != null ? remoteClient.roomStateBrandColorA : "";
                 string nextColorB = remoteClient.roomStateBrandColorB != null ? remoteClient.roomStateBrandColorB : "";
+                string nextColorSurface = remoteClient.roomStateBrandColorSurface != null ? remoteClient.roomStateBrandColorSurface : "";
+                int nextFxPacked = VRVideoRules.SanitizeBrandingFxPacked(remoteClient.roomStateBrandingFxPacked);
+                int nextExtrasPacked = VRVideoRules.SanitizeBrandingExtrasPacked(remoteClient.roomStateBrandingExtrasPacked);
+                int nextDropSeq = remoteClient.roomStateBrandDropSeq >= 0 ? remoteClient.roomStateBrandDropSeq : 0;
                 string nextTitle = remoteClient.roomStateEventTitle != null ? remoteClient.roomStateEventTitle : "";
                 string nextTicker = remoteClient.roomStateEventTicker != null ? remoteClient.roomStateEventTicker : "";
 
+                bool isFirstDropPollForRoom = _lastPolledBrandDropRoom != _syncedRemoteRoom;
                 bool hasCustomTheme = nextVenueMode != VRVideoRules.VENUE_MODE_DEFAULT ||
                                       !string.IsNullOrEmpty(nextColorA) ||
                                       !string.IsNullOrEmpty(nextColorB) ||
+                                      !string.IsNullOrEmpty(nextColorSurface) ||
+                                      nextFxPacked != VRVideoRules.BRANDING_FX_DEFAULT ||
+                                      nextExtrasPacked != VRVideoRules.BRANDING_EXTRAS_DEFAULT ||
+                                      (!isFirstDropPollForRoom && nextDropSeq > _syncedBrandDropSeq) ||
                                       !string.IsNullOrEmpty(nextTitle) ||
                                       !string.IsNullOrEmpty(nextTicker);
 
@@ -2483,11 +2554,19 @@ namespace VRVideo
                     }
                 }
 
+                if (isFirstDropPollForRoom)
+                {
+                    _lastPolledBrandDropRoom = _syncedRemoteRoom;
+                    _lastHandledBrandDropRoom = _syncedRemoteRoom;
+                    _lastHandledBrandDropSeq = brandingAllowed ? nextDropSeq : _syncedBrandDropSeq;
+                }
+
                 if (brandingAllowed)
                 {
                     string curBrandingVer = _syncedRoomBrandingVersion != null ? _syncedRoomBrandingVersion : "";
                     string curColorA = _syncedBrandColorAHex != null ? _syncedBrandColorAHex : "";
                     string curColorB = _syncedBrandColorBHex != null ? _syncedBrandColorBHex : "";
+                    string curColorSurface = _syncedBrandColorSurfaceHex != null ? _syncedBrandColorSurfaceHex : "";
                     string curTitle = _syncedEventTitle != null ? _syncedEventTitle : "";
                     string curTicker = _syncedEventTicker != null ? _syncedEventTicker : "";
                     if (nextBrandingMode != _syncedRoomBrandingMode ||
@@ -2496,6 +2575,10 @@ namespace VRVideo
                         nextVenueMode != _syncedVenueMode ||
                         nextColorA != curColorA ||
                         nextColorB != curColorB ||
+                        nextColorSurface != curColorSurface ||
+                        nextFxPacked != _syncedBrandingFxPacked ||
+                        nextExtrasPacked != _syncedBrandingExtrasPacked ||
+                        nextDropSeq != _syncedBrandDropSeq ||
                         nextTitle != curTitle ||
                         nextTicker != curTicker)
                     {
@@ -2505,6 +2588,10 @@ namespace VRVideo
                         _syncedVenueMode = nextVenueMode;
                         _syncedBrandColorAHex = nextColorA;
                         _syncedBrandColorBHex = nextColorB;
+                        _syncedBrandColorSurfaceHex = nextColorSurface;
+                        _syncedBrandingFxPacked = nextFxPacked;
+                        _syncedBrandingExtrasPacked = nextExtrasPacked;
+                        _syncedBrandDropSeq = nextDropSeq;
                         _syncedEventTitle = nextTitle;
                         _syncedEventTicker = nextTicker;
                         RequestCompactSerialization();
@@ -4405,6 +4492,9 @@ namespace VRVideo
             int curMode = GetVenueMode();
             string curColorA = GetBrandColorAHex();
             string curColorB = GetBrandColorBHex();
+            string curColorSurface = GetBrandColorSurfaceHex();
+            int curFxPacked = GetBrandingFxPacked();
+            int curExtrasPacked = GetBrandingExtrasPacked();
             string curTitle = GetEventTitle();
             string curTicker = GetEventTicker();
 
@@ -4414,6 +4504,9 @@ namespace VRVideo
                 curMode != _lastVenueThemeMode ||
                 curColorA != _lastVenueThemeColorA ||
                 curColorB != _lastVenueThemeColorB ||
+                curColorSurface != _lastVenueThemeColorSurface ||
+                curFxPacked != _lastVenueThemeFxPacked ||
+                curExtrasPacked != _lastVenueThemeExtrasPacked ||
                 curTitle != _lastVenueThemeTitle ||
                 curTicker != _lastVenueThemeTicker)
             {
@@ -4423,9 +4516,28 @@ namespace VRVideo
                 _lastVenueThemeMode = curMode;
                 _lastVenueThemeColorA = curColorA;
                 _lastVenueThemeColorB = curColorB;
+                _lastVenueThemeColorSurface = curColorSurface;
+                _lastVenueThemeFxPacked = curFxPacked;
+                _lastVenueThemeExtrasPacked = curExtrasPacked;
                 _lastVenueThemeTitle = curTitle;
                 _lastVenueThemeTicker = curTicker;
                 NotifyCreatorEvent("OnVRVideoVenueThemeChanged");
+            }
+
+            // Brand-Drop synced edge detection (ignores late-join baseline, fires on live increments)
+            if (_syncedRemoteRoom != _lastHandledBrandDropRoom)
+            {
+                _lastHandledBrandDropRoom = _syncedRemoteRoom;
+                _lastHandledBrandDropSeq = _syncedBrandDropSeq;
+            }
+            else if (_lastHandledBrandDropSeq < 0 || _syncedBrandDropSeq < _lastHandledBrandDropSeq)
+            {
+                _lastHandledBrandDropSeq = _syncedBrandDropSeq;
+            }
+            else if (_syncedBrandDropSeq > _lastHandledBrandDropSeq)
+            {
+                _lastHandledBrandDropSeq = _syncedBrandDropSeq;
+                NotifyCreatorEvent("OnVRVideoBrandDropTriggered");
             }
         }
 

@@ -367,5 +367,121 @@ namespace VRVideoCore.Tests
             Assert.Equal(h1, h2);
             Assert.NotEqual(h1, h3);
         }
+
+        [Fact]
+        public void V2220StaffWristbandOverhaulAndModerationManagerContracts()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string modDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Moderation");
+            string wristSrc = File.ReadAllText(Path.Combine(modDir, "VRVideoStaffWristbandTracker.cs"));
+            string mgrSrc = File.ReadAllText(Path.Combine(modDir, "VRVideoModerationManager.cs"));
+
+            // Ergonomic asymmetric wrist scaling, axial offset, eye-height floor, fit presets, role & live branding
+            foreach (string snippet in new string[]
+            {
+                "Vector3.Lerp(handPos, armPos, 0.22f)",
+                "public float cuffAxialOffset = 0.02f;",
+                "public float cuffCircumferenceMultiplier = 1.15f;",
+                "public Renderer[] logoBadgeRenderers;",
+                "public Renderer[] brandAccentRenderers;",
+                "private void ApplyTargetWristScale(float radialScale, float axialScale)",
+                "localPlayer.GetAvatarEyeHeightAsMeters()",
+                "(eyeHeight / 1.55f) * 0.90f",
+                "public void CycleWristbandFitSize()",
+                "public string GetWristbandFitLabel()",
+                "public void SetStaffRoleLabel(string roleLabel)",
+                "public void ApplyBrandTheme(Texture atlasTex, int layout, Color colA, Color colB)"
+            })
+            {
+                Assert.Contains(snippet, wristSrc);
+            }
+
+            // ModerationManager wristband fit action & Lead vs Staff role propagation
+            foreach (string snippet in new string[]
+            {
+                "public const int ACTION_CYCLE_WRISTBAND_FIT = 53;",
+                "actionCode == ACTION_CYCLE_WRISTBAND_FIT",
+                "public void CycleStaffWristbandFit()",
+                "staffWristband.CycleWristbandFitSize();",
+                "staffWristband.GetWristbandFitLabel()",
+                "staffWristband.SetStaffRoleLabel(_cachedLocalIsLeadStaff ? \"LEAD\" : \"STAFF\");"
+            })
+            {
+                Assert.Contains(snippet, mgrSrc);
+            }
+        }
+
+        [Fact]
+        public void V2220BakedWristbandPrefabFixesTruncationCuffGeometryLogoAndFitButton()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string pkgDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player");
+            string setupWinSrc = File.ReadAllText(Path.Combine(pkgDir, "Editor", "VRVideoSetupWindow.cs"));
+            string prefabPath = Path.Combine(pkgDir, "Runtime", "Prefabs", "VRVideo_Mod_HandheldAndWristband.prefab");
+
+            Assert.True(File.Exists(prefabPath), "Missing VRVideo_Mod_HandheldAndWristband.prefab");
+            string yaml = File.ReadAllText(prefabPath);
+
+            // 1. SetupWindow ergonomics & zero-truncation contracts
+            Assert.Contains("const int cuffSides = 12;", setupWinSrc);
+            Assert.Contains("const float cuffRadius = 0.056f;", setupWinSrc);
+            Assert.Contains("const float ringRadius = 0.0585f;", setupWinSrc);
+            Assert.Contains("badgeModTmp.margin = Vector4.zero;", setupWinSrc);
+            Assert.Contains("TextOverflowModes.Overflow", setupWinSrc);
+            Assert.Contains("VRVideoModerationManager.ACTION_CYCLE_WRISTBAND_FIT", setupWinSrc);
+            Assert.Contains("tracker.logoBadgeRenderers =", setupWinSrc);
+            Assert.Contains("tracker.brandAccentRenderers =", setupWinSrc);
+
+            // 2. Smooth 12-segment ergonomic cuff baked into prefab (Cuff_Stave_0 .. Cuff_Stave_11)
+            for (int i = 0; i < 12; i++)
+            {
+                Assert.Contains("m_Name: Cuff_Stave_" + i, yaml);
+            }
+            Assert.DoesNotContain("m_Name: Cuff_Stave_12", yaml);
+
+            // 3. Group Logo micro-plate & Clipboard Wrist Fit button (actionCode 53)
+            Assert.Contains("m_Name: Badge_GroupLogo", yaml);
+            Assert.Contains("m_Name: ClipBtn_WristFit", yaml);
+            Assert.Contains("actionCode: 53", yaml);
+
+            // 4. Inspect the exact Badge_MOD_TMP TextMeshPro YAML block (eliminates "M..." truncation!)
+            string[] docs = Regex.Split(yaml, @"(?m)^--- !u!");
+            string badgeGoFileId = null;
+            foreach (string doc in docs)
+            {
+                if (doc.StartsWith("1 &") && Regex.IsMatch(doc, @"(?m)^\s*m_Name:\s*Badge_MOD_TMP\s*$"))
+                {
+                    Match idMatch = Regex.Match(doc, @"^1 &(\d+)");
+                    if (idMatch.Success)
+                    {
+                        badgeGoFileId = idMatch.Groups[1].Value;
+                        break;
+                    }
+                }
+            }
+            Assert.False(string.IsNullOrEmpty(badgeGoFileId), "Could not locate Badge_MOD_TMP GameObject in baked Wristband prefab");
+
+            string tmpBlock = null;
+            foreach (string doc in docs)
+            {
+                if (doc.StartsWith("114 &") &&
+                    doc.Contains("m_GameObject: {fileID: " + badgeGoFileId + "}") &&
+                    doc.Contains("m_fontSizeMin:"))
+                {
+                    tmpBlock = doc;
+                    break;
+                }
+            }
+            Assert.False(string.IsNullOrEmpty(tmpBlock), "Could not locate Badge_MOD_TMP TextMeshPro component for fileID " + badgeGoFileId);
+
+            Match minSizeMatch = Regex.Match(tmpBlock, @"m_fontSizeMin:\s*([0-9.]+)");
+            Assert.True(minSizeMatch.Success, "Missing m_fontSizeMin on Badge_MOD_TMP");
+            double fontSizeMin = double.Parse(minSizeMatch.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(fontSizeMin <= 0.015, "Expected Badge_MOD_TMP m_fontSizeMin <= 0.015, got " + fontSizeMin);
+
+            Assert.Contains("m_enableAutoSizing: 1", tmpBlock);
+            Assert.Contains("m_overflowMode: 0", tmpBlock);
+            Assert.Contains("m_margin: {x: 0, y: 0, z: 0, w: 0}", tmpBlock);
+        }
     }
 }

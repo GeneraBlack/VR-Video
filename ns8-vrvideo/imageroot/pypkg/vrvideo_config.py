@@ -56,6 +56,9 @@ DEFAULT_SETTINGS = {
     "abandonedRoomClearMinutes": 15,
     "enableRoomBranding": True,
     "roomBrandingRequirePin": False,
+    "enableRoomBrandKits": True,
+    "enableBrandStinger": True,
+    "defaultSceneLayerLabels": [],
     "requirePinForHostControls": False,
     "enableAudienceReactions": True,
     "enableSpotifyBridge": True,
@@ -114,6 +117,20 @@ def clamp_program_mixer_rooms(value: object) -> int:
     """Coerce and clamp maxProgramMixerRooms within [1, 4] (default 2)."""
     minimum, maximum, default = PROGRAM_MIXER_MAX_ROOMS_RANGE
     return clamp_int_setting(value, minimum, maximum, default)
+
+
+def sanitize_scene_layer_labels(
+    raw_list: object,
+    max_items: int = 8,
+    max_len: int = 32,
+) -> list[str]:
+    """Sanitize up to 8 named scene layer labels (max 32 chars each), trimming trailing blanks."""
+    if not isinstance(raw_list, list):
+        return []
+    cleaned = [str(item or "").strip()[:max_len] for item in raw_list[:max_items]]
+    while cleaned and not cleaned[-1]:
+        cleaned.pop()
+    return cleaned
 
 
 def sanitize_radio_custom_stations(raw_list: object, max_items: int = 32) -> list:
@@ -184,6 +201,13 @@ def read_settings() -> dict:
         merged["maxProgramMixerRooms"] = clamp_program_mixer_rooms(
             merged.get("maxProgramMixerRooms", 2)
         )
+        raw_kits = merged.get("enableRoomBrandKits", True)
+        merged["enableRoomBrandKits"] = True if raw_kits is None else bool(raw_kits)
+        raw_stinger = merged.get("enableBrandStinger", True)
+        merged["enableBrandStinger"] = True if raw_stinger is None else bool(raw_stinger)
+        merged["defaultSceneLayerLabels"] = sanitize_scene_layer_labels(
+            merged.get("defaultSceneLayerLabels", [])
+        )
         return merged
     except (OSError, ValueError):
         return dict(DEFAULT_SETTINGS)
@@ -196,6 +220,13 @@ def write_settings(data: dict) -> None:
     merged["enableProgramMixer"] = True if raw_mixer is None else bool(raw_mixer)
     merged["maxProgramMixerRooms"] = clamp_program_mixer_rooms(
         merged.get("maxProgramMixerRooms", 2)
+    )
+    raw_kits = merged.get("enableRoomBrandKits", True)
+    merged["enableRoomBrandKits"] = True if raw_kits is None else bool(raw_kits)
+    raw_stinger = merged.get("enableBrandStinger", True)
+    merged["enableBrandStinger"] = True if raw_stinger is None else bool(raw_stinger)
+    merged["defaultSceneLayerLabels"] = sanitize_scene_layer_labels(
+        merged.get("defaultSceneLayerLabels", [])
     )
     atomic_write_json(SETTINGS_FILE, merged)
 

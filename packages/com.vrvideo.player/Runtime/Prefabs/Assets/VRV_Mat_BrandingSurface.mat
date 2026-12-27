@@ -24,7 +24,7 @@ Material:
     serializedVersion: 3
     m_TexEnvs:
     - _MainTex:
-        m_Texture: {fileID: 0}
+        m_Texture: {fileID: 2800000, guid: bdb5a19a404aa3a4eb95f501af506de8, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
     - _VRV_AtlasTex:
@@ -33,12 +33,21 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _VRV_Bass: 0
     - _VRV_BorderWidth: 0.018
+    - _VRV_CarouselInterval: 15
+    - _VRV_CarouselSlides: 0
+    - _VRV_EffectMode: 0
     - _VRV_FrameGlow: 1.15
+    - _VRV_FrameStyle: 0
     - _VRV_HasAtlasTex: 0
+    - _VRV_NeonIntensity: 1
+    - _VRV_SlotAspect: 1
+    - _VRV_SurfaceAspect: 1
     m_Colors:
     - _BaseColor: {r: 0.04, g: 0.05, b: 0.09, a: 1}
     - _VRV_AtlasST: {r: 1, g: 1, b: 0, a: 0}
     - _VRV_ColorA: {r: 0, g: 0.9, b: 1, a: 1}
     - _VRV_ColorB: {r: 1, g: 0.12, b: 0.68, a: 1}
+    - _VRV_SurfaceColor: {r: 0.05, g: 0.06, b: 0.11, a: 1}
   m_BuildTextureStacks: []

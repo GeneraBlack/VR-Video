@@ -66,6 +66,7 @@ namespace VRVideo
         public const int ACTION_WARN_BONK = 50;
         public const int ACTION_WARN_BAN_THREAT = 51;
         public const int ACTION_STOW_CLIPBOARD = 52;
+        public const int ACTION_CYCLE_WRISTBAND_FIT = 53;
 
         public const int PLAYERS_PER_PAGE = 6;
         public const int BROADCAST_PRESET_COUNT = 6;
@@ -934,6 +935,11 @@ namespace VRVideo
                 StowPortableClipboard();
                 return;
             }
+            if (actionCode == ACTION_CYCLE_WRISTBAND_FIT)
+            {
+                CycleStaffWristbandFit();
+                return;
+            }
             if (actionCode == ACTION_WARN_BONK)
             {
                 TriggerWarningForSelected(1);
@@ -1686,6 +1692,7 @@ namespace VRVideo
 
             if (staffWristband != null)
             {
+                staffWristband.SetStaffRoleLabel(_cachedLocalIsLeadStaff ? "LEAD" : "STAFF");
                 staffWristband.SetWristbandState(_cachedLocalIsStaff && !IsLobbyShutdownActive(), false);
             }
 
@@ -1694,6 +1701,18 @@ namespace VRVideo
                 PlayFeedbackAudio();
                 ShowLocalNotice("Mod Clipboard Stowed (Tap Wristband or M)", 2.5f);
             }
+        }
+
+        public void CycleStaffWristbandFit()
+        {
+            if (IsLobbyShutdownActive() || !IsLocalPlayerStaff() || staffWristband == null)
+            {
+                return;
+            }
+
+            staffWristband.CycleWristbandFitSize();
+            PlayFeedbackAudio();
+            ShowLocalNotice("Wristband Fit: " + staffWristband.GetWristbandFitLabel(), 2.5f);
         }
 
         public void SummonPortableClipboard()
@@ -1737,6 +1756,7 @@ namespace VRVideo
 
             if (staffWristband != null)
             {
+                staffWristband.SetStaffRoleLabel(_cachedLocalIsLeadStaff ? "LEAD" : "STAFF");
                 staffWristband.SetWristbandState(true, true);
             }
 
@@ -1905,6 +1925,7 @@ namespace VRVideo
 
             if (staffWristband != null)
             {
+                staffWristband.SetStaffRoleLabel(_cachedLocalIsLeadStaff ? "LEAD" : "STAFF");
                 staffWristband.SetWristbandState(isStaff, showClip);
             }
 

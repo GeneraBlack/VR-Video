@@ -12,11 +12,22 @@ from pathlib import Path
 from typing import Any
 
 from .branding_atlas import (
+    ALL_BRANDING_SLOTS,
     MAX_SLOT_INPUT_BYTES,
-    VALID_BRANDING_SLOTS,
     BrandingAtlasError,
     compose_branding_atlas,
+    default_branding_studio_config,
+    detect_atlas_media_type,
     normalize_atlas_slot_image,
+    normalize_branding_studio_config,
+    pack_branding_studio,
+)
+from .branding_stinger import (
+    MAX_STINGER_JINGLE_BYTES,
+    BrandStingerError,
+    decode_base64_audio_payload,
+    detect_audio_magic,
+    validate_stinger_jingle,
 )
 from .community import sanitize_text
 from .models import BrandingLayout, utc_now_iso
@@ -69,9 +80,10 @@ class DiskBrandingStore:
     """Shared disk-backed branding studio persistence for Global and World Profile defaults.
 
     Stores:
-      - ``store_dir/meta.json``: layout, venue theme metadata, and slot version hashes
-      - ``store_dir/slots/{logo,poster,banner}.{png|jpg}``: normalized atlas slot images
-      - ``image_path``: rendered 16:9 single poster or 2048x2048 studio atlas JPEG
+      - ``store_dir/meta.json``: layout, venue theme metadata, v2 brandingStudio config, and slot hashes
+      - ``store_dir/slots/{logo,poster,banner,partner1..3,slide1..4}.{png|jpg}``: normalized slot images
+      - ``store_dir/jingle.bin``: optional stinger audio jingle (<= 1 MB)
+      - ``image_path``: rendered 16:9 single poster or 2048x2048 studio atlas (JPEG or RGBA PNG)
     """
 
     def __init__(
@@ -84,10 +96,12 @@ class DiskBrandingStore:
         self.store_dir = store_dir
         self.meta_path = store_dir / "meta.json"
         self.slots_dir = store_dir / "slots"
+        self.jingle_path = store_dir / "jingle.bin"
         self.image_path = image_path
         self.allow_inherit_venue = allow_inherit_venue
         self._image_cache_sig: tuple[int, int] | None = None
         self._image_cache_ver: str = ""
+        self._image_cache_media_type: str = "image/jpeg"
 
     def _default_venue_mode(self) -> str:
         return "" if self.allow_inherit_venue else "default"
@@ -113,9 +127,14 @@ class DiskBrandingStore:
             "venueMode": self._default_venue_mode(),
             "brandColorA": "",
             "brandColorB": "",
+            "brandColorSurface": "",
             "eventTitle": "",
             "eventTicker": "",
+            "brandingStudio": default_branding_studio_config(),
+            "hasCustomStudio": False,
             "slotVersions": {},
+            "jingleMediaType": "",
+            "jingleVersion": "",
             "updatedAt": "",
         }
 
@@ -150,22 +169,38 @@ class DiskBrandingStore:
         except BrandingAtlasError:
             color_b = ""
 
+        try:
+            color_surface = self._normalize_color(str(raw.get("brandColorSurface", "") or ""))
+        except BrandingAtlasError:
+            color_surface = ""
+
         raw_versions = raw.get("slotVersions")
         slot_versions: dict[str, str] = {}
         if isinstance(raw_versions, dict):
-            for k in VALID_BRANDING_SLOTS:
+            for k in ALL_BRANDING_SLOTS:
                 val = raw_versions.get(k)
                 if isinstance(val, str) and val.strip():
                     slot_versions[k] = val.strip()[:32]
+
+        raw_studio = raw.get("brandingStudio")
+        has_custom_studio = bool(raw.get("hasCustomStudio", False)) or isinstance(raw_studio, dict)
+        studio = normalize_branding_studio_config(
+            raw_studio if isinstance(raw_studio, dict) else None
+        )
 
         return {
             "brandingLayout": layout,
             "venueMode": venue_mode,
             "brandColorA": color_a,
             "brandColorB": color_b,
+            "brandColorSurface": color_surface,
             "eventTitle": sanitize_text(str(raw.get("eventTitle", "") or ""), 80),
             "eventTicker": sanitize_text(str(raw.get("eventTicker", "") or ""), 160),
+            "brandingStudio": studio,
+            "hasCustomStudio": has_custom_studio,
             "slotVersions": slot_versions,
+            "jingleMediaType": str(raw.get("jingleMediaType", "") or "").strip(),
+            "jingleVersion": str(raw.get("jingleVersion", "") or "").strip()[:32],
             "updatedAt": str(raw.get("updatedAt", "") or "").strip(),
         }
 
@@ -180,7 +215,7 @@ class DiskBrandingStore:
 
     def _read_existing_slots(self) -> dict[str, bytes]:
         found: dict[str, bytes] = {}
-        for slot_key in VALID_BRANDING_SLOTS:
+        for slot_key in ALL_BRANDING_SLOTS:
             path = self._find_slot_file(slot_key)
             if path is None:
                 continue
@@ -200,7 +235,7 @@ class DiskBrandingStore:
 
         self.slots_dir.mkdir(parents=True, exist_ok=True)
         versions: dict[str, str] = {}
-        for slot_key in VALID_BRANDING_SLOTS:
+        for slot_key in ALL_BRANDING_SLOTS:
             data = slots.get(slot_key)
             if not data:
                 for ext in (".png", ".jpg"):
@@ -218,32 +253,44 @@ class DiskBrandingStore:
     def _invalidate_image_cache(self) -> None:
         self._image_cache_sig = None
         self._image_cache_ver = ""
+        self._image_cache_media_type = "image/jpeg"
 
-    def get_info(self) -> tuple[bool, str]:
-        """Return ``(has_image, short_sha256_version)`` for ``self.image_path``."""
+    def _refresh_image_cache(self) -> tuple[bool, str, str]:
         try:
             st = self.image_path.stat()
             if not self.image_path.is_file() or st.st_size <= 0:
                 self._invalidate_image_cache()
-                return False, ""
+                return False, "", "image/jpeg"
             sig = (st.st_mtime_ns, st.st_size)
             if self._image_cache_sig == sig and self._image_cache_ver:
-                return True, self._image_cache_ver
+                return True, self._image_cache_ver, self._image_cache_media_type
             data = self.image_path.read_bytes()
             ver = hashlib.sha256(data).hexdigest()[:16]
+            media_type = detect_atlas_media_type(data)
             self._image_cache_sig = sig
             self._image_cache_ver = ver
-            return True, ver
+            self._image_cache_media_type = media_type
+            return True, ver, media_type
         except OSError:
             self._invalidate_image_cache()
-            return False, ""
+            return False, "", "image/jpeg"
+
+    def get_info(self) -> tuple[bool, str]:
+        """Return ``(has_image, short_sha256_version)`` for ``self.image_path``."""
+        has_image, ver, _ = self._refresh_image_cache()
+        return has_image, ver
+
+    def get_media_type(self) -> str:
+        """Return ``'image/png'`` or ``'image/jpeg'`` detected from ``self.image_path``."""
+        _, _, media_type = self._refresh_image_cache()
+        return media_type
 
     def get_slot(self, slot_name: str) -> tuple[bytes, str, str] | None:
         """Return ``(bytes, version, media_type)`` for a slot, or ``None`` if absent."""
         slot_key = (slot_name or "").strip().lower()
-        if slot_key not in VALID_BRANDING_SLOTS:
+        if slot_key not in ALL_BRANDING_SLOTS:
             raise BrandingAtlasError(
-                "Branding slot must be 'logo', 'poster', or 'banner'.",
+                f"Branding slot must be one of: {', '.join(ALL_BRANDING_SLOTS)}.",
                 status_code=404,
             )
         path = self._find_slot_file(slot_key)
@@ -260,9 +307,69 @@ class DiskBrandingStore:
         media_type = "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
         return (data, version, media_type)
 
+    def get_all_slots(self) -> dict[str, bytes]:
+        """Return raw bytes for all persisted branding slots."""
+        return self._read_existing_slots()
+
+    def get_jingle(self) -> tuple[bytes, str, str] | None:
+        """Return ``(bytes, version, media_type)`` for optional stinger audio jingle."""
+        if not self.jingle_path.is_file():
+            return None
+        try:
+            data = self.jingle_path.read_bytes()
+        except OSError:
+            return None
+        if not data:
+            return None
+        meta = self._read_meta()
+        version = meta["jingleVersion"] or hashlib.sha256(data).hexdigest()[:16]
+        media_type = meta["jingleMediaType"] or (detect_audio_magic(data) or "audio/mpeg")
+        return (data, version, media_type)
+
+    def save_jingle(
+        self,
+        raw_payload: bytes | str,
+        *,
+        ffprobe_path: str | None = "auto",
+        ffmpeg_path: str | None = "auto",
+    ) -> dict[str, Any]:
+        """Validate and persist optional stinger audio jingle (<= 1 MB, <= 8 s)."""
+        try:
+            if isinstance(raw_payload, str):
+                raw_bytes = decode_base64_audio_payload(
+                    raw_payload, max_bytes=MAX_STINGER_JINGLE_BYTES
+                )
+            elif isinstance(raw_payload, (bytes, bytearray)):
+                raw_bytes = bytes(raw_payload)
+            else:
+                raise BrandingAtlasError("Unsupported audio jingle payload type.", status_code=400)
+            j_data, j_mt, _ = validate_stinger_jingle(
+                raw_bytes, ffprobe_path=ffprobe_path, ffmpeg_path=ffmpeg_path
+            )
+        except BrandStingerError as exc:
+            raise BrandingAtlasError(str(exc), status_code=exc.status_code) from exc
+
+        _atomic_write_bytes(self.jingle_path, j_data, prefix=".tmp-jingle-", suffix=".bin")
+        meta = self._read_meta()
+        meta["jingleMediaType"] = j_mt
+        meta["jingleVersion"] = hashlib.sha256(j_data).hexdigest()[:16]
+        meta["updatedAt"] = utc_now_iso()
+        _atomic_write_json(self.meta_path, meta, prefix=".tmp-meta-")
+        return self.get_state()
+
+    def clear_jingle(self) -> dict[str, Any]:
+        """Remove persisted stinger audio jingle if present."""
+        self.jingle_path.unlink(missing_ok=True)
+        meta = self._read_meta()
+        meta["jingleMediaType"] = ""
+        meta["jingleVersion"] = ""
+        meta["updatedAt"] = utc_now_iso()
+        _atomic_write_json(self.meta_path, meta, prefix=".tmp-meta-")
+        return self.get_state()
+
     def get_state(self) -> dict[str, Any]:
-        """Return compact metadata and slot status for UI and internal APIs."""
-        has_image, version = self.get_info()
+        """Return compact metadata, v2 studio config, packed FX/Extras, and slot status."""
+        has_image, version, media_type = self._refresh_image_cache()
         meta = self._read_meta()
         existing_slots = self._read_existing_slots()
         slot_versions = {
@@ -277,15 +384,33 @@ class DiskBrandingStore:
             if (has_image and meta["brandingLayout"] == "atlas2048")
             else "single"
         )
+        studio = meta["brandingStudio"]
+        fx_packed, extras_packed = pack_branding_studio(
+            studio if meta["hasCustomStudio"] else None
+        )
+
+        has_jingle = self.jingle_path.is_file() and self.jingle_path.stat().st_size > 0
+        jingle_ver = meta["jingleVersion"] if has_jingle else ""
+        jingle_mt = meta["jingleMediaType"] if has_jingle else ""
+
         return {
             "hasIdleBranding": has_image,
             "idleBrandingVersion": version,
             "brandingLayout": layout,
+            "brandingMediaType": media_type if has_image else "image/jpeg",
             "venueMode": meta["venueMode"],
             "brandColorA": meta["brandColorA"],
             "brandColorB": meta["brandColorB"],
+            "brandColorSurface": meta["brandColorSurface"],
             "eventTitle": meta["eventTitle"],
             "eventTicker": meta["eventTicker"],
+            "brandingFxPacked": fx_packed,
+            "brandingExtrasPacked": extras_packed,
+            "brandingStudio": studio,
+            "hasCustomStudio": meta["hasCustomStudio"],
+            "hasStingerJingle": has_jingle,
+            "stingerJingleVersion": jingle_ver,
+            "stingerJingleMediaType": jingle_mt,
             "slots": sorted(existing_slots.keys()),
             "slotVersions": slot_versions,
             "updatedAt": meta["updatedAt"],
@@ -315,26 +440,31 @@ class DiskBrandingStore:
         venue_mode: str | None = None,
         brand_color_a: str | None = None,
         brand_color_b: str | None = None,
+        brand_color_surface: str | None = None,
         event_title: str | None = None,
         event_ticker: str | None = None,
+        branding_studio: dict[str, Any] | None = None,
+        jingle_bytes: bytes | str | None = None,
+        clear_jingle: bool = False,
         ffmpeg_path: str | None = "auto",
+        ffprobe_path: str | None = "auto",
     ) -> dict[str, Any]:
-        """Normalize uploaded slots, merge/clear slots, compose 2048x2048 atlas, and save state."""
+        """Normalize uploaded slots, merge/clear slots & v2 studio, compose 2048x2048 atlas, and save state."""
         clean_clear: set[str] = set()
         for raw_slot in clear_slots or ():
             slot_key = str(raw_slot or "").strip().lower()
-            if slot_key not in VALID_BRANDING_SLOTS:
+            if slot_key not in ALL_BRANDING_SLOTS:
                 raise BrandingAtlasError(
-                    "clearSlots entries must be 'logo', 'poster', or 'banner'.",
+                    f"clearSlots entries must be one of: {', '.join(ALL_BRANDING_SLOTS)}.",
                     status_code=400,
                 )
             clean_clear.add(slot_key)
 
         normalized_updates: dict[str, bytes] = {}
         for slot_key, raw_payload in (slot_updates or {}).items():
-            if slot_key not in VALID_BRANDING_SLOTS:
+            if slot_key not in ALL_BRANDING_SLOTS:
                 raise BrandingAtlasError(
-                    "Atlas slot must be 'logo', 'poster', or 'banner'.",
+                    f"Atlas slot must be one of: {', '.join(ALL_BRANDING_SLOTS)}.",
                     status_code=400,
                 )
             if raw_payload is None:
@@ -361,6 +491,30 @@ class DiskBrandingStore:
                 ffmpeg_path=ffmpeg_path,
             )
 
+        validated_jingle: tuple[bytes, str] | None = None
+        if jingle_bytes is not None and not clear_jingle:
+            try:
+                if isinstance(jingle_bytes, str):
+                    if jingle_bytes.strip():
+                        raw_j = decode_base64_audio_payload(
+                            jingle_bytes, max_bytes=MAX_STINGER_JINGLE_BYTES
+                        )
+                        j_data, j_mt, _ = validate_stinger_jingle(
+                            raw_j, ffprobe_path=ffprobe_path, ffmpeg_path=ffmpeg_path
+                        )
+                        validated_jingle = (j_data, j_mt)
+                elif isinstance(jingle_bytes, (bytes, bytearray)):
+                    raw_j = bytes(jingle_bytes)
+                    if raw_j:
+                        j_data, j_mt, _ = validate_stinger_jingle(
+                            raw_j, ffprobe_path=ffprobe_path, ffmpeg_path=ffmpeg_path
+                        )
+                        validated_jingle = (j_data, j_mt)
+                else:
+                    raise BrandingAtlasError("Audio jingle payload has unsupported type.", status_code=400)
+            except BrandStingerError as exc:
+                raise BrandingAtlasError(str(exc), status_code=exc.status_code) from exc
+
         meta = self._read_meta()
         next_venue_mode = (
             self._normalize_venue(venue_mode)
@@ -377,6 +531,11 @@ class DiskBrandingStore:
             if brand_color_b is not None
             else meta["brandColorB"]
         )
+        next_color_surface = (
+            self._normalize_color(brand_color_surface)
+            if brand_color_surface is not None
+            else meta["brandColorSurface"]
+        )
         next_title = (
             sanitize_text(event_title, 80)
             if event_title is not None
@@ -386,6 +545,12 @@ class DiskBrandingStore:
             sanitize_text(event_ticker, 160)
             if event_ticker is not None
             else meta["eventTicker"]
+        )
+        next_has_custom_studio = meta["hasCustomStudio"] or (branding_studio is not None)
+        next_studio = (
+            normalize_branding_studio_config(branding_studio, base=meta["brandingStudio"])
+            if branding_studio is not None
+            else meta["brandingStudio"]
         )
 
         next_slots = self._read_existing_slots()
@@ -398,22 +563,42 @@ class DiskBrandingStore:
             venue_mode=next_venue_mode or "default",
             brand_color_a=next_color_a,
             brand_color_b=next_color_b,
+            brand_color_surface=next_color_surface,
             event_title=next_title,
             event_ticker=next_ticker,
+            branding_studio=next_studio,
             ffmpeg_path=ffmpeg_path,
         )
         _atomic_write_bytes(self.image_path, atlas_bytes, prefix=".tmp-atlas-", suffix=".jpg")
         self._invalidate_image_cache()
 
         slot_versions = self._write_slots(next_slots)
+
+        jingle_media_type = meta["jingleMediaType"]
+        jingle_version = meta["jingleVersion"]
+        if clear_jingle:
+            self.jingle_path.unlink(missing_ok=True)
+            jingle_media_type = ""
+            jingle_version = ""
+        elif validated_jingle is not None:
+            j_data, j_mt = validated_jingle
+            _atomic_write_bytes(self.jingle_path, j_data, prefix=".tmp-jingle-", suffix=".bin")
+            jingle_media_type = j_mt
+            jingle_version = hashlib.sha256(j_data).hexdigest()[:16]
+
         next_meta = {
             "brandingLayout": "atlas2048",
             "venueMode": next_venue_mode,
             "brandColorA": next_color_a,
             "brandColorB": next_color_b,
+            "brandColorSurface": next_color_surface,
             "eventTitle": next_title,
             "eventTicker": next_ticker,
+            "brandingStudio": next_studio,
+            "hasCustomStudio": next_has_custom_studio,
             "slotVersions": slot_versions,
+            "jingleMediaType": jingle_media_type,
+            "jingleVersion": jingle_version,
             "updatedAt": utc_now_iso(),
         }
         _atomic_write_json(self.meta_path, next_meta, prefix=".tmp-meta-")
@@ -428,11 +613,13 @@ class DiskBrandingStore:
         venue_mode: str | None = None,
         brand_color_a: str | None = None,
         brand_color_b: str | None = None,
+        brand_color_surface: str | None = None,
         event_title: str | None = None,
         event_ticker: str | None = None,
+        branding_studio: dict[str, Any] | None = None,
         ffmpeg_path: str | None = "auto",
     ) -> dict[str, Any]:
-        """Update theme metadata and automatically recompose atlas2048 if active or slots exist."""
+        """Update theme & studio metadata and automatically recompose atlas2048 if active or slots exist."""
         meta = self._read_meta()
         next_venue_mode = (
             self._normalize_venue(venue_mode)
@@ -449,6 +636,11 @@ class DiskBrandingStore:
             if brand_color_b is not None
             else meta["brandColorB"]
         )
+        next_color_surface = (
+            self._normalize_color(brand_color_surface)
+            if brand_color_surface is not None
+            else meta["brandColorSurface"]
+        )
         next_title = (
             sanitize_text(event_title, 80)
             if event_title is not None
@@ -458,6 +650,12 @@ class DiskBrandingStore:
             sanitize_text(event_ticker, 160)
             if event_ticker is not None
             else meta["eventTicker"]
+        )
+        next_has_custom_studio = meta["hasCustomStudio"] or (branding_studio is not None)
+        next_studio = (
+            normalize_branding_studio_config(branding_studio, base=meta["brandingStudio"])
+            if branding_studio is not None
+            else meta["brandingStudio"]
         )
 
         existing_slots = self._read_existing_slots()
@@ -475,8 +673,10 @@ class DiskBrandingStore:
                 venue_mode=next_venue_mode or "default",
                 brand_color_a=next_color_a,
                 brand_color_b=next_color_b,
+                brand_color_surface=next_color_surface,
                 event_title=next_title,
                 event_ticker=next_ticker,
+                branding_studio=next_studio,
                 ffmpeg_path=ffmpeg_path,
             )
             _atomic_write_bytes(self.image_path, atlas_bytes, prefix=".tmp-atlas-", suffix=".jpg")
@@ -491,16 +691,21 @@ class DiskBrandingStore:
             "venueMode": next_venue_mode,
             "brandColorA": next_color_a,
             "brandColorB": next_color_b,
+            "brandColorSurface": next_color_surface,
             "eventTitle": next_title,
             "eventTicker": next_ticker,
+            "brandingStudio": next_studio,
+            "hasCustomStudio": next_has_custom_studio,
             "slotVersions": slot_versions,
+            "jingleMediaType": meta["jingleMediaType"],
+            "jingleVersion": meta["jingleVersion"],
             "updatedAt": utc_now_iso(),
         }
         _atomic_write_json(self.meta_path, next_meta, prefix=".tmp-meta-")
         return self.get_state()
 
     def clear_all(self, *, keep_theme: bool = False) -> dict[str, Any]:
-        """Remove ``idle-branding.jpg`` and ``slots/``, resetting ``meta.json``."""
+        """Remove ``idle-branding.jpg`` and ``slots/``, resetting ``meta.json`` (and jingle if full reset)."""
         try:
             self.image_path.unlink(missing_ok=True)
         except OSError:
@@ -515,6 +720,7 @@ class DiskBrandingStore:
             meta["slotVersions"] = {}
             meta["updatedAt"] = utc_now_iso()
         else:
+            self.jingle_path.unlink(missing_ok=True)
             meta = self._default_meta()
             meta["updatedAt"] = utc_now_iso()
         _atomic_write_json(self.meta_path, meta, prefix=".tmp-meta-")

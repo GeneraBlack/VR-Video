@@ -50,6 +50,9 @@ function submitHostUnlock(pinValue) {
         if (typeof renderStageMonitorBar === "function") renderStageMonitorBar();
         if (typeof renderProgramMixerState === "function") renderProgramMixerState();
         if (typeof startStageMonitorTicker === "function") startStageMonitorTicker();
+        if (activeHostSubTab === "branding" && enableRoomBrandKits && typeof loadBrandKits === "function") {
+          loadBrandKits({ silent: true });
+        }
         if (activeHostSubTab === "mixer" && programMixerAvailable && typeof loadMixerStatus === "function") {
           loadMixerStatus({ silent: true });
         }
@@ -227,6 +230,9 @@ function submitRoomPin() {
         if (typeof renderStageMonitorBar === "function") renderStageMonitorBar();
         if (typeof renderProgramMixerState === "function") renderProgramMixerState();
         if (typeof startStageMonitorTicker === "function") startStageMonitorTicker();
+        if (activeHostSubTab === "branding" && enableRoomBrandKits && typeof loadBrandKits === "function") {
+          loadBrandKits({ silent: true });
+        }
         if (activeHostSubTab === "mixer" && programMixerAvailable && typeof loadMixerStatus === "function") {
           loadMixerStatus({ silent: true });
         }
@@ -931,9 +937,16 @@ function translateVenueMode(mode) {
 }
 
 function getStudioSlotHint(slot) {
-  if (slot === "logo") return t("studioSlotLogoHint");
+  if (slot === "logo" || slot === "partner1" || slot === "partner2" || slot === "partner3") {
+    return t("studioSlotLogoHint");
+  }
   if (slot === "banner") return t("studioSlotBannerHint");
   return t("studioSlotPosterHint");
+}
+
+function slotKeyToPascal(slot) {
+  var s = String(slot || "poster");
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function getStudioSlotEls(slot) {
@@ -955,34 +968,978 @@ function getStudioSlotEls(slot) {
       clearBtn: studioClearBannerBtn
     };
   }
+  if (slot === "poster") {
+    return {
+      tile: studioTilePoster,
+      img: studioPreviewPoster,
+      empty: studioEmptyPoster,
+      file: studioFilePoster,
+      clearBtn: studioClearPosterBtn
+    };
+  }
+  var p = slotKeyToPascal(slot);
   return {
-    tile: studioTilePoster,
-    img: studioPreviewPoster,
-    empty: studioEmptyPoster,
-    file: studioFilePoster,
-    clearBtn: studioClearPosterBtn
+    tile: typeof document !== "undefined" ? document.getElementById("studioTile" + p) : null,
+    img: typeof document !== "undefined" ? document.getElementById("studioPreview" + p) : null,
+    empty: typeof document !== "undefined" ? document.getElementById("studioEmpty" + p) : null,
+    file: typeof document !== "undefined" ? document.getElementById("studioFile" + p) : null,
+    clearBtn: typeof document !== "undefined" ? document.getElementById("studioClear" + p + "Btn") : null
   };
 }
 
 function hasStudioImageChanges() {
-  for (var i = 0; i < STUDIO_SLOTS.length; i++) {
-    var s = STUDIO_SLOTS[i];
+  for (var i = 0; i < STUDIO_ALL_SLOTS.length; i++) {
+    var s = STUDIO_ALL_SLOTS[i];
     if (studioPendingSlots[s] || studioClearedSlots[s]) return true;
   }
   return false;
 }
 
 function resetStudioSlotDrafts() {
-  studioPendingSlots = { logo: "", poster: "", banner: "" };
-  studioPendingDataUrls = { logo: "", poster: "", banner: "" };
-  studioClearedSlots = { logo: false, poster: false, banner: false };
-  studioSlotBroken = { logo: false, poster: false, banner: false };
-  for (var i = 0; i < STUDIO_SLOTS.length; i++) {
-    var els = getStudioSlotEls(STUDIO_SLOTS[i]);
+  studioPendingSlots = {};
+  studioPendingDataUrls = {};
+  studioClearedSlots = {};
+  studioSlotBroken = {};
+  for (var i = 0; i < STUDIO_ALL_SLOTS.length; i++) {
+    var sk = STUDIO_ALL_SLOTS[i];
+    studioPendingSlots[sk] = "";
+    studioPendingDataUrls[sk] = "";
+    studioClearedSlots[sk] = false;
+    studioSlotBroken[sk] = false;
+    var els = getStudioSlotEls(sk);
     if (els.file) {
       try { els.file.value = ""; } catch (_e) {}
     }
   }
+}
+
+// ---- White-Label Web-Remote Theme Engine ----
+function parseHexColorRgb(hex) {
+  var h = normalizeHexColor(hex);
+  if (!h) return null;
+  return {
+    r: parseInt(h.slice(1, 3), 16),
+    g: parseInt(h.slice(3, 5), 16),
+    b: parseInt(h.slice(5, 7), 16)
+  };
+}
+
+function rgbChannelToLinear(c) {
+  var v = Math.max(0, Math.min(255, Number(c) || 0)) / 255;
+  return v <= 0.03928 ? (v / 12.92) : Math.pow((v + 0.055) / 1.055, 2.4);
+}
+
+function calcRelativeLuminance(rgb) {
+  if (!rgb) return 0;
+  return 0.2126 * rgbChannelToLinear(rgb.r)
+    + 0.7152 * rgbChannelToLinear(rgb.g)
+    + 0.0722 * rgbChannelToLinear(rgb.b);
+}
+
+function mixRgbColor(rgbA, rgbB, tRatio) {
+  var k = Math.max(0, Math.min(1, Number(tRatio) || 0));
+  return {
+    r: Math.round(rgbA.r + (rgbB.r - rgbA.r) * k),
+    g: Math.round(rgbA.g + (rgbB.g - rgbA.g) * k),
+    b: Math.round(rgbA.b + (rgbB.b - rgbA.b) * k)
+  };
+}
+
+function rgbToHexStr(rgb) {
+  function hex2(n) {
+    var s = Math.max(0, Math.min(255, Math.round(Number(n) || 0))).toString(16);
+    return s.length < 2 ? ("0" + s) : s;
+  }
+  return "#" + hex2(rgb.r) + hex2(rgb.g) + hex2(rgb.b);
+}
+
+function rgbToCssRgba(rgb, alpha) {
+  return "rgba(" + rgb.r + ", " + rgb.g + ", " + rgb.b + ", " + String(alpha) + ")";
+}
+
+function guardAccentFillRgb(rgb) {
+  var cur = { r: rgb.r, g: rgb.g, b: rgb.b };
+  var white = { r: 255, g: 255, b: 255 };
+  var slate = { r: 15, g: 23, b: 42 };
+  for (var i = 0; i < 6; i++) {
+    var lum = calcRelativeLuminance(cur);
+    if (lum < 0.16) {
+      cur = mixRgbColor(cur, white, 0.24);
+    } else if (lum > 0.52) {
+      cur = mixRgbColor(cur, slate, 0.24);
+    } else {
+      break;
+    }
+  }
+  return cur;
+}
+
+function guardAccentTextRgb(rgb) {
+  var cur = { r: rgb.r, g: rgb.g, b: rgb.b };
+  var white = { r: 255, g: 255, b: 255 };
+  for (var i = 0; i < 7; i++) {
+    if (calcRelativeLuminance(cur) >= 0.44) break;
+    cur = mixRgbColor(cur, white, 0.28);
+  }
+  return cur;
+}
+
+function clearWhiteLabelCssVars() {
+  var rootStyle = (typeof document !== "undefined" && document && document.documentElement && document.documentElement.style)
+    ? document.documentElement.style
+    : null;
+  var props = [
+    "--accent", "--accent-hover", "--accent-text", "--accent-soft",
+    "--border-focus", "--bg-glow-top", "--bg-glow-right", "--brand-b"
+  ];
+  if (rootStyle && typeof rootStyle.removeProperty === "function") {
+    for (var i = 0; i < props.length; i++) {
+      rootStyle.removeProperty(props[i]);
+    }
+  }
+  if (typeof document !== "undefined" && document && document.body && document.body.classList) {
+    document.body.classList.remove("is-white-label");
+  }
+}
+
+function applyWhiteLabelTheme(state) {
+  var hasObj = Boolean(state && typeof state === "object");
+  var bMode = hasObj ? normalizeBrandingMode(state.brandingMode) : "global";
+  if (!hasObj || bMode === "none") {
+    clearWhiteLabelCssVars();
+    whiteLabelLogoUrl = "";
+    whiteLabelLogoBroken = false;
+    if (heroBrandLogoImg) {
+      setPreviewImgSrc(heroBrandLogoImg, "");
+      heroBrandLogoImg.classList.add("hidden");
+    }
+    if (heroBrandSvg) heroBrandSvg.classList.remove("hidden");
+    if (heroBrandMark && heroBrandMark.classList) heroBrandMark.classList.remove("has-brand-logo");
+    if (heroEventTitlePill) {
+      heroEventTitlePill.textContent = "";
+      heroEventTitlePill.classList.add("hidden");
+    }
+    return;
+  }
+
+  var colA = normalizeHexColor(state.brandColorA);
+  var colB = normalizeHexColor(state.brandColorB);
+  var rootStyle = (typeof document !== "undefined" && document && document.documentElement && document.documentElement.style)
+    ? document.documentElement.style
+    : null;
+  if (colA || colB) {
+    var effA = colA || colB;
+    var effB = colB || colA;
+    var rgbA = parseHexColorRgb(effA);
+    var rgbB = parseHexColorRgb(effB);
+    if (rgbA && rgbB) {
+      var fillRgb = guardAccentFillRgb(rgbA);
+      var hoverRgb = mixRgbColor(fillRgb, { r: 10, g: 14, b: 23 }, 0.2);
+      var textRgb = guardAccentTextRgb(rgbA);
+      if (rootStyle && typeof rootStyle.setProperty === "function") {
+        rootStyle.setProperty("--accent", rgbToHexStr(fillRgb));
+        rootStyle.setProperty("--accent-hover", rgbToHexStr(hoverRgb));
+        rootStyle.setProperty("--accent-text", rgbToHexStr(textRgb));
+        rootStyle.setProperty("--accent-soft", rgbToCssRgba(rgbA, 0.16));
+        rootStyle.setProperty("--border-focus", rgbToCssRgba(textRgb, 0.68));
+        rootStyle.setProperty("--bg-glow-top", rgbToCssRgba(rgbA, 0.18));
+        rootStyle.setProperty("--bg-glow-right", rgbToCssRgba(rgbB, 0.13));
+        rootStyle.setProperty("--brand-b", effB);
+      }
+      if (typeof document !== "undefined" && document && document.body && document.body.classList) {
+        document.body.classList.add("is-white-label");
+      }
+    }
+  } else {
+    clearWhiteLabelCssVars();
+  }
+
+  var bLayout = normalizeBrandingLayout(state.brandingLayout);
+  var bVer = String(state.brandingVersion || "").trim();
+  var roomId = getSelectedRoom();
+  var nextLogo = (bMode === "custom" && bLayout === "atlas2048" && bVer)
+    ? ("/api/v1/rooms/" + roomId + "/branding/slot/logo?v=" + encodeURIComponent(bVer))
+    : "";
+  if (nextLogo !== whiteLabelLogoUrl) {
+    whiteLabelLogoUrl = nextLogo;
+    whiteLabelLogoBroken = false;
+  }
+  var showLogo = Boolean(nextLogo && !whiteLabelLogoBroken);
+  if (heroBrandLogoImg) {
+    if (showLogo) {
+      setPreviewImgSrc(heroBrandLogoImg, nextLogo);
+      heroBrandLogoImg.classList.remove("hidden");
+    } else {
+      setPreviewImgSrc(heroBrandLogoImg, "");
+      heroBrandLogoImg.classList.add("hidden");
+    }
+  }
+  if (heroBrandSvg) heroBrandSvg.classList.toggle("hidden", showLogo);
+  if (heroBrandMark && heroBrandMark.classList) {
+    heroBrandMark.classList.toggle("has-brand-logo", showLogo);
+  }
+
+  var evTitle = String(state.eventTitle || "").trim().slice(0, 80);
+  if (heroEventTitlePill) {
+    if (evTitle) {
+      heroEventTitlePill.textContent = evTitle;
+      heroEventTitlePill.classList.remove("hidden");
+    } else {
+      heroEventTitlePill.textContent = "";
+      heroEventTitlePill.classList.add("hidden");
+    }
+  }
+}
+
+if (heroBrandLogoImg) {
+  heroBrandLogoImg.addEventListener("error", function () {
+    whiteLabelLogoBroken = true;
+    setPreviewImgSrc(heroBrandLogoImg, "");
+    heroBrandLogoImg.classList.add("hidden");
+    if (heroBrandSvg) heroBrandSvg.classList.remove("hidden");
+    if (heroBrandMark && heroBrandMark.classList) heroBrandMark.classList.remove("has-brand-logo");
+  });
+}
+
+// ---- Branding Studio v2 State Helpers ----
+var lastHydratedV2Version = "";
+var lastHydratedV2StateRef = null;
+var studioV2Dirty = false;
+
+function defaultSlotTransformObj(slot) {
+  var isLogo = slot === "logo";
+  return {
+    fit: "contain",
+    zoom: 1.0,
+    offsetX: 0.0,
+    offsetY: 0.0,
+    padding: isLogo ? 36 : 0,
+    autoTrim: isLogo
+  };
+}
+
+function makeDefaultStudioV2Config() {
+  return {
+    fontStyle: "modern",
+    frameStyle: "neon",
+    logoBgMode: "studio",
+    posterMode: "image",
+    bannerMode: "image",
+    slotTransforms: {
+      logo: defaultSlotTransformObj("logo"),
+      poster: defaultSlotTransformObj("poster"),
+      banner: defaultSlotTransformObj("banner")
+    },
+    boardConfig: {
+      lineupHeading: "",
+      lineup: [],
+      rulesHeading: "",
+      rulesLines: [],
+      qrUrl: "",
+      qrLabel: "",
+      partnersHeading: "",
+      carouselSources: ["poster", "lineup", "info_qr", "auto"]
+    },
+    atmosphere: {
+      signageEffect: "static",
+      roomBrightnessPct: 127,
+      neonIntensityPct: 127,
+      fogDensityPct: 127,
+      goboEnabled: false,
+      goboRotate: false
+    },
+    sceneLayerMask: 0,
+    sceneLayerOverrideMask: 0,
+    carouselSlides: 0,
+    carouselIntervalSec: 15,
+    welcomeBannerEnabled: false,
+    brandDropKind: "confetti",
+    photoWallTileCount: 3
+  };
+}
+
+function resetStudioV2Defaults() {
+  studioV2Config = makeDefaultStudioV2Config();
+  studioActiveTransformSlot = "logo";
+  studioV2Dirty = false;
+  lastHydratedV2Version = "";
+  lastHydratedV2StateRef = null;
+}
+
+function clampStudioNum(val, minV, maxV, fallback) {
+  var n = Number(val);
+  if (!isFinite(n)) return fallback;
+  return Math.max(minV, Math.min(maxV, n));
+}
+
+function clampStudioAtmoPct(val) {
+  var n = Number(val);
+  if (!isFinite(n) || Math.round(n) === 127) return 127;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+function normalizeSlotTransformObj(raw, slot) {
+  var def = defaultSlotTransformObj(slot);
+  var src = (raw && typeof raw === "object") ? raw : {};
+  var fitRaw = String(src.fit || "").toLowerCase().trim();
+  var fit = (fitRaw === "cover" || fitRaw === "blur_backdrop") ? fitRaw : "contain";
+  return {
+    fit: fit,
+    zoom: clampStudioNum(src.zoom, 0.6, 1.5, def.zoom),
+    offsetX: clampStudioNum(src.offsetX, -0.5, 0.5, def.offsetX),
+    offsetY: clampStudioNum(src.offsetY, -0.5, 0.5, def.offsetY),
+    padding: Math.round(clampStudioNum(src.padding, 0, 120, def.padding)),
+    autoTrim: src.autoTrim !== undefined ? Boolean(src.autoTrim) : def.autoTrim
+  };
+}
+
+function normalizeStudioV2Config(raw) {
+  var def = makeDefaultStudioV2Config();
+  var src = (raw && typeof raw === "object") ? raw : {};
+  var rawTx = (src.slotTransforms && typeof src.slotTransforms === "object") ? src.slotTransforms : {};
+  var rawBoard = (src.boardConfig && typeof src.boardConfig === "object") ? src.boardConfig : {};
+  var rawAtmo = (src.atmosphere && typeof src.atmosphere === "object") ? src.atmosphere : {};
+
+  var fontRaw = String(src.fontStyle || "").toLowerCase().trim();
+  var fontStyle = (fontRaw === "cyber" || fontRaw === "lounge" || fontRaw === "bold") ? fontRaw : "modern";
+  var frameRaw = String(src.frameStyle || "").toLowerCase().trim();
+  var frameStyle = (frameRaw === "minimal" || frameRaw === "none") ? frameRaw : "neon";
+  var bgRaw = String(src.logoBgMode || "").toLowerCase().trim();
+  var logoBgMode = (bgRaw === "transparent" || bgRaw === "solid_dark" || bgRaw === "color_glow") ? bgRaw : "studio";
+  var posterRaw = String(src.posterMode || "").toLowerCase().trim();
+  var posterMode = (posterRaw === "lineup" || posterRaw === "info_qr" || posterRaw === "hybrid_qr" || posterRaw === "carousel")
+    ? posterRaw
+    : "image";
+  var bannerRaw = String(src.bannerMode || "").toLowerCase().trim();
+  var bannerMode = (bannerRaw === "auto_stage" || bannerRaw === "partners") ? bannerRaw : "image";
+  var fxRaw = String(rawAtmo.signageEffect || "").toLowerCase().trim();
+  var signageEffect = (fxRaw === "pulse" || fxRaw === "scanline" || fxRaw === "sweep" || fxRaw === "audiolink")
+    ? fxRaw
+    : "static";
+  var dropRaw = String(src.brandDropKind || "").toLowerCase().trim();
+  var brandDropKind = (dropRaw === "spark" || dropRaw === "burst") ? dropRaw : "confetti";
+
+  var rawLineup = Array.isArray(rawBoard.lineup)
+    ? rawBoard.lineup
+    : (Array.isArray(rawBoard.lineupEntries) ? rawBoard.lineupEntries : []);
+  var lineup = [];
+  for (var li = 0; li < rawLineup.length && lineup.length < 8; li++) {
+    var row = rawLineup[li];
+    if (!row || typeof row !== "object") continue;
+    lineup.push({
+      time: String(row.time || "").slice(0, 24),
+      act: String(row.act || "").slice(0, 64),
+      active: Boolean(row.active)
+    });
+  }
+
+  var rawRules = Array.isArray(rawBoard.rulesLines) ? rawBoard.rulesLines : [];
+  var rulesLines = [];
+  for (var ri = 0; ri < rawRules.length && rulesLines.length < 6; ri++) {
+    var line = String(rawRules[ri] || "").trim().slice(0, 96);
+    if (line) rulesLines.push(line);
+  }
+
+  var rawSources = Array.isArray(rawBoard.carouselSources)
+    ? rawBoard.carouselSources
+    : (Array.isArray(src.carouselSlides) ? src.carouselSlides : def.boardConfig.carouselSources);
+  var carouselSources = [];
+  for (var ci = 0; ci < 4; ci++) {
+    var sv = String((rawSources && rawSources[ci]) || def.boardConfig.carouselSources[ci] || "auto").toLowerCase().trim();
+    if (!sv) sv = "auto";
+    carouselSources.push(sv);
+  }
+
+  var rawIntv = Number(src.carouselIntervalSec);
+  var carouselIntervalSec = (rawIntv === 10 || rawIntv === 20 || rawIntv === 30) ? rawIntv : 15;
+  var rawSlidesCount = Array.isArray(src.carouselSlides) ? src.carouselSlides.length : Number(src.carouselSlides);
+  var carouselSlides = (rawSlidesCount === 2 || rawSlidesCount === 3 || rawSlidesCount === 4) ? rawSlidesCount : 0;
+  var rawTiles = Number(src.photoWallTileCount);
+  var photoWallTileCount = (rawTiles === 2 || rawTiles === 4 || rawTiles === 5) ? rawTiles : 3;
+
+  return {
+    fontStyle: fontStyle,
+    frameStyle: frameStyle,
+    logoBgMode: logoBgMode,
+    posterMode: posterMode,
+    bannerMode: bannerMode,
+    slotTransforms: {
+      logo: normalizeSlotTransformObj(rawTx.logo, "logo"),
+      poster: normalizeSlotTransformObj(rawTx.poster, "poster"),
+      banner: normalizeSlotTransformObj(rawTx.banner, "banner")
+    },
+    boardConfig: {
+      lineupHeading: String(rawBoard.lineupHeading || "").slice(0, 48),
+      lineup: lineup,
+      rulesHeading: String(rawBoard.rulesHeading || "").slice(0, 48),
+      rulesLines: rulesLines,
+      qrUrl: String(rawBoard.qrUrl || "").slice(0, 300),
+      qrLabel: String(rawBoard.qrLabel || "").slice(0, 48),
+      partnersHeading: String(rawBoard.partnersHeading || "").slice(0, 48),
+      carouselSources: carouselSources
+    },
+    atmosphere: {
+      signageEffect: signageEffect,
+      roomBrightnessPct: clampStudioAtmoPct(rawAtmo.roomBrightnessPct),
+      neonIntensityPct: clampStudioAtmoPct(rawAtmo.neonIntensityPct),
+      fogDensityPct: clampStudioAtmoPct(rawAtmo.fogDensityPct),
+      goboEnabled: Boolean(rawAtmo.goboEnabled),
+      goboRotate: Boolean(rawAtmo.goboRotate)
+    },
+    sceneLayerMask: Math.max(0, Math.min(255, Math.round(Number(src.sceneLayerMask) || 0))),
+    sceneLayerOverrideMask: Math.max(0, Math.min(255, Math.round(Number(src.sceneLayerOverrideMask) || 0))),
+    carouselSlides: carouselSlides,
+    carouselIntervalSec: carouselIntervalSec,
+    welcomeBannerEnabled: Boolean(src.welcomeBannerEnabled),
+    brandDropKind: brandDropKind,
+    photoWallTileCount: photoWallTileCount
+  };
+}
+
+function hydrateStudioV2FromRoomState(data) {
+  if (!data || typeof data !== "object") return;
+  if (roomBrandingVersion !== lastHydratedV2Version) {
+    lastHydratedV2Version = roomBrandingVersion;
+    for (var bi = 0; bi < STUDIO_ALL_SLOTS.length; bi++) {
+      studioSlotBroken[STUDIO_ALL_SLOTS[bi]] = false;
+    }
+  }
+  if (typeof data.brandingMediaType === "string" && data.brandingMediaType) {
+    roomBrandingMediaType = data.brandingMediaType;
+  }
+  if (typeof data.hasStingerJingle === "boolean") {
+    roomHasStingerJingle = data.hasStingerJingle;
+  }
+  if (typeof data.brandDropSeq === "number" && isFinite(data.brandDropSeq)) {
+    roomBrandDropSeq = Math.max(0, Math.floor(data.brandDropSeq));
+  }
+  if (typeof data.brandDropKind === "string" && data.brandDropKind) {
+    var dk = data.brandDropKind.toLowerCase().trim();
+    if (dk === "confetti" || dk === "spark" || dk === "burst") roomBrandDropKind = dk;
+  }
+  if (Array.isArray(data.sceneLayerLabels)) {
+    roomSceneLayerLabels = data.sceneLayerLabels.slice(0, 8);
+  }
+  if (data !== lastHydratedV2StateRef && !studioThemeTouched) {
+    lastHydratedV2StateRef = data;
+    if (data.brandColorSurface !== undefined) {
+      studioBrandColorSurface = normalizeHexColor(data.brandColorSurface);
+    }
+    if (data.brandingStudio && typeof data.brandingStudio === "object") {
+      studioV2Config = normalizeStudioV2Config(data.brandingStudio);
+    }
+    studioV2Dirty = false;
+  }
+}
+
+function getEffectiveSceneLayerLabels() {
+  var out = [];
+  for (var i = 0; i < 8; i++) {
+    var lbl = String((roomSceneLayerLabels && roomSceneLayerLabels[i]) || (configSceneLayerLabels && configSceneLayerLabels[i]) || "").trim();
+    out.push(lbl || t("studioLayerDefaultName", { n: i + 1 }));
+  }
+  return out;
+}
+
+function renderStudioLineupRows() {
+  if (!studioLineupRows) return;
+  clearNode(studioLineupRows);
+  var enabled = roomsEnabled && !roomShutdown && roomBrandingEnabled && !roomBrandingBusy;
+  var rows = (studioV2Config.boardConfig && Array.isArray(studioV2Config.boardConfig.lineup))
+    ? studioV2Config.boardConfig.lineup
+    : [];
+  for (var i = 0; i < rows.length; i++) {
+    (function (idx, entry) {
+      var rowEl = document.createElement("div");
+      rowEl.className = "studio-lineup-row";
+
+      var timeIn = document.createElement("input");
+      timeIn.type = "text";
+      timeIn.maxLength = 16;
+      timeIn.value = String(entry.time || "");
+      timeIn.placeholder = t("studioLineupTimePlaceholder");
+      timeIn.disabled = !enabled;
+      timeIn.addEventListener("input", function () {
+        studioThemeTouched = true;
+        studioV2Dirty = true;
+        entry.time = String(timeIn.value || "").slice(0, 16);
+      });
+      rowEl.appendChild(timeIn);
+
+      var actIn = document.createElement("input");
+      actIn.type = "text";
+      actIn.maxLength = 48;
+      actIn.value = String(entry.act || "");
+      actIn.placeholder = t("studioLineupActPlaceholder");
+      actIn.disabled = !enabled;
+      actIn.addEventListener("input", function () {
+        studioThemeTouched = true;
+        studioV2Dirty = true;
+        entry.act = String(actIn.value || "").slice(0, 48);
+      });
+      rowEl.appendChild(actIn);
+
+      var actLbl = document.createElement("label");
+      actLbl.className = "studio-lineup-active-lbl";
+      actLbl.title = t("studioLineupActiveTitle");
+      var actChk = document.createElement("input");
+      actChk.type = "checkbox";
+      actChk.checked = Boolean(entry.active);
+      actChk.disabled = !enabled;
+      actChk.addEventListener("change", function () {
+        studioThemeTouched = true;
+        studioV2Dirty = true;
+        for (var k = 0; k < rows.length; k++) {
+          rows[k].active = (k === idx) ? Boolean(actChk.checked) : false;
+        }
+        renderStudioLineupRows();
+      });
+      actLbl.appendChild(actChk);
+      rowEl.appendChild(actLbl);
+
+      var delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "sec danger sm queue-act-btn";
+      delBtn.textContent = "\u2715";
+      delBtn.disabled = !enabled;
+      delBtn.addEventListener("click", function () {
+        studioThemeTouched = true;
+        studioV2Dirty = true;
+        rows.splice(idx, 1);
+        renderStudioLineupRows();
+      });
+      rowEl.appendChild(delBtn);
+
+      studioLineupRows.appendChild(rowEl);
+    })(i, rows[i]);
+  }
+  if (studioLineupAddBtn) {
+    studioLineupAddBtn.disabled = !enabled || rows.length >= 8;
+  }
+}
+
+function renderStudioSceneLayerChips() {
+  if (!studioSceneLayerChips) return;
+  clearNode(studioSceneLayerChips);
+  var enabled = roomsEnabled && !roomShutdown && roomBrandingEnabled && !roomBrandingBusy;
+  var labels = getEffectiveSceneLayerLabels();
+  var mask = studioV2Config.sceneLayerMask || 0;
+  var ovMask = studioV2Config.sceneLayerOverrideMask || 0;
+  for (var i = 0; i < 8; i++) {
+    (function (idx, name) {
+      var bit = 1 << idx;
+      var isOv = Boolean(ovMask & bit);
+      var isOn = Boolean(mask & bit);
+      var stateText = !isOv
+        ? t("studioLayerStateInherit")
+        : (isOn ? t("studioLayerStateOn") : t("studioLayerStateOff"));
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip studio-layer-chip" + (isOv ? (isOn ? " is-layer-on" : " is-layer-off") : "");
+      btn.setAttribute("data-scene-layer", String(idx));
+      btn.disabled = !enabled;
+
+      var nameSpan = document.createElement("span");
+      nameSpan.textContent = name;
+      btn.appendChild(nameSpan);
+
+      var stateSpan = document.createElement("span");
+      stateSpan.className = "studio-layer-state";
+      stateSpan.textContent = stateText;
+      btn.appendChild(stateSpan);
+
+      btn.addEventListener("click", function () {
+        studioThemeTouched = true;
+        var curOv = Boolean(studioV2Config.sceneLayerOverrideMask & bit);
+        var curOn = Boolean(studioV2Config.sceneLayerMask & bit);
+        if (!curOv) {
+          studioV2Config.sceneLayerOverrideMask |= bit;
+          studioV2Config.sceneLayerMask |= bit;
+        } else if (curOn) {
+          studioV2Config.sceneLayerMask &= (~bit & 0xFF);
+        } else {
+          studioV2Config.sceneLayerOverrideMask &= (~bit & 0xFF);
+          studioV2Config.sceneLayerMask &= (~bit & 0xFF);
+        }
+        renderStudioSceneLayerChips();
+      });
+      studioSceneLayerChips.appendChild(btn);
+    })(i, labels[i]);
+  }
+}
+
+function renderBrandKitsSelect() {
+  if (studioBrandKitsDetails) {
+    studioBrandKitsDetails.classList.toggle("hidden", !enableRoomBrandKits);
+  }
+  if (studioKitsCountPill) {
+    studioKitsCountPill.textContent = String(studioBrandKits.length);
+  }
+  if (!studioBrandKitSelect) return;
+  var prev = String(studioBrandKitSelect.value || "");
+  clearNode(studioBrandKitSelect);
+  var opt0 = document.createElement("option");
+  opt0.value = "";
+  opt0.textContent = t("studioBrandKitSelectPlaceholder");
+  studioBrandKitSelect.appendChild(opt0);
+  for (var i = 0; i < studioBrandKits.length; i++) {
+    var kit = studioBrandKits[i];
+    if (!kit || !kit.id) continue;
+    var opt = document.createElement("option");
+    opt.value = String(kit.id);
+    var suffix = kit.venueMode && kit.venueMode !== "default" ? (" [" + translateVenueMode(kit.venueMode) + "]") : "";
+    opt.textContent = String(kit.name || kit.id) + suffix;
+    studioBrandKitSelect.appendChild(opt);
+  }
+  if (prev) studioBrandKitSelect.value = prev;
+}
+
+function renderStudioV2Controls(enabled, mode, layout, roomId) {
+  var cfg = studioV2Config;
+  var dis = !enabled || roomBrandingBusy;
+
+  // Live Actions: Brand-Drop & HD Intro Stinger
+  if (studioBrandDropKindSelect) {
+    if (!document.activeElement || document.activeElement !== studioBrandDropKindSelect) {
+      studioBrandDropKindSelect.value = cfg.brandDropKind || roomBrandDropKind || "confetti";
+    }
+    studioBrandDropKindSelect.disabled = dis;
+  }
+  if (studioBrandDropBtn) {
+    studioBrandDropBtn.disabled = dis;
+    if (!roomBrandingBusy) studioBrandDropBtn.textContent = t("studioBrandDropBtn");
+  }
+  if (studioStingerControlsWrap) {
+    studioStingerControlsWrap.classList.toggle("hidden", !enableBrandStinger);
+  }
+  if (studioPlayStingerBtn) {
+    studioPlayStingerBtn.disabled = dis;
+    if (!roomBrandingBusy) studioPlayStingerBtn.textContent = t("studioPlayStingerBtn");
+  }
+  if (studioStingerUploadBtn) {
+    studioStingerUploadBtn.disabled = dis;
+    if (!roomBrandingBusy) studioStingerUploadBtn.textContent = t("studioStingerUploadBtn");
+  }
+  if (studioStingerClearBtn) {
+    studioStingerClearBtn.classList.toggle("hidden", !roomHasStingerJingle);
+    studioStingerClearBtn.disabled = dis;
+  }
+  if (studioStingerJingleBadge) {
+    studioStingerJingleBadge.classList.toggle("hidden", !roomHasStingerJingle);
+  }
+
+  // Brand-Kits controls
+  renderBrandKitsSelect();
+  var hasKitSel = Boolean(studioBrandKitSelect && studioBrandKitSelect.value);
+  if (studioBrandKitSelect) studioBrandKitSelect.disabled = dis;
+  if (studioKitApplyBtn) {
+    studioKitApplyBtn.disabled = dis || !hasKitSel;
+    if (!roomBrandingBusy) studioKitApplyBtn.textContent = t("studioKitApplyBtn");
+  }
+  if (studioKitExportBtn) studioKitExportBtn.disabled = dis || !hasKitSel;
+  if (studioKitImportBtn) studioKitImportBtn.disabled = dis;
+  if (studioKitDeleteBtn) studioKitDeleteBtn.disabled = dis || !hasKitSel;
+  if (studioKitNameInput) studioKitNameInput.disabled = dis;
+  if (studioKitDescInput) studioKitDescInput.disabled = dis;
+  if (studioKitSaveBtn) {
+    studioKitSaveBtn.disabled = dis;
+    if (!roomBrandingBusy) studioKitSaveBtn.textContent = t("studioKitSaveBtn");
+  }
+
+  // Extract Colors button
+  var canExtractLogo = Boolean(
+    studioPendingSlots.logo
+    || (!studioClearedSlots.logo && mode === "custom" && layout === "atlas2048" && roomBrandingVersion && !studioSlotBroken.logo)
+  );
+  if (studioExtractColorsBtn) {
+    studioExtractColorsBtn.disabled = dis || !canExtractLogo;
+    if (!roomBrandingBusy) studioExtractColorsBtn.textContent = t("studioExtractColorsBtn");
+  }
+
+  // Smart Scaling & Style
+  if (studioTransformSlotTabs && studioTransformSlotTabs.children) {
+    for (var ti = 0; ti < studioTransformSlotTabs.children.length; ti++) {
+      var tBtn = studioTransformSlotTabs.children[ti];
+      if (!tBtn || !tBtn.getAttribute) continue;
+      var ts = tBtn.getAttribute("data-transform-slot");
+      if (!ts) continue;
+      var isTAct = ts === studioActiveTransformSlot;
+      tBtn.classList.toggle("active", isTAct);
+      tBtn.setAttribute("aria-pressed", isTAct ? "true" : "false");
+      tBtn.disabled = dis;
+    }
+  }
+  var activeTx = (cfg.slotTransforms && cfg.slotTransforms[studioActiveTransformSlot])
+    || defaultSlotTransformObj(studioActiveTransformSlot);
+  if (studioFitModeSelect) {
+    if (!document.activeElement || document.activeElement !== studioFitModeSelect) {
+      studioFitModeSelect.value = activeTx.fit || "contain";
+    }
+    studioFitModeSelect.disabled = dis;
+  }
+  var zoomPct = Math.round((activeTx.zoom || 1) * 100);
+  if (studioZoomRange) {
+    if (!document.activeElement || document.activeElement !== studioZoomRange) studioZoomRange.value = String(zoomPct);
+    studioZoomRange.disabled = dis;
+  }
+  if (studioZoomVal) studioZoomVal.textContent = String(zoomPct) + "%";
+  var padPx = Math.round(activeTx.padding || 0);
+  if (studioPaddingRange) {
+    if (!document.activeElement || document.activeElement !== studioPaddingRange) studioPaddingRange.value = String(padPx);
+    studioPaddingRange.disabled = dis;
+  }
+  if (studioPaddingVal) studioPaddingVal.textContent = String(padPx) + "px";
+  var offXPct = Math.round((activeTx.offsetX || 0) * 100);
+  if (studioOffsetXRange) {
+    if (!document.activeElement || document.activeElement !== studioOffsetXRange) studioOffsetXRange.value = String(offXPct);
+    studioOffsetXRange.disabled = dis;
+  }
+  if (studioOffsetXVal) studioOffsetXVal.textContent = String(offXPct) + "%";
+  var offYPct = Math.round((activeTx.offsetY || 0) * 100);
+  if (studioOffsetYRange) {
+    if (!document.activeElement || document.activeElement !== studioOffsetYRange) studioOffsetYRange.value = String(offYPct);
+    studioOffsetYRange.disabled = dis;
+  }
+  if (studioOffsetYVal) studioOffsetYVal.textContent = String(offYPct) + "%";
+  if (studioAutoTrimToggle) {
+    studioAutoTrimToggle.checked = Boolean(activeTx.autoTrim);
+    studioAutoTrimToggle.disabled = dis;
+  }
+  if (studioLogoTransparentToggle) {
+    studioLogoTransparentToggle.checked = cfg.logoBgMode === "transparent";
+    studioLogoTransparentToggle.disabled = dis;
+  }
+  if (studioFrameStyleChips && studioFrameStyleChips.children) {
+    for (var fi = 0; fi < studioFrameStyleChips.children.length; fi++) {
+      var fBtn = studioFrameStyleChips.children[fi];
+      if (!fBtn || !fBtn.getAttribute) continue;
+      var fv = fBtn.getAttribute("data-frame-style");
+      if (!fv) continue;
+      var isFAct = fv === cfg.frameStyle;
+      fBtn.classList.toggle("active", isFAct);
+      fBtn.setAttribute("aria-pressed", isFAct ? "true" : "false");
+      fBtn.disabled = dis;
+    }
+  }
+  if (studioFontStyleChips && studioFontStyleChips.children) {
+    for (var fni = 0; fni < studioFontStyleChips.children.length; fni++) {
+      var fnBtn = studioFontStyleChips.children[fni];
+      if (!fnBtn || !fnBtn.getAttribute) continue;
+      var fnv = fnBtn.getAttribute("data-font-style");
+      if (!fnv) continue;
+      var isFnAct = fnv === cfg.fontStyle;
+      fnBtn.classList.toggle("active", isFnAct);
+      fnBtn.setAttribute("aria-pressed", isFnAct ? "true" : "false");
+      fnBtn.disabled = dis;
+    }
+  }
+
+  // Dynamic Boards & 4-Slide Carousel
+  var pMode = cfg.posterMode || "image";
+  var bModeSel = cfg.bannerMode || "image";
+  if (studioPosterModeSelect) {
+    if (!document.activeElement || document.activeElement !== studioPosterModeSelect) studioPosterModeSelect.value = pMode;
+    studioPosterModeSelect.disabled = dis;
+  }
+  if (studioBannerModeSelect) {
+    if (!document.activeElement || document.activeElement !== studioBannerModeSelect) studioBannerModeSelect.value = bModeSel;
+    studioBannerModeSelect.disabled = dis;
+  }
+  if (studioLineupEditor) {
+    studioLineupEditor.classList.toggle("hidden", pMode !== "lineup" && pMode !== "carousel");
+  }
+  if (studioLineupHeadingInput) {
+    if (!document.activeElement || document.activeElement !== studioLineupHeadingInput) {
+      studioLineupHeadingInput.value = (cfg.boardConfig && cfg.boardConfig.lineupHeading) || "";
+    }
+    studioLineupHeadingInput.disabled = dis;
+  }
+  renderStudioLineupRows();
+  if (studioQrRulesEditor) {
+    studioQrRulesEditor.classList.toggle("hidden", pMode !== "info_qr" && pMode !== "hybrid_qr" && pMode !== "carousel");
+  }
+  if (studioRulesFieldsWrap) {
+    studioRulesFieldsWrap.classList.toggle("hidden", pMode === "hybrid_qr");
+  }
+  if (studioQrUrlInput) {
+    if (!document.activeElement || document.activeElement !== studioQrUrlInput) {
+      studioQrUrlInput.value = (cfg.boardConfig && cfg.boardConfig.qrUrl) || "";
+    }
+    studioQrUrlInput.disabled = dis;
+  }
+  if (studioQrLabelInput) {
+    if (!document.activeElement || document.activeElement !== studioQrLabelInput) {
+      studioQrLabelInput.value = (cfg.boardConfig && cfg.boardConfig.qrLabel) || "";
+    }
+    studioQrLabelInput.disabled = dis;
+  }
+  if (studioRulesHeadingInput) {
+    if (!document.activeElement || document.activeElement !== studioRulesHeadingInput) {
+      studioRulesHeadingInput.value = (cfg.boardConfig && cfg.boardConfig.rulesHeading) || "";
+    }
+    studioRulesHeadingInput.disabled = dis;
+  }
+  if (studioRulesLinesInput) {
+    if (!document.activeElement || document.activeElement !== studioRulesLinesInput) {
+      studioRulesLinesInput.value = (cfg.boardConfig && Array.isArray(cfg.boardConfig.rulesLines))
+        ? cfg.boardConfig.rulesLines.join("\n")
+        : "";
+    }
+    studioRulesLinesInput.disabled = dis;
+  }
+  if (studioCarouselEditor) {
+    studioCarouselEditor.classList.toggle("hidden", pMode !== "carousel");
+  }
+  if (studioCarouselIntervalSelect) {
+    if (!document.activeElement || document.activeElement !== studioCarouselIntervalSelect) {
+      studioCarouselIntervalSelect.value = String(cfg.carouselIntervalSec || 15);
+    }
+    studioCarouselIntervalSelect.disabled = dis;
+  }
+  var cSources = (cfg.boardConfig && Array.isArray(cfg.boardConfig.carouselSources))
+    ? cfg.boardConfig.carouselSources
+    : ["poster", "lineup", "info_qr", "auto"];
+  for (var sIdx = 1; sIdx <= 4; sIdx++) {
+    var selEl = typeof document !== "undefined" ? document.getElementById("studioSlideMode" + String(sIdx)) : null;
+    if (selEl) {
+      if (!document.activeElement || document.activeElement !== selEl) {
+        var rawSrc = String(cSources[sIdx - 1] || "auto").toLowerCase();
+        var mapped = rawSrc;
+        if (rawSrc === "slide" + String(sIdx)) mapped = "image";
+        else if (rawSrc === "auto") mapped = (sIdx === 4 && cfg.carouselSlides > 0 && cfg.carouselSlides < 4) ? "off" : (sIdx === 1 ? "poster" : (sIdx === 2 ? "lineup" : (sIdx === 3 ? "info_qr" : "off")));
+        if (sIdx >= 3 && cfg.carouselSlides > 0 && sIdx > cfg.carouselSlides) mapped = "off";
+        selEl.value = mapped;
+      }
+      selEl.disabled = dis;
+    }
+  }
+  if (studioPartnersEditor) {
+    studioPartnersEditor.classList.toggle("hidden", bModeSel !== "partners" && pMode !== "carousel");
+  }
+
+  // Extra image slots (partner1..3, slide1..4)
+  var extraSlots = ["partner1", "partner2", "partner3", "slide1", "slide2", "slide3", "slide4"];
+  for (var ei = 0; ei < extraSlots.length; ei++) {
+    var eSlot = extraSlots[ei];
+    var eEls = getStudioSlotEls(eSlot);
+    var ePending = studioPendingDataUrls[eSlot];
+    var eCleared = Boolean(studioClearedSlots[eSlot]);
+    var eServerUrl = (!eCleared && mode === "custom" && roomBrandingVersion && layout === "atlas2048" && !studioSlotBroken[eSlot])
+      ? ("/api/v1/rooms/" + roomId + "/branding/slot/" + eSlot + "?v=" + encodeURIComponent(roomBrandingVersion))
+      : "";
+    var eSrc = ePending || eServerUrl;
+    if (eEls.file) eEls.file.disabled = dis;
+    if (eEls.tile) {
+      eEls.tile.classList.toggle("has-img", Boolean(eSrc));
+      eEls.tile.classList.toggle("is-pending", Boolean(ePending || eCleared));
+    }
+    if (eEls.clearBtn) {
+      eEls.clearBtn.classList.toggle("hidden", !eSrc);
+      eEls.clearBtn.disabled = dis;
+    }
+    if (eEls.img && eEls.empty) {
+      if (eSrc) {
+        setPreviewImgSrc(eEls.img, eSrc);
+        eEls.img.classList.remove("hidden");
+        eEls.empty.classList.add("hidden");
+      } else {
+        setPreviewImgSrc(eEls.img, "");
+        eEls.img.classList.add("hidden");
+        eEls.empty.classList.remove("hidden");
+        eEls.empty.textContent = eCleared ? t("studioSlotCleared") : getStudioSlotHint(eSlot);
+      }
+    }
+  }
+
+  // Atmosphere, Surface Color, Spatial FX & 8 Scene Layers
+  var curSurface = normalizeHexColor(studioBrandColorSurface);
+  if (studioColorSurfaceInput && (!document.activeElement || document.activeElement !== studioColorSurfaceInput)) {
+    studioColorSurfaceInput.value = curSurface || "#1E293B";
+  }
+  if (studioColorSurfaceInput) studioColorSurfaceInput.disabled = dis;
+  if (studioColorSurfaceHex) studioColorSurfaceHex.textContent = curSurface || t("studioColorAuto");
+  if (studioClearSurfaceColorBtn) studioClearSurfaceColorBtn.disabled = dis || !curSurface;
+
+  var atmo = cfg.atmosphere || makeDefaultStudioV2Config().atmosphere;
+  var brAuto = atmo.roomBrightnessPct === 127;
+  if (studioBrightnessAutoToggle) {
+    studioBrightnessAutoToggle.checked = brAuto;
+    studioBrightnessAutoToggle.disabled = dis;
+  }
+  if (studioBrightnessRange) {
+    if (!brAuto && (!document.activeElement || document.activeElement !== studioBrightnessRange)) {
+      studioBrightnessRange.value = String(atmo.roomBrightnessPct);
+    }
+    studioBrightnessRange.disabled = dis || brAuto;
+  }
+  if (studioBrightnessVal) {
+    studioBrightnessVal.textContent = brAuto ? t("studioColorAuto") : (String(atmo.roomBrightnessPct) + "%");
+  }
+
+  var neonAuto = atmo.neonIntensityPct === 127;
+  var neonDisplayPct = neonAuto ? 100 : Math.min(200, Math.max(0, Math.round(atmo.neonIntensityPct * 2)));
+  if (studioNeonAutoToggle) {
+    studioNeonAutoToggle.checked = neonAuto;
+    studioNeonAutoToggle.disabled = dis;
+  }
+  if (studioNeonRange) {
+    if (!neonAuto && (!document.activeElement || document.activeElement !== studioNeonRange)) {
+      studioNeonRange.value = String(neonDisplayPct);
+    }
+    studioNeonRange.disabled = dis || neonAuto;
+  }
+  if (studioNeonVal) {
+    studioNeonVal.textContent = neonAuto ? t("studioColorAuto") : (String(neonDisplayPct) + "%");
+  }
+
+  var fogAuto = atmo.fogDensityPct === 127;
+  if (studioFogAutoToggle) {
+    studioFogAutoToggle.checked = fogAuto;
+    studioFogAutoToggle.disabled = dis;
+  }
+  if (studioFogRange) {
+    if (!fogAuto && (!document.activeElement || document.activeElement !== studioFogRange)) {
+      studioFogRange.value = String(atmo.fogDensityPct);
+    }
+    studioFogRange.disabled = dis || fogAuto;
+  }
+  if (studioFogVal) {
+    studioFogVal.textContent = fogAuto ? t("studioColorAuto") : (String(atmo.fogDensityPct) + "%");
+  }
+
+  if (studioPhotoWallTilesSelect) {
+    if (!document.activeElement || document.activeElement !== studioPhotoWallTilesSelect) {
+      studioPhotoWallTilesSelect.value = String(cfg.photoWallTileCount || 3);
+    }
+    studioPhotoWallTilesSelect.disabled = dis;
+  }
+
+  if (studioSignageFxChips && studioSignageFxChips.children) {
+    for (var sxi = 0; sxi < studioSignageFxChips.children.length; sxi++) {
+      var sxBtn = studioSignageFxChips.children[sxi];
+      if (!sxBtn || !sxBtn.getAttribute) continue;
+      var sxv = sxBtn.getAttribute("data-signage-fx");
+      if (!sxv) continue;
+      var isSxAct = sxv === (atmo.signageEffect || "static");
+      sxBtn.classList.toggle("active", isSxAct);
+      sxBtn.setAttribute("aria-pressed", isSxAct ? "true" : "false");
+      sxBtn.disabled = dis;
+    }
+  }
+
+  if (studioGoboEnabledToggle) {
+    studioGoboEnabledToggle.checked = Boolean(atmo.goboEnabled);
+    studioGoboEnabledToggle.disabled = dis;
+  }
+  if (studioGoboRotateToggle) {
+    studioGoboRotateToggle.checked = Boolean(atmo.goboRotate);
+    studioGoboRotateToggle.disabled = dis || !atmo.goboEnabled;
+  }
+  if (studioWelcomeBannerToggle) {
+    studioWelcomeBannerToggle.checked = Boolean(cfg.welcomeBannerEnabled);
+    studioWelcomeBannerToggle.disabled = dis;
+  }
+  renderStudioSceneLayerChips();
 }
 
 function extractBase64FromDataUrl(dataUrl) {
@@ -1204,6 +2161,10 @@ function renderStudioLiveThemeBar() {
 }
 
 function renderRoomBrandingState() {
+  if (lastRoomStateData && typeof lastRoomStateData === "object") {
+    hydrateStudioV2FromRoomState(lastRoomStateData);
+    applyWhiteLabelTheme(lastRoomStateData);
+  }
   var enabled = roomsEnabled && !roomShutdown && roomBrandingEnabled;
   if (roomBrandingWrap) {
     roomBrandingWrap.classList.toggle("hidden", !roomBrandingEnabled);
@@ -1214,7 +2175,7 @@ function renderRoomBrandingState() {
   var curColorA = normalizeHexColor(studioBrandColorA);
   var curColorB = normalizeHexColor(studioBrandColorB);
   var pendingImgChanges = hasStudioImageChanges();
-  var hasThemeExtras = curVenue !== "default" || Boolean(curColorA || curColorB || studioEventTitle || studioEventTicker);
+  var hasThemeExtras = curVenue !== "default" || Boolean(curColorA || curColorB || normalizeHexColor(studioBrandColorSurface) || studioEventTitle || studioEventTicker);
 
   if (studioLayoutBadge) {
     if (mode === "custom" && layout === "atlas2048") {
@@ -1401,6 +2362,7 @@ function renderRoomBrandingState() {
     }
   }
 
+  renderStudioV2Controls(enabled, mode, layout, roomId);
   renderStudioLiveThemeBar();
 }
 
@@ -1558,6 +2520,50 @@ function uploadRoomBrandingPoster() {
   );
 }
 
+function buildCleanBrandingStudioPayload() {
+  var cfg = normalizeStudioV2Config(studioV2Config);
+  if (studioLineupHeadingInput) {
+    cfg.boardConfig.lineupHeading = String(studioLineupHeadingInput.value || "").trim().slice(0, 48);
+  }
+  if (studioQrUrlInput) {
+    cfg.boardConfig.qrUrl = String(studioQrUrlInput.value || "").trim().slice(0, 300);
+  }
+  if (studioQrLabelInput) {
+    cfg.boardConfig.qrLabel = String(studioQrLabelInput.value || "").trim().slice(0, 48);
+  }
+  if (studioRulesHeadingInput) {
+    cfg.boardConfig.rulesHeading = String(studioRulesHeadingInput.value || "").trim().slice(0, 48);
+  }
+  if (studioRulesLinesInput) {
+    var rawLines = String(studioRulesLinesInput.value || "").split(/\r?\n/);
+    var cleanedLines = [];
+    for (var ri = 0; ri < rawLines.length && cleanedLines.length < 6; ri++) {
+      var ln = String(rawLines[ri] || "").trim().slice(0, 96);
+      if (ln) cleanedLines.push(ln);
+    }
+    cfg.boardConfig.rulesLines = cleanedLines;
+  }
+  if (cfg.posterMode === "carousel") {
+    var cSources = [];
+    var activeSlideCount = 0;
+    for (var sIdx = 1; sIdx <= 4; sIdx++) {
+      var selEl = typeof document !== "undefined" ? document.getElementById("studioSlideMode" + String(sIdx)) : null;
+      var rawChoice = selEl ? String(selEl.value || "auto").toLowerCase().trim() : String((cfg.boardConfig.carouselSources && cfg.boardConfig.carouselSources[sIdx - 1]) || "auto").toLowerCase();
+      if (rawChoice === "off") {
+        cSources.push("auto");
+      } else {
+        activeSlideCount += 1;
+        cSources.push(rawChoice === "image" ? ("slide" + String(sIdx)) : rawChoice);
+      }
+    }
+    cfg.boardConfig.carouselSources = cSources;
+    cfg.carouselSlides = Math.max(2, Math.min(4, activeSlideCount));
+  } else {
+    cfg.carouselSlides = 0;
+  }
+  return cfg;
+}
+
 function buildStudioThemePayload() {
   var titleVal = studioEventTitleInput ? String(studioEventTitleInput.value || "").trim().slice(0, 80) : studioEventTitle;
   var tickerVal = studioEventTickerInput ? String(studioEventTickerInput.value || "").trim().slice(0, 160) : studioEventTicker;
@@ -1565,8 +2571,10 @@ function buildStudioThemePayload() {
     venueMode: normalizeVenueMode(studioVenueMode),
     brandColorA: normalizeHexColor(studioBrandColorA),
     brandColorB: normalizeHexColor(studioBrandColorB),
+    brandColorSurface: normalizeHexColor(studioBrandColorSurface),
     eventTitle: titleVal,
     eventTicker: tickerVal,
+    brandingStudio: buildCleanBrandingStudioPayload(),
     pin: getCleanPin()
   };
 }
@@ -1646,18 +2654,29 @@ function applyStudioAtlasAndTheme() {
     setRoomBrandingMessage("err", t("errRoomBrandingDisabled"));
     return;
   }
-  if (!hasStudioImageChanges()) {
+  if (!hasStudioImageChanges() && !studioV2Dirty) {
     saveStudioThemeMeta();
     return;
   }
   var payload = buildStudioThemePayload();
-  if (studioPendingSlots.logo) payload.logoBase64 = studioPendingSlots.logo;
-  if (studioPendingSlots.poster) payload.posterBase64 = studioPendingSlots.poster;
-  if (studioPendingSlots.banner) payload.bannerBase64 = studioPendingSlots.banner;
+  var slotKeyToPayloadField = {
+    logo: "logoBase64",
+    poster: "posterBase64",
+    banner: "bannerBase64",
+    partner1: "partner1Base64",
+    partner2: "partner2Base64",
+    partner3: "partner3Base64",
+    slide1: "slide1Base64",
+    slide2: "slide2Base64",
+    slide3: "slide3Base64",
+    slide4: "slide4Base64"
+  };
   var clears = [];
-  for (var i = 0; i < STUDIO_SLOTS.length; i++) {
-    var sl = STUDIO_SLOTS[i];
-    if (studioClearedSlots[sl] && !studioPendingSlots[sl]) {
+  for (var i = 0; i < STUDIO_ALL_SLOTS.length; i++) {
+    var sl = STUDIO_ALL_SLOTS[i];
+    if (studioPendingSlots[sl]) {
+      payload[slotKeyToPayloadField[sl]] = studioPendingSlots[sl];
+    } else if (studioClearedSlots[sl]) {
       clears.push(sl);
     }
   }
@@ -1799,11 +2818,15 @@ function resetRoomBrandingToGlobal() {
         studioThemeTouched = false;
   lastRoomStateFingerprint = "";
   lastRoomFetchAtMs = 0;
-  studioVenueMode = "default";
+        studioVenueMode = "default";
         studioBrandColorA = "";
         studioBrandColorB = "";
+        studioBrandColorSurface = "";
         studioEventTitle = "";
         studioEventTicker = "";
+        roomHasStingerJingle = false;
+        resetStudioV2Defaults();
+        applyWhiteLabelTheme(null);
         if (studioEventTitleInput) studioEventTitleInput.value = "";
         if (studioEventTickerInput) studioEventTickerInput.value = "";
         resetStudioSlotDrafts();
@@ -1895,6 +2918,899 @@ function bindStudioSlotImgError(imgEl, slot) {
 bindStudioSlotImgError(studioPreviewLogo, "logo");
 bindStudioSlotImgError(studioPreviewPoster, "poster");
 bindStudioSlotImgError(studioPreviewBanner, "banner");
+
+// Bind extra partner1..3 and slide1..4 slots
+var STUDIO_EXTRA_SLOTS = ["partner1", "partner2", "partner3", "slide1", "slide2", "slide3", "slide4"];
+for (var exi = 0; exi < STUDIO_EXTRA_SLOTS.length; exi++) {
+  (function (extraSlot) {
+    var exEls = getStudioSlotEls(extraSlot);
+    if (exEls.file) {
+      exEls.file.addEventListener("change", function () { handleStudioSlotFilePick(extraSlot); });
+    }
+    if (exEls.clearBtn) {
+      exEls.clearBtn.addEventListener("click", function () { clearStudioSlot(extraSlot); });
+    }
+    bindStudioSlotImgError(exEls.img, extraSlot);
+  })(STUDIO_EXTRA_SLOTS[exi]);
+}
+
+// ---- Branding Studio v2 Actions: Extract Colors, Brand-Kits, Brand-Drop, HD Intro Stinger ----
+function extractColorsFromStudioLogo() {
+  if (!roomsEnabled) {
+    setRoomBrandingMessage("err", t("errRoomsDisabled"));
+    return;
+  }
+  if (roomShutdown) {
+    setRoomBrandingMessage("err", t("errRoomShutdown"));
+    return;
+  }
+  if (!roomBrandingEnabled) {
+    setRoomBrandingMessage("err", t("errRoomBrandingDisabled"));
+    return;
+  }
+  function sendExtractReq(b64) {
+    if (!b64) {
+      setRoomBrandingMessage("err", t("errStudioExtractNeedLogo"));
+      return;
+    }
+    roomBrandingBusy = true;
+    renderRoomBrandingState();
+    setRoomBrandingMessage("info", t("studioExtractingColors"));
+    fetch("/api/v1/branding/extract-colors", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ imageBase64: b64 })
+    })
+      .then(readJsonSafe)
+      .then(function (res) {
+        roomBrandingBusy = false;
+        if (res.status >= 200 && res.status < 300 && res.body) {
+          var cA = normalizeHexColor(res.body.colorA);
+          var cB = normalizeHexColor(res.body.colorB);
+          var cS = normalizeHexColor(res.body.surfaceColor);
+          if (cA) studioBrandColorA = cA;
+          if (cB) studioBrandColorB = cB;
+          if (cS) studioBrandColorSurface = cS;
+          studioThemeTouched = true;
+          if (studioColorAInput && cA) studioColorAInput.value = cA;
+          if (studioColorBInput && cB) studioColorBInput.value = cB;
+          if (studioColorSurfaceInput && cS) studioColorSurfaceInput.value = cS;
+          setRoomBrandingMessage("ok", t("studioColorsExtractedOk"));
+          renderRoomBrandingState();
+        } else {
+          renderRoomBrandingState();
+          setRoomBrandingMessage("err", extractErrorMsg(res.body, t("errStudioExtractFallback", { status: res.status })));
+        }
+      })
+      .catch(function () {
+        roomBrandingBusy = false;
+        renderRoomBrandingState();
+        setRoomBrandingMessage("err", t("errStudioExtractFallback", { status: 0 }));
+      });
+  }
+
+  if (studioPendingSlots.logo) {
+    sendExtractReq(studioPendingSlots.logo);
+    return;
+  }
+  var mode = normalizeBrandingMode(roomBrandingMode);
+  var layout = normalizeBrandingLayout(roomBrandingLayout);
+  if (mode === "custom" && layout === "atlas2048" && roomBrandingVersion && !studioSlotBroken.logo && !studioClearedSlots.logo) {
+    var logoUrl = "/api/v1/rooms/" + getSelectedRoom() + "/branding/slot/logo?v=" + encodeURIComponent(roomBrandingVersion);
+    setRoomBrandingMessage("info", t("studioExtractingColors"));
+    fetch(logoUrl, { cache: "no-store" })
+      .then(function (r) {
+        if (!r || !r.ok || typeof r.blob !== "function") throw new Error("fetch");
+        return r.blob();
+      })
+      .then(function (blob) {
+        if (typeof FileReader !== "function") {
+          setRoomBrandingMessage("err", t("errStudioExtractNeedLogo"));
+          return;
+        }
+        var fr = new FileReader();
+        fr.onload = function () {
+          sendExtractReq(extractBase64FromDataUrl(String(fr.result || "")));
+        };
+        fr.onerror = function () {
+          setRoomBrandingMessage("err", t("errStudioExtractNeedLogo"));
+        };
+        fr.readAsDataURL(blob);
+      })
+      .catch(function () {
+        setRoomBrandingMessage("err", t("errStudioExtractNeedLogo"));
+      });
+    return;
+  }
+  setRoomBrandingMessage("err", t("errStudioExtractNeedLogo"));
+}
+
+function loadBrandKits(opts) {
+  if (!enableRoomBrandKits) return;
+  fetch("/api/v1/branding/kits", { cache: "no-store" })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (res.status >= 200 && res.status < 300 && res.body && Array.isArray(res.body.kits)) {
+        studioBrandKits = res.body.kits;
+        studioBrandKitsLoaded = true;
+        renderRoomBrandingState();
+      }
+    })
+    .catch(function () {});
+}
+
+function findBrandKitById(kitId) {
+  for (var i = 0; i < studioBrandKits.length; i++) {
+    if (studioBrandKits[i] && String(studioBrandKits[i].id) === String(kitId)) {
+      return studioBrandKits[i];
+    }
+  }
+  return null;
+}
+
+function applySelectedBrandKit() {
+  var kitId = studioBrandKitSelect ? String(studioBrandKitSelect.value || "").trim() : "";
+  if (!kitId) {
+    setRoomBrandingMessage("err", t("errStudioKitSelectFirst"));
+    return;
+  }
+  if (!roomsEnabled) {
+    setRoomBrandingMessage("err", t("errRoomsDisabled"));
+    return;
+  }
+  if (roomShutdown) {
+    setRoomBrandingMessage("err", t("errRoomShutdown"));
+    return;
+  }
+  var kitObj = findBrandKitById(kitId);
+  var kitName = (kitObj && kitObj.name) ? String(kitObj.name) : kitId;
+  var roomId = getSelectedRoom();
+  roomBrandingBusy = true;
+  renderRoomBrandingState();
+  if (studioKitApplyBtn) studioKitApplyBtn.textContent = t("studioKitApplying");
+  setRoomBrandingMessage("info", t("studioKitApplying"));
+
+  fetch("/api/v1/rooms/" + roomId + "/branding/kits/" + encodeURIComponent(kitId) + "/apply", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      roomBrandingBusy = false;
+      if (res.status >= 200 && res.status < 300) {
+        studioThemeTouched = false;
+        studioV2Dirty = false;
+        resetStudioSlotDrafts();
+        setRoomBrandingMessage("ok", t("studioKitAppliedOk", { name: kitName }));
+        showPortalToast(t("studioKitAppliedOk", { name: kitName }), { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          renderRoomBrandingState();
+          loadRoomState();
+        }
+      } else {
+        renderRoomBrandingState();
+        setRoomBrandingMessage("err", extractErrorMsg(res.body, t("errStudioKitFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      roomBrandingBusy = false;
+      renderRoomBrandingState();
+      setRoomBrandingMessage("err", t("errStudioKitNetwork"));
+    });
+}
+
+function saveCurrentAsBrandKit() {
+  var kitName = studioKitNameInput ? String(studioKitNameInput.value || "").trim().slice(0, 60) : "";
+  if (!kitName) {
+    setRoomBrandingMessage("err", t("errStudioKitNameRequired"));
+    return;
+  }
+  if (!roomsEnabled) {
+    setRoomBrandingMessage("err", t("errRoomsDisabled"));
+    return;
+  }
+  if (roomShutdown) {
+    setRoomBrandingMessage("err", t("errRoomShutdown"));
+    return;
+  }
+  var kitDesc = studioKitDescInput ? String(studioKitDescInput.value || "").trim().slice(0, 120) : "";
+  var roomId = getSelectedRoom();
+  roomBrandingBusy = true;
+  renderRoomBrandingState();
+  if (studioKitSaveBtn) studioKitSaveBtn.textContent = t("studioKitSaving");
+  setRoomBrandingMessage("info", t("studioKitSaving"));
+
+  fetch("/api/v1/branding/kits", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: kitName,
+      description: kitDesc,
+      roomId: roomId,
+      pin: getCleanPin()
+    })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      roomBrandingBusy = false;
+      if (res.status >= 200 && res.status < 300) {
+        if (studioKitNameInput) studioKitNameInput.value = "";
+        if (studioKitDescInput) studioKitDescInput.value = "";
+        setRoomBrandingMessage("ok", t("studioKitSavedOk", { name: kitName }));
+        showPortalToast(t("studioKitSavedOk", { name: kitName }), { kind: "ok" });
+        loadBrandKits();
+      } else {
+        renderRoomBrandingState();
+        setRoomBrandingMessage("err", extractErrorMsg(res.body, t("errStudioKitFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      roomBrandingBusy = false;
+      renderRoomBrandingState();
+      setRoomBrandingMessage("err", t("errStudioKitNetwork"));
+    });
+}
+
+function exportSelectedBrandKit() {
+  var kitId = studioBrandKitSelect ? String(studioBrandKitSelect.value || "").trim() : "";
+  if (!kitId) {
+    setRoomBrandingMessage("err", t("errStudioKitSelectFirst"));
+    return;
+  }
+  var kitObj = findBrandKitById(kitId);
+  var safeSlug = String((kitObj && kitObj.name) || kitId).replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "brand-kit";
+  fetch("/api/v1/branding/kits/" + encodeURIComponent(kitId) + "/export", { cache: "no-store" })
+    .then(readJsonSafe)
+    .then(function (res) {
+      if (res.status >= 200 && res.status < 300 && res.body) {
+        var jsonStr = JSON.stringify(res.body, null, 2);
+        try {
+          if (typeof Blob === "function" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+            var blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+            var objUrl = URL.createObjectURL(blob);
+            var link = document.createElement("a");
+            link.href = objUrl;
+            link.download = safeSlug + ".vrbrand.json";
+            if (document.body && typeof document.body.appendChild === "function") {
+              document.body.appendChild(link);
+              if (typeof link.click === "function") link.click();
+              document.body.removeChild(link);
+            } else if (typeof link.click === "function") {
+              link.click();
+            }
+            if (typeof URL.revokeObjectURL === "function") {
+              setTimeout(function () { URL.revokeObjectURL(objUrl); }, 1000);
+            }
+          }
+        } catch (_dlErr) {}
+        setRoomBrandingMessage("ok", t("studioKitExportedOk"));
+      } else {
+        setRoomBrandingMessage("err", extractErrorMsg(res.body, t("errStudioKitFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      setRoomBrandingMessage("err", t("errStudioKitNetwork"));
+    });
+}
+
+function importBrandKitJson(rawText) {
+  var bundle = null;
+  try {
+    bundle = JSON.parse(String(rawText || ""));
+  } catch (_jErr) {
+    setRoomBrandingMessage("err", t("errStudioKitImportInvalid"));
+    return;
+  }
+  if (!bundle || typeof bundle !== "object" || Array.isArray(bundle)) {
+    setRoomBrandingMessage("err", t("errStudioKitImportInvalid"));
+    return;
+  }
+  var roomId = getSelectedRoom();
+  roomBrandingBusy = true;
+  renderRoomBrandingState();
+  setRoomBrandingMessage("info", t("studioKitSaving"));
+  fetch("/api/v1/branding/kits/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      bundle: bundle,
+      roomId: roomId,
+      pin: getCleanPin()
+    })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      roomBrandingBusy = false;
+      if (res.status >= 200 && res.status < 300) {
+        var importedName = (res.body && res.body.kit && res.body.kit.name)
+          ? String(res.body.kit.name)
+          : String((bundle.kit && bundle.kit.name) || bundle.name || "Brand-Kit");
+        setRoomBrandingMessage("ok", t("studioKitImportedOk", { name: importedName }));
+        showPortalToast(t("studioKitImportedOk", { name: importedName }), { kind: "ok" });
+        loadBrandKits();
+      } else {
+        renderRoomBrandingState();
+        setRoomBrandingMessage("err", extractErrorMsg(res.body, t("errStudioKitFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      roomBrandingBusy = false;
+      renderRoomBrandingState();
+      setRoomBrandingMessage("err", t("errStudioKitNetwork"));
+    });
+}
+
+function deleteSelectedBrandKit() {
+  var kitId = studioBrandKitSelect ? String(studioBrandKitSelect.value || "").trim() : "";
+  if (!kitId) {
+    setRoomBrandingMessage("err", t("errStudioKitSelectFirst"));
+    return;
+  }
+  var kitObj = findBrandKitById(kitId);
+  var kitName = (kitObj && kitObj.name) ? String(kitObj.name) : kitId;
+  if (typeof window !== "undefined" && typeof window.confirm === "function") {
+    if (!window.confirm(t("confirmDeleteBrandKit", { name: kitName }))) {
+      return;
+    }
+  }
+  var roomId = getSelectedRoom();
+  var pinVal = getCleanPin();
+  roomBrandingBusy = true;
+  renderRoomBrandingState();
+  var url = "/api/v1/branding/kits/" + encodeURIComponent(kitId)
+    + "?roomId=" + encodeURIComponent(String(roomId))
+    + "&pin=" + encodeURIComponent(pinVal);
+  var headers = {};
+  if (pinVal) headers["X-Room-Pin"] = pinVal;
+
+  fetch(url, { method: "DELETE", headers: headers })
+    .then(readJsonSafe)
+    .then(function (res) {
+      roomBrandingBusy = false;
+      if (res.status >= 200 && res.status < 300) {
+        if (studioBrandKitSelect) studioBrandKitSelect.value = "";
+        setRoomBrandingMessage("ok", t("studioKitDeletedOk"));
+        loadBrandKits();
+      } else {
+        renderRoomBrandingState();
+        setRoomBrandingMessage("err", extractErrorMsg(res.body, t("errStudioKitFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      roomBrandingBusy = false;
+      renderRoomBrandingState();
+      setRoomBrandingMessage("err", t("errStudioKitNetwork"));
+    });
+}
+
+function triggerRoomBrandDrop() {
+  if (!roomsEnabled) {
+    setRoomBrandingMessage("err", t("errRoomsDisabled"));
+    return;
+  }
+  if (roomShutdown) {
+    setRoomBrandingMessage("err", t("errRoomShutdown"));
+    return;
+  }
+  var kind = studioBrandDropKindSelect ? String(studioBrandDropKindSelect.value || "confetti").toLowerCase().trim() : "confetti";
+  if (kind !== "spark" && kind !== "burst") kind = "confetti";
+  studioV2Config.brandDropKind = kind;
+  var roomId = getSelectedRoom();
+  roomBrandingBusy = true;
+  renderRoomBrandingState();
+  if (studioBrandDropBtn) studioBrandDropBtn.textContent = t("studioBrandDropSending");
+  setRoomBrandingMessage("info", t("studioBrandDropSending"));
+  triggerHaptic(20);
+
+  fetch("/api/v1/rooms/" + roomId + "/branding/drop", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: kind, pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      roomBrandingBusy = false;
+      if (res.status >= 200 && res.status < 300) {
+        var okMsg = t("studioBrandDropSentOk", { kind: kind });
+        setRoomBrandingMessage("ok", okMsg);
+        showPortalToast(okMsg, { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          renderRoomBrandingState();
+        }
+      } else {
+        renderRoomBrandingState();
+        setRoomBrandingMessage("err", extractErrorMsg(res.body, t("errStudioBrandDropFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      roomBrandingBusy = false;
+      renderRoomBrandingState();
+      setRoomBrandingMessage("err", t("errStudioBrandDropNetwork"));
+    });
+}
+
+function playRoomBrandStinger() {
+  if (!roomsEnabled) {
+    setRoomBrandingMessage("err", t("errRoomsDisabled"));
+    return;
+  }
+  if (roomShutdown) {
+    setRoomBrandingMessage("err", t("errRoomShutdown"));
+    return;
+  }
+  var roomId = getSelectedRoom();
+  roomBrandingBusy = true;
+  renderRoomBrandingState();
+  if (studioPlayStingerBtn) studioPlayStingerBtn.textContent = t("studioStingerPlaying");
+  setRoomBrandingMessage("info", t("studioStingerPlaying"));
+  triggerHaptic(20);
+
+  fetch("/api/v1/rooms/" + roomId + "/branding/stinger/play", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      roomBrandingBusy = false;
+      if (res.status >= 200 && res.status < 300) {
+        setRoomBrandingMessage("ok", t("studioStingerPlayedOk"));
+        showPortalToast(t("studioStingerPlayedOk"), { kind: "ok" });
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          renderRoomBrandingState();
+          loadRoomState();
+        }
+      } else {
+        renderRoomBrandingState();
+        setRoomBrandingMessage("err", extractErrorMsg(res.body, t("errStudioStingerFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      roomBrandingBusy = false;
+      renderRoomBrandingState();
+      setRoomBrandingMessage("err", t("errStudioStingerNetwork"));
+    });
+}
+
+function uploadRoomStingerJingle(file) {
+  if (!file) return;
+  var mime = String(file.type || "").toLowerCase();
+  var name = String(file.name || "").toLowerCase();
+  var okType = mime === "audio/mpeg" || mime === "audio/mp3" || mime === "audio/ogg"
+    || mime === "audio/wav" || mime === "audio/x-wav" || mime === "audio/mp4" || mime === "audio/x-m4a"
+    || /\.(?:mp3|ogg|wav|m4a)$/i.test(name);
+  if (!okType) {
+    setRoomBrandingMessage("err", t("errStudioStingerJingleType"));
+    return;
+  }
+  if (typeof file.size === "number" && file.size > 1024 * 1024) {
+    setRoomBrandingMessage("err", t("errStudioStingerJingleSize"));
+    return;
+  }
+  if (typeof FileReader !== "function") return;
+  var fr = new FileReader();
+  fr.onload = function () {
+    var b64 = extractBase64FromDataUrl(String(fr.result || ""));
+    if (!b64 || estimateBase64Bytes(b64) > 1024 * 1024) {
+      setRoomBrandingMessage("err", t("errStudioStingerJingleSize"));
+      return;
+    }
+    var roomId = getSelectedRoom();
+    roomBrandingBusy = true;
+    renderRoomBrandingState();
+    setRoomBrandingMessage("info", t("studioStingerJingleUploading"));
+    fetch("/api/v1/rooms/" + roomId + "/branding/stinger/jingle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ audioBase64: b64, clear: false, pin: getCleanPin() })
+    })
+      .then(readJsonSafe)
+      .then(function (res) {
+        roomBrandingBusy = false;
+        if (res.status >= 200 && res.status < 300) {
+          roomHasStingerJingle = true;
+          setRoomBrandingMessage("ok", t("studioStingerJingleSavedOk"));
+          if (res.body && res.body.state) {
+            renderRoomQueue(res.body.state);
+          } else {
+            renderRoomBrandingState();
+          }
+        } else {
+          renderRoomBrandingState();
+          setRoomBrandingMessage("err", extractErrorMsg(res.body, t("errStudioStingerJingleFallback", { status: res.status })));
+        }
+      })
+      .catch(function () {
+        roomBrandingBusy = false;
+        renderRoomBrandingState();
+        setRoomBrandingMessage("err", t("errStudioStingerJingleFallback", { status: 0 }));
+      });
+  };
+  fr.readAsDataURL(file);
+}
+
+function clearRoomStingerJingle() {
+  var roomId = getSelectedRoom();
+  roomBrandingBusy = true;
+  renderRoomBrandingState();
+  fetch("/api/v1/rooms/" + roomId + "/branding/stinger/jingle", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ clear: true, pin: getCleanPin() })
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      roomBrandingBusy = false;
+      if (res.status >= 200 && res.status < 300) {
+        roomHasStingerJingle = false;
+        setRoomBrandingMessage("ok", t("studioStingerJingleClearedOk"));
+        if (res.body && res.body.state) {
+          renderRoomQueue(res.body.state);
+        } else {
+          renderRoomBrandingState();
+        }
+      } else {
+        renderRoomBrandingState();
+        setRoomBrandingMessage("err", extractErrorMsg(res.body, t("errStudioStingerJingleFallback", { status: res.status })));
+      }
+    })
+    .catch(function () {
+      roomBrandingBusy = false;
+      renderRoomBrandingState();
+      setRoomBrandingMessage("err", t("errStudioStingerJingleFallback", { status: 0 }));
+    });
+}
+
+// ---- Branding Studio v2 Event Bindings ----
+if (studioBrandDropKindSelect) {
+  studioBrandDropKindSelect.addEventListener("change", function () {
+    studioThemeTouched = true;
+    var k = String(studioBrandDropKindSelect.value || "confetti").toLowerCase();
+    studioV2Config.brandDropKind = (k === "spark" || k === "burst") ? k : "confetti";
+  });
+}
+if (studioBrandDropBtn) {
+  studioBrandDropBtn.addEventListener("click", triggerRoomBrandDrop);
+}
+if (studioPlayStingerBtn) {
+  studioPlayStingerBtn.addEventListener("click", playRoomBrandStinger);
+}
+if (studioStingerUploadBtn && studioStingerJingleFile) {
+  studioStingerUploadBtn.addEventListener("click", function () {
+    if (typeof studioStingerJingleFile.click === "function") studioStingerJingleFile.click();
+  });
+  studioStingerJingleFile.addEventListener("change", function () {
+    var f = studioStingerJingleFile.files && studioStingerJingleFile.files[0];
+    if (f) uploadRoomStingerJingle(f);
+    try { studioStingerJingleFile.value = ""; } catch (_e) {}
+  });
+}
+if (studioStingerClearBtn) {
+  studioStingerClearBtn.addEventListener("click", clearRoomStingerJingle);
+}
+if (studioBrandKitSelect) {
+  studioBrandKitSelect.addEventListener("change", function () { renderRoomBrandingState(); });
+}
+if (studioKitApplyBtn) studioKitApplyBtn.addEventListener("click", applySelectedBrandKit);
+if (studioKitSaveBtn) studioKitSaveBtn.addEventListener("click", saveCurrentAsBrandKit);
+if (studioKitExportBtn) studioKitExportBtn.addEventListener("click", exportSelectedBrandKit);
+if (studioKitDeleteBtn) studioKitDeleteBtn.addEventListener("click", deleteSelectedBrandKit);
+if (studioKitImportBtn && studioKitImportFile) {
+  studioKitImportBtn.addEventListener("click", function () {
+    if (typeof studioKitImportFile.click === "function") studioKitImportFile.click();
+  });
+  studioKitImportFile.addEventListener("change", function () {
+    var f = studioKitImportFile.files && studioKitImportFile.files[0];
+    if (!f || typeof FileReader !== "function") return;
+    var fr = new FileReader();
+    fr.onload = function () {
+      importBrandKitJson(String(fr.result || ""));
+      try { studioKitImportFile.value = ""; } catch (_e) {}
+    };
+    fr.onerror = function () {
+      setRoomBrandingMessage("err", t("errStudioKitImportInvalid"));
+      try { studioKitImportFile.value = ""; } catch (_e) {}
+    };
+    fr.readAsText(f);
+  });
+}
+if (studioExtractColorsBtn) {
+  studioExtractColorsBtn.addEventListener("click", extractColorsFromStudioLogo);
+}
+if (studioTransformSlotTabs) {
+  studioTransformSlotTabs.addEventListener("click", function (ev) {
+    var btn = ev && ev.target;
+    while (btn && btn !== studioTransformSlotTabs && (!btn.getAttribute || !btn.getAttribute("data-transform-slot"))) {
+      btn = btn.parentNode;
+    }
+    if (!btn || btn === studioTransformSlotTabs || !btn.getAttribute) return;
+    var nextSlot = btn.getAttribute("data-transform-slot");
+    if (nextSlot === "logo" || nextSlot === "poster" || nextSlot === "banner") {
+      studioActiveTransformSlot = nextSlot;
+      renderRoomBrandingState();
+    }
+  });
+}
+function updateActiveSlotTransform(field, value) {
+  studioThemeTouched = true;
+  studioV2Dirty = true;
+  if (!studioV2Config.slotTransforms) studioV2Config.slotTransforms = {};
+  if (!studioV2Config.slotTransforms[studioActiveTransformSlot]) {
+    studioV2Config.slotTransforms[studioActiveTransformSlot] = defaultSlotTransformObj(studioActiveTransformSlot);
+  }
+  studioV2Config.slotTransforms[studioActiveTransformSlot][field] = value;
+  renderRoomBrandingState();
+}
+if (studioFitModeSelect) {
+  studioFitModeSelect.addEventListener("change", function () {
+    updateActiveSlotTransform("fit", String(studioFitModeSelect.value || "contain"));
+  });
+}
+if (studioZoomRange) {
+  studioZoomRange.addEventListener("input", function () {
+    updateActiveSlotTransform("zoom", clampStudioNum(Number(studioZoomRange.value) / 100, 0.6, 1.5, 1.0));
+  });
+}
+if (studioPaddingRange) {
+  studioPaddingRange.addEventListener("input", function () {
+    updateActiveSlotTransform("padding", Math.round(clampStudioNum(Number(studioPaddingRange.value), 0, 120, 0)));
+  });
+}
+if (studioOffsetXRange) {
+  studioOffsetXRange.addEventListener("input", function () {
+    updateActiveSlotTransform("offsetX", clampStudioNum(Number(studioOffsetXRange.value) / 100, -0.5, 0.5, 0));
+  });
+}
+if (studioOffsetYRange) {
+  studioOffsetYRange.addEventListener("input", function () {
+    updateActiveSlotTransform("offsetY", clampStudioNum(Number(studioOffsetYRange.value) / 100, -0.5, 0.5, 0));
+  });
+}
+if (studioAutoTrimToggle) {
+  studioAutoTrimToggle.addEventListener("change", function () {
+    updateActiveSlotTransform("autoTrim", Boolean(studioAutoTrimToggle.checked));
+  });
+}
+if (studioLogoTransparentToggle) {
+  studioLogoTransparentToggle.addEventListener("change", function () {
+    studioThemeTouched = true;
+    studioV2Dirty = true;
+    studioV2Config.logoBgMode = studioLogoTransparentToggle.checked ? "transparent" : "studio";
+    renderRoomBrandingState();
+  });
+}
+if (studioFrameStyleChips) {
+  studioFrameStyleChips.addEventListener("click", function (ev) {
+    var btn = ev && ev.target;
+    while (btn && btn !== studioFrameStyleChips && (!btn.getAttribute || !btn.getAttribute("data-frame-style"))) {
+      btn = btn.parentNode;
+    }
+    if (!btn || btn === studioFrameStyleChips || !btn.getAttribute) return;
+    var val = btn.getAttribute("data-frame-style");
+    if (val === "neon" || val === "minimal" || val === "none") {
+      studioThemeTouched = true;
+      studioV2Dirty = true;
+      studioV2Config.frameStyle = val;
+      renderRoomBrandingState();
+    }
+  });
+}
+if (studioFontStyleChips) {
+  studioFontStyleChips.addEventListener("click", function (ev) {
+    var btn = ev && ev.target;
+    while (btn && btn !== studioFontStyleChips && (!btn.getAttribute || !btn.getAttribute("data-font-style"))) {
+      btn = btn.parentNode;
+    }
+    if (!btn || btn === studioFontStyleChips || !btn.getAttribute) return;
+    var val = btn.getAttribute("data-font-style");
+    if (val === "modern" || val === "cyber" || val === "lounge" || val === "bold") {
+      studioThemeTouched = true;
+      studioV2Dirty = true;
+      studioV2Config.fontStyle = val;
+      renderRoomBrandingState();
+    }
+  });
+}
+if (studioPosterModeSelect) {
+  studioPosterModeSelect.addEventListener("change", function () {
+    studioThemeTouched = true;
+    studioV2Dirty = true;
+    studioV2Config.posterMode = String(studioPosterModeSelect.value || "image");
+    renderRoomBrandingState();
+  });
+}
+if (studioBannerModeSelect) {
+  studioBannerModeSelect.addEventListener("change", function () {
+    studioThemeTouched = true;
+    studioV2Dirty = true;
+    studioV2Config.bannerMode = String(studioBannerModeSelect.value || "image");
+    renderRoomBrandingState();
+  });
+}
+if (studioLineupAddBtn) {
+  studioLineupAddBtn.addEventListener("click", function () {
+    if (!studioV2Config.boardConfig) studioV2Config.boardConfig = makeDefaultStudioV2Config().boardConfig;
+    if (!Array.isArray(studioV2Config.boardConfig.lineup)) studioV2Config.boardConfig.lineup = [];
+    if (studioV2Config.boardConfig.lineup.length >= 8) return;
+    studioThemeTouched = true;
+    studioV2Dirty = true;
+    studioV2Config.boardConfig.lineup.push({ time: "", act: "", active: studioV2Config.boardConfig.lineup.length === 0 });
+    renderStudioLineupRows();
+  });
+}
+if (studioLineupHeadingInput) {
+  studioLineupHeadingInput.addEventListener("input", function () {
+    studioThemeTouched = true;
+    studioV2Dirty = true;
+    studioV2Config.boardConfig.lineupHeading = String(studioLineupHeadingInput.value || "").slice(0, 48);
+  });
+}
+if (studioQrUrlInput) {
+  studioQrUrlInput.addEventListener("input", function () {
+    studioThemeTouched = true;
+    studioV2Dirty = true;
+    studioV2Config.boardConfig.qrUrl = String(studioQrUrlInput.value || "").slice(0, 300);
+  });
+}
+if (studioQrLabelInput) {
+  studioQrLabelInput.addEventListener("input", function () {
+    studioThemeTouched = true;
+    studioV2Dirty = true;
+    studioV2Config.boardConfig.qrLabel = String(studioQrLabelInput.value || "").slice(0, 48);
+  });
+}
+if (studioRulesHeadingInput) {
+  studioRulesHeadingInput.addEventListener("input", function () {
+    studioThemeTouched = true;
+    studioV2Dirty = true;
+    studioV2Config.boardConfig.rulesHeading = String(studioRulesHeadingInput.value || "").slice(0, 48);
+  });
+}
+if (studioRulesLinesInput) {
+  studioRulesLinesInput.addEventListener("input", function () {
+    studioThemeTouched = true;
+    studioV2Dirty = true;
+  });
+}
+if (studioCarouselIntervalSelect) {
+  studioCarouselIntervalSelect.addEventListener("change", function () {
+    studioThemeTouched = true;
+    studioV2Dirty = true;
+    var iv = parseInt(studioCarouselIntervalSelect.value || "15", 10);
+    studioV2Config.carouselIntervalSec = (iv === 10 || iv === 20 || iv === 30) ? iv : 15;
+  });
+}
+for (var smi = 1; smi <= 4; smi++) {
+  (function (idx) {
+    var sel = typeof document !== "undefined" ? document.getElementById("studioSlideMode" + String(idx)) : null;
+    if (sel) {
+      sel.addEventListener("change", function () {
+        studioThemeTouched = true;
+        studioV2Dirty = true;
+        var val = String(sel.value || "auto").toLowerCase();
+        if (!studioV2Config.boardConfig.carouselSources) {
+          studioV2Config.boardConfig.carouselSources = ["poster", "lineup", "info_qr", "auto"];
+        }
+        studioV2Config.boardConfig.carouselSources[idx - 1] = val === "image" ? ("slide" + String(idx)) : (val === "off" ? "auto" : val);
+      });
+    }
+  })(smi);
+}
+if (studioColorSurfaceInput) {
+  studioColorSurfaceInput.addEventListener("input", function () {
+    var hex = normalizeHexColor(studioColorSurfaceInput.value);
+    if (hex) {
+      studioThemeTouched = true;
+      studioBrandColorSurface = hex;
+      renderRoomBrandingState();
+    }
+  });
+}
+if (studioClearSurfaceColorBtn) {
+  studioClearSurfaceColorBtn.addEventListener("click", function () {
+    studioThemeTouched = true;
+    studioBrandColorSurface = "";
+    renderRoomBrandingState();
+  });
+}
+if (studioBrightnessAutoToggle) {
+  studioBrightnessAutoToggle.addEventListener("change", function () {
+    studioThemeTouched = true;
+    studioV2Config.atmosphere.roomBrightnessPct = studioBrightnessAutoToggle.checked
+      ? 127
+      : Math.max(0, Math.min(100, parseInt((studioBrightnessRange && studioBrightnessRange.value) || "100", 10) || 0));
+    renderRoomBrandingState();
+  });
+}
+if (studioBrightnessRange) {
+  studioBrightnessRange.addEventListener("input", function () {
+    studioThemeTouched = true;
+    studioV2Config.atmosphere.roomBrightnessPct = Math.max(0, Math.min(100, parseInt(studioBrightnessRange.value || "100", 10) || 0));
+    renderRoomBrandingState();
+  });
+}
+if (studioNeonAutoToggle) {
+  studioNeonAutoToggle.addEventListener("change", function () {
+    studioThemeTouched = true;
+    var disp = parseInt((studioNeonRange && studioNeonRange.value) || "100", 10) || 0;
+    studioV2Config.atmosphere.neonIntensityPct = studioNeonAutoToggle.checked
+      ? 127
+      : Math.max(0, Math.min(100, Math.round(disp / 2)));
+    renderRoomBrandingState();
+  });
+}
+if (studioNeonRange) {
+  studioNeonRange.addEventListener("input", function () {
+    studioThemeTouched = true;
+    var disp = parseInt(studioNeonRange.value || "100", 10) || 0;
+    studioV2Config.atmosphere.neonIntensityPct = Math.max(0, Math.min(100, Math.round(disp / 2)));
+    renderRoomBrandingState();
+  });
+}
+if (studioFogAutoToggle) {
+  studioFogAutoToggle.addEventListener("change", function () {
+    studioThemeTouched = true;
+    studioV2Config.atmosphere.fogDensityPct = studioFogAutoToggle.checked
+      ? 127
+      : Math.max(0, Math.min(100, parseInt((studioFogRange && studioFogRange.value) || "20", 10) || 0));
+    renderRoomBrandingState();
+  });
+}
+if (studioFogRange) {
+  studioFogRange.addEventListener("input", function () {
+    studioThemeTouched = true;
+    studioV2Config.atmosphere.fogDensityPct = Math.max(0, Math.min(100, parseInt(studioFogRange.value || "20", 10) || 0));
+    renderRoomBrandingState();
+  });
+}
+if (studioPhotoWallTilesSelect) {
+  studioPhotoWallTilesSelect.addEventListener("change", function () {
+    studioThemeTouched = true;
+    var tv = parseInt(studioPhotoWallTilesSelect.value || "3", 10);
+    studioV2Config.photoWallTileCount = (tv === 2 || tv === 4 || tv === 5) ? tv : 3;
+  });
+}
+if (studioSignageFxChips) {
+  studioSignageFxChips.addEventListener("click", function (ev) {
+    var btn = ev && ev.target;
+    while (btn && btn !== studioSignageFxChips && (!btn.getAttribute || !btn.getAttribute("data-signage-fx"))) {
+      btn = btn.parentNode;
+    }
+    if (!btn || btn === studioSignageFxChips || !btn.getAttribute) return;
+    var val = btn.getAttribute("data-signage-fx");
+    if (val === "static" || val === "pulse" || val === "scanline" || val === "sweep" || val === "audiolink") {
+      studioThemeTouched = true;
+      studioV2Config.atmosphere.signageEffect = val;
+      renderRoomBrandingState();
+    }
+  });
+}
+if (studioGoboEnabledToggle) {
+  studioGoboEnabledToggle.addEventListener("change", function () {
+    studioThemeTouched = true;
+    studioV2Config.atmosphere.goboEnabled = Boolean(studioGoboEnabledToggle.checked);
+    renderRoomBrandingState();
+  });
+}
+if (studioGoboRotateToggle) {
+  studioGoboRotateToggle.addEventListener("change", function () {
+    studioThemeTouched = true;
+    studioV2Config.atmosphere.goboRotate = Boolean(studioGoboRotateToggle.checked);
+  });
+}
+if (studioWelcomeBannerToggle) {
+  studioWelcomeBannerToggle.addEventListener("change", function () {
+    studioThemeTouched = true;
+    studioV2Config.welcomeBannerEnabled = Boolean(studioWelcomeBannerToggle.checked);
+  });
+}
 
 function normalizeDisplayEnum(field, raw) {
   var clean = String(raw || "").trim().toLowerCase();
