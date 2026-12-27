@@ -895,7 +895,7 @@ namespace VRVideo.TestWorld
                     "Venue: Club | Branding Engine v2");
 
                 CaptureShotMultiDir(cam, rt, tex, outDirs, "04_branding_v2_pavilion.png",
-                    new Vector3(0.00f, 2.75f, -35.65f), new Vector3(0.00f, 1.85f, -46.80f), 78f);
+                    new Vector3(0.00f, 2.75f, -36.55f), new Vector3(0.00f, 1.85f, -47.20f), 78f);
 
                 // Shot 05: Close-up West Bay Sculpted Blender Prefabs (PhotoWall Truss, SelfieFrame, VIP Lounge Sofa, CocktailTable, VelvetRope, Karaoke)
                 CaptureShotMultiDir(cam, rt, tex, outDirs, "05_pavilion_west_sculpted_closeup.png",
@@ -6965,7 +6965,7 @@ namespace VRVideo.TestWorld
                 : VRVideoSetupWindow.CreateEventBrandStageBannerPrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
             cabinStageBanner.name = "Cabin_EventBrand_StageBanner";
             cabinStageBanner.transform.SetParent(rigParent, false);
-            cabinStageBanner.transform.localPosition = new Vector3(0f, 6.82f, 4.50f);
+            cabinStageBanner.transform.localPosition = new Vector3(0f, 6.38f, 4.50f);
             cabinStageBanner.transform.localRotation = Quaternion.identity;
             VRVideoSetupWindow.AttachBrandingObjectToDriver(cabinStageBanner, driver);
 
@@ -6974,7 +6974,7 @@ namespace VRVideo.TestWorld
                 : VRVideoSetupWindow.CreateEventBrandStageBannerPrefabObject(VRVideoSetupWindow.PackagePrefabAssetsDir, false);
             clubStageBanner.name = "Club_EventBrand_StageBanner";
             clubStageBanner.transform.SetParent(rigParent, false);
-            clubStageBanner.transform.localPosition = new Vector3(25.95f, 7.22f, 8.80f);
+            clubStageBanner.transform.localPosition = new Vector3(25.95f, 6.86f, 8.80f);
             clubStageBanner.transform.localRotation = Quaternion.identity;
             VRVideoSetupWindow.AttachBrandingObjectToDriver(clubStageBanner, driver);
 
@@ -7113,16 +7113,9 @@ namespace VRVideo.TestWorld
             List<GameObject> lightshowObjects = new List<GameObject>();
 
             // =========================================================================
-            // A. CENTER CABIN LIVE INTEGRATIONS (Spawn Gate, Totem, Board, Merch, Audio Zone)
+            // A. CENTER CABIN LIVE INTEGRATIONS (Totem, Solid-Wall NowPlaying, Lounge Glowsticks, Fireplace Audio Zone)
+            //    (WelcomeArch moved to Pavilion Entrance Portal so Cozy Cabin Spawn stays 100% open & uncluttered!)
             // =========================================================================
-            GameObject cabinWelcomeArch = InstantiatePackagePrefabForShowcase(
-                "VRVideo_EventBrand_WelcomeArch",
-                "Cabin_EventBrand_WelcomeArch",
-                showcaseRoot.transform,
-                new Vector3(0f, 0f, -6.35f),
-                Vector3.zero);
-            if (cabinWelcomeArch != null) brandingObjects.Add(cabinWelcomeArch);
-
             GameObject cabinInfoTotem = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_StandingInfoTotem",
                 "Cabin_EventBrand_StandingInfoTotem",
@@ -7131,19 +7124,21 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, -34f, 0f));
             if (cabinInfoTotem != null) brandingObjects.Add(cabinInfoTotem);
 
+            // Solid outer rear-left timber bay (X=[-12.36,-7.50], Z=-12.32 -- zero overlap with CabinRear_EventBrand_WallSign at X=-5.05!)
             GameObject cabinNowPlaying = InstantiatePackagePrefabForShowcase(
                 "VRVideo_Addon_NowPlayingTickerBoard",
                 "Cabin_Addon_NowPlayingTickerBoard",
                 showcaseRoot.transform,
-                new Vector3(5.05f, 2.60f, -12.36f),
+                new Vector3(-9.90f, 2.65f, -12.32f),
                 new Vector3(0f, 180f, 0f));
             if (cabinNowPlaying != null) brandingObjects.Add(cabinNowPlaying);
 
+            // Cleanly seated on the open left half of CoffeeTableRight (top Y=0.398; lamp sits on right at X=4.56)
             GameObject cabinGlowA = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_MerchGlowstick",
                 "Cabin_EventBrand_MerchGlowstick_A",
                 showcaseRoot.transform,
-                new Vector3(1.86f, 0.80f, -2.66f),
+                new Vector3(3.32f, 0.425f, -3.50f),
                 new Vector3(0f, -24f, 0f));
             if (cabinGlowA != null) brandingObjects.Add(cabinGlowA);
 
@@ -7151,10 +7146,11 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_MerchGlowstick",
                 "Cabin_EventBrand_MerchGlowstick_B",
                 showcaseRoot.transform,
-                new Vector3(2.60f, 0.80f, -2.36f),
+                new Vector3(3.60f, 0.425f, -3.62f),
                 new Vector3(0f, -48f, 0f));
             if (cabinGlowB != null) brandingObjects.Add(cabinGlowB);
 
+            // Centered symmetrically around HearthCoffeeTable (-9.95, 9.95); X=[-11.43,-8.47] clears StageTier1 & SpeakerStackLeft completely!
             GameObject cabinAudioZone = InstantiatePackagePrefabForShowcase(
                 "VRVideo_Addon_AudioZoneTrigger",
                 "Cabin_Fireplace_AudioZoneTrigger",
@@ -7163,6 +7159,7 @@ namespace VRVideo.TestWorld
                 Vector3.zero);
             if (cabinAudioZone != null)
             {
+                cabinAudioZone.transform.localScale = new Vector3(0.58f, 1.0f, 0.58f);
                 brandingObjects.Add(cabinAudioZone);
                 VRVideoAudioZoneTrigger az = cabinAudioZone.GetComponentInChildren<VRVideoAudioZoneTrigger>(true);
                 if (az != null)
@@ -7186,14 +7183,14 @@ namespace VRVideo.TestWorld
             }
 
             // =========================================================================
-            // B. LEFT CINEMA WING LIVE INTEGRATIONS (Atmosphere Rig + Mirror Station)
+            // B. LEFT CINEMA WING LIVE INTEGRATIONS (Atmosphere Rig framing Rear Marquee + West Foyer Mirror)
             // =========================================================================
             GameObject cinemaAtmoRig = InstantiatePackagePrefabForShowcase(
                 "VRVideo_Venue_CinemaAtmosphereRig",
                 "Cinema_Venue_CinemaAtmosphereRig",
                 showcaseRoot.transform,
-                new Vector3(-23.95f, 0f, -10.80f),
-                Vector3.zero);
+                new Vector3(-24.80f, 0f, -11.50f),
+                new Vector3(0f, 180f, 0f));
             if (cinemaAtmoRig != null)
             {
                 brandingObjects.Add(cinemaAtmoRig);
@@ -7207,16 +7204,17 @@ namespace VRVideo.TestWorld
                 }
             }
 
+            // Flush against the open West Cinema Foyer Wall facing +X into the foyer (zero wainscot/board overlap!)
             GameObject cinemaMirror = InstantiatePackagePrefabForShowcase(
                 "VRVideo_Addon_MirrorToggleStation",
                 "CinemaFoyer_Addon_MirrorToggleStation",
                 showcaseRoot.transform,
-                new Vector3(-28.40f, 0f, -11.88f),
-                new Vector3(0f, 180f, 0f));
+                new Vector3(-32.08f, 0f, -8.40f),
+                new Vector3(0f, -90f, 0f));
             if (cinemaMirror != null) brandingObjects.Add(cinemaMirror);
 
             // =========================================================================
-            // C. RIGHT EDM SUPERCLUB LIVE INTEGRATIONS (Holo3D, Gobo, Confetti, SkyRing, Pillars, Flags, Karaoke, VIP)
+            // C. RIGHT EDM SUPERCLUB LIVE INTEGRATIONS (Spaced cleanly across Entry Atrium, Dancefloor & DJ Stage!)
             // =========================================================================
             GameObject clubHolo3d = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_Holo3DCenterpiece",
@@ -7226,19 +7224,21 @@ namespace VRVideo.TestWorld
                 Vector3.zero);
             if (clubHolo3d != null) brandingObjects.Add(clubHolo3d);
 
+            // Club Entry Foyer floor welcome gobo directly ahead of VIP Velvet Rope (Z=-10.15 -- 100% clear of FloatingLogo & Rope!)
             GameObject clubGobo = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_LogoGobo",
                 "Club_EventBrand_LogoGobo",
                 showcaseRoot.transform,
-                new Vector3(25.95f, 0.032f, 1.50f),
+                new Vector3(25.95f, 0.032f, -10.15f),
                 Vector3.zero);
             if (clubGobo != null) brandingObjects.Add(clubGobo);
 
+            // Overhead ConfettiDrop between front truss (Z=5.40) and mirrorball (Z=1.50) -- zero truss/mirrorball collision!
             GameObject clubConfetti = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_ConfettiDrop",
                 "Club_EventBrand_ConfettiDrop",
                 showcaseRoot.transform,
-                new Vector3(25.95f, 5.85f, 1.50f),
+                new Vector3(25.95f, 6.45f, 4.10f),
                 Vector3.zero);
             if (clubConfetti != null) brandingObjects.Add(clubConfetti);
 
@@ -7246,19 +7246,21 @@ namespace VRVideo.TestWorld
                 "VRVideo_Lightshow_SkyNeonRing",
                 "Club_Lightshow_SkyNeonRing",
                 showcaseRoot.transform,
-                new Vector3(25.95f, 6.72f, 1.50f),
-                Vector3.zero);
+                new Vector3(25.95f, 6.20f, -6.50f),
+                Vector3.zero,
+                0.78f);
             if (clubSkyRing != null)
             {
                 brandingObjects.Add(clubSkyRing);
                 lightshowObjects.Add(clubSkyRing);
             }
 
+            // Symmetrical stage-flank laser pillars pulled clear of Club Bar Steps & Truss legs
             GameObject clubPillarL = InstantiatePackagePrefabForShowcase(
                 "VRVideo_Lightshow_BrandLaserPillar",
                 "Club_Lightshow_BrandLaserPillar_L",
                 showcaseRoot.transform,
-                new Vector3(20.80f, 0f, 5.20f),
+                new Vector3(21.45f, 0f, 5.45f),
                 Vector3.zero);
             if (clubPillarL != null)
             {
@@ -7270,7 +7272,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_Lightshow_BrandLaserPillar",
                 "Club_Lightshow_BrandLaserPillar_R",
                 showcaseRoot.transform,
-                new Vector3(31.10f, 0f, 5.20f),
+                new Vector3(30.45f, 0f, 5.45f),
                 Vector3.zero);
             if (clubPillarR != null)
             {
@@ -7278,45 +7280,49 @@ namespace VRVideo.TestWorld
                 lightshowObjects.Add(clubPillarR);
             }
 
+            // Coaxial Entry Atrium floating centerpiece (Y=[2.57,4.22] -- 2.57m headroom below, unobstructed ClubBackdropScreen!)
             GameObject clubFloatingLogo = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_FloatingLogo",
                 "Club_EventBrand_FloatingLogo",
                 showcaseRoot.transform,
-                new Vector3(25.95f, 6.05f, 10.75f),
-                Vector3.zero);
+                new Vector3(25.95f, 3.35f, -6.50f),
+                Vector3.zero,
+                0.78f);
             if (clubFloatingLogo != null) brandingObjects.Add(clubFloatingLogo);
 
             GameObject clubLedTicker = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_LedTickerRing",
                 "Club_EventBrand_LedTickerRing",
                 layerRoots[4].transform,
-                new Vector3(25.95f, 5.25f, 1.50f),
+                new Vector3(25.95f, 4.95f, -6.50f),
                 Vector3.zero,
-                0.85f);
+                0.68f);
             if (clubLedTicker != null) brandingObjects.Add(clubLedTicker);
 
+            // Stage-wing flags pulled 95cm clear of DiscoShell steel wall ribs
             GameObject clubFlagL = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_FestivalFlag",
                 "Club_EventBrand_FestivalFlag_L",
                 layerRoots[1].transform,
-                new Vector3(16.40f, 0f, 9.40f),
-                new Vector3(0f, -30f, 0f));
+                new Vector3(17.35f, 0f, 9.20f),
+                new Vector3(0f, -28f, 0f));
             if (clubFlagL != null) brandingObjects.Add(clubFlagL);
 
             GameObject clubFlagR = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_FestivalFlag",
                 "Club_EventBrand_FestivalFlag_R",
                 layerRoots[1].transform,
-                new Vector3(35.50f, 0f, 9.40f),
-                new Vector3(0f, 30f, 0f));
+                new Vector3(34.55f, 0f, 9.20f),
+                new Vector3(0f, 28f, 0f));
             if (clubFlagR != null) brandingObjects.Add(clubFlagR);
 
+            // Facing -Z out toward the dancefloor (rotY=0)
             GameObject clubKaraoke = InstantiatePackagePrefabForShowcase(
                 "VRVideo_Venue_KaraokeMicStand",
                 "Club_Venue_KaraokeMicStand",
                 layerRoots[5].transform,
                 new Vector3(22.40f, 0.72f, 7.80f),
-                new Vector3(0f, 180f, 0f));
+                Vector3.zero);
             if (clubKaraoke != null) brandingObjects.Add(clubKaraoke);
 
             GameObject clubVipRope = InstantiatePackagePrefabForShowcase(
@@ -7330,12 +7336,21 @@ namespace VRVideo.TestWorld
             // =========================================================================
             // D. SOUTH BRANDING ENGINE v2 & 48-PREFAB PAVILION (Z = [-50.40, -35.40])
             // =========================================================================
+            // Grand Welcome Arch framing visitors stepping South from Creator Expo into the Pavilion!
+            GameObject pavWelcomeArch = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_WelcomeArch",
+                "Pavilion_EventBrand_WelcomeArch",
+                showcaseRoot.transform,
+                new Vector3(0f, 0f, -35.95f),
+                new Vector3(0f, 180f, 0f));
+            if (pavWelcomeArch != null) brandingObjects.Add(pavWelcomeArch);
+
             // --- West Bay: VIP Photo Zone & Lounge Furniture ---
             GameObject pavPhotoWall = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_PhotoWall",
                 "Pavilion_EventBrand_PhotoWall",
                 layerRoots[2].transform,
-                new Vector3(-8.80f, 0f, -49.40f),
+                new Vector3(-7.95f, 0f, -49.25f),
                 new Vector3(0f, 180f, 0f));
             if (pavPhotoWall != null) brandingObjects.Add(pavPhotoWall);
 
@@ -7367,7 +7382,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_MerchGlowstick",
                 "Pavilion_CocktailTable_MerchGlowstick",
                 layerRoots[7].transform,
-                new Vector3(-7.55f, 1.06f, -42.15f),
+                new Vector3(-7.55f, 1.07f, -42.15f),
                 new Vector3(0f, 25f, 0f));
             if (pavTableGlow != null) brandingObjects.Add(pavTableGlow);
 
@@ -7382,7 +7397,7 @@ namespace VRVideo.TestWorld
             CreateCompactBanner(
                 expoParent,
                 "PavilionWestPlaque",
-                new Vector3(-8.80f, 3.25f, -50.24f),
+                new Vector3(-8.00f, 3.32f, -50.24f),
                 new Vector3(0f, 180f, 0f),
                 new Vector2(4.20f, 0.44f),
                 new Color(1.0f, 0.24f, 0.72f, 1f),
@@ -7403,7 +7418,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_FloatingLogo",
                 "Pavilion_EventBrand_FloatingLogo",
                 showcaseRoot.transform,
-                new Vector3(0f, 4.15f, -49.10f),
+                new Vector3(0f, 4.48f, -49.10f),
                 new Vector3(0f, 180f, 0f));
             if (pavFloatingLogo != null) brandingObjects.Add(pavFloatingLogo);
 
@@ -7436,7 +7451,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_ConfettiDrop",
                 "Pavilion_EventBrand_ConfettiDrop",
                 showcaseRoot.transform,
-                new Vector3(0f, 5.85f, -42.50f),
+                new Vector3(0f, 6.42f, -43.50f),
                 Vector3.zero);
             if (pavConfetti != null) brandingObjects.Add(pavConfetti);
 
@@ -7452,16 +7467,16 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_Holo3DCenterpiece",
                 "Pavilion_EventBrand_Holo3DCenterpiece",
                 layerRoots[3].transform,
-                new Vector3(0f, 0.0f, -39.10f),
-                Vector3.zero);
+                new Vector3(0f, 0.0f, -39.50f),
+                new Vector3(0f, 180f, 0f));
             if (pavHolo3d != null) brandingObjects.Add(pavHolo3d);
 
             GameObject pavGobo = InstantiatePackagePrefabForShowcase(
                 "VRVideo_EventBrand_LogoGobo",
                 "Pavilion_EventBrand_LogoGobo",
                 showcaseRoot.transform,
-                new Vector3(0f, 0.032f, -41.55f),
-                Vector3.zero);
+                new Vector3(-2.45f, 0.032f, -39.50f),
+                new Vector3(0f, 180f, 0f));
             if (pavGobo != null) brandingObjects.Add(pavGobo);
 
             GameObject pavFlagL = InstantiatePackagePrefabForShowcase(
@@ -7493,7 +7508,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_MerchGlowstick",
                 "Pavilion_Bar_MerchGlowstick_A",
                 showcaseRoot.transform,
-                new Vector3(8.75f, 1.135f, -46.45f),
+                new Vector3(8.75f, 1.16f, -46.45f),
                 new Vector3(0f, 120f, 0f));
             if (pavBarGlowA != null) brandingObjects.Add(pavBarGlowA);
 
@@ -7501,7 +7516,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_MerchGlowstick",
                 "Pavilion_Bar_MerchGlowstick_B",
                 showcaseRoot.transform,
-                new Vector3(9.40f, 1.135f, -47.05f),
+                new Vector3(9.40f, 1.16f, -47.05f),
                 new Vector3(0f, 145f, 0f));
             if (pavBarGlowB != null) brandingObjects.Add(pavBarGlowB);
 
@@ -7521,12 +7536,13 @@ namespace VRVideo.TestWorld
                 new Vector3(0f, 155f, 0f));
             if (pavTotem != null) brandingObjects.Add(pavTotem);
 
+            // Mounted flush on the South Pavilion Wall directly behind the Bar Counter (unobstructed from every angle!)
             GameObject pavNowPlaying = InstantiatePackagePrefabForShowcase(
                 "VRVideo_Addon_NowPlayingTickerBoard",
                 "Pavilion_Addon_NowPlayingTickerBoard",
                 showcaseRoot.transform,
-                new Vector3(11.95f, 2.58f, -43.75f),
-                new Vector3(0f, 90f, 0f));
+                new Vector3(9.55f, 2.25f, -50.22f),
+                new Vector3(0f, 180f, 0f));
             if (pavNowPlaying != null) brandingObjects.Add(pavNowPlaying);
 
             GameObject pavMirror = InstantiatePackagePrefabForShowcase(
@@ -8850,8 +8866,8 @@ namespace VRVideo.TestWorld
                 "Live-Wired To VRVideoVenueThemeDriver  |  Change Colors, Logos, Kits, Atmosphere & 8 Scene Layers From Web-Remote!",
                 mat);
 
-            AudioSource pavL = BuildStudioMonitorStack(expo.transform, "PavilionSpeakerLeft", new Vector3(-11.40f, 0f, -49.55f), 145f, mat.LedCyan, mat);
-            AudioSource pavR = BuildStudioMonitorStack(expo.transform, "PavilionSpeakerRight", new Vector3(11.40f, 0f, -49.55f), -145f, mat.LedMagenta, mat);
+            AudioSource pavL = BuildStudioMonitorStack(expo.transform, "PavilionSpeakerLeft", new Vector3(-11.80f, 0f, -47.20f), 125f, mat.LedCyan, mat);
+            AudioSource pavR = BuildStudioMonitorStack(expo.transform, "PavilionSpeakerRight", new Vector3(11.80f, 0f, -47.20f), -125f, mat.LedMagenta, mat);
             if (expoSpeakerSources != null)
             {
                 if (pavL != null) expoSpeakerSources.Add(pavL);

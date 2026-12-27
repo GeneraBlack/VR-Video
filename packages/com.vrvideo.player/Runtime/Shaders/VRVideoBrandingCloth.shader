@@ -119,11 +119,15 @@ Shader "VRVideo/BrandingCloth"
                 return saturate(_VRV_Bass);
             }
 
-            half4 frag(v2f i) : SV_Target
+            half4 frag(v2f i, fixed facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
 
                 float2 unitUv = saturate(i.uv);
+                if (facing < 0.0)
+                {
+                    unitUv.x = 1.0 - unitUv.x;
+                }
                 float2 safeUv = lerp(float2(0.004, 0.004), float2(0.996, 0.996), unitUv);
                 float2 atlasUv = safeUv * _VRV_AtlasST.xy + _VRV_AtlasST.zw;
 

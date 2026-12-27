@@ -99,11 +99,15 @@ Shader "VRVideo/BrandingCutout"
                 return saturate(_VRV_Bass);
             }
 
-            half4 frag(v2f i) : SV_Target
+            half4 frag(v2f i, fixed facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
 
                 float2 unitUv = saturate(i.uv);
+                if (facing < 0.0)
+                {
+                    unitUv.x = 1.0 - unitUv.x;
+                }
                 float2 safeUv = lerp(float2(0.004, 0.004), float2(0.996, 0.996), unitUv);
                 float2 atlasUv = safeUv * _VRV_AtlasST.xy + _VRV_AtlasST.zw;
 
@@ -137,7 +141,18 @@ Shader "VRVideo/BrandingCutout"
                 {
                     half4 fb = tex2D(_MainTex, unitUv);
                     rgb = fb.rgb;
-                    alpha = fb.a;
+                    if (_VRV_LogoTransparent > 0.5 || fb.a < 0.98)
+                    {
+                        alpha = fb.a;
+                    }
+                    else
+                    {
+                        float luma = dot(fb.rgb, half3(0.299, 0.587, 0.114));
+                        float chroma = max(max(fb.r, fb.g), fb.b) - min(min(fb.r, fb.g), fb.b);
+                        float keySignal = max(luma, chroma * 1.15);
+                        float edgeFade = smoothstep(0.0, 0.07, min(min(unitUv.x, 1.0 - unitUv.x), min(unitUv.y, 1.0 - unitUv.y)));
+                        alpha = smoothstep(_VRV_LumaKeyThreshold + 0.05, _VRV_LumaKeyThreshold + 0.24, keySignal) * edgeFade;
+                    }
                 }
                 else
                 {

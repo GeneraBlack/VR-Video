@@ -3845,21 +3845,21 @@ namespace VRVideo.Editor
             AddTargetedBoxCollider(root.transform, "Arch_PillarL_Col", new Vector3(-2.38f, 1.78f, 0.0f), new Vector3(0.72f, 3.56f, 0.72f));
             AddTargetedBoxCollider(root.transform, "Arch_PillarR_Col", new Vector3(2.38f, 1.78f, 0.0f), new Vector3(0.72f, 3.56f, 0.72f));
 
-            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_ArchHeader", new Vector3(0.0f, 3.74f, -0.288f), Quaternion.identity, new Vector2(4.40f, 0.74f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_ArchHeader", new Vector3(0.0f, 3.82f, -0.288f), Quaternion.identity, new Vector2(4.40f, 0.60f), brand.BrandingSurfaceMat);
             CreateBrandingSurfaceQuad(root.transform, "LogoBadge_PillarL", new Vector3(-2.38f, 2.08f, -0.296f), Quaternion.identity, new Vector2(0.46f, 0.46f), brand.BrandingSurfaceMat);
             CreateBrandingSurfaceQuad(root.transform, "LogoBadge_PillarR", new Vector3(2.38f, 2.08f, -0.296f), Quaternion.identity, new Vector2(0.46f, 0.46f), brand.BrandingSurfaceMat);
 
             GameObject archCanvas = new GameObject("WelcomeArchCanvas");
             archCanvas.transform.SetParent(root.transform, false);
-            archCanvas.transform.localPosition = new Vector3(0.0f, 3.26f, -0.298f);
+            archCanvas.transform.localPosition = new Vector3(0.0f, 3.37f, -0.314f);
             archCanvas.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
             Canvas c = archCanvas.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
-            archCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(4200f, 200f);
+            archCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(4200f, 180f);
             Image archBg = archCanvas.AddComponent<Image>();
             archBg.color = new Color(0.04f, 0.06f, 0.11f, 0.94f);
-            CreateBrandingLegacyText(archCanvas.transform, "EventTitleText", "WELCOME TO VR-VIDEO LIVE", new Vector2(0f, 44f), new Vector2(4000f, 92f), Color.white, 72, 30, FontStyle.Bold);
-            CreateBrandingLegacyText(archCanvas.transform, "EventTickerText", "Enjoy the Show  |  Scan Web Remote QR to Customize!", new Vector2(0f, -52f), new Vector2(4000f, 68f), new Color(0.46f, 0.94f, 0.86f, 1f), 44, 22, FontStyle.Normal);
+            CreateBrandingLegacyText(archCanvas.transform, "EventTitleText", "WELCOME TO VR-VIDEO LIVE", new Vector2(0f, 40f), new Vector2(4000f, 82f), Color.white, 68, 28, FontStyle.Bold);
+            CreateBrandingLegacyText(archCanvas.transform, "EventTickerText", "Enjoy the Show  |  Scan Web Remote QR to Customize!", new Vector2(0f, -46f), new Vector2(4000f, 64f), new Color(0.46f, 0.94f, 0.86f, 1f), 42, 20, FontStyle.Normal);
 
             // Optional Auto-Fade Welcome Toast HUD (starts SetActive(false) -> 0 idle GPU cost)
             GameObject toastHud = new GameObject("WelcomeToast_HUD");
@@ -3959,7 +3959,6 @@ namespace VRVideo.Editor
             ConfigureSculptedEmissiveShadows(boothObj);
 
             CreateBrandingSurfaceQuad(root.transform, "BannerMesh_DjFront", new Vector3(0.0f, 0.58f, -0.472f), Quaternion.identity, new Vector2(2.08f, 0.68f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "CutoutLogo_DjFront", new Vector3(0.0f, 0.60f, -0.502f), Quaternion.identity, new Vector2(0.54f, 0.54f), brand.BrandingCutoutMat);
             return root;
         }
 
@@ -4024,14 +4023,14 @@ namespace VRVideo.Editor
             Renderer sconceR = AddBrandingEmissiveTrim(root.transform, "NeonColorB_HouseSconceR", new Vector3(3.72f, 2.75f, 0.0f), new Vector3(0.055f, 0.92f, 0.055f), pbr["VRV_Mat_EmissiveMagenta"]);
             hook.houseEmissiveRenderers = new Renderer[] { sconceL, sconceR };
 
-            float[] curtainXs = new float[] { -2.85f, 2.85f };
+            float[] curtainXs = new float[] { -3.14f, 3.14f };
             string[] curtainNames = new string[] { "ClothCurtain_Left", "ClothCurtain_Right" };
             for (int i = 0; i < 2; i++)
             {
                 GameObject cGo = new GameObject(curtainNames[i]);
                 cGo.transform.SetParent(root.transform, false);
                 cGo.transform.localPosition = new Vector3(curtainXs[i], 2.30f, 0.0f);
-                cGo.transform.localScale = new Vector3(1.85f, 4.35f, 1.0f);
+                cGo.transform.localScale = new Vector3(1.52f, 4.35f, 1.0f);
                 MeshFilter mf = cGo.AddComponent<MeshFilter>();
                 mf.sharedMesh = brand.ClothFlagMesh;
                 MeshRenderer mr = cGo.AddComponent<MeshRenderer>();
@@ -4229,7 +4228,6 @@ namespace VRVideo.Editor
             ConfigureSculptedEmissiveShadows(deskObj);
 
             CreateBrandingSurfaceQuad(root.transform, "BannerMesh_PanelFront", new Vector3(0.0f, 0.50f, -0.384f), Quaternion.identity, new Vector2(2.34f, 0.64f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_DeskCenter", new Vector3(0.0f, 0.50f, -0.402f), Quaternion.identity, new Vector2(0.34f, 0.34f), brand.BrandingCutoutMat);
             return root;
         }
 

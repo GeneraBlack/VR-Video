@@ -142,7 +142,20 @@ Shader "VRVideo/BrandingHolo3D"
 
                 if (_MainTex_TexelSize.z >= 8.0)
                 {
-                    return tex2Dlod(_MainTex, float4(uv, 0.0, 0.0));
+                    half4 fb = tex2Dlod(_MainTex, float4(uv, 0.0, 0.0));
+                    float mask;
+                    if (_VRV_LogoTransparent > 0.5 || fb.a < 0.98)
+                    {
+                        mask = fb.a;
+                    }
+                    else
+                    {
+                        float luma = dot(fb.rgb, half3(0.299, 0.587, 0.114));
+                        float chroma = max(max(fb.r, fb.g), fb.b) - min(min(fb.r, fb.g), fb.b);
+                        float edgeFade = smoothstep(0.0, 0.08, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
+                        mask = smoothstep(0.16, 0.36, max(luma, chroma * 1.15)) * edgeFade;
+                    }
+                    return half4(fb.rgb, (half)mask);
                 }
 
                 // Procedural rotating neon hologram emblem fallback
@@ -154,15 +167,25 @@ Shader "VRVideo/BrandingHolo3D"
                 return half4(lerp(_VRV_ColorA.rgb, _VRV_ColorB.rgb, (half)uv.x), (half)m);
             }
 
-            half4 frag(v2f i) : SV_Target
+            half4 frag(v2f i, fixed facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+
+                float2 baseUv = i.uv;
+                if (facing < 0.0)
+                {
+                    baseUv.x = 1.0 - baseUv.x;
+                }
 
                 float3 vTS = i.viewDirTS;
                 float vLenSq = dot(vTS, vTS);
                 float3 viewDir = vLenSq > 1e-6 ? (vTS * rsqrt(vLenSq)) : float3(0.0, 0.0, 1.0);
                 float denom = max(abs(viewDir.z), 0.32);
                 float2 parallaxDir = (viewDir.xy / denom) * clamp(_VRV_ParallaxDepth, 0.01, 0.25);
+                if (facing < 0.0)
+                {
+                    parallaxDir.x = -parallaxDir.x;
+                }
 
                 // 6-slice tangent-space parallax 3D hologram extrusion
                 half3 accumRgb = half3(0.0, 0.0, 0.0);
@@ -173,7 +196,7 @@ Shader "VRVideo/BrandingHolo3D"
                 {
                     float sliceT = (float)s / 5.0; // 0 = front layer, 1 = deepest rear layer
                     float depthOffset = sliceT - 0.5;
-                    float2 sliceUv = i.uv + parallaxDir * depthOffset;
+                    float2 sliceUv = baseUv + parallaxDir * depthOffset;
                     half4 sliceSamp = SampleLogoSlice(sliceUv);
 
                     half3 layerTint = lerp(_VRV_ColorA.rgb, _VRV_ColorB.rgb, (half)sliceT);
