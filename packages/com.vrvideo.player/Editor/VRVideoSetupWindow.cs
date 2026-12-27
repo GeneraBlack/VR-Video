@@ -1484,7 +1484,7 @@ namespace VRVideo.Editor
             CreateAmbilightQuad(
                 root.transform,
                 "AmbilightStrip",
-                new Vector3(0f, 0.62f, 0.042f),
+                new Vector3(0f, 0.62f, 0.052f),
                 Vector3.zero,
                 new Vector3(1.72f, 1.02f, 1f),
                 ambilightMat);
@@ -3924,8 +3924,8 @@ namespace VRVideo.Editor
                 "VRV_Brand_MerchGlowstick", root.transform, Vector3.zero, Vector3.zero, dir, false);
             ConfigureSculptedEmissiveShadows(wandObj);
 
-            CreateBrandingSurfaceQuad(root.transform, "MerchLogo_CollarFront", new Vector3(0.0f, 0.142f, -0.029f), Quaternion.identity, new Vector2(0.044f, 0.044f), brand.BrandingCutoutMat);
-            CreateBrandingSurfaceQuad(root.transform, "MerchLogo_CollarBack", new Vector3(0.0f, 0.142f, 0.029f), Quaternion.Euler(0.0f, 180.0f, 0.0f), new Vector2(0.044f, 0.044f), brand.BrandingCutoutMat);
+            CreateBrandingSurfaceQuad(root.transform, "MerchLogo_CollarFront", new Vector3(0.0f, 0.142f, -0.0335f), Quaternion.identity, new Vector2(0.044f, 0.044f), brand.BrandingCutoutMat);
+            CreateBrandingSurfaceQuad(root.transform, "MerchLogo_CollarBack", new Vector3(0.0f, 0.142f, 0.0335f), Quaternion.Euler(0.0f, 180.0f, 0.0f), new Vector2(0.044f, 0.044f), brand.BrandingCutoutMat);
             return root;
         }
 
@@ -6585,8 +6585,8 @@ namespace VRVideo.Editor
             AddModStyledBox(parent, "Kiosk_RoofRidge", new Vector3(0.0f, hoodBaseY + 0.142f, 0.0f), new Vector3(panelW + 0.32f, 0.052f, 0.072f), matWood, false, false);
             AddModStyledBox(parent, "Kiosk_AccentStrip", new Vector3(0.0f, hoodBaseY - 0.025f, -0.105f), new Vector3(panelW - 0.08f, 0.018f, 0.024f), matAccent, false, false);
 
-            AddModStyledBox(parent, "Kiosk_OuterFrame", new Vector3(0.0f, panelCenterY, 0.006f), new Vector3(panelW + 0.04f, panelH + 0.04f, 0.064f), matDark, false, false);
-            AddModStyledBox(parent, "Kiosk_BrassRim", new Vector3(0.0f, panelCenterY, -0.014f), new Vector3(panelW, panelH, 0.044f), matBrass, false, false);
+            AddModStyledBox(parent, "Kiosk_OuterFrame", new Vector3(0.0f, panelCenterY, 0.012f), new Vector3(panelW + 0.04f, panelH + 0.04f, 0.064f), matDark, false, false);
+            AddModStyledBox(parent, "Kiosk_BrassRim", new Vector3(0.0f, panelCenterY, -0.012f), new Vector3(panelW, panelH, 0.040f), matBrass, false, false);
             AddModStyledBox(parent, "Kiosk_ChassisPlaque", new Vector3(0.0f, panelCenterY, -0.020f), new Vector3(panelW - 0.046f, panelH - 0.046f, 0.040f), matChassis, false, false);
             AddModStyledBox(parent, "Kiosk_HeaderDivider", new Vector3(0.0f, headerDividerY, -0.044f), new Vector3(panelW - 0.14f, 0.010f, 0.008f), matBrass, false, false);
         }
@@ -6634,7 +6634,7 @@ namespace VRVideo.Editor
                 door.transform,
                 "Sign_OpaqueDivider",
                 new Vector3(0.0f, 1.85f, 0.0f),
-                new Vector3(signRimW + 0.02f, signRimH + 0.02f, 0.120f),
+                new Vector3(signRimW + 0.02f, signRimH + 0.02f, 0.104f),
                 matDark,
                 false,
                 false);
@@ -6648,8 +6648,8 @@ namespace VRVideo.Editor
                 Quaternion textRot = zSign < 0.0f ? Quaternion.identity : Quaternion.Euler(0.0f, 180.0f, 0.0f);
 
                 AddModStyledBox(door.transform, "Brass_CrossBar" + suffix, new Vector3(0.0f, 1.18f, 0.055f * zSign), new Vector3(width - 0.24f, 0.06f, 0.03f), matBrass, false, false);
-                AddModStyledBox(door.transform, "Sign_BrassRim" + suffix, new Vector3(0.0f, 1.85f, 0.058f * zSign), new Vector3(signRimW, signRimH, 0.020f), matBrass, false, false);
-                AddModStyledBox(door.transform, "Sign_ChassisFace" + suffix, new Vector3(0.0f, 1.85f, 0.064f * zSign), new Vector3(signFaceW, signFaceH, 0.020f), matChassis, false, false);
+                AddModStyledBox(door.transform, "Sign_BrassRim" + suffix, new Vector3(0.0f, 1.85f, 0.058f * zSign), new Vector3(signRimW, signRimH, 0.012f), matBrass, false, false);
+                AddModStyledBox(door.transform, "Sign_ChassisFace" + suffix, new Vector3(0.0f, 1.85f, 0.068f * zSign), new Vector3(signFaceW, signFaceH, 0.012f), matChassis, false, false);
                 CreateModWorldText(
                     door.transform,
                     "Sign_TMP" + suffix,
@@ -7072,7 +7072,7 @@ namespace VRVideo.Editor
                 InstantiateModelWithSharedPbr("VRV_WallControlDock", root.transform, new Vector3(0f, 1.10f, 0f), Vector3.zero, assetsDir, true);
 
                 ambilightRendererList.Add(CreateAmbilightQuad(
-                    root.transform, "AmbilightRim", new Vector3(0f, 2.35f, -0.025f), Vector3.zero, new Vector3(2.66f, 1.60f, 1f), ambilightMat));
+                    root.transform, "AmbilightRim", new Vector3(0f, 2.35f, -0.012f), Vector3.zero, new Vector3(2.66f, 1.60f, 1f), ambilightMat));
 
                 screenMgr.defaultVisualizerMode = 0; // Spectrum Bars
                 ambilightDriver.defaultPreset = VRVideoAmbilightDriver.PRESET_SUBTLE;

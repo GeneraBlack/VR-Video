@@ -3468,8 +3468,8 @@ namespace VRVideo.TestWorld
             // Warm walnut lower chalet wainscoting along rear cabin wall (clear of Rear Portal at X = [-2.50, +2.50])
             CreateBox(shell.transform, "CabinRearWainscotLeft", new Vector3(-7.48f, 0.62f, -12.46f), new Vector3(9.96f, 0.90f, 0.06f), mat.WoodSlats, Vector3.zero, false, false);
             CreateBox(shell.transform, "CabinRearWainscotCapL", new Vector3(-7.48f, 1.09f, -12.44f), new Vector3(10.00f, 0.05f, 0.10f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(shell.transform, "CabinRearWainscotRight", new Vector3(7.48f, 0.62f, -12.46f), new Vector3(9.96f, 0.90f, 0.06f), mat.WoodSlats, Vector3.zero, false, false);
-            CreateBox(shell.transform, "CabinRearWainscotCapR", new Vector3(7.48f, 1.09f, -12.44f), new Vector3(10.00f, 0.05f, 0.10f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CabinRearWainscotRight", new Vector3(7.48f, 0.62f, -12.47f), new Vector3(9.96f, 0.90f, 0.04f), mat.WoodSlats, Vector3.zero, false, false);
+            CreateBox(shell.transform, "CabinRearWainscotCapR", new Vector3(7.48f, 1.09f, -12.45f), new Vector3(10.00f, 0.05f, 0.08f), mat.WalnutTrim, Vector3.zero, false, false);
 
             // Warm walnut crown molding + cozy warm-gold LED cove strips around entire cabin
             CreateBox(shell.transform, "CrownFront", new Vector3(0f, 7.07f, 13.24f), new Vector3(25.00f, 0.26f, 0.22f), mat.WalnutTrim, Vector3.zero, false, false);
@@ -3503,9 +3503,9 @@ namespace VRVideo.TestWorld
                 CreateBox(ceilingRoot.transform, "CeilingBeamBrassPlateR_" + i, new Vector3(6.2f, 6.96f, beamZ[i]), new Vector3(0.42f, 0.44f, 0.38f), mat.Gunmetal, Vector3.zero, false, false);
             }
 
-            // 2 heavy longitudinal cedar beams framing central cabin nave vs side chalet aisles
-            CreateBox(ceilingRoot.transform, "CeilingBeamLongLeft", new Vector3(-6.2f, 6.98f, 0.45f), new Vector3(0.36f, 0.42f, 25.5f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(ceilingRoot.transform, "CeilingBeamLongRight", new Vector3(6.2f, 6.98f, 0.45f), new Vector3(0.36f, 0.42f, 25.5f), mat.WalnutTrim, Vector3.zero, false, false);
+            // 2 heavy longitudinal cedar girders framing central cabin nave (Y=[6.74, 7.18] -- zero coplanar beam intersections!)
+            CreateBox(ceilingRoot.transform, "CeilingBeamLongLeft", new Vector3(-6.2f, 6.96f, 0.45f), new Vector3(0.36f, 0.44f, 25.5f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(ceilingRoot.transform, "CeilingBeamLongRight", new Vector3(6.2f, 6.96f, 0.45f), new Vector3(0.36f, 0.44f, 25.5f), mat.WalnutTrim, Vector3.zero, false, false);
 
             // Suspended warm walnut acoustic ceiling rafters inside central bays + warm recessed ceiling light panels in side coffers
             float[] bayCenters = new float[] { -9.5f, -5.5f, -1.5f, 2.5f, 6.5f };
@@ -3570,7 +3570,7 @@ namespace VRVideo.TestWorld
             // plus 6th panoramic Night-Forest window on the Rear-Right Chalet Wall at (7.80, 0, -12.45) facing +Z!
             BuildCabinNightWindowBay(alcovesRoot.transform, "CabinNightWindow_R_1", new Vector3(12.45f, 0f, -4.8f), 90f, 4.30f, mat);
             BuildCabinNightWindowBay(alcovesRoot.transform, "CabinNightWindow_R_2", new Vector3(12.45f, 0f, 5.2f), 90f, 4.30f, mat);
-            BuildCabinNightWindowBay(alcovesRoot.transform, "CabinNightWindow_Rear_6", new Vector3(7.60f, 0f, -12.45f), 180f, 4.30f, mat);
+            BuildCabinNightWindowBay(alcovesRoot.transform, "CabinNightWindow_Rear_6", new Vector3(7.60f, 0f, -12.40f), 180f, 4.30f, mat);
 
             // Warm vertical wood paneling backing behind CabinAvatarMirror on Right Wall middle bay (Z = +0.2)
             CreateBox(alcovesRoot.transform, "CabinMirrorBayWoodBack", new Vector3(12.46f, 2.42f, 0.20f), new Vector3(0.08f, 4.35f, 4.56f), mat.WoodSlats, Vector3.zero, false, false);
@@ -5464,9 +5464,9 @@ namespace VRVideo.TestWorld
         {
             GameObject saddle = new GameObject(name);
             saddle.transform.SetParent(parent, false);
-            // Beveled threshold saddle strip (height = 0.008m, Y = 0.004m, width = 0.16m) cleanly spanning doorway seam
+            // Beveled threshold saddle strip cleanly spanning doorway seam (7mm top clearance -> zero Z-fighting!)
             CreateBox(saddle.transform, "SaddleBase", new Vector3(xPos, 0.004f, zCenter), new Vector3(0.16f, 0.008f, 3.78f), bodyMat, Vector3.zero, false, false);
-            CreateBox(saddle.transform, "SaddleBevelAccent", new Vector3(xPos, 0.0095f, zCenter), new Vector3(0.055f, 0.003f, 3.74f), accentMat, Vector3.zero, false, false);
+            CreateBox(saddle.transform, "SaddleBevelAccent", new Vector3(xPos, 0.0115f, zCenter), new Vector3(0.055f, 0.007f, 3.74f), accentMat, Vector3.zero, false, false);
         }
 
         private static void MarkDynamicEmissiveAndCollect(GameObject go, List<Renderer> list)
@@ -5513,7 +5513,7 @@ namespace VRVideo.TestWorld
             const float h = 1.96f;
             GameObject canvasObj = new GameObject("PosterCanvas");
             canvasObj.transform.SetParent(box.transform, false);
-            canvasObj.transform.localPosition = new Vector3(0f, 0f, -0.070f);
+            canvasObj.transform.localPosition = new Vector3(0f, 0f, -0.078f);
             canvasObj.transform.localRotation = Quaternion.identity;
             canvasObj.transform.localScale = new Vector3(1f / ppm, 1f / ppm, 1f / ppm);
 
@@ -5894,13 +5894,13 @@ namespace VRVideo.TestWorld
 
             // Tier 2 Deck (11.2m W, Y = 0.42m, Z = -1.25..+1.55) + Tier 3 Deck (11.2m W, Y = 0.84m, Z = -4.25..-1.25)
             CreateBox(seating.transform, "Tier2Deck", new Vector3(cx, 0.21f, 0.15f), new Vector3(11.20f, 0.42f, 2.80f), mat.CinemaCarpet, Vector3.zero, true, true);
-            CreateBox(seating.transform, "Tier2FrontTrim", new Vector3(cx, 0.405f, 1.55f), new Vector3(11.22f, 0.03f, 0.06f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(seating.transform, "Tier2FrontTrim", new Vector3(cx, 0.412f, 1.55f), new Vector3(11.22f, 0.03f, 0.06f), mat.WalnutTrim, Vector3.zero, false, false);
             CreateBox(seating.transform, "Tier2FrontLed", new Vector3(cx, 0.38f, 1.56f), new Vector3(11.00f, 0.02f, 0.02f), mat.LedWarmGold, Vector3.zero, false, false);
             CreateBox(seating.transform, "Tier2FasciaLeft", new Vector3(cx - 5.61f, 0.21f, 0.15f), new Vector3(0.04f, 0.42f, 2.82f), mat.WalnutTrim, Vector3.zero, false, false);
             CreateBox(seating.transform, "Tier2FasciaRight", new Vector3(cx + 5.61f, 0.21f, 0.15f), new Vector3(0.04f, 0.42f, 2.82f), mat.WalnutTrim, Vector3.zero, false, false);
 
             CreateBox(seating.transform, "Tier3Deck", new Vector3(cx, 0.42f, -2.75f), new Vector3(11.20f, 0.84f, 3.00f), mat.CinemaCarpet, Vector3.zero, true, true);
-            CreateBox(seating.transform, "Tier3FrontTrim", new Vector3(cx, 0.825f, -1.25f), new Vector3(11.22f, 0.03f, 0.06f), mat.WalnutTrim, Vector3.zero, false, false);
+            CreateBox(seating.transform, "Tier3FrontTrim", new Vector3(cx, 0.832f, -1.25f), new Vector3(11.22f, 0.03f, 0.06f), mat.WalnutTrim, Vector3.zero, false, false);
             CreateBox(seating.transform, "Tier3FrontLed", new Vector3(cx, 0.80f, -1.24f), new Vector3(11.00f, 0.02f, 0.02f), mat.LedWarmGold, Vector3.zero, false, false);
             CreateBox(seating.transform, "Tier3FasciaLeft", new Vector3(cx - 5.61f, 0.42f, -2.75f), new Vector3(0.04f, 0.84f, 3.02f), mat.WalnutTrim, Vector3.zero, false, false);
             CreateBox(seating.transform, "Tier3FasciaRight", new Vector3(cx + 5.61f, 0.42f, -2.75f), new Vector3(0.04f, 0.84f, 3.02f), mat.WalnutTrim, Vector3.zero, false, false);
@@ -6149,7 +6149,7 @@ namespace VRVideo.TestWorld
             GameObject djStage = new GameObject("DiscoClubDjStage");
             djStage.transform.SetParent(wing.transform, false);
             CreateBox(djStage.transform, "StageDeck", new Vector3(cx, 0.36f, 9.60f), new Vector3(15.50f, 0.72f, 4.40f), mat.ObsidianStage, Vector3.zero, true, true);
-            CreateBox(djStage.transform, "StageApronCyan", new Vector3(cx, 0.68f, 7.39f), new Vector3(15.30f, 0.035f, 0.025f), mat.LedCyan, Vector3.zero, false, false);
+            CreateBox(djStage.transform, "StageApronCyan", new Vector3(cx, 0.68f, 7.382f), new Vector3(15.30f, 0.035f, 0.025f), mat.LedCyan, Vector3.zero, false, false);
             CreateBox(djStage.transform, "StageStep1", new Vector3(cx, 0.09f, 5.95f), new Vector3(6.40f, 0.18f, 0.44f), mat.ObsidianStage, Vector3.zero, true, false);
             CreateBox(djStage.transform, "StageStep1Led", new Vector3(cx, 0.165f, 5.725f), new Vector3(6.30f, 0.02f, 0.02f), mat.LedMagenta, Vector3.zero, false, false);
             CreateBox(djStage.transform, "StageStep2", new Vector3(cx, 0.18f, 6.38f), new Vector3(6.40f, 0.36f, 0.44f), mat.ObsidianStage, Vector3.zero, true, false);
@@ -6520,8 +6520,8 @@ namespace VRVideo.TestWorld
         {
             CreateBox(stageParent, name + "_Backing", new Vector3(xPos, 3.77f, 11.46f), new Vector3(1.38f, 4.24f, 0.12f), mat.BezelDark, Vector3.zero, false, true);
             CreateBox(stageParent, name + "_Base", new Vector3(xPos, 1.18f, 11.46f), new Vector3(1.44f, 0.92f, 0.24f), mat.Gunmetal, Vector3.zero, true, true);
-            CreateBox(stageParent, name + "_LedL", new Vector3(xPos - 0.68f, 3.77f, 11.42f), new Vector3(0.035f, 4.18f, 0.04f), ledAccent, Vector3.zero, false, false);
-            CreateBox(stageParent, name + "_LedR", new Vector3(xPos + 0.68f, 3.77f, 11.42f), new Vector3(0.035f, 4.18f, 0.04f), ledAccent, Vector3.zero, false, false);
+            CreateBox(stageParent, name + "_LedL", new Vector3(xPos - 0.68f, 3.77f, 11.405f), new Vector3(0.035f, 4.18f, 0.04f), ledAccent, Vector3.zero, false, false);
+            CreateBox(stageParent, name + "_LedR", new Vector3(xPos + 0.68f, 3.77f, 11.405f), new Vector3(0.035f, 4.18f, 0.04f), ledAccent, Vector3.zero, false, false);
 
             GameObject quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             quad.name = name;
@@ -8707,11 +8707,11 @@ namespace VRVideo.TestWorld
             CreateBox(tunnel.transform, "TunnelCeilingStripL", new Vector3(-1.95f, 3.792f, -13.975f), new Vector3(0.045f, 0.016f, 1.93f), mat.LedEmerald, Vector3.zero, false, false);
             CreateBox(tunnel.transform, "TunnelCeilingStripR", new Vector3(1.95f, 3.792f, -13.975f), new Vector3(0.045f, 0.016f, 1.93f), mat.LedCyan, Vector3.zero, false, false);
 
-            // Brass threshold saddles along Z = -12.50 and Z = -15.45 spanning X = [-2.20, +2.20]
+            // Brass threshold saddles along Z = -12.50 and Z = -15.45 spanning X = [-2.20, +2.20] (7mm proud -> zero Z-fighting!)
             CreateBox(tunnel.transform, "ExpoSaddleCabinBase", new Vector3(0f, 0.004f, -12.50f), new Vector3(4.38f, 0.008f, 0.16f), mat.WalnutTrim, Vector3.zero, false, false);
-            CreateBox(tunnel.transform, "ExpoSaddleCabinAccent", new Vector3(0f, 0.0095f, -12.50f), new Vector3(4.34f, 0.003f, 0.055f), mat.BrassAccent, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "ExpoSaddleCabinAccent", new Vector3(0f, 0.0115f, -12.50f), new Vector3(4.34f, 0.007f, 0.055f), mat.BrassAccent, Vector3.zero, false, false);
             CreateBox(tunnel.transform, "ExpoSaddleHallBase", new Vector3(0f, 0.004f, -15.45f), new Vector3(4.38f, 0.008f, 0.16f), mat.Gunmetal, Vector3.zero, false, false);
-            CreateBox(tunnel.transform, "ExpoSaddleHallAccent", new Vector3(0f, 0.0095f, -15.45f), new Vector3(4.34f, 0.003f, 0.055f), mat.LedEmerald, Vector3.zero, false, false);
+            CreateBox(tunnel.transform, "ExpoSaddleHallAccent", new Vector3(0f, 0.0115f, -15.45f), new Vector3(4.34f, 0.007f, 0.055f), mat.LedEmerald, Vector3.zero, false, false);
 
             // 2. Crisp Bright Gallery Shell (X = [-12.500, +12.500], Z = [-32.450, -15.450], Center (0, 0, -23.95), H = 7.20m)
             GameObject shell = new GameObject("ExpoShell");
@@ -8730,8 +8730,9 @@ namespace VRVideo.TestWorld
             CreateBox(shell.transform, "ExpoFrontWall_Header", new Vector3(0f, 5.75f, -15.20f), new Vector3(5.00f, 2.90f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
             CreateBox(shell.transform, "ExpoFrontWall_Right", new Vector3(7.75f, 3.60f, -15.20f), new Vector3(10.50f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
 
-            // Gunmetal gallery baseboards & cyan/emerald ceiling coves
-            CreateBox(shell.transform, "ExpoBaseboardBack", new Vector3(0f, 0.09f, -32.41f), new Vector3(25.00f, 0.18f, 0.08f), mat.Gunmetal, Vector3.zero, false, false);
+            // Gunmetal gallery baseboards split cleanly around the 4.4m Pavilion portal (zero doorway curb / Z-fighting!)
+            CreateBox(shell.transform, "ExpoBaseboardBackL", new Vector3(-7.35f, 0.09f, -32.41f), new Vector3(10.30f, 0.18f, 0.08f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(shell.transform, "ExpoBaseboardBackR", new Vector3(7.35f, 0.09f, -32.41f), new Vector3(10.30f, 0.18f, 0.08f), mat.Gunmetal, Vector3.zero, false, false);
             CreateBox(shell.transform, "ExpoBaseboardLeft", new Vector3(-12.46f, 0.09f, -23.95f), new Vector3(0.08f, 0.18f, 16.92f), mat.Gunmetal, Vector3.zero, false, false);
             CreateBox(shell.transform, "ExpoBaseboardRight", new Vector3(12.46f, 0.09f, -23.95f), new Vector3(0.08f, 0.18f, 16.92f), mat.Gunmetal, Vector3.zero, false, false);
             CreateBox(shell.transform, "ExpoCoveLeft", new Vector3(-12.41f, 6.91f, -23.95f), new Vector3(0.06f, 0.045f, 16.60f), mat.LedCyan, Vector3.zero, false, false);
@@ -8806,12 +8807,13 @@ namespace VRVideo.TestWorld
             }
 
             // ---- 3. Connecting Tunnel & South Branding Engine v2 Pavilion Shell (25.0m W x 15.0m D x 7.2m H, Z = [-50.40, -35.40]) ----
+            // Tunnel walls/ceiling strictly span Z = [-34.900, -32.950] (1.950m) between ExpoBackWall & PavilionFrontWall -> ZERO coplanar Z-fighting!
             GameObject pavTunnel = new GameObject("PavilionEntryTunnel");
             pavTunnel.transform.SetParent(expo.transform, false);
             CreateBox(pavTunnel.transform, "TunnelFloor", new Vector3(0f, -0.25f, -33.925f), new Vector3(4.400f, 0.50f, 2.950f), mat.SlateFloor, Vector3.zero, true, false);
-            CreateBox(pavTunnel.transform, "TunnelCeiling", new Vector3(0f, 4.25f, -33.925f), new Vector3(4.400f, 0.50f, 2.950f), mat.CeilingAcoustic, Vector3.zero, true, false);
-            CreateBox(pavTunnel.transform, "TunnelWallLeft", new Vector3(-2.35f, 2.25f, -33.925f), new Vector3(0.30f, 4.50f, 2.950f), mat.WallAcousticLong, Vector3.zero, true, false);
-            CreateBox(pavTunnel.transform, "TunnelWallRight", new Vector3(2.35f, 2.25f, -33.925f), new Vector3(0.30f, 4.50f, 2.950f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(pavTunnel.transform, "TunnelCeiling", new Vector3(0f, 4.25f, -33.925f), new Vector3(4.400f, 0.50f, 1.950f), mat.CeilingAcoustic, Vector3.zero, true, false);
+            CreateBox(pavTunnel.transform, "TunnelWallLeft", new Vector3(-2.35f, 2.25f, -33.925f), new Vector3(0.30f, 4.50f, 1.950f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(pavTunnel.transform, "TunnelWallRight", new Vector3(2.35f, 2.25f, -33.925f), new Vector3(0.30f, 4.50f, 1.950f), mat.WallAcousticLong, Vector3.zero, true, false);
             CreateBox(pavTunnel.transform, "TunnelFloorStripL", new Vector3(-1.95f, 0.004f, -33.925f), new Vector3(0.05f, 0.008f, 2.66f), mat.LedCyan, Vector3.zero, false, false);
             CreateBox(pavTunnel.transform, "TunnelFloorStripR", new Vector3(1.95f, 0.004f, -33.925f), new Vector3(0.05f, 0.008f, 2.66f), mat.LedMagenta, Vector3.zero, false, false);
             CreateBox(pavTunnel.transform, "TunnelCeilingStripL", new Vector3(-1.95f, 3.98f, -33.925f), new Vector3(0.045f, 0.018f, 2.20f), mat.LedCyan, Vector3.zero, false, false);
