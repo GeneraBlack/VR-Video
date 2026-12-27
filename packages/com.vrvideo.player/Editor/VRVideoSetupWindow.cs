@@ -4270,7 +4270,6 @@ namespace VRVideo.Editor
 
             CreateBrandingSurfaceQuad(root.transform, "PosterMesh_ExpoBackwall", new Vector3(0.0f, 1.48f, 1.262f), Quaternion.identity, new Vector2(2.16f, 2.08f), brand.BrandingSurfaceMat);
             CreateBrandingSurfaceQuad(root.transform, "BannerMesh_ExpoHeader", new Vector3(0.0f, 2.82f, -1.508f), Quaternion.identity, new Vector2(2.86f, 0.38f), brand.BrandingSurfaceMat);
-            CreateBrandingSurfaceQuad(root.transform, "LogoBadge_Overhead", new Vector3(0.0f, 2.38f, 0.0f), Quaternion.identity, new Vector2(0.56f, 0.56f), brand.BrandingCutoutMat);
             CreateBrandingSurfaceQuad(root.transform, "LogoBadge_CounterFront", new Vector3(0.46f, 0.55f, -1.238f), Quaternion.identity, new Vector2(0.48f, 0.48f), brand.BrandingSurfaceMat);
             CreateBrandingSurfaceQuad(root.transform, "PosterMesh_ExpoQr", new Vector3(-1.14f, 0.99f, -1.118f), Quaternion.Euler(16.0f, 0.0f, 0.0f), new Vector2(0.32f, 0.38f), brand.BrandingSurfaceMat);
             return root;

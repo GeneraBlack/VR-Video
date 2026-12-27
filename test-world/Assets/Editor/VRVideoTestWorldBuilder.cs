@@ -3903,9 +3903,9 @@ namespace VRVideo.TestWorld
             BuildVisualizerTowerFrame(stageRoot.transform, "VisualizerTowerFrameLeft", -5.05f, mat);
             BuildVisualizerTowerFrame(stageRoot.transform, "VisualizerTowerFrameRight", 5.05f, mat);
 
-            // 2 Sculpted 3D Studio Reference Speaker Towers (VRV_StudioSpeakerTower.fbx) matching Cozy Cabin warm palette
-            AudioSource leftSrc = BuildStudioMonitorStack(stageRoot.transform, "SpeakerStackLeft", new Vector3(-7.4f, 0.18f, 10.55f), 14f, mat.LedWarmGold, mat);
-            AudioSource rightSrc = BuildStudioMonitorStack(stageRoot.transform, "SpeakerStackRight", new Vector3(7.4f, 0.18f, 10.55f), -14f, mat.LedWarmGold, mat);
+            // 2 Sculpted 3D Studio Reference Speaker Towers (VRV_StudioSpeakerTower.fbx) toed inward toward Cabin lounge
+            AudioSource leftSrc = BuildStudioMonitorStack(stageRoot.transform, "SpeakerStackLeft", new Vector3(-7.4f, 0.18f, 10.55f), -14f, mat.LedWarmGold, mat);
+            AudioSource rightSrc = BuildStudioMonitorStack(stageRoot.transform, "SpeakerStackRight", new Vector3(7.4f, 0.18f, 10.55f), 14f, mat.LedWarmGold, mat);
             if (stageSpeakerSources != null)
             {
                 if (leftSrc != null) stageSpeakerSources.Add(leftSrc);
@@ -5878,9 +5878,9 @@ namespace VRVideo.TestWorld
                 "Auto-Dim Lighting (VRVideoCinemaLightingHook)  |  3D SBS / OU  |  Synced Subtitles & 24 VIP Recliners",
                 mat);
 
-            // 2 Surround Speaker Towers flanking Cinema Screen & Velvet Curtains
-            AudioSource cLeft = BuildStudioMonitorStack(stage.transform, "CinemaSpeakerLeft", new Vector3(cx - 6.95f, 0.18f, 10.25f), 18f, mat.LedWarmGold, mat);
-            AudioSource cRight = BuildStudioMonitorStack(stage.transform, "CinemaSpeakerRight", new Vector3(cx + 6.95f, 0.18f, 10.25f), -18f, mat.LedWarmGold, mat);
+            // 2 Surround Speaker Towers flanking Cinema Screen & Velvet Curtains (toed inward toward recliners)
+            AudioSource cLeft = BuildStudioMonitorStack(stage.transform, "CinemaSpeakerLeft", new Vector3(cx - 6.95f, 0.18f, 10.25f), -18f, mat.LedWarmGold, mat);
+            AudioSource cRight = BuildStudioMonitorStack(stage.transform, "CinemaSpeakerRight", new Vector3(cx + 6.95f, 0.18f, 10.25f), 18f, mat.LedWarmGold, mat);
             if (speakerSources != null)
             {
                 if (cLeft != null) speakerSources.Add(cLeft);
@@ -6233,11 +6233,11 @@ namespace VRVideo.TestWorld
             clubVisLeft = CreateClubVisualizerPillar(djStage.transform, rigParent, "ClubVisualizerLeft", cx - 5.30f, mainScreenRenderer, mat.LedCyan, mat);
             clubVisRight = CreateClubVisualizerPillar(djStage.transform, rigParent, "ClubVisualizerRight", cx + 5.30f, mainScreenRenderer, mat.LedMagenta, mat);
 
-            // 4 Heavy Club Sound-System Stacks (2x VRV_Club_SubStack + 2x VRV_StudioSpeakerTower -> extraSpeakers[])
-            AudioSource subL = BuildClubSoundStack(djStage.transform, "ClubSubStackLeft", "VRV_Club_SubStack", new Vector3(18.95f, 0.72f, 10.15f), 14f, 1.0f, mat.LedCyan, mat);
-            AudioSource spkL = BuildClubSoundStack(djStage.transform, "ClubTowerLeft", "VRV_StudioSpeakerTower", new Vector3(19.85f, 0.72f, 10.60f), 12f, 1.35f, mat.LedMagenta, mat);
-            AudioSource spkR = BuildClubSoundStack(djStage.transform, "ClubTowerRight", "VRV_StudioSpeakerTower", new Vector3(32.05f, 0.72f, 10.60f), -12f, 1.35f, mat.LedCyan, mat);
-            AudioSource subR = BuildClubSoundStack(djStage.transform, "ClubSubStackRight", "VRV_Club_SubStack", new Vector3(32.95f, 0.72f, 10.15f), -14f, 1.0f, mat.LedMagenta, mat);
+            // 4 Heavy Club Sound-System Stacks (2x VRV_Club_SubStack + 2x VRV_StudioSpeakerTower -> extraSpeakers[], toed inward)
+            AudioSource subL = BuildClubSoundStack(djStage.transform, "ClubSubStackLeft", "VRV_Club_SubStack", new Vector3(18.95f, 0.72f, 10.15f), -14f, 1.0f, mat.LedCyan, mat);
+            AudioSource spkL = BuildClubSoundStack(djStage.transform, "ClubTowerLeft", "VRV_StudioSpeakerTower", new Vector3(19.85f, 0.72f, 10.60f), -12f, 1.35f, mat.LedMagenta, mat);
+            AudioSource spkR = BuildClubSoundStack(djStage.transform, "ClubTowerRight", "VRV_StudioSpeakerTower", new Vector3(32.05f, 0.72f, 10.60f), 12f, 1.35f, mat.LedCyan, mat);
+            AudioSource subR = BuildClubSoundStack(djStage.transform, "ClubSubStackRight", "VRV_Club_SubStack", new Vector3(32.95f, 0.72f, 10.15f), 14f, 1.0f, mat.LedMagenta, mat);
             if (speakerSources != null)
             {
                 if (subL != null) speakerSources.Add(subL);
@@ -8780,9 +8780,9 @@ namespace VRVideo.TestWorld
                 "Photo Wall  |  Selfie Frame  |  Holo3D  |  Brand-Drop  |  DJ & Bar  |  Talk Panel  |  Expo Booth  |  48 Prefabs",
                 mat);
 
-            // 2 Spatial Audio Monitors dedicated to Expo Zone (expoSpeakers[])
-            AudioSource expL = BuildStudioMonitorStack(expo.transform, "ExpoSpeakerLeft", new Vector3(-10.35f, 0f, -31.40f), 162f, mat.LedCyan, mat);
-            AudioSource expR = BuildStudioMonitorStack(expo.transform, "ExpoSpeakerRight", new Vector3(10.35f, 0f, -31.40f), -162f, mat.LedEmerald, mat);
+            // 2 Spatial Audio Monitors dedicated to Expo Zone (expoSpeakers[], toed inward toward Expo hall center)
+            AudioSource expL = BuildStudioMonitorStack(expo.transform, "ExpoSpeakerLeft", new Vector3(-10.35f, 0f, -31.40f), -162f, mat.LedCyan, mat);
+            AudioSource expR = BuildStudioMonitorStack(expo.transform, "ExpoSpeakerRight", new Vector3(10.35f, 0f, -31.40f), 162f, mat.LedEmerald, mat);
             if (expoSpeakerSources != null)
             {
                 if (expL != null) expoSpeakerSources.Add(expL);
@@ -8866,8 +8866,9 @@ namespace VRVideo.TestWorld
                 "Live-Wired To VRVideoVenueThemeDriver  |  Change Colors, Logos, Kits, Atmosphere & 8 Scene Layers From Web-Remote!",
                 mat);
 
-            AudioSource pavL = BuildStudioMonitorStack(expo.transform, "PavilionSpeakerLeft", new Vector3(-11.80f, 0f, -47.20f), 125f, mat.LedCyan, mat);
-            AudioSource pavR = BuildStudioMonitorStack(expo.transform, "PavilionSpeakerRight", new Vector3(11.80f, 0f, -47.20f), -125f, mat.LedMagenta, mat);
+            // Placed cleanly in the open South-West & South-East Pavilion corners, aimed diagonally inward toward Pavilion center
+            AudioSource pavL = BuildStudioMonitorStack(expo.transform, "PavilionSpeakerLeft", new Vector3(-11.45f, 0f, -49.10f), -142f, mat.LedCyan, mat);
+            AudioSource pavR = BuildStudioMonitorStack(expo.transform, "PavilionSpeakerRight", new Vector3(11.45f, 0f, -49.10f), 142f, mat.LedMagenta, mat);
             if (expoSpeakerSources != null)
             {
                 if (pavL != null) expoSpeakerSources.Add(pavL);

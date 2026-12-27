@@ -118,8 +118,8 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 1986100082708310460}
-  - {fileID: 1174830498144494497}
+  - {fileID: 1420723502863238582}
+  - {fileID: 6560031434503884023}
   m_Father: {fileID: 2770028554068536465}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!65 &2175011033427060802
@@ -160,8 +160,8 @@ MonoBehaviour:
   animatorController: {fileID: 0}
   disableStationExit: 0
   seated: 1
-  stationEnterPlayerLocation: {fileID: 1986100082708310460}
-  stationExitPlayerLocation: {fileID: 1174830498144494497}
+  stationEnterPlayerLocation: {fileID: 1420723502863238582}
+  stationExitPlayerLocation: {fileID: 6560031434503884023}
   controlsObject: {fileID: 0}
 --- !u!1 &696694407992069997
 GameObject:
@@ -322,37 +322,6 @@ MonoBehaviour:
   stationEnterPlayerLocation: {fileID: 1227730372548985468}
   stationExitPlayerLocation: {fileID: 812068500380013689}
   controlsObject: {fileID: 0}
---- !u!1 &1230983899506801173
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 8204897171238873761}
-  m_Layer: 0
-  m_Name: ExitPoint
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &8204897171238873761
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1230983899506801173}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: -0.45, z: 0.8}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 852703266007812506}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1404156357830978186
 GameObject:
   m_ObjectHideFlags: 0
@@ -384,8 +353,8 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 5481840962830918855}
-  - {fileID: 8204897171238873761}
+  - {fileID: 179054681720545860}
+  - {fileID: 8722358652084717404}
   m_Father: {fileID: 2770028554068536465}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!65 &3655598296729976047
@@ -426,8 +395,8 @@ MonoBehaviour:
   animatorController: {fileID: 0}
   disableStationExit: 0
   seated: 1
-  stationEnterPlayerLocation: {fileID: 5481840962830918855}
-  stationExitPlayerLocation: {fileID: 8204897171238873761}
+  stationEnterPlayerLocation: {fileID: 179054681720545860}
+  stationExitPlayerLocation: {fileID: 8722358652084717404}
   controlsObject: {fileID: 0}
 --- !u!1 &1515290344737148207
 GameObject:
@@ -666,7 +635,7 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 2.7600052, y: 0.9000052, z: 0.95500517}
   m_Center: {x: 0, y: 0.45, z: 0.027499974}
---- !u!1 &4960664122153612139
+--- !u!1 &5241860566262166809
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -674,7 +643,7 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1986100082708310460}
+  - component: {fileID: 179054681720545860}
   m_Layer: 0
   m_Name: EnterPoint
   m_TagString: Untagged
@@ -682,20 +651,20 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &1986100082708310460
+--- !u!4 &179054681720545860
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4960664122153612139}
+  m_GameObject: {fileID: 5241860566262166809}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0.02, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1170420240635597184}
+  m_Father: {fileID: 852703266007812506}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &7075825486714808760
 GameObject:
@@ -780,7 +749,7 @@ MeshRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!1 &7211267920726982901
+--- !u!1 &7659899835188098896
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -788,7 +757,7 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1174830498144494497}
+  - component: {fileID: 6560031434503884023}
   m_Layer: 0
   m_Name: ExitPoint
   m_TagString: Untagged
@@ -796,13 +765,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &1174830498144494497
+--- !u!4 &6560031434503884023
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7211267920726982901}
+  m_GameObject: {fileID: 7659899835188098896}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: -0.45, z: 0.8}
@@ -811,7 +780,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 1170420240635597184}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &7626305392331500606
+--- !u!1 &8462680256260152977
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -819,7 +788,38 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 5481840962830918855}
+  - component: {fileID: 8722358652084717404}
+  m_Layer: 0
+  m_Name: ExitPoint
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8722358652084717404
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8462680256260152977}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: -0.45, z: 0.8}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 852703266007812506}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &8774840486743279020
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1420723502863238582}
   m_Layer: 0
   m_Name: EnterPoint
   m_TagString: Untagged
@@ -827,18 +827,18 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &5481840962830918855
+--- !u!4 &1420723502863238582
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7626305392331500606}
+  m_GameObject: {fileID: 8774840486743279020}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0.02, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 852703266007812506}
+  m_Father: {fileID: 1170420240635597184}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
