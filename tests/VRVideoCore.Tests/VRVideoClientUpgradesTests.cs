@@ -185,7 +185,25 @@ namespace VRVideoCore.Tests
             Assert.Contains("core.CycleLocalQualityMode()", uiCtrl);
             Assert.Contains("if (qualityModeButtonLabel == null) return;", uiCtrl);
 
-            // 6. Pure-ASCII verification
+            // 6. Room QR automatic retry, watchdog, priority & post-timeout bootstrap recovery
+            Assert.Equal(6.0f, VRVideoRules.ComputeAssetRetryDelaySeconds(0));
+            Assert.Equal(6.0f, VRVideoRules.ComputeAssetRetryDelaySeconds(1));
+            Assert.Equal(12.0f, VRVideoRules.ComputeAssetRetryDelaySeconds(2));
+            Assert.Equal(24.0f, VRVideoRules.ComputeAssetRetryDelaySeconds(3));
+            Assert.Equal(40.0f, VRVideoRules.ComputeAssetRetryDelaySeconds(4));
+            Assert.Equal(60.0f, VRVideoRules.ComputeAssetRetryDelaySeconds(5));
+            Assert.Equal(60.0f, VRVideoRules.ComputeAssetRetryDelaySeconds(99));
+
+            Assert.Contains("private const int IMG_PRIO_QR = 0;", remoteClient);
+            Assert.Contains("else if (kind == IMG_KIND_QR && gen == _qrRequestGen)", remoteClient);
+            Assert.Contains("ScheduleRoomQrRetry();", remoteClient);
+            Assert.Contains("public void _RetryRoomQrDownload()", remoteClient);
+            Assert.Contains("public void _CheckStuckImageDownload()", remoteClient);
+            Assert.Contains("public void EnsureRoomQrLoaded(int roomId)", remoteClient);
+            Assert.Contains("EnsureRoomQrLoaded(_desiredRoomQrId);", remoteClient);
+            Assert.Contains("EnsureRoomQrLoaded(_syncedRemoteRoom);", playerCore);
+
+            // 7. Pure-ASCII verification
             Assert.DoesNotMatch(@"[^\x00-\x7F]", remoteClient);
             Assert.DoesNotMatch(@"[^\x00-\x7F]", playerCore);
             Assert.DoesNotMatch(@"[^\x00-\x7F]", screenMgr);

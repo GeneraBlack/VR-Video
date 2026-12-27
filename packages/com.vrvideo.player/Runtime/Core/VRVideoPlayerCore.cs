@@ -2230,6 +2230,10 @@ namespace VRVideo
                 _waitingForFreeRoomFromConfig = false;
                 AssignFreeRemoteRoomAsOwner();
             }
+            if (_syncedRemoteRoom >= 0 && remoteClient != null && remoteClient.enableRemoteService)
+            {
+                remoteClient.EnsureRoomQrLoaded(_syncedRemoteRoom);
+            }
             ApplyIdleBrandingLocally();
             EvaluateConfigModerationUpdatedEvent();
             EvaluateLobbyShutdownAndModerationEvents(true);

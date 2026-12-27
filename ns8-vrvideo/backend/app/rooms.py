@@ -702,16 +702,41 @@ class _RoomChannel:
 
 
 def generate_room_qr_png(url: str, *, scale: int = 8, border: int = 2) -> bytes:
-    """Generate a crisp high-contrast PNG QR code for VRChat VRCImageDownloader using segno."""
+    """Generate a crisp 24-bit RGB PNG QR code for VRChat VRCImageDownloader.
+
+    Explicitly encodes 8-bit Truecolor RGB (PNG color type 2) instead of 1-bit
+    grayscale (color type 0), because Unity 2022's ImageConversion.LoadImage
+    decodes 1-bit grayscale PNGs into single-channel TextureFormat.R8 (rendering
+    white modules as pure red on RawImage UI/Default).
+    """
     clean_url = (url or "").strip()
     if not clean_url or len(clean_url) > 512 or not clean_url.lower().startswith(("http://", "https://")):
         raise RoomError("QR target URL must be a valid http:// or https:// URL (<= 512 chars).", status_code=400)
     clamped_scale = max(2, min(int(scale), 16))
     clamped_border = max(1, min(int(border), 8))
     qr = segno.make(clean_url, error="m")
-    buf = io.BytesIO()
-    qr.save(buf, kind="png", scale=clamped_scale, border=clamped_border, dark="#000000", light="#ffffff")
-    return buf.getvalue()
+    try:
+        from PIL import Image
+
+        matrix = qr.matrix
+        mod_count = len(matrix)
+        total_mods = mod_count + clamped_border * 2
+        img = Image.new("RGB", (total_mods, total_mods), (255, 255, 255))
+        pixels = img.load()
+        for y, row in enumerate(matrix):
+            py = y + clamped_border
+            for x, bit in enumerate(row):
+                if bit:
+                    pixels[x + clamped_border, py] = (0, 0, 0)
+        size = total_mods * clamped_scale
+        img = img.resize((size, size), resample=Image.Resampling.NEAREST)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG", optimize=False)
+        return buf.getvalue()
+    except ImportError:
+        buf = io.BytesIO()
+        qr.save(buf, kind="png", scale=clamped_scale, border=clamped_border, dark="#000000", light="#ffffff")
+        return buf.getvalue()
 
 
 class RoomManager:

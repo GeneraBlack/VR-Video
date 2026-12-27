@@ -3388,5 +3388,14 @@ namespace VRVideo
             }
             return defaultActive;
         }
+
+        public static float ComputeAssetRetryDelaySeconds(int attemptNumber)
+        {
+            if (attemptNumber <= 1) return 6.0f;
+            if (attemptNumber == 2) return 12.0f;
+            if (attemptNumber == 3) return 24.0f;
+            if (attemptNumber == 4) return 40.0f;
+            return 60.0f;
+        }
     }
 }

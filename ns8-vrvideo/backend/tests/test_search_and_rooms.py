@@ -386,8 +386,12 @@ def test_room_qr_code_png_generation() -> None:
     assert png.startswith(b"\x89PNG\r\n\x1a\n")
     assert png[12:16] == b"IHDR"
     width, height = struct.unpack(">II", png[16:24])
+    bit_depth, color_type = png[24], png[25]
     assert width == height
     assert 100 <= width <= 512
+    # Must be 8-bit Truecolor RGB (color_type=2), never 1-bit grayscale (Unity R8 red-QR bug)
+    assert bit_depth == 8
+    assert color_type == 2
 
     # Second call returns identical cached bytes
     assert mgr.get_room_qr_png(4, "https://relay.example.com") == png

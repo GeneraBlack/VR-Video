@@ -50,9 +50,9 @@ namespace VRVideo
         private const int IMG_KIND_QR = 2;
         private const int IMG_KIND_BRANDING = 3;
 
+        private const int IMG_PRIO_QR = 0;
         private const int IMG_PRIO_COVER = 1;
-        private const int IMG_PRIO_QR = 2;
-        private const int IMG_PRIO_BRANDING = 3;
+        private const int IMG_PRIO_BRANDING = 2;
 
         [Header("NS8 Service Endpoints (Baked by Editor Tool)")]
         public bool enableRemoteService = false;
@@ -392,6 +392,7 @@ namespace VRVideo
         private float _imgInFlightStartTime = 0f;
         private float _imgLastSendTime = -100f;
         private bool _imgPumpScheduled = false;
+        private bool _imgWatchdogScheduled = false;
         private IVRCImageDownload _inFlightImageDownload;
 
         private Texture2D _currentCoverTexture;
@@ -403,7 +404,12 @@ namespace VRVideo
         private Texture2D _currentRoomQrTexture;
         private IVRCImageDownload _activeRoomQrDownload;
         private int _currentRoomQrId = -1;
+        private int _desiredRoomQrId = -1;
         private int _qrRequestGen = 0;
+        private int _qrRetryCount = 0;
+        private bool _qrRetryScheduled = false;
+        private int _qrRetryScheduledGen = 0;
+        private float _qrLastAttemptTime = -100f;
 
         private Texture2D _currentIdleBrandingTexture;
         private IVRCImageDownload _activeBrandingDownload;
@@ -1287,6 +1293,33 @@ namespace VRVideo
             }
         }
 
+        private bool HasPendingQrRequest()
+        {
+            if (_imgInFlight && _imgInFlightKind == IMG_KIND_QR && _imgInFlightGen == _qrRequestGen)
+            {
+                return true;
+            }
+            if (_schedulersInitialized && _imgQueueKinds != null && _imgQueueGens != null)
+            {
+                for (int i = 0; i < _imgQueueCount; i++)
+                {
+                    if (_imgQueueKinds[i] == IMG_KIND_QR && _imgQueueGens[i] == _qrRequestGen)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public void EnsureRoomQrLoaded(int roomId)
+        {
+            if (!enableRemoteService || roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS) return;
+            if (_currentRoomQrTexture != null && _currentRoomQrId == roomId) return;
+            if (_desiredRoomQrId == roomId && HasPendingQrRequest()) return;
+            RequestRoomQr(roomId);
+        }
+
         public void RequestRoomQr(int roomId)
         {
             if (!enableRemoteService || roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS)
@@ -1303,16 +1336,51 @@ namespace VRVideo
 
             if (_currentRoomQrTexture != null && _currentRoomQrId == roomId)
             {
+                _desiredRoomQrId = roomId;
+                _qrRetryCount = 0;
+                _qrRetryScheduled = false;
+                _qrRetryScheduledGen = 0;
                 if (core != null) core.HandleRemoteRoomQrUpdated();
                 return;
             }
 
+            if (_desiredRoomQrId == roomId && HasPendingQrRequest())
+            {
+                return;
+            }
+
+            bool switchedRoom = (_desiredRoomQrId != roomId);
+            if (switchedRoom)
+            {
+                _qrRetryCount = 0;
+                _qrRetryScheduled = false;
+                _qrRetryScheduledGen = 0;
+            }
+
+            if (_currentRoomQrId >= 0 && _currentRoomQrId != roomId)
+            {
+                _currentRoomQrTexture = null;
+                _currentRoomQrId = -1;
+                if (_activeRoomQrDownload != null)
+                {
+                    _activeRoomQrDownload.Dispose();
+                    _activeRoomQrDownload = null;
+                }
+                if (core != null) core.HandleRemoteRoomQrUpdated();
+            }
+
+            _desiredRoomQrId = roomId;
             _qrRequestGen++;
+            _qrLastAttemptTime = Time.realtimeSinceStartup;
             EnqueueImageRequest(roomQrUrls[roomId], IMG_KIND_QR, IMG_PRIO_QR, roomId, false, _qrRequestGen);
         }
 
         public void ClearRoomQrTexture()
         {
+            _desiredRoomQrId = -1;
+            _qrRetryCount = 0;
+            _qrRetryScheduled = false;
+            _qrRetryScheduledGen = 0;
             _qrRequestGen++;
             RemoveQueuedImageKind(IMG_KIND_QR);
 
@@ -1330,6 +1398,59 @@ namespace VRVideo
                 _activeRoomQrDownload.Dispose();
                 _activeRoomQrDownload = null;
             }
+        }
+
+        private void ScheduleRoomQrRetry()
+        {
+            if (!enableRemoteService || _desiredRoomQrId < 0 || _desiredRoomQrId >= VRVideoRules.MAX_ROOMS)
+            {
+                return;
+            }
+            if (_currentRoomQrTexture != null && _currentRoomQrId == _desiredRoomQrId)
+            {
+                return;
+            }
+            if (_qrRetryScheduled && _qrRetryScheduledGen == _qrRequestGen)
+            {
+                return;
+            }
+
+            _qrRetryScheduled = true;
+            _qrRetryScheduledGen = _qrRequestGen;
+            float delay = VRVideoRules.ComputeAssetRetryDelaySeconds(_qrRetryCount);
+            SendCustomEventDelayedSeconds(nameof(_RetryRoomQrDownload), delay);
+        }
+
+        public void _RetryRoomQrDownload()
+        {
+            _qrRetryScheduled = false;
+            if (!enableRemoteService || _desiredRoomQrId < 0 || _desiredRoomQrId >= VRVideoRules.MAX_ROOMS)
+            {
+                return;
+            }
+            if (_currentRoomQrTexture != null && _currentRoomQrId == _desiredRoomQrId)
+            {
+                return;
+            }
+            if (HasPendingQrRequest())
+            {
+                return;
+            }
+            if ((Time.realtimeSinceStartup - _qrLastAttemptTime) < IMAGE_DOWNLOAD_INTERVAL)
+            {
+                ScheduleRoomQrRetry();
+                return;
+            }
+
+            int roomId = _desiredRoomQrId;
+            if (roomQrUrls == null || roomId >= roomQrUrls.Length || roomQrUrls[roomId] == null || string.IsNullOrEmpty(roomQrUrls[roomId].Get()))
+            {
+                return;
+            }
+
+            _qrRequestGen++;
+            _qrLastAttemptTime = Time.realtimeSinceStartup;
+            EnqueueImageRequest(roomQrUrls[roomId], IMG_KIND_QR, IMG_PRIO_QR, roomId, false, _qrRequestGen);
         }
 
         // ---- Periodic Refresh ----
@@ -1687,12 +1808,20 @@ namespace VRVideo
                     }
                     return;
                 }
+                int timedOutKind = _imgInFlightKind;
+                int timedOutGen = _imgInFlightGen;
                 if (_inFlightImageDownload != null)
                 {
                     _inFlightImageDownload.Dispose();
                     _inFlightImageDownload = null;
                 }
                 _imgInFlight = false;
+                _imgInFlightKind = IMG_KIND_NONE;
+                if (timedOutKind == IMG_KIND_QR && timedOutGen == _qrRequestGen)
+                {
+                    _qrRetryCount++;
+                    ScheduleRoomQrRetry();
+                }
             }
 
             float wait = IMAGE_DOWNLOAD_INTERVAL - (Time.realtimeSinceStartup - _imgLastSendTime);
@@ -1747,11 +1876,57 @@ namespace VRVideo
             _imgLastSendTime = Time.realtimeSinceStartup;
 
             _inFlightImageDownload = _imageDownloader.DownloadImage(url, null, (IUdonEventReceiver)this, texInfo);
+            ScheduleImageWatchdog();
 
             if (_imgQueueCount > 0 && !_imgPumpScheduled)
             {
                 _imgPumpScheduled = true;
                 SendCustomEventDelayedSeconds(nameof(_PumpImageQueue), IMAGE_DOWNLOAD_INTERVAL);
+            }
+        }
+
+        private void ScheduleImageWatchdog()
+        {
+            if (_imgWatchdogScheduled) return;
+            _imgWatchdogScheduled = true;
+            SendCustomEventDelayedSeconds(nameof(_CheckStuckImageDownload), INFLIGHT_SAFETY_TIMEOUT + 1.0f);
+        }
+
+        public void _CheckStuckImageDownload()
+        {
+            _imgWatchdogScheduled = false;
+            if (!enableRemoteService || !_imgInFlight) return;
+
+            float elapsed = Time.realtimeSinceStartup - _imgInFlightStartTime;
+            if (elapsed < INFLIGHT_SAFETY_TIMEOUT)
+            {
+                _imgWatchdogScheduled = true;
+                float remaining = (INFLIGHT_SAFETY_TIMEOUT - elapsed) + 1.0f;
+                SendCustomEventDelayedSeconds(nameof(_CheckStuckImageDownload), remaining > 1.0f ? remaining : 1.0f);
+                return;
+            }
+
+            int stuckKind = _imgInFlightKind;
+            int stuckGen = _imgInFlightGen;
+            if (_inFlightImageDownload != null)
+            {
+                _inFlightImageDownload.Dispose();
+                _inFlightImageDownload = null;
+            }
+            _imgInFlight = false;
+            _imgInFlightKind = IMG_KIND_NONE;
+
+            Debug.LogWarning("[VRVideo] Image download watchdog timed out (kind=" + stuckKind.ToString() + ").");
+
+            if (stuckKind == IMG_KIND_QR && stuckGen == _qrRequestGen)
+            {
+                _qrRetryCount++;
+                ScheduleRoomQrRetry();
+            }
+
+            if (_imgQueueCount > 0)
+            {
+                ScheduleImagePump();
             }
         }
 
@@ -1867,6 +2042,12 @@ namespace VRVideo
 
         public override void OnImageLoadSuccess(IVRCImageDownload result)
         {
+            if (_inFlightImageDownload != null && result != null && _inFlightImageDownload != result)
+            {
+                result.Dispose();
+                return;
+            }
+
             int kind = _imgInFlightKind;
             int meta = _imgInFlightMeta;
             bool isSl = _imgInFlightIsServerList;
@@ -1905,6 +2086,9 @@ namespace VRVideo
                     _activeRoomQrDownload = result;
                     _currentRoomQrTexture = result.Result;
                     _currentRoomQrId = meta;
+                    _qrRetryCount = 0;
+                    _qrRetryScheduled = false;
+                    _qrRetryScheduledGen = 0;
 
                     if (core != null)
                     {
@@ -1949,6 +2133,12 @@ namespace VRVideo
 
         public override void OnImageLoadError(IVRCImageDownload result)
         {
+            if (_inFlightImageDownload != null && result != null && _inFlightImageDownload != result)
+            {
+                result.Dispose();
+                return;
+            }
+
             int kind = _imgInFlightKind;
             int meta = _imgInFlightMeta;
             int gen = _imgInFlightGen;
@@ -1969,6 +2159,11 @@ namespace VRVideo
             if (kind == IMG_KIND_COVER && gen == _coverRequestGen)
             {
                 ClearCoverTexture();
+            }
+            else if (kind == IMG_KIND_QR && gen == _qrRequestGen)
+            {
+                _qrRetryCount++;
+                ScheduleRoomQrRetry();
             }
             else if (kind == IMG_KIND_BRANDING && gen == _brandingRequestGen)
             {
@@ -2271,7 +2466,23 @@ namespace VRVideo
             remoteMaintenanceMessage = nextMaintMsg;
             _lastConfigParsedTime = Time.time;
 
+            bool wasConfigLoaded = remoteConfigLoaded;
             remoteConfigLoaded = true;
+            if (_desiredRoomQrId >= 0)
+            {
+                EnsureRoomQrLoaded(_desiredRoomQrId);
+            }
+            if (!wasConfigLoaded)
+            {
+                if (!remoteCatalogLoaded)
+                {
+                    FetchCatalog();
+                }
+                if (!serverListIndexLoaded)
+                {
+                    FetchServerListIndex();
+                }
+            }
             if (core != null)
             {
                 core.OnRemoteMaintenanceUpdated();
@@ -3050,6 +3261,10 @@ namespace VRVideo
             if (prevMaintActive && !nextMaintActive)
             {
                 FetchConfig();
+            }
+            if (_desiredRoomQrId == room)
+            {
+                EnsureRoomQrLoaded(room);
             }
 
             if (core != null)
