@@ -39,8 +39,13 @@ namespace VRVideo.TestWorld
     ///    VRVideo_EventBrand_StageBanner over DJ stage, 8m x 8m Reactive Dancefloor, interactive DMX Console,
     ///    Elevated Neon Club Bar with 5 VRCStation Barstools, VIP Lounge VRCStation sofas, and Club Avatar Mirror Off/Low/High);
     /// 4) SOUTH REAR WING: Creator Expo & Feature Gallery (25.0m x 17.0m, 8 Feature Boards 01-08, Comparison Matrix,
-    ///    Creator Inputs & Outputs Interactive Labs, RearCenterBrandMedallion, 3D Prefab Hardware Showroom, and Remote Moderation Suite with all 22 Prefabs & 27 FBX models).
-    /// Demonstrates all VR-Video v2.22.0 features: Option C Remote Moderation Engine + 6 Drop-In Moderation Prefabs + Creator Kill-Switch, Global & World Profile Default Branding Studio (NS8 Cockpit v2.11.0), Live Room Branding Atlas (2048x2048 Logo/Poster/Banner),
+    ///    Creator Inputs & Outputs Interactive Labs, 3D Prefab Hardware Showroom, and Remote Moderation Suite with overhauled 12-segment Staff Wristband);
+    /// 5) SOUTH BRANDING ENGINE v2 & 48-PREFAB PAVILION (25.0m x 15.0m open extension behind South Expo, connected via 4.4m portal):
+    ///    Live Showcase for all 26 new v2.22.0 Prefabs (48 Prefabs total, 9 Quest-safe Branding Shaders, VIP Photo Wall, Selfie Frame,
+    ///    3D Hologram Logo, Logo Gobo, Confetti Brand-Drop, 360 LED Ticker, Waving Flags, Welcome Arch, Merch Glowsticks, Standing Info Totem,
+    ///    Branded DJ Booth, Bar Counter, Talk Panel Desk, Sponsor Backwall, VIP Lounge Sofa, Cocktail Table, VIP Velvet Rope, Karaoke Mic Stand,
+    ///    Expo Booth Module, Audio Zone Trigger, Now Playing Board, Mirror Toggle Station, Brand Laser Pillars & Sky Neon Ring).
+    /// Demonstrates all VR-Video v2.22.0 features: Branding Engine v2 (Smart Atlas 2.0, Brand-Kits, HD Intro Stinger, 4-Slide GPU Carousel, White-Label Web-Remote & OBS Overlay), Option C Remote Moderation Engine + Overhauled Staff Wristband + 6 Drop-In Moderation Prefabs + Creator Kill-Switch, Global & World Profile Default Branding Studio, Live Room Branding Atlas (2048x2048 Logo/Poster/Banner),
     /// Swappable Idle Event Branding, Venue Theme Engine (6 Venue Modes + Dual Brand Colors + Live Ticker), Per-Room Idle Branding (Global / Custom / None),
     /// Fast Sync, 512 Rooms, 2,048-Item Search, Series -> Season -> Episode Grouping, Host Mode, Watch-Party Sync,
     /// Now-Playing Toast, AudioLink + Standalone Fallback, and VRVideoCinemaLightingHook.
@@ -871,11 +876,26 @@ namespace VRVideo.TestWorld
                     new Color(0.08f, 0.86f, 0.58f, 1.0f),
                     new Color(0.98f, 0.70f, 0.16f, 1.0f),
                     "CREATOR EXPO 2026 | LIVE THEME",
-                    "22 Prefabs + 27 FBX Models + 2048x2048 Branding Atlas Updated Live!",
+                    "48 Prefabs + 9 Quest Shaders + 2048x2048 Branding Engine v2 Live!",
                     "Venue: Expo | Atlas 2048 [Local Demo]");
 
                 CaptureShotMultiDir(cam, rt, tex, outDirs, "03_expo_brand_showroom_updated.png",
                     new Vector3(0.00f, 1.85f, -18.50f), new Vector3(-0.35f, 2.35f, -28.60f), 74f);
+
+                // Shot 04: Branding Engine v2 & 48-Prefab Showcase Pavilion (South Extension)
+                ApplyVenueThemePreviewState(
+                    themeDriver,
+                    previewMpb,
+                    liveAtlasTex,
+                    VRVideoRules.BRANDING_LAYOUT_ATLAS_2048,
+                    new Color(0.0f, 0.90f, 1.0f, 1.0f),
+                    new Color(1.0f, 0.14f, 0.68f, 1.0f),
+                    "BRANDING ENGINE v2 | 48 PREFABS",
+                    "Smart Atlas 2.0 | Brand-Kits | Holo3D | Photo Wall | Brand-Drop | Stinger",
+                    "Venue: Club | Branding Engine v2");
+
+                CaptureShotMultiDir(cam, rt, tex, outDirs, "04_branding_v2_pavilion.png",
+                    new Vector3(0.00f, 2.75f, -35.65f), new Vector3(0.00f, 1.85f, -46.80f), 78f);
             }
             finally
             {
@@ -990,8 +1010,30 @@ namespace VRVideo.TestWorld
             ApplyBrandingSlotPreview(driver.logoRenderers, mpb, liveAtlasTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, driver.defaultLogoTexture, colA, colB);
             ApplyBrandingSlotPreview(driver.posterRenderers, mpb, liveAtlasTex, layout, VRVideoRules.BRANDING_SLOT_POSTER, driver.defaultPosterTexture, colA, colB);
             ApplyBrandingSlotPreview(driver.bannerRenderers, mpb, liveAtlasTex, layout, VRVideoRules.BRANDING_SLOT_BANNER, driver.defaultBannerTexture, colA, colB);
+            ApplyBrandingSlotPreview(driver.cutoutLogoRenderers, mpb, liveAtlasTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, driver.defaultLogoTexture, colA, colB);
+            ApplyBrandingSlotPreview(driver.holoLogoRenderers, mpb, liveAtlasTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, driver.defaultLogoTexture, colA, colB);
+            ApplyBrandingSlotPreview(driver.photoWallRenderers, mpb, liveAtlasTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, driver.defaultLogoTexture, colA, colB);
+            ApplyBrandingSlotPreview(driver.goboRenderers, mpb, liveAtlasTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, driver.defaultLogoTexture, colA, colB);
+            ApplyBrandingSlotPreview(driver.ledTickerRenderers, mpb, liveAtlasTex, layout, VRVideoRules.BRANDING_SLOT_BANNER, driver.defaultBannerTexture, colA, colB);
+            ApplyBrandingSlotPreview(driver.clothFlagRenderers, mpb, liveAtlasTex, layout, VRVideoRules.BRANDING_SLOT_BANNER, driver.defaultBannerTexture, colA, colB);
+            ApplyBrandingSlotPreview(driver.merchLogoRenderers, mpb, liveAtlasTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, driver.defaultLogoTexture, colA, colB);
             ApplyNeonPreview(driver.neonColorARenderers, mpb, colA);
             ApplyNeonPreview(driver.neonColorBRenderers, mpb, colB);
+            ApplyNeonPreview(driver.merchAccentRenderers, mpb, colA);
+            if (driver.worldSkinRenderers != null)
+            {
+                Color surfCol = new Color(0.08f, 0.10f, 0.16f, 1.0f);
+                for (int i = 0; i < driver.worldSkinRenderers.Length; i++)
+                {
+                    Renderer wr = driver.worldSkinRenderers[i];
+                    if (wr == null) continue;
+                    wr.GetPropertyBlock(mpb);
+                    mpb.SetColor("_VRV_SurfaceColor", surfCol);
+                    mpb.SetColor("_VRV_ColorA", colA);
+                    mpb.SetColor("_VRV_ColorB", colB);
+                    wr.SetPropertyBlock(mpb);
+                }
+            }
 
             if (driver.eventTitleTexts != null)
             {
@@ -1294,11 +1336,14 @@ namespace VRVideo.TestWorld
             CreateBakedFillLight(lightingRoot.transform, "CabinStageWarmBounce", new Vector3(0f, 4.8f, 7.2f), new Color(1.0f, 0.88f, 0.70f), 1.25f, 17f);
             CreateBakedFillLight(lightingRoot.transform, "CinemaFoyerFill", new Vector3(-18.0f, 3.3f, -10.8f), new Color(1.0f, 0.86f, 0.64f), 0.25f, 6.5f);
 
-            // 4 Baked Zone ReflectionProbes (box-projected PBR highlights per room)
+            // 4 Baked Zone ReflectionProbes + Pavilion Probe (box-projected PBR highlights per room)
             CreateZoneReflectionProbe(lightingRoot.transform, "CabinReflectionProbe", new Vector3(0f, 3.0f, 0.55f), new Vector3(25.5f, 7.6f, 26.5f), 0.90f);
             CreateZoneReflectionProbe(lightingRoot.transform, "CinemaReflectionProbe", new Vector3(-23.95f, 3.2f, 0f), new Vector3(17.5f, 8.0f, 25.0f), 0.28f);
             CreateZoneReflectionProbe(lightingRoot.transform, "DiscoReflectionProbe", new Vector3(25.95f, 3.2f, 0f), new Vector3(21.5f, 8.0f, 25.0f), 0.95f);
             CreateZoneReflectionProbe(lightingRoot.transform, "ExpoReflectionProbe", new Vector3(0f, 3.2f, -23.95f), new Vector3(25.5f, 7.6f, 17.5f), 0.90f);
+            CreateZoneReflectionProbe(lightingRoot.transform, "PavilionReflectionProbe", new Vector3(0f, 3.2f, -42.90f), new Vector3(25.5f, 7.6f, 16.0f), 0.92f);
+            CreateBakedFillLight(lightingRoot.transform, "PavilionFillWest", new Vector3(-6.5f, 5.2f, -43.0f), new Color(0.84f, 0.94f, 1.0f), 0.72f, 16.0f);
+            CreateBakedFillLight(lightingRoot.transform, "PavilionFillEast", new Vector3(6.5f, 5.2f, -43.0f), new Color(1.0f, 0.88f, 0.96f), 0.72f, 16.0f);
 
             // ---- Center Cozy Alpine Cabin Lounge Shell (25.0m W x 26.1m D x 7.2m H) ----
             GameObject env = new GameObject("Environment");
@@ -1614,7 +1659,7 @@ namespace VRVideo.TestWorld
             VRVideoVisualizerDriver visDriver = rig.GetComponent<VRVideoVisualizerDriver>();
             VRVideoClubLightshowDriver clubLightshowDriver = BuildClubLightshowDiscoZone(env.transform, rig.transform, core, visDriver, mat);
 
-            // ---- Live Room Branding & Venue Theme Engine (v2.6.0: Console + WallSigns + StageBanners + Medallions) ----
+            // ---- Live Room Branding & Venue Theme Engine (v2.6.0 + v2.22.0 Branding Engine v2 & 48-Prefab Showcase) ----
             VRVideoVenueThemeDriver venueThemeDriver = BuildLiveBrandingAndVenueThemeZone(
                 env.transform,
                 rig.transform,
@@ -1628,6 +1673,20 @@ namespace VRVideo.TestWorld
                 medallionLogoRenderers,
                 medallionColorARenderers,
                 medallionColorBRenderers);
+
+            // ---- v2.22.0 Live Spatial Integrations (Cabin, Cinema, Club) + South Branding Engine v2 & 48-Prefab Pavilion ----
+            List<UdonSharpBehaviour> extraBrandingListeners = new List<UdonSharpBehaviour>();
+            BuildBrandingV2PavilionAndLiveIntegrations(
+                env.transform,
+                expoRoot.transform,
+                rig.transform,
+                core,
+                audioBridge,
+                lightingHook,
+                clubLightshowDriver,
+                venueThemeDriver,
+                mat,
+                extraBrandingListeners);
 
             // ---- 4-Zone World Director (Zone Audio Isolation, 1-Click Teleporters, Cabin & Disco Mirrors, Firelight & Cinema Curtains) ----
             GameObject directorObj = new GameObject("VRVideoTestWorldDirector");
@@ -1719,6 +1778,13 @@ namespace VRVideo.TestWorld
                 if (clubLightshowDriver != null) creatorListeners.Add(clubLightshowDriver);
                 if (venueThemeDriver != null) creatorListeners.Add(venueThemeDriver);
                 if (modMgr != null) creatorListeners.Add(modMgr);
+                for (int li = 0; li < extraBrandingListeners.Count; li++)
+                {
+                    if (extraBrandingListeners[li] != null && !creatorListeners.Contains(extraBrandingListeners[li]))
+                    {
+                        creatorListeners.Add(extraBrandingListeners[li]);
+                    }
+                }
                 core.creatorEventListeners = creatorListeners.ToArray();
                 List<UdonSharpBehaviour> uiList = new List<UdonSharpBehaviour>();
                 if (uiCtrl != null) uiList.Add(uiCtrl);
@@ -2428,12 +2494,12 @@ namespace VRVideo.TestWorld
             GameObject expoMedRoot = new GameObject("ExpoBrandLogoMedallion");
             expoMedRoot.transform.SetParent(expoParent, false);
 
-            // 1. Grand Rear Expo Gallery Center Hero Crest between Board_07_Comparison and Board_08_ForCreators
+            // 1. Grand Pavilion North Entry Crest above the 4.4m Portal (facing -Z into the Branding v2 Pavilion)
             CreateFramedLogoMedallion(
                 expoMedRoot.transform,
                 "RearCenterBrandMedallion",
-                new Vector3(0f, 2.75f, -32.10f),
-                new Vector3(0f, 180f, 0f),
+                new Vector3(0f, 5.20f, -35.42f),
+                Vector3.zero,
                 2.05f,
                 logoMat,
                 mat,
@@ -4417,49 +4483,49 @@ namespace VRVideo.TestWorld
                 false,
                 null);
 
-            // 12. South Creator Expo Rear Wall Left (facing +Z puts +X on the left -> natural 07 -> 08 left-to-right reading!)
+            // 12. South Creator Expo Rear Wall Left (facing +Z puts +X on the left -> natural 07 -> 08 left-to-right reading, clear of 4.4m center Pavilion portal!)
             CreateInfoBoard(
                 expoBoardsRoot.transform,
                 "Board_07_Comparison",
-                new Vector3(4.2f, 2.45f, -32.15f),
+                new Vector3(5.6f, 2.45f, -32.15f),
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 rose,
                 "07 / COMPARISON MATRIX -- VR-VIDEO v2.22.0 VS. TRADITIONAL PLAYERS",
                 "10 Reasons World Creators Upgrade to VR-Video v2.22.0",
                 "<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO v2.22.0</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>\n" +
-                "<color=#FDA4AF><b>01. 3D Prefabs & Lights</b></color><pos=24%><color=#6EE7B7>22 PBR Prefabs + Club Lightshow + Mod Suite</color><pos=64%><color=#94A3B8>Bare grey quads & no light fixtures</color>\n" +
+                "<color=#FDA4AF><b>01. 3D Prefabs & Lights</b></color><pos=24%><color=#6EE7B7>48 PBR Prefabs + Club Lightshow + Mod Suite</color><pos=64%><color=#94A3B8>Bare grey quads & no light fixtures</color>\n" +
                 "<color=#FDA4AF><b>02. DMX & Strobe-Safe</b></color><pos=24%><color=#6EE7B7>6 Synced DMX Presets + Local Comfort</color><pos=64%><color=#94A3B8>Uncontrolled flashing or paid packs</color>\n" +
                 "<color=#FDA4AF><b>03. Live DJ & Auto-DJ</b></color><pos=24%><color=#6EE7B7>HTTPS Push-HLS + 24/7 Timetable</color><pos=64%><color=#94A3B8>External RTMP server + manual play</color>\n" +
-                "<color=#FDA4AF><b>04. Audio Polish</b></color><pos=24%><color=#6EE7B7>0.6s Fade + Zones + DSP Pitch/Norm</color><pos=64%><color=#94A3B8>Abrupt audio cuts & uneven volume</color>\n" +
+                "<color=#FDA4AF><b>04. Audio Polish</b></color><pos=24%><color=#6EE7B7>0.6s Fade + Audio Zones + DSP Pitch/Norm</color><pos=64%><color=#94A3B8>Abrupt audio cuts & uneven volume</color>\n" +
                 "<color=#FDA4AF><b>05. Loop & A-B Repeat</b></color><pos=24%><color=#6EE7B7>3-State Loop + Synced A-B Repeat</color><pos=64%><color=#94A3B8>Single binary loop toggle only</color>\n" +
-                "<color=#FDA4AF><b>06. Branding & Themes</b></color><pos=24%><color=#6EE7B7>Global/Profile + Room 2048px Studio</color><pos=64%><color=#94A3B8>Static idle texture; re-upload needed</color>\n" +
-                "<color=#FDA4AF><b>07. PWA & Upvotes</b></color><pos=24%><color=#6EE7B7>Share-Target PWA + Upvote Queue</color><pos=64%><color=#94A3B8>No mobile app or crowd voting</color>\n" +
+                "<color=#FDA4AF><b>06. Branding Engine v2</b></color><pos=24%><color=#6EE7B7>Smart Atlas + Brand-Kits + Stinger + 9 Shaders</color><pos=64%><color=#94A3B8>Static idle texture; re-upload needed</color>\n" +
+                "<color=#FDA4AF><b>07. White-Label & OBS</b></color><pos=24%><color=#6EE7B7>Branded PWA + OBS Overlay + Brand-Drop</color><pos=64%><color=#94A3B8>No mobile app or stream overlay</color>\n" +
                 "<color=#FDA4AF><b>08. Library & Radio</b></color><pos=24%><color=#6EE7B7>Jellyfin/Plex/Subsonic + 40k Radio</color><pos=64%><color=#94A3B8>Manual single-URL pasting</color>\n" +
                 "<color=#FDA4AF><b>09. Karaoke & Visuals</b></color><pos=24%><color=#6EE7B7>3-Line Lyrics + AudioLink + Fallback</color><pos=64%><color=#94A3B8>Black screen; no karaoke or fallback</color>\n" +
-                "<color=#FDA4AF><b>10. Creator Event-API</b></color><pos=24%><color=#6EE7B7>Standard Events + Lighting & Theme Hooks</color><pos=64%><color=#94A3B8>Custom hacks or no lighting hooks</color>",
-                "Direct-First Offline Safety Combined With 22 Studio 3D Prefabs, Remote Moderation & Kill-Switch, Default Branding Studio, Venue Theme Engine & Lightshow Suite",
+                "<color=#FDA4AF><b>10. Creator Event-API</b></color><pos=24%><color=#6EE7B7>8 Named Scene Layers + Lighting & Merch</color><pos=64%><color=#94A3B8>Custom hacks or no lighting hooks</color>",
+                "Direct-First Offline Safety Combined With 48 Studio 3D Prefabs, Branding Engine v2, Brand-Kits, HD Intro Stinger, Remote Moderation & Lightshow Suite",
                 mat,
                 false,
                 null,
                 31f);
 
-            // 13. South Creator Expo Rear Wall Right (facing +Z puts -X on the right)
+            // 13. South Creator Expo Rear Wall Right (facing +Z puts -X on the right, clear of 4.4m center Pavilion portal!)
             CreateInfoBoard(
                 expoBoardsRoot.transform,
                 "Board_08_ForCreators",
-                new Vector3(-4.2f, 2.45f, -32.15f),
+                new Vector3(-5.6f, 2.45f, -32.15f),
                 new Vector3(0f, 180f, 0f),
                 new Vector2(5.2f, 2.65f),
                 cyan,
-                "08 / FOR WORLD CREATORS -- 22 DROP-IN 3D PREFABS & 1-CLICK AUTO-ATTACH",
+                "08 / FOR WORLD CREATORS -- 48 DROP-IN 3D PREFABS & 1-CLICK AUTO-ATTACH",
                 "Install com.vrvideo.player v2.22.0 via VRChat Creator Companion",
-                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.22.0</b> (27 Blender PBR .fbx models + 5 Quest-safe shaders, paired with NS8 Cockpit v2.11.0 Remote Moderation & Default Branding Studio) and drop in <b>22 self-contained 3D Prefabs</b> (all 4 All-In-One Rigs ship pre-baked with https://vrvideo.bls-isp.net!):\n\n" +
-                "  <color=#7DD3FC><b>4 Rigs + 4 Add-Ons + 3 Branding + 5 Lightshow + 6 Remote Moderation Prefabs:</b></color> <b>ModernGlass</b>, <b>CinemaConsole</b>, <b>ClubDJDeck</b>, <b>WallMountTV</b> + <b>PortableRemote</b>, <b>SecondaryScreen_TV</b>, <b>SpeakerTower_AudioLink</b>, <b>QRStand_Tabletop</b> + <b>EventBrand_WallSign</b>, <b>EventBrand_StageBanner</b>, <b>VenueTheme_Controller</b> + <b>Moderation_Core</b>, <b>ModConsole_CheckInDesk</b>, <b>ModConsole_ControlBooth</b>, <b>Mod_HandheldAndWristband</b>, <b>Mod_ComicWarningRig</b>, <b>Mod_StaffBarrier_And_Banner</b>.\n" +
-                "  <color=#7DD3FC><b>Club Lightshow & Remote Moderation (1-Click Auto-Attach):</b></color> <b>VRVideo_ClubLightshow_TrussRig</b> (6m Truss + 4 Moving Heads + Laser + 2 LED Bars + DMX Driver), <b>VRVideo_MovingHead_Beam</b>, <b>VRVideo_LaserArray_Bar</b>, <b>VRVideo_LED_StrobeBar</b>, <b>VRVideo_Dancefloor_Visualizer</b> + Option C <b>Global/Profile/Room Moderation</b>, <b>Dual-FNV-1a-32 Hash</b> & <b>Lobby Kill-Switch</b>!\n\n" +
+                "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install <b>com.vrvideo.player v2.22.0</b> (9 Quest-safe Branding Shaders + 27 Blender PBR models + NS8 Cockpit Branding Studio v2) and drop in <b>48 self-contained 3D Prefabs</b> (all 4 All-In-One Rigs ship pre-baked with https://vrvideo.bls-isp.net!):\n\n" +
+                "  <color=#7DD3FC><b>4 Rigs + 8 Add-Ons + 13 Branding + 10 Venue Furniture + 7 Lightshow + 6 Moderation Prefabs:</b></color> Walk south through the center portal into the <b>Branding Engine v2 Pavilion</b> to inspect <b>PhotoWall</b>, <b>SelfieFrame</b>, <b>Holo3D</b>, <b>LogoGobo</b>, <b>ConfettiDrop</b>, <b>LedTickerRing</b>, <b>FestivalFlag</b>, <b>WelcomeArch</b>, <b>MerchGlowstick</b>, <b>StandingInfoTotem</b>, <b>DjBooth_Branded</b>, <b>BarCounter</b>, <b>TalkPanelDesk</b>, <b>SponsorBackwall</b>, <b>VipLoungeSofa</b>, <b>KaraokeMicStand</b>, <b>ExpoBoothModule</b>, <b>AudioZoneTrigger</b>, <b>NowPlayingBoard</b> & <b>MirrorToggleStation</b>!\n" +
+                "  <color=#7DD3FC><b>1-Click Auto-Attach & Overhauled Staff Wristband:</b></color> Every prefab auto-wires to <b>VRVideoVenueThemeDriver</b>, <b>VRVideoClubLightshowDriver</b> & <b>VRVideoPlayerCore</b>; ergonomic 12-segment <b>Staff Wristband</b> features 4 in-world fit presets, crisp LEAD/STAFF text & live group logo!\n\n" +
                 "<color=#7DD3FC><b>Public World 1-Domain Setup:</b></color> Add ONE domain (<b>vrvideo.bls-isp.net</b> or your NS8 host) to <b>Video Player Allowed Domains</b> on <b>vrchat.com</b>.\n" +
                 "  1-Click VCC: <b>generablack.github.io/VR-Video</b>   |   GitHub: <b>github.com/GeneraBlack/VR-Video</b>   |   NS8 Forge: <b>github.com/BLS-ISP/ns8-nethforge</b>",
-                "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  PC, Quest & iOS Ready",
+                "Unity 2022.3.22f1  |  VRChat Worlds SDK 3.10+  |  UdonSharp 1.x  |  48 Quest-Safe Prefabs",
                 mat,
                 false,
                 null);
@@ -5149,7 +5215,7 @@ namespace VRVideo.TestWorld
                 new Vector2(4.80f, 0.56f),
                 new Color(0.20f, 0.84f, 0.62f, 1f),
                 "3D PREFAB HARDWARE SHOWROOM  |  v2.22.0",
-                "22 Creator Prefabs  |  27 Blender PBR Models  |  Live Branding, DJ Booth, Wall-Mount TV, Lightshow & Moderation",
+                "48 Creator Prefabs  |  9 Branding Shaders  |  Walk South Into Branding Engine v2 Pavilion!",
                 mat);
 
             return wallTvRenderer;
@@ -6969,6 +7035,689 @@ namespace VRVideo.TestWorld
             return driver;
         }
 
+        private static GameObject InstantiatePackagePrefabForShowcase(
+            string prefabBaseName,
+            string instanceName,
+            Transform parent,
+            Vector3 localPos,
+            Vector3 localEuler,
+            float uniformScale = 1.0f)
+        {
+            string prefabPath = VRVideoSetupWindow.PackagePrefabsDir + "/" + prefabBaseName + ".prefab";
+            GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+            if (asset == null)
+            {
+                Debug.LogWarning("[VRVideoTestWorld] Missing showcase prefab asset: " + prefabPath);
+                return null;
+            }
+
+            GameObject inst = (GameObject)PrefabUtility.InstantiatePrefab(asset);
+            if (inst == null) return null;
+            inst.name = string.IsNullOrEmpty(instanceName) ? prefabBaseName : instanceName;
+            inst.transform.SetParent(parent, false);
+            inst.transform.localPosition = localPos;
+            inst.transform.localRotation = Quaternion.Euler(localEuler);
+            if (Mathf.Abs(uniformScale - 1.0f) > 0.001f)
+            {
+                inst.transform.localScale = new Vector3(uniformScale, uniformScale, uniformScale);
+            }
+            return inst;
+        }
+
+        private static void BuildBrandingV2PavilionAndLiveIntegrations(
+            Transform envParent,
+            Transform expoParent,
+            Transform rigParent,
+            VRVideoPlayerCore core,
+            VRVideoAudioLinkBridge audioBridge,
+            VRVideoCinemaLightingHook cinemaLightingHook,
+            VRVideoClubLightshowDriver clubLightshowDriver,
+            VRVideoVenueThemeDriver venueThemeDriver,
+            MaterialPalette mat,
+            List<UdonSharpBehaviour> extraListenersOut)
+        {
+            GameObject showcaseRoot = new GameObject("BrandingV2_48Prefab_Showcase");
+            showcaseRoot.transform.SetParent(rigParent, false);
+
+            // 8 Named Scene Layer container roots (all default ON so every prop is visible on join, and live-toggleable from Web-Remote!)
+            string[] layerNames = new string[]
+            {
+                "VIP Barrier",
+                "Stage Flags",
+                "Photo Zone",
+                "3D Hologram",
+                "LED Ticker",
+                "Karaoke Stage",
+                "Expo Booth",
+                "Lounge Props"
+            };
+            GameObject[] layerRoots = new GameObject[8];
+            bool[] layerDefaults = new bool[8];
+            for (int i = 0; i < 8; i++)
+            {
+                GameObject lr = new GameObject("SceneLayer_0" + (i + 1) + "_" + layerNames[i].Replace(" ", ""));
+                lr.transform.SetParent(showcaseRoot.transform, false);
+                layerRoots[i] = lr;
+                layerDefaults[i] = true;
+            }
+
+            List<GameObject> brandingObjects = new List<GameObject>();
+            List<GameObject> lightshowObjects = new List<GameObject>();
+
+            // =========================================================================
+            // A. CENTER CABIN LIVE INTEGRATIONS (Spawn Gate, Totem, Board, Merch, Audio Zone)
+            // =========================================================================
+            GameObject cabinWelcomeArch = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_WelcomeArch",
+                "Cabin_EventBrand_WelcomeArch",
+                showcaseRoot.transform,
+                new Vector3(0f, 0f, -6.35f),
+                Vector3.zero);
+            if (cabinWelcomeArch != null) brandingObjects.Add(cabinWelcomeArch);
+
+            GameObject cabinInfoTotem = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_StandingInfoTotem",
+                "Cabin_EventBrand_StandingInfoTotem",
+                showcaseRoot.transform,
+                new Vector3(-6.85f, 0f, -6.55f),
+                new Vector3(0f, -34f, 0f));
+            if (cabinInfoTotem != null) brandingObjects.Add(cabinInfoTotem);
+
+            GameObject cabinNowPlaying = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Addon_NowPlayingTickerBoard",
+                "Cabin_Addon_NowPlayingTickerBoard",
+                showcaseRoot.transform,
+                new Vector3(5.05f, 2.60f, -12.36f),
+                new Vector3(0f, 180f, 0f));
+            if (cabinNowPlaying != null) brandingObjects.Add(cabinNowPlaying);
+
+            GameObject cabinGlowA = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_MerchGlowstick",
+                "Cabin_EventBrand_MerchGlowstick_A",
+                showcaseRoot.transform,
+                new Vector3(1.86f, 0.80f, -2.66f),
+                new Vector3(0f, -24f, 0f));
+            if (cabinGlowA != null) brandingObjects.Add(cabinGlowA);
+
+            GameObject cabinGlowB = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_MerchGlowstick",
+                "Cabin_EventBrand_MerchGlowstick_B",
+                showcaseRoot.transform,
+                new Vector3(2.60f, 0.80f, -2.36f),
+                new Vector3(0f, -48f, 0f));
+            if (cabinGlowB != null) brandingObjects.Add(cabinGlowB);
+
+            GameObject cabinAudioZone = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Addon_AudioZoneTrigger",
+                "Cabin_Fireplace_AudioZoneTrigger",
+                showcaseRoot.transform,
+                new Vector3(-9.95f, 0f, 9.95f),
+                Vector3.zero);
+            if (cabinAudioZone != null)
+            {
+                brandingObjects.Add(cabinAudioZone);
+                VRVideoAudioZoneTrigger az = cabinAudioZone.GetComponentInChildren<VRVideoAudioZoneTrigger>(true);
+                if (az != null)
+                {
+                    az.audioBridge = audioBridge;
+                    az.zoneVolume = 0.35f;
+                    az.zoneLabel = "Quiet Fireplace Chill Zone (35%)";
+                    UdonSharpEditorUtility.CopyProxyToUdon(az);
+                    EditorUtility.SetDirty(az);
+                }
+                CreateCompactBanner(
+                    envParent,
+                    "FireplaceAudioZonePlaque",
+                    new Vector3(-11.45f, 1.35f, 7.85f),
+                    new Vector3(0f, -45f, 0f),
+                    new Vector2(1.48f, 0.28f),
+                    new Color(0.20f, 0.84f, 0.98f, 1f),
+                    "VRVideo_Addon_AudioZoneTrigger",
+                    "Quiet Fireplace Nook -- Auto 35% Volume",
+                    mat);
+            }
+
+            // =========================================================================
+            // B. LEFT CINEMA WING LIVE INTEGRATIONS (Atmosphere Rig + Mirror Station)
+            // =========================================================================
+            GameObject cinemaAtmoRig = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_CinemaAtmosphereRig",
+                "Cinema_Venue_CinemaAtmosphereRig",
+                showcaseRoot.transform,
+                new Vector3(-23.95f, 0f, -10.80f),
+                Vector3.zero);
+            if (cinemaAtmoRig != null)
+            {
+                brandingObjects.Add(cinemaAtmoRig);
+                VRVideoCinemaLightingHook rigHook = cinemaAtmoRig.GetComponentInChildren<VRVideoCinemaLightingHook>(true);
+                if (rigHook != null)
+                {
+                    rigHook.core = core;
+                    UdonSharpEditorUtility.CopyProxyToUdon(rigHook);
+                    EditorUtility.SetDirty(rigHook);
+                    if (extraListenersOut != null) extraListenersOut.Add(rigHook);
+                }
+            }
+
+            GameObject cinemaMirror = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Addon_MirrorToggleStation",
+                "CinemaFoyer_Addon_MirrorToggleStation",
+                showcaseRoot.transform,
+                new Vector3(-28.40f, 0f, -11.88f),
+                new Vector3(0f, 180f, 0f));
+            if (cinemaMirror != null) brandingObjects.Add(cinemaMirror);
+
+            // =========================================================================
+            // C. RIGHT EDM SUPERCLUB LIVE INTEGRATIONS (Holo3D, Gobo, Confetti, SkyRing, Pillars, Flags, Karaoke, VIP)
+            // =========================================================================
+            GameObject clubHolo3d = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_Holo3DCenterpiece",
+                "Club_EventBrand_Holo3DCenterpiece",
+                layerRoots[3].transform,
+                new Vector3(29.55f, 0.72f, 7.80f),
+                Vector3.zero);
+            if (clubHolo3d != null) brandingObjects.Add(clubHolo3d);
+
+            GameObject clubGobo = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_LogoGobo",
+                "Club_EventBrand_LogoGobo",
+                showcaseRoot.transform,
+                new Vector3(25.95f, 0.032f, 1.50f),
+                Vector3.zero);
+            if (clubGobo != null) brandingObjects.Add(clubGobo);
+
+            GameObject clubConfetti = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_ConfettiDrop",
+                "Club_EventBrand_ConfettiDrop",
+                showcaseRoot.transform,
+                new Vector3(25.95f, 5.85f, 1.50f),
+                Vector3.zero);
+            if (clubConfetti != null) brandingObjects.Add(clubConfetti);
+
+            GameObject clubSkyRing = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Lightshow_SkyNeonRing",
+                "Club_Lightshow_SkyNeonRing",
+                showcaseRoot.transform,
+                new Vector3(25.95f, 6.72f, 1.50f),
+                Vector3.zero);
+            if (clubSkyRing != null)
+            {
+                brandingObjects.Add(clubSkyRing);
+                lightshowObjects.Add(clubSkyRing);
+            }
+
+            GameObject clubPillarL = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Lightshow_BrandLaserPillar",
+                "Club_Lightshow_BrandLaserPillar_L",
+                showcaseRoot.transform,
+                new Vector3(20.80f, 0f, 5.20f),
+                Vector3.zero);
+            if (clubPillarL != null)
+            {
+                brandingObjects.Add(clubPillarL);
+                lightshowObjects.Add(clubPillarL);
+            }
+
+            GameObject clubPillarR = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Lightshow_BrandLaserPillar",
+                "Club_Lightshow_BrandLaserPillar_R",
+                showcaseRoot.transform,
+                new Vector3(31.10f, 0f, 5.20f),
+                Vector3.zero);
+            if (clubPillarR != null)
+            {
+                brandingObjects.Add(clubPillarR);
+                lightshowObjects.Add(clubPillarR);
+            }
+
+            GameObject clubFloatingLogo = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_FloatingLogo",
+                "Club_EventBrand_FloatingLogo",
+                showcaseRoot.transform,
+                new Vector3(25.95f, 6.05f, 10.75f),
+                Vector3.zero);
+            if (clubFloatingLogo != null) brandingObjects.Add(clubFloatingLogo);
+
+            GameObject clubLedTicker = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_LedTickerRing",
+                "Club_EventBrand_LedTickerRing",
+                layerRoots[4].transform,
+                new Vector3(25.95f, 5.25f, 1.50f),
+                Vector3.zero,
+                0.85f);
+            if (clubLedTicker != null) brandingObjects.Add(clubLedTicker);
+
+            GameObject clubFlagL = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_FestivalFlag",
+                "Club_EventBrand_FestivalFlag_L",
+                layerRoots[1].transform,
+                new Vector3(16.40f, 0f, 9.40f),
+                new Vector3(0f, -30f, 0f));
+            if (clubFlagL != null) brandingObjects.Add(clubFlagL);
+
+            GameObject clubFlagR = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_FestivalFlag",
+                "Club_EventBrand_FestivalFlag_R",
+                layerRoots[1].transform,
+                new Vector3(35.50f, 0f, 9.40f),
+                new Vector3(0f, 30f, 0f));
+            if (clubFlagR != null) brandingObjects.Add(clubFlagR);
+
+            GameObject clubKaraoke = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_KaraokeMicStand",
+                "Club_Venue_KaraokeMicStand",
+                layerRoots[5].transform,
+                new Vector3(22.40f, 0.72f, 7.80f),
+                new Vector3(0f, 180f, 0f));
+            if (clubKaraoke != null) brandingObjects.Add(clubKaraoke);
+
+            GameObject clubVipRope = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_VipVelvetRope",
+                "Club_Venue_VipVelvetRope",
+                layerRoots[0].transform,
+                new Vector3(25.95f, 0f, -8.10f),
+                Vector3.zero);
+            if (clubVipRope != null) brandingObjects.Add(clubVipRope);
+
+            // =========================================================================
+            // D. SOUTH BRANDING ENGINE v2 & 48-PREFAB PAVILION (Z = [-50.40, -35.40])
+            // =========================================================================
+            // --- West Bay: VIP Photo Zone & Lounge Furniture ---
+            GameObject pavPhotoWall = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_PhotoWall",
+                "Pavilion_EventBrand_PhotoWall",
+                layerRoots[2].transform,
+                new Vector3(-8.80f, 0f, -49.40f),
+                new Vector3(0f, 180f, 0f));
+            if (pavPhotoWall != null) brandingObjects.Add(pavPhotoWall);
+
+            GameObject pavSelfieFrame = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_SelfieFrame",
+                "Pavilion_EventBrand_SelfieFrame",
+                layerRoots[2].transform,
+                new Vector3(-5.60f, 0f, -46.20f),
+                new Vector3(0f, 155f, 0f));
+            if (pavSelfieFrame != null) brandingObjects.Add(pavSelfieFrame);
+
+            GameObject pavVipSofa = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_VipLoungeSofa",
+                "Pavilion_Venue_VipLoungeSofa",
+                layerRoots[7].transform,
+                new Vector3(-9.80f, 0f, -42.20f),
+                new Vector3(0f, -90f, 0f));
+            if (pavVipSofa != null) brandingObjects.Add(pavVipSofa);
+
+            GameObject pavCocktailTable = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_CocktailTable_QR",
+                "Pavilion_Venue_CocktailTable_QR",
+                layerRoots[7].transform,
+                new Vector3(-7.70f, 0f, -42.20f),
+                Vector3.zero);
+            if (pavCocktailTable != null) brandingObjects.Add(pavCocktailTable);
+
+            GameObject pavTableGlow = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_MerchGlowstick",
+                "Pavilion_CocktailTable_MerchGlowstick",
+                layerRoots[7].transform,
+                new Vector3(-7.55f, 0.96f, -42.15f),
+                new Vector3(0f, 25f, 0f));
+            if (pavTableGlow != null) brandingObjects.Add(pavTableGlow);
+
+            GameObject pavVipRope = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_VipVelvetRope",
+                "Pavilion_Venue_VipVelvetRope",
+                layerRoots[0].transform,
+                new Vector3(-6.20f, 0f, -39.60f),
+                new Vector3(0f, 180f, 0f));
+            if (pavVipRope != null) brandingObjects.Add(pavVipRope);
+
+            CreateCompactBanner(
+                expoParent,
+                "PavilionWestPlaque",
+                new Vector3(-8.80f, 3.25f, -50.24f),
+                new Vector3(0f, 180f, 0f),
+                new Vector2(4.20f, 0.44f),
+                new Color(1.0f, 0.24f, 0.72f, 1f),
+                "VIP PHOTO ZONE & BRAND-TINT LOUNGE",
+                "PhotoWall + SelfieFrame + VipLoungeSofa + CocktailTable_QR + VipVelvetRope",
+                mat);
+
+            // --- Center Hero Stage: Sponsor Backwall, Branded DJ Booth, Talk Panel, Holo3D, Gobo, Confetti, Ticker, Flags ---
+            GameObject pavSponsorWall = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_SponsorBackwall",
+                "Pavilion_Venue_SponsorBackwall",
+                showcaseRoot.transform,
+                new Vector3(0f, 0f, -49.55f),
+                new Vector3(0f, 180f, 0f));
+            if (pavSponsorWall != null) brandingObjects.Add(pavSponsorWall);
+
+            GameObject pavFloatingLogo = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_FloatingLogo",
+                "Pavilion_EventBrand_FloatingLogo",
+                showcaseRoot.transform,
+                new Vector3(0f, 4.15f, -49.10f),
+                new Vector3(0f, 180f, 0f));
+            if (pavFloatingLogo != null) brandingObjects.Add(pavFloatingLogo);
+
+            GameObject pavDjBooth = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_DjBooth_Branded",
+                "Pavilion_Venue_DjBooth_Branded",
+                showcaseRoot.transform,
+                new Vector3(-2.40f, 0f, -44.80f),
+                new Vector3(0f, 168f, 0f));
+            if (pavDjBooth != null) brandingObjects.Add(pavDjBooth);
+
+            GameObject pavKaraoke = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_KaraokeMicStand",
+                "Pavilion_Venue_KaraokeMicStand",
+                layerRoots[5].transform,
+                new Vector3(-4.55f, 0f, -43.30f),
+                new Vector3(0f, 162f, 0f));
+            if (pavKaraoke != null) brandingObjects.Add(pavKaraoke);
+
+            GameObject pavLedTicker = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_LedTickerRing",
+                "Pavilion_EventBrand_LedTickerRing",
+                layerRoots[4].transform,
+                new Vector3(0f, 4.95f, -43.50f),
+                Vector3.zero,
+                0.82f);
+            if (pavLedTicker != null) brandingObjects.Add(pavLedTicker);
+
+            GameObject pavConfetti = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_ConfettiDrop",
+                "Pavilion_EventBrand_ConfettiDrop",
+                showcaseRoot.transform,
+                new Vector3(0f, 5.85f, -42.50f),
+                Vector3.zero);
+            if (pavConfetti != null) brandingObjects.Add(pavConfetti);
+
+            GameObject pavTalkDesk = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_TalkPanelDesk",
+                "Pavilion_Venue_TalkPanelDesk",
+                showcaseRoot.transform,
+                new Vector3(2.55f, 0f, -44.30f),
+                new Vector3(0f, 192f, 0f));
+            if (pavTalkDesk != null) brandingObjects.Add(pavTalkDesk);
+
+            GameObject pavHolo3d = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_Holo3DCenterpiece",
+                "Pavilion_EventBrand_Holo3DCenterpiece",
+                layerRoots[3].transform,
+                new Vector3(0f, 0.0f, -39.10f),
+                Vector3.zero);
+            if (pavHolo3d != null) brandingObjects.Add(pavHolo3d);
+
+            GameObject pavGobo = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_LogoGobo",
+                "Pavilion_EventBrand_LogoGobo",
+                showcaseRoot.transform,
+                new Vector3(0f, 0.032f, -36.85f),
+                Vector3.zero);
+            if (pavGobo != null) brandingObjects.Add(pavGobo);
+
+            GameObject pavFlagL = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_FestivalFlag",
+                "Pavilion_EventBrand_FestivalFlag_L",
+                layerRoots[1].transform,
+                new Vector3(-4.20f, 0f, -48.20f),
+                new Vector3(0f, 180f, 0f));
+            if (pavFlagL != null) brandingObjects.Add(pavFlagL);
+
+            GameObject pavFlagR = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_FestivalFlag",
+                "Pavilion_EventBrand_FestivalFlag_R",
+                layerRoots[1].transform,
+                new Vector3(4.20f, 0f, -48.20f),
+                new Vector3(0f, 180f, 0f));
+            if (pavFlagR != null) brandingObjects.Add(pavFlagR);
+
+            // --- East Bay: Branded Bar Counter, Community Expo Booth, Totem, Now Playing Board, Mirror ---
+            GameObject pavBar = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Venue_BrandedBarCounter",
+                "Pavilion_Venue_BrandedBarCounter",
+                showcaseRoot.transform,
+                new Vector3(9.20f, 0f, -46.80f),
+                new Vector3(0f, 125f, 0f));
+            if (pavBar != null) brandingObjects.Add(pavBar);
+
+            GameObject pavBarGlowA = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_MerchGlowstick",
+                "Pavilion_Bar_MerchGlowstick_A",
+                showcaseRoot.transform,
+                new Vector3(8.75f, 1.08f, -46.45f),
+                new Vector3(0f, 120f, 0f));
+            if (pavBarGlowA != null) brandingObjects.Add(pavBarGlowA);
+
+            GameObject pavBarGlowB = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_MerchGlowstick",
+                "Pavilion_Bar_MerchGlowstick_B",
+                showcaseRoot.transform,
+                new Vector3(9.40f, 1.08f, -47.05f),
+                new Vector3(0f, 145f, 0f));
+            if (pavBarGlowB != null) brandingObjects.Add(pavBarGlowB);
+
+            GameObject pavExpoBooth = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Addon_ExpoBoothModule",
+                "Pavilion_Addon_ExpoBoothModule",
+                layerRoots[6].transform,
+                new Vector3(9.50f, 0f, -40.20f),
+                new Vector3(0f, 90f, 0f));
+            if (pavExpoBooth != null) brandingObjects.Add(pavExpoBooth);
+
+            GameObject pavTotem = InstantiatePackagePrefabForShowcase(
+                "VRVideo_EventBrand_StandingInfoTotem",
+                "Pavilion_EventBrand_StandingInfoTotem",
+                showcaseRoot.transform,
+                new Vector3(4.40f, 0f, -37.80f),
+                new Vector3(0f, 155f, 0f));
+            if (pavTotem != null) brandingObjects.Add(pavTotem);
+
+            GameObject pavNowPlaying = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Addon_NowPlayingTickerBoard",
+                "Pavilion_Addon_NowPlayingTickerBoard",
+                showcaseRoot.transform,
+                new Vector3(11.95f, 2.40f, -43.20f),
+                new Vector3(0f, 90f, 0f));
+            if (pavNowPlaying != null) brandingObjects.Add(pavNowPlaying);
+
+            GameObject pavMirror = InstantiatePackagePrefabForShowcase(
+                "VRVideo_Addon_MirrorToggleStation",
+                "Pavilion_Addon_MirrorToggleStation",
+                showcaseRoot.transform,
+                new Vector3(5.40f, 0f, -49.50f),
+                new Vector3(0f, 180f, 0f));
+            if (pavMirror != null) brandingObjects.Add(pavMirror);
+
+            CreateCompactBanner(
+                expoParent,
+                "PavilionEastPlaque",
+                new Vector3(8.80f, 3.25f, -50.24f),
+                new Vector3(0f, 180f, 0f),
+                new Vector2(4.20f, 0.44f),
+                new Color(0.20f, 0.84f, 0.62f, 1f),
+                "BRANDED BAR, EXPO BOOTH & CREATOR ADD-ONS",
+                "BrandedBarCounter + ExpoBoothModule + StandingInfoTotem + NowPlayingBoard + MirrorStation",
+                mat);
+
+            // --- Interactive Pavilion Local VR Demo Console (Cycle Venue / Brand-Drop / Welcome Toast / Reset) ---
+            if (venueThemeDriver != null)
+            {
+                BuildPavilionBrandingDemoConsole(expoParent, venueThemeDriver, mat);
+            }
+
+            // =========================================================================
+            // E. WIRE ALL NEW PREFABS TO VENUE THEME, LIGHTSHOW, WRISTBAND & CORE
+            // =========================================================================
+            if (venueThemeDriver != null)
+            {
+                for (int i = 0; i < brandingObjects.Count; i++)
+                {
+                    VRVideoSetupWindow.AttachBrandingObjectToDriver(brandingObjects[i], venueThemeDriver);
+                }
+
+                // Wire the 8 live showcase Scene Layer groups onto VRVideoVenueThemeDriver
+                venueThemeDriver.customLayerNames = layerNames;
+                venueThemeDriver.customLayerRoots = layerRoots;
+                venueThemeDriver.customLayerDefaults = layerDefaults;
+
+                // Preserve primary CinemaLightingHook & bind overhauled 12-segment Staff Wristband for live group branding!
+                if (cinemaLightingHook != null)
+                {
+                    venueThemeDriver.cinemaLightingHook = cinemaLightingHook;
+                }
+                VRVideoStaffWristbandTracker staffWrist = UnityEngine.Object.FindObjectOfType<VRVideoStaffWristbandTracker>(true);
+                if (staffWrist != null)
+                {
+                    venueThemeDriver.staffWristbandTracker = staffWrist;
+                }
+
+                UdonSharpEditorUtility.CopyProxyToUdon(venueThemeDriver);
+                EditorUtility.SetDirty(venueThemeDriver);
+            }
+
+            if (clubLightshowDriver != null)
+            {
+                for (int i = 0; i < lightshowObjects.Count; i++)
+                {
+                    VRVideoSetupWindow.AttachLightshowFixtureToDriver(lightshowObjects[i], clubLightshowDriver);
+                }
+                UdonSharpEditorUtility.CopyProxyToUdon(clubLightshowDriver);
+                EditorUtility.SetDirty(clubLightshowDriver);
+            }
+
+            // Wire all VRVideoNowPlayingBoard instances to core + themeDriver + creatorEventListeners[]
+            VRVideoNowPlayingBoard[] npBoards = showcaseRoot.GetComponentsInChildren<VRVideoNowPlayingBoard>(true);
+            for (int i = 0; i < npBoards.Length; i++)
+            {
+                VRVideoNowPlayingBoard b = npBoards[i];
+                if (b == null) continue;
+                b.core = core;
+                b.themeDriver = venueThemeDriver;
+                UdonSharpEditorUtility.CopyProxyToUdon(b);
+                EditorUtility.SetDirty(b);
+                if (extraListenersOut != null) extraListenersOut.Add(b);
+            }
+
+            Debug.Log("[VRVideoTestWorld] Mounted Branding Engine v2 Showcase & Live Integrations: " +
+                "brandingPrefabs=" + brandingObjects.Count +
+                ", lightshowPrefabs=" + lightshowObjects.Count +
+                ", nowPlayingBoards=" + npBoards.Length +
+                ", sceneLayers=8");
+        }
+
+        private static void BuildPavilionBrandingDemoConsole(
+            Transform parent,
+            VRVideoVenueThemeDriver driver,
+            MaterialPalette mat)
+        {
+            GameObject stand = new GameObject("PavilionBrandingV2DemoConsole");
+            stand.transform.SetParent(parent, false);
+            stand.transform.localPosition = new Vector3(-3.80f, 0f, -36.85f);
+            stand.transform.localRotation = Quaternion.Euler(0f, 160f, 0f);
+
+            CreateBox(stand.transform, "ConsolePlinth", new Vector3(0f, 0.04f, 0f), new Vector3(0.96f, 0.08f, 0.48f), mat.BezelDark, Vector3.zero, true, true);
+            CreateBox(stand.transform, "PedestalBody", new Vector3(0f, 0.50f, 0.02f), new Vector3(0.76f, 0.84f, 0.32f), mat.Gunmetal, Vector3.zero, true, true);
+            CreateBox(stand.transform, "DeskShelf", new Vector3(0f, 0.94f, 0f), new Vector3(0.96f, 0.05f, 0.46f), mat.ObsidianStage, Vector3.zero, true, true);
+
+            CreateCompactBanner(
+                stand.transform,
+                "PavilionDemoPlaque",
+                new Vector3(0f, 0.50f, -0.155f),
+                Vector3.zero,
+                new Vector2(0.72f, 0.24f),
+                new Color(0.0f, 0.90f, 1.0f, 1f),
+                "BRANDING ENGINE v2 DEMO",
+                "Try Brand-Drop, Welcome HUD & Themes",
+                mat);
+
+            GameObject holder = new GameObject("DemoPanelHolder");
+            holder.transform.SetParent(stand.transform, false);
+            holder.transform.localPosition = new Vector3(0f, 1.28f, 0.03f);
+            holder.transform.localRotation = Quaternion.Euler(20f, 0f, 0f);
+
+            const float ppm = 700f;
+            const float panelW = 0.96f;
+            const float panelH = 0.56f;
+            float pxW = panelW * ppm;
+            float pxH = panelH * ppm;
+
+            CreateBox(holder.transform, "PanelBezel", new Vector3(0f, 0f, 0.024f), new Vector3(panelW + 0.06f, panelH + 0.06f, 0.036f), mat.BezelDark, Vector3.zero, false, true);
+            CreateBox(holder.transform, "PanelTopLed", new Vector3(0f, panelH * 0.5f + 0.034f, 0.004f), new Vector3(panelW * 0.88f, 0.016f, 0.016f), mat.LedMagenta, Vector3.zero, false, false);
+
+            GameObject canvasObj = new GameObject("PavilionBrandingDemoCanvas");
+            canvasObj.transform.SetParent(holder.transform, false);
+            canvasObj.transform.localPosition = Vector3.zero;
+            canvasObj.transform.localRotation = Quaternion.identity;
+            float scale = 1f / ppm;
+            canvasObj.transform.localScale = new Vector3(scale, scale, scale);
+
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform rt = canvasObj.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(pxW, pxH);
+            canvasObj.AddComponent<GraphicRaycaster>();
+            canvasObj.AddComponent<VRCUiShape>();
+
+            Image bg = canvasObj.AddComponent<Image>();
+            bg.color = new Color(0.05f, 0.07f, 0.13f, 0.98f);
+
+            Color cyan = new Color(0.18f, 0.86f, 1.0f, 1f);
+            Color magenta = new Color(0.96f, 0.24f, 0.72f, 1f);
+            CreateUiRectImage(canvasObj.transform, "TopStripL", new Vector2(0f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -10f), Vector2.zero, cyan);
+            CreateUiRectImage(canvasObj.transform, "TopStripR", new Vector2(0.5f, 1f), new Vector2(1f, 1f), new Vector2(0f, -10f), Vector2.zero, magenta);
+
+            CreateBoardText(
+                canvasObj.transform,
+                "Header",
+                "BRANDING ENGINE v2  |  LOCAL VR DEMO",
+                new Vector2(0f, 1f),
+                new Vector2(1f, 1f),
+                new Vector2(20f, -60f),
+                new Vector2(-20f, -14f),
+                24f,
+                cyan,
+                FontStyles.Bold,
+                TextAlignmentOptions.Center,
+                true,
+                16f,
+                28f);
+
+            VRC.Udon.UdonBehaviour driverUdon = UdonSharpEditorUtility.GetBackingUdonBehaviour(driver);
+            string[] labels = new string[] { "Cycle Venue Mode", "Brand-Drop Confetti", "Welcome Toast HUD", "Reset Live Theme" };
+            string[] events = new string[] { "CycleLocalDemoVenue", "TriggerLocalBrandDrop", "ShowWelcomeToast", "ResetLocalDemoTheme" };
+            Color[] colors = new Color[]
+            {
+                new Color(0.08f, 0.44f, 0.62f, 1f),
+                new Color(0.58f, 0.14f, 0.50f, 1f),
+                new Color(0.10f, 0.46f, 0.36f, 1f),
+                new Color(0.26f, 0.28f, 0.36f, 1f)
+            };
+
+            float padX = 24f;
+            float gapX = 18f;
+            float gapY = 16f;
+            float btnW = (pxW - padX * 2f - gapX) * 0.5f;
+            float btnH = 112f;
+            float row0Y = pxH * 0.5f - 80f - btnH * 0.5f;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int row = i / 2;
+                int col = i % 2;
+                float x = -pxW * 0.5f + padX + col * (btnW + gapX) + btnW * 0.5f;
+                float y = row0Y - row * (btnH + gapY);
+                CreateDmxConsoleButton(
+                    canvasObj.transform,
+                    "PavDemoBtn_" + i,
+                    labels[i],
+                    new Vector2(x, y),
+                    new Vector2(btnW, btnH),
+                    colors[i],
+                    driverUdon,
+                    events[i]);
+            }
+        }
+
         private static void BuildOctagonalNeonCanopyHalo(Transform envParent, Vector3 center, MaterialPalette mat)
         {
             GameObject halo = new GameObject("DiscoCenterOctagonalHalo");
@@ -7929,7 +8678,10 @@ namespace VRVideo.TestWorld
             shell.transform.SetParent(expo.transform, false);
             CreateBox(shell.transform, "ExpoFloor", new Vector3(0f, -0.25f, -23.95f), new Vector3(25.00f, 0.50f, 17.00f), mat.SlateFloor, Vector3.zero, true, false);
             CreateBox(shell.transform, "ExpoCeiling", new Vector3(0f, 7.45f, -23.95f), new Vector3(26.00f, 0.50f, 18.00f), mat.CeilingAcoustic, Vector3.zero, true, false);
-            CreateBox(shell.transform, "ExpoBackWall", new Vector3(0f, 3.60f, -32.70f), new Vector3(26.00f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            // Split ExpoBackWall (Z = -32.70) cleanly around the 4.4m x 4.0m center portal into the South Branding Engine v2 Pavilion!
+            CreateBox(shell.transform, "ExpoBackWall_Left", new Vector3(-7.60f, 3.60f, -32.70f), new Vector3(10.80f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            CreateBox(shell.transform, "ExpoBackWall_Right", new Vector3(7.60f, 3.60f, -32.70f), new Vector3(10.80f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            CreateBox(shell.transform, "ExpoBackWall_Header", new Vector3(0f, 5.60f, -32.70f), new Vector3(4.40f, 3.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
             CreateBox(shell.transform, "ExpoLeftWall", new Vector3(-12.75f, 3.60f, -23.95f), new Vector3(0.50f, 7.20f, 17.00f), mat.WallAcousticLong, Vector3.zero, true, false);
             CreateBox(shell.transform, "ExpoRightWall", new Vector3(12.75f, 3.60f, -23.95f), new Vector3(0.50f, 7.20f, 17.00f), mat.WallAcousticLong, Vector3.zero, true, false);
 
@@ -7977,40 +8729,104 @@ namespace VRVideo.TestWorld
                 BuildSideWallAlcove(shell.transform, "ExpoRightAlcove_" + (i + 1), 1f, expoAlcoveZ[i], mat);
             }
 
-            // 2 Wide Rear Exhibition Alcoves (Board_07 & Board_08 at Z = -32.15)
-            float[] rearBayX = new float[] { -4.2f, 4.2f };
+            // 2 Wide Rear Exhibition Alcoves (Board_07 & Board_08 at X = +-5.6, Z = -32.15, framing the 4.4m Pavilion portal!)
+            float[] rearBayX = new float[] { -5.6f, 5.6f };
             for (int i = 0; i < rearBayX.Length; i++)
             {
                 float bx = rearBayX[i];
                 GameObject bay = new GameObject("ExpoRearAlcove_" + (i + 1));
                 bay.transform.SetParent(shell.transform, false);
-                CreateBox(bay.transform, "WoodSlatBack", new Vector3(bx, 2.48f, -32.39f), new Vector3(6.6f, 4.25f, 0.08f), mat.WoodSlats, Vector3.zero, false, false);
-                CreateBox(bay.transform, "LedGrooveLeft", new Vector3(bx - 3.16f, 2.48f, -32.34f), new Vector3(0.04f, 4.05f, 0.03f), mat.LedCyan, Vector3.zero, false, false);
-                CreateBox(bay.transform, "LedGrooveRight", new Vector3(bx + 3.16f, 2.48f, -32.34f), new Vector3(0.04f, 4.05f, 0.03f), mat.LedEmerald, Vector3.zero, false, false);
-                CreateBox(bay.transform, "SpotlightValance", new Vector3(bx, 4.66f, -32.12f), new Vector3(6.5f, 0.14f, 0.56f), mat.Gunmetal, Vector3.zero, false, false);
-                CreateSpotlightCanister(bay.transform, "SpotLeft", new Vector3(bx - 1.7f, 4.52f, -31.93f), new Vector3(28f, 180f, 0f), mat);
-                CreateSpotlightCanister(bay.transform, "SpotRight", new Vector3(bx + 1.7f, 4.52f, -31.93f), new Vector3(28f, 180f, 0f), mat);
+                CreateBox(bay.transform, "WoodSlatBack", new Vector3(bx, 2.48f, -32.39f), new Vector3(5.8f, 4.25f, 0.08f), mat.WoodSlats, Vector3.zero, false, false);
+                CreateBox(bay.transform, "LedGrooveLeft", new Vector3(bx - 2.78f, 2.48f, -32.34f), new Vector3(0.04f, 4.05f, 0.03f), mat.LedCyan, Vector3.zero, false, false);
+                CreateBox(bay.transform, "LedGrooveRight", new Vector3(bx + 2.78f, 2.48f, -32.34f), new Vector3(0.04f, 4.05f, 0.03f), mat.LedEmerald, Vector3.zero, false, false);
+                CreateBox(bay.transform, "SpotlightValance", new Vector3(bx, 4.66f, -32.12f), new Vector3(5.7f, 0.14f, 0.56f), mat.Gunmetal, Vector3.zero, false, false);
+                CreateSpotlightCanister(bay.transform, "SpotLeft", new Vector3(bx - 1.5f, 4.52f, -31.93f), new Vector3(28f, 180f, 0f), mat);
+                CreateSpotlightCanister(bay.transform, "SpotRight", new Vector3(bx + 1.5f, 4.52f, -31.93f), new Vector3(28f, 180f, 0f), mat);
             }
 
-            // Welcome Banner above Expo Entrance (visible looking back toward Cabin, plus directional sign at South Gallery)
+            // Directional Portal Header above the 4.4m Pavilion Archway
             CreateCompactBanner(
                 shell.transform,
                 "ExpoGalleryHeaderBanner",
                 new Vector3(0f, 5.45f, -32.22f),
                 new Vector3(0f, 180f, 0f),
-                new Vector2(8.80f, 0.58f),
-                new Color(0.20f, 0.84f, 0.62f, 1f),
-                "CREATOR EXPO & FEATURE GALLERY  |  VR-VIDEO v2.22.0",
-                "Boards 01-08  |  Comparison Matrix  |  Creator I/O Labs  |  3D Prefab Hardware Showroom",
+                new Vector2(8.80f, 0.62f),
+                new Color(0.20f, 0.84f, 0.98f, 1f),
+                "BRANDING ENGINE v2 & 48-PREFAB PAVILION  |  WALK THROUGH",
+                "Photo Wall  |  Selfie Frame  |  Holo3D  |  Brand-Drop  |  DJ & Bar  |  Talk Panel  |  Expo Booth  |  48 Prefabs",
                 mat);
 
             // 2 Spatial Audio Monitors dedicated to Expo Zone (expoSpeakers[])
-            AudioSource expL = BuildStudioMonitorStack(expo.transform, "ExpoSpeakerLeft", new Vector3(-9.60f, 0f, -31.40f), 162f, mat.LedCyan, mat);
-            AudioSource expR = BuildStudioMonitorStack(expo.transform, "ExpoSpeakerRight", new Vector3(9.60f, 0f, -31.40f), -162f, mat.LedEmerald, mat);
+            AudioSource expL = BuildStudioMonitorStack(expo.transform, "ExpoSpeakerLeft", new Vector3(-10.35f, 0f, -31.40f), 162f, mat.LedCyan, mat);
+            AudioSource expR = BuildStudioMonitorStack(expo.transform, "ExpoSpeakerRight", new Vector3(10.35f, 0f, -31.40f), -162f, mat.LedEmerald, mat);
             if (expoSpeakerSources != null)
             {
                 if (expL != null) expoSpeakerSources.Add(expL);
                 if (expR != null) expoSpeakerSources.Add(expR);
+            }
+
+            // ---- 3. Connecting Tunnel & South Branding Engine v2 Pavilion Shell (25.0m W x 15.0m D x 7.2m H, Z = [-50.40, -35.40]) ----
+            GameObject pavTunnel = new GameObject("PavilionEntryTunnel");
+            pavTunnel.transform.SetParent(expo.transform, false);
+            CreateBox(pavTunnel.transform, "TunnelFloor", new Vector3(0f, -0.25f, -33.925f), new Vector3(4.400f, 0.50f, 2.950f), mat.SlateFloor, Vector3.zero, true, false);
+            CreateBox(pavTunnel.transform, "TunnelCeiling", new Vector3(0f, 4.25f, -33.925f), new Vector3(4.400f, 0.50f, 2.950f), mat.CeilingAcoustic, Vector3.zero, true, false);
+            CreateBox(pavTunnel.transform, "TunnelWallLeft", new Vector3(-2.35f, 2.25f, -33.925f), new Vector3(0.30f, 4.50f, 2.950f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(pavTunnel.transform, "TunnelWallRight", new Vector3(2.35f, 2.25f, -33.925f), new Vector3(0.30f, 4.50f, 2.950f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(pavTunnel.transform, "TunnelFloorStripL", new Vector3(-1.95f, 0.004f, -33.925f), new Vector3(0.05f, 0.008f, 2.66f), mat.LedCyan, Vector3.zero, false, false);
+            CreateBox(pavTunnel.transform, "TunnelFloorStripR", new Vector3(1.95f, 0.004f, -33.925f), new Vector3(0.05f, 0.008f, 2.66f), mat.LedMagenta, Vector3.zero, false, false);
+            CreateBox(pavTunnel.transform, "TunnelCeilingStripL", new Vector3(-1.95f, 3.98f, -33.925f), new Vector3(0.045f, 0.018f, 2.20f), mat.LedCyan, Vector3.zero, false, false);
+            CreateBox(pavTunnel.transform, "TunnelCeilingStripR", new Vector3(1.95f, 3.98f, -33.925f), new Vector3(0.045f, 0.018f, 2.20f), mat.LedMagenta, Vector3.zero, false, false);
+            CreateBox(pavTunnel.transform, "PavSaddleNorth", new Vector3(0f, 0.004f, -32.45f), new Vector3(4.38f, 0.008f, 0.16f), mat.Gunmetal, Vector3.zero, false, false);
+            CreateBox(pavTunnel.transform, "PavSaddleSouth", new Vector3(0f, 0.004f, -35.40f), new Vector3(4.38f, 0.008f, 0.16f), mat.Gunmetal, Vector3.zero, false, false);
+
+            GameObject pavShell = new GameObject("BrandingV2PavilionShell");
+            pavShell.transform.SetParent(expo.transform, false);
+            CreateBox(pavShell.transform, "PavilionFloor", new Vector3(0f, -0.25f, -42.90f), new Vector3(25.00f, 0.50f, 15.00f), mat.SlateFloor, Vector3.zero, true, false);
+            CreateBox(pavShell.transform, "PavilionCeiling", new Vector3(0f, 7.45f, -42.90f), new Vector3(26.00f, 0.50f, 16.00f), mat.CeilingAcoustic, Vector3.zero, true, false);
+            CreateBox(pavShell.transform, "PavilionBackWall", new Vector3(0f, 3.60f, -50.65f), new Vector3(26.00f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            CreateBox(pavShell.transform, "PavilionLeftWall", new Vector3(-12.75f, 3.60f, -42.90f), new Vector3(0.50f, 7.20f, 15.00f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(pavShell.transform, "PavilionRightWall", new Vector3(12.75f, 3.60f, -42.90f), new Vector3(0.50f, 7.20f, 15.00f), mat.WallAcousticLong, Vector3.zero, true, false);
+            CreateBox(pavShell.transform, "PavilionFrontWall_Left", new Vector3(-7.60f, 3.60f, -35.15f), new Vector3(10.80f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            CreateBox(pavShell.transform, "PavilionFrontWall_Right", new Vector3(7.60f, 3.60f, -35.15f), new Vector3(10.80f, 7.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+            CreateBox(pavShell.transform, "PavilionFrontWall_Header", new Vector3(0f, 5.60f, -35.15f), new Vector3(4.40f, 3.20f, 0.50f), mat.WallAcousticWide, Vector3.zero, true, false);
+
+            CreateBox(pavShell.transform, "PavilionCoveLeft", new Vector3(-12.41f, 6.91f, -42.90f), new Vector3(0.06f, 0.045f, 14.60f), mat.LedCyan, Vector3.zero, false, false);
+            CreateBox(pavShell.transform, "PavilionCoveRight", new Vector3(12.41f, 6.91f, -42.90f), new Vector3(0.06f, 0.045f, 14.60f), mat.LedMagenta, Vector3.zero, false, false);
+            CreateBox(pavShell.transform, "PavilionCoveBack", new Vector3(0f, 6.91f, -50.32f), new Vector3(24.60f, 0.045f, 0.06f), mat.LedEmerald, Vector3.zero, false, false);
+
+            float[] pavBeamZs = new float[] { -37.2f, -42.9f, -48.6f };
+            for (int i = 0; i < pavBeamZs.Length; i++)
+            {
+                CreateBox(pavShell.transform, "PavilionBeam_" + i, new Vector3(0f, 7.00f, pavBeamZs[i]), new Vector3(24.8f, 0.34f, 0.28f), mat.Gunmetal, Vector3.zero, false, false);
+            }
+            float[] pavSkyZs = new float[] { -40.05f, -45.75f };
+            for (int i = 0; i < pavSkyZs.Length; i++)
+            {
+                CreateBox(pavShell.transform, "PavSkyFrameC_" + i, new Vector3(0f, 7.15f, pavSkyZs[i]), new Vector3(6.20f, 0.06f, 2.40f), mat.Gunmetal, Vector3.zero, false, false);
+                CreateBox(pavShell.transform, "PavSkyDiffC_" + i, new Vector3(0f, 7.125f, pavSkyZs[i]), new Vector3(6.00f, 0.03f, 2.20f), mat.LedSoftWhite, Vector3.zero, false, false);
+                CreateBox(pavShell.transform, "PavSkyFrameL_" + i, new Vector3(-8.40f, 7.15f, pavSkyZs[i]), new Vector3(2.80f, 0.06f, 2.40f), mat.Gunmetal, Vector3.zero, false, false);
+                CreateBox(pavShell.transform, "PavSkyDiffL_" + i, new Vector3(-8.40f, 7.125f, pavSkyZs[i]), new Vector3(2.60f, 0.03f, 2.20f), mat.LedSoftWhite, Vector3.zero, false, false);
+                CreateBox(pavShell.transform, "PavSkyFrameR_" + i, new Vector3(8.40f, 7.15f, pavSkyZs[i]), new Vector3(2.80f, 0.06f, 2.40f), mat.Gunmetal, Vector3.zero, false, false);
+                CreateBox(pavShell.transform, "PavSkyDiffR_" + i, new Vector3(8.40f, 7.125f, pavSkyZs[i]), new Vector3(2.60f, 0.03f, 2.20f), mat.LedSoftWhite, Vector3.zero, false, false);
+            }
+
+            CreateCompactBanner(
+                pavShell.transform,
+                "PavilionBackHeaderBanner",
+                new Vector3(0f, 6.28f, -50.25f),
+                new Vector3(0f, 180f, 0f),
+                new Vector2(10.60f, 0.64f),
+                new Color(0.0f, 0.90f, 1.0f, 1f),
+                "VR-VIDEO v2.22.0  |  BRANDING ENGINE v2 & 48-PREFAB SHOWCASE PAVILION",
+                "Live-Wired To VRVideoVenueThemeDriver  |  Change Colors, Logos, Kits, Atmosphere & 8 Scene Layers From Web-Remote!",
+                mat);
+
+            AudioSource pavL = BuildStudioMonitorStack(expo.transform, "PavilionSpeakerLeft", new Vector3(-11.40f, 0f, -49.55f), 145f, mat.LedCyan, mat);
+            AudioSource pavR = BuildStudioMonitorStack(expo.transform, "PavilionSpeakerRight", new Vector3(11.40f, 0f, -49.55f), -145f, mat.LedMagenta, mat);
+            if (expoSpeakerSources != null)
+            {
+                if (pavL != null) expoSpeakerSources.Add(pavL);
+                if (pavR != null) expoSpeakerSources.Add(pavR);
             }
 
             return expo;
