@@ -1336,6 +1336,7 @@ namespace VRVideo.TestWorld
 
             Light hearthFireLight = lightingRoot.transform.Find("CabinHearthFireLight").GetComponent<Light>();
             Light cinemaHouseLight = lightingRoot.transform.Find("CinemaHouseLight").GetComponent<Light>();
+            cinemaHouseLight.renderMode = LightRenderMode.ForcePixel;
             ConfigureZoneLightBakeModes(lightingRoot.transform, hearthFireLight, cinemaHouseLight);
 
             // Baked-only fill lights (zero runtime shader passes, enrich lightmap GI in Expo, Cabin & Cinema)
@@ -1652,13 +1653,13 @@ namespace VRVideo.TestWorld
             lightingHook.core = core;
             lightingHook.houseLights = new Light[] { cinemaHouseLight };
             lightingHook.idleIntensity = 3.20f;
-            lightingHook.audioClubIntensity = 0.90f;
+            lightingHook.audioClubIntensity = 0.55f;
             lightingHook.cinemaVideoIntensity = 0.02f;
             lightingHook.transitionSpeed = 2.4f;
             lightingHook.houseEmissiveRenderers = cinemaEmissiveRenderers != null ? cinemaEmissiveRenderers.ToArray() : new Renderer[0];
             lightingHook.emissiveIdleMultiplier = 1.0f;
-            lightingHook.emissiveAudioMultiplier = 0.35f;
-            lightingHook.emissiveVideoMultiplier = 0.03f;
+            lightingHook.emissiveAudioMultiplier = 0.25f;
+            lightingHook.emissiveVideoMultiplier = 0.02f;
             lightingHook.enableOnAudioClub = new GameObject[] { clubAccentRings };
             UdonSharpEditorUtility.CopyProxyToUdon(lightingHook);
             EditorUtility.SetDirty(lightingHook);
@@ -7198,6 +7199,21 @@ namespace VRVideo.TestWorld
                 if (rigHook != null)
                 {
                     rigHook.core = core;
+                    rigHook.idleIntensity = 0.85f;
+                    rigHook.audioClubIntensity = 0.20f;
+                    rigHook.cinemaVideoIntensity = 0.01f;
+                    rigHook.transitionSpeed = 2.4f;
+                    if (rigHook.houseLights != null)
+                    {
+                        for (int li = 0; li < rigHook.houseLights.Length; li++)
+                        {
+                            if (rigHook.houseLights[li] != null)
+                            {
+                                rigHook.houseLights[li].lightmapBakeType = LightmapBakeType.Realtime;
+                                rigHook.houseLights[li].intensity = rigHook.idleIntensity;
+                            }
+                        }
+                    }
                     UdonSharpEditorUtility.CopyProxyToUdon(rigHook);
                     EditorUtility.SetDirty(rigHook);
                     if (extraListenersOut != null) extraListenersOut.Add(rigHook);
@@ -8853,6 +8869,7 @@ namespace VRVideo.TestWorld
                 pl.intensity = 1.25f;
                 pl.color = pavLightCols[i];
                 pl.shadows = LightShadows.None;
+                pl.lightmapBakeType = LightmapBakeType.Baked;
             }
 
             CreateCompactBanner(

@@ -3313,20 +3313,33 @@ namespace VRVideo.Editor
                 }
             }
 
+            VRVideoCinemaLightingHook cinemaHook = brandRoot.GetComponentInChildren<VRVideoCinemaLightingHook>(true);
+            if (cinemaHook != null && driver.cinemaLightingHook == null)
+            {
+                driver.cinemaLightingHook = cinemaHook;
+            }
+
+            // Never hijack lights already managed by a VRVideoCinemaLightingHook into driver.roomLights[],
+            // otherwise ApplyAtmosphereLightingAndFog() would fight cinema auto-dimming during playback!
+            HashSet<Light> hookManagedLights = new HashSet<Light>();
+            if (cinemaHook != null && cinemaHook.houseLights != null)
+            {
+                for (int i = 0; i < cinemaHook.houseLights.Length; i++)
+                {
+                    if (cinemaHook.houseLights[i] != null) hookManagedLights.Add(cinemaHook.houseLights[i]);
+                }
+            }
+
             Light[] lights = brandRoot.GetComponentsInChildren<Light>(true);
             for (int i = 0; i < lights.Length; i++)
             {
                 Light lt = lights[i];
-                if (lt != null && lt.gameObject.name.StartsWith("RoomLight_", StringComparison.OrdinalIgnoreCase))
+                if (lt != null &&
+                    !hookManagedLights.Contains(lt) &&
+                    lt.gameObject.name.StartsWith("RoomLight_", StringComparison.OrdinalIgnoreCase))
                 {
                     if (!roomLights.Contains(lt)) roomLights.Add(lt);
                 }
-            }
-
-            VRVideoCinemaLightingHook cinemaHook = brandRoot.GetComponentInChildren<VRVideoCinemaLightingHook>(true);
-            if (cinemaHook != null)
-            {
-                driver.cinemaLightingHook = cinemaHook;
             }
 
             VRVideoStaffWristbandTracker wristTracker = brandRoot.GetComponentInChildren<VRVideoStaffWristbandTracker>(true);
@@ -3993,9 +4006,9 @@ namespace VRVideo.Editor
 
             VRVideoCinemaLightingHook hook = root.AddUdonSharpComponent<VRVideoCinemaLightingHook>();
             hook.idleIntensity = 1.0f;
-            hook.audioClubIntensity = 0.55f;
-            hook.cinemaVideoIntensity = 0.18f;
-            hook.transitionSpeed = 1.5f;
+            hook.audioClubIntensity = 0.25f;
+            hook.cinemaVideoIntensity = 0.04f;
+            hook.transitionSpeed = 2.0f;
 
             // 2 Soft Dimmable Room Lights (Quest-safe: LightShadows.None!)
             Light[] lights = new Light[2];
