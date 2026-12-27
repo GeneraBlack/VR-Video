@@ -41,6 +41,21 @@ SAFE_FFMPEG_RW_TIMEOUT_US = "15000000"
 LIVE_HLS_SEGMENT_SECONDS = 2
 LIVE_HLS_LIST_SIZE = 6
 LIVE_RESTREAM_IDLE_TIMEOUT_SECONDS = 90.0
+DEFAULT_VOD_IDLE_TIMEOUT_SECONDS = 180.0
+
+
+def _posix_nice_preexec(niceness: int) -> Callable[[], None] | None:
+    """Lower subprocess CPU scheduling priority on Linux so live Uvicorn HLS proxy never starves."""
+    if os.name != "posix":
+        return None
+
+    def _lower_prio() -> None:
+        try:
+            os.nice(niceness)
+        except OSError:
+            pass
+
+    return _lower_prio
 VOCAL_REDUCTION_AUDIO_FILTER = "stereotools=mlev=0.05:slev=1.0,highpass=f=80,dynaudnorm"
 DSP_VOCAL_REDUCTION_FILTER = "stereotools=mlev=0.05:slev=1.0,highpass=f=80"
 DSP_LOUDNORM_FILTER = "loudnorm=I=-14:TP=-1.5:LRA=11"
@@ -527,6 +542,7 @@ class TranscodeManager:
         ffmpeg_path: str | None = "auto",
         max_job_runtime_seconds: float = DEFAULT_MAX_JOB_RUNTIME_SECONDS,
         live_idle_timeout_seconds: float = LIVE_RESTREAM_IDLE_TIMEOUT_SECONDS,
+        vod_idle_timeout_seconds: float = DEFAULT_VOD_IDLE_TIMEOUT_SECONDS,
         probe_cache_path: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -547,6 +563,7 @@ class TranscodeManager:
         self._ffmpeg_path = shutil.which("ffmpeg") if ffmpeg_path == "auto" else ffmpeg_path
         self._max_job_runtime_seconds = max(0.2, float(max_job_runtime_seconds))
         self._live_idle_timeout_seconds = max(0.1, float(live_idle_timeout_seconds))
+        self._vod_idle_timeout_seconds = max(0.1, float(vod_idle_timeout_seconds))
         self._clock = clock
 
         self._probe_semaphore = asyncio.Semaphore(4)
@@ -828,11 +845,14 @@ class TranscodeManager:
             ]
         )
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
+            probe_kwargs: dict[str, Any] = {
+                "stdout": asyncio.subprocess.PIPE,
+                "stderr": asyncio.subprocess.PIPE,
+            }
+            probe_nice = _posix_nice_preexec(12)
+            if probe_nice is not None:
+                probe_kwargs["preexec_fn"] = probe_nice
+            proc = await asyncio.create_subprocess_exec(*cmd, **probe_kwargs)
         except OSError as exc:
             raise TranscodeError("Failed to spawn ffprobe.", status_code=503) from exc
 
@@ -1365,11 +1385,14 @@ class TranscodeManager:
 
             try:
                 cmd = build_cmd(job_dir)
-                proc = await asyncio.create_subprocess_exec(
-                    *cmd,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
+                ff_kwargs: dict[str, Any] = {
+                    "stdout": asyncio.subprocess.PIPE,
+                    "stderr": asyncio.subprocess.PIPE,
+                }
+                ff_nice = _posix_nice_preexec(10)
+                if ff_nice is not None:
+                    ff_kwargs["preexec_fn"] = ff_nice
+                proc = await asyncio.create_subprocess_exec(*cmd, **ff_kwargs)
             except Exception as exc:
                 self._transcode_semaphore.release()
                 shutil.rmtree(job_dir, ignore_errors=True)
@@ -1669,18 +1692,41 @@ class TranscodeManager:
                     await asyncio.gather(comm_task, return_exceptions=True)
                     raise
             else:
+                comm_task = asyncio.create_task(proc.communicate())
+                started_at = self._clock()
+                poll_interval = max(0.05, min(5.0, self._vod_idle_timeout_seconds / 2.0, self._max_job_runtime_seconds / 2.0))
                 try:
-                    _stdout, stderr = await asyncio.wait_for(
-                        proc.communicate(),
-                        timeout=self._max_job_runtime_seconds,
-                    )
-                except asyncio.TimeoutError:
-                    if proc.returncode is None:
-                        proc.kill()
-                        await proc.wait()
-                    job.error = "Transcode exceeded maximum runtime limit."
-                    logger.warning("Transcode job %s killed after %.1fs runtime cap.", job.job_key, self._max_job_runtime_seconds)
-                    return
+                    while not comm_task.done():
+                        done, _ = await asyncio.wait({comm_task}, timeout=poll_interval)
+                        if done:
+                            break
+                        now_c = self._clock()
+                        if (now_c - started_at) > self._max_job_runtime_seconds:
+                            await self._terminate_ffmpeg_process(proc)
+                            job.error = "Transcode exceeded maximum runtime limit."
+                            logger.warning(
+                                "Transcode job %s killed after %.1fs runtime cap.",
+                                job.job_key,
+                                self._max_job_runtime_seconds,
+                            )
+                            await asyncio.gather(comm_task, return_exceptions=True)
+                            return
+                        if (now_c - job.last_accessed) > self._vod_idle_timeout_seconds:
+                            await self._terminate_ffmpeg_process(proc)
+                            job.error = "VOD transcode stopped due to inactivity."
+                            logger.info(
+                                "Stopped idle VOD transcode job %s after %.1fs without client reads.",
+                                job.job_key,
+                                now_c - job.last_accessed,
+                            )
+                            await asyncio.gather(comm_task, return_exceptions=True)
+                            return
+                    _stdout, stderr = await comm_task
+                except asyncio.CancelledError:
+                    comm_task.cancel()
+                    await self._terminate_ffmpeg_process(proc)
+                    await asyncio.gather(comm_task, return_exceptions=True)
+                    raise
 
             if proc.returncode != 0:
                 err_tail = stderr.decode("utf-8", errors="replace").strip()[-240:]
@@ -1700,7 +1746,9 @@ class TranscodeManager:
             self._active_procs.pop(job.job_key, None)
             self._reaper_tasks_by_key.pop(job.job_key, None)
             self._transcode_semaphore.release()
-            if job.is_live and job.error == "Live restream stopped due to inactivity.":
+            if (job.is_live and job.error == "Live restream stopped due to inactivity.") or (
+                not job.is_live and job.error == "VOD transcode stopped due to inactivity."
+            ):
                 self._jobs.pop(job.job_key, None)
                 shutil.rmtree(job.output_dir, ignore_errors=True)
             self.enforce_disk_cap()

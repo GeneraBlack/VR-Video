@@ -2838,12 +2838,20 @@ class MediaResolver:
     ) -> dict:
         cmd, env = self.updater.build_ytdlp_command(args)
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=env,
-            )
+            ytdlp_kwargs: dict[str, Any] = {
+                "stdout": asyncio.subprocess.PIPE,
+                "stderr": asyncio.subprocess.PIPE,
+                "env": env,
+            }
+            if os.name == "posix":
+                def _lower_ytdlp_prio() -> None:
+                    try:
+                        os.nice(5)
+                    except OSError:
+                        pass
+
+                ytdlp_kwargs["preexec_fn"] = _lower_ytdlp_prio
+            proc = await asyncio.create_subprocess_exec(*cmd, **ytdlp_kwargs)
         except OSError as exc:
             raise ExtractionError("Failed to launch media extractor.") from exc
 

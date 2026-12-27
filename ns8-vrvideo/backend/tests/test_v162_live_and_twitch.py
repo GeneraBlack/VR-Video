@@ -262,6 +262,48 @@ def test_rewrite_hls_manifest_rewrites_all_tags_and_blocks_unsafe_schemes() -> N
             )
 
 
+def test_hls_dvr_live_window_trimming_and_playlist_eviction_protection() -> None:
+    from app.hls_proxy import trim_live_hls_dvr_window
+
+    # 1. Oversized live DVR manifest (like ZDF 2,700 segments) trimmed cleanly to 36 segments
+    seg_blocks = [
+        "#EXTM3U",
+        "#EXT-X-VERSION:3",
+        "#EXT-X-TARGETDURATION:4",
+        "#EXT-X-MEDIA-SEQUENCE:233000",
+    ]
+    for i in range(120):
+        if i == 10:
+            seg_blocks.append('#EXT-X-KEY:METHOD=AES-128,URI="https://cdn.example.com/rot.key"')
+            seg_blocks.append("#EXT-X-DISCONTINUITY")
+        seg_blocks.append("#EXTINF:4.000,")
+        seg_blocks.append(f"https://cdn.example.com/seg_{i}.ts")
+    big_live = "\n".join(seg_blocks) + "\n"
+
+    trimmed = trim_live_hls_dvr_window(big_live, max_segments=36, trigger_segments=44)
+    assert "#EXT-X-MEDIA-SEQUENCE:233084" in trimmed  # 233000 + (120 - 36)
+    assert "#EXT-X-DISCONTINUITY-SEQUENCE:1" in trimmed
+    assert '#EXT-X-KEY:METHOD=AES-128,URI="https://cdn.example.com/rot.key"' in trimmed
+    assert trimmed.count("#EXTINF:") == 36
+    assert "seg_84.ts" in trimmed
+    assert "seg_119.ts" in trimmed
+    assert "seg_83.ts" not in trimmed
+
+    # 2. VOD (#EXT-X-ENDLIST) and LL-HLS (#EXT-X-PART:) playlists MUST NEVER be trimmed
+    vod_manifest = big_live + "#EXT-X-ENDLIST\n"
+    assert trim_live_hls_dvr_window(vod_manifest, max_segments=36, trigger_segments=44) == vod_manifest
+    ll_hls = big_live.replace("#EXTINF:4.000,", '#EXT-X-PART:DURATION=0.5,URI="p.m4s"\n#EXTINF:4.000,', 1)
+    assert trim_live_hls_dvr_window(ll_hls, max_segments=36, trigger_segments=44) == ll_hls
+
+    # 3. Active playlist tokens survive segment flood at max_entries cap
+    small_store = HlsProxyStore(max_entries=16, playlist_ttl_seconds=1800.0, segment_ttl_seconds=180.0)
+    pl_entry = small_store.register("https://cdn.example.com/live/master.m3u8", kind="playlist", ext="m3u8")
+    for idx in range(50):
+        small_store.register(f"https://cdn.example.com/live/seg_{idx}.ts", kind="segment", ext="ts")
+    assert small_store.get(pl_entry.token) is not None
+    assert len(small_store) == 16
+
+
 # ---------------------------------------------------------------------------
 # 2. End-to-end HLS Proxy vs Twitch Direct Bypass + SSRF + Size Cap
 # ---------------------------------------------------------------------------

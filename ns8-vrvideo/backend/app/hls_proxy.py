@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import tempfile
+import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -21,6 +22,12 @@ MAX_HLS_PROXY_ENTRIES = 16384
 HLS_PLAYLIST_TTL_SECONDS = 1800.0
 HLS_SEGMENT_TTL_SECONDS = 180.0
 MAX_HLS_MANIFEST_BYTES = 2 * 1024 * 1024  # 2 MB cap to prevent memory abuse
+HLS_PRUNE_INTERVAL_SECONDS = 15.0
+# Giant multi-hour broadcast live DVR windows (e.g. ZDF/ARD/3sat: 2,700 segments / 343 KB)
+# are trimmed to the latest 36 segments (~2.4 min live buffer) to avoid megabyte manifest churn,
+# token-table eviction, and AVPro live-edge stutter while keeping exact RFC 8216 sequence alignment.
+MAX_LIVE_HLS_DVR_SEGMENTS = 36
+LIVE_HLS_DVR_TRIM_TRIGGER = 44
 
 ALLOWED_HLS_EXTENSIONS: frozenset[str] = frozenset({"m3u8", "ts", "m4s", "mp4", "aac", "key", "vtt"})
 HLS_EXT_CONTENT_TYPES: dict[str, str] = {
@@ -171,15 +178,37 @@ class HlsProxyStore:
         self._playlist_ttl_seconds = max(1.0, float(playlist_ttl_seconds))
         self._segment_ttl_seconds = max(1.0, float(segment_ttl_seconds))
         self._clock = clock
+        self._lock = threading.RLock()
         self._entries: OrderedDict[str, HlsProxyEntry] = OrderedDict()
+        self._segment_order: OrderedDict[str, None] = OrderedDict()
         self._by_key: dict[tuple[str, HlsAssetKind], str] = {}
+        self._last_prune_mono: float = -1e9
+
+    def _evict_token_unlocked(self, tok: str) -> None:
+        entry = self._entries.pop(tok, None)
+        self._segment_order.pop(tok, None)
+        if entry is not None and self._by_key.get((entry.url, entry.kind)) == tok:
+            self._by_key.pop((entry.url, entry.kind), None)
 
     def _prune(self, now: float) -> None:
         expired_tokens = [tok for tok, entry in self._entries.items() if entry.expires_at <= now]
         for tok in expired_tokens:
-            entry = self._entries.pop(tok, None)
-            if entry is not None and self._by_key.get((entry.url, entry.kind)) == tok:
-                self._by_key.pop((entry.url, entry.kind), None)
+            self._evict_token_unlocked(tok)
+        self._last_prune_mono = now
+
+    def _prune_head_segments_unlocked(self, now: float, *, max_checks: int = 8) -> None:
+        """O(1) bounded head sweep of the oldest segment tokens."""
+        checked = 0
+        while self._segment_order and checked < max_checks:
+            oldest_tok = next(iter(self._segment_order))
+            entry = self._entries.get(oldest_tok)
+            if entry is None:
+                self._segment_order.pop(oldest_tok, None)
+            elif entry.expires_at <= now:
+                self._evict_token_unlocked(oldest_tok)
+            else:
+                break
+            checked += 1
 
     def register(
         self,
@@ -190,6 +219,8 @@ class HlsProxyStore:
         headers: dict[str, str] | None = None,
         platform: Platform = "pc",
         catalog_url: str = "",
+        _skip_prune: bool = False,
+        _sanitized_headers: dict[str, str] | None = None,
     ) -> HlsProxyEntry:
         clean_url = (url or "").strip()
         parsed = urlparse(clean_url)
@@ -202,77 +233,100 @@ class HlsProxyStore:
         if norm_ext not in ALLOWED_HLS_EXTENSIONS:
             norm_ext = "m3u8" if kind == "playlist" else _infer_segment_ext_from_url(clean_url)
 
-        now = self._clock()
-        self._prune(now)
-
-        ttl = self._playlist_ttl_seconds if kind == "playlist" else self._segment_ttl_seconds
-        sanitized_headers = sanitize_hls_headers(headers)
+        sanitized_headers = (
+            dict(_sanitized_headers) if _sanitized_headers is not None else sanitize_hls_headers(headers)
+        )
         dedupe_key: tuple[str, HlsAssetKind] = (clean_url, kind)
 
-        existing_token = self._by_key.get(dedupe_key)
-        if existing_token is not None:
-            existing = self._entries.get(existing_token)
-            if existing is not None and existing.expires_at > now:
-                existing.expires_at = now + ttl
-                if sanitized_headers:
-                    existing.headers = sanitized_headers
-                if platform in ("android", "ios") and existing.platform == "pc":
-                    existing.platform = platform
-                if catalog_url and not existing.catalog_url:
-                    existing.catalog_url = catalog_url
-                self._entries.move_to_end(existing_token)
-                return existing
-            self._by_key.pop(dedupe_key, None)
+        with self._lock:
+            now = self._clock()
+            if not _skip_prune:
+                if (now - self._last_prune_mono) >= HLS_PRUNE_INTERVAL_SECONDS:
+                    self._prune(now)
+                else:
+                    self._prune_head_segments_unlocked(now)
 
-        while len(self._entries) >= self._max_entries:
-            evicted_tok, evicted_entry = self._entries.popitem(last=False)
-            if self._by_key.get((evicted_entry.url, evicted_entry.kind)) == evicted_tok:
-                self._by_key.pop((evicted_entry.url, evicted_entry.kind), None)
+            ttl = self._playlist_ttl_seconds if kind == "playlist" else self._segment_ttl_seconds
 
-        token = secrets.token_urlsafe(16)
-        while token in self._entries:
+            existing_token = self._by_key.get(dedupe_key)
+            if existing_token is not None:
+                existing = self._entries.get(existing_token)
+                if existing is not None and existing.expires_at > now:
+                    existing.expires_at = now + ttl
+                    if sanitized_headers:
+                        existing.headers = sanitized_headers
+                    if platform in ("android", "ios") and existing.platform == "pc":
+                        existing.platform = platform
+                    if catalog_url and not existing.catalog_url:
+                        existing.catalog_url = catalog_url
+                    self._entries.move_to_end(existing_token)
+                    if existing.kind == "segment" and existing_token in self._segment_order:
+                        self._segment_order.move_to_end(existing_token)
+                    return existing
+                self._by_key.pop(dedupe_key, None)
+
+            while len(self._entries) >= self._max_entries:
+                # Prefer evicting oldest segment token in O(1) so active playlist tokens survive segment churn
+                if self._segment_order:
+                    evicted_tok, _ = self._segment_order.popitem(last=False)
+                    self._evict_token_unlocked(evicted_tok)
+                else:
+                    evicted_tok, evicted_entry = self._entries.popitem(last=False)
+                    if self._by_key.get((evicted_entry.url, evicted_entry.kind)) == evicted_tok:
+                        self._by_key.pop((evicted_entry.url, evicted_entry.kind), None)
+
             token = secrets.token_urlsafe(16)
+            while token in self._entries:
+                token = secrets.token_urlsafe(16)
 
-        entry = HlsProxyEntry(
-            token=token,
-            url=clean_url,
-            kind=kind,
-            ext=norm_ext,
-            headers=sanitized_headers,
-            platform=platform,
-            expires_at=now + ttl,
-            catalog_url=catalog_url,
-        )
-        self._entries[token] = entry
-        self._entries.move_to_end(token)
-        self._by_key[dedupe_key] = token
-        return entry
+            entry = HlsProxyEntry(
+                token=token,
+                url=clean_url,
+                kind=kind,
+                ext=norm_ext,
+                headers=sanitized_headers,
+                platform=platform,
+                expires_at=now + ttl,
+                catalog_url=catalog_url,
+            )
+            self._entries[token] = entry
+            self._entries.move_to_end(token)
+            if kind == "segment":
+                self._segment_order[token] = None
+                self._segment_order.move_to_end(token)
+            self._by_key[dedupe_key] = token
+            return entry
 
     def get(self, token: str) -> HlsProxyEntry | None:
         if not token:
             return None
-        entry = self._entries.get(token)
-        if entry is None:
-            return None
-        now = self._clock()
-        if entry.expires_at <= now:
-            self._entries.pop(token, None)
-            if self._by_key.get((entry.url, entry.kind)) == token:
-                self._by_key.pop((entry.url, entry.kind), None)
-            return None
-        self._entries.move_to_end(token)
-        return entry
+        with self._lock:
+            entry = self._entries.get(token)
+            if entry is None:
+                return None
+            now = self._clock()
+            if entry.expires_at <= now:
+                self._evict_token_unlocked(token)
+                return None
+            self._entries.move_to_end(token)
+            if entry.kind == "segment" and token in self._segment_order:
+                self._segment_order.move_to_end(token)
+            return entry
 
     def clear(self) -> None:
-        self._entries.clear()
-        self._by_key.clear()
+        with self._lock:
+            self._entries.clear()
+            self._segment_order.clear()
+            self._by_key.clear()
 
     def export_snapshot(self, *, wall_clock: Callable[[], float] = time.time) -> dict[str, Any]:
         """Serialize active non-expired HLS proxy tokens so streams survive short NS8 restarts."""
-        now_mono = self._clock()
-        self._prune(now_mono)
+        with self._lock:
+            now_mono = self._clock()
+            self._prune(now_mono)
+            entries_copy = list(self._entries.values())
         items: list[dict[str, Any]] = []
-        for entry in self._entries.values():
+        for entry in entries_copy:
             rem = entry.expires_at - now_mono
             if rem <= 0.5:
                 continue
@@ -311,59 +365,67 @@ class HlsProxyStore:
         except (TypeError, ValueError):
             saved_at = 0.0
         elapsed = max(0.0, float(wall_clock()) - saved_at) if saved_at > 0.0 else 0.0
-        now_mono = self._clock()
-        self._prune(now_mono)
-        restored = 0
-        for raw in raw_entries:
-            if not isinstance(raw, dict):
-                continue
-            token = str(raw.get("token") or "").strip()
-            url = str(raw.get("url") or "").strip()
-            kind = str(raw.get("kind") or "").strip()
-            ext = str(raw.get("ext") or "").strip().lower()
-            platform = str(raw.get("platform") or "pc").strip().lower()
-            if (
-                not token
-                or len(token) > 64
-                or kind not in ("playlist", "segment")
-                or ext not in ALLOWED_HLS_EXTENSIONS
-                or platform not in ("pc", "android", "ios")
-            ):
-                continue
-            parsed = urlparse(url)
-            if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname or len(url) > 2048:
-                continue
-            try:
-                rem = float(raw.get("remainingTtlSeconds", 0.0)) - elapsed
-            except (TypeError, ValueError):
-                continue
-            if rem <= 0.5:
-                continue
-            max_ttl = self._playlist_ttl_seconds if kind == "playlist" else self._segment_ttl_seconds
-            eff_ttl = min(rem, max_ttl)
-            headers = sanitize_hls_headers(raw.get("headers") if isinstance(raw.get("headers"), dict) else None)
-            catalog_url = str(raw.get("catalogUrl") or "").strip()[:2048]
-            while len(self._entries) >= self._max_entries:
-                evicted_tok, evicted_entry = self._entries.popitem(last=False)
-                if self._by_key.get((evicted_entry.url, evicted_entry.kind)) == evicted_tok:
-                    self._by_key.pop((evicted_entry.url, evicted_entry.kind), None)
-            typed_kind: HlsAssetKind = "playlist" if kind == "playlist" else "segment"
-            typed_platform: Platform = platform  # type: ignore[assignment]
-            entry = HlsProxyEntry(
-                token=token,
-                url=url,
-                kind=typed_kind,
-                ext=ext,
-                headers=headers,
-                platform=typed_platform,
-                expires_at=now_mono + eff_ttl,
-                catalog_url=catalog_url,
-            )
-            self._entries[token] = entry
-            self._entries.move_to_end(token)
-            self._by_key[(url, typed_kind)] = token
-            restored += 1
-        return restored
+        with self._lock:
+            now_mono = self._clock()
+            self._prune(now_mono)
+            restored = 0
+            for raw in raw_entries:
+                if not isinstance(raw, dict):
+                    continue
+                token = str(raw.get("token") or "").strip()
+                url = str(raw.get("url") or "").strip()
+                kind = str(raw.get("kind") or "").strip()
+                ext = str(raw.get("ext") or "").strip().lower()
+                platform = str(raw.get("platform") or "pc").strip().lower()
+                if (
+                    not token
+                    or len(token) > 64
+                    or kind not in ("playlist", "segment")
+                    or ext not in ALLOWED_HLS_EXTENSIONS
+                    or platform not in ("pc", "android", "ios")
+                ):
+                    continue
+                parsed = urlparse(url)
+                if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname or len(url) > 2048:
+                    continue
+                try:
+                    rem = float(raw.get("remainingTtlSeconds", 0.0)) - elapsed
+                except (TypeError, ValueError):
+                    continue
+                if rem <= 0.5:
+                    continue
+                max_ttl = self._playlist_ttl_seconds if kind == "playlist" else self._segment_ttl_seconds
+                eff_ttl = min(rem, max_ttl)
+                headers = sanitize_hls_headers(raw.get("headers") if isinstance(raw.get("headers"), dict) else None)
+                catalog_url = str(raw.get("catalogUrl") or "").strip()[:2048]
+                while len(self._entries) >= self._max_entries:
+                    if self._segment_order:
+                        evicted_tok, _ = self._segment_order.popitem(last=False)
+                        self._evict_token_unlocked(evicted_tok)
+                    else:
+                        evicted_tok, evicted_entry = self._entries.popitem(last=False)
+                        if self._by_key.get((evicted_entry.url, evicted_entry.kind)) == evicted_tok:
+                            self._by_key.pop((evicted_entry.url, evicted_entry.kind), None)
+                typed_kind: HlsAssetKind = "playlist" if kind == "playlist" else "segment"
+                typed_platform: Platform = platform  # type: ignore[assignment]
+                entry = HlsProxyEntry(
+                    token=token,
+                    url=url,
+                    kind=typed_kind,
+                    ext=ext,
+                    headers=headers,
+                    platform=typed_platform,
+                    expires_at=now_mono + eff_ttl,
+                    catalog_url=catalog_url,
+                )
+                self._entries[token] = entry
+                self._entries.move_to_end(token)
+                if typed_kind == "segment":
+                    self._segment_order[token] = None
+                    self._segment_order.move_to_end(token)
+                self._by_key[(url, typed_kind)] = token
+                restored += 1
+            return restored
 
     def save_snapshot_atomic(
         self,
@@ -413,8 +475,9 @@ class HlsProxyStore:
         return self.import_snapshot(payload, wall_clock=wall_clock)
 
     def __len__(self) -> int:
-        self._prune(self._clock())
-        return len(self._entries)
+        with self._lock:
+            self._prune(self._clock())
+            return len(self._entries)
 
 
 def _infer_segment_ext_from_url(url: str, *, default: str = "ts") -> str:
@@ -467,6 +530,122 @@ def _resolve_manifest_uri(raw_uri: str, base_url: str) -> str:
     return resolved
 
 
+def trim_live_hls_dvr_window(
+    manifest_text: str,
+    *,
+    max_segments: int = MAX_LIVE_HLS_DVR_SEGMENTS,
+    trigger_segments: int = LIVE_HLS_DVR_TRIM_TRIGGER,
+) -> str:
+    """Trim oversized live DVR media playlists (e.g. ZDF/ARD 3h 2,700-seg lists) to the live tail.
+
+    Strictly preserves master playlists, VOD/EVENT playlists, `#EXT-X-ENDLIST` playlists,
+    LL-HLS partial playlists (`#EXT-X-PART:` / `#EXT-X-SERVER-CONTROL:`), and normal live
+    playlists (`<= trigger_segments`). Updates `#EXT-X-MEDIA-SEQUENCE` and
+    `#EXT-X-DISCONTINUITY-SEQUENCE` and preserves active `#EXT-X-KEY` / `#EXT-X-MAP` per RFC 8216.
+    """
+    if max_segments <= 0 or "#EXTINF:" not in manifest_text:
+        return manifest_text
+    if (
+        "#EXT-X-ENDLIST" in manifest_text
+        or "#EXT-X-PLAYLIST-TYPE:VOD" in manifest_text
+        or "#EXT-X-PLAYLIST-TYPE:EVENT" in manifest_text
+        or "#EXT-X-PART:" in manifest_text
+        or "#EXT-X-SERVER-CONTROL:" in manifest_text
+        or "#EXT-X-STREAM-INF:" in manifest_text
+    ):
+        return manifest_text
+
+    # Fast segment count check before full parsing
+    if manifest_text.count("#EXTINF:") <= max(max_segments, trigger_segments):
+        return manifest_text
+
+    header_lines: list[str] = []
+    segments: list[list[str]] = []
+    cur_seg: list[str] = []
+    in_segments = False
+    media_seq_idx: int = -1
+    media_seq_val: int = 0
+    disc_seq_idx: int = -1
+    disc_seq_val: int = 0
+
+    for raw_line in manifest_text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        if not in_segments:
+            if stripped.startswith("#EXT-X-MEDIA-SEQUENCE:"):
+                try:
+                    media_seq_val = int(stripped.split(":", 1)[1].strip())
+                except ValueError:
+                    media_seq_val = 0
+                media_seq_idx = len(header_lines)
+                header_lines.append(stripped)
+                continue
+            if stripped.startswith("#EXT-X-DISCONTINUITY-SEQUENCE:"):
+                try:
+                    disc_seq_val = int(stripped.split(":", 1)[1].strip())
+                except ValueError:
+                    disc_seq_val = 0
+                disc_seq_idx = len(header_lines)
+                header_lines.append(stripped)
+                continue
+            if stripped.startswith("#EXTINF:") or stripped.startswith("#EXT-X-PROGRAM-DATE-TIME:") or not stripped.startswith("#"):
+                in_segments = True
+            else:
+                header_lines.append(stripped)
+                continue
+
+        if stripped.startswith("#"):
+            cur_seg.append(stripped)
+        else:
+            cur_seg.append(stripped)
+            segments.append(cur_seg)
+            cur_seg = []
+
+    if len(segments) <= max(max_segments, trigger_segments):
+        return manifest_text
+
+    drop_count = len(segments) - max_segments
+    dropped = segments[:drop_count]
+    kept = segments[drop_count:]
+
+    last_key_line = ""
+    last_map_line = ""
+    dropped_discontinuities = 0
+    for seg_lines in dropped:
+        for sl in seg_lines:
+            if sl.startswith("#EXT-X-KEY:"):
+                last_key_line = sl
+            elif sl.startswith("#EXT-X-MAP:"):
+                last_map_line = sl
+            elif sl == "#EXT-X-DISCONTINUITY":
+                dropped_discontinuities += 1
+
+    new_media_seq = media_seq_val + drop_count
+    if media_seq_idx >= 0:
+        header_lines[media_seq_idx] = f"#EXT-X-MEDIA-SEQUENCE:{new_media_seq}"
+    else:
+        header_lines.append(f"#EXT-X-MEDIA-SEQUENCE:{new_media_seq}")
+
+    if dropped_discontinuities > 0:
+        new_disc_seq = disc_seq_val + dropped_discontinuities
+        if disc_seq_idx >= 0:
+            header_lines[disc_seq_idx] = f"#EXT-X-DISCONTINUITY-SEQUENCE:{new_disc_seq}"
+        else:
+            header_lines.append(f"#EXT-X-DISCONTINUITY-SEQUENCE:{new_disc_seq}")
+
+    out_lines: list[str] = list(header_lines)
+    if last_key_line and not any(sl.startswith("#EXT-X-KEY:") for sl in kept[0]):
+        out_lines.append(last_key_line)
+    if last_map_line and not any(sl.startswith("#EXT-X-MAP:") for sl in kept[0]):
+        out_lines.append(last_map_line)
+    for seg_lines in kept:
+        out_lines.extend(seg_lines)
+    if cur_seg:
+        out_lines.extend(cur_seg)
+    return "\n".join(out_lines) + "\n"
+
+
 def rewrite_hls_manifest(
     manifest_text: str,
     base_url: str,
@@ -476,26 +655,49 @@ def rewrite_hls_manifest(
     headers: dict[str, str] | None = None,
     platform: Platform = "pc",
     catalog_url: str = "",
+    max_live_segments: int = MAX_LIVE_HLS_DVR_SEGMENTS,
 ) -> str:
     """Rewrite all playlist/segment/map/key/part URIs in an HLS manifest to opaque server proxy tokens."""
     clean_public_base = public_base.rstrip("/")
-    lines = manifest_text.splitlines()
+    effective_manifest = (
+        trim_live_hls_dvr_window(manifest_text, max_segments=max_live_segments)
+        if max_live_segments > 0
+        else manifest_text
+    )
+    lines = effective_manifest.splitlines()
     out_lines: list[str] = []
     next_uri_is_playlist = False
     # RFC 8216 section 4.3.4.1 forbids more than one DEFAULT=YES rendition per (TYPE, GROUP-ID);
     # some broadcast streams (e.g. KiKa) set DEFAULT=YES on multiple audio tracks, tripping strict AVPro/MF parsers.
     seen_default_media_groups: set[tuple[str, str]] = set()
 
+    # Pre-sanitize headers & base origin ONCE per manifest instead of per-segment
+    base_origin = url_origin(base_url)
+    same_origin_headers = sanitize_hls_headers(headers)
+    cross_origin_headers = {
+        k: v for k, v in same_origin_headers.items() if k.lower() not in _AUTH_FORWARD_HEADERS
+    }
+    # Perform at most one rate-limited prune before the batch loop
+    with store._lock:
+        now_batch = store._clock()
+        if (now_batch - store._last_prune_mono) >= HLS_PRUNE_INTERVAL_SECONDS:
+            store._prune(now_batch)
+
     def _register_and_format(raw_uri: str, *, kind: HlsAssetKind, ext: str) -> str:
         resolved = _resolve_manifest_uri(raw_uri, base_url)
-        scoped_headers = strip_cross_origin_auth_headers(headers, base_url, resolved)
+        scoped_headers = (
+            same_origin_headers
+            if (not same_origin_headers or url_origin(resolved) == base_origin)
+            else cross_origin_headers
+        )
         entry = store.register(
             resolved,
             kind=kind,
             ext=ext,
-            headers=scoped_headers,
             platform=platform,
             catalog_url=catalog_url,
+            _skip_prune=True,
+            _sanitized_headers=scoped_headers,
         )
         return f"{clean_public_base}/api/v1/hls/{entry.token}.{entry.ext}"
 

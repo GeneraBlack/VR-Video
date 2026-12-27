@@ -11324,10 +11324,16 @@ def create_app(
                 )
                 # Background HLS prefetch: pre-load 1st VOD segment or latest live segment into RAM
                 if runtime.enable_hls_prefetch and "#EXTINF:" in rewritten:
-                    seg_matches = re.findall(r"/api/v1/hls/([A-Za-z0-9_-]+)\.(ts|m4s|mp4|aac)", rewritten)
-                    if seg_matches:
-                        pick_tok, pick_ext = seg_matches[0] if "#EXT-X-ENDLIST" in rewritten else seg_matches[-1]
-                        runtime.schedule_hls_segment_prefetch(pick_tok, pick_ext)
+                    is_vod_pl = "#EXT-X-ENDLIST" in rewritten
+                    seg_lines = rewritten.splitlines()
+                    scan_iter = seg_lines if is_vod_pl else reversed(seg_lines)
+                    for seg_line in scan_iter:
+                        if "/api/v1/hls/" not in seg_line:
+                            continue
+                        m_seg = re.search(r"/api/v1/hls/([A-Za-z0-9_-]+)\.(ts|m4s|mp4|aac)(?:\s|$)", seg_line)
+                        if m_seg:
+                            runtime.schedule_hls_segment_prefetch(m_seg.group(1), m_seg.group(2))
+                            break
                 return asset, None
 
             cached_m3u8, err_m3u8, cache_state_m = await runtime.hls_ram_cache.get_or_fetch_with_stale(

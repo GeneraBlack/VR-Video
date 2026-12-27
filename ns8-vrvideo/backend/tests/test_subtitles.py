@@ -298,3 +298,51 @@ def test_jellyfin_subtitles_fallback_query_malformed_json_and_redirect_token_str
             await client.aclose()
 
     asyncio.run(_run())
+
+
+def test_subtitles_skips_live_hls_and_caches_negative_404(tmp_path: Path) -> None:
+    async def _run() -> None:
+        now = [1000.0]
+        updater = YtdlpUpdater(tmp_path / "ytdlp")
+        mgr = SubtitleManager(
+            updater,
+            dns_resolver=lambda _: ["93.184.216.34"],
+            clock=lambda: now[0],
+        )
+
+        # Live HLS (.m3u8) and media_type='live' must NEVER spawn yt-dlp --write-subs
+        with patch("asyncio.create_subprocess_exec", side_effect=AssertionError("yt-dlp must not run on live HLS")):
+            with pytest.raises(SubtitleError) as exc_hls:
+                await mgr.get_subtitles_for_url(
+                    "http://zdf-hls-15.akamaized.net/hls/live/2016498/de/veryhigh/master.m3u8",
+                    media_type="live",
+                )
+            assert exc_hls.value.status_code == 404
+
+            with pytest.raises(SubtitleError) as exc_hls2:
+                await mgr.get_subtitles_for_url(
+                    "https://zdf-hls-18.akamaized.net/hls/live/2016501/dach/veryhigh/master.m3u8",
+                )
+            assert exc_hls2.value.status_code == 404
+
+        # Negative cache prevents repeated yt-dlp spawns on 404 VOD tracks within 120s
+        calls = {"count": 0}
+
+        async def _fake_missing(*args, **kwargs):
+            calls["count"] += 1
+            raise SubtitleError("No subtitles", status_code=404)
+
+        with patch.object(mgr, "fetch_ytdlp_subtitles", side_effect=_fake_missing):
+            with pytest.raises(SubtitleError):
+                await mgr.get_subtitles_for_url("https://www.youtube.com/watch?v=nosubs12345")
+            with pytest.raises(SubtitleError):
+                await mgr.get_subtitles_for_url("https://www.youtube.com/watch?v=nosubs12345")
+            assert calls["count"] == 1
+
+            # After negative TTL expires, re-checks cleanly
+            now[0] += 125.0
+            with pytest.raises(SubtitleError):
+                await mgr.get_subtitles_for_url("https://www.youtube.com/watch?v=nosubs12345")
+            assert calls["count"] == 2
+
+    asyncio.run(_run())

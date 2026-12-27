@@ -5,6 +5,7 @@ import hashlib
 import html
 import json
 import logging
+import os
 import re
 import tempfile
 import time
@@ -27,9 +28,61 @@ MAX_SUBTITLE_CUES = 2500
 MAX_SUBTITLE_JSON_BYTES = 180 * 1024  # 180 KB safe ceiling for VRChat VRCJson on Quest
 MAX_RAW_SUBTITLE_BYTES = 4 * 1024 * 1024  # 4 MB upstream raw VTT/SRT safety cap
 DEFAULT_SUBTITLE_CACHE_TTL_SECONDS = 6 * 3600  # 6 hours
+NEGATIVE_SUBTITLE_CACHE_TTL_SECONDS = 120.0  # 2 min negative cache prevents yt-dlp storms on sub-less tracks
 DEFAULT_MAX_CACHE_ENTRIES = 256
+DEFAULT_MAX_NEGATIVE_CACHE_ENTRIES = 512
 DEFAULT_MAX_CONCURRENT_YTDLP = 2
 YTDLP_SUBTITLE_TIMEOUT_SECONDS = 25.0
+_DIRECT_NON_YTDLP_STREAM_EXTS: tuple[str, ...] = (
+    ".m3u8",
+    ".m3u",
+    ".mpd",
+    ".ts",
+    ".m2ts",
+    ".mts",
+    ".flv",
+    ".mp4",
+    ".m4v",
+    ".webm",
+    ".mkv",
+    ".mov",
+    ".avi",
+    ".pls",
+    ".xspf",
+    ".asx",
+)
+_LIVE_STREAM_SCHEMES_SUBS: frozenset[str] = frozenset(
+    {"rtsp", "rtsps", "rtmp", "rtmps", "srt", "udp", "rtp", "mms", "mmsh"}
+)
+
+
+def _posix_sub_nice_preexec(niceness: int = 10) -> Callable[[], None] | None:
+    if os.name != "posix":
+        return None
+
+    def _lower_prio() -> None:
+        try:
+            os.nice(niceness)
+        except OSError:
+            pass
+
+    return _lower_prio
+
+
+def _is_live_or_direct_stream_for_subs(url: str, media_type: str = "") -> bool:
+    """Return True for live streams or direct media files where spawning yt-dlp --write-subs is pointless/harmful."""
+    if (media_type or "").strip().lower() == "live":
+        return True
+    parts = urlsplit((url or "").strip())
+    scheme = (parts.scheme or "").lower()
+    if scheme in _LIVE_STREAM_SCHEMES_SUBS:
+        return True
+    path = (parts.path or "").lower()
+    if path.endswith(_DIRECT_NON_YTDLP_STREAM_EXTS):
+        return True
+    if "/hls/live/" in path or "/livestream/" in path:
+        return True
+    return False
 MAX_CUE_TEXT_CHARS = 300
 MAX_CUE_LINES = 3
 MAX_REDIRECTS = 5
@@ -620,6 +673,7 @@ class SubtitleManager:
         self._yt_semaphore = asyncio.Semaphore(max(1, int(max_concurrent_ytdlp)))
         self._clock = clock
         self._cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
+        self._neg_cache: OrderedDict[str, float] = OrderedDict()
         self._lrclib_cache: OrderedDict[str, tuple[float, dict[str, Any] | None]] = OrderedDict()
         self._inflight: dict[str, asyncio.Task[dict[str, Any]]] = {}
 
@@ -826,6 +880,12 @@ class SubtitleManager:
         if hit is not None and hit[0] > now:
             self._cache.move_to_end(full_key)
             return hit[1]
+        neg_exp = self._neg_cache.get(full_key)
+        if neg_exp is not None:
+            if neg_exp > now:
+                self._neg_cache.move_to_end(full_key)
+                raise SubtitleError("No subtitles available for this media URL.", status_code=404)
+            self._neg_cache.pop(full_key, None)
 
         existing = self._inflight.get(full_key)
         if existing is not None:
@@ -845,6 +905,7 @@ class SubtitleManager:
                 or "/audio/" in validated.lower()
                 or is_soundcloud_url(validated)
             )
+            is_live_or_direct = _is_live_or_direct_stream_for_subs(validated, media_type)
             payload: dict[str, Any] | None = None
             primary_err: SubtitleError | None = None
 
@@ -861,8 +922,12 @@ class SubtitleManager:
                     )
                 except SubtitleError as exc:
                     primary_err = exc
-            elif is_direct_audio and active_settings.enableKaraokeLyrics and (title or artist):
-                payload = await _try_lrclib()
+            elif is_live_or_direct:
+                # Never spawn yt-dlp --write-subs on live TV/HLS (.m3u8) or direct media streams
+                raise SubtitleError("Subtitles are not extracted for live or direct streams.", status_code=404)
+            elif is_direct_audio:
+                if active_settings.enableKaraokeLyrics and (title or artist):
+                    payload = await _try_lrclib()
                 if payload is None:
                     raise SubtitleError("No subtitles or synced lyrics available for this audio track.", status_code=404)
             else:
@@ -881,11 +946,18 @@ class SubtitleManager:
                 fallback = await _try_lrclib()
                 if fallback is not None and fallback.get("cues"):
                     payload = fallback
-                elif primary_err is not None:
-                    raise primary_err
                 else:
+                    if primary_err is None or primary_err.status_code == 404:
+                        now_neg = self._clock()
+                        self._neg_cache[full_key] = now_neg + NEGATIVE_SUBTITLE_CACHE_TTL_SECONDS
+                        self._neg_cache.move_to_end(full_key)
+                        while len(self._neg_cache) > DEFAULT_MAX_NEGATIVE_CACHE_ENTRIES:
+                            self._neg_cache.popitem(last=False)
+                    if primary_err is not None:
+                        raise primary_err
                     raise SubtitleError("No subtitles available for this media URL.", status_code=404)
 
+            self._neg_cache.pop(full_key, None)
             self._prune_cache(self._clock())
             self._cache[full_key] = (self._clock() + self._cache_ttl_seconds, payload)
             self._cache.move_to_end(full_key)
@@ -1260,12 +1332,15 @@ class SubtitleManager:
     async def _run_ytdlp_subtitles(self, args: list[str]) -> None:
         cmd, env = self.updater.build_ytdlp_command(args)
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                env=env,
-            )
+            sub_kwargs: dict[str, Any] = {
+                "stdout": asyncio.subprocess.PIPE,
+                "stderr": asyncio.subprocess.PIPE,
+                "env": env,
+            }
+            nice_fn = _posix_sub_nice_preexec(10)
+            if nice_fn is not None:
+                sub_kwargs["preexec_fn"] = nice_fn
+            proc = await asyncio.create_subprocess_exec(*cmd, **sub_kwargs)
         except OSError as exc:
             raise SubtitleError("Failed to launch yt-dlp for subtitle extraction.", status_code=502) from exc
 
