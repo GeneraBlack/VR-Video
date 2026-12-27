@@ -12,10 +12,10 @@ Shader "VRVideo/BrandingCloth"
         _VRV_SurfaceColor ("Fabric Base Color", Color) = (0.08, 0.05, 0.12, 1.0)
         _VRV_ColorA ("Primary Brand Color", Color) = (0.0, 0.90, 1.0, 1.0)
         _VRV_ColorB ("Secondary Brand Color", Color) = (1.0, 0.12, 0.68, 1.0)
-        _VRV_WindSpeed ("Wind Wave Speed", Range(0.0, 6.0)) = 2.1
-        _VRV_WindStrength ("Wind Displacement Amplitude", Range(0.0, 0.35)) = 0.075
+        _VRV_WindSpeed ("Wind Wave Speed", Range(0.0, 6.0)) = 1.8
+        _VRV_WindStrength ("Wind Displacement Amplitude", Range(0.0, 0.35)) = 0.036
         _VRV_WaveFrequency ("Cloth Fold Frequency", Range(1.0, 16.0)) = 5.5
-        [Enum(Top Pinned Curtain,0,Left Pinned Flag,1)] _VRV_PinEdge ("Pinned Anchor Edge", Float) = 0
+        [Enum(Top Pinned Curtain,0,Left Pinned Flag,1,Top and Bottom Pinned Banner,2)] _VRV_PinEdge ("Pinned Anchor Edge", Float) = 2
         [Enum(Static,0,Pulse,1,Scanline,2,Sweep,3,AudioLink,4)] _VRV_EffectMode ("Signage Effect Mode", Float) = 0
         _VRV_NeonIntensity ("Accent Hem Glow", Range(0.0, 2.5)) = 1.0
         _VRV_Bass ("Fallback Bass Level", Range(0.0, 1.0)) = 0.0
@@ -85,15 +85,36 @@ Shader "VRVideo/BrandingCloth"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
 
                 float2 uv = TRANSFORM_TEX(v.uv, _MainTex);
-                float pinFactor = _VRV_PinEdge > 0.5 ? saturate(uv.x) : saturate(1.0 - uv.y);
-                float phaseCoord = _VRV_PinEdge > 0.5 ? (uv.x * _VRV_WaveFrequency + uv.y * 1.7) : (uv.x * _VRV_WaveFrequency + uv.y * 2.1);
+                float pinFactor;
+                if (_VRV_PinEdge > 1.5)
+                {
+                    // 2: Top and Bottom Pinned Banner (stays locked onto both top & bottom crossbars)
+                    pinFactor = sin(saturate(uv.y) * 3.14159265);
+                }
+                else if (_VRV_PinEdge > 0.5)
+                {
+                    // 1: Left Pinned Flag
+                    pinFactor = saturate(uv.x);
+                }
+                else
+                {
+                    // 0: Top Pinned Curtain
+                    pinFactor = saturate(1.0 - uv.y);
+                }
+
+                float phaseCoord = (_VRV_PinEdge > 0.5 && _VRV_PinEdge < 1.5)
+                    ? (uv.x * _VRV_WaveFrequency + uv.y * 1.7)
+                    : (uv.x * _VRV_WaveFrequency + uv.y * 2.1);
                 float t = _Time.y * _VRV_WindSpeed;
 
                 float w1 = sin(phaseCoord - t);
                 float w2 = cos(phaseCoord * 1.65 - t * 1.35) * 0.42;
-                float wave = (w1 + w2) * pinFactor;
+                // Strictly forward-biased [0..1] billow along dispDir (-Z) so cloth NEVER clips
+                // backward (+Z) through a flagpole, brass collar, crossbar, or rear wall!
+                float wave01 = saturate((w1 + w2) * 0.35 + 0.5);
+                float wave = wave01 * pinFactor;
 
-                float3 dispDir = dot(v.normal, v.normal) > 1e-5 ? normalize(v.normal) : float3(0.0, 0.0, 1.0);
+                float3 dispDir = dot(v.normal, v.normal) > 1e-5 ? normalize(v.normal) : float3(0.0, 0.0, -1.0);
                 float4 displaced = v.vertex;
                 displaced.xyz += dispDir * (wave * _VRV_WindStrength);
 
@@ -101,7 +122,7 @@ Shader "VRVideo/BrandingCloth"
                 o.uv = uv;
                 // Approximate analytical wave slope for soft velvet/nylon fold shading
                 float slope = (cos(phaseCoord - t) - sin(phaseCoord * 1.65 - t * 1.35) * 0.55) * pinFactor;
-                o.foldShade = clamp(0.88 + slope * 0.18, 0.62, 1.15);
+                o.foldShade = clamp(0.90 + slope * 0.14, 0.68, 1.12);
                 return o;
             }
 

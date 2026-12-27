@@ -2383,9 +2383,9 @@ namespace VRVideo.Editor
 
             bundle.BrandingClothMat = EnsureBrandingShaderMaterial(
                 dir, "VRV_Mat_BrandingCloth.mat", "VRVideo/BrandingCloth", logoTex, posterSt, colA, colB, new Color(0.08f, 0.05f, 0.12f, 1.0f));
-            if (bundle.BrandingClothMat.HasProperty("_VRV_WindSpeed")) bundle.BrandingClothMat.SetFloat("_VRV_WindSpeed", 2.1f);
-            if (bundle.BrandingClothMat.HasProperty("_VRV_WindStrength")) bundle.BrandingClothMat.SetFloat("_VRV_WindStrength", 0.075f);
-            if (bundle.BrandingClothMat.HasProperty("_VRV_PinEdge")) bundle.BrandingClothMat.SetFloat("_VRV_PinEdge", 0.0f);
+            if (bundle.BrandingClothMat.HasProperty("_VRV_WindSpeed")) bundle.BrandingClothMat.SetFloat("_VRV_WindSpeed", 1.8f);
+            if (bundle.BrandingClothMat.HasProperty("_VRV_WindStrength")) bundle.BrandingClothMat.SetFloat("_VRV_WindStrength", 0.036f);
+            if (bundle.BrandingClothMat.HasProperty("_VRV_PinEdge")) bundle.BrandingClothMat.SetFloat("_VRV_PinEdge", 2.0f);
             EditorUtility.SetDirty(bundle.BrandingClothMat);
 
             bundle.BrandTintSurfaceMat = EnsureBrandingShaderMaterial(
@@ -2418,10 +2418,10 @@ namespace VRVideo.Editor
             {
                 Mesh m = new Mesh();
                 m.name = "VRV_Mesh_BrandingClothPlane";
-                PopulateBrandingClothMesh(m, 12, 8);
+                PopulateBrandingClothMesh(m, 12, 16);
                 return m;
             });
-            PopulateBrandingClothMesh(bundle.ClothFlagMesh, 12, 8);
+            PopulateBrandingClothMesh(bundle.ClothFlagMesh, 12, 16);
             EditorUtility.SetDirty(bundle.ClothFlagMesh);
 
             bundle.TickerRingMesh = LoadOrCreateAssetInDir(dir, "VRV_Mesh_LedTickerRing.asset", () =>
@@ -3817,7 +3817,7 @@ namespace VRVideo.Editor
 
             GameObject clothGo = new GameObject("ClothFlag_Fabric");
             clothGo.transform.SetParent(root.transform, false);
-            clothGo.transform.localPosition = new Vector3(0.0f, 2.29f, -0.06f);
+            clothGo.transform.localPosition = new Vector3(0.0f, 2.29f, -0.062f);
             clothGo.transform.localScale = new Vector3(1.18f, 2.26f, 1.0f);
             MeshFilter mf = clothGo.AddComponent<MeshFilter>();
             mf.sharedMesh = brand.ClothFlagMesh;

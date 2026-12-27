@@ -37,10 +37,10 @@ Material:
     - _VRV_EffectMode: 0
     - _VRV_HasAtlasTex: 0
     - _VRV_NeonIntensity: 1
-    - _VRV_PinEdge: 0
+    - _VRV_PinEdge: 2
     - _VRV_WaveFrequency: 5.5
-    - _VRV_WindSpeed: 2.1
-    - _VRV_WindStrength: 0.075
+    - _VRV_WindSpeed: 1.8
+    - _VRV_WindStrength: 0.036
     m_Colors:
     - _VRV_AtlasST: {r: 0.5, g: 0.5, b: 0.5, a: 0.5}
     - _VRV_ColorA: {r: 0, g: 0.9, b: 1, a: 1}

@@ -130,6 +130,7 @@ namespace VRVideo
         private int _propVrvTileCount;
         private int _propVrvDropKind;
         private int _propVrvRoomBrightness;
+        private int _propVrvPinEdge;
         private int _propColor;
         private int _propEmissionColor;
         private int _propSecondaryColor;
@@ -488,6 +489,7 @@ namespace VRVideo
             _propVrvTileCount = VRCShader.PropertyToID("_VRV_TileCount");
             _propVrvDropKind = VRCShader.PropertyToID("_VRV_DropKind");
             _propVrvRoomBrightness = VRCShader.PropertyToID("_VRV_RoomBrightness");
+            _propVrvPinEdge = VRCShader.PropertyToID("_VRV_PinEdge");
             _propColor = VRCShader.PropertyToID("_Color");
             _propEmissionColor = VRCShader.PropertyToID("_EmissionColor");
             _propSecondaryColor = VRCShader.PropertyToID("_SecondaryColor");
@@ -1159,6 +1161,8 @@ namespace VRVideo
                 _mpb.SetColor(_propVrvSurfaceColor, colSurface);
                 _mpb.SetFloat(_propVrvEffectMode, (float)signageEffect);
                 _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
+                bool isCurtain = r.name != null && r.name.ToLower().StartsWith("clothcurtain");
+                _mpb.SetFloat(_propVrvPinEdge, isCurtain ? 0.0f : 2.0f);
                 r.SetPropertyBlock(_mpb);
             }
         }
