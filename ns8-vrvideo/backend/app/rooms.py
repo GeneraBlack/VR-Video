@@ -938,9 +938,9 @@ class RoomManager:
         ordered = cls._sync_ordered_seqs(room)
         if not ordered:
             return None
-        for item in ordered:
-            if item.play_now:
-                return item
+        play_now_items = [item for item in ordered if item.play_now]
+        if play_now_items:
+            return max(play_now_items, key=lambda it: it.seq)
         return ordered[0]
 
     def get_active_item(self, room_id: int) -> RoomMediaTarget | None:
@@ -3417,12 +3417,7 @@ class RoomManager:
         if room.room_shutdown:
             return None
 
-        ordered_before = self._ordered_items(room)
-        active_before = (
-            next((it for it in ordered_before if it.play_now), ordered_before[0])
-            if ordered_before
-            else None
-        )
+        active_before = self._get_active_item(room)
         was_head = bool(active_before and active_before.seq == seq)
 
         target_slot: int | None = None
@@ -3518,8 +3513,9 @@ class RoomManager:
         thumbnail_url: str = "",
         has_subtitles: bool | None = None,
         chapters: list[dict[str, Any]] | None = None,
+        duration: float = 0.0,
     ) -> bool:
-        """Enrich an active room item's metadata (title, thumbnail, subtitles, chapters) after extraction.
+        """Enrich an active room item's metadata (title, thumbnail, subtitles, chapters, duration) after extraction.
 
         Bumps `room.revision` and `room.updated_at` ONLY when at least one field actually changes.
         """
@@ -3597,6 +3593,22 @@ class RoomManager:
             sanitized_chapters = self._sanitize_chapters(chapters)
             if sanitized_chapters:
                 target.chapters = sanitized_chapters
+                changed = True
+
+        if (
+            target.duration <= 0.0
+            and target.media_type != "live"
+            and not isinstance(duration, bool)
+            and isinstance(duration, (int, float))
+        ):
+            dur_val = float(duration)
+            if math.isfinite(dur_val) and dur_val > 0.0:
+                norm_dur = round(min(dur_val, 864000.0), 2)
+                target.duration = norm_dur
+                for hist in room.session_history:
+                    if hist.get("seq") == target.seq:
+                        hist["duration"] = norm_dur
+                        break
                 changed = True
 
         if not changed:
@@ -4155,6 +4167,32 @@ class RoomManager:
         )
 
         active_before = self._get_active_item(room)
+
+        # Auto-DJ is an idle fallback: evict Auto-DJ filler items when a real track takes over
+        is_auto_dj_enqueue = clean_by.strip().lower() == "auto-dj"
+        if not is_auto_dj_enqueue and room.slots:
+            auto_dj_slots = [
+                (s_key, tgt)
+                for s_key, tgt in room.slots.items()
+                if tgt.submitted_by.strip().lower() == "auto-dj"
+            ]
+            if auto_dj_slots and (bool(play_now) or len(auto_dj_slots) == len(room.slots)):
+                evicted_seqs: set[int] = set()
+                for s_key, tgt in auto_dj_slots:
+                    room.slots.pop(s_key, None)
+                    evicted_seqs.add(tgt.seq)
+                    if tgt.dyn_slot >= 0 and self._dyn_slots.get(tgt.dyn_slot) is tgt:
+                        del self._dyn_slots[tgt.dyn_slot]
+                        self._dyn_alloc_order.pop(tgt.dyn_slot, None)
+                if evicted_seqs:
+                    room.ordered_seqs = [s for s in room.ordered_seqs if s not in evicted_seqs]
+
+        # Enforce single-active Play Now invariant so older items never shadow the new Stage track
+        if bool(play_now):
+            for existing_item in room.slots.values():
+                if existing_item.play_now:
+                    existing_item.play_now = False
+
         overwritten = room.slots.get(slot)
         if overwritten is not None:
             room.ordered_seqs = [s for s in room.ordered_seqs if s != overwritten.seq]

@@ -1546,3 +1546,148 @@ const flush = () => new Promise((r) => setImmediate(r));
     )
     assert proc.returncode == 0, f"Node VM UX check failed:\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}"
     assert proc.stdout.strip() == "OK_V220_ALL_UX"
+
+
+def test_now_playing_stage_autodj_eviction_duration_enrichment_and_queue_layout(tmp_path: Path) -> None:
+    """Verify Auto-DJ eviction on user Play Now, single-active playNow, VOD duration enrichment, and queue CSS."""
+    from app.overlay_html import render_overlay_html
+    from app.portal_html import PORTAL_HTML
+    from app.resolver import extract_duration_from_info
+
+    # 1. Auto-DJ eviction + single-active playNow invariant + highest-seq active picker
+    rm = RoomManager()
+    rm.system_enqueue(
+        5,
+        source_url="https://radio.example.com/chillsynth.mp3",
+        title="Chillsynth FM",
+        media_type="audio",
+        submitted_by="Auto-DJ",
+        play_now=True,
+    )
+    assert rm.get_active_item(5).title == "Chillsynth FM"
+
+    # Real user clicks Play Now -> Auto-DJ filler is evicted and new track becomes Now Playing
+    t_user1 = rm.enqueue(
+        5,
+        source_url="https://youtu.be/a7D5lD408-M",
+        title="70, 80, 90 er jahre musik",
+        media_type="video",
+        play_now=True,
+    )
+    st1 = rm.get_state(5, mark_polled=False)
+    assert len(st1["items"]) == 1
+    assert st1["items"][0]["title"] == "70, 80, 90 er jahre musik"
+    assert st1["items"][0]["playNow"] is True
+    assert rm.get_active_item(5).seq == t_user1.seq
+
+    # Second Play Now demotes older playNow so ONLY the newest track has playNow=True
+    t_user2 = rm.enqueue(
+        5,
+        source_url="https://youtu.be/secondTrack02",
+        title="Second Track",
+        media_type="video",
+        play_now=True,
+    )
+    st2 = rm.get_state(5, mark_polled=False)
+    assert len(st2["items"]) == 2
+    assert [it["playNow"] for it in st2["items"]] == [False, True]
+    assert rm.get_active_item(5).seq == t_user2.seq
+
+    # Legacy multi-playNow defensive test: _get_active_item still picks highest seq
+    rm._rooms[5].slots[t_user1.slot].play_now = True
+    assert rm.get_active_item(5).seq == t_user2.seq
+
+    # 2. Duration extraction from yt-dlp info & chapter fallback + enrich_item_metadata duration
+    assert extract_duration_from_info({"duration": 4102.4}, is_live=False) == 4102.4
+    assert extract_duration_from_info({"duration": 4102.4}, is_live=True) == 0.0
+    assert extract_duration_from_info(
+        {"chapters": [{"start_time": 0, "end_time": 180}, {"start_time": 180, "end_time": 3995.5}]},
+        is_live=False,
+    ) == 3995.5
+
+    assert t_user1.duration == 0.0
+    assert rm.enrich_item_metadata(5, dyn_slot=t_user1.dyn_slot, duration=4102.5) is True
+    assert rm.get_slot(5, t_user1.slot).duration == 4102.5
+    # Idempotent second enrich does not spuriously bump revision
+    rev_before = rm.get_state(5, mark_polled=False)["revision"]
+    assert rm.enrich_item_metadata(5, dyn_slot=t_user1.dyn_slot, duration=4102.5) is False
+    assert rm.get_state(5, mark_polled=False)["revision"] == rev_before
+    # Session history also updated with duration
+    hist_match = [h for h in rm._rooms[5].session_history if h.get("seq") == t_user1.seq]
+    assert hist_match and hist_match[0]["duration"] == 4102.5
+
+    # 3. End-to-end API prewarm enriches duration onto room state + warm cache populates on enqueue
+    data_dir = tmp_path / "state_dur"
+    ytdlp_dir = tmp_path / "ytdlp_dur"
+    store = StateStore(data_dir)
+    store.save_settings(
+        ServerSettings(
+            proxyMode=True,
+            relayEnabled=True,
+            enableWebRemoteRooms=True,
+            enableCrossPlatformPrewarm=True,
+            publishRadioCatalog=False,
+        )
+    )
+    mock_http = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(404, text="<html>Not direct</html>", headers={"Content-Type": "text/html"})
+        )
+    )
+    updater = YtdlpUpdater(ytdlp_dir)
+    resolver = MediaResolver(updater, resolve_dns=False)
+    app = create_app(
+        data_dir=data_dir,
+        ytdlp_dir=ytdlp_dir,
+        resolver=resolver,
+        updater=updater,
+        enable_background_tasks=False,
+        http_client=mock_http,
+    )
+
+    async def _fake_ytdlp_dur(args: list[str], *, timeout_s: float, settings: ServerSettings) -> dict[str, Any]:
+        return {
+            "title": "70, 80, 90 er jahre musik",
+            "duration": 4125,
+            "thumbnail": "https://i.ytimg.com/vi/a7D5lD408-M/hqdefault.jpg",
+            "url": "https://cdn.example.org/mix.mp4",
+            "ext": "mp4",
+            "chapters": [
+                {"start_time": 0, "end_time": 211, "title": "1. Bette Davis Eyes"},
+                {"start_time": 3864, "end_time": 4125, "title": "18. Stereo love"},
+            ],
+        }
+
+    with patch.object(resolver, "_run_ytdlp_json", side_effect=_fake_ytdlp_dur):
+        with TestClient(app) as client:
+            yt_url = "https://youtu.be/a7D5lD408-M"
+            r_enq = client.post(
+                "/api/v1/rooms/3/enqueue",
+                json={"url": yt_url, "title": "70, 80, 90 er jahre musik", "playNow": True},
+            )
+            assert r_enq.status_code == 201
+            # Wait briefly for background prewarm task to finish
+            for _ in range(30):
+                st = client.get("/api/v1/rooms/3/state.json").json()
+                if st["items"] and st["items"][0]["duration"] > 0:
+                    break
+                time.sleep(0.05)
+            st_after = client.get("/api/v1/rooms/3/state.json").json()
+            assert st_after["items"][0]["duration"] == 4125.0
+            assert len(st_after["items"][0]["chapters"]) == 2
+
+            # Second room enqueue hits warm resolver cache and gets duration immediately in 201 response!
+            r_enq2 = client.post(
+                "/api/v1/rooms/4/enqueue",
+                json={"url": yt_url, "title": "70, 80, 90 er jahre musik", "playNow": True},
+            )
+            assert r_enq2.status_code == 201
+            assert r_enq2.json()["item"]["duration"] == 4125.0
+
+    # 4. Portal JS/CSS & OBS overlay active-stage picker and non-crushed queue card layout
+    assert "function pickActiveStageItem(items)" in PORTAL_HTML
+    assert ".queue-item-title {" in PORTAL_HTML
+    assert "flex-wrap: wrap;" in PORTAL_HTML
+    assert "white-space: nowrap;" in PORTAL_HTML
+    overlay_src = render_overlay_html(0)
+    assert "seqVal >= bestSeq" in overlay_src

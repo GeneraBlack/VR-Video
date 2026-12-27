@@ -4,6 +4,7 @@ import asyncio
 import html
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -301,6 +302,35 @@ class ExtractionError(RuntimeError):
         self.from_negative_cache = bool(from_negative_cache)
 
 
+def extract_duration_from_info(
+    info: dict[str, Any],
+    *,
+    is_live: bool = False,
+) -> float:
+    """Extract positive finite VOD duration in seconds from yt-dlp metadata (0.0 for live/unknown)."""
+    if is_live or not isinstance(info, dict):
+        return 0.0
+    raw_dur = info.get("duration")
+    if not isinstance(raw_dur, bool) and isinstance(raw_dur, (int, float)):
+        val = float(raw_dur)
+        if math.isfinite(val) and val > 0.0:
+            return round(min(val, 864000.0), 2)
+    raw_chapters = info.get("chapters")
+    if isinstance(raw_chapters, list):
+        max_end = 0.0
+        for ch in raw_chapters:
+            if not isinstance(ch, dict):
+                continue
+            end_raw = ch.get("end_time")
+            if not isinstance(end_raw, bool) and isinstance(end_raw, (int, float)):
+                end_val = float(end_raw)
+                if math.isfinite(end_val) and end_val > max_end:
+                    max_end = end_val
+        if max_end > 0.0:
+            return round(min(max_end, 864000.0), 2)
+    return 0.0
+
+
 @dataclass
 class ResolvedStream:
     stream_url: str
@@ -316,6 +346,7 @@ class ResolvedStream:
     from_cache: bool = False
     available_at: float = 0.0
     ttl_seconds: float = 0.0
+    duration: float = 0.0
 
 
 _RTSP_SCHEMES: frozenset[str] = frozenset({"rtsp", "rtsps"})
@@ -1753,6 +1784,7 @@ class MediaResolver:
                     "hasSubtitles": bool(rs.has_subtitles),
                     "chapters": chapters_out,
                     "availableAt": float(rs.available_at or 0.0),
+                    "duration": round(max(0.0, float(rs.duration or 0.0)), 2),
                 }
             )
         return {
@@ -1844,6 +1876,11 @@ class MediaResolver:
                 available_at = max(0.0, float(raw.get("availableAt", 0.0) or 0.0))
             except (TypeError, ValueError):
                 available_at = 0.0
+            try:
+                raw_dur_val = float(raw.get("duration", 0.0) or 0.0)
+                snap_duration = round(min(raw_dur_val, 864000.0), 2) if (math.isfinite(raw_dur_val) and raw_dur_val > 0.0) else 0.0
+            except (TypeError, ValueError):
+                snap_duration = 0.0
 
             while len(self._cache) >= self._max_cache_entries:
                 self._cache.popitem(last=False)
@@ -1864,6 +1901,7 @@ class MediaResolver:
                 chapters=chapters,
                 available_at=available_at,
                 ttl_seconds=eff_ttl,
+                duration=0.0 if bool(raw.get("isLive", False)) else snap_duration,
             )
             self._cache.move_to_end(cache_key)
             restored += 1
@@ -2940,6 +2978,7 @@ class MediaResolver:
         has_subtitles: bool,
         chapters: list[ChapterItem],
         ttl: float,
+        duration: float = 0.0,
     ) -> None:
         """Derive and cache sibling platform streams from a single yt-dlp metadata payload."""
         formats = info.get("formats")
@@ -3025,6 +3064,7 @@ class MediaResolver:
                 chapters=list(chapters),
                 available_at=sib_available_at,
                 ttl_seconds=float(ttl),
+                duration=0.0 if is_live else duration,
             )
             self._cache.move_to_end(sib_key)
             self._neg_cache.pop(sib_key, None)
@@ -3295,6 +3335,7 @@ class MediaResolver:
         thumbnail_url = extract_thumbnail_from_info(info, fallback_url=source_url)
         has_subtitles = detect_has_subtitles_from_info(info, source_url)
         chapters = extract_chapters_from_info(info)
+        duration = extract_duration_from_info(info, is_live=is_live)
         primary_available_at = _extract_available_at(info, stream_url)
 
         if isinstance(info.get("formats"), list) and info["formats"]:
@@ -3310,6 +3351,7 @@ class MediaResolver:
                 has_subtitles=has_subtitles,
                 chapters=chapters,
                 ttl=ttl,
+                duration=duration,
             )
 
         return ResolvedStream(
@@ -3324,6 +3366,7 @@ class MediaResolver:
             has_subtitles=has_subtitles,
             chapters=chapters,
             available_at=primary_available_at,
+            duration=duration,
         )
 
     async def _validate_m3u_entries(

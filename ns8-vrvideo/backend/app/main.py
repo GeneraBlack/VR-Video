@@ -3232,8 +3232,8 @@ def _maybe_schedule_auto_skip(
         return False
     if len(ordered) <= 1:
         return False
-    active = next((it for it in ordered if it.play_now), ordered[0])
-    if active.dyn_slot != dyn_slot or active.playback_status != "error":
+    active = runtime.room_manager.get_active_item(room_id)
+    if active is None or active.dyn_slot != dyn_slot or active.playback_status != "error":
         return False
 
     target_seq = active.seq
@@ -3257,8 +3257,8 @@ def _maybe_schedule_auto_skip(
             ordered_now = runtime.room_manager.get_ordered_items(room_id)
             if len(ordered_now) <= 1:
                 return
-            active_now = next((it for it in ordered_now if it.play_now), ordered_now[0])
-            if active_now.seq != target_seq or active_now.playback_status != "error":
+            active_now = runtime.room_manager.get_active_item(room_id)
+            if active_now is None or active_now.seq != target_seq or active_now.playback_status != "error":
                 return
             removed = runtime.room_manager.system_remove_item(room_id, target_seq)
             if removed is None:
@@ -3313,6 +3313,7 @@ def _mark_room_item_ready(
             thumbnail_url=getattr(resolved, "thumbnail_url", "") or "",
             has_subtitles=bool(getattr(resolved, "has_subtitles", False)),
             chapters=chapters,
+            duration=float(getattr(resolved, "duration", 0.0) or 0.0),
         )
     status_changed = runtime.room_manager.set_item_playback_status(
         room_id,
@@ -3712,7 +3713,7 @@ async def _proxy_stream_response(
 
             try:
                 safe_ct, live_iter = await runtime.live_audio_hub.subscribe(fanout_key, _open_live_upstream)
-                _mark_room_item_ready(runtime, room_context)
+                _mark_room_item_ready(runtime, room_context, resolved=resolved)
                 return StreamingResponse(
                     live_iter,
                     status_code=200,
@@ -3853,7 +3854,7 @@ async def _proxy_stream_response(
                     or ("bytes" in (up_resp.headers.get("accept-ranges") or "").lower())
                 )
 
-                _mark_room_item_ready(runtime, room_context)
+                _mark_room_item_ready(runtime, room_context, resolved=resolved)
                 return None, StreamingResponse(
                     _iter_resumable_vod_body(
                         up_resp,
@@ -3955,7 +3956,7 @@ async def _proxy_stream_response(
             vod_headers["Content-Range"] = cached_chunk.content_range
         if cached_chunk.accept_ranges:
             vod_headers["Accept-Ranges"] = cached_chunk.accept_ranges
-        _mark_room_item_ready(runtime, room_context)
+        _mark_room_item_ready(runtime, room_context, resolved=resolved)
         return Response(
             content=cached_chunk.data,
             status_code=cached_chunk.status_code,
@@ -4145,7 +4146,7 @@ async def _proxy_stream_response(
             if cl.isdigit() and int(cl) > 0:
                 out_headers["Content-Length"] = cl
         await upstream_resp.aclose()
-        _mark_room_item_ready(runtime, room_context)
+        _mark_room_item_ready(runtime, room_context, resolved=resolved)
         return _head_response(200, media_type=safe_ct, headers=out_headers)
 
     for h in ("content-range", "accept-ranges"):
@@ -4159,7 +4160,7 @@ async def _proxy_stream_response(
 
     if head_only:
         await upstream_resp.aclose()
-        _mark_room_item_ready(runtime, room_context)
+        _mark_room_item_ready(runtime, room_context, resolved=resolved)
         return _head_response(upstream_resp.status_code, media_type=safe_ct, headers=out_headers)
 
     cl_out = (out_headers.get("Content-Length") or "").strip()
@@ -4177,7 +4178,7 @@ async def _proxy_stream_response(
         or ("bytes" in (upstream_resp.headers.get("accept-ranges") or "").lower())
     )
 
-    _mark_room_item_ready(runtime, room_context)
+    _mark_room_item_ready(runtime, room_context, resolved=resolved)
     return StreamingResponse(
         _iter_resumable_vod_body(
             upstream_resp,
@@ -4369,7 +4370,7 @@ async def _resolve_and_respond_media(
     )
     if live_restream_resp is not None:
         if live_restream_resp.status_code in (200, 206, 302):
-            _mark_room_item_ready(runtime, room_context)
+            _mark_room_item_ready(runtime, room_context, resolved=resolved)
         elif live_restream_resp.status_code >= 400:
             _mark_room_item_error(
                 runtime,
@@ -4398,7 +4399,7 @@ async def _resolve_and_respond_media(
                 )
                 runtime.analytics.record_transcode(vocal_reduce=True)
                 vr_hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{vr_job.job_key}/index.m3u8"
-                _mark_room_item_ready(runtime, room_context)
+                _mark_room_item_ready(runtime, room_context, resolved=resolved)
                 return RedirectResponse(
                     url=vr_hls_url,
                     status_code=302,
@@ -4424,7 +4425,7 @@ async def _resolve_and_respond_media(
                 )
                 runtime.analytics.record_transcode(vocal_reduce=want_vocal)
                 dsp_hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{dsp_job.job_key}/index.m3u8"
-                _mark_room_item_ready(runtime, room_context)
+                _mark_room_item_ready(runtime, room_context, resolved=resolved)
                 return RedirectResponse(
                     url=dsp_hls_url,
                     status_code=302,
@@ -4465,7 +4466,7 @@ async def _resolve_and_respond_media(
                 )
                 runtime.analytics.record_transcode(vocal_reduce=False)
                 hls_url = f"{_get_public_base_url(request)}/api/v1/transcode/{job.job_key}/index.m3u8"
-                _mark_room_item_ready(runtime, room_context)
+                _mark_room_item_ready(runtime, room_context, resolved=resolved)
                 return RedirectResponse(
                     url=hls_url,
                     status_code=302,
@@ -4505,7 +4506,7 @@ async def _resolve_and_respond_media(
             catalog_url=source_url,
         )
         if hls_resp.status_code in (200, 206, 302):
-            _mark_room_item_ready(runtime, room_context)
+            _mark_room_item_ready(runtime, room_context, resolved=resolved)
         elif hls_resp.status_code >= 400:
             _mark_room_item_error(runtime, room_context, status_code=hls_resp.status_code)
         return hls_resp
@@ -4588,7 +4589,7 @@ async def _resolve_and_respond_media(
                     catalog_url=source_url,
                 )
                 if hls_resp_retry.status_code in (200, 206, 302):
-                    _mark_room_item_ready(runtime, room_context)
+                    _mark_room_item_ready(runtime, room_context, resolved=resolved)
                 elif hls_resp_retry.status_code >= 400:
                     _mark_room_item_error(runtime, room_context, status_code=hls_resp_retry.status_code)
                 return hls_resp_retry
@@ -4617,7 +4618,7 @@ async def _resolve_and_respond_media(
     }
     if transcode_tag:
         out_headers["X-VRVideo-Transcode"] = transcode_tag
-    _mark_room_item_ready(runtime, room_context)
+    _mark_room_item_ready(runtime, room_context, resolved=resolved)
     return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
 
 
@@ -4916,7 +4917,7 @@ def create_app(
                         title=entry.title,
                         artist=entry.artist,
                         media_type=entry.mediaType,
-                        duration=0.0,
+                        duration=float(getattr(entry, "duration", 0.0) or 0.0),
                         thumbnail_url=str(getattr(entry, "thumbnailUrl", "") or ""),
                     )
                     if item is None:
@@ -6889,6 +6890,25 @@ def create_app(
             )
             else "ready"
         )
+
+        cached_hit = (
+            runtime.resolver.peek_fresh_cache(
+                validated_internal,
+                "pc",
+                audio_only=(detected_type == "audio"),
+            )
+            if hasattr(runtime.resolver, "peek_fresh_cache")
+            else None
+        )
+        if cached_hit is not None:
+            if enq_duration <= 0.0 and detected_type != "live" and getattr(cached_hit, "duration", 0.0) > 0.0:
+                enq_duration = float(cached_hit.duration)
+            if not validated_thumb and getattr(cached_hit, "thumbnail_url", ""):
+                cand_thumb = str(cached_hit.thumbnail_url).strip()
+                if cand_thumb.lower().startswith(("http://", "https://")):
+                    validated_thumb = cand_thumb
+            if getattr(cached_hit, "has_subtitles", False):
+                enq_has_subs = True
 
         runtime.sync_room_auto_dj_defaults()
         client_key = runtime.make_client_key(client_ip)

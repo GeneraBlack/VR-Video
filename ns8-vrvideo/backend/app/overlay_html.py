@@ -565,12 +565,19 @@ def render_overlay_html(
     if (!Array.isArray(items) || items.length === 0) {{
       return {{ active: null, next: null }};
     }}
-    var activeIdx = 0;
+    var activeIdx = -1;
+    var bestSeq = -Infinity;
     for (var i = 0; i < items.length; i++) {{
       if (items[i] && items[i].playNow) {{
-        activeIdx = i;
-        break;
+        var seqVal = (typeof items[i].seq === "number" && isFinite(items[i].seq)) ? items[i].seq : i;
+        if (activeIdx < 0 || seqVal >= bestSeq) {{
+          activeIdx = i;
+          bestSeq = seqVal;
+        }}
       }}
+    }}
+    if (activeIdx < 0) {{
+      activeIdx = 0;
     }}
     var active = items[activeIdx] || null;
     var next = null;

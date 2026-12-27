@@ -616,18 +616,25 @@ if (lyricsLangSelect) {
   });
 }
 
-function renderNowPlayingStage(data) {
-  var items = Array.isArray(data && data.items) ? data.items : [];
-  var activeItem = null;
+function pickActiveStageItem(items) {
+  if (!Array.isArray(items) || !items.length) return null;
+  var bestPlayNow = null;
+  var bestSeq = -Infinity;
   for (var i = 0; i < items.length; i++) {
-    if (items[i] && items[i].playNow) {
-      activeItem = items[i];
-      break;
+    var it = items[i];
+    if (!it || !it.playNow) continue;
+    var seqVal = (typeof it.seq === "number" && isFinite(it.seq)) ? it.seq : i;
+    if (bestPlayNow === null || seqVal >= bestSeq) {
+      bestPlayNow = it;
+      bestSeq = seqVal;
     }
   }
-  if (!activeItem && items.length > 0) {
-    activeItem = items[0];
-  }
+  return bestPlayNow || items[0] || null;
+}
+
+function renderNowPlayingStage(data) {
+  var items = Array.isArray(data && data.items) ? data.items : [];
+  var activeItem = pickActiveStageItem(items);
 
   var prevDynSlot = currentActiveDynSlot;
   currentActiveStageSeq = activeItem
@@ -760,7 +767,13 @@ function renderNowPlayingStage(data) {
   var hasActiveTrack = Boolean(activeItem);
   var activeMt = activeItem ? String(activeItem.mediaType || "video").toLowerCase() : "video";
   roomTransportState.durationSec = activeItem ? Math.max(0, Number(activeItem.duration || 0) || 0) : 0;
-  roomTransportState.isLive = activeMt === "live";
+  var isAutoDjRadio = Boolean(
+    activeItem &&
+    activeMt === "audio" &&
+    roomTransportState.durationSec <= 0 &&
+    String(activeItem.submittedBy || "").trim().toLowerCase() === "auto-dj"
+  );
+  roomTransportState.isLive = activeMt === "live" || isAutoDjRadio;
   if (data && typeof data === "object") {
     if (typeof data.transportSeq === "number" && isFinite(data.transportSeq)) {
       roomTransportState.seq = Math.max(0, Math.floor(data.transportSeq));
@@ -2010,6 +2023,12 @@ function renderRoomQueue(data, opts) {
   }
 
   var shown = items.slice(0, 16);
+  var activeStageItem = pickActiveStageItem(items);
+  var activeStageSeq = activeStageItem
+    ? ((typeof activeStageItem.seq === "number")
+      ? activeStageItem.seq
+      : (typeof activeStageItem.slot === "number" ? activeStageItem.slot : -1))
+    : -1;
   var lockedByHostMode = roomHostOnlyControl && getCleanPin().length < 4;
   var cumWaitSec = 0;
   var activeElapsedSec = getLiveTransportPositionSec();
@@ -2018,6 +2037,8 @@ function renderRoomQueue(data, opts) {
     var isItemError = itemStatus === "error";
     var isItemPending = itemStatus === "pending";
     var itemDurSec = Math.max(0, Number(it.duration || 0) || 0);
+    var rowSeq = (typeof it.seq === "number") ? it.seq : (typeof it.slot === "number" ? it.slot : -1);
+    var isActiveRow = Boolean(activeStageItem && (it === activeStageItem || (activeStageSeq >= 0 && rowSeq === activeStageSeq)));
     var etaSecForRow = idx > 0 ? cumWaitSec : 0;
     if (idx === 0) {
       cumWaitSec += itemDurSec > 0 ? Math.max(0, itemDurSec - activeElapsedSec) : 0;
@@ -2026,7 +2047,7 @@ function renderRoomQueue(data, opts) {
     }
 
     var row = document.createElement("div");
-    row.className = "queue-item" + (isItemError ? " is-error" : "");
+    row.className = "queue-item" + (isActiveRow ? " is-active" : "") + (isItemError ? " is-error" : "");
 
     if (it.hasThumbnail && typeof it.dynSlot === "number" && it.dynSlot >= 0) {
       var qThumb = document.createElement("img");
@@ -2107,6 +2128,12 @@ function renderRoomQueue(data, opts) {
       singerPill.textContent = "\uD83C\uDFA4 " + singerName;
       left.appendChild(singerPill);
     }
+    if (itemDurSec > 0 && mt !== "live") {
+      var durPill = document.createElement("span");
+      durPill.className = "pill queue-dur-pill";
+      durPill.textContent = formatTransportTime(itemDurSec);
+      left.appendChild(durPill);
+    }
     var dedQuote = String(it.dedication || "").trim();
     if (dedQuote) {
       var dedPill = document.createElement("span");
@@ -2114,7 +2141,10 @@ function renderRoomQueue(data, opts) {
       dedPill.textContent = "\uD83D\uDC8C " + dedQuote;
       left.appendChild(dedPill);
     }
-    left.appendChild(document.createTextNode(it.title || it.sourceUrl || it.url || t("defaultMediaTitle")));
+    var titleSpan = document.createElement("span");
+    titleSpan.className = "queue-item-title";
+    titleSpan.textContent = it.title || it.sourceUrl || it.url || t("defaultMediaTitle");
+    left.appendChild(titleSpan);
     if (isItemError) {
       var errNote = document.createElement("span");
       errNote.className = "queue-item-error-note";
