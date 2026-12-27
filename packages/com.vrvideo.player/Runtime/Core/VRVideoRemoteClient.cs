@@ -2,6 +2,7 @@ using UdonSharp;
 using UnityEngine;
 using VRC.SDK3.Data;
 using VRC.SDK3.Image;
+using VRC.SDK3.Rendering;
 using VRC.SDK3.StringLoading;
 using VRC.SDKBase;
 using VRC.Udon.Common.Interfaces;
@@ -30,7 +31,7 @@ namespace VRVideo
         private const float ROOM_STATE_FRESH_WINDOW_SECONDS = 15.0f;
 
         private const int STRING_QUEUE_CAPACITY = 16;
-        private const int IMAGE_QUEUE_CAPACITY = 4;
+        private const int IMAGE_QUEUE_CAPACITY = 6;
 
         private const int STR_KIND_NONE = 0;
         private const int STR_KIND_CONFIG = 1;
@@ -51,10 +52,12 @@ namespace VRVideo
         private const int IMG_KIND_COVER = 1;
         private const int IMG_KIND_QR = 2;
         private const int IMG_KIND_BRANDING = 3;
+        private const int IMG_KIND_V2_STREAM = 4;
 
         private const int IMG_PRIO_QR = 0;
-        private const int IMG_PRIO_COVER = 1;
-        private const int IMG_PRIO_BRANDING = 2;
+        private const int IMG_PRIO_BRANDING = 1;
+        private const int IMG_PRIO_COVER = 2;
+        private const int IMG_PRIO_V2_STREAM = 3;
 
         [Header("NS8 Service Endpoints (Baked by Editor Tool)")]
         public bool enableRemoteService = false;
@@ -88,6 +91,10 @@ namespace VRVideo
         public VRCUrl[] roomPcSlots;
         public VRCUrl[] roomAndroidSlots;
         public VRCUrl[] roomIosSlots;
+
+        [Header("Optional Pre-Baked API v2 Real-Time Room Stream (512 Rooms, v3.0+)")]
+        public VRCUrl[] roomV2StreamJsonUrls;
+        public VRCUrl[] roomV2StreamPngUrls;
 
         [Header("Optional Pre-Baked Shared Dynamic Media Pool (512 Slots, v1.7+)")]
         public VRCUrl[] dynamicPcSlots;
@@ -362,6 +369,7 @@ namespace VRVideo
         private int[] _strQueueMeta;
         private bool[] _strQueueIsServerList;
         private bool[] _strQueueIsDynamic;
+        private bool[] _strQueueIsV2;
         private int[] _strQueueGens;
         private int _strQueueCount = 0;
 
@@ -370,6 +378,7 @@ namespace VRVideo
         private int _strInFlightMeta = -1;
         private bool _strInFlightIsServerList = false;
         private bool _strInFlightIsDynamic = false;
+        private bool _strInFlightIsV2 = false;
         private int _strInFlightGen = 0;
         private string _strInFlightUrlStr = "";
         private float _strInFlightStartTime = 0f;
@@ -425,6 +434,25 @@ namespace VRVideo
         private bool _roomMetaRevsSeen = false;
         private bool _configHeartbeatScheduled = false;
 
+        // ---- API v2 Dual-Bucket Stream & GPU Readback State (v3.0.0) ----
+        private bool _v2StreamConfirmed = false;
+        private bool _v2StringFallbackToV1 = false;
+        private int _v2StringErrorStreak = 0;
+        private bool _v2ImageStreamDisabled = false;
+        private int _v2ImageErrorStreak = 0;
+        private int _v2ImageRequestGen = 0;
+        private IVRCImageDownload _pendingV2ImageDownload;
+        private bool _v2ReadbackInFlight = false;
+        private int _v2ReadbackRoomId = -1;
+        private int _v2ReadbackPixelCount = 0;
+        private float _v2ReadbackStartTime = 0f;
+        private Color32[] _v2Pixels16;
+        private Color32[] _v2Pixels64;
+        private Color32[] _v2Pixels128;
+        private Color32[] _v2PixelsOther;
+        private byte[] _v2RgbBytes;
+        private char[] _v2Utf8Chars;
+
         private void Start()
         {
             EnsureSchedulersInitialized();
@@ -475,6 +503,11 @@ namespace VRVideo
                 _inFlightImageDownload.Dispose();
                 _inFlightImageDownload = null;
             }
+            if (_pendingV2ImageDownload != null)
+            {
+                _pendingV2ImageDownload.Dispose();
+                _pendingV2ImageDownload = null;
+            }
             if (_imageDownloader != null)
             {
                 _imageDownloader.Dispose();
@@ -493,6 +526,7 @@ namespace VRVideo
             _strQueueMeta = new int[STRING_QUEUE_CAPACITY];
             _strQueueIsServerList = new bool[STRING_QUEUE_CAPACITY];
             _strQueueIsDynamic = new bool[STRING_QUEUE_CAPACITY];
+            _strQueueIsV2 = new bool[STRING_QUEUE_CAPACITY];
             _strQueueGens = new int[STRING_QUEUE_CAPACITY];
 
             _imgQueueUrls = new VRCUrl[IMAGE_QUEUE_CAPACITY];
@@ -1023,18 +1057,177 @@ namespace VRVideo
             }
         }
 
+        public bool HasBakedV2StreamUrls()
+        {
+            return enableRemoteService &&
+                roomV2StreamJsonUrls != null &&
+                roomV2StreamJsonUrls.Length > 0 &&
+                roomV2StreamJsonUrls[0] != null &&
+                !string.IsNullOrEmpty(roomV2StreamJsonUrls[0].Get());
+        }
+
+        public bool HasBakedV2ImageStreamUrls()
+        {
+            return enableRemoteService &&
+                roomV2StreamPngUrls != null &&
+                roomV2StreamPngUrls.Length > 0 &&
+                roomV2StreamPngUrls[0] != null &&
+                !string.IsNullOrEmpty(roomV2StreamPngUrls[0].Get());
+        }
+
+        public bool IsV2StreamActive()
+        {
+            return HasBakedV2StreamUrls() && !_v2StringFallbackToV1;
+        }
+
+        public bool IsV2ImageStreamEnabled()
+        {
+            return IsV2StreamActive() && HasBakedV2ImageStreamUrls() && !_v2ImageStreamDisabled;
+        }
+
+        public bool IsV2ImageStreamDisabled()
+        {
+            return _v2ImageStreamDisabled;
+        }
+
+        public bool HasHigherPriorityImagePending()
+        {
+            if (_imgInFlight && _imgInFlightKind != IMG_KIND_NONE && _imgInFlightKind != IMG_KIND_V2_STREAM)
+            {
+                return true;
+            }
+            if (_schedulersInitialized && _imgQueueKinds != null)
+            {
+                for (int i = 0; i < _imgQueueCount; i++)
+                {
+                    if (_imgQueueKinds[i] != IMG_KIND_NONE && _imgQueueKinds[i] != IMG_KIND_V2_STREAM)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public bool IsStringSchedulerBusyOrCoolingDown()
+        {
+            if (_strInFlight || _strQueueCount > 0)
+            {
+                return true;
+            }
+            return (Time.realtimeSinceStartup - _strLastSendTime) < STRING_DOWNLOAD_INTERVAL;
+        }
+
+        public bool IsImageSchedulerBusyOrCoolingDown()
+        {
+            if (HasHigherPriorityImagePending())
+            {
+                return true;
+            }
+            if (_imgInFlight || _imgQueueCount > 0)
+            {
+                return true;
+            }
+            return (Time.realtimeSinceStartup - _imgLastSendTime) < IMAGE_DOWNLOAD_INTERVAL;
+        }
+
         public void RequestRoomState(int roomId)
+        {
+            if (!enableRemoteService || roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS) return;
+
+            if (IsV2StreamActive() &&
+                roomV2StreamJsonUrls != null &&
+                roomId < roomV2StreamJsonUrls.Length &&
+                roomV2StreamJsonUrls[roomId] != null &&
+                !string.IsNullOrEmpty(roomV2StreamJsonUrls[roomId].Get()))
+            {
+                EnqueueStringRequestInternal(
+                    roomV2StreamJsonUrls[roomId],
+                    STR_KIND_ROOM_STATE,
+                    STR_PRIO_INTERACTIVE,
+                    roomId,
+                    false,
+                    false,
+                    true,
+                    0,
+                    true);
+                return;
+            }
+
+            RequestRoomStateV1Fallback(roomId);
+        }
+
+        private void RequestRoomStateV1Fallback(int roomId)
         {
             if (!enableRemoteService || roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS) return;
             if (roomStateUrls == null || roomId >= roomStateUrls.Length) return;
             VRCUrl stateUrl = roomStateUrls[roomId];
             if (stateUrl == null || string.IsNullOrEmpty(stateUrl.Get())) return;
 
-            EnqueueStringRequest(stateUrl, STR_KIND_ROOM_STATE, STR_PRIO_INTERACTIVE, roomId, false, 0, true);
+            EnqueueStringRequestInternal(
+                stateUrl,
+                STR_KIND_ROOM_STATE,
+                STR_PRIO_INTERACTIVE,
+                roomId,
+                false,
+                false,
+                false,
+                0,
+                true);
+        }
+
+        public void RequestRoomV2ImageStream(int roomId)
+        {
+            if (!IsV2ImageStreamEnabled()) return;
+            if (roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS) return;
+            if (roomV2StreamPngUrls == null || roomId >= roomV2StreamPngUrls.Length) return;
+            VRCUrl pngUrl = roomV2StreamPngUrls[roomId];
+            if (pngUrl == null || string.IsNullOrEmpty(pngUrl.Get())) return;
+
+            // Strict zero-starvation yield: Channel B (a.png) NEVER competes with QR, Branding, or Cover
+            if (HasHigherPriorityImagePending()) return;
+
+            if (_v2ReadbackInFlight)
+            {
+                if ((Time.realtimeSinceStartup - _v2ReadbackStartTime) < 10.0f)
+                {
+                    return;
+                }
+                if (_pendingV2ImageDownload != null)
+                {
+                    _pendingV2ImageDownload.Dispose();
+                    _pendingV2ImageDownload = null;
+                }
+                _v2ReadbackInFlight = false;
+                _v2ReadbackPixelCount = 0;
+                RecordV2ImageStreamFailure();
+                if (_v2ImageStreamDisabled) return;
+            }
+
+            _v2ImageRequestGen++;
+            EnqueueImageRequest(pngUrl, IMG_KIND_V2_STREAM, IMG_PRIO_V2_STREAM, roomId, false, _v2ImageRequestGen);
+        }
+
+        public void ApplyRelayedV2Payload(int roomId, int rev, string json)
+        {
+            if (!enableRemoteService || core == null || string.IsNullOrEmpty(json)) return;
+            if (roomId < 0 || roomId >= VRVideoRules.MAX_ROOMS) return;
+            if (core.GetRemoteRoom() != roomId) return;
+            if (!Networking.IsOwner(core.gameObject)) return;
+
+            // Fast drop strictly older revisions before JSON parsing
+            if (roomStateId == roomId && roomStateRevision >= 0 && rev >= 0 && rev < roomStateRevision)
+            {
+                return;
+            }
+
+            ParseV2CompactRoomStateJson(json, roomId);
         }
 
         public void ClearRoomState()
         {
+            _v2ImageRequestGen++;
+            RemoveQueuedImageKind(IMG_KIND_V2_STREAM);
             roomStateId = -1;
             roomStateRevision = -1;
             roomStatePinProtected = false;
@@ -1541,10 +1734,15 @@ namespace VRVideo
 
         private void EnqueueStringRequest(VRCUrl url, int kind, int prio, int meta, bool isServerList, int gen, bool replaceExistingKind)
         {
-            EnqueueStringRequestInternal(url, kind, prio, meta, isServerList, false, gen, replaceExistingKind);
+            EnqueueStringRequestInternal(url, kind, prio, meta, isServerList, false, false, gen, replaceExistingKind);
         }
 
         private void EnqueueStringRequestInternal(VRCUrl url, int kind, int prio, int meta, bool isServerList, bool isDynamic, int gen, bool replaceExistingKind)
+        {
+            EnqueueStringRequestInternal(url, kind, prio, meta, isServerList, isDynamic, false, gen, replaceExistingKind);
+        }
+
+        private void EnqueueStringRequestInternal(VRCUrl url, int kind, int prio, int meta, bool isServerList, bool isDynamic, bool isV2, int gen, bool replaceExistingKind)
         {
             EnsureSchedulersInitialized();
             if (url == null || string.IsNullOrEmpty(url.Get())) return;
@@ -1560,6 +1758,7 @@ namespace VRVideo
                         _strQueueMeta[i] = meta;
                         _strQueueIsServerList[i] = isServerList;
                         _strQueueIsDynamic[i] = isDynamic;
+                        _strQueueIsV2[i] = isV2;
                         _strQueueGens[i] = gen;
                     }
                     else if (prio < _strQueuePrios[i])
@@ -1594,6 +1793,7 @@ namespace VRVideo
                 _strQueueMeta[worstIdx] = meta;
                 _strQueueIsServerList[worstIdx] = isServerList;
                 _strQueueIsDynamic[worstIdx] = isDynamic;
+                _strQueueIsV2[worstIdx] = isV2;
                 _strQueueGens[worstIdx] = gen;
                 ScheduleStringPump();
                 return;
@@ -1606,6 +1806,7 @@ namespace VRVideo
             _strQueueMeta[idx] = meta;
             _strQueueIsServerList[idx] = isServerList;
             _strQueueIsDynamic[idx] = isDynamic;
+            _strQueueIsV2[idx] = isV2;
             _strQueueGens[idx] = gen;
             _strQueueCount++;
 
@@ -1635,6 +1836,7 @@ namespace VRVideo
                 _strQueueMeta[i - 1] = _strQueueMeta[i];
                 _strQueueIsServerList[i - 1] = _strQueueIsServerList[i];
                 _strQueueIsDynamic[i - 1] = _strQueueIsDynamic[i];
+                _strQueueIsV2[i - 1] = _strQueueIsV2[i];
                 _strQueueGens[i - 1] = _strQueueGens[i];
             }
             _strQueueCount--;
@@ -1644,6 +1846,7 @@ namespace VRVideo
             _strQueueMeta[_strQueueCount] = 0;
             _strQueueIsServerList[_strQueueCount] = false;
             _strQueueIsDynamic[_strQueueCount] = false;
+            _strQueueIsV2[_strQueueCount] = false;
             _strQueueGens[_strQueueCount] = 0;
         }
 
@@ -1712,6 +1915,7 @@ namespace VRVideo
             int meta = _strQueueMeta[bestIdx];
             bool isSl = _strQueueIsServerList[bestIdx];
             bool isDyn = _strQueueIsDynamic[bestIdx];
+            bool isV2 = _strQueueIsV2[bestIdx];
             int gen = _strQueueGens[bestIdx];
             RemoveStringQueueAt(bestIdx);
 
@@ -1726,6 +1930,7 @@ namespace VRVideo
             _strInFlightMeta = meta;
             _strInFlightIsServerList = isSl;
             _strInFlightIsDynamic = isDyn;
+            _strInFlightIsV2 = isV2;
             _strInFlightGen = gen;
             _strInFlightUrlStr = url.Get();
             _strInFlightStartTime = Time.realtimeSinceStartup;
@@ -1747,6 +1952,19 @@ namespace VRVideo
         {
             EnsureImageDownloader();
             if (url == null || string.IsNullOrEmpty(url.Get())) return;
+
+            if (kind == IMG_KIND_V2_STREAM)
+            {
+                if (_v2ImageStreamDisabled || HasHigherPriorityImagePending())
+                {
+                    return;
+                }
+            }
+            else
+            {
+                // Higher-priority QR / Branding / Cover immediately evicts any queued v2 image stream poll
+                RemoveQueuedImageKind(IMG_KIND_V2_STREAM);
+            }
 
             for (int i = 0; i < _imgQueueCount; i++)
             {
@@ -1900,9 +2118,15 @@ namespace VRVideo
                 return;
             }
 
+            if (kind == IMG_KIND_V2_STREAM && _v2ImageStreamDisabled)
+            {
+                if (_imgQueueCount > 0) ScheduleImagePump();
+                return;
+            }
+
             TextureInfo texInfo = new TextureInfo();
             texInfo.GenerateMipMaps = false;
-            texInfo.FilterMode = (kind == IMG_KIND_QR) ? FilterMode.Point : FilterMode.Bilinear;
+            texInfo.FilterMode = (kind == IMG_KIND_QR || kind == IMG_KIND_V2_STREAM) ? FilterMode.Point : FilterMode.Bilinear;
             texInfo.WrapModeU = TextureWrapMode.Clamp;
             texInfo.WrapModeV = TextureWrapMode.Clamp;
             texInfo.WrapModeW = TextureWrapMode.Clamp;
@@ -1978,12 +2202,14 @@ namespace VRVideo
             int inFlightMeta = _strInFlightMeta;
             bool inFlightIsSl = _strInFlightIsServerList;
             bool inFlightIsDyn = _strInFlightIsDynamic;
+            bool inFlightIsV2 = _strInFlightIsV2;
             int inFlightGen = _strInFlightGen;
             string expectedUrl = _strInFlightUrlStr;
 
             _strInFlight = false;
             _strInFlightKind = STR_KIND_NONE;
             _strInFlightIsDynamic = false;
+            _strInFlightIsV2 = false;
             _strInFlightUrlStr = "";
 
             if (result != null && !string.IsNullOrEmpty(result.Result))
@@ -2003,7 +2229,28 @@ namespace VRVideo
                 }
                 else if (inFlightKind == STR_KIND_ROOM_STATE && (string.IsNullOrEmpty(loadedUrl) || loadedUrl == expectedUrl))
                 {
-                    ParseRoomStateJson(result.Result, inFlightMeta);
+                    if (inFlightIsV2)
+                    {
+                        if (ParseV2CompactRoomStateJson(result.Result, inFlightMeta))
+                        {
+                            _v2StreamConfirmed = true;
+                            _v2StringErrorStreak = 0;
+                        }
+                        else
+                        {
+                            _v2StringErrorStreak++;
+                            if (VRVideoRules.ShouldFallbackV2ToV1(_v2StreamConfirmed, _v2StringErrorStreak, false))
+                            {
+                                _v2StringFallbackToV1 = true;
+                                RemoveQueuedImageKind(IMG_KIND_V2_STREAM);
+                                RequestRoomStateV1Fallback(inFlightMeta);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        ParseRoomStateJson(result.Result, inFlightMeta);
+                    }
                 }
                 else if (configUrl != null && loadedUrl == configUrl.Get())
                 {
@@ -2048,6 +2295,18 @@ namespace VRVideo
                             if (roomStateUrls[r] != null && loadedUrl == roomStateUrls[r].Get())
                             {
                                 ParseRoomStateJson(result.Result, r);
+                                handled = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!handled && roomV2StreamJsonUrls != null)
+                    {
+                        for (int r = 0; r < roomV2StreamJsonUrls.Length; r++)
+                        {
+                            if (roomV2StreamJsonUrls[r] != null && loadedUrl == roomV2StreamJsonUrls[r].Get())
+                            {
+                                ParseV2CompactRoomStateJson(result.Result, r);
                                 break;
                             }
                         }
@@ -2064,8 +2323,11 @@ namespace VRVideo
         public override void OnStringLoadError(IVRCStringDownload result)
         {
             int failedKind = _strInFlightKind;
+            int failedMeta = _strInFlightMeta;
+            bool failedIsV2 = _strInFlightIsV2;
             _strInFlight = false;
             _strInFlightKind = STR_KIND_NONE;
+            _strInFlightIsV2 = false;
             _strInFlightUrlStr = "";
 
             if (failedKind == STR_KIND_SL_PAGE)
@@ -2078,6 +2340,18 @@ namespace VRVideo
                 FetchConfig();
                 FetchCatalog();
                 FetchServerListIndex();
+            }
+            else if (failedKind == STR_KIND_ROOM_STATE && failedIsV2)
+            {
+                _v2StringErrorStreak++;
+                string errText = result != null && result.Error != null ? result.Error : "";
+                bool is404 = errText.IndexOf("404") >= 0;
+                if (VRVideoRules.ShouldFallbackV2ToV1(_v2StreamConfirmed, _v2StringErrorStreak, is404))
+                {
+                    _v2StringFallbackToV1 = true;
+                    RemoveQueuedImageKind(IMG_KIND_V2_STREAM);
+                    RequestRoomStateV1Fallback(failedMeta);
+                }
             }
 
             Debug.LogWarning("[VRVideo] Remote service request failed (" +
@@ -2169,6 +2443,34 @@ namespace VRVideo
                         previous.Dispose();
                     }
                 }
+                else if (kind == IMG_KIND_V2_STREAM && gen == _v2ImageRequestGen && !_v2ImageStreamDisabled && result.Result != null)
+                {
+                    bool roomMatches = core == null || core.GetRemoteRoom() == meta;
+                    Texture2D tex = result.Result;
+                    int pixelCount = tex.width * tex.height;
+                    if (!roomMatches || tex.width <= 0 || tex.height <= 0 || pixelCount < 4 || pixelCount > 16384)
+                    {
+                        result.Dispose();
+                        if (roomMatches)
+                        {
+                            RecordV2ImageStreamFailure();
+                        }
+                    }
+                    else
+                    {
+                        if (_pendingV2ImageDownload != null)
+                        {
+                            _pendingV2ImageDownload.Dispose();
+                            _pendingV2ImageDownload = null;
+                        }
+                        _pendingV2ImageDownload = result;
+                        _v2ReadbackInFlight = true;
+                        _v2ReadbackRoomId = meta;
+                        _v2ReadbackPixelCount = pixelCount;
+                        _v2ReadbackStartTime = Time.realtimeSinceStartup;
+                        VRCAsyncGPUReadback.Request(tex, 0, TextureFormat.RGBA32, (IUdonEventReceiver)this);
+                    }
+                }
                 else
                 {
                     // Stale or superseded download: immediately release texture memory
@@ -2229,10 +2531,149 @@ namespace VRVideo
                     _loadedBrandingVersion = "";
                 }
             }
+            else if (kind == IMG_KIND_V2_STREAM && gen == _v2ImageRequestGen)
+            {
+                RecordV2ImageStreamFailure();
+            }
 
             if (_imgQueueCount > 0)
             {
                 ScheduleImagePump();
+            }
+        }
+
+        public override void OnAsyncGpuReadbackComplete(VRCAsyncGPUReadbackRequest request)
+        {
+            IVRCImageDownload dl = _pendingV2ImageDownload;
+            _pendingV2ImageDownload = null;
+
+            int roomId = _v2ReadbackRoomId;
+            int pixelCount = _v2ReadbackPixelCount;
+            _v2ReadbackInFlight = false;
+            _v2ReadbackRoomId = -1;
+            _v2ReadbackPixelCount = 0;
+
+            bool gotData = false;
+            Color32[] buf = null;
+            if (!request.hasError && request.done && pixelCount >= 4 && pixelCount <= 16384)
+            {
+                buf = GetV2PixelBuffer(pixelCount);
+                if (buf != null)
+                {
+                    gotData = request.TryGetData(buf);
+                }
+            }
+
+            // IMMEDIATELY dispose downloaded texture to keep Quest VRAM zero-leak
+            if (dl != null)
+            {
+                dl.Dispose();
+            }
+
+            if (!gotData || buf == null)
+            {
+                RecordV2ImageStreamFailure();
+                return;
+            }
+
+            EnsureV2DecodeBuffers(pixelCount);
+
+            // Extract pixels 0..3 (12-byte VRV2 header) first
+            for (int p = 0; p < 4; p++)
+            {
+                Color32 c = buf[p];
+                int o = p * 3;
+                _v2RgbBytes[o] = c.r;
+                _v2RgbBytes[o + 1] = c.g;
+                _v2RgbBytes[o + 2] = c.b;
+            }
+
+            int payloadLen = (int)_v2RgbBytes[4] | ((int)_v2RgbBytes[5] << 8);
+            int totalBytes = VRVideoRules.V2_PNG_HEADER_SIZE + payloadLen;
+            int neededPixels = (totalBytes + 2) / 3;
+            if (payloadLen < 0 || payloadLen > VRVideoRules.V2_PNG_MAX_PAYLOAD_BYTES || neededPixels > pixelCount)
+            {
+                RecordV2ImageStreamFailure();
+                return;
+            }
+
+            for (int p = 4; p < neededPixels; p++)
+            {
+                Color32 c = buf[p];
+                int o = p * 3;
+                _v2RgbBytes[o] = c.r;
+                _v2RgbBytes[o + 1] = c.g;
+                _v2RgbBytes[o + 2] = c.b;
+            }
+
+            bool isHeartbeat;
+            string jsonPayload;
+            if (!VRVideoRules.TryDecodeV2PngPacket(_v2RgbBytes, totalBytes, _v2Utf8Chars, out isHeartbeat, out jsonPayload))
+            {
+                RecordV2ImageStreamFailure();
+                return;
+            }
+
+            _v2ImageErrorStreak = 0;
+            if (isHeartbeat)
+            {
+                _lastRoomStateParsedTime = Time.time;
+                return;
+            }
+
+            if (core == null || core.GetRemoteRoom() == roomId)
+            {
+                ParseV2CompactRoomStateJson(jsonPayload, roomId);
+            }
+        }
+
+        private Color32[] GetV2PixelBuffer(int pixelCount)
+        {
+            if (pixelCount == 256)
+            {
+                if (_v2Pixels16 == null) _v2Pixels16 = new Color32[256];
+                return _v2Pixels16;
+            }
+            if (pixelCount == 4096)
+            {
+                if (_v2Pixels64 == null) _v2Pixels64 = new Color32[4096];
+                return _v2Pixels64;
+            }
+            if (pixelCount == 16384)
+            {
+                if (_v2Pixels128 == null) _v2Pixels128 = new Color32[16384];
+                return _v2Pixels128;
+            }
+            if (_v2PixelsOther == null || _v2PixelsOther.Length != pixelCount)
+            {
+                _v2PixelsOther = new Color32[pixelCount];
+            }
+            return _v2PixelsOther;
+        }
+
+        private void EnsureV2DecodeBuffers(int pixelCount)
+        {
+            int neededRgb = pixelCount * 3;
+            if (_v2RgbBytes == null || _v2RgbBytes.Length < neededRgb)
+            {
+                int allocRgb = neededRgb < 12288 ? 12288 : neededRgb;
+                if (allocRgb > 49152) allocRgb = 49152;
+                _v2RgbBytes = new byte[allocRgb];
+            }
+            if (_v2Utf8Chars == null || _v2Utf8Chars.Length < VRVideoRules.V2_PNG_MAX_SMALL_PAYLOAD)
+            {
+                _v2Utf8Chars = new char[VRVideoRules.V2_PNG_MAX_SMALL_PAYLOAD];
+            }
+        }
+
+        private void RecordV2ImageStreamFailure()
+        {
+            _v2ImageErrorStreak++;
+            if (VRVideoRules.ShouldDisableV2ImageStream(_v2ImageErrorStreak))
+            {
+                _v2ImageStreamDisabled = true;
+                RemoveQueuedImageKind(IMG_KIND_V2_STREAM);
+                Debug.LogWarning("[VRVideo] API v2 Channel B (a.png) disabled after 2 consecutive readback/CRC failures; staying on Channel A (a.json).");
             }
         }
 
@@ -2250,7 +2691,7 @@ namespace VRVideo
             }
 
             DataDictionary root = rootToken.DataDictionary;
-            if (!IsSupportedProtocolV1(root))
+            if (!IsSupportedProtocolV1OrV2(root))
             {
                 return;
             }
@@ -3486,14 +3927,464 @@ namespace VRVideo
             }
         }
 
+        // ---- API v2 Compact Room State Parser (v3.0.0) ----
+
+        public bool ParseV2CompactRoomStateJson(string json, int fallbackRoomId)
+        {
+            if (string.IsNullOrEmpty(json))
+            {
+                return false;
+            }
+
+            DataToken rootToken;
+            if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
+            {
+                return false;
+            }
+
+            DataDictionary root = rootToken.DataDictionary;
+            int protoV = ReadInt(root, "v", -1, -1, 100);
+            if (protoV != VRVideoRules.V2_PROTOCOL_VERSION)
+            {
+                return false;
+            }
+
+            // Fast-exit on compact v2 heartbeat: {"v":2,"hb":1,"r":room,"rev":rev,"t":serverNowUnix}
+            if (ReadInt(root, "hb", 0, 0, 1) != 0 || ReadBool(root, "hb", false))
+            {
+                _lastRoomStateParsedTime = Time.time;
+                return true;
+            }
+
+            int room = ReadInt(root, "r", fallbackRoomId, 0, VRVideoRules.MAX_ROOMS - 1);
+            int rev = ReadInt(root, "rev", 0, 0, 2000000000);
+
+            // Deduplicate strictly stale revisions on the same room
+            if (roomStateId == room && roomStateRevision >= 0 && rev < roomStateRevision)
+            {
+                return true;
+            }
+
+            // Same room & same rev (not first load, not room switched): update freshness + meta/maintenance only
+            if (!VRVideoRules.ShouldAcceptV2RoomRevision(roomStateId, roomStateRevision, room, rev))
+            {
+                _lastRoomStateParsedTime = Time.time;
+                ApplyV2MaintenanceAndMetaRevs(root, room, false);
+                return true;
+            }
+
+            DataToken itemsTok;
+            if (!root.TryGetValue("q", out itemsTok) || itemsTok.TokenType != TokenType.DataList)
+            {
+                return false;
+            }
+
+            double serverNowUnix = ReadDouble(root, "t", 0.0);
+            bool pinProtected = ReadBool(root, "pin", false);
+            bool worldConnected = ReadBool(root, "wc", false);
+            string rLabel = ReadString(root, "lbl", "");
+            bool hostOnlyControl = ReadBool(root, "ho", false);
+            bool eventSyncEnabled = ReadBool(root, "es", false);
+            bool upvoteQueueEnabled = ReadBool(root, "uv", false);
+            double eventStartedAtUnix = ReadDouble(root, "esa", 0.0);
+
+            // Branding (br)
+            int brandingMode = VRVideoRules.BRANDING_GLOBAL;
+            string brandingVersion = "";
+            int brandingSeq = 0;
+            string brandingPinTag = "";
+            int brandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
+            int venueMode = VRVideoRules.VENUE_MODE_DEFAULT;
+            string brandColorA = "";
+            string brandColorB = "";
+            string brandColorSurface = "";
+            int brandingFxPacked = VRVideoRules.BRANDING_FX_DEFAULT;
+            int brandingExtrasPacked = VRVideoRules.BRANDING_EXTRAS_DEFAULT;
+            int brandDropSeq = 0;
+            string eventTitle = "";
+            string eventTicker = "";
+
+            DataToken brTok;
+            if (root.TryGetValue("br", out brTok) && brTok.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary br = brTok.DataDictionary;
+                brandingMode = VRVideoRules.ParseRoomBrandingMode(ReadString(br, "m", "global"));
+                brandingVersion = ReadString(br, "v", "");
+                brandingSeq = ReadInt(br, "s", 0, 0, 2000000000);
+                brandingPinTag = ReadString(br, "p", "");
+                brandingLayout = VRVideoRules.ParseBrandingLayout(ReadString(br, "l", "single"));
+                venueMode = VRVideoRules.ParseVenueMode(ReadString(br, "vm", "default"));
+                brandColorA = NormalizeHexColor6(ReadString(br, "ca", ""));
+                brandColorB = NormalizeHexColor6(ReadString(br, "cb", ""));
+                brandColorSurface = NormalizeHexColor6(ReadString(br, "cs", ""));
+                brandingFxPacked = VRVideoRules.SanitizeBrandingFxPacked(
+                    ReadInt(br, "fx", VRVideoRules.BRANDING_FX_DEFAULT, 0, 2147483647));
+                brandingExtrasPacked = VRVideoRules.SanitizeBrandingExtrasPacked(
+                    ReadInt(br, "ex", VRVideoRules.BRANDING_EXTRAS_DEFAULT, 0, 16777215));
+                brandDropSeq = ReadInt(br, "ds", 0, 0, 2000000000);
+                eventTitle = VRVideoRules.TrimSyncedTitle(ReadString(br, "tt", ""), 80);
+                eventTicker = VRVideoRules.TrimSyncedTitle(ReadString(br, "tk", ""), 160);
+            }
+
+            // Display (dp)
+            int displaySeq = 0;
+            string displayPinTag = "";
+            int visualizerMode = -1;
+            int lightshowPreset = -1;
+            int stereoMode = -1;
+            int aspectMode = -1;
+            int ambilightPreset = -1;
+
+            DataToken dpTok;
+            if (root.TryGetValue("dp", out dpTok) && dpTok.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary dp = dpTok.DataDictionary;
+                displaySeq = ReadInt(dp, "s", 0, 0, 2000000000);
+                displayPinTag = ReadString(dp, "p", "");
+                visualizerMode = VRVideoRules.ParseRemoteVisualizerMode(ReadString(dp, "vis", "inherit"));
+                lightshowPreset = VRVideoRules.ParseRemoteLightshowPreset(ReadString(dp, "ls", "inherit"));
+                stereoMode = VRVideoRules.ParseRemoteStereoMode(ReadString(dp, "st", "inherit"));
+                aspectMode = VRVideoRules.ParseRemoteAspectMode(ReadString(dp, "as", "inherit"));
+                ambilightPreset = VRVideoRules.ParseRemoteAmbilightPreset(ReadString(dp, "am", "inherit"));
+            }
+
+            // Moderation (md)
+            int modSeq = 0;
+            string modPinTag = "";
+            bool modHashMode = true;
+            string modHashSalt = "";
+            int spawnProt = VRVideoRules.MOD_TOGGLE_INHERIT;
+            int boothLock = VRVideoRules.MOD_TOGGLE_INHERIT;
+            int panicLock = VRVideoRules.MOD_TOGGLE_INHERIT;
+            int groupCtrlMode = VRVideoRules.GROUP_CONTROL_INHERIT;
+            string[] rStaff = new string[0];
+            string[] rVip = new string[0];
+            string[] rBlocked = new string[0];
+            string[] rAdminStaff = new string[0];
+            int broadcastSeq = 0;
+            string broadcastText = "";
+            bool rShutdown = false;
+            string rShutdownReason = "";
+
+            DataToken mdTok;
+            if (root.TryGetValue("md", out mdTok) && mdTok.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary md = mdTok.DataDictionary;
+                modSeq = ReadInt(md, "s", 0, 0, 2000000000);
+                modPinTag = ReadString(md, "p", "");
+                string modMatchMode = ReadString(md, "mm", "hash");
+                modHashMode = modMatchMode.Trim().ToLower() != "plain";
+                modHashSalt = ReadString(md, "hs", "").Trim();
+                spawnProt = VRVideoRules.ParseModerationToggle(ReadString(md, "sp", "inherit"));
+                boothLock = VRVideoRules.ParseModerationToggle(ReadString(md, "cb", "inherit"));
+                panicLock = VRVideoRules.ParseModerationToggle(ReadString(md, "pl", "inherit"));
+                groupCtrlMode = VRVideoRules.ParseGroupControlMode(ReadString(md, "gc", "inherit"));
+                rStaff = ReadStringArray(md, "st", 32);
+                rVip = ReadStringArray(md, "vp", 64);
+                rBlocked = ReadStringArray(md, "bl", 128);
+                rAdminStaff = ReadStringArray(md, "as", 32);
+                broadcastSeq = ReadInt(md, "bs", 0, 0, 2000000000);
+                broadcastText = VRVideoRules.TrimSyncedTitle(ReadString(md, "bt", ""), 120);
+                rShutdown = ReadBool(md, "sh", false);
+                rShutdownReason = VRVideoRules.TrimSyncedTitle(ReadString(md, "sr", ""), 160);
+            }
+
+            // Audience Reactions (rx)
+            int reactionSeq = 0;
+            string lastReactionKind = "";
+            DataToken rxTok;
+            if (root.TryGetValue("rx", out rxTok) && rxTok.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary rx = rxTok.DataDictionary;
+                reactionSeq = ReadInt(rx, "s", 0, 0, 2000000000);
+                lastReactionKind = ReadString(rx, "k", "").Trim();
+            }
+
+            // Show-Design & Mixer (sh)
+            int cueSeq = 0;
+            float fadeSeconds = 1.5f;
+            float lightIntensity = 1.0f;
+            float lightSpeed = 1.0f;
+            float showBpm = 0f;
+            int fixtureMask = VRVideoRules.FIXTURE_ALL;
+            bool blackoutActive = false;
+            bool curtainActive = false;
+            float screenBrightness = 1.0f;
+            bool audioDucking = false;
+            string countdownTitle = "";
+            double countdownUntilUnix = 0.0;
+            int nextSlot = -1;
+            bool programMixerEnabled = false;
+
+            DataToken shTok;
+            if (root.TryGetValue("sh", out shTok) && shTok.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary sh = shTok.DataDictionary;
+                cueSeq = ReadInt(sh, "s", 0, 0, 2000000000);
+                fadeSeconds = VRVideoRules.ClampFadeSeconds(ReadFloat(sh, "f", 1.5f, 0f, 8.0f));
+                lightIntensity = VRVideoRules.ClampLightIntensity(ReadFloat(sh, "li", 1.0f, 0f, 2.0f));
+                lightSpeed = VRVideoRules.ClampLightSpeed(ReadFloat(sh, "ls", 1.0f, 0.25f, 3.0f));
+                showBpm = VRVideoRules.ClampShowBpm(ReadFloat(sh, "bpm", 0f, 0f, 220.0f));
+                fixtureMask = VRVideoRules.ClampFixtureMask(ReadInt(sh, "fm", VRVideoRules.FIXTURE_ALL, 0, VRVideoRules.FIXTURE_ALL));
+                blackoutActive = ReadBool(sh, "bo", false);
+                curtainActive = ReadBool(sh, "cu", false);
+                screenBrightness = VRVideoRules.ClampScreenDimmer(ReadFloat(sh, "sb", 1.0f, 0.1f, 1.5f));
+                audioDucking = ReadBool(sh, "dk", false);
+                countdownTitle = VRVideoRules.TrimSyncedTitle(ReadString(sh, "ct", ""), 60);
+                countdownUntilUnix = ReadDouble(sh, "cuu", 0.0);
+                nextSlot = ReadInt(sh, "ns", -1, -1, VRVideoRules.MAX_ROOM_SLOTS - 1);
+                programMixerEnabled = ReadBool(sh, "mx", false);
+            }
+
+            // Two-Way Transport (tr)
+            int transportSeq = 0;
+            bool transportPaused = false;
+            float transportPositionSec = 0f;
+            double transportUpdatedAtUnix = 0.0;
+            int transportSeekSeq = 0;
+            float transportVolume = -1f;
+            string transportPinTag = "";
+
+            DataToken trTok;
+            if (root.TryGetValue("tr", out trTok) && trTok.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary tr = trTok.DataDictionary;
+                transportSeq = ReadInt(tr, "s", 0, 0, 2000000000);
+                transportPaused = ReadBool(tr, "pa", false);
+                transportPositionSec = ReadFloat(tr, "pos", 0f, 0f, 864000f);
+                transportUpdatedAtUnix = ReadDouble(tr, "at", 0.0);
+                transportSeekSeq = ReadInt(tr, "ss", 0, 0, 2000000000);
+                transportVolume = VRVideoRules.ClampTransportVolume(ReadFloat(tr, "vol", -1f, -1f, 1.0f));
+                transportPinTag = ReadString(tr, "p", "");
+            }
+
+            // Compact Queue Items (q)
+            DataList items = itemsTok.DataList;
+            int count = items.Count;
+            if (count > VRVideoRules.MAX_ROOM_SLOTS) count = VRVideoRules.MAX_ROOM_SLOTS;
+
+            int[] slots = new int[count];
+            int[] dynSlots = new int[count];
+            int[] seqs = new int[count];
+            string[] titles = new string[count];
+            int[] mTypes = new int[count];
+            int[] backends = new int[count];
+            bool[] hasThumbs = new bool[count];
+            bool[] hasSubs = new bool[count];
+            string[] submitters = new string[count];
+            bool[] playNowFlags = new bool[count];
+            string[] pinTags = new string[count];
+            int[] pitchSemitones = new int[count];
+            float[] playbackSpeeds = new float[count];
+            bool[] vocalReduces = new bool[count];
+            int[] votes = new int[count];
+
+            int cursor = 0;
+            for (int i = 0; i < count; i++)
+            {
+                DataToken tok = items[i];
+                if (tok.TokenType != TokenType.DataDictionary) continue;
+                DataDictionary d = tok.DataDictionary;
+                int slot = ReadInt(d, "sl", -1, -1, VRVideoRules.MAX_ROOM_SLOTS - 1);
+                if (slot < 0) continue;
+
+                slots[cursor] = slot;
+                dynSlots[cursor] = ReadInt(d, "ds", -1, -1, VRVideoRules.MAX_DYNAMIC_SLOTS - 1);
+                seqs[cursor] = ReadInt(d, "sq", 0, 0, 2000000000);
+                titles[cursor] = ReadString(d, "ti", "Room #" + (room + 1).ToString() + " Slot " + slot.ToString());
+                mTypes[cursor] = VRVideoRules.ParseMediaTypeString(ReadString(d, "mt", "video"));
+                backends[cursor] = VRVideoRules.ParseBackendString(ReadString(d, "pb", "auto"), VRVideoRules.BACKEND_AUTO);
+                hasThumbs[cursor] = ReadBool(d, "ht", false);
+                hasSubs[cursor] = ReadBool(d, "hs", false);
+                submitters[cursor] = ReadString(d, "by", "");
+                playNowFlags[cursor] = ReadBool(d, "pn", false);
+                pinTags[cursor] = ReadString(d, "pt", "");
+                pitchSemitones[cursor] = ReadInt(d, "pi", 0, -4, 4);
+                playbackSpeeds[cursor] = ReadFloat(d, "sp", 1.0f, 0.5f, 2.0f);
+                vocalReduces[cursor] = ReadBool(d, "vr", false);
+                votes[cursor] = ReadInt(d, "vo", 0, 0, 1000000);
+                cursor++;
+            }
+
+            roomStateId = room;
+            roomStateRevision = rev;
+            roomStatePinProtected = pinProtected;
+            roomStateWorldConnected = worldConnected;
+            roomStateLabel = rLabel;
+            roomStateHostOnlyControl = hostOnlyControl;
+            roomStateEventSyncEnabled = eventSyncEnabled;
+            roomStateUpvoteQueueEnabled = upvoteQueueEnabled;
+            roomStateEventStartedAtUnix = eventStartedAtUnix;
+            roomStateServerNowUnix = serverNowUnix;
+            roomStatePollLocalTime = Time.time;
+            roomStateBrandingMode = brandingMode;
+            roomStateBrandingVersion = brandingVersion;
+            roomStateBrandingSeq = brandingSeq;
+            roomStateBrandingPinTag = brandingPinTag;
+            roomStateBrandingLayout = brandingLayout;
+            roomStateVenueMode = venueMode;
+            roomStateBrandColorA = brandColorA;
+            roomStateBrandColorB = brandColorB;
+            roomStateBrandColorSurface = brandColorSurface;
+            roomStateBrandingFxPacked = brandingFxPacked;
+            roomStateBrandingExtrasPacked = brandingExtrasPacked;
+            roomStateBrandDropSeq = brandDropSeq;
+            roomStateEventTitle = eventTitle;
+            roomStateEventTicker = eventTicker;
+            roomStateDisplaySeq = displaySeq;
+            roomStateDisplayPinTag = displayPinTag;
+            roomStateVisualizerMode = visualizerMode;
+            roomStateLightshowPreset = lightshowPreset;
+            roomStateStereoMode = stereoMode;
+            roomStateAspectMode = aspectMode;
+            roomStateAmbilightPreset = ambilightPreset;
+            roomStateItemCount = cursor;
+            roomStateItemSlots = slots;
+            roomStateItemDynSlots = dynSlots;
+            roomStateItemSeqs = seqs;
+            roomStateItemTitles = titles;
+            roomStateItemMediaTypes = mTypes;
+            roomStateItemPreferredBackends = backends;
+            roomStateItemHasThumbnails = hasThumbs;
+            roomStateItemHasSubtitles = hasSubs;
+            roomStateItemSubmitters = submitters;
+            roomStateItemPlayNow = playNowFlags;
+            roomStateItemPinTags = pinTags;
+            roomStateItemPitchSemitones = pitchSemitones;
+            roomStateItemPlaybackSpeeds = playbackSpeeds;
+            roomStateItemVocalReduces = vocalReduces;
+            roomStateItemVotes = votes;
+            roomModerationSeq = modSeq;
+            roomModerationPinTag = modPinTag;
+            roomModerationHashMode = modHashMode;
+            roomModerationHashSalt = modHashSalt;
+            roomSpawnProtectionOverride = spawnProt;
+            roomControlBoothLockOverride = boothLock;
+            roomPanicLockdownOverride = panicLock;
+            roomGroupControlMode = groupCtrlMode;
+            roomStaffTokens = rStaff;
+            roomVipTokens = rVip;
+            roomBlockedUsers = rBlocked;
+            roomAdminStaffTokens = rAdminStaff;
+            roomBroadcastSeq = broadcastSeq;
+            roomBroadcastText = broadcastText;
+            roomShutdown = rShutdown;
+            roomShutdownReason = rShutdownReason;
+            roomStateReactionSeq = reactionSeq;
+            roomStateLastReactionKind = lastReactionKind;
+            roomStateCueSeq = cueSeq;
+            roomStateFadeSeconds = fadeSeconds;
+            roomStateLightIntensity = lightIntensity;
+            roomStateLightSpeed = lightSpeed;
+            roomStateShowBpm = showBpm;
+            roomStateFixtureMask = fixtureMask;
+            roomStateBlackoutActive = blackoutActive;
+            roomStateCurtainActive = curtainActive;
+            roomStateScreenBrightness = screenBrightness;
+            roomStateAudioDucking = audioDucking;
+            roomStateCountdownTitle = countdownTitle;
+            roomStateCountdownUntilUnix = countdownUntilUnix;
+            roomStateNextSlot = nextSlot;
+            roomStateProgramMixerEnabled = programMixerEnabled;
+            roomStateTransportSeq = transportSeq;
+            roomStateTransportPaused = transportPaused;
+            roomStateTransportPositionSec = transportPositionSec;
+            roomStateTransportUpdatedAtUnix = transportUpdatedAtUnix;
+            roomStateTransportSeekSeq = transportSeekSeq;
+            roomStateTransportVolume = transportVolume;
+            roomStateTransportPinTag = transportPinTag;
+            _lastRoomStateParsedTime = Time.time;
+
+            ApplyV2MaintenanceAndMetaRevs(root, room, true);
+
+            if (core != null)
+            {
+                core.OnRemoteMaintenanceUpdated();
+                core.HandleRemoteRoomStateUpdated();
+            }
+
+            return true;
+        }
+
+        private void ApplyV2MaintenanceAndMetaRevs(DataDictionary root, int room, bool callerNotifiesCore)
+        {
+            bool prevMaintActive = remoteMaintenanceActive;
+            string prevMaintMsg = remoteMaintenanceMessage != null ? remoteMaintenanceMessage : "";
+            bool nextMaintActive = false;
+            string nextMaintMsg = "";
+
+            DataToken mtTok;
+            if (root.TryGetValue("mt", out mtTok) && mtTok.TokenType == TokenType.DataDictionary)
+            {
+                DataDictionary mt = mtTok.DataDictionary;
+                nextMaintActive = ReadBool(mt, "a", false);
+                if (nextMaintActive)
+                {
+                    nextMaintMsg = VRVideoRules.TrimSyncedTitle(ReadString(mt, "m", ""), 240);
+                }
+            }
+
+            remoteMaintenanceActive = nextMaintActive;
+            remoteMaintenanceMessage = nextMaintMsg;
+
+            bool triggeredConfigFetch = false;
+            DataToken mrTok;
+            if (root.TryGetValue("mr", out mrTok) && mrTok.TokenType == TokenType.DataDictionary)
+            {
+                _roomMetaRevsSeen = true;
+                DataDictionary mr = mrTok.DataDictionary;
+                int nextCfgRev = ReadInt(mr, "cfg", 0, 0, 2147483647);
+                int nextCatRev = ReadInt(mr, "cat", 0, 0, 2147483647);
+                int nextSlRev = ReadInt(mr, "sl", 0, 0, 2147483647);
+                int nextModRev = ReadInt(mr, "mod", 0, 0, 2147483647);
+
+                if (VRVideoRules.ShouldRefreshMetaRevision(remoteConfigLoaded, remoteConfigRevision, nextCfgRev) ||
+                    VRVideoRules.ShouldRefreshMetaRevision(remoteModerationLoaded, remoteModerationRevision, nextModRev))
+                {
+                    FetchConfig();
+                    triggeredConfigFetch = true;
+                }
+                if (VRVideoRules.ShouldRefreshMetaRevision(remoteCatalogLoaded, catalogRevision, nextCatRev))
+                {
+                    FetchCatalog();
+                }
+                if (VRVideoRules.ShouldRefreshMetaRevision(serverListIndexLoaded, serverListsRevision, nextSlRev))
+                {
+                    FetchServerListIndex();
+                }
+            }
+
+            if (prevMaintActive && !nextMaintActive && !triggeredConfigFetch)
+            {
+                FetchConfig();
+            }
+
+            if (_desiredRoomQrId == room)
+            {
+                EnsureRoomQrLoaded(room);
+            }
+
+            if (!callerNotifiesCore && core != null &&
+                (prevMaintActive != nextMaintActive || prevMaintMsg != nextMaintMsg))
+            {
+                core.OnRemoteMaintenanceUpdated();
+            }
+        }
+
         // ---- DataDictionary Helpers ----
 
         private static bool IsSupportedProtocolV1(DataDictionary root)
         {
+            return IsSupportedProtocolV1OrV2(root);
+        }
+
+        private static bool IsSupportedProtocolV1OrV2(DataDictionary root)
+        {
             DataToken protoToken;
             if (root.TryGetValue("protocolVersion", out protoToken) && protoToken.TokenType == TokenType.Double)
             {
-                if ((int)protoToken.Double != 1)
+                int ver = (int)protoToken.Double;
+                if (ver != 1 && ver != VRVideoRules.V2_PROTOCOL_VERSION)
                 {
                     Debug.LogWarning("[VRVideo] Unsupported remote protocolVersion; keeping local state.");
                     return false;

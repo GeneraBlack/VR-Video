@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.0.0] - 2026-12-27
+- **Protocol v2 — Real-Time Dual-Bucket Stream (`a.json` + lossless `a.png` via `VRCAsyncGPUReadback`):**
+  - Adds staggered dual-bucket owner streaming (`GET /api/v2/rooms/{room}/a.json` via `VRCStringDownloader` at `5.10s` + `GET /api/v2/rooms/{room}/a.png` via `VRCImageDownloader` at `+2.55s` offset / `5.25s` cadence) reading pure 24-bit RGB `IHDR/IDAT/IEND`-only PNG packets (12-byte `VRV2` header + FNV-1a-32 checksum, Unity bottom-up pixel order, zero gamma/color-space chunks) via zero-GC preallocated `Color32[]` `VRCAsyncGPUReadback`, strictly yielding/evicting to higher-priority QR (`0`), Branding (`1`), and Cover (`2`) images with automatic 2-strike Channel B failover and seamless v1 `state.json` fallback.
+- **Multi-Player 4-Channel Burst Relay (`VRVideoV2BurstRelay`, `b.json` + `b.png`):**
+  - Adds an isolated `[UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]` child GameObject (`VRVideoV2BurstRelay`) with deterministic Buddy election (lowest `PlayerId != coreOwner` when `playerCount >= 2`) that arms `b.json` (`+1.275s`) and `b.png` (`+3.825s`) and relays burst updates (`<= 4096` chars) to the Room Owner without ever touching `VRVideoPlayerCore` ownership.
+- **Server-Side `V2RoomStreamHub`, Compact Heartbeats & 100% `/api/v1/*` Coexistence (`v2_stream.py`, `main.py`, `models.py`):**
+  - Adds FIFO priority waiter pool (`a.json -> a.png -> b.json -> b.png`, waking strictly 1 armed channel per mutation, `40 ms` coalescing, same-channel replacement, `roomV2LongPollSeconds` default `4.1s`, `MAX_CONCURRENT_V2_STREAMS = 1024`, SSE immunity, telemetry + Prometheus `vrvideo_v2_*` metrics), minimal `28B` JSON / `16x16` PNG idle heartbeats, and 1-shot `/api/v2/bootstrap.json` & `/api/v2/profiles/{slug}/bootstrap.json` while keeping every `/api/v1/*` endpoint 100% unchanged and backwards-compatible.
+- **World Creator API v2 Documentation (`docs/WORLD_CREATOR_API_V2.md`):**
+  - Publishes the complete Protocol v2 specification covering Dual-Bucket endpoints, the lossless `VRV2` 24-bit RGB PNG binary layout, compact VRChat-only JSON schema, Multi-Player Burst Relay architecture, and v1 coexistence guarantees.
+
 ## [2.23.0] - 2026-12-27
 - **Protocol v1 Final — Fast World Sync (Adaptive Short Long-Polling, `metaRevs` & `/api/v1/bootstrap.json`):**
   - Adds Server-Side Adaptive Short Long-Polling on `GET /api/v1/rooms/{room}/state.json` (`roomLongPollSeconds` default `3.8s`, `?wait=0..4.2`, instant 0 ms return on `?peek=true`, first poll, idle gap `> 12s`, or changed `world_state_fp`, 50 ms micro-coalescing, single-waiter protection, graceful shutdown wakeup, and clean telemetry latency subtraction + Prometheus `vrvideo_room_long_poll_*` metrics), accelerating Web-Remote -> World propagation from `~2.8–18s` down to `~0.25–0.5s` typical (`~1.2s` worst-case) for both newly baked and already-uploaded `v1` worlds.

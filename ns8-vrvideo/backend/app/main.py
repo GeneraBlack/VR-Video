@@ -247,6 +247,15 @@ from .transcoder import (
     decide_jellyfin_mobile_strategy,
 )
 from .updater import YtdlpUpdater
+from .v2_stream import (
+    MAX_CONCURRENT_V2_STREAMS,
+    V2_PROTOCOL_VERSION,
+    V2RoomStreamHub,
+    build_v2_heartbeat_payload,
+    build_v2_world_payload,
+    encode_v2_data_png,
+    serialize_v2_json_bytes,
+)
 from .webhooks import DiscordWebhookDispatcher, WebhookError, validate_discord_webhook_url
 
 logger = logging.getLogger(__name__)
@@ -491,7 +500,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.23.0 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v3.0.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -1144,6 +1153,7 @@ class AppRuntime:
         self._long_poll_wakeups: int = 0
         self._long_poll_timeouts: int = 0
         self._long_poll_wait_ms_sum: float = 0.0
+        self.v2_hub: V2RoomStreamHub = V2RoomStreamHub(max_concurrent=MAX_CONCURRENT_V2_STREAMS)
         self._last_rooms_snap_fp: tuple[int, int, int] = (0, 0, 0)
         self._last_hls_snap_count: int = 0
         self._last_resolver_snap_fp: tuple[int, str] = (0, "")
@@ -1341,6 +1351,7 @@ class AppRuntime:
         for ev in list(self._room_long_poll_waiters.values()):
             ev.set()
             woken += 1
+        woken += self.v2_hub.notify_all()
         return woken
 
     def get_long_poll_stats(self) -> dict[str, Any]:
@@ -1540,8 +1551,9 @@ class AppRuntime:
         event_type: str = "state",
         data: dict[str, Any] | None = None,
     ) -> int:
-        # Always wake any waiting VRChat Owner long-poll BEFORE checking SSE subscribers!
+        # Always wake any waiting VRChat Owner long-poll (v1 + v2) BEFORE checking SSE subscribers!
         self.wake_room_long_poll(room_id)
+        self.v2_hub.notify_room(room_id)
         subs = self._sse_room_subscribers.get(room_id)
         if not subs:
             return 0
@@ -1855,6 +1867,7 @@ class AppRuntime:
             snap_kwargs["thumbnail_stats"] = thumb_stats
         snap = self.telemetry.snapshot(**snap_kwargs)
         snap["longPoll"] = self.get_long_poll_stats()
+        snap["v2Stream"] = self.v2_hub.get_stats()
         return snap
 
     def schedule_hls_url_prewarm(
@@ -2245,6 +2258,15 @@ class AppRuntime:
             "# HELP vrvideo_room_long_poll_timeouts_total Total room state long-polls returning unchanged after wait window.",
             "# TYPE vrvideo_room_long_poll_timeouts_total counter",
             f"vrvideo_room_long_poll_timeouts_total {self._long_poll_timeouts}",
+            "# HELP vrvideo_v2_streams_active Currently active waiting API v2 real-time stream connections.",
+            "# TYPE vrvideo_v2_streams_active gauge",
+            f"vrvideo_v2_streams_active {tel['v2Stream']['active']}",
+            "# HELP vrvideo_v2_wakeups_total Total API v2 stream connections woken immediately by a room or global event.",
+            "# TYPE vrvideo_v2_wakeups_total counter",
+            f"vrvideo_v2_wakeups_total {tel['v2Stream']['wakeups']}",
+            "# HELP vrvideo_v2_heartbeats_total Total API v2 stream heartbeat responses returned after idle wait.",
+            "# TYPE vrvideo_v2_heartbeats_total counter",
+            f"vrvideo_v2_heartbeats_total {tel['v2Stream']['heartbeats']}",
         ]
         for grp, lat in tel["latency"].items():
             lines.append(f'vrvideo_request_latency_p50_ms{{group="{grp}"}} {lat["p50Ms"]}')
@@ -2615,6 +2637,7 @@ class AppRuntime:
     async def startup(self) -> None:
         self._sse_shutdown = False
         self._long_poll_shutdown_event = asyncio.Event()
+        self.v2_hub.reset_shutdown()
         self.store.ensure_dir()
         self.updater.ensure_dir()
         if hasattr(self.updater, "sync_site_to_ram_cache"):
@@ -2947,6 +2970,7 @@ class AppRuntime:
         self._sse_shutdown = True
         if self._long_poll_shutdown_event is not None:
             self._long_poll_shutdown_event.set()
+        self.v2_hub.shutdown()
         self.wake_all_room_long_polls()
         for subs in list(self._sse_room_subscribers.values()):
             for q in list(subs):
@@ -5918,6 +5942,7 @@ def create_app(
         profile_default_server_list_id: str = "",
         branding_bundle: dict[str, Any] | None = None,
         moderation_bundle: dict[str, Any] | None = None,
+        protocol_version: int = PROTOCOL_VERSION,
     ) -> Response:
         s = runtime.settings
         rooms_on = s.enableWebRemoteRooms
@@ -5931,7 +5956,10 @@ def create_app(
         cat_obj = runtime.catalog_manager.catalog
         idx_obj = runtime.server_list_manager.index
         cfg_rev = runtime.compute_config_revision()
+        is_v2 = protocol_version == V2_PROTOCOL_VERSION
         fp = (
+            protocol_version,
+            float(s.roomV2LongPollSeconds) if is_v2 else 0.0,
             cfg_rev,
             world_profile_slug,
             notice_override,
@@ -5944,21 +5972,37 @@ def create_app(
             getattr(idx_obj, "updatedAt", ""),
             (runtime.room_manager.config_busy_fingerprint(), int(time.monotonic() // 2)) if rooms_on else (),
         )
+
+        def _build_bootstrap_dict() -> dict[str, Any]:
+            cfg_dump = _build_remote_config_payload(
+                notice_override=notice_override,
+                world_profile_slug=world_profile_slug,
+                profile_default_server_list_id=profile_default_server_list_id,
+                branding_bundle=branding_bundle,
+                moderation_bundle=mod_eff,
+            ).model_dump(mode="json")
+            cat_dump = cat_obj.model_dump(mode="json")
+            idx_dump = idx_obj.model_dump(mode="json")
+            if is_v2:
+                return {
+                    "protocolVersion": V2_PROTOCOL_VERSION,
+                    "v2StreamEnabled": True,
+                    "v2LongPollSeconds": float(s.roomV2LongPollSeconds),
+                    "config": cfg_dump,
+                    "catalog": cat_dump,
+                    "serverListsIndex": idx_dump,
+                }
+            return {
+                "protocolVersion": PROTOCOL_VERSION,
+                "config": cfg_dump,
+                "catalog": cat_dump,
+                "serverListsIndex": idx_dump,
+            }
+
         raw_bytes, gz_bytes, etag, _ = runtime.json_cache.get_or_serialize_with_gzip(
             cache_key,
             fp,
-            lambda: {
-                "protocolVersion": PROTOCOL_VERSION,
-                "config": _build_remote_config_payload(
-                    notice_override=notice_override,
-                    world_profile_slug=world_profile_slug,
-                    profile_default_server_list_id=profile_default_server_list_id,
-                    branding_bundle=branding_bundle,
-                    moderation_bundle=mod_eff,
-                ).model_dump(mode="json"),
-                "catalog": cat_obj.model_dump(mode="json"),
-                "serverListsIndex": idx_obj.model_dump(mode="json"),
-            },
+            _build_bootstrap_dict,
         )
         return _serve_serialized_json(
             request,
@@ -5971,6 +6015,14 @@ def create_app(
     @app.get("/api/v1/bootstrap.json")
     async def get_bootstrap(request: Request) -> Response:
         return _serve_cached_bootstrap(request, cache_key="bootstrap.json")
+
+    @app.get("/api/v2/bootstrap.json")
+    async def get_v2_bootstrap(request: Request) -> Response:
+        return _serve_cached_bootstrap(
+            request,
+            cache_key="v2:bootstrap.json",
+            protocol_version=V2_PROTOCOL_VERSION,
+        )
 
     def _serve_serialized_json(
         request: Request,
@@ -7198,6 +7250,124 @@ def create_app(
             lambda: state,
         )
         return _serve_serialized_json(request, raw_bytes, gz_bytes, etag, cache_control="no-store")
+
+    async def _serve_v2_room_stream(
+        room: int,
+        channel: str,
+        is_png: bool,
+        request: Request,
+        peek: bool,
+        wait: float | None,
+    ) -> Response:
+        if not runtime.settings.enableWebRemoteRooms:
+            return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
+        runtime.sync_room_auto_dj_defaults()
+        try:
+            state = runtime.get_room_state(room, mark_polled=not peek)
+        except RoomNotFoundError as exc:
+            return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        is_heartbeat = False
+        if not peek:
+            world_fp = _compute_world_state_fp(room, state)
+            if wait is not None:
+                effective_wait = float(wait)
+            elif runtime.enable_room_long_poll:
+                effective_wait = float(runtime.settings.roomV2LongPollSeconds)
+            else:
+                effective_wait = 0.0
+
+            outcome = await runtime.v2_hub.wait_for_change(
+                room,
+                channel,
+                world_fp,
+                effective_wait=effective_wait,
+            )
+            if outcome.waited_ms > 0.0:
+                request.scope["_vrvideo_long_poll_wait_ms"] = outcome.waited_ms
+
+            if outcome.held:
+                state = runtime.get_room_state(room, mark_polled=True)
+                fresh_fp = _compute_world_state_fp(room, state)
+                last_delivered_fp = runtime.v2_hub.get_last_world_fp(room)
+                if outcome.woke_by_event or (
+                    not runtime.v2_hub.is_shutting_down and fresh_fp != last_delivered_fp
+                ):
+                    runtime.v2_hub.record_delivered_fp(room, fresh_fp)
+                    is_heartbeat = False
+                else:
+                    runtime.v2_hub.record_heartbeat(room)
+                    is_heartbeat = True
+
+        if is_png:
+            if is_heartbeat:
+                png_bytes = encode_v2_data_png(b"", is_heartbeat=True)
+            else:
+                json_bytes = serialize_v2_json_bytes(build_v2_world_payload(state))
+                try:
+                    png_bytes = encode_v2_data_png(json_bytes, is_heartbeat=False)
+                except ValueError as exc:
+                    return _error_response(500, "INTERNAL_ERROR", str(exc))
+            return Response(
+                content=png_bytes,
+                media_type="image/png",
+                headers={
+                    "Cache-Control": "no-store",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+
+        if is_heartbeat:
+            hb_payload = build_v2_heartbeat_payload(
+                room,
+                int(state.get("revision", 0) or 0),
+                float(state.get("serverNowUnix", 0.0) or 0.0),
+            )
+            raw_json = serialize_v2_json_bytes(hb_payload)
+        else:
+            raw_json = serialize_v2_json_bytes(build_v2_world_payload(state))
+
+        return Response(
+            content=raw_json,
+            media_type="application/json",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/v2/rooms/{room}/a.json")
+    async def get_v2_room_stream_a_json(
+        room: int,
+        request: Request,
+        peek: bool = Query(default=False),
+        wait: float | None = Query(default=None, ge=0.0, le=4.3),
+    ) -> Response:
+        return await _serve_v2_room_stream(room, "a.json", False, request, peek, wait)
+
+    @app.get("/api/v2/rooms/{room}/a.png")
+    async def get_v2_room_stream_a_png(
+        room: int,
+        request: Request,
+        peek: bool = Query(default=False),
+        wait: float | None = Query(default=None, ge=0.0, le=4.3),
+    ) -> Response:
+        return await _serve_v2_room_stream(room, "a.png", True, request, peek, wait)
+
+    @app.get("/api/v2/rooms/{room}/b.json")
+    async def get_v2_room_stream_b_json(
+        room: int,
+        request: Request,
+        peek: bool = Query(default=False),
+        wait: float | None = Query(default=None, ge=0.0, le=4.3),
+    ) -> Response:
+        return await _serve_v2_room_stream(room, "b.json", False, request, peek, wait)
+
+    @app.get("/api/v2/rooms/{room}/b.png")
+    async def get_v2_room_stream_b_png(
+        room: int,
+        request: Request,
+        peek: bool = Query(default=False),
+        wait: float | None = Query(default=None, ge=0.0, le=4.3),
+    ) -> Response:
+        return await _serve_v2_room_stream(room, "b.png", True, request, peek, wait)
 
     @app.get("/api/v1/rooms/{room}/qr.png")
     async def get_room_qr(room: int, request: Request) -> Response:
@@ -13055,6 +13225,31 @@ def create_app(
             profile_default_server_list_id=profile.defaultServerListId,
             branding_bundle=bundle,
             moderation_bundle=mod_bundle,
+        )
+
+    @app.get("/api/v2/profiles/{slug}/bootstrap.json")
+    async def get_v2_world_profile_bootstrap(slug: str, request: Request) -> Response:
+        profile = runtime.profile_manager.get_profile(slug)
+        if profile is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
+        bundle = runtime.profile_manager.get_effective_branding_bundle(
+            profile.slug,
+            runtime.global_branding,
+            global_scene_layer_labels=runtime.settings.defaultSceneLayerLabels,
+        )
+        _, mod_bundle = runtime.profile_manager.get_effective_moderation_bundle(
+            profile.slug,
+            runtime.global_moderation,
+        )
+        return _serve_cached_bootstrap(
+            request,
+            cache_key=f"v2:profile-bootstrap:{profile.slug}",
+            notice_override=profile.notice,
+            world_profile_slug=profile.slug,
+            profile_default_server_list_id=profile.defaultServerListId,
+            branding_bundle=bundle,
+            moderation_bundle=mod_bundle,
+            protocol_version=V2_PROTOCOL_VERSION,
         )
 
     @app.api_route("/api/v1/profiles/{slug}/branding/idle.jpg", methods=["GET", "HEAD"])

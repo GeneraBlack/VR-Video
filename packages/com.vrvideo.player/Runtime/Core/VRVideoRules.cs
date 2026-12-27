@@ -161,6 +161,19 @@ namespace VRVideo
 
         public const int MAX_CUSTOM_SCENE_LAYERS = 8;
 
+        // ---- v3.0.0 API v2 Real-Time Stream & Multi-Player Burst Relay Constants ----
+        public const int V2_PROTOCOL_VERSION = 2;
+        public const int V2_PNG_HEADER_SIZE = 12;
+        public const int V2_PNG_FLAG_HEARTBEAT = 1;
+        public const int V2_PNG_HEADER_VERSION = 1;
+        public const int V2_PNG_DIM_HEARTBEAT = 16;
+        public const int V2_PNG_DIM_SMALL = 64;
+        public const int V2_PNG_DIM_LARGE = 128;
+        public const int V2_PNG_MAX_SMALL_PAYLOAD = 12276;
+        public const int V2_PNG_MAX_PAYLOAD_BYTES = 49140;
+        public const int V2_RELAY_MAX_JSON_CHARS = 4096;
+        public const int V2_IMAGE_FAIL_DISABLE_THRESHOLD = 2;
+
         public static string[] GetDefaultAudioExtensions()
         {
             return new string[]
@@ -3450,6 +3463,313 @@ namespace VRVideo
                 return 0.0f;
             }
             return desiredFadeSeconds;
+        }
+
+        // ---- v3.0.0 API v2 Real-Time Dual-Bucket & Multi-Player Burst Relay Helpers ----
+
+        /// <summary>
+        /// Computes unsigned 32-bit FNV-1a checksum over a byte slice
+        /// (offset=2166136261u, prime=16777619u; empty slice returns 2166136261u).
+        /// Matches Python v2_stream.compute_fnv1a_32 bit-for-bit.
+        /// </summary>
+        public static uint ComputeFnv1a32Bytes(byte[] data, int offset, int length)
+        {
+            uint h = 2166136261u;
+            const uint prime = 16777619u;
+            if (data == null || length <= 0 || offset < 0 || offset >= data.Length)
+            {
+                return h;
+            }
+
+            int end = offset + length;
+            if (end > data.Length)
+            {
+                end = data.Length;
+            }
+
+            for (int i = offset; i < end; i++)
+            {
+                h = (h ^ (uint)data[i]) * prime;
+            }
+            return h;
+        }
+
+        /// <summary>
+        /// Pure UdonSharp 1.x-safe UTF-8 byte decoder supporting 1-, 2-, 3-, and 4-byte
+        /// UTF-8 sequences (including UTF-16 surrogate pairs) without System.Text.Encoding.
+        /// Reuses scratchChars when large enough for minimal GC pressure.
+        /// </summary>
+        public static string DecodeUtf8Bytes(byte[] data, int offset, int length, char[] scratchChars)
+        {
+            if (data == null || length <= 0 || offset < 0 || offset >= data.Length)
+            {
+                return "";
+            }
+
+            int end = offset + length;
+            if (end > data.Length)
+            {
+                end = data.Length;
+            }
+            int actualLen = end - offset;
+            if (actualLen <= 0)
+            {
+                return "";
+            }
+
+            char[] chars = (scratchChars != null && scratchChars.Length >= actualLen)
+                ? scratchChars
+                : new char[actualLen];
+
+            int outIdx = 0;
+            int i = offset;
+            while (i < end)
+            {
+                int b0 = (int)data[i];
+                if (b0 < 0x80)
+                {
+                    chars[outIdx] = (char)b0;
+                    outIdx++;
+                    i++;
+                }
+                else if (b0 >= 0xC2 && b0 <= 0xDF)
+                {
+                    if (i + 1 < end)
+                    {
+                        int b1 = (int)data[i + 1];
+                        if ((b1 & 0xC0) == 0x80)
+                        {
+                            int cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F);
+                            chars[outIdx] = (char)cp;
+                            outIdx++;
+                            i += 2;
+                            continue;
+                        }
+                    }
+                    chars[outIdx] = (char)0xFFFD;
+                    outIdx++;
+                    i++;
+                }
+                else if (b0 >= 0xE0 && b0 <= 0xEF)
+                {
+                    if (i + 2 < end)
+                    {
+                        int b1 = (int)data[i + 1];
+                        int b2 = (int)data[i + 2];
+                        bool validCont = ((b1 & 0xC0) == 0x80) && ((b2 & 0xC0) == 0x80);
+                        bool overlong = (b0 == 0xE0 && b1 < 0xA0);
+                        bool surrogate = (b0 == 0xED && b1 >= 0xA0);
+                        if (validCont && !overlong && !surrogate)
+                        {
+                            int cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F);
+                            chars[outIdx] = (char)cp;
+                            outIdx++;
+                            i += 3;
+                            continue;
+                        }
+                    }
+                    chars[outIdx] = (char)0xFFFD;
+                    outIdx++;
+                    i++;
+                }
+                else if (b0 >= 0xF0 && b0 <= 0xF4)
+                {
+                    if (i + 3 < end)
+                    {
+                        int b1 = (int)data[i + 1];
+                        int b2 = (int)data[i + 2];
+                        int b3 = (int)data[i + 3];
+                        bool validCont = ((b1 & 0xC0) == 0x80) && ((b2 & 0xC0) == 0x80) && ((b3 & 0xC0) == 0x80);
+                        bool overlong = (b0 == 0xF0 && b1 < 0x90);
+                        bool aboveMax = (b0 == 0xF4 && b1 >= 0x90);
+                        if (validCont && !overlong && !aboveMax)
+                        {
+                            int cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+                            int adj = cp - 0x10000;
+                            chars[outIdx] = (char)(0xD800 | (adj >> 10));
+                            outIdx++;
+                            chars[outIdx] = (char)(0xDC00 | (adj & 0x3FF));
+                            outIdx++;
+                            i += 4;
+                            continue;
+                        }
+                    }
+                    chars[outIdx] = (char)0xFFFD;
+                    outIdx++;
+                    i++;
+                }
+                else
+                {
+                    chars[outIdx] = (char)0xFFFD;
+                    outIdx++;
+                    i++;
+                }
+            }
+
+            return new string(chars, 0, outIdx);
+        }
+
+        /// <summary>
+        /// Decodes and FNV-1a-32 validates a VRV2 lossless PNG RGB byte stream extracted
+        /// linearly from Unity bottom-up Color32 pixels.
+        /// Header (12 bytes):
+        ///   [0..3]  "VRV2" (0x56, 0x52, 0x56, 0x32)
+        ///   [4..5]  uint16 LE payloadLen
+        ///   [6]     flags (bit 0 = 1 -> heartbeat fast-exit)
+        ///   [7]     headerVer (1)
+        ///   [8..11] uint32 LE FNV-1a-32 of bytes[12..12+payloadLen]
+        /// </summary>
+        public static bool TryDecodeV2PngPacket(
+            byte[] rgbBytes,
+            int byteCount,
+            char[] scratchChars,
+            out bool isHeartbeat,
+            out string jsonPayload)
+        {
+            isHeartbeat = false;
+            jsonPayload = "";
+
+            if (rgbBytes == null || byteCount < V2_PNG_HEADER_SIZE || byteCount > rgbBytes.Length)
+            {
+                return false;
+            }
+
+            if (rgbBytes[0] != 0x56 || rgbBytes[1] != 0x52 || rgbBytes[2] != 0x56 || rgbBytes[3] != 0x32)
+            {
+                return false;
+            }
+
+            if (rgbBytes[7] != V2_PNG_HEADER_VERSION)
+            {
+                return false;
+            }
+
+            int payloadLen = (int)rgbBytes[4] | ((int)rgbBytes[5] << 8);
+            bool hb = (rgbBytes[6] & V2_PNG_FLAG_HEARTBEAT) != 0;
+
+            if (payloadLen < 0 || payloadLen > V2_PNG_MAX_PAYLOAD_BYTES || V2_PNG_HEADER_SIZE + payloadLen > byteCount)
+            {
+                return false;
+            }
+
+            uint expectedCrc = (uint)rgbBytes[8]
+                | ((uint)rgbBytes[9] << 8)
+                | ((uint)rgbBytes[10] << 16)
+                | ((uint)rgbBytes[11] << 24);
+            uint actualCrc = ComputeFnv1a32Bytes(rgbBytes, V2_PNG_HEADER_SIZE, payloadLen);
+            if (actualCrc != expectedCrc)
+            {
+                return false;
+            }
+
+            if (hb)
+            {
+                isHeartbeat = true;
+                jsonPayload = "";
+                return true;
+            }
+
+            if (payloadLen == 0)
+            {
+                return false;
+            }
+
+            jsonPayload = DecodeUtf8Bytes(rgbBytes, V2_PNG_HEADER_SIZE, payloadLen, scratchChars);
+            return true;
+        }
+
+        /// <summary>
+        /// Deduplicates incoming v2 room states across a.json, a.png, and buddy relay.
+        /// Accepts first load or room switch (including rev == 0); on the same room,
+        /// rejects strictly older revisions (rev &lt; current) and duplicate same-rev snapshots.
+        /// </summary>
+        public static bool ShouldAcceptV2RoomRevision(
+            int currentRoomId,
+            int currentRevision,
+            int incomingRoomId,
+            int incomingRevision)
+        {
+            if (incomingRoomId < 0 || incomingRevision < 0)
+            {
+                return false;
+            }
+            if (currentRoomId < 0 || currentRevision < 0 || incomingRoomId != currentRoomId)
+            {
+                return true;
+            }
+            return incomingRevision > currentRevision;
+        }
+
+        /// <summary>
+        /// Deterministically elects the lowest valid PlayerId != coreOwnerPlayerId when
+        /// playerCount >= 2. Returns -1 for solo instances or invalid inputs.
+        /// </summary>
+        public static int SelectV2BurstBuddyPlayerId(int[] playerIds, int playerCount, int coreOwnerPlayerId)
+        {
+            if (playerIds == null || playerCount < 2 || coreOwnerPlayerId < 0)
+            {
+                return -1;
+            }
+
+            int limit = playerCount < playerIds.Length ? playerCount : playerIds.Length;
+            if (limit < 2)
+            {
+                return -1;
+            }
+
+            int lowestBuddy = -1;
+            for (int i = 0; i < limit; i++)
+            {
+                int pid = playerIds[i];
+                if (pid < 0 || pid == coreOwnerPlayerId)
+                {
+                    continue;
+                }
+                if (lowestBuddy < 0 || pid < lowestBuddy)
+                {
+                    lowestBuddy = pid;
+                }
+            }
+            return lowestBuddy;
+        }
+
+        /// <summary>
+        /// Returns true when API v2 Channel A (a.json) should seamlessly fall back to v1 state.json:
+        /// immediately on HTTP 404 or any error before v2 has ever succeeded, or after 3 consecutive errors.
+        /// </summary>
+        public static bool ShouldFallbackV2ToV1(bool v2Confirmed, int consecutiveErrors, bool isHttp404)
+        {
+            if (isHttp404)
+            {
+                return true;
+            }
+            if (!v2Confirmed && consecutiveErrors >= 1)
+            {
+                return true;
+            }
+            return consecutiveErrors >= 3;
+        }
+
+        /// <summary>
+        /// Returns true when API v2 Channel B (a.png / b.png) should be silently disabled
+        /// after 2 consecutive GPU readback, CRC, or HTTP failures.
+        /// </summary>
+        public static bool ShouldDisableV2ImageStream(int consecutiveErrors)
+        {
+            return consecutiveErrors >= V2_IMAGE_FAIL_DISABLE_THRESHOLD;
+        }
+
+        /// <summary>
+        /// Returns true when a burst buddy payload is non-heartbeat and fits within the
+        /// safe 4096-char UdonSynced manual relay budget.
+        /// </summary>
+        public static bool ShouldRelayV2Payload(bool isHeartbeat, string jsonPayload)
+        {
+            if (isHeartbeat || string.IsNullOrEmpty(jsonPayload))
+            {
+                return false;
+            }
+            return jsonPayload.Length <= V2_RELAY_MAX_JSON_CHARS;
         }
     }
 }

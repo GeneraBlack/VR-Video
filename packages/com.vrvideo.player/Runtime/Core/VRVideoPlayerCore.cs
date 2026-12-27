@@ -194,6 +194,9 @@ namespace VRVideo
         private float _lastLoadUrlTime = -100f;
         private const float VRCHAT_LOAD_COOLDOWN_SECONDS = 5.4f;
         private const float ROOM_POLL_INTERVAL_SECONDS = 5.15f;
+        private const float ROOM_V2_STRING_POLL_INTERVAL_SECONDS = 5.10f;
+        private const float ROOM_V2_IMAGE_POLL_OFFSET_SECONDS = 2.55f;
+        private const float ROOM_V2_IMAGE_POLL_INTERVAL_SECONDS = 5.25f;
         private const float SOFT_SWITCH_FADE_SECONDS = 0.22f;
         private const float SOFT_PAUSE_FADE_SECONDS = 0.18f;
         private int _softSwitchToken = -1;
@@ -241,6 +244,7 @@ namespace VRVideo
 
         // Web-Remote room polling & collision-free auto-assign state (owner-only)
         private bool _roomPollScheduled = false;
+        private bool _roomV2ImagePollScheduled = false;
         private bool _waitingForFreeRoomFromConfig = false;
 
         // Active track cover tracking (prevents stale album art across track switches)
@@ -1842,6 +1846,21 @@ namespace VRVideo
 
             remoteClient.RequestRoomState(_syncedRemoteRoom);
             EnsureRoomPollScheduled();
+            EnsureRoomV2ImagePollScheduled(false);
+        }
+
+        public void _PollRemoteRoomV2Image()
+        {
+            _roomV2ImagePollScheduled = false;
+            if (_syncedRemoteRoom < 0 || remoteClient == null || !remoteClient.enableRemoteService) return;
+            if (!Networking.IsOwner(gameObject)) return;
+            if (!remoteClient.IsV2ImageStreamEnabled()) return;
+
+            if (!remoteClient.HasHigherPriorityImagePending())
+            {
+                remoteClient.RequestRoomV2ImageStream(_syncedRemoteRoom);
+            }
+            EnsureRoomV2ImagePollScheduled(false);
         }
 
         // ---- In-World Room PIN Lock API (Master / Instance Owner Only; PIN Never Leaves VRChat) ----
@@ -2200,6 +2219,7 @@ namespace VRVideo
             {
                 remoteClient.RequestRoomState(_syncedRemoteRoom);
                 EnsureRoomPollScheduled();
+                EnsureRoomV2ImagePollScheduled(true);
             }
 
             if (_skipVoterCount > 0)
@@ -4454,6 +4474,7 @@ namespace VRVideo
                         {
                             remoteClient.RequestRoomState(_syncedRemoteRoom);
                             EnsureRoomPollScheduled();
+                            EnsureRoomV2ImagePollScheduled(true);
                         }
                     }
                     else
@@ -4465,6 +4486,7 @@ namespace VRVideo
             else if (_syncedRemoteRoom >= 0 && Networking.IsOwner(gameObject) && remoteClient != null && remoteClient.enableRemoteService)
             {
                 EnsureRoomPollScheduled();
+                EnsureRoomV2ImagePollScheduled(true);
             }
 
             ApplyIdleBrandingLocally();
@@ -4556,7 +4578,22 @@ namespace VRVideo
         {
             if (_roomPollScheduled || _syncedRemoteRoom < 0) return;
             _roomPollScheduled = true;
-            SendCustomEventDelayedSeconds(nameof(_PollRemoteRoom), ROOM_POLL_INTERVAL_SECONDS);
+            float interval = (remoteClient != null && remoteClient.IsV2StreamActive())
+                ? ROOM_V2_STRING_POLL_INTERVAL_SECONDS
+                : ROOM_POLL_INTERVAL_SECONDS;
+            SendCustomEventDelayedSeconds(nameof(_PollRemoteRoom), interval);
+        }
+
+        private void EnsureRoomV2ImagePollScheduled(bool useInitialOffset)
+        {
+            if (_roomV2ImagePollScheduled || _syncedRemoteRoom < 0) return;
+            if (remoteClient == null || !remoteClient.IsV2ImageStreamEnabled()) return;
+            if (!Networking.IsOwner(gameObject)) return;
+            _roomV2ImagePollScheduled = true;
+            float delay = useInitialOffset
+                ? ROOM_V2_IMAGE_POLL_OFFSET_SECONDS
+                : ROOM_V2_IMAGE_POLL_INTERVAL_SECONDS;
+            SendCustomEventDelayedSeconds(nameof(_PollRemoteRoomV2Image), delay);
         }
 
         private void RefreshActiveTrackMetadata()

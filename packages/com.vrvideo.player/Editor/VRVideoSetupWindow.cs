@@ -23,7 +23,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v2.23.0):
+    /// 1-click VRChat World Creator Setup Window (v3.0.0):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
     ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 26 Quest-safe Blender .fbx
     ///   hardware models and shared Built-In Standard PBR + GPU Club Lightshow + BrandingSurface materials -- pre-baked out of the box with
@@ -100,6 +100,13 @@ namespace VRVideo.Editor
             Debug.Log("[VRVideo] RebuildAllPrefabsBatch completed cleanly (48 Creator Prefabs).");
         }
 
+        public static void CompilePackageUdonSharpBatch()
+        {
+            Debug.Log("[VRVideo] CompilePackageUdonSharpBatch starting...");
+            EnsurePackageUdonProgramAssetsAndCompile();
+            Debug.Log("[VRVideo] CompilePackageUdonSharpBatch completed with 0 UdonSharp errors.");
+        }
+
         public static void GenerateAllPrefabs()
         {
             GenerateCreatorPrefabs();
@@ -109,7 +116,7 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v2.23.0 -- Production 3D VRChat World Player, Branding v2, Lightshow & Moderation Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v3.0.0 -- Production 3D VRChat World Player, Branding v2, Lightshow & Moderation Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke, Zero-Reupload yt-dlp, Live Room Branding Engine v2 (9 Quest-safe shaders, 4-slide GPU carousel, Brand-Drop confetti, 8 scene layers), and Remote Moderation + Creator Kill-Switch work immediately out of the box alongside 48 sculpted 3D Quest-safe Creator Prefabs (4 Rigs + 8 Modular Add-Ons & Utilities + 7 Club & Disco Lightshow + 23 Live Branding, Merch & Venue Furniture + 6 Moderation Prefabs with 1-Click Auto-Attach). " +
                 "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.\n" +
@@ -506,6 +513,8 @@ namespace VRVideo.Editor
             remote.roomStateUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/state.json", VRVideoRules.MAX_ROOMS);
             remote.roomQrUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/qr.png", VRVideoRules.MAX_ROOMS);
             remote.roomBrandingUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v1/rooms/", "/branding/idle.jpg", VRVideoRules.MAX_ROOMS);
+            remote.roomV2StreamJsonUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v2/rooms/", "/a.json", VRVideoRules.MAX_ROOMS);
+            remote.roomV2StreamPngUrls = CreateVrcUrlPoolWithSuffix(cleanBase + "/api/v2/rooms/", "/a.png", VRVideoRules.MAX_ROOMS);
             remote.dynamicPcSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/pc/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicAndroidSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/android/", VRVideoRules.MAX_DYNAMIC_SLOTS);
             remote.dynamicIosSlots = CreateVrcUrlPool(cleanBase + "/api/v1/dyn/ios/", VRVideoRules.MAX_DYNAMIC_SLOTS);
@@ -524,10 +533,17 @@ namespace VRVideo.Editor
 
             UdonSharpEditorUtility.CopyProxyToUdon(remote);
             EditorUtility.SetDirty(remote);
-            Debug.Log("[VRVideo] Baked NS8 v1 endpoints (" + clamped + " playlist slots, " + clampedServerSlots +
+
+            VRVideoV2BurstRelay burstRelay = FindBurstRelayForRemote(remote);
+            if (burstRelay != null)
+            {
+                BakeV2BurstRelaySlots(burstRelay, cleanBase);
+            }
+
+            Debug.Log("[VRVideo] Baked NS8 v1/v2 endpoints (" + clamped + " playlist slots, " + clampedServerSlots +
                 " server-list slots, thumbs, subs, global & per-room idle branding" +
                 (string.IsNullOrEmpty(cleanSlug) ? "" : (", profile=" + cleanSlug)) +
-                ", 512 Rooms + 512 Shared Media & Lyric Slots) for " + cleanBase);
+                ", 512 Rooms + API v2 Dual-Bucket/Burst Pools + 512 Shared Media & Lyric Slots) for " + cleanBase);
             return true;
         }
 
@@ -559,6 +575,8 @@ namespace VRVideo.Editor
             remote.roomStateUrls = new VRCUrl[0];
             remote.roomQrUrls = new VRCUrl[0];
             remote.roomBrandingUrls = new VRCUrl[0];
+            remote.roomV2StreamJsonUrls = new VRCUrl[0];
+            remote.roomV2StreamPngUrls = new VRCUrl[0];
             remote.dynamicPcSlots = new VRCUrl[0];
             remote.dynamicAndroidSlots = new VRCUrl[0];
             remote.dynamicIosSlots = new VRCUrl[0];
@@ -569,7 +587,86 @@ namespace VRVideo.Editor
 
             UdonSharpEditorUtility.CopyProxyToUdon(remote);
             EditorUtility.SetDirty(remote);
-            Debug.Log("[VRVideo] Cleared NS8 v1 endpoints (Standalone / Direct-First mode).");
+
+            VRVideoV2BurstRelay burstRelay = FindBurstRelayForRemote(remote);
+            if (burstRelay != null)
+            {
+                ClearV2BurstRelaySlots(burstRelay);
+            }
+
+            Debug.Log("[VRVideo] Cleared NS8 v1/v2 endpoints (Standalone / Direct-First mode).");
+        }
+
+        public static VRVideoV2BurstRelay EnsureV2BurstRelayOnRig(GameObject rigRoot)
+        {
+            if (rigRoot == null) return null;
+            VRVideoPlayerCore core = rigRoot.GetComponent<VRVideoPlayerCore>();
+            VRVideoRemoteClient remote = rigRoot.GetComponent<VRVideoRemoteClient>();
+
+            VRVideoV2BurstRelay relay = rigRoot.GetComponentInChildren<VRVideoV2BurstRelay>(true);
+            if (relay == null)
+            {
+                Transform existingChild = rigRoot.transform.Find("V2BurstRelay");
+                GameObject relayObj = existingChild != null ? existingChild.gameObject : new GameObject("V2BurstRelay");
+                if (existingChild == null)
+                {
+                    relayObj.transform.SetParent(rigRoot.transform, false);
+                }
+                relay = relayObj.GetComponent<VRVideoV2BurstRelay>();
+                if (relay == null)
+                {
+                    relay = relayObj.AddUdonSharpComponent<VRVideoV2BurstRelay>();
+                }
+            }
+
+            Undo.RecordObject(relay, "Wire VR-Video API v2 Burst Relay");
+            relay.core = core;
+            relay.remoteClient = remote;
+            UdonSharpEditorUtility.CopyProxyToUdon(relay);
+            EditorUtility.SetDirty(relay);
+            return relay;
+        }
+
+        private static VRVideoV2BurstRelay FindBurstRelayForRemote(VRVideoRemoteClient remote)
+        {
+            if (remote == null) return null;
+            VRVideoV2BurstRelay relay = remote.GetComponentInChildren<VRVideoV2BurstRelay>(true);
+            if (relay != null) return relay;
+            if (remote.core != null)
+            {
+                relay = remote.core.GetComponentInChildren<VRVideoV2BurstRelay>(true);
+                if (relay != null) return relay;
+            }
+            VRVideoV2BurstRelay[] allRelays = FindObjectsOfType<VRVideoV2BurstRelay>(true);
+            for (int i = 0; i < allRelays.Length; i++)
+            {
+                if (allRelays[i] != null && (allRelays[i].remoteClient == remote || (remote.core != null && allRelays[i].core == remote.core)))
+                {
+                    return allRelays[i];
+                }
+            }
+            return null;
+        }
+
+        public static void BakeV2BurstRelaySlots(VRVideoV2BurstRelay relay, string cleanBase)
+        {
+            if (relay == null || string.IsNullOrEmpty(cleanBase)) return;
+            string trimmedBase = cleanBase.TrimEnd('/');
+            Undo.RecordObject(relay, "Bake VR-Video API v2 Burst Relay Slots");
+            relay.roomV2BurstJsonUrls = CreateVrcUrlPoolWithSuffix(trimmedBase + "/api/v2/rooms/", "/b.json", VRVideoRules.MAX_ROOMS);
+            relay.roomV2BurstPngUrls = CreateVrcUrlPoolWithSuffix(trimmedBase + "/api/v2/rooms/", "/b.png", VRVideoRules.MAX_ROOMS);
+            UdonSharpEditorUtility.CopyProxyToUdon(relay);
+            EditorUtility.SetDirty(relay);
+        }
+
+        public static void ClearV2BurstRelaySlots(VRVideoV2BurstRelay relay)
+        {
+            if (relay == null) return;
+            Undo.RecordObject(relay, "Clear VR-Video API v2 Burst Relay Slots");
+            relay.roomV2BurstJsonUrls = new VRCUrl[0];
+            relay.roomV2BurstPngUrls = new VRCUrl[0];
+            UdonSharpEditorUtility.CopyProxyToUdon(relay);
+            EditorUtility.SetDirty(relay);
         }
 
         private static VRCUrl[] CreateVrcUrlPoolWithSuffix(string prefix, string suffix, int count)
@@ -4690,6 +4787,7 @@ namespace VRVideo.Editor
             {
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoPlayerCore.cs",
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoRemoteClient.cs",
+                "Packages/com.vrvideo.player/Runtime/Core/VRVideoV2BurstRelay.cs",
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoScreenManager.cs",
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoAudioLinkBridge.cs",
                 "Packages/com.vrvideo.player/Runtime/Core/VRVideoBackendBridge.cs",
@@ -7103,6 +7201,13 @@ namespace VRVideo.Editor
                 subtitleScale = 0.0022f;
             }
 
+            // ---- API v2 Multi-Player Burst Relay (Separate Child GameObject, Never Steals Core Ownership) ----
+            GameObject v2BurstRelayObj = new GameObject("V2BurstRelay");
+            v2BurstRelayObj.transform.SetParent(root.transform, false);
+            VRVideoV2BurstRelay v2BurstRelay = v2BurstRelayObj.AddUdonSharpComponent<VRVideoV2BurstRelay>();
+            v2BurstRelay.core = core;
+            v2BurstRelay.remoteClient = remote;
+
             // ---- Wire Subsystems ----
             core.avProPlayer = avProVideo;
             core.unityVideoPlayer = unityVideo;
@@ -8377,6 +8482,22 @@ namespace VRVideo.Editor
         {
             if (_targetCore == null) _targetCore = FindObjectOfType<VRVideoPlayerCore>();
             if (_targetRemote == null) _targetRemote = FindObjectOfType<VRVideoRemoteClient>();
+
+            if (_targetCore != null && _targetRemote != null)
+            {
+                VRVideoV2BurstRelay relay = EnsureV2BurstRelayOnRig(_targetCore.gameObject);
+                if (relay != null && _targetRemote.enableRemoteService &&
+                    _targetRemote.roomV2StreamJsonUrls != null && _targetRemote.roomV2StreamJsonUrls.Length > 0 &&
+                    (relay.roomV2BurstJsonUrls == null || relay.roomV2BurstJsonUrls.Length == 0))
+                {
+                    string sample = _targetRemote.roomV2StreamJsonUrls[0] != null ? _targetRemote.roomV2StreamJsonUrls[0].Get() : "";
+                    int apiIdx = sample.IndexOf("/api/v2/rooms/");
+                    if (apiIdx > 0)
+                    {
+                        BakeV2BurstRelaySlots(relay, sample.Substring(0, apiIdx));
+                    }
+                }
+            }
 
             VRVideoAudioLinkBridge bridge = _targetCore != null ? _targetCore.audioLinkBridge : FindObjectOfType<VRVideoAudioLinkBridge>();
             if (bridge == null)

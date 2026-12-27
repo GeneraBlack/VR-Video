@@ -425,6 +425,7 @@ class ServerSettings(BaseModel):
     enablePublicSearch: bool = True
     enableWebRemoteRooms: bool = True
     roomLongPollSeconds: float = Field(default=3.8, ge=0.0, le=4.2)
+    roomV2LongPollSeconds: float = Field(default=4.1, ge=0.0, le=4.3)
     requirePinForHostControls: bool = False
     enableAudienceReactions: bool = True
     enableRoomBranding: bool = True
