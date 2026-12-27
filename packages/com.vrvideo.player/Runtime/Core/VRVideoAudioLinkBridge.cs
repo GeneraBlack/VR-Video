@@ -50,12 +50,17 @@ namespace VRVideo
         private int _activeBackend = VRVideoRules.BACKEND_AVPRO;
         private float _fadeGain = 1.0f;
         private float _targetFadeGain = 1.0f;
+        private float _activeFadeDuration = 0.6f;
         private float _zoneVolumeMultiplier = 1.0f;
         private bool _isFading = false;
         private bool _hostDucking = false;
         private float _duckGain = 1.0f;
         private float _targetDuckGain = 1.0f;
         private bool _isDuckFading = false;
+        private float _smoothedVolume = 0.7f;
+        private float _targetVolume = 0.7f;
+        private float _volumeFadeDuration = 0.25f;
+        private bool _isVolumeFading = false;
 
         private void Start()
         {
@@ -63,6 +68,9 @@ namespace VRVideo
             {
                 _activeSource = ResolveSourceForBackend(_activeBackend);
             }
+            _smoothedVolume = VRVideoRules.ClampVolume(volume);
+            _targetVolume = _smoothedVolume;
+            _activeFadeDuration = audioFadeDurationSeconds;
             ApplyVolume();
             ApplySpatialAudio();
             SyncAudioLinkSource();
@@ -70,14 +78,14 @@ namespace VRVideo
 
         private void Update()
         {
-            if (!_isFading && !_isDuckFading)
+            if (!_isFading && !_isDuckFading && !_isVolumeFading)
             {
                 return;
             }
 
             if (_isFading)
             {
-                _fadeGain = VRVideoRules.ComputeFadeGain(_fadeGain, _targetFadeGain, Time.deltaTime, audioFadeDurationSeconds);
+                _fadeGain = VRVideoRules.ComputeFadeGain(_fadeGain, _targetFadeGain, Time.deltaTime, _activeFadeDuration);
                 if (Mathf.Abs(_fadeGain - _targetFadeGain) <= 0.0005f)
                 {
                     _fadeGain = _targetFadeGain;
@@ -92,6 +100,16 @@ namespace VRVideo
                 {
                     _duckGain = _targetDuckGain;
                     _isDuckFading = false;
+                }
+            }
+
+            if (_isVolumeFading)
+            {
+                _smoothedVolume = VRVideoRules.ComputeFadeGain(_smoothedVolume, _targetVolume, Time.deltaTime, _volumeFadeDuration);
+                if (Mathf.Abs(_smoothedVolume - _targetVolume) <= 0.0005f)
+                {
+                    _smoothedVolume = _targetVolume;
+                    _isVolumeFading = false;
                 }
             }
 
@@ -135,8 +153,28 @@ namespace VRVideo
 
         public void SetVolume(float newVolume)
         {
-            volume = VRVideoRules.ClampVolume(newVolume);
+            float clamped = VRVideoRules.ClampVolume(newVolume);
+            volume = clamped;
+            _smoothedVolume = clamped;
+            _targetVolume = clamped;
+            _isVolumeFading = false;
             ApplyVolume();
+        }
+
+        public void SetVolumeSmooth(float newVolume, float durationSeconds)
+        {
+            float clamped = VRVideoRules.ClampVolume(newVolume);
+            volume = clamped;
+            _targetVolume = clamped;
+            if (durationSeconds <= 0.01f || Mathf.Approximately(_smoothedVolume, clamped))
+            {
+                _smoothedVolume = clamped;
+                _isVolumeFading = false;
+                ApplyVolume();
+                return;
+            }
+            _volumeFadeDuration = durationSeconds;
+            _isVolumeFading = true;
         }
 
         public void SetMuted(bool muted)
@@ -170,7 +208,13 @@ namespace VRVideo
 
         public void TriggerFadeIn()
         {
-            if (audioFadeDurationSeconds <= 0.001f)
+            TriggerFadeInWithDuration(audioFadeDurationSeconds);
+        }
+
+        public void TriggerFadeInWithDuration(float durationSeconds)
+        {
+            _activeFadeDuration = durationSeconds;
+            if (durationSeconds <= 0.001f)
             {
                 _fadeGain = 1.0f;
                 _targetFadeGain = 1.0f;
@@ -187,7 +231,13 @@ namespace VRVideo
 
         public void TriggerFadeOut()
         {
-            if (audioFadeDurationSeconds <= 0.001f)
+            TriggerFadeOutWithDuration(audioFadeDurationSeconds);
+        }
+
+        public void TriggerFadeOutWithDuration(float durationSeconds)
+        {
+            _activeFadeDuration = durationSeconds;
+            if (durationSeconds <= 0.001f)
             {
                 _fadeGain = 0.0f;
                 _targetFadeGain = 0.0f;
@@ -244,7 +294,7 @@ namespace VRVideo
 
         private void ApplyVolume()
         {
-            float effective = isMuted ? 0f : VRVideoRules.ClampVolume(volume * _zoneVolumeMultiplier * _fadeGain * _duckGain);
+            float effective = isMuted ? 0f : VRVideoRules.ClampVolume(_smoothedVolume * _zoneVolumeMultiplier * _fadeGain * _duckGain);
 
             if (unityVideoAudioSource != null)
             {

@@ -1320,8 +1320,12 @@ class TelemetryMiddleware:
             elapsed_ms = first_byte_ms if (is_stream_group or is_sse) and first_byte_recorded else (
                 (time.monotonic() - start_mono) * 1000.0
             )
-            self.telemetry.record_request(group, status_code, elapsed_ms)
+            long_poll_wait_ms = float(scope.get("_vrvideo_long_poll_wait_ms") or 0.0)
+            effective_elapsed_ms = (
+                max(0.1, elapsed_ms - long_poll_wait_ms) if long_poll_wait_ms > 0.0 else elapsed_ms
+            )
+            self.telemetry.record_request(group, status_code, effective_elapsed_ms)
             if status_code >= 500:
-                logger.warning("HTTP %d %s %s (%.1fms)", status_code, method, path, elapsed_ms)
-            elif not is_sse and not is_stream_group and elapsed_ms >= SLOW_REQUEST_LOG_THRESHOLD_MS:
-                logger.info("Slow HTTP %d %s %s (%.1fms)", status_code, method, path, elapsed_ms)
+                logger.warning("HTTP %d %s %s (%.1fms)", status_code, method, path, effective_elapsed_ms)
+            elif not is_sse and not is_stream_group and effective_elapsed_ms >= SLOW_REQUEST_LOG_THRESHOLD_MS:
+                logger.info("Slow HTTP %d %s %s (%.1fms)", status_code, method, path, effective_elapsed_ms)

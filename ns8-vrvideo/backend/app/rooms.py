@@ -4594,6 +4594,7 @@ class RoomManager:
         global_reactions_enabled: bool = True,
         active_listeners: int = 0,
         scene_layer_labels: list[str] | None = None,
+        meta_revs: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """Return Protocol v1 `room_state.schema.json` payload for the given room."""
         rid = self.validate_room_id(room_id)
@@ -4856,8 +4857,46 @@ class RoomManager:
             "eventStartedAtUnix": event_started_unix,
             "serverNow": server_now_iso,
             "serverNowUnix": wall_now,
+            "metaRevs": {
+                "configRev": int((meta_revs or {}).get("configRev", 0) or 0),
+                "catalogRev": int((meta_revs or {}).get("catalogRev", 0) or 0),
+                "serverListsRev": int((meta_revs or {}).get("serverListsRev", 0) or 0),
+                "moderationRev": int((meta_revs or {}).get("moderationRev", 0) or 0),
+            },
             "items": [t.to_state_item() for t in ordered],
         }
+
+    def get_rooms_nearing_end(self, *, lead_seconds: float = 25.0) -> list[tuple[int, int]]:
+        """Return `(room_id, active_seq)` for active connected VOD rooms nearing track end with a next item."""
+        now = self._clock()
+        wall_now = float(self._wall_clock())
+        lead = max(5.0, float(lead_seconds))
+        results: list[tuple[int, int]] = []
+        for rid, room in self._rooms.items():
+            if not room.has_activity or not room.slots:
+                continue
+            if not (room.ever_polled and (now - room.last_poll_mono) < DEFAULT_ACTIVE_POLL_WINDOW_SECONDS):
+                continue
+            if room.transport_paused:
+                continue
+            ordered = self._sync_ordered_seqs(room)
+            if len(ordered) < 2:
+                continue
+            active = ordered[0]
+            if active.media_type == "live" or active.duration <= 5.0:
+                continue
+            est_pos: float | None = None
+            if room.transport_updated_at_unix > 0.0:
+                elapsed = max(0.0, wall_now - room.transport_updated_at_unix)
+                est_pos = max(0.0, float(room.transport_position_sec) + elapsed)
+            elif room.event_sync_enabled and room.event_started_at_epoch > 0.0:
+                est_pos = max(0.0, wall_now - room.event_started_at_epoch)
+            if est_pos is None:
+                continue
+            remaining = float(active.duration) - est_pos
+            if 0.0 < remaining <= lead:
+                results.append((rid, active.seq))
+        return results
 
     def is_room_busy(
         self,

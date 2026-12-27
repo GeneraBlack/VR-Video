@@ -268,7 +268,7 @@ namespace VRVideoCore.Tests
             Assert.Contains("SeekSecondsInternal(targetSec);", roomUpdateBody);
             Assert.Contains("VRVideoRules.ClampTransportVolume(remoteClient.roomStateTransportVolume)", roomUpdateBody);
             Assert.Contains("Mathf.Abs(remoteVol - _lastAppliedTransportVolume) > 0.005f", roomUpdateBody);
-            Assert.Contains("audioLinkBridge.SetVolume(remoteVol);", roomUpdateBody);
+            Assert.Contains("audioLinkBridge.SetVolumeSmooth(remoteVol,", roomUpdateBody);
 
             // 3. Room-switch reset paths reset _lastHandledTransportSeq & _lastHandledTransportSeekSeq
             int assignIdx = playerCore.IndexOf("private void AssignFreeRemoteRoomAsOwner()", StringComparison.Ordinal);

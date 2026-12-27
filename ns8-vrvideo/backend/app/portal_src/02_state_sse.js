@@ -261,6 +261,7 @@ var studioPaletteChips = document.getElementById("studioPaletteChips");
 var studioEventTitleInput = document.getElementById("studioEventTitleInput");
 var studioEventTickerInput = document.getElementById("studioEventTickerInput");
 var studioSaveThemeBtn = document.getElementById("studioSaveThemeBtn");
+var studioLiveSyncToggle = document.getElementById("studioLiveSyncToggle");
 var studioApplyAtlasBtn = document.getElementById("studioApplyAtlasBtn");
 var studioLiveActionsBar = document.getElementById("studioLiveActionsBar");
 var studioBrandDropKindSelect = document.getElementById("studioBrandDropKindSelect");

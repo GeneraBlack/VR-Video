@@ -3397,5 +3397,59 @@ namespace VRVideo
             if (attemptNumber == 4) return 40.0f;
             return 60.0f;
         }
+
+        public static bool ShouldRefreshMetaRevision(bool alreadyLoaded, int localRev, int remoteRev)
+        {
+            if (remoteRev <= 0)
+            {
+                return false;
+            }
+            return !alreadyLoaded || localRev != remoteRev;
+        }
+
+        public static bool ShouldSkipPeriodicMetaPoll(
+            bool hasActiveRoom,
+            float timeSinceLastRoomState,
+            float maxFreshWindowSeconds)
+        {
+            if (!hasActiveRoom || maxFreshWindowSeconds <= 0.0f)
+            {
+                return false;
+            }
+            return timeSinceLastRoomState >= 0.0f && timeSinceLastRoomState <= maxFreshWindowSeconds;
+        }
+
+        public static float ComputeSmoothDampFactor(float deltaTime, float fadeSeconds)
+        {
+            if (fadeSeconds <= 0.01f)
+            {
+                return 1.0f;
+            }
+            if (deltaTime <= 0.0f)
+            {
+                return 0.0f;
+            }
+            double k = 4.5 / (double)fadeSeconds;
+            double factor = 1.0 - Math.Exp(-(double)deltaTime * k);
+            if (factor < 0.0) return 0.0f;
+            if (factor > 1.0) return 1.0f;
+            return (float)factor;
+        }
+
+        public static float ComputeSoftSwitchDelaySeconds(
+            bool isCurrentlyPlaying,
+            float loadCooldownRemaining,
+            float desiredFadeSeconds)
+        {
+            if (!isCurrentlyPlaying || desiredFadeSeconds <= 0.01f)
+            {
+                return 0.0f;
+            }
+            if (loadCooldownRemaining >= desiredFadeSeconds)
+            {
+                return 0.0f;
+            }
+            return desiredFadeSeconds;
+        }
     }
 }

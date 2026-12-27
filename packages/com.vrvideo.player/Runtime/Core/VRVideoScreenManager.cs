@@ -107,12 +107,14 @@ namespace VRVideo
         private float _gamma = 1.0f;
         private int _visualizerMode = 0;
 
-        // Curtain-bridge overlay & show-design dimmer state (v2.13.0)
+        // Curtain-bridge overlay & show-design dimmer state (v2.13.0 / smoothed v2.23.0)
         private float _currentCurtainMix = 0f;
         private float _targetCurtainMix = 0f;
         private float _curtainFadeSpeed = 1.6667f;
         private bool _curtainActive = false;
         private float _showBrightnessMultiplier = 1.0f;
+        private float _targetShowBrightnessMultiplier = 1.0f;
+        private float _showBrightnessFadeSpeed = 1.25f;
 
         private int _propMainTex;
         private int _propMainTexST;
@@ -344,13 +346,25 @@ namespace VRVideo
 
         public void SetShowBrightnessMultiplier(float mult)
         {
+            SetShowBrightnessMultiplierSmooth(mult, 0.8f);
+        }
+
+        public void SetShowBrightnessMultiplierSmooth(float mult, float fadeSeconds)
+        {
             EnsureInitialized();
             float clamped = VRVideoRules.ClampScreenDimmer(mult);
-            if (!Mathf.Approximately(_showBrightnessMultiplier, clamped))
+            _targetShowBrightnessMultiplier = clamped;
+            float clampedFade = VRVideoRules.ClampFadeSeconds(fadeSeconds);
+            if (clampedFade <= 0.01f)
             {
                 _showBrightnessMultiplier = clamped;
-                _dirty = true;
+                _showBrightnessFadeSpeed = 100.0f;
             }
+            else
+            {
+                _showBrightnessFadeSpeed = 1.0f / clampedFade;
+            }
+            _dirty = true;
         }
 
         public float GetShowBrightnessMultiplier()
@@ -493,6 +507,19 @@ namespace VRVideo
                 if (Mathf.Abs(_currentCurtainMix - _targetCurtainMix) <= 0.001f)
                 {
                     _currentCurtainMix = _targetCurtainMix;
+                }
+                _dirty = true;
+            }
+
+            if (!Mathf.Approximately(_showBrightnessMultiplier, _targetShowBrightnessMultiplier))
+            {
+                _showBrightnessMultiplier = Mathf.MoveTowards(
+                    _showBrightnessMultiplier,
+                    _targetShowBrightnessMultiplier,
+                    Time.deltaTime * _showBrightnessFadeSpeed);
+                if (Mathf.Abs(_showBrightnessMultiplier - _targetShowBrightnessMultiplier) <= 0.001f)
+                {
+                    _showBrightnessMultiplier = _targetShowBrightnessMultiplier;
                 }
                 _dirty = true;
             }

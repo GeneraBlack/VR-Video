@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.23.0] - 2026-12-27
+- **Protocol v1 Final — Fast World Sync (Adaptive Short Long-Polling, `metaRevs` & `/api/v1/bootstrap.json`):**
+  - Adds Server-Side Adaptive Short Long-Polling on `GET /api/v1/rooms/{room}/state.json` (`roomLongPollSeconds` default `3.8s`, `?wait=0..4.2`, instant 0 ms return on `?peek=true`, first poll, idle gap `> 12s`, or changed `world_state_fp`, 50 ms micro-coalescing, single-waiter protection, graceful shutdown wakeup, and clean telemetry latency subtraction + Prometheus `vrvideo_room_long_poll_*` metrics), accelerating Web-Remote -> World propagation from `~2.8–18s` down to `~0.25–0.5s` typical (`~1.2s` worst-case) for both newly baked and already-uploaded `v1` worlds.
+  - Embeds compact `metaRevs` (`configRev`, `catalogRev`, `serverListsRev`, `moderationRev`) inside `state.json` and `configRev` inside `config.json` so active rooms skip blind `45s`/`300s` background poll interruptions and fetch metadata only on genuine revision changes; tightens `VRVideoPlayerCore` room poll cadence to `5.15s` (`STRING_DOWNLOAD_INTERVAL = 5.1f`).
+  - Adds additive 1-shot fast-join endpoints `GET /api/v1/bootstrap.json` and `GET /api/v1/profiles/{slug}/bootstrap.json` (combining `config` + `catalog` + `serverListsIndex` in 1 gzip/ETag request, ~3.6 KB) baked automatically into `VRVideoRemoteClient.bootstrapUrl` with automatic fallback to individual v1 endpoints on older servers.
+- **Smooth World & Stream Transitions (`VRVideoVenueThemeDriver.cs`, `VRVideoScreenManager.cs`, `VRVideoClubLightshowDriver.cs`, `VRVideoAudioLinkBridge.cs`, `VRVideoPlayerCore.cs`):**
+  - Adds frame-rate-independent smooth interpolation (`defaultThemeFadeSeconds = 0.85s` / synced show fade) across Brand Colors A/B/Surface, Room Lights, Cinema Dimmer, Neon Intensity, Fog Density/Color, and Ambilight with `0%` idle CPU after convergence and `30 Hz` MPB throttling on Quest/Android.
+  - Smooths `VRVideoScreenManager` show dimmer (`SetShowBrightnessMultiplierSmooth`), `VRVideoClubLightshowDriver` moving-head preset transitions (`Quaternion.Slerp`), and `VRVideoAudioLinkBridge` remote volume (`SetVolumeSmooth`).
+  - Fixes track-switch and pause fade-outs in `VRVideoPlayerCore` (`_ExecuteSoftSwitchLoad` / `_ExecuteSoftPause`) so `0.22s` audio fade-out + fast curtain close (`0.25s`) complete before stopping/pausing the backend, followed by smooth curtain open (`0.45s`) and audio fade-in (`0.35s`).
+- **2-Segment HLS Live-Edge Prefetch, Pre-End Prewarm & Web-Remote Live-Sync (`main.py`, `rooms.py`, `portal_src/*`):**
+  - Immediately prefetches HLS manifests + up to 2 live-edge/start segments into RAM on `playNow` and proactively re-warms the next queued VOD track ~25 s before track end (`get_rooms_nearing_end()`).
+  - Adds a 5-language **Live-Sync** toggle (`#studioLiveSyncToggle`, 120–300 ms debounce + in-flight coalescing) to the Web-Remote Branding Studio plus debounced live volume dragging and duplicate-tap seek coalescing.
+- **Frozen Protocol v1 World Creator Documentation (`docs/WORLD_CREATOR_API_V1.md`, `protocol/v1/`):**
+  - Publishes the complete, frozen World Creator API v1 Reference covering all baked `VRCUrl` endpoints, REST/SSE APIs, `2048x2048` Atlas UVs, `brandingFxPacked`/`brandingExtrasPacked`/`fixtureMask` bitfields, PIN-Tag & Privacy Moderation Hash specs, all 16 `OnVRVideo*` UdonSharp Creator Event-API callbacks, custom shader uniforms, and `bootstrap.schema.json`.
+
 ## [2.22.1] - 2026-12-27
 - **720x Faster Live HLS Proxy & Broadcast DVR Support (`hls_proxy.py`, `main.py`):**
   - Eliminates an $O(N^2)$ event-loop stall inside `HlsProxyStore.register()` (replacing per-line full-store sweeps with $O(1)$ amortized head pruning + 15 s periodic sweep and `RLock` snapshot thread-safety) and protects active playlist tokens from segment-flood eviction.

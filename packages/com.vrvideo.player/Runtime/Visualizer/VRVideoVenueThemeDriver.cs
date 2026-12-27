@@ -108,6 +108,10 @@ namespace VRVideo
         public float welcomeToastDuration = 5.0f;
         public bool showWelcomeOnJoin = true;
 
+        [Header("v2.23.0 Smooth Transition Tuning")]
+        [Tooltip("Default transition duration in seconds when colors, lights, neon, or fog change live.")]
+        public float defaultThemeFadeSeconds = 0.85f;
+
         // ---- Internal State ----
         private MaterialPropertyBlock _mpb;
         private bool _initialized = false;
@@ -172,6 +176,22 @@ namespace VRVideo
         private Color _baseFogColor = Color.black;
         private float _baseFogDensity = 0.01f;
 
+        private bool _hasAppliedThemeOnce = false;
+        private bool _themeTransitionActive = false;
+        private float _themeTransitionSeconds = 0.85f;
+        private float _nextThemeLerpWriteTime = 0f;
+        private Color _targetColorA = new Color(0.0f, 0.90f, 1.0f, 1.0f);
+        private Color _targetColorB = new Color(1.0f, 0.12f, 0.68f, 1.0f);
+        private Color _targetSurfaceColor = new Color(0.05f, 0.06f, 0.11f, 1.0f);
+        private float _targetRoomBrightness = 1.0f;
+        private float _targetNeonIntensity = 1.0f;
+        private bool _currentFogEnabled = false;
+        private Color _currentFogColor = Color.black;
+        private float _currentFogDensity = 0.01f;
+        private bool _targetFogEnabled = false;
+        private Color _targetFogColor = Color.black;
+        private float _targetFogDensity = 0.01f;
+
         private bool _holoAnimActive = false;
         private bool _goboAnimActive = false;
         private bool _welcomeToastActive = false;
@@ -197,14 +217,19 @@ namespace VRVideo
 
         private void Update()
         {
-            // Fast-exit when no ticker, holo, gobo, or welcome toast animation is active (0 idle CPU cost!)
-            if (!_tickerScrollActive && !_holoAnimActive && !_goboAnimActive && !_welcomeToastActive)
+            // Fast-exit when no ticker, holo, gobo, welcome toast, or smooth theme transition is active (0 idle CPU cost!)
+            if (!_tickerScrollActive && !_holoAnimActive && !_goboAnimActive && !_welcomeToastActive && !_themeTransitionActive)
             {
                 return;
             }
 
             float dt = Time.deltaTime;
             float now = Time.time;
+
+            if (_themeTransitionActive)
+            {
+                StepThemeTransition(dt, now);
+            }
 
             if (_tickerScrollActive && _tickerFrameCount > 0 && now >= _nextTickerStepTime)
             {
@@ -517,6 +542,12 @@ namespace VRVideo
                 _baseFogEnabled = RenderSettings.fog;
                 _baseFogColor = RenderSettings.fogColor;
                 _baseFogDensity = RenderSettings.fogDensity;
+                _currentFogEnabled = _baseFogEnabled;
+                _currentFogColor = _baseFogColor;
+                _currentFogDensity = _baseFogDensity;
+                _targetFogEnabled = _baseFogEnabled;
+                _targetFogColor = _baseFogColor;
+                _targetFogDensity = _baseFogDensity;
                 _capturedFogBaseline = true;
             }
 
@@ -686,18 +717,28 @@ namespace VRVideo
                 ? syncedTicker
                 : (defaultEventTicker != null ? defaultEventTicker : "");
 
+            bool targetFogEnabled = _baseFogEnabled;
+            Color targetFogColor = _baseFogColor;
+            float targetFogDensity = _baseFogDensity;
+            if (syncFogAtmosphere && _capturedFogBaseline)
+            {
+                if (fogDensityPct < VRVideoRules.BRANDING_PCT_INHERIT)
+                {
+                    float maxFog = maxFogDensity > 0.001f ? maxFogDensity : 0.045f;
+                    float density = Mathf.Clamp01(fogDensityPct / 100.0f) * maxFog;
+                    targetFogEnabled = density > 0.0005f;
+                    targetFogColor = colSurface;
+                    targetFogDensity = density;
+                }
+            }
+
             _activeVenueMode = venueMode;
-            _activeColorA = colA;
-            _activeColorB = colB;
-            _activeSurfaceColor = colSurface;
             _activeTitle = title;
             _activeTicker = ticker;
 
             _activeSignageEffect = signageEffect;
             _activeFrameStyle = frameStyle;
             _activeLogoTransparent = logoTransparent;
-            _activeRoomBrightness = roomBrightnessMult;
-            _activeNeonIntensity = neonMult;
             _activeGoboEnabled = goboEnabled;
             _activeGoboRotate = goboRotate;
             _activeCarouselSlides = carouselSlideCount;
@@ -707,6 +748,196 @@ namespace VRVideo
             _activeWelcomeEnabled = welcomeBannerEnabled;
             _lastLiveTexture = liveTex;
             _lastLiveLayout = layout;
+
+            _targetColorA = colA;
+            _targetColorB = colB;
+            _targetSurfaceColor = colSurface;
+            _targetRoomBrightness = roomBrightnessMult;
+            _targetNeonIntensity = neonMult;
+            _targetFogEnabled = targetFogEnabled;
+            _targetFogColor = targetFogColor;
+            _targetFogDensity = targetFogDensity;
+
+            float fadeSec = ResolveThemeFadeSeconds();
+            if (!_hasAppliedThemeOnce || fadeSec <= 0.01f)
+            {
+                _activeColorA = colA;
+                _activeColorB = colB;
+                _activeSurfaceColor = colSurface;
+                _activeRoomBrightness = roomBrightnessMult;
+                _activeNeonIntensity = neonMult;
+                _currentFogEnabled = targetFogEnabled;
+                _currentFogColor = targetFogColor;
+                _currentFogDensity = targetFogDensity;
+                _hasAppliedThemeOnce = true;
+                _themeTransitionActive = false;
+            }
+            else
+            {
+                _themeTransitionSeconds = fadeSec;
+                _themeTransitionActive = HasPendingContinuousThemeDelta();
+                _nextThemeLerpWriteTime = 0f;
+                if (!_themeTransitionActive)
+                {
+                    _activeColorA = colA;
+                    _activeColorB = colB;
+                    _activeSurfaceColor = colSurface;
+                    _activeRoomBrightness = roomBrightnessMult;
+                    _activeNeonIntensity = neonMult;
+                    _currentFogEnabled = targetFogEnabled;
+                    _currentFogColor = targetFogColor;
+                    _currentFogDensity = targetFogDensity;
+                }
+            }
+
+            // Apply all discrete & continuous visuals at current live state immediately
+            PushContinuousThemeVisuals();
+
+            // Venue Mode Prop Groups & 8 Named Custom Scene Layers
+            SetObjectsActive(clubModeObjects, venueMode == VRVideoRules.VENUE_MODE_CLUB);
+            SetObjectsActive(barModeObjects, venueMode == VRVideoRules.VENUE_MODE_BAR);
+            SetObjectsActive(cinemaModeObjects, venueMode == VRVideoRules.VENUE_MODE_CINEMA);
+            SetObjectsActive(karaokeModeObjects, venueMode == VRVideoRules.VENUE_MODE_KARAOKE);
+            SetObjectsActive(panelModeObjects, venueMode == VRVideoRules.VENUE_MODE_PANEL);
+            SetObjectsActive(expoModeObjects, venueMode == VRVideoRules.VENUE_MODE_EXPO);
+            ApplyCustomSceneLayers(sceneLayerMask, sceneLayerOverrideMask);
+
+            // Track whether lightweight Update() animations need to run
+            _holoAnimActive = holoLogoTransforms != null && holoLogoTransforms.Length > 0 && Mathf.Abs(holoRotateSpeed) > 0.01f;
+            _goboAnimActive = goboEnabled && goboRotate && goboTransforms != null && goboTransforms.Length > 0 && Mathf.Abs(goboRotateSpeed) > 0.01f;
+
+            if (lightshowDriver != null)
+            {
+                if (syncLightshowColors)
+                {
+                    lightshowDriver.SetShowColors(colA, colB);
+                    lightshowDriver.RefreshLighting();
+                }
+
+                if (syncLightshowPreset && allowLightshowPresetSync && !_localDemoActive &&
+                    (core == null || Networking.IsOwner(core.gameObject)))
+                {
+                    int targetPreset = VRVideoRules.MapVenueModeToLightshowPreset(venueMode);
+                    if (lightshowDriver.GetPreset() != targetPreset)
+                    {
+                        ApplyLightshowPreset(targetPreset);
+                    }
+                }
+            }
+
+            PushTitleText(title);
+            ConfigureTicker(ticker);
+            UpdateStatusSummary(venueMode, layout);
+
+            if (showWelcomeOnJoin && welcomeBannerEnabled && !_welcomeShownOnce && welcomeToastRoot != null)
+            {
+                ShowWelcomeToast();
+            }
+        }
+
+        private float ResolveThemeFadeSeconds()
+        {
+            if (core != null)
+            {
+                float showFade = core.GetShowFadeSeconds();
+                if (showFade > 0.05f)
+                {
+                    return Mathf.Clamp(showFade, 0.1f, 6.0f);
+                }
+            }
+            return Mathf.Clamp(defaultThemeFadeSeconds, 0.0f, 6.0f);
+        }
+
+        private float GetThemeLerpWriteInterval()
+        {
+#if UNITY_ANDROID || UNITY_IOS
+            return 0.0333f;
+#else
+            return 0.0166f;
+#endif
+        }
+
+        private static float ColorDiffManhattan(Color a, Color b)
+        {
+            return Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b);
+        }
+
+        private bool HasPendingContinuousThemeDelta()
+        {
+            if (ColorDiffManhattan(_activeColorA, _targetColorA) > 0.003f) return true;
+            if (ColorDiffManhattan(_activeColorB, _targetColorB) > 0.003f) return true;
+            if (ColorDiffManhattan(_activeSurfaceColor, _targetSurfaceColor) > 0.003f) return true;
+            if (Mathf.Abs(_activeRoomBrightness - _targetRoomBrightness) > 0.002f) return true;
+            if (Mathf.Abs(_activeNeonIntensity - _targetNeonIntensity) > 0.002f) return true;
+            if (syncFogAtmosphere && _capturedFogBaseline)
+            {
+                if (_currentFogEnabled != _targetFogEnabled) return true;
+                if (Mathf.Abs(_currentFogDensity - _targetFogDensity) > 0.0002f) return true;
+                if ((_currentFogEnabled || _targetFogEnabled) && ColorDiffManhattan(_currentFogColor, _targetFogColor) > 0.003f) return true;
+            }
+            return false;
+        }
+
+        private void StepThemeTransition(float dt, float now)
+        {
+            float factor = VRVideoRules.ComputeSmoothDampFactor(dt, _themeTransitionSeconds);
+            _activeColorA = Color.Lerp(_activeColorA, _targetColorA, factor);
+            _activeColorB = Color.Lerp(_activeColorB, _targetColorB, factor);
+            _activeSurfaceColor = Color.Lerp(_activeSurfaceColor, _targetSurfaceColor, factor);
+            _activeRoomBrightness = Mathf.Lerp(_activeRoomBrightness, _targetRoomBrightness, factor);
+            _activeNeonIntensity = Mathf.Lerp(_activeNeonIntensity, _targetNeonIntensity, factor);
+
+            if (syncFogAtmosphere && _capturedFogBaseline)
+            {
+                float targetDens = _targetFogEnabled ? _targetFogDensity : 0.0f;
+                float currDens = _currentFogEnabled ? _currentFogDensity : 0.0f;
+                float nextDens = Mathf.Lerp(currDens, targetDens, factor);
+                _currentFogColor = Color.Lerp(_currentFogColor, _targetFogColor, factor);
+                _currentFogDensity = nextDens;
+                _currentFogEnabled = _targetFogEnabled || nextDens > 0.0005f;
+            }
+
+            bool finished = !HasPendingContinuousThemeDelta();
+            if (finished)
+            {
+                _activeColorA = _targetColorA;
+                _activeColorB = _targetColorB;
+                _activeSurfaceColor = _targetSurfaceColor;
+                _activeRoomBrightness = _targetRoomBrightness;
+                _activeNeonIntensity = _targetNeonIntensity;
+                _currentFogEnabled = _targetFogEnabled;
+                _currentFogColor = _targetFogColor;
+                _currentFogDensity = _targetFogDensity;
+                _themeTransitionActive = false;
+                PushContinuousThemeVisuals();
+                return;
+            }
+
+            if (now >= _nextThemeLerpWriteTime)
+            {
+                _nextThemeLerpWriteTime = now + GetThemeLerpWriteInterval();
+                PushContinuousThemeVisuals();
+            }
+        }
+
+        private void PushContinuousThemeVisuals()
+        {
+            Texture liveTex = _lastLiveTexture;
+            int layout = _lastLiveLayout;
+            Color colA = _activeColorA;
+            Color colB = _activeColorB;
+            Color colSurface = _activeSurfaceColor;
+            float roomBrightnessMult = _activeRoomBrightness;
+            float neonMult = _activeNeonIntensity;
+            int signageEffect = _activeSignageEffect;
+            int frameStyle = _activeFrameStyle;
+            bool logoTransparent = _activeLogoTransparent;
+            bool goboEnabled = _activeGoboEnabled;
+            bool goboRotate = _activeGoboRotate;
+            int carouselSlideCount = _activeCarouselSlides;
+            float carouselIntervalSec = _activeCarouselInterval;
+            int brandDropKind = _activeBrandDropKind;
+            int photoWallTiles = _activePhotoWallTileCount;
 
             // Core 3 Signage Surfaces (with aspect auto-compute, FX, Frame Style, and Poster 4-Slide Carousel)
             ApplySlotRenderers(logoRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, defaultLogoTexture, colA, colB, colSurface, signageEffect, frameStyle, neonMult, 0, carouselIntervalSec);
@@ -735,20 +966,7 @@ namespace VRVideo
             }
 
             // Room Lighting & Opt-In Fog Atmosphere
-            ApplyAtmosphereLightingAndFog(roomBrightnessPct, roomBrightnessMult, fogDensityPct, colSurface);
-
-            // Venue Mode Prop Groups & 8 Named Custom Scene Layers
-            SetObjectsActive(clubModeObjects, venueMode == VRVideoRules.VENUE_MODE_CLUB);
-            SetObjectsActive(barModeObjects, venueMode == VRVideoRules.VENUE_MODE_BAR);
-            SetObjectsActive(cinemaModeObjects, venueMode == VRVideoRules.VENUE_MODE_CINEMA);
-            SetObjectsActive(karaokeModeObjects, venueMode == VRVideoRules.VENUE_MODE_KARAOKE);
-            SetObjectsActive(panelModeObjects, venueMode == VRVideoRules.VENUE_MODE_PANEL);
-            SetObjectsActive(expoModeObjects, venueMode == VRVideoRules.VENUE_MODE_EXPO);
-            ApplyCustomSceneLayers(sceneLayerMask, sceneLayerOverrideMask);
-
-            // Track whether lightweight Update() animations need to run
-            _holoAnimActive = holoLogoTransforms != null && holoLogoTransforms.Length > 0 && Mathf.Abs(holoRotateSpeed) > 0.01f;
-            _goboAnimActive = goboEnabled && goboRotate && goboTransforms != null && goboTransforms.Length > 0 && Mathf.Abs(goboRotateSpeed) > 0.01f;
+            ApplyAtmosphereLightingAndFogInterpolated(roomBrightnessMult, _currentFogEnabled, _currentFogColor, _currentFogDensity);
 
             if (screenManager != null)
             {
@@ -765,36 +983,6 @@ namespace VRVideo
                     _mpb.SetColor(_propSecondaryColor, colB);
                     ar.SetPropertyBlock(_mpb);
                 }
-            }
-
-            if (lightshowDriver != null)
-            {
-                if (syncLightshowColors)
-                {
-                    lightshowDriver.colorA = colA;
-                    lightshowDriver.colorB = colB;
-                    lightshowDriver.SetShowColors(colA, colB);
-                    lightshowDriver.RefreshLighting();
-                }
-
-                if (syncLightshowPreset && allowLightshowPresetSync && !_localDemoActive &&
-                    (core == null || Networking.IsOwner(core.gameObject)))
-                {
-                    int targetPreset = VRVideoRules.MapVenueModeToLightshowPreset(venueMode);
-                    if (lightshowDriver.GetPreset() != targetPreset)
-                    {
-                        ApplyLightshowPreset(targetPreset);
-                    }
-                }
-            }
-
-            PushTitleText(title);
-            ConfigureTicker(ticker);
-            UpdateStatusSummary(venueMode, layout);
-
-            if (showWelcomeOnJoin && welcomeBannerEnabled && !_welcomeShownOnce && welcomeToastRoot != null)
-            {
-                ShowWelcomeToast();
             }
         }
 
@@ -1344,11 +1532,11 @@ namespace VRVideo
             }
         }
 
-        private void ApplyAtmosphereLightingAndFog(
-            int roomBrightnessPct,
+        private void ApplyAtmosphereLightingAndFogInterpolated(
             float roomBrightnessMult,
-            int fogDensityPct,
-            Color surfaceColor)
+            bool fogEnabled,
+            Color fogColor,
+            float fogDensity)
         {
             if (roomLights != null && _capturedRoomLights && _baseRoomLightIntensities != null)
             {
@@ -1359,36 +1547,21 @@ namespace VRVideo
                 {
                     if (roomLights[i] != null)
                     {
-                        roomLights[i].intensity = roomBrightnessPct >= VRVideoRules.BRANDING_PCT_INHERIT
-                            ? _baseRoomLightIntensities[i]
-                            : (_baseRoomLightIntensities[i] * roomBrightnessMult);
+                        roomLights[i].intensity = _baseRoomLightIntensities[i] * roomBrightnessMult;
                     }
                 }
             }
 
             if (cinemaLightingHook != null && _capturedCinemaBase)
             {
-                cinemaLightingHook.idleIntensity = roomBrightnessPct >= VRVideoRules.BRANDING_PCT_INHERIT
-                    ? _baseCinemaIdleIntensity
-                    : (_baseCinemaIdleIntensity * roomBrightnessMult);
+                cinemaLightingHook.idleIntensity = _baseCinemaIdleIntensity * roomBrightnessMult;
             }
 
             if (syncFogAtmosphere && _capturedFogBaseline)
             {
-                if (fogDensityPct >= VRVideoRules.BRANDING_PCT_INHERIT)
-                {
-                    RenderSettings.fog = _baseFogEnabled;
-                    RenderSettings.fogColor = _baseFogColor;
-                    RenderSettings.fogDensity = _baseFogDensity;
-                }
-                else
-                {
-                    float maxFog = maxFogDensity > 0.001f ? maxFogDensity : 0.045f;
-                    float density = Mathf.Clamp01(fogDensityPct / 100.0f) * maxFog;
-                    RenderSettings.fog = density > 0.0005f;
-                    RenderSettings.fogColor = surfaceColor;
-                    RenderSettings.fogDensity = density;
-                }
+                RenderSettings.fog = fogEnabled;
+                RenderSettings.fogColor = fogColor;
+                RenderSettings.fogDensity = fogEnabled ? fogDensity : 0.0f;
             }
         }
 

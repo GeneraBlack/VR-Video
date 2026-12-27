@@ -21,12 +21,13 @@ namespace VRVideo
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
     public class VRVideoRemoteClient : UdonSharpBehaviour
     {
-        private const float STRING_DOWNLOAD_INTERVAL = 5.2f;
+        private const float STRING_DOWNLOAD_INTERVAL = 5.1f;
         private const float IMAGE_DOWNLOAD_INTERVAL = 5.2f;
         private const float INFLIGHT_SAFETY_TIMEOUT = 25.0f;
         private const float CONFIG_HEARTBEAT_IDLE_SECONDS = 20.0f;
         private const float CONFIG_HEARTBEAT_ACTIVE_ROOM_SECONDS = 45.0f;
         private const float CONFIG_HEARTBEAT_MAINT_SECONDS = 12.0f;
+        private const float ROOM_STATE_FRESH_WINDOW_SECONDS = 15.0f;
 
         private const int STRING_QUEUE_CAPACITY = 16;
         private const int IMAGE_QUEUE_CAPACITY = 4;
@@ -39,6 +40,7 @@ namespace VRVideo
         private const int STR_KIND_SUBTITLES = 5;
         private const int STR_KIND_ROOM_STATE = 6;
         private const int STR_KIND_SL_SEARCH_INDEX = 7;
+        private const int STR_KIND_BOOTSTRAP = 8;
 
         private const int STR_PRIO_BOOTSTRAP = 0;   // First-time initial config / catalog / server-list index & page 0
         private const int STR_PRIO_INTERACTIVE = 1; // Active room poll / server-list page
@@ -57,6 +59,7 @@ namespace VRVideo
         [Header("NS8 Service Endpoints (Baked by Editor Tool)")]
         public bool enableRemoteService = false;
         public string fallbackHelperHost = "";
+        public VRCUrl bootstrapUrl;
         public VRCUrl configUrl;
         public VRCUrl catalogUrl;
 
@@ -103,6 +106,7 @@ namespace VRVideo
 
         // Remote config state (safe defaults when offline/unconfigured)
         [HideInInspector] public bool remoteConfigLoaded = false;
+        [HideInInspector] public int remoteConfigRevision = -1;
         [HideInInspector] public bool remoteCatalogLoaded = false;
         [HideInInspector] public string remoteServerVersion = "";
         [HideInInspector] public string remoteYtdlpVersion = "";
@@ -417,6 +421,8 @@ namespace VRVideo
         private string _pendingBrandingVersion = "";
         private int _brandingRequestGen = 0;
         private float _lastConfigParsedTime = -999.0f;
+        private float _lastRoomStateParsedTime = -999.0f;
+        private bool _roomMetaRevsSeen = false;
         private bool _configHeartbeatScheduled = false;
 
         private void Start()
@@ -428,9 +434,16 @@ namespace VRVideo
 
             if (enableRemoteService)
             {
-                FetchConfig();
-                FetchCatalog();
-                FetchServerListIndex();
+                if (bootstrapUrl != null && !string.IsNullOrEmpty(bootstrapUrl.Get()))
+                {
+                    FetchBootstrap();
+                }
+                else
+                {
+                    FetchConfig();
+                    FetchCatalog();
+                    FetchServerListIndex();
+                }
                 ScheduleNextRefresh();
                 ScheduleNextConfigHeartbeat();
             }
@@ -854,7 +867,19 @@ namespace VRVideo
             return result;
         }
 
-        // ---- Public String-Download Request APIs (Routed Through 5.2s Priority Queue) ----
+        // ---- Public String-Download Request APIs (Routed Through 5.1s Priority Queue) ----
+
+        public void FetchBootstrap()
+        {
+            if (!enableRemoteService || bootstrapUrl == null || string.IsNullOrEmpty(bootstrapUrl.Get()))
+            {
+                FetchConfig();
+                FetchCatalog();
+                FetchServerListIndex();
+                return;
+            }
+            EnqueueStringRequest(bootstrapUrl, STR_KIND_BOOTSTRAP, STR_PRIO_BOOTSTRAP, 0, false, 0, true);
+        }
 
         public void FetchConfig()
         {
@@ -1458,10 +1483,19 @@ namespace VRVideo
         public void _ScheduledRefresh()
         {
             if (!enableRemoteService) return;
-            // Enqueued via 5.2s scheduler at Priority 3 so background refreshes never collide
-            FetchConfig();
-            FetchCatalog();
-            FetchServerListIndex();
+            bool hasActiveRoom = core != null && core.GetRemoteRoom() >= 0;
+            bool roomStateFresh = _roomMetaRevsSeen &&
+                VRVideoRules.ShouldSkipPeriodicMetaPoll(
+                    hasActiveRoom,
+                    Time.time - _lastRoomStateParsedTime,
+                    ROOM_STATE_FRESH_WINDOW_SECONDS);
+            if (!roomStateFresh)
+            {
+                // Enqueued via 5.1s scheduler at Priority 3 so background refreshes never collide
+                FetchConfig();
+                FetchCatalog();
+                FetchServerListIndex();
+            }
             ScheduleNextRefresh();
         }
 
@@ -1479,7 +1513,13 @@ namespace VRVideo
             VRCPlayerApi localPlayer = Networking.LocalPlayer;
             bool isStandalone = !Utilities.IsValid(localPlayer);
             bool isOwnerPoller = isStandalone || (core != null ? Networking.IsOwner(core.gameObject) : Networking.IsOwner(gameObject));
-            if (isOwnerPoller && (Time.time - _lastConfigParsedTime) >= 8.0f)
+            bool hasActiveRoom = core != null && core.GetRemoteRoom() >= 0;
+            bool roomStateFresh = _roomMetaRevsSeen &&
+                VRVideoRules.ShouldSkipPeriodicMetaPoll(
+                    hasActiveRoom,
+                    Time.time - _lastRoomStateParsedTime,
+                    ROOM_STATE_FRESH_WINDOW_SECONDS);
+            if (isOwnerPoller && !roomStateFresh && (Time.time - _lastConfigParsedTime) >= 8.0f)
             {
                 FetchConfig();
             }
@@ -1950,7 +1990,11 @@ namespace VRVideo
             {
                 string loadedUrl = result.Url != null ? result.Url.Get() : "";
 
-                if (inFlightKind == STR_KIND_SUBTITLES && (string.IsNullOrEmpty(loadedUrl) || loadedUrl == expectedUrl))
+                if (inFlightKind == STR_KIND_BOOTSTRAP && (string.IsNullOrEmpty(loadedUrl) || loadedUrl == expectedUrl))
+                {
+                    ParseBootstrapJson(result.Result);
+                }
+                else if (inFlightKind == STR_KIND_SUBTITLES && (string.IsNullOrEmpty(loadedUrl) || loadedUrl == expectedUrl))
                 {
                     if (inFlightGen == _subRequestGen)
                     {
@@ -2027,6 +2071,13 @@ namespace VRVideo
             if (failedKind == STR_KIND_SL_PAGE)
             {
                 isLoadingServerListPage = false;
+            }
+            else if (failedKind == STR_KIND_BOOTSTRAP)
+            {
+                // Older server without /api/v1/bootstrap.json: fall back cleanly to individual v1 endpoints
+                FetchConfig();
+                FetchCatalog();
+                FetchServerListIndex();
             }
 
             Debug.LogWarning("[VRVideo] Remote service request failed (" +
@@ -2187,11 +2238,14 @@ namespace VRVideo
 
         // ---- JSON Parsers (Protocol v1 Strictly Additive) ----
 
-        private void ParseConfigJson(string json)
+        private void ParseBootstrapJson(string json)
         {
             DataToken rootToken;
             if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
             {
+                FetchConfig();
+                FetchCatalog();
+                FetchServerListIndex();
                 return;
             }
 
@@ -2201,6 +2255,56 @@ namespace VRVideo
                 return;
             }
 
+            DataToken cfgTok;
+            if (root.TryGetValue("config", out cfgTok) && cfgTok.TokenType == TokenType.DataDictionary)
+            {
+                ParseConfigDict(cfgTok.DataDictionary);
+            }
+            else
+            {
+                FetchConfig();
+            }
+
+            DataToken catTok;
+            if (root.TryGetValue("catalog", out catTok) && catTok.TokenType == TokenType.DataDictionary)
+            {
+                ParseCatalogDict(catTok.DataDictionary);
+            }
+            else
+            {
+                FetchCatalog();
+            }
+
+            DataToken slTok;
+            if (root.TryGetValue("serverListsIndex", out slTok) && slTok.TokenType == TokenType.DataDictionary)
+            {
+                ParseServerListIndexDict(slTok.DataDictionary);
+            }
+            else
+            {
+                FetchServerListIndex();
+            }
+        }
+
+        private void ParseConfigJson(string json)
+        {
+            DataToken rootToken;
+            if (!VRCJson.TryDeserializeFromJson(json, out rootToken) || rootToken.TokenType != TokenType.DataDictionary)
+            {
+                return;
+            }
+
+            ParseConfigDict(rootToken.DataDictionary);
+        }
+
+        private void ParseConfigDict(DataDictionary root)
+        {
+            if (root == null || !IsSupportedProtocolV1(root))
+            {
+                return;
+            }
+
+            remoteConfigRevision = ReadInt(root, "configRev", remoteConfigRevision, 0, 2147483647);
             remoteServerVersion = ReadString(root, "serverVersion", remoteServerVersion);
             remoteYtdlpVersion = ReadString(root, "ytdlpVersion", remoteYtdlpVersion);
             remoteNotice = ReadString(root, "notice", "");
@@ -2510,8 +2614,12 @@ namespace VRVideo
                 return;
             }
 
-            DataDictionary root = rootToken.DataDictionary;
-            if (!IsSupportedProtocolV1(root))
+            ParseCatalogDict(rootToken.DataDictionary);
+        }
+
+        private void ParseCatalogDict(DataDictionary root)
+        {
+            if (root == null || !IsSupportedProtocolV1(root))
             {
                 return;
             }
@@ -2731,8 +2839,12 @@ namespace VRVideo
                 return;
             }
 
-            DataDictionary root = rootToken.DataDictionary;
-            if (!IsSupportedProtocolV1(root)) return;
+            ParseServerListIndexDict(rootToken.DataDictionary);
+        }
+
+        private void ParseServerListIndexDict(DataDictionary root)
+        {
+            if (root == null || !IsSupportedProtocolV1(root)) return;
 
             int rev = ReadInt(root, "revision", 0, 0, 2000000000);
             bool revisionChanged = !serverListsLoaded || !serverListIndexLoaded || rev != serverListsRevision;
@@ -3258,9 +3370,41 @@ namespace VRVideo
             bool prevMaintActive = remoteMaintenanceActive;
             remoteMaintenanceActive = nextMaintActive;
             remoteMaintenanceMessage = nextMaintMsg;
+            _lastRoomStateParsedTime = Time.time;
+
+            bool triggeredConfigFetch = false;
+            DataToken metaRevsTok;
+            if (root.TryGetValue("metaRevs", out metaRevsTok) && metaRevsTok.TokenType == TokenType.DataDictionary)
+            {
+                _roomMetaRevsSeen = true;
+                DataDictionary metaRevs = metaRevsTok.DataDictionary;
+                int nextCfgRev = ReadInt(metaRevs, "configRev", 0, 0, 2147483647);
+                int nextCatRev = ReadInt(metaRevs, "catalogRev", 0, 0, 2147483647);
+                int nextSlRev = ReadInt(metaRevs, "serverListsRev", 0, 0, 2147483647);
+                int nextModRev = ReadInt(metaRevs, "moderationRev", 0, 0, 2147483647);
+
+                if (VRVideoRules.ShouldRefreshMetaRevision(remoteConfigLoaded, remoteConfigRevision, nextCfgRev) ||
+                    VRVideoRules.ShouldRefreshMetaRevision(remoteModerationLoaded, remoteModerationRevision, nextModRev))
+                {
+                    FetchConfig();
+                    triggeredConfigFetch = true;
+                }
+                if (VRVideoRules.ShouldRefreshMetaRevision(remoteCatalogLoaded, catalogRevision, nextCatRev))
+                {
+                    FetchCatalog();
+                }
+                if (VRVideoRules.ShouldRefreshMetaRevision(serverListIndexLoaded, serverListsRevision, nextSlRev))
+                {
+                    FetchServerListIndex();
+                }
+            }
+
             if (prevMaintActive && !nextMaintActive)
             {
-                FetchConfig();
+                if (!triggeredConfigFetch)
+                {
+                    FetchConfig();
+                }
             }
             if (_desiredRoomQrId == room)
             {

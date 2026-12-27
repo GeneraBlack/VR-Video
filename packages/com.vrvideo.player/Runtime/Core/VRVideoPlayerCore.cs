@@ -193,7 +193,14 @@ namespace VRVideo
         private int _deferredBackend = VRVideoRules.BACKEND_AVPRO;
         private float _lastLoadUrlTime = -100f;
         private const float VRCHAT_LOAD_COOLDOWN_SECONDS = 5.4f;
-        private const float ROOM_POLL_INTERVAL_SECONDS = 5.5f;
+        private const float ROOM_POLL_INTERVAL_SECONDS = 5.15f;
+        private const float SOFT_SWITCH_FADE_SECONDS = 0.22f;
+        private const float SOFT_PAUSE_FADE_SECONDS = 0.18f;
+        private int _softSwitchToken = -1;
+        private VRCUrl _softSwitchUrl;
+        private int _softSwitchBackend = VRVideoRules.BACKEND_AVPRO;
+        private int _softPauseToken = 0;
+        private int _pendingSoftPauseToken = -1;
         private bool _pendingOwnerStartAnchor = false;
         private int _pendingOwnerStartAnchorNonce = -1;
         private float _lastDriftSeekTime = -100f;
@@ -2819,7 +2826,7 @@ namespace VRVideo
                         _lastAppliedTransportVolume = remoteVol;
                         if (audioLinkBridge != null)
                         {
-                            audioLinkBridge.SetVolume(remoteVol);
+                            audioLinkBridge.SetVolumeSmooth(remoteVol, 0.25f);
                         }
                     }
                 }
@@ -2859,7 +2866,7 @@ namespace VRVideo
                 _curtainBridgeActive = false;
                 if (screenManager != null)
                 {
-                    screenManager.SetCurtainActive(_syncedShowCurtain, 0.6f);
+                    screenManager.SetCurtainActive(_syncedShowCurtain, 0.45f);
                 }
             }
 
@@ -2948,7 +2955,7 @@ namespace VRVideo
                 if (audioLinkBridge != null && _lastFadeInNonce != _syncedPlaybackNonce)
                 {
                     _lastFadeInNonce = _syncedPlaybackNonce;
-                    audioLinkBridge.TriggerFadeIn();
+                    audioLinkBridge.TriggerFadeInWithDuration(0.35f);
                 }
 
                 bool ownerAnchoredFreshStart = false;
@@ -3021,7 +3028,7 @@ namespace VRVideo
                 _curtainBridgeActive = false;
                 if (screenManager != null)
                 {
-                    screenManager.SetCurtainActive(_syncedShowCurtain, 0.6f);
+                    screenManager.SetCurtainActive(_syncedShowCurtain, 0.45f);
                 }
             }
             _isReady = true;
@@ -4866,17 +4873,9 @@ namespace VRVideo
                 ? VRVideoRules.MEDIA_AUDIO
                 : _syncedMediaType;
 
-            if (_isReady && screenManager != null)
-            {
-                _curtainBridgeActive = true;
-                screenManager.SetCurtainActive(true, 0.45f);
-                if (audioLinkBridge != null)
-                {
-                    audioLinkBridge.TriggerFadeOut();
-                }
-            }
-
-            StopAllBackends();
+            bool wasPlayingBeforeSwitch = _isReady && !_syncedPaused;
+            _softPauseToken++;
+            _softSwitchToken = -1;
 
             int chosenBackend = VRVideoRules.ResolveBackend(
                 effectiveBackendRequest,
@@ -4888,7 +4887,48 @@ namespace VRVideo
                 avProPlayer != null,
                 unityVideoPlayer != null);
 
+            if (wasPlayingBeforeSwitch && screenManager != null)
+            {
+                _curtainBridgeActive = true;
+                screenManager.SetCurtainActive(true, 0.25f);
+                if (audioLinkBridge != null)
+                {
+                    audioLinkBridge.TriggerFadeOutWithDuration(SOFT_SWITCH_FADE_SECONDS);
+                }
+            }
+
+            if (wasPlayingBeforeSwitch && SOFT_SWITCH_FADE_SECONDS > 0.01f)
+            {
+                // Let the brief audio fade-out and curtain close finish before stopping the active backend
+                _isLoading = true;
+                _isReady = false;
+                _softSwitchUrl = targetUrl;
+                _softSwitchBackend = chosenBackend;
+                _softSwitchToken = _loadToken;
+                _statusMessage = "Switching...";
+                SendCustomEventDelayedSeconds(nameof(_ExecuteSoftSwitchLoad), SOFT_SWITCH_FADE_SECONDS);
+                NotifyUiStateChanged();
+                return;
+            }
+
+            StopAllBackends();
             LoadOrDeferBackend(targetUrl, chosenBackend, "Loading (cooldown)...");
+        }
+
+        public void _ExecuteSoftSwitchLoad()
+        {
+            if (_softSwitchToken != _loadToken)
+            {
+                return;
+            }
+            _softSwitchToken = -1;
+            if (_softSwitchUrl == null || string.IsNullOrEmpty(_softSwitchUrl.Get()))
+            {
+                return;
+            }
+            StopAllBackends();
+            LoadOrDeferBackend(_softSwitchUrl, _softSwitchBackend, "Loading (cooldown)...");
+            NotifyUiStateChanged();
         }
 
         private float ComputeLoadCooldownRemaining()
@@ -4971,6 +5011,7 @@ namespace VRVideo
 
         private void StopAllBackends()
         {
+            _softPauseToken++;
             _isLoading = false;
             _isReady = false;
             if (avProPlayer != null) avProPlayer.Stop();
@@ -5068,7 +5109,7 @@ namespace VRVideo
 
             if (screenManager != null)
             {
-                screenManager.SetShowBrightnessMultiplier(_syncedShowScreenBrightness);
+                screenManager.SetShowBrightnessMultiplierSmooth(_syncedShowScreenBrightness, _syncedShowFadeSeconds);
                 if (!_curtainBridgeActive)
                 {
                     screenManager.SetCurtainActive(_syncedShowCurtain, _syncedShowFadeSeconds);
@@ -5114,25 +5155,40 @@ namespace VRVideo
         private void ApplyPauseStateLocally()
         {
             if (_activePlayer == null || !_isReady) return;
+            _softPauseToken++;
             if (_syncedPaused)
             {
-                if (audioLinkBridge != null)
+                if (audioLinkBridge != null && !audioLinkBridge.IsLocalAudioMuted() && SOFT_PAUSE_FADE_SECONDS > 0.01f)
                 {
-                    audioLinkBridge.TriggerFadeOut();
+                    audioLinkBridge.TriggerFadeOutWithDuration(SOFT_PAUSE_FADE_SECONDS);
+                    _pendingSoftPauseToken = _softPauseToken;
+                    SendCustomEventDelayedSeconds(nameof(_ExecuteSoftPause), SOFT_PAUSE_FADE_SECONDS);
                 }
-                _activePlayer.Pause();
-                _activePlayer.SetTime(_syncedPauseTime);
+                else
+                {
+                    _activePlayer.Pause();
+                    _activePlayer.SetTime(_syncedPauseTime);
+                }
             }
             else
             {
                 if (audioLinkBridge != null)
                 {
-                    audioLinkBridge.TriggerFadeIn();
+                    audioLinkBridge.TriggerFadeInWithDuration(0.25f);
                 }
                 _activePlayer.Play();
                 EnforceTimeSync(true);
             }
             EvaluateAndDispatchCreatorStateEvents();
+        }
+
+        public void _ExecuteSoftPause()
+        {
+            if (_pendingSoftPauseToken != _softPauseToken) return;
+            _pendingSoftPauseToken = -1;
+            if (!_syncedPaused || _activePlayer == null || !_isReady) return;
+            _activePlayer.Pause();
+            _activePlayer.SetTime(_syncedPauseTime);
         }
 
         private void ApplyLoopLocally()

@@ -571,6 +571,12 @@ if (transportNextBtn) {
     advanceRoomQueue(transportNextBtn);
   });
 }
+var transportSeekDebounceTimer = null;
+var transportSeekLastSentPos = -1;
+var transportSeekLastSentAt = 0;
+var transportVolDebounceTimer = null;
+var lastSentTransportVol = -1;
+
 if (transportSeekRange) {
   transportSeekRange.addEventListener("input", function () {
     transportSeekDragging = true;
@@ -580,14 +586,43 @@ if (transportSeekRange) {
   transportSeekRange.addEventListener("change", function () {
     transportSeekDragging = false;
     var targetPos = Math.max(0, Number(transportSeekRange.value) || 0);
+    if (transportSeekDebounceTimer) {
+      clearTimeout(transportSeekDebounceTimer);
+      transportSeekDebounceTimer = null;
+    }
+    var nowMs = Date.now();
+    if (targetPos === transportSeekLastSentPos && (nowMs - transportSeekLastSentAt) < 180) {
+      return;
+    }
+    transportSeekLastSentPos = targetPos;
+    transportSeekLastSentAt = nowMs;
     sendStageTransportCommand({ action: "seek", positionSec: targetPos });
   });
 }
 if (transportVolumeRange) {
+  transportVolumeRange.addEventListener("input", function () {
+    var pct = Math.max(0, Math.min(100, Number(transportVolumeRange.value) || 0));
+    var vol = Math.round(pct) / 100;
+    if (transportVolDebounceTimer) clearTimeout(transportVolDebounceTimer);
+    transportVolDebounceTimer = setTimeout(function () {
+      transportVolDebounceTimer = null;
+      if (vol !== lastSentTransportVol) {
+        lastSentTransportVol = vol;
+        sendStageTransportCommand({ action: "volume", volume: vol });
+      }
+    }, 150);
+  });
   transportVolumeRange.addEventListener("change", function () {
     var pct = Math.max(0, Math.min(100, Number(transportVolumeRange.value) || 0));
     var vol = Math.round(pct) / 100;
-    sendStageTransportCommand({ action: "volume", volume: vol });
+    if (transportVolDebounceTimer) {
+      clearTimeout(transportVolDebounceTimer);
+      transportVolDebounceTimer = null;
+    }
+    if (vol !== lastSentTransportVol) {
+      lastSentTransportVol = vol;
+      sendStageTransportCommand({ action: "volume", volume: vol });
+    }
   });
 }
 if (voteSkipBtn) {

@@ -1508,6 +1508,13 @@
               <input id="studioEventTickerInput" type="text" maxlength="160" placeholder="e.g. DJ Sets 22:00 UTC &middot; Song requests open!" data-i18n-placeholder="studioEventTickerPlaceholder" autocomplete="off" />
             </div>
           </div>
+          <div class="studio-live-sync-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 4px;padding:6px 10px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.22);">
+            <label for="studioLiveSyncToggle" style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;font-weight:600;">
+              <input id="studioLiveSyncToggle" type="checkbox" checked />
+              <span data-i18n="studioLiveSyncLabel">Live-Sync to World</span>
+            </label>
+            <span class="host-toggle-hint" style="margin:0;font-size:11px;opacity:0.8;" data-i18n="studioLiveSyncHint">Colors, light &amp; fog glide live</span>
+          </div>
           <div class="studio-actions-grid">
             <button id="studioSaveThemeBtn" type="button" class="primary sm" data-i18n="studioSaveThemeBtn">Instant Theme Save</button>
             <button id="studioApplyAtlasBtn" type="button" class="sec sm" data-i18n="studioApplyAtlasBtn">Apply Studio Atlas &amp; Theme</button>

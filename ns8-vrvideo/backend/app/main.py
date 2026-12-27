@@ -284,6 +284,11 @@ _DATA_URI_IMAGE_RE = re.compile(r"^data:image/[a-z0-9.+-]+;base64,", re.IGNORECA
 MAX_SSE_STREAMS_PER_IP = 4
 MAX_SSE_STREAMS_PER_ROOM = 120
 SSE_KEEPALIVE_SECONDS = 15.0
+MAX_CONCURRENT_LONG_POLLS = 512
+LONG_POLL_RECENT_WINDOW_SECONDS = 12.0
+LONG_POLL_COALESCE_SECONDS = 0.05
+HLS_PREFETCH_SEGMENTS_PER_MANIFEST = 2
+PRE_END_PREWARM_LEAD_SECONDS = 25.0
 PORTAL_ETAG = (
     str(getattr(_portal_html_mod, "PORTAL_ETAG", "") or "").strip('"')
     or hashlib.sha256(PORTAL_HTML.encode("utf-8")).hexdigest()[:16]
@@ -486,7 +491,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.22.1 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v2.23.0 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -1024,6 +1029,7 @@ class AppRuntime:
         resolver: MediaResolver | None = None,
         updater: YtdlpUpdater | None = None,
         enable_background_tasks: bool = True,
+        enable_room_long_poll: bool | None = None,
         http_client: httpx.AsyncClient | None = None,
         relay_rate_limit_per_min: int = 90,
         search_rate_limit_per_min: int = 10,
@@ -1117,10 +1123,27 @@ class AppRuntime:
         self.local_seg_cache = LocalSegmentRamCache()
         self.telemetry = ServerTelemetry()
         self.enable_hls_prefetch: bool = bool(enable_background_tasks)
+        self.enable_room_long_poll: bool = (
+            bool(enable_background_tasks)
+            if enable_room_long_poll is None
+            else bool(enable_room_long_poll)
+        )
         self.hls_retry_delay_seconds: float = 0.15
         self._hls_prefetch_sem: asyncio.Semaphore = asyncio.Semaphore(4)
         self._hls_prefetch_keys: set[str] = set()
         self._hls_prefetch_tasks: set[asyncio.Task[None]] = set()
+        self._hls_url_prewarm_keys: set[str] = set()
+        self._hls_url_prewarm_tasks: set[asyncio.Task[None]] = set()
+        self._pre_end_prewarmed_seqs: dict[int, int] = {}
+        self._long_poll_shutdown_event: asyncio.Event | None = None
+        self._room_long_poll_waiters: dict[int, asyncio.Event] = {}
+        self._room_last_world_fp: dict[int, tuple[Any, ...]] = {}
+        self._room_last_owner_poll_mono: dict[int, float] = {}
+        self._long_poll_active: int = 0
+        self._long_poll_total: int = 0
+        self._long_poll_wakeups: int = 0
+        self._long_poll_timeouts: int = 0
+        self._long_poll_wait_ms_sum: float = 0.0
         self._last_rooms_snap_fp: tuple[int, int, int] = (0, 0, 0)
         self._last_hls_snap_count: int = 0
         self._last_resolver_snap_fp: tuple[int, str] = (0, "")
@@ -1248,6 +1271,91 @@ class AppRuntime:
             )
         except OSError:
             pass
+        self.wake_all_room_long_polls()
+
+    def compute_config_revision(self) -> int:
+        """Deterministic positive 31-bit revision covering stable config, branding, moderation & maintenance."""
+        s = self.settings
+        g_state = self.global_branding.get_state()
+        _, mod_state = resolve_effective_moderation(self.global_moderation)
+        maint = self.get_effective_maintenance()
+        payload = (
+            s.notice,
+            bool(s.enableWebRemoteRooms),
+            bool(s.enableSubtitles),
+            bool(s.enableSponsorBlock),
+            bool(s.enableMobileTranscode),
+            s.preferredAudioLang,
+            bool(s.enableRoomBranding),
+            bool(s.roomBrandingRequirePin),
+            bool(s.enableRoomBrandKits),
+            bool(s.enableBrandStinger),
+            bool(s.requirePinForHostControls),
+            bool(s.enableAudienceReactions),
+            bool(s.enableLiveIngest),
+            bool(s.enableAudioDsp),
+            bool(s.enableProgramMixer),
+            int(s.maxProgramMixerRooms),
+            tuple(sorted(s.domainBackendOverrides.items())),
+            s.defaults.model_dump_json(),
+            bool(g_state.get("hasIdleBranding")),
+            str(g_state.get("idleBrandingVersion") or ""),
+            str(g_state.get("brandingLayout") or ""),
+            str(g_state.get("venueMode") or ""),
+            str(g_state.get("brandColorA") or ""),
+            str(g_state.get("brandColorB") or ""),
+            str(g_state.get("brandColorSurface") or ""),
+            str(g_state.get("eventTitle") or ""),
+            str(g_state.get("eventTicker") or ""),
+            int(g_state.get("brandingFxPacked", 134217664) or 0),
+            int(g_state.get("brandingExtrasPacked", 0) or 0),
+            int(mod_state.get("revision", 0) or 0),
+            bool(maint.get("active")),
+            str(maint.get("message") or ""),
+        )
+        raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+        rev = zlib.crc32(raw) & 0x7FFFFFFF
+        return rev if rev > 0 else 1
+
+    def get_meta_revs(self) -> dict[str, int]:
+        cat_rev = int(getattr(self.catalog_manager.catalog, "revision", 0) or 0)
+        sl_rev = int(getattr(self.server_list_manager.index, "revision", 0) or 0)
+        _, mod_state = resolve_effective_moderation(self.global_moderation)
+        mod_rev = int(mod_state.get("revision", 0) or 0)
+        return {
+            "configRev": self.compute_config_revision(),
+            "catalogRev": cat_rev,
+            "serverListsRev": sl_rev,
+            "moderationRev": mod_rev,
+        }
+
+    def wake_room_long_poll(self, room_id: int) -> bool:
+        ev = self._room_long_poll_waiters.get(room_id)
+        if ev is not None:
+            ev.set()
+            return True
+        return False
+
+    def wake_all_room_long_polls(self) -> int:
+        woken = 0
+        for ev in list(self._room_long_poll_waiters.values()):
+            ev.set()
+            woken += 1
+        return woken
+
+    def get_long_poll_stats(self) -> dict[str, Any]:
+        avg_ms = (
+            round(self._long_poll_wait_ms_sum / float(self._long_poll_total), 1)
+            if self._long_poll_total > 0
+            else 0.0
+        )
+        return {
+            "active": int(self._long_poll_active),
+            "total": int(self._long_poll_total),
+            "wakeups": int(self._long_poll_wakeups),
+            "timeouts": int(self._long_poll_timeouts),
+            "avgWaitMs": avg_ms,
+        }
 
     def get_effective_maintenance(self) -> dict[str, Any]:
         active = bool(self.settings.maintenanceActive)
@@ -1343,6 +1451,7 @@ class AppRuntime:
             global_reactions_enabled=self.settings.enableAudienceReactions,
             active_listeners=active_listeners,
             scene_layer_labels=self.settings.defaultSceneLayerLabels,
+            meta_revs=self.get_meta_revs(),
         )
 
     def _notify_sse_presence_change(
@@ -1431,6 +1540,8 @@ class AppRuntime:
         event_type: str = "state",
         data: dict[str, Any] | None = None,
     ) -> int:
+        # Always wake any waiting VRChat Owner long-poll BEFORE checking SSE subscribers!
+        self.wake_room_long_poll(room_id)
         subs = self._sse_room_subscribers.get(room_id)
         if not subs:
             return 0
@@ -1742,7 +1853,182 @@ class AppRuntime:
         }
         if "thumbnail_stats" in inspect.signature(self.telemetry.snapshot).parameters:
             snap_kwargs["thumbnail_stats"] = thumb_stats
-        return self.telemetry.snapshot(**snap_kwargs)
+        snap = self.telemetry.snapshot(**snap_kwargs)
+        snap["longPoll"] = self.get_long_poll_stats()
+        return snap
+
+    def schedule_hls_url_prewarm(
+        self,
+        stream_url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        platform: Platform = "pc",
+        catalog_url: str = "",
+        public_base: str = "",
+    ) -> bool:
+        """Warm an HLS manifest + up to 2 start/live-edge segments into RAM before VRChat requests it."""
+        if not self.enable_hls_prefetch or self._http_client is None:
+            return False
+        clean_url = (stream_url or "").strip()
+        if not clean_url or not clean_url.lower().startswith(("http://", "https://")):
+            return False
+        parsed_path = (urlparse(clean_url).path or "").lower()
+        if ".m3u8" not in parsed_path and "format=m3u8" not in clean_url.lower():
+            return False
+        if not self.settings.proxyMode:
+            return False
+        eff_public_base = (public_base or self._public_base_url_hint or "").rstrip("/")
+        if not eff_public_base:
+            return False
+        if clean_url in self._hls_url_prewarm_keys or len(self._hls_url_prewarm_tasks) >= 6:
+            return False
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return False
+
+        self._hls_url_prewarm_keys.add(clean_url)
+
+        async def _prewarm_hls() -> None:
+            try:
+                async with self._hls_prefetch_sem:
+                    client = self._http_client
+                    if client is None:
+                        return
+                    try:
+                        entry = self.hls_proxy.register(
+                            clean_url,
+                            kind="playlist",
+                            ext="m3u8",
+                            headers=headers or {},
+                            platform=platform,
+                            catalog_url=catalog_url,
+                        )
+                    except UnsafeUrlError:
+                        return
+
+                    async def _fetch_and_cache_playlist(pl_entry: Any) -> str:
+                        m_key = ("m3u8", pl_entry.token)
+                        cached = self.hls_ram_cache.get(m_key)
+                        if cached is not None:
+                            return cached.data.decode("utf-8", errors="replace")
+                        req_headers = _build_upstream_proxy_headers(pl_entry.headers)
+                        up_resp, f_url, up_err = await _fetch_upstream_with_redirects(
+                            client,
+                            pl_entry.url,
+                            method="GET",
+                            headers=req_headers,
+                            runtime=self,
+                            platform=pl_entry.platform,
+                            stream=True,
+                            enforce_allowlist=False,
+                        )
+                        if up_err is not None or up_resp is None:
+                            return ""
+                        try:
+                            if up_resp.status_code != 200:
+                                return ""
+                            chunks: list[bytes] = []
+                            total = 0
+                            async for ch in up_resp.aiter_bytes(chunk_size=32768):
+                                total += len(ch)
+                                if total > MAX_HLS_MANIFEST_BYTES:
+                                    return ""
+                                chunks.append(ch)
+                        finally:
+                            try:
+                                await up_resp.aclose()
+                            except (httpx.HTTPError, OSError):
+                                pass
+                        raw_text = b"".join(chunks).decode("utf-8", errors="replace")
+                        if not raw_text:
+                            return ""
+                        try:
+                            rewritten = rewrite_hls_manifest(
+                                raw_text,
+                                base_url=f_url,
+                                public_base=eff_public_base,
+                                store=self.hls_proxy,
+                                headers=pl_entry.headers,
+                                platform=pl_entry.platform,
+                                catalog_url=pl_entry.catalog_url,
+                            )
+                        except UnsafeUrlError:
+                            return ""
+                        self.hls_ram_cache.put(
+                            m_key,
+                            CachedHlsAsset(
+                                data=rewritten.encode("utf-8"),
+                                content_type="application/vnd.apple.mpegurl",
+                                expires_at=time.monotonic() + self.hls_ram_cache.manifest_ttl_seconds,
+                            ),
+                        )
+                        return rewritten
+
+                    rewritten_top = await _fetch_and_cache_playlist(entry)
+                    if not rewritten_top:
+                        return
+                    media_manifest = rewritten_top
+                    # If this is a master playlist, follow the first variant playlist once
+                    if "#EXT-X-STREAM-INF:" in rewritten_top and "#EXTINF:" not in rewritten_top:
+                        for line in rewritten_top.splitlines():
+                            m_var = re.search(r"/api/v1/hls/([A-Za-z0-9_-]+)\.m3u8(?:\s|$)", line)
+                            if m_var:
+                                var_entry = self.hls_proxy.get(m_var.group(1))
+                                if var_entry is not None:
+                                    media_manifest = await _fetch_and_cache_playlist(var_entry)
+                                break
+                    if media_manifest and "#EXTINF:" in media_manifest:
+                        is_vod_pl = "#EXT-X-ENDLIST" in media_manifest
+                        seg_lines = media_manifest.splitlines()
+                        scan_iter = seg_lines if is_vod_pl else reversed(seg_lines)
+                        prefetched = 0
+                        for seg_line in scan_iter:
+                            if "/api/v1/hls/" not in seg_line:
+                                continue
+                            m_seg = re.search(
+                                r"/api/v1/hls/([A-Za-z0-9_-]+)\.(ts|m4s|mp4|aac)(?:\s|$)",
+                                seg_line,
+                            )
+                            if m_seg:
+                                self.schedule_hls_segment_prefetch(m_seg.group(1), m_seg.group(2))
+                                prefetched += 1
+                                if prefetched >= HLS_PREFETCH_SEGMENTS_PER_MANIFEST:
+                                    break
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("HLS playNow prewarm skipped for %s: %s", clean_url, exc)
+            finally:
+                self._hls_url_prewarm_keys.discard(clean_url)
+
+        task = loop.create_task(_prewarm_hls(), name=f"hls-url-prewarm-{len(self._hls_url_prewarm_tasks)}")
+        self._hls_url_prewarm_tasks.add(task)
+
+        def _done_url(t: asyncio.Task[None], u: str = clean_url) -> None:
+            self._hls_url_prewarm_tasks.discard(t)
+            self._hls_url_prewarm_keys.discard(u)
+
+        task.add_done_callback(_done_url)
+        return True
+
+    def check_pre_end_room_prewarm(self) -> int:
+        """Proactively re-warm the upcoming track for VOD rooms within 25s of finishing."""
+        if not self.settings.enableCrossPlatformPrewarm or not self.settings.relayEnabled:
+            return 0
+        nearing = self.room_manager.get_rooms_nearing_end(lead_seconds=PRE_END_PREWARM_LEAD_SECONDS)
+        if not nearing:
+            return 0
+        scheduled = 0
+        active_rids = {rid for rid, _ in nearing}
+        for stale_rid in [r for r in self._pre_end_prewarmed_seqs if r not in active_rids]:
+            self._pre_end_prewarmed_seqs.pop(stale_rid, None)
+        for rid, active_seq in nearing:
+            if self._pre_end_prewarmed_seqs.get(rid) == active_seq:
+                continue
+            self._pre_end_prewarmed_seqs[rid] = active_seq
+            scheduled += self.prewarm_room_next_slot(rid)
+        return scheduled
 
     def schedule_hls_segment_prefetch(self, token: str, ext: str) -> bool:
         """Prefetch the next/latest rewritten HLS segment into RAM so even the 1st client gets a cache hit."""
@@ -1950,6 +2236,15 @@ class AppRuntime:
             "# HELP vrvideo_recent_errors_distinct Distinct grouped upstream/server errors currently in the ringbuffer.",
             "# TYPE vrvideo_recent_errors_distinct gauge",
             f"vrvideo_recent_errors_distinct {len(tel['recentErrors'])}",
+            "# HELP vrvideo_room_long_poll_active Currently active waiting VRChat room state long-poll connections.",
+            "# TYPE vrvideo_room_long_poll_active gauge",
+            f"vrvideo_room_long_poll_active {self._long_poll_active}",
+            "# HELP vrvideo_room_long_poll_wakeups_total Total room state long-polls woken immediately by a room event.",
+            "# TYPE vrvideo_room_long_poll_wakeups_total counter",
+            f"vrvideo_room_long_poll_wakeups_total {self._long_poll_wakeups}",
+            "# HELP vrvideo_room_long_poll_timeouts_total Total room state long-polls returning unchanged after wait window.",
+            "# TYPE vrvideo_room_long_poll_timeouts_total counter",
+            f"vrvideo_room_long_poll_timeouts_total {self._long_poll_timeouts}",
         ]
         for grp, lat in tel["latency"].items():
             lines.append(f'vrvideo_request_latency_p50_ms{{group="{grp}"}} {lat["p50Ms"]}')
@@ -2319,6 +2614,7 @@ class AppRuntime:
 
     async def startup(self) -> None:
         self._sse_shutdown = False
+        self._long_poll_shutdown_event = asyncio.Event()
         self.store.ensure_dir()
         self.updater.ensure_dir()
         if hasattr(self.updater, "sync_site_to_ram_cache"):
@@ -2534,10 +2830,13 @@ class AppRuntime:
     def save_idle_branding_bytes(self, jpeg_bytes: bytes) -> str:
         """Atomically persist idle-branding.jpg as single 16:9 poster and return its short version hash."""
         self.store.ensure_dir()
-        return self.global_branding.save_single_image(jpeg_bytes)
+        ver = self.global_branding.save_single_image(jpeg_bytes)
+        self.wake_all_room_long_polls()
+        return ver
 
     def delete_idle_branding(self) -> None:
         self.global_branding.clear_all(keep_theme=False)
+        self.wake_all_room_long_polls()
 
     def save_ytdlp_cookies(self, raw_text: str) -> tuple[int, int]:
         """Validate and atomically persist Netscape yt-dlp cookies with 0600 permissions."""
@@ -2646,6 +2945,9 @@ class AppRuntime:
 
     async def shutdown(self) -> None:
         self._sse_shutdown = True
+        if self._long_poll_shutdown_event is not None:
+            self._long_poll_shutdown_event.set()
+        self.wake_all_room_long_polls()
         for subs in list(self._sse_room_subscribers.values()):
             for q in list(subs):
                 try:
@@ -2668,6 +2970,7 @@ class AppRuntime:
             *self._prewarm_tasks,
             *self._thumb_prewarm_tasks,
             *self._hls_prefetch_tasks,
+            *self._hls_url_prewarm_tasks,
             *self._auto_skip_tasks.values(),
         ]
         for prewarm_task in pending_prewarms:
@@ -2682,6 +2985,8 @@ class AppRuntime:
         self._prewarm_room_targets.clear()
         self._hls_prefetch_tasks.clear()
         self._hls_prefetch_keys.clear()
+        self._hls_url_prewarm_tasks.clear()
+        self._hls_url_prewarm_keys.clear()
         self._auto_skip_tasks.clear()
         if hasattr(self.resolver, "shutdown"):
             await self.resolver.shutdown()
@@ -2715,6 +3020,7 @@ class AppRuntime:
             if radio_pl is not None:
                 sources = [s for s in sources if s.id != "web-radio"] + [radio_pl]
         await self.catalog_manager.rebuild(self.settings, sources)
+        self.wake_all_room_long_polls()
 
     def sync_radio_validation_targets(self) -> None:
         """Sync curated, custom, and cached 40k+ web-radio stations into the source validator."""
@@ -2740,6 +3046,7 @@ class AppRuntime:
 
     async def _rebuild_server_lists_and_trim(self) -> None:
         await self.server_list_manager.rebuild(self.settings, self.server_list_sources)
+        self.wake_all_room_long_polls()
         await asyncio.to_thread(_release_process_heap)
 
     async def _warm_refresh_radio_directory(self) -> None:
@@ -2833,6 +3140,7 @@ class AppRuntime:
                     logger.info("Detected NS8 configuration update on disk; reloading catalog.")
                     self.resolver.clear_cache()
                     await self.reload_from_disk()
+                self.check_pre_end_room_prewarm()
             except Exception as exc:
                 logger.exception("Error reloading configuration: %s", exc)
 
@@ -3322,6 +3630,13 @@ def _mark_room_item_ready(
     )
     if resolved is not None and getattr(resolved, "thumbnail_url", ""):
         runtime._prewarm_thumbnail_bg(str(resolved.thumbnail_url))
+    if resolved is not None and is_hls_resolved(resolved):
+        runtime.schedule_hls_url_prewarm(
+            resolved.stream_url,
+            headers=getattr(resolved, "http_headers", None) or {},
+            platform="pc",
+            catalog_url="",
+        )
     if enriched or status_changed:
         runtime.maybe_notify_now_playing(room_id)
         runtime.notify_room_event(room_id, "state")
@@ -4629,6 +4944,7 @@ def create_app(
     resolver: MediaResolver | None = None,
     updater: YtdlpUpdater | None = None,
     enable_background_tasks: bool = True,
+    enable_room_long_poll: bool | None = None,
     http_client: httpx.AsyncClient | None = None,
     relay_rate_limit_per_min: int = 90,
     search_rate_limit_per_min: int = 10,
@@ -4662,6 +4978,7 @@ def create_app(
         resolver=resolver,
         updater=updater,
         enable_background_tasks=enable_background_tasks,
+        enable_room_long_poll=enable_room_long_poll,
         http_client=http_client,
         relay_rate_limit_per_min=relay_rate_limit_per_min,
         search_rate_limit_per_min=search_rate_limit_per_min,
@@ -5430,6 +5747,7 @@ def create_app(
         else:
             effective_notice = (notice_override or runtime.settings.notice)[:240]
         return RemoteConfigPayload(
+            configRev=runtime.compute_config_revision(),
             serverVersion=SERVER_VERSION,
             ytdlpVersion=runtime.updater.detect_version_sync(),
             updatedAt=utc_now_iso(),
@@ -5590,6 +5908,69 @@ def create_app(
     @app.get("/api/v1/config.json")
     async def get_config(request: Request) -> Response:
         return _serve_cached_config(request, cache_key="config.json")
+
+    def _serve_cached_bootstrap(
+        request: Request,
+        *,
+        cache_key: str,
+        notice_override: str = "",
+        world_profile_slug: str = "",
+        profile_default_server_list_id: str = "",
+        branding_bundle: dict[str, Any] | None = None,
+        moderation_bundle: dict[str, Any] | None = None,
+    ) -> Response:
+        s = runtime.settings
+        rooms_on = s.enableWebRemoteRooms
+        if moderation_bundle is None:
+            _, mod_eff = resolve_effective_moderation(runtime.global_moderation)
+        else:
+            mod_eff = moderation_bundle
+        maint = runtime.get_effective_maintenance()
+        mod_policy = mod_eff.get("policy") or {}
+        no_store = bool(rooms_on or mod_policy.get("worldShutdown") or maint.get("active"))
+        cat_obj = runtime.catalog_manager.catalog
+        idx_obj = runtime.server_list_manager.index
+        cfg_rev = runtime.compute_config_revision()
+        fp = (
+            cfg_rev,
+            world_profile_slug,
+            notice_override,
+            profile_default_server_list_id,
+            id(cat_obj),
+            getattr(cat_obj, "revision", 0),
+            getattr(cat_obj, "updatedAt", ""),
+            id(idx_obj),
+            getattr(idx_obj, "revision", 0),
+            getattr(idx_obj, "updatedAt", ""),
+            (runtime.room_manager.config_busy_fingerprint(), int(time.monotonic() // 2)) if rooms_on else (),
+        )
+        raw_bytes, gz_bytes, etag, _ = runtime.json_cache.get_or_serialize_with_gzip(
+            cache_key,
+            fp,
+            lambda: {
+                "protocolVersion": PROTOCOL_VERSION,
+                "config": _build_remote_config_payload(
+                    notice_override=notice_override,
+                    world_profile_slug=world_profile_slug,
+                    profile_default_server_list_id=profile_default_server_list_id,
+                    branding_bundle=branding_bundle,
+                    moderation_bundle=mod_eff,
+                ).model_dump(mode="json"),
+                "catalog": cat_obj.model_dump(mode="json"),
+                "serverListsIndex": idx_obj.model_dump(mode="json"),
+            },
+        )
+        return _serve_serialized_json(
+            request,
+            raw_bytes,
+            gz_bytes,
+            etag,
+            cache_control="no-store" if no_store else "public, max-age=30",
+        )
+
+    @app.get("/api/v1/bootstrap.json")
+    async def get_bootstrap(request: Request) -> Response:
+        return _serve_cached_bootstrap(request, cache_key="bootstrap.json")
 
     def _serve_serialized_json(
         request: Request,
@@ -6589,26 +6970,183 @@ def create_app(
             details={"roomShutdown": True, "roomShutdownReason": reason},
         )
 
+    def _compute_world_state_fp(room_id: int, st: dict[str, Any]) -> tuple[Any, ...]:
+        """Fingerprint of fields actually consumed by VRChat worlds (excludes browser activeListeners)."""
+        meta_revs = st.get("metaRevs") or {}
+        items = st.get("items") or ()
+        item_sigs = tuple(
+            (
+                it.get("slot"),
+                it.get("dynSlot"),
+                it.get("seq"),
+                it.get("playNow"),
+                it.get("playbackStatus"),
+                it.get("votes"),
+                it.get("pitchSemitones"),
+                it.get("playbackSpeed"),
+                it.get("vocalReduce"),
+            )
+            for it in items
+            if isinstance(it, dict)
+        )
+        return (
+            room_id,
+            st.get("revision"),
+            st.get("pinProtected"),
+            st.get("hostOnlyControl"),
+            st.get("eventSyncEnabled"),
+            st.get("upvoteQueueEnabled"),
+            st.get("eventStartedAtUnix"),
+            st.get("brandingMode"),
+            st.get("brandingLayout"),
+            st.get("brandingVersion"),
+            st.get("brandingSeq"),
+            st.get("venueMode"),
+            st.get("brandColorA"),
+            st.get("brandColorB"),
+            st.get("brandColorSurface"),
+            st.get("eventTitle"),
+            st.get("eventTicker"),
+            st.get("brandingFxPacked"),
+            st.get("brandingExtrasPacked"),
+            st.get("brandDropSeq"),
+            st.get("displaySeq"),
+            st.get("moderationSeq"),
+            st.get("roomBroadcastSeq"),
+            st.get("roomShutdown"),
+            st.get("roomShutdownReason"),
+            st.get("reactionSeq"),
+            st.get("cueSeq"),
+            st.get("transportSeq"),
+            st.get("transportPaused"),
+            st.get("transportPositionSec"),
+            st.get("transportUpdatedAtUnix"),
+            st.get("transportSeekSeq"),
+            st.get("transportVolume"),
+            st.get("programMixerEnabled"),
+            st.get("programMixerUrl"),
+            bool(st.get("maintenanceActive")),
+            st.get("maintenanceMessage"),
+            (
+                meta_revs.get("configRev"),
+                meta_revs.get("catalogRev"),
+                meta_revs.get("serverListsRev"),
+                meta_revs.get("moderationRev"),
+            ),
+            item_sigs,
+        )
+
     @app.get("/api/v1/rooms/{room}/state.json")
     async def get_room_state(
         room: int,
         request: Request,
         peek: bool = Query(default=False),
+        wait: float | None = Query(default=None, ge=0.0, le=4.2),
     ) -> Response:
         if not runtime.settings.enableWebRemoteRooms:
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
         runtime.sync_room_auto_dj_defaults()
+        now_mono = time.monotonic()
         try:
             state = runtime.get_room_state(room, mark_polled=not peek)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        if not peek:
+            world_fp = _compute_world_state_fp(room, state)
+            prev_fp = runtime._room_last_world_fp.get(room)
+            prev_poll = runtime._room_last_owner_poll_mono.get(room)
+            runtime._room_last_owner_poll_mono[room] = now_mono
+
+            # If an older waiter is still open for this room, wake it so sockets never accumulate
+            old_waiter = runtime._room_long_poll_waiters.get(room)
+            if old_waiter is not None:
+                old_waiter.set()
+
+            if wait is not None:
+                effective_wait = float(wait)
+            elif runtime.enable_room_long_poll:
+                effective_wait = float(runtime.settings.roomLongPollSeconds)
+            else:
+                effective_wait = 0.0
+
+            is_recent_poller = (
+                prev_poll is not None and (now_mono - prev_poll) <= LONG_POLL_RECENT_WINDOW_SECONDS
+            )
+            should_hold = (
+                effective_wait > 0.0
+                and prev_fp is not None
+                and world_fp == prev_fp
+                and is_recent_poller
+                and not runtime._sse_shutdown
+                and runtime._long_poll_active < MAX_CONCURRENT_LONG_POLLS
+            )
+            if should_hold:
+                wait_started = time.monotonic()
+                waiter = asyncio.Event()
+                runtime._room_long_poll_waiters[room] = waiter
+                runtime._long_poll_active += 1
+                runtime._long_poll_total += 1
+                woke_by_event = False
+                try:
+                    shutdown_ev = runtime._long_poll_shutdown_event
+                    if shutdown_ev is not None and not shutdown_ev.is_set():
+                        w_task = asyncio.create_task(waiter.wait())
+                        s_task = asyncio.create_task(shutdown_ev.wait())
+                        try:
+                            done, pending = await asyncio.wait(
+                                {w_task, s_task},
+                                timeout=effective_wait,
+                                return_when=asyncio.FIRST_COMPLETED,
+                            )
+                            for p in pending:
+                                p.cancel()
+                            if pending:
+                                await asyncio.gather(*pending, return_exceptions=True)
+                            woke_by_event = w_task in done and waiter.is_set()
+                        except BaseException:
+                            w_task.cancel()
+                            s_task.cancel()
+                            raise
+                    else:
+                        try:
+                            await asyncio.wait_for(waiter.wait(), timeout=effective_wait)
+                            woke_by_event = waiter.is_set()
+                        except asyncio.TimeoutError:
+                            woke_by_event = False
+
+                    is_still_current = runtime._room_long_poll_waiters.get(room) is waiter
+                    if woke_by_event and is_still_current and not runtime._sse_shutdown:
+                        if LONG_POLL_COALESCE_SECONDS > 0.0:
+                            await asyncio.sleep(LONG_POLL_COALESCE_SECONDS)
+                        runtime._long_poll_wakeups += 1
+                    elif not is_still_current:
+                        # Replaced by a newer poll on the same room; return immediately
+                        pass
+                    else:
+                        runtime._long_poll_timeouts += 1
+                finally:
+                    if runtime._room_long_poll_waiters.get(room) is waiter:
+                        runtime._room_long_poll_waiters.pop(room, None)
+                    runtime._long_poll_active = max(0, runtime._long_poll_active - 1)
+                    waited_ms = max(0.0, (time.monotonic() - wait_started) * 1000.0)
+                    runtime._long_poll_wait_ms_sum += waited_ms
+                    request.scope["_vrvideo_long_poll_wait_ms"] = waited_ms
+
+                state = runtime.get_room_state(room, mark_polled=True)
+                world_fp = _compute_world_state_fp(room, state)
+
+            runtime._room_last_world_fp[room] = world_fp
+
         poll_obj = state.get("activePoll")
+        meta_revs = state.get("metaRevs") or {}
         fp = (
             room,
             state.get("revision"),
             state.get("updatedAt"),
             state.get("activeItemSeq"),
             state.get("latestReactionSeq"),
+            state.get("reactionSeq"),
             state.get("cueSeq"),
             state.get("transportSeq"),
             state.get("transportPaused"),
@@ -6646,6 +7184,12 @@ def create_app(
             state.get("maintenanceMessage"),
             state.get("maintenanceStartedAtUnix"),
             state.get("maintenanceExpiresAtUnix"),
+            (
+                meta_revs.get("configRev"),
+                meta_revs.get("catalogRev"),
+                meta_revs.get("serverListsRev"),
+                meta_revs.get("moderationRev"),
+            ),
             len(state.get("items") or ()),
         )
         raw_bytes, gz_bytes, etag, _ = runtime.json_cache.get_or_serialize_with_gzip(
@@ -6964,8 +7508,27 @@ def create_app(
             )
         if target.thumbnail_url:
             runtime._prewarm_thumbnail_bg(target.thumbnail_url)
+        pub_base = _get_public_base_url(request)
+        if pub_base:
+            runtime._public_base_url_hint = pub_base
+        if body.playNow:
+            hls_cand_url = ""
+            hls_cand_headers: dict[str, str] = {}
+            if cached_hit is not None and is_hls_resolved(cached_hit):
+                hls_cand_url = cached_hit.stream_url
+                hls_cand_headers = dict(getattr(cached_hit, "http_headers", None) or {})
+            elif ".m3u8" in (urlparse(validated_internal).path or "").lower():
+                hls_cand_url = validated_internal
+            if hls_cand_url:
+                runtime.schedule_hls_url_prewarm(
+                    hls_cand_url,
+                    headers=hls_cand_headers,
+                    platform="pc",
+                    catalog_url=public_url or validated_internal,
+                    public_base=pub_base,
+                )
         runtime.prewarm_room_next_slot(room)
-        runtime.maybe_notify_now_playing(room, base_url=_get_public_base_url(request))
+        runtime.maybe_notify_now_playing(room, base_url=pub_base)
 
         state = runtime.get_room_state(room, mark_polled=False)
         runtime.notify_room_event(room, "state", state)
@@ -9690,6 +10253,7 @@ def create_app(
         except ModerationError as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         _, eff_public = resolve_effective_moderation(runtime.global_moderation)
+        runtime.wake_all_room_long_polls()
         return JSONResponse(
             content={"ok": True, "slug": "", **admin_state, "effective": eff_public},
             headers={"Cache-Control": "no-store"},
@@ -9701,6 +10265,7 @@ def create_app(
             return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
         admin_state = runtime.global_moderation.clear()
         _, eff_public = resolve_effective_moderation(runtime.global_moderation)
+        runtime.wake_all_room_long_polls()
         return JSONResponse(
             content={"ok": True, "slug": "", **admin_state, "effective": eff_public},
             headers={"Cache-Control": "no-store"},
@@ -10550,6 +11115,7 @@ def create_app(
                 runtime._persist_settings_sync()
             except OSError as exc:
                 logger.warning("Failed to persist defaultSceneLayerLabels: %s", exc)
+        runtime.wake_all_room_long_polls()
         return JSONResponse(
             content={
                 "ok": True,
@@ -10588,6 +11154,7 @@ def create_app(
                 runtime._persist_settings_sync()
             except OSError as exc:
                 logger.warning("Failed to persist defaultSceneLayerLabels: %s", exc)
+        runtime.wake_all_room_long_polls()
         return JSONResponse(
             content={
                 "ok": True,
@@ -11322,18 +11889,21 @@ def create_app(
                     content_type="application/vnd.apple.mpegurl",
                     expires_at=time.monotonic() + runtime.hls_ram_cache.manifest_ttl_seconds,
                 )
-                # Background HLS prefetch: pre-load 1st VOD segment or latest live segment into RAM
+                # Background HLS prefetch: pre-load up to 2 VOD start or latest live-edge segments into RAM
                 if runtime.enable_hls_prefetch and "#EXTINF:" in rewritten:
                     is_vod_pl = "#EXT-X-ENDLIST" in rewritten
                     seg_lines = rewritten.splitlines()
                     scan_iter = seg_lines if is_vod_pl else reversed(seg_lines)
+                    prefetched_cnt = 0
                     for seg_line in scan_iter:
                         if "/api/v1/hls/" not in seg_line:
                             continue
                         m_seg = re.search(r"/api/v1/hls/([A-Za-z0-9_-]+)\.(ts|m4s|mp4|aac)(?:\s|$)", seg_line)
                         if m_seg:
                             runtime.schedule_hls_segment_prefetch(m_seg.group(1), m_seg.group(2))
-                            break
+                            prefetched_cnt += 1
+                            if prefetched_cnt >= HLS_PREFETCH_SEGMENTS_PER_MANIFEST:
+                                break
                 return asset, None
 
             cached_m3u8, err_m3u8, cache_state_m = await runtime.hls_ram_cache.get_or_fetch_with_stale(
@@ -12456,6 +13026,30 @@ def create_app(
         return _serve_cached_config(
             request,
             cache_key=f"profile-config:{profile.slug}",
+            notice_override=profile.notice,
+            world_profile_slug=profile.slug,
+            profile_default_server_list_id=profile.defaultServerListId,
+            branding_bundle=bundle,
+            moderation_bundle=mod_bundle,
+        )
+
+    @app.get("/api/v1/profiles/{slug}/bootstrap.json")
+    async def get_world_profile_bootstrap(slug: str, request: Request) -> Response:
+        profile = runtime.profile_manager.get_profile(slug)
+        if profile is None:
+            return _error_response(404, "SLOT_NOT_FOUND", f"World profile '{slug}' not found.")
+        bundle = runtime.profile_manager.get_effective_branding_bundle(
+            profile.slug,
+            runtime.global_branding,
+            global_scene_layer_labels=runtime.settings.defaultSceneLayerLabels,
+        )
+        _, mod_bundle = runtime.profile_manager.get_effective_moderation_bundle(
+            profile.slug,
+            runtime.global_moderation,
+        )
+        return _serve_cached_bootstrap(
+            request,
+            cache_key=f"profile-bootstrap:{profile.slug}",
             notice_override=profile.notice,
             world_profile_slug=profile.slug,
             profile_default_server_list_id=profile.defaultServerListId,

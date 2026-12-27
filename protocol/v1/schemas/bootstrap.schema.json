@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vrvideo.local/protocol/v1/schemas/bootstrap.schema.json",
+  "title": "VR-Video v1 1-Shot Bootstrap Payload",
+  "type": "object",
+  "required": [
+    "protocolVersion",
+    "config",
+    "catalog",
+    "serverListsIndex"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "protocolVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "config": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "serverListsIndex": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

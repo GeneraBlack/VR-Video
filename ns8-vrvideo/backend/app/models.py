@@ -213,6 +213,7 @@ class RemoteConfigPayload(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     protocolVersion: Literal[1] = 1
+    configRev: int = Field(default=0, ge=0)
     serverVersion: str
     ytdlpVersion: str = ""
     updatedAt: str = Field(default_factory=utc_now_iso)
@@ -423,6 +424,7 @@ class ServerSettings(BaseModel):
     preferredAudioLang: PreferredAudioLang = "auto"
     enablePublicSearch: bool = True
     enableWebRemoteRooms: bool = True
+    roomLongPollSeconds: float = Field(default=3.8, ge=0.0, le=4.2)
     requirePinForHostControls: bool = False
     enableAudienceReactions: bool = True
     enableRoomBranding: bool = True

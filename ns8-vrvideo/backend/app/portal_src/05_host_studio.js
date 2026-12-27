@@ -1562,6 +1562,7 @@ function renderStudioSceneLayerChips() {
           studioV2Config.sceneLayerMask &= (~bit & 0xFF);
         }
         renderStudioSceneLayerChips();
+        scheduleStudioLiveSync(140);
       });
       studioSceneLayerChips.appendChild(btn);
     })(i, labels[i]);
@@ -2579,7 +2580,91 @@ function buildStudioThemePayload() {
   };
 }
 
+var studioLiveSyncTimer = null;
+var studioLiveSyncInFlight = false;
+var studioLiveSyncPending = false;
+var studioLiveSyncReqSeq = 0;
+
+function cancelStudioLiveSync() {
+  if (studioLiveSyncTimer) {
+    clearTimeout(studioLiveSyncTimer);
+    studioLiveSyncTimer = null;
+  }
+  studioLiveSyncPending = false;
+}
+
+function isStudioLiveSyncEnabled() {
+  return Boolean(
+    studioLiveSyncToggle &&
+    studioLiveSyncToggle.checked &&
+    roomsEnabled &&
+    !roomShutdown &&
+    roomBrandingEnabled &&
+    !roomBrandingBusy
+  );
+}
+
+function scheduleStudioLiveSync(delayMs) {
+  if (!isStudioLiveSyncEnabled()) return;
+  if (studioLiveSyncTimer) {
+    clearTimeout(studioLiveSyncTimer);
+  }
+  var wait = typeof delayMs === "number" && delayMs >= 40 ? delayMs : 300;
+  studioLiveSyncTimer = setTimeout(function () {
+    studioLiveSyncTimer = null;
+    flushStudioLiveSync();
+  }, wait);
+}
+
+function flushStudioLiveSync() {
+  if (!isStudioLiveSyncEnabled()) return;
+  if (studioLiveSyncInFlight) {
+    studioLiveSyncPending = true;
+    return;
+  }
+  var roomId = getSelectedRoom();
+  var payload = buildStudioThemePayload();
+  studioLiveSyncInFlight = true;
+  studioLiveSyncPending = false;
+  var mySeq = ++studioLiveSyncReqSeq;
+
+  fetch("/api/v1/rooms/" + roomId + "/meta", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  })
+    .then(readJsonSafe)
+    .then(function (res) {
+      studioLiveSyncInFlight = false;
+      if (mySeq !== studioLiveSyncReqSeq) {
+        if (studioLiveSyncPending) flushStudioLiveSync();
+        return;
+      }
+      if (res.status >= 200 && res.status < 300) {
+        if (!studioLiveSyncPending) {
+          studioThemeTouched = false;
+          setRoomBrandingMessage("ok", t("studioLiveSyncedOk"));
+        }
+      } else {
+        setRoomBrandingMessage(
+          "err",
+          extractErrorMsg(res.body, t("errStudioThemeFallback", { room: formatRoomLabel(roomId), status: res.status }))
+        );
+      }
+      if (studioLiveSyncPending) {
+        flushStudioLiveSync();
+      }
+    })
+    .catch(function () {
+      studioLiveSyncInFlight = false;
+      if (studioLiveSyncPending) {
+        studioLiveSyncPending = false;
+      }
+    });
+}
+
 function saveStudioThemeMeta() {
+  cancelStudioLiveSync();
   var roomId = getSelectedRoom();
   var rLabel = formatRoomLabel(roomId);
   if (!roomsEnabled) {
@@ -2640,6 +2725,7 @@ function saveStudioThemeMeta() {
 }
 
 function applyStudioAtlasAndTheme() {
+  cancelStudioLiveSync();
   var roomId = getSelectedRoom();
   var rLabel = formatRoomLabel(roomId);
   if (!roomsEnabled) {
@@ -3710,6 +3796,7 @@ if (studioColorSurfaceInput) {
       studioThemeTouched = true;
       studioBrandColorSurface = hex;
       renderRoomBrandingState();
+      scheduleStudioLiveSync(300);
     }
   });
 }
@@ -3718,6 +3805,7 @@ if (studioClearSurfaceColorBtn) {
     studioThemeTouched = true;
     studioBrandColorSurface = "";
     renderRoomBrandingState();
+    scheduleStudioLiveSync(120);
   });
 }
 if (studioBrightnessAutoToggle) {
@@ -3727,6 +3815,7 @@ if (studioBrightnessAutoToggle) {
       ? 127
       : Math.max(0, Math.min(100, parseInt((studioBrightnessRange && studioBrightnessRange.value) || "100", 10) || 0));
     renderRoomBrandingState();
+    scheduleStudioLiveSync(140);
   });
 }
 if (studioBrightnessRange) {
@@ -3734,6 +3823,7 @@ if (studioBrightnessRange) {
     studioThemeTouched = true;
     studioV2Config.atmosphere.roomBrightnessPct = Math.max(0, Math.min(100, parseInt(studioBrightnessRange.value || "100", 10) || 0));
     renderRoomBrandingState();
+    scheduleStudioLiveSync(300);
   });
 }
 if (studioNeonAutoToggle) {
@@ -3744,6 +3834,7 @@ if (studioNeonAutoToggle) {
       ? 127
       : Math.max(0, Math.min(100, Math.round(disp / 2)));
     renderRoomBrandingState();
+    scheduleStudioLiveSync(140);
   });
 }
 if (studioNeonRange) {
@@ -3752,6 +3843,7 @@ if (studioNeonRange) {
     var disp = parseInt(studioNeonRange.value || "100", 10) || 0;
     studioV2Config.atmosphere.neonIntensityPct = Math.max(0, Math.min(100, Math.round(disp / 2)));
     renderRoomBrandingState();
+    scheduleStudioLiveSync(300);
   });
 }
 if (studioFogAutoToggle) {
@@ -3761,6 +3853,7 @@ if (studioFogAutoToggle) {
       ? 127
       : Math.max(0, Math.min(100, parseInt((studioFogRange && studioFogRange.value) || "20", 10) || 0));
     renderRoomBrandingState();
+    scheduleStudioLiveSync(140);
   });
 }
 if (studioFogRange) {
@@ -3768,6 +3861,7 @@ if (studioFogRange) {
     studioThemeTouched = true;
     studioV2Config.atmosphere.fogDensityPct = Math.max(0, Math.min(100, parseInt(studioFogRange.value || "20", 10) || 0));
     renderRoomBrandingState();
+    scheduleStudioLiveSync(300);
   });
 }
 if (studioPhotoWallTilesSelect) {
@@ -3775,6 +3869,7 @@ if (studioPhotoWallTilesSelect) {
     studioThemeTouched = true;
     var tv = parseInt(studioPhotoWallTilesSelect.value || "3", 10);
     studioV2Config.photoWallTileCount = (tv === 2 || tv === 4 || tv === 5) ? tv : 3;
+    scheduleStudioLiveSync(140);
   });
 }
 if (studioSignageFxChips) {
@@ -3789,6 +3884,7 @@ if (studioSignageFxChips) {
       studioThemeTouched = true;
       studioV2Config.atmosphere.signageEffect = val;
       renderRoomBrandingState();
+      scheduleStudioLiveSync(140);
     }
   });
 }
@@ -3797,12 +3893,14 @@ if (studioGoboEnabledToggle) {
     studioThemeTouched = true;
     studioV2Config.atmosphere.goboEnabled = Boolean(studioGoboEnabledToggle.checked);
     renderRoomBrandingState();
+    scheduleStudioLiveSync(140);
   });
 }
 if (studioGoboRotateToggle) {
   studioGoboRotateToggle.addEventListener("change", function () {
     studioThemeTouched = true;
     studioV2Config.atmosphere.goboRotate = Boolean(studioGoboRotateToggle.checked);
+    scheduleStudioLiveSync(140);
   });
 }
 if (studioWelcomeBannerToggle) {
@@ -4010,6 +4108,7 @@ if (studioVenueChips) {
     studioThemeTouched = true;
     studioVenueMode = normalizeVenueMode(nextVm);
     renderRoomBrandingState();
+    scheduleStudioLiveSync(120);
   });
 }
 if (studioPaletteChips) {
@@ -4028,6 +4127,7 @@ if (studioPaletteChips) {
     if (studioColorAInput) studioColorAInput.value = ca;
     if (studioColorBInput) studioColorBInput.value = cb;
     renderRoomBrandingState();
+    scheduleStudioLiveSync(120);
   });
 }
 if (studioColorAInput) {
@@ -4037,6 +4137,7 @@ if (studioColorAInput) {
       studioThemeTouched = true;
       studioBrandColorA = hex;
       renderRoomBrandingState();
+      scheduleStudioLiveSync(300);
     }
   });
 }
@@ -4047,6 +4148,7 @@ if (studioColorBInput) {
       studioThemeTouched = true;
       studioBrandColorB = hex;
       renderRoomBrandingState();
+      scheduleStudioLiveSync(300);
     }
   });
 }
@@ -4056,6 +4158,7 @@ if (studioClearColorsBtn) {
     studioBrandColorA = "";
     studioBrandColorB = "";
     renderRoomBrandingState();
+    scheduleStudioLiveSync(120);
   });
 }
 if (studioEventTitleInput) {

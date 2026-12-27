@@ -83,6 +83,7 @@ namespace VRVideo
         private float _nextKinematicsTime = 0f;
         private bool _shaderDirty = true;
         private bool _headsParked = false;
+        private bool _hasPositionedHeads = false;
         private bool _isActive = false;
         private bool _pendingOwnershipSerialization = false;
         private bool _pendingRetryScheduled = false;
@@ -821,6 +822,9 @@ namespace VRVideo
             }
 
             float scaledTime = now * speed;
+            float headDamp = VRVideoRules.ComputeSmoothDampFactor(GetKinematicsInterval(), 0.35f);
+            bool snapImmediate = !_hasPositionedHeads;
+            bool anyHeadMoving = false;
             for (int i = 0; i < fixtureCount; i++)
             {
                 float panDeg;
@@ -836,16 +840,51 @@ namespace VRVideo
 
                 if (movingHeadYokes != null && i < movingHeadYokes.Length && movingHeadYokes[i] != null)
                 {
-                    movingHeadYokes[i].localRotation = Quaternion.Euler(0f, panDeg, 0f);
+                    Quaternion targetYoke = Quaternion.Euler(0f, panDeg, 0f);
+                    if (snapImmediate)
+                    {
+                        movingHeadYokes[i].localRotation = targetYoke;
+                    }
+                    else
+                    {
+                        Quaternion nextYoke = Quaternion.Slerp(movingHeadYokes[i].localRotation, targetYoke, headDamp);
+                        if (Quaternion.Angle(nextYoke, targetYoke) <= 0.4f)
+                        {
+                            nextYoke = targetYoke;
+                        }
+                        else
+                        {
+                            anyHeadMoving = true;
+                        }
+                        movingHeadYokes[i].localRotation = nextYoke;
+                    }
                 }
 
                 if (movingHeadHeads != null && i < movingHeadHeads.Length && movingHeadHeads[i] != null)
                 {
-                    movingHeadHeads[i].localRotation = Quaternion.Euler(tiltDeg, 0f, 0f);
+                    Quaternion targetHead = Quaternion.Euler(tiltDeg, 0f, 0f);
+                    if (snapImmediate)
+                    {
+                        movingHeadHeads[i].localRotation = targetHead;
+                    }
+                    else
+                    {
+                        Quaternion nextHead = Quaternion.Slerp(movingHeadHeads[i].localRotation, targetHead, headDamp);
+                        if (Quaternion.Angle(nextHead, targetHead) <= 0.4f)
+                        {
+                            nextHead = targetHead;
+                        }
+                        else
+                        {
+                            anyHeadMoving = true;
+                        }
+                        movingHeadHeads[i].localRotation = nextHead;
+                    }
                 }
             }
 
-            _headsParked = parkHeads || preset == VRVideoRules.LIGHTSHOW_OFF;
+            _hasPositionedHeads = true;
+            _headsParked = (parkHeads || preset == VRVideoRules.LIGHTSHOW_OFF) && !anyHeadMoving;
         }
 
         private float GetReactionBurst01()
