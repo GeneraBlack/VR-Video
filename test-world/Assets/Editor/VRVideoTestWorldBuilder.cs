@@ -7483,7 +7483,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_FestivalFlag",
                 "Pavilion_EventBrand_FestivalFlag_L",
                 layerRoots[1].transform,
-                new Vector3(-4.20f, 0f, -48.20f),
+                new Vector3(-3.95f, 0f, -48.20f),
                 new Vector3(0f, 180f, 0f));
             if (pavFlagL != null) brandingObjects.Add(pavFlagL);
 
@@ -7491,7 +7491,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_EventBrand_FestivalFlag",
                 "Pavilion_EventBrand_FestivalFlag_R",
                 layerRoots[1].transform,
-                new Vector3(4.20f, 0f, -48.20f),
+                new Vector3(3.95f, 0f, -48.20f),
                 new Vector3(0f, 180f, 0f));
             if (pavFlagR != null) brandingObjects.Add(pavFlagR);
 
@@ -7549,7 +7549,7 @@ namespace VRVideo.TestWorld
                 "VRVideo_Addon_MirrorToggleStation",
                 "Pavilion_Addon_MirrorToggleStation",
                 showcaseRoot.transform,
-                new Vector3(6.35f, 0f, -49.55f),
+                new Vector3(6.55f, 0f, -49.55f),
                 new Vector3(0f, 180f, 0f));
             if (pavMirror != null) brandingObjects.Add(pavMirror);
 

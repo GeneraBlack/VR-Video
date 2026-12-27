@@ -2893,9 +2893,11 @@ namespace VRVideo.Editor
             overrides["VRV_Mat_EmissiveMagenta"] = pbrMats["VRV_Mat_AnodizedDark"];
 
             GameObject consoleObj = InstantiateModelWithSharedPbr(
-                "VRV_Brand_VenueConsole", root.transform, Vector3.zero, Vector3.zero, dir, true, overrides);
+                "VRV_Brand_VenueConsole", root.transform, Vector3.zero, Vector3.zero, dir, false, overrides);
             consoleObj.name = "VenueConsole_Body";
             Renderer fasciaRenderer = consoleObj.GetComponent<Renderer>();
+            // Lower pedestal collider strictly below sloped VenueThemeConsoleCanvas (Y < 0.90) so UI laser clicks are never blocked!
+            AddTargetedBoxCollider(root.transform, "VenueConsole_PedestalCol", new Vector3(0.0f, 0.45f, 0.0f), new Vector3(0.76f, 0.90f, 0.46f));
 
             List<Renderer> colorARenderers = new List<Renderer>();
             List<Renderer> colorBRenderers = new List<Renderer>();
@@ -4433,38 +4435,73 @@ namespace VRVideo.Editor
             toggle.defaultMirrorLayers = -1;
             toggle.playerOnlyLayers = (1 << 9) | (1 << 10) | (1 << 18);
 
-            // Sculpted luxury dressing mirror cabinet with walnut surround, vanity shelf, logo crown & integrated control wing
+            // Sculpted luxury dressing mirror cabinet (no single oversized bounding collider -- targeted rear colliders keep MirrorControlCanvas 100% unblocked!)
             GameObject frameObj = InstantiateModelWithSharedPbr(
-                "VRV_Addon_MirrorFrame", root.transform, Vector3.zero, Vector3.zero, dir, true);
+                "VRV_Addon_MirrorFrame", root.transform, Vector3.zero, Vector3.zero, dir, false);
             ConfigureSculptedEmissiveShadows(frameObj);
+            AddTargetedBoxCollider(root.transform, "MirrorCabinet_Col", new Vector3(0.0f, 1.26f, 0.06f), new Vector3(3.36f, 2.48f, 0.14f));
+            AddTargetedBoxCollider(root.transform, "MirrorVanityShelf_Col", new Vector3(0.0f, 0.14f, -0.14f), new Vector3(3.34f, 0.22f, 0.36f));
+            AddTargetedBoxCollider(root.transform, "MirrorControlWingBack_Col", new Vector3(1.88f, 1.25f, 0.02f), new Vector3(0.36f, 0.44f, 0.08f));
 
             CreateBrandingSurfaceQuad(root.transform, "LogoBadge_MirrorHeader", new Vector3(0.0f, 2.38f, -0.122f), Quaternion.identity, new Vector2(0.22f, 0.22f), brand.BrandingSurfaceMat);
 
-            // Actual VRCMirrorReflection Quad (starts inactive since defaultMirrorMode = MIRROR_OFF -> 0 idle GPU cost!)
-            GameObject mirrorSurf = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            mirrorSurf.name = "Mirror_Surface";
-            mirrorSurf.layer = 4; // Water layer (VRChat standard mirror surface layer)
-            mirrorSurf.transform.SetParent(root.transform, false);
-            mirrorSurf.transform.localPosition = new Vector3(0.0f, 1.18f, -0.012f);
-            mirrorSurf.transform.localScale = new Vector3(3.04f, 1.94f, 1.0f);
-            DestroyImmediate(mirrorSurf.GetComponent<Collider>());
-            MeshRenderer mirrorMr = mirrorSurf.GetComponent<MeshRenderer>();
-            mirrorMr.sharedMaterial = brand.MirrorReflectionMat;
-            mirrorMr.shadowCastingMode = ShadowCastingMode.Off;
-            mirrorMr.receiveShadows = false;
-            VRCMirrorReflection mirrorRef = mirrorSurf.AddComponent<VRCMirrorReflection>();
-            mirrorRef.m_DisablePixelLights = true;
-            mirrorRef.TurnOffMirrorOcclusion = true;
-            mirrorRef.m_ReflectLayers = -1;
-            mirrorSurf.SetActive(false);
+            // Dual VRCMirrorReflection Quads (HQ = 1024 Full, LQ = 512 Players Only) -- proven VRChat SDK3 pattern, both start OFF (0 idle GPU cost!)
+            GameObject mirrorHq = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            mirrorHq.name = "Mirror_Surface_HQ";
+            mirrorHq.layer = 4; // Water layer (VRChat standard mirror surface layer)
+            mirrorHq.transform.SetParent(root.transform, false);
+            mirrorHq.transform.localPosition = new Vector3(0.0f, 1.18f, -0.014f);
+            mirrorHq.transform.localScale = new Vector3(3.04f, 1.94f, 1.0f);
+            DestroyImmediate(mirrorHq.GetComponent<Collider>());
+            MeshRenderer mirrorHqMr = mirrorHq.GetComponent<MeshRenderer>();
+            mirrorHqMr.sharedMaterial = brand.MirrorReflectionMat;
+            mirrorHqMr.shadowCastingMode = ShadowCastingMode.Off;
+            mirrorHqMr.receiveShadows = false;
+            VRCMirrorReflection mirrorHqRef = mirrorHq.AddComponent<VRCMirrorReflection>();
+            mirrorHqRef.m_DisablePixelLights = true;
+            mirrorHqRef.TurnOffMirrorOcclusion = true;
+            mirrorHqRef.m_ReflectLayers = -1;
+            {
+                SerializedObject soHq = new SerializedObject(mirrorHqRef);
+                SerializedProperty resProp = soHq.FindProperty("mirrorResolution");
+                if (resProp != null) resProp.intValue = 1024;
+                soHq.ApplyModifiedPropertiesWithoutUndo();
+            }
+            mirrorHq.SetActive(false);
 
-            toggle.mirrorReflection = mirrorRef;
-            toggle.mirrorSurfaceObject = mirrorSurf;
+            GameObject mirrorLq = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            mirrorLq.name = "Mirror_Surface_LQ";
+            mirrorLq.layer = 4;
+            mirrorLq.transform.SetParent(root.transform, false);
+            mirrorLq.transform.localPosition = new Vector3(0.0f, 1.18f, -0.012f);
+            mirrorLq.transform.localScale = new Vector3(3.04f, 1.94f, 1.0f);
+            DestroyImmediate(mirrorLq.GetComponent<Collider>());
+            MeshRenderer mirrorLqMr = mirrorLq.GetComponent<MeshRenderer>();
+            mirrorLqMr.sharedMaterial = brand.MirrorReflectionMat;
+            mirrorLqMr.shadowCastingMode = ShadowCastingMode.Off;
+            mirrorLqMr.receiveShadows = false;
+            VRCMirrorReflection mirrorLqRef = mirrorLq.AddComponent<VRCMirrorReflection>();
+            mirrorLqRef.m_DisablePixelLights = true;
+            mirrorLqRef.TurnOffMirrorOcclusion = true;
+            mirrorLqRef.m_ReflectLayers = (1 << 9) | (1 << 10) | (1 << 18);
+            {
+                SerializedObject soLq = new SerializedObject(mirrorLqRef);
+                SerializedProperty resProp = soLq.FindProperty("mirrorResolution");
+                if (resProp != null) resProp.intValue = 512;
+                soLq.ApplyModifiedPropertiesWithoutUndo();
+            }
+            mirrorLq.SetActive(false);
 
+            toggle.mirrorReflection = null;
+            toggle.mirrorSurfaceObject = null;
+            toggle.mirrorHqObject = mirrorHq;
+            toggle.mirrorLqObject = mirrorLq;
+
+            // Front vanity rail quick-cycle interact trigger (proud of shelf front at Z=-0.33 so players can also click the rail directly)
             BoxCollider interactCol = root.AddComponent<BoxCollider>();
             interactCol.isTrigger = true;
-            interactCol.center = new Vector3(0.0f, 0.18f, -0.26f);
-            interactCol.size = new Vector3(0.84f, 0.16f, 0.14f);
+            interactCol.center = new Vector3(0.0f, 0.20f, -0.33f);
+            interactCol.size = new Vector3(0.90f, 0.16f, 0.08f);
 
             UdonBehaviour toggleBacking = UdonSharpEditorUtility.GetBackingUdonBehaviour(toggle);
             if (toggleBacking != null)
@@ -4474,11 +4511,11 @@ namespace VRVideo.Editor
                 EditorUtility.SetDirty(toggleBacking);
             }
 
-            // WorldSpace VRCUiShape 3-Button HQ / LQ / OFF Panel mounted flush on integrated right control wing
+            // WorldSpace VRCUiShape 3-Button HQ / LQ / OFF Panel mounted proudly in front of right control wing (Layer 5 UI, 100% unblocked!)
             GameObject uiCanvas = CreateVrcUiCanvasOverlay(
                 root.transform,
                 "MirrorControlCanvas",
-                new Vector3(1.88f, 1.25f, -0.056f),
+                new Vector3(1.88f, 1.25f, -0.060f),
                 Quaternion.identity,
                 new Vector2(280.0f, 360.0f));
             Image uiBg = uiCanvas.AddComponent<Image>();
@@ -4498,9 +4535,14 @@ namespace VRVideo.Editor
             CreateButtonWithRef(uiCanvas.transform, "Btn_MirrorOff", "Mirror OFF", new Vector2(0f, -106f), new Vector2(236f, 64f), toggle, "SetMirrorOff", out offBtn);
             offBtn.GetComponent<Image>().color = new Color(0.32f, 0.16f, 0.24f, 1.0f);
 
-            GameObject hqInd = AddModStyledBox(root.transform, "Ind_HQ", new Vector3(1.74f, 1.304f, -0.060f), new Vector3(0.022f, 0.056f, 0.012f), pbr["VRV_Mat_EmissiveCyan"], false, false);
-            GameObject lqInd = AddModStyledBox(root.transform, "Ind_LQ", new Vector3(1.74f, 1.224f, -0.060f), new Vector3(0.022f, 0.056f, 0.012f), pbr["VRV_Mat_EmissiveCyan"], false, false);
-            GameObject offInd = AddModStyledBox(root.transform, "Ind_OFF", new Vector3(1.74f, 1.144f, -0.060f), new Vector3(0.022f, 0.056f, 0.012f), pbr["VRV_Mat_EmissiveMagenta"], false, false);
+            foreach (Transform uiChild in uiCanvas.GetComponentsInChildren<Transform>(true))
+            {
+                uiChild.gameObject.layer = 5; // UI layer
+            }
+
+            GameObject hqInd = AddModStyledBox(root.transform, "Ind_HQ", new Vector3(1.74f, 1.304f, -0.064f), new Vector3(0.022f, 0.056f, 0.010f), pbr["VRV_Mat_EmissiveCyan"], false, false);
+            GameObject lqInd = AddModStyledBox(root.transform, "Ind_LQ", new Vector3(1.74f, 1.224f, -0.064f), new Vector3(0.022f, 0.056f, 0.010f), pbr["VRV_Mat_EmissiveCyan"], false, false);
+            GameObject offInd = AddModStyledBox(root.transform, "Ind_OFF", new Vector3(1.74f, 1.144f, -0.064f), new Vector3(0.022f, 0.056f, 0.010f), pbr["VRV_Mat_EmissiveMagenta"], false, false);
             hqInd.SetActive(false);
             lqInd.SetActive(false);
             offInd.SetActive(true);

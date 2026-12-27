@@ -77,6 +77,8 @@ namespace VRVideo
         public Renderer[] goboRenderers;
         public Transform[] goboTransforms;
         public float goboRotateSpeed = 20.0f;
+        public bool defaultGoboEnabled = true;
+        public bool defaultGoboRotate = true;
 
         [Header("v2.22.0 World Skin & Live Merch Hooks")]
         public Renderer[] worldSkinRenderers;
@@ -616,6 +618,14 @@ namespace VRVideo
                 out goboEnabled,
                 out goboRotate,
                 out carouselCode);
+
+            // When room/server atmosphere is still at the untouched default bitfield, show placed LogoGobo
+            // floor projectors using this world's defaultGoboEnabled / defaultGoboRotate settings!
+            if (fxPacked == VRVideoRules.BRANDING_FX_DEFAULT)
+            {
+                goboEnabled = defaultGoboEnabled;
+                goboRotate = defaultGoboRotate;
+            }
 
             int sceneLayerMask;
             int sceneLayerOverrideMask;
