@@ -1075,6 +1075,15 @@ namespace VRVideoCore.Tests
 
             string welcomeArchYaml = File.ReadAllText(Path.Combine(prefabsDir, "VRVideo_EventBrand_WelcomeArch.prefab"));
             Assert.Contains("m_Name: WelcomeToast_HUD", welcomeArchYaml);
+            Assert.Contains("m_Name: BannerMesh_ArchHeader", welcomeArchYaml);
+            Assert.Contains("m_Name: ArchHeader_TiltFrame", welcomeArchYaml);
+            Assert.Contains("m_LocalScale: {x: 1.4, y: 0.7, z: 1}", welcomeArchYaml);
+            Assert.Contains("m_LocalRotation: {x: -0.1045284", welcomeArchYaml);
+
+            string themeDriverSrc = File.ReadAllText(
+                Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Visualizer", "VRVideoVenueThemeDriver.cs"));
+            Assert.Contains("t.TransformVector(Vector3.right).magnitude", themeDriverSrc);
+            Assert.Contains("t.TransformVector(Vector3.up).magnitude", themeDriverSrc);
 
             string cinemaRigYaml = File.ReadAllText(Path.Combine(prefabsDir, "VRVideo_Venue_CinemaAtmosphereRig.prefab"));
             string[] expectedLayers = new string[]

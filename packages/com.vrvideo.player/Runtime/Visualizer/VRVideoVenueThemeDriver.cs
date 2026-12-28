@@ -1061,12 +1061,12 @@ namespace VRVideo
         private float ComputeRendererSurfaceAspect(Renderer r)
         {
             if (r == null) return 1.0f;
-            Vector3 lossy = r.transform.lossyScale;
-            float sx = Mathf.Abs(lossy.x);
-            float sy = Mathf.Abs(lossy.y);
+            Transform t = r.transform;
+            float sx = t.TransformVector(Vector3.right).magnitude;
+            float sy = t.TransformVector(Vector3.up).magnitude;
             if (sy < 0.001f)
             {
-                sy = Mathf.Abs(lossy.z);
+                sy = t.TransformVector(Vector3.forward).magnitude;
             }
             return sx / Mathf.Max(0.001f, sy);
         }

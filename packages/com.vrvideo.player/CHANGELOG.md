@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.0.6] - 2026-12-29
+- **WelcomeArch Tilted Header Marquee & 1:1 Branding Studio Banner Scaling (`VRVideo_EventBrand_WelcomeArch.prefab`, `VRVideoSetupWindow.cs`, `VRVideoVenueThemeDriver.cs`):**
+  - Resizes `BannerMesh_ArchHeader` in-place from `4.40m x 0.60m` (`7.33:1`) to an exact **`1.40m x 0.70m` (`2.00:1`)** aspect matching the `2048x1024` Branding Atlas Banner slot 1:1 (`+36%` larger crisp banner area, zero artificial blur flanks) so Web-Remote Branding Studio `fit`, `zoom`, `offset`, and `padding` transforms render faithfully without distortion.
+  - Angles both `BannerMesh_ArchHeader` and `WelcomeArchCanvas` coplanarly **`-12 deg` downward** toward approaching players at eye level while staying cleanly below the top arch neon trim (`y = 4.14m`), backed by a sculpted dark anodized metal angled marquee housing (`ArchHeader_TiltFrame`, brushed titanium bezel, wing ribs, and rear mounting struts) with 100% of existing prefab `fileID`s and `.meta` GUIDs preserved.
+  - Upgrades `VRVideoVenueThemeDriver.ComputeRendererSurfaceAspect()` to rotation-aware `TransformVector(Vector3.right).magnitude / TransformVector(Vector3.up).magnitude` so angled branding surfaces report exact physical aspect ratios under any rotation or non-uniform parent scale.
+
 ## [3.0.5] - 2026-12-28
 - **1-Shot Bootstrap Queue De-Starvation & Immediate Auto-DJ Start (`VRVideoRemoteClient.cs`, `VRVideoPlayerCore.cs`, `VRVideoRules.cs`, `ns8-vrvideo`):**
   - Parses `catalog` and `serverListsIndex` **before** `config` inside `VRVideoRemoteClient.ParseBootstrapJson()`, cancels any queued `STR_KIND_CONFIG`/`STR_KIND_CATALOG`/`STR_KIND_SL_INDEX` on parse, and moves the automatic initial `FetchServerListPage(0)` prefetch to `STR_PRIO_BACKGROUND` so the first API v2 room poll (`a.json`, `STR_PRIO_INTERACTIVE`) fires immediately after bootstrap (`~5.1s`) instead of stalling ~20.4s behind redundant bootstrap downloads.

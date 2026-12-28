@@ -23,7 +23,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v3.0.5):
+    /// 1-click VRChat World Creator Setup Window (v3.0.6):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
     ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 26 Quest-safe Blender .fbx
     ///   hardware models and shared Built-In Standard PBR + GPU Club Lightshow + BrandingSurface materials -- pre-baked out of the box with
@@ -301,6 +301,135 @@ namespace VRVideo.Editor
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
         }
 
+        private static void ApplyWelcomeArchTiltedHeaderLayout(GameObject root, string assetsDir)
+        {
+            if (root == null) return;
+            string dir = string.IsNullOrEmpty(assetsDir) ? PackagePrefabAssetsDir : assetsDir;
+            Dictionary<string, Material> pbr = EnsureSharedPbrMaterials(dir);
+            Quaternion tiltRot = Quaternion.Euler(-12.0f, 0.0f, 0.0f);
+
+            // Coplanar -12 deg downward-tilted header marquee sitting cleanly between the bottom cyan (y=3.20)
+            // and top neon (y=4.14) arch trims so both glowing trims stay 100% unobstructed.
+            // BannerMesh_ArchHeader uses an exact 2:1 (1.40m x 0.70m) aspect matching the 2048x1024 Atlas Banner
+            // slot 1:1 so Web-Remote Branding Studio scaling, fit, zoom, padding, and offsets render faithfully.
+            Transform bannerTf = root.transform.Find("BannerMesh_ArchHeader");
+            if (bannerTf != null)
+            {
+                bannerTf.localPosition = new Vector3(0.0f, 3.773f, -0.428f);
+                bannerTf.localRotation = tiltRot;
+                bannerTf.localScale = new Vector3(1.40f, 0.70f, 1.0f);
+            }
+
+            Transform archCanvasTf = root.transform.Find("WelcomeArchCanvas");
+            if (archCanvasTf != null)
+            {
+                archCanvasTf.localPosition = new Vector3(0.0f, 3.318f, -0.332f);
+                archCanvasTf.localRotation = tiltRot;
+                archCanvasTf.localScale = new Vector3(0.001f, 0.001f, 0.001f);
+                RectTransform crt = archCanvasTf.GetComponent<RectTransform>();
+                if (crt != null)
+                {
+                    crt.sizeDelta = new Vector2(4360f, 190f);
+                }
+                Image bg = archCanvasTf.GetComponent<Image>();
+                if (bg != null)
+                {
+                    bg.raycastTarget = false;
+                }
+
+                Transform titleTf = archCanvasTf.Find("EventTitleText");
+                if (titleTf != null)
+                {
+                    RectTransform trt = titleTf.GetComponent<RectTransform>();
+                    if (trt != null)
+                    {
+                        trt.anchoredPosition = new Vector2(0f, 40f);
+                        trt.sizeDelta = new Vector2(4160f, 96f);
+                    }
+                    Text t = titleTf.GetComponent<Text>();
+                    if (t != null)
+                    {
+                        t.fontSize = 86;
+                        t.resizeTextMaxSize = 86;
+                        t.resizeTextMinSize = 32;
+                        t.raycastTarget = false;
+                    }
+                }
+
+                Transform tickerTf = archCanvasTf.Find("EventTickerText");
+                if (tickerTf != null)
+                {
+                    RectTransform tkrt = tickerTf.GetComponent<RectTransform>();
+                    if (tkrt != null)
+                    {
+                        tkrt.anchoredPosition = new Vector2(0f, -50f);
+                        tkrt.sizeDelta = new Vector2(4160f, 64f);
+                    }
+                    Text tk = tickerTf.GetComponent<Text>();
+                    if (tk != null)
+                    {
+                        tk.fontSize = 46;
+                        tk.resizeTextMaxSize = 46;
+                        tk.resizeTextMinSize = 20;
+                        tk.raycastTarget = false;
+                    }
+                }
+            }
+
+            // Sleek dark-metal tilted marquee housing + brushed titanium bezel + rear mounting struts (idempotent)
+            Transform oldFrame = root.transform.Find("ArchHeader_TiltFrame");
+            if (oldFrame != null)
+            {
+                UnityEngine.Object.DestroyImmediate(oldFrame.gameObject);
+            }
+
+            Material darkMat = pbr["VRV_Mat_AnodizedDark"];
+            Material titaniumMat = pbr["VRV_Mat_BrushedTitanium"];
+
+            GameObject frameRoot = new GameObject("ArchHeader_TiltFrame");
+            frameRoot.transform.SetParent(root.transform, false);
+            frameRoot.transform.localPosition = Vector3.zero;
+            frameRoot.transform.localRotation = Quaternion.identity;
+            frameRoot.transform.localScale = Vector3.one;
+
+            GameObject tiltPlane = new GameObject("TiltPlane");
+            tiltPlane.transform.SetParent(frameRoot.transform, false);
+            tiltPlane.transform.localPosition = new Vector3(0.0f, 3.670f, -0.407f);
+            tiltPlane.transform.localRotation = tiltRot;
+            tiltPlane.transform.localScale = Vector3.one;
+
+            CreateArchitecturalBox(tiltPlane.transform, "TiltBacking_Plate", new Vector3(0.0f, 0.0f, 0.030f), new Vector3(4.42f, 0.94f, 0.048f), darkMat);
+            CreateArchitecturalBox(tiltPlane.transform, "TiltBezel_BannerFrame", new Vector3(0.0f, 0.105f, 0.008f), new Vector3(1.46f, 0.74f, 0.012f), titaniumMat);
+            CreateArchitecturalBox(tiltPlane.transform, "TiltWingRib_L_Top", new Vector3(-1.48f, 0.30f, 0.007f), new Vector3(1.24f, 0.020f, 0.012f), titaniumMat);
+            CreateArchitecturalBox(tiltPlane.transform, "TiltWingRib_L_Mid", new Vector3(-1.48f, 0.105f, 0.007f), new Vector3(1.24f, 0.026f, 0.012f), titaniumMat);
+            CreateArchitecturalBox(tiltPlane.transform, "TiltWingRib_L_Bot", new Vector3(-1.48f, -0.09f, 0.007f), new Vector3(1.24f, 0.020f, 0.012f), titaniumMat);
+            CreateArchitecturalBox(tiltPlane.transform, "TiltWingRib_R_Top", new Vector3(1.48f, 0.30f, 0.007f), new Vector3(1.24f, 0.020f, 0.012f), titaniumMat);
+            CreateArchitecturalBox(tiltPlane.transform, "TiltWingRib_R_Mid", new Vector3(1.48f, 0.105f, 0.007f), new Vector3(1.24f, 0.026f, 0.012f), titaniumMat);
+            CreateArchitecturalBox(tiltPlane.transform, "TiltWingRib_R_Bot", new Vector3(1.48f, -0.09f, 0.007f), new Vector3(1.24f, 0.020f, 0.012f), titaniumMat);
+
+            CreateArchitecturalBox(frameRoot.transform, "TiltStrut_L", new Vector3(-1.95f, 3.96f, -0.355f), new Vector3(0.08f, 0.08f, 0.18f), darkMat);
+            CreateArchitecturalBox(frameRoot.transform, "TiltStrut_R", new Vector3(1.95f, 3.96f, -0.355f), new Vector3(0.08f, 0.08f, 0.18f), darkMat);
+        }
+
+        private static void CreateArchitecturalBox(Transform parent, string name, Vector3 localPos, Vector3 localScale, Material mat)
+        {
+            GameObject box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.name = name;
+            box.transform.SetParent(parent, false);
+            box.transform.localPosition = localPos;
+            box.transform.localRotation = Quaternion.identity;
+            box.transform.localScale = localScale;
+            Collider col = box.GetComponent<Collider>();
+            if (col != null) UnityEngine.Object.DestroyImmediate(col);
+            Renderer r = box.GetComponent<Renderer>();
+            if (r != null)
+            {
+                if (mat != null) r.sharedMaterial = mat;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = true;
+            }
+        }
+
         public static void PatchWelcomeArchPrefabInPlaceBatch()
         {
             string prefabPath = PackagePrefabsDir + "/VRVideo_EventBrand_WelcomeArch.prefab";
@@ -311,63 +440,9 @@ namespace VRVideo.Editor
             }
             try
             {
-                Transform archCanvasTf = root.transform.Find("WelcomeArchCanvas");
-                if (archCanvasTf != null)
-                {
-                    // Mount flush against header beam front (beamFrontZ=-0.280, NeonTrim=-0.308) aligned 1:1 with 4.40m BannerMesh_ArchHeader
-                    archCanvasTf.localPosition = new Vector3(0.0f, 3.36f, -0.290f);
-                    RectTransform crt = archCanvasTf.GetComponent<RectTransform>();
-                    if (crt != null)
-                    {
-                        crt.sizeDelta = new Vector2(4400f, 210f);
-                    }
-                    Image bg = archCanvasTf.GetComponent<Image>();
-                    if (bg != null)
-                    {
-                        bg.raycastTarget = false;
-                    }
-
-                    Transform titleTf = archCanvasTf.Find("EventTitleText");
-                    if (titleTf != null)
-                    {
-                        RectTransform trt = titleTf.GetComponent<RectTransform>();
-                        if (trt != null)
-                        {
-                            trt.anchoredPosition = new Vector2(0f, 46f);
-                            trt.sizeDelta = new Vector2(4200f, 108f);
-                        }
-                        Text t = titleTf.GetComponent<Text>();
-                        if (t != null)
-                        {
-                            t.fontSize = 96;
-                            t.resizeTextMaxSize = 96;
-                            t.resizeTextMinSize = 36;
-                            t.raycastTarget = false;
-                        }
-                    }
-
-                    Transform tickerTf = archCanvasTf.Find("EventTickerText");
-                    if (tickerTf != null)
-                    {
-                        RectTransform tkrt = tickerTf.GetComponent<RectTransform>();
-                        if (tkrt != null)
-                        {
-                            tkrt.anchoredPosition = new Vector2(0f, -56f);
-                            tkrt.sizeDelta = new Vector2(4200f, 74f);
-                        }
-                        Text tk = tickerTf.GetComponent<Text>();
-                        if (tk != null)
-                        {
-                            tk.fontSize = 52;
-                            tk.resizeTextMaxSize = 52;
-                            tk.resizeTextMinSize = 24;
-                            tk.raycastTarget = false;
-                        }
-                    }
-                }
-
+                ApplyWelcomeArchTiltedHeaderLayout(root, PackagePrefabAssetsDir);
                 PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
-                Debug.Log("[VRVideo] PatchWelcomeArchPrefabInPlaceBatch completed cleanly (flush z=-0.290, 4.40m aligned, all fileIDs preserved).");
+                Debug.Log("[VRVideo] PatchWelcomeArchPrefabInPlaceBatch completed cleanly (-13 deg tilt, exact 2:1 1.68x0.84 banner, angled housing, all fileIDs preserved).");
             }
             finally
             {
@@ -387,7 +462,7 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v3.0.5 -- Production 3D VRChat World Player, Branding v2, Lightshow & Moderation Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v3.0.6 -- Production 3D VRChat World Player, Branding v2, Lightshow & Moderation Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke, Zero-Reupload yt-dlp, Live Room Branding Engine v2 (9 Quest-safe shaders, 4-slide GPU carousel, Brand-Drop confetti, 8 scene layers), and Remote Moderation + Creator Kill-Switch work immediately out of the box alongside 48 sculpted 3D Quest-safe Creator Prefabs (4 Rigs + 8 Modular Add-Ons & Utilities + 7 Club & Disco Lightshow + 23 Live Branding, Merch & Venue Furniture + 6 Moderation Prefabs with 1-Click Auto-Attach). " +
                 "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.\n" +
@@ -4233,24 +4308,27 @@ namespace VRVideo.Editor
             AddTargetedBoxCollider(root.transform, "Arch_PillarL_Col", new Vector3(-2.38f, 1.78f, 0.0f), new Vector3(0.72f, 3.56f, 0.72f));
             AddTargetedBoxCollider(root.transform, "Arch_PillarR_Col", new Vector3(2.38f, 1.78f, 0.0f), new Vector3(0.72f, 3.56f, 0.72f));
 
-            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_ArchHeader", new Vector3(0.0f, 3.82f, -0.288f), Quaternion.identity, new Vector2(4.40f, 0.60f), brand.BrandingSurfaceMat);
+            CreateBrandingSurfaceQuad(root.transform, "BannerMesh_ArchHeader", new Vector3(0.0f, 3.773f, -0.428f), Quaternion.Euler(-12.0f, 0.0f, 0.0f), new Vector2(1.40f, 0.70f), brand.BrandingSurfaceMat);
             CreateBrandingSurfaceQuad(root.transform, "LogoBadge_PillarL", new Vector3(-2.38f, 2.08f, -0.296f), Quaternion.identity, new Vector2(0.46f, 0.46f), brand.BrandingSurfaceMat);
             CreateBrandingSurfaceQuad(root.transform, "LogoBadge_PillarR", new Vector3(2.38f, 2.08f, -0.296f), Quaternion.identity, new Vector2(0.46f, 0.46f), brand.BrandingSurfaceMat);
 
             GameObject archCanvas = new GameObject("WelcomeArchCanvas");
             archCanvas.transform.SetParent(root.transform, false);
-            archCanvas.transform.localPosition = new Vector3(0.0f, 3.36f, -0.290f);
+            archCanvas.transform.localPosition = new Vector3(0.0f, 3.318f, -0.332f);
+            archCanvas.transform.localRotation = Quaternion.Euler(-12.0f, 0.0f, 0.0f);
             archCanvas.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
             Canvas c = archCanvas.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
-            archCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(4400f, 210f);
+            archCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(4360f, 190f);
             Image archBg = archCanvas.AddComponent<Image>();
             archBg.color = new Color(0.04f, 0.06f, 0.11f, 0.94f);
             archBg.raycastTarget = false;
-            Text archTitle = CreateBrandingLegacyText(archCanvas.transform, "EventTitleText", "WELCOME TO VR-VIDEO LIVE", new Vector2(0f, 46f), new Vector2(4200f, 108f), Color.white, 96, 36, FontStyle.Bold);
+            Text archTitle = CreateBrandingLegacyText(archCanvas.transform, "EventTitleText", "WELCOME TO VR-VIDEO LIVE", new Vector2(0f, 40f), new Vector2(4160f, 96f), Color.white, 86, 32, FontStyle.Bold);
             archTitle.raycastTarget = false;
-            Text archTicker = CreateBrandingLegacyText(archCanvas.transform, "EventTickerText", "Enjoy the Show  |  Scan Web Remote QR to Customize!", new Vector2(0f, -56f), new Vector2(4200f, 74f), new Color(0.46f, 0.94f, 0.86f, 1f), 52, 24, FontStyle.Normal);
+            Text archTicker = CreateBrandingLegacyText(archCanvas.transform, "EventTickerText", "Enjoy the Show  |  Scan Web Remote QR to Customize!", new Vector2(0f, -50f), new Vector2(4160f, 64f), new Color(0.46f, 0.94f, 0.86f, 1f), 46, 20, FontStyle.Normal);
             archTicker.raycastTarget = false;
+
+            ApplyWelcomeArchTiltedHeaderLayout(root, dir);
 
             // Optional Auto-Fade Welcome Toast HUD (starts SetActive(false) -> 0 idle GPU cost)
             GameObject toastHud = new GameObject("WelcomeToast_HUD");
