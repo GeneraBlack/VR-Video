@@ -500,7 +500,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v3.0.2 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v3.0.3 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -762,7 +762,7 @@ def _is_trusted_proxy_peer(peer: str) -> bool:
 
     Explicitly checks trusted local/bridge CIDRs (handling IPv4-mapped IPv6 such as ``::ffff:10.0.2.2``)
     so NS8 rootless Podman/Traefik bridge peers (``10.0.2.2``, ``10.88.0.1``, ``169.254.x.x``) are
-    trusted while public or documentation IPs (e.g. ``203.0.213.5``) are rejected.
+    trusted while public or documentation IPs (e.g. ``203.0.113.5``) are rejected.
     """
     raw = (peer or "").strip()
     if not raw:

@@ -103,22 +103,22 @@ def _make_app(
 
 
 def test_v260_version_and_pillow_requirement(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "3.0.2"
+    assert SERVER_VERSION == "3.0.3"
     assert PROTOCOL_VERSION == 1
 
     ui_pkg = json.loads((NS8_ROOT / "ui" / "package.json").read_text(encoding="utf-8"))
-    assert ui_pkg["version"] == "3.0.2"
+    assert ui_pkg["version"] == "3.0.3"
 
     reqs = (NS8_ROOT / "backend" / "requirements.txt").read_text(encoding="utf-8")
     assert "Pillow>=10.4.0,<12.0.0" in reqs
 
     app = _make_app(tmp_path)
     with TestClient(app, client=("127.0.0.1", 50000)) as client:
-        assert client.get("/api/v1/health").json()["serverVersion"] == "3.0.2"
-        assert client.get("/api/v1/config.json").json()["serverVersion"] == "3.0.2"
+        assert client.get("/api/v1/health").json()["serverVersion"] == "3.0.3"
+        assert client.get("/api/v1/config.json").json()["serverVersion"] == "3.0.3"
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "VR-Video v3.0.2" in sw.text
+        assert "VR-Video v3.0.3" in sw.text
         assert "vrvideo-shell-v2132" in sw.text
 
 
@@ -365,7 +365,7 @@ def test_meta_venue_theme_toggle_pin_and_validation(tmp_path: Path) -> None:
         assert client.post("/api/v1/rooms/2/branding/atlas", json={"posterBase64": oversized}).status_code == 413
 
         # Upload rate limit (6 per 10 min -> 7th returns 429)
-        headers = {"X-Forwarded-For": "203.0.213.77"}
+        headers = {"X-Forwarded-For": "203.0.113.77"}
         for i in range(ROOM_BRANDING_UPLOAD_LIMIT_PER_10MIN):
             r = client.post(
                 f"/api/v1/rooms/{10 + i}/branding/atlas",

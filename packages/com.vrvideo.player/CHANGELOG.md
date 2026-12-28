@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.0.3] - 2026-12-28
+- **NS8 Cockpit UI Build & Release Pipeline Fix (`ns8-vrvideo/ui/package.json`):**
+  - Restores `"await-to-js": "^3.0.0"` in `ns8-vrvideo/ui/package.json` to match `package-lock.json` so `npm ci` and the `Publish NS8 Module & App Images` workflow build and publish cleanly alongside VPM `3.0.3`.
+  - Restores RFC 5737 test IP `203.0.113.*` literals in backend comments/tests and adds an automated `package.json` vs `package-lock.json` dependency lock consistency test.
+
 ## [3.0.2] - 2026-12-28
 - **Mirror Toggle Station Controls Fix (`VRVideo_Addon_MirrorToggleStation.prefab`, `VRVideoSetupWindow.cs`):**
   - Moves `MirrorControlCanvas` and all child UI buttons/labels from `Layer 5 (UI)` (which VRChat's world-space `VRCUiShape` laser pointers ignore) to **`Layer 0 (Default)`** in-place while preserving 100% of existing prefab `fileID`s and `.meta` GUIDs so already-placed mirrors in creator worlds immediately become clickable without losing transforms.

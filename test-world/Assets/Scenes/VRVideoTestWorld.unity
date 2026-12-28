@@ -15130,7 +15130,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: NIGHTCLUB & DISCO ARENA  |  VR-VIDEO v3.0.2 LIGHTSHOW SUITE
+  m_text: NIGHTCLUB & DISCO ARENA  |  VR-VIDEO v3.0.3 LIGHTSHOW SUITE
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -30244,7 +30244,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: VR-VIDEO v3.0.2  |  BRANDING ENGINE v2 & 48-PREFAB SHOWCASE PAVILION
+  m_text: VR-VIDEO v3.0.3  |  BRANDING ENGINE v2 & 48-PREFAB SHOWCASE PAVILION
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -37309,7 +37309,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: CLUB LIGHTSHOW DMX CONSOLE  |  v3.0.2
+  m_text: CLUB LIGHTSHOW DMX CONSOLE  |  v3.0.3
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -46590,7 +46590,7 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   m_text: "Explore all 4 connected rooms powered simultaneously by the Master VR-Video
-    v3.0.2 player:\n\n  <color=#6EE7B7><b>[1] Cozy Cabin Lounge & Teleporter:</b></color>
+    v3.0.3 player:\n\n  <color=#6EE7B7><b>[1] Cozy Cabin Lounge & Teleporter:</b></color>
     Start a <b>[VIDEO]</b> or <b>[AUDIO]</b> track, sit by the stone fireplace, lift
     <b>VRVideo_PortableRemote</b>, or use the <b>4-Room Teleporter</b> beside Spawn.\n 
     <color=#6EE7B7><b>[2] Walk Left (<- Private Cinema Theater):</b></color> Watch
@@ -47274,7 +47274,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: VR-VIDEO v3.0.2  |  CONTROL DECK
+  m_text: VR-VIDEO v3.0.3  |  CONTROL DECK
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -47888,7 +47888,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: VR-VIDEO v3.0.2  |  4-ZONE ARCHITECTURAL SHOWCASE WORLD
+  m_text: VR-VIDEO v3.0.3  |  4-ZONE ARCHITECTURAL SHOWCASE WORLD
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -52901,7 +52901,7 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   m_text: '<color=#E2E8F0><b>CAPABILITY</b></color><pos=24%><color=#34D399><b>VR-VIDEO
-    v3.0.2</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>
+    v3.0.3</b></color><pos=64%><color=#94A3B8><b>TRADITIONAL PLAYERS</b></color>
 
     <color=#FDA4AF><b>01.
     3D Prefabs & Lights</b></color><pos=24%><color=#6EE7B7>48 PBR Prefabs + Club
@@ -55030,7 +55030,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Install com.vrvideo.player v3.0.2 via VRChat Creator Companion
+  m_text: Install com.vrvideo.player v3.0.3 via VRChat Creator Companion
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -86957,7 +86957,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: MODERATION PREFABS (v3.0.2)
+  m_text: MODERATION PREFABS (v3.0.3)
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -104432,7 +104432,7 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   m_text: "Welcome to the dedicated <b>Private Cinema Theater</b> powered by the
-    single Master VR-Video v3.0.2 rig:\n\n  <color=#FCD34D><b>- Auto-Dimming Cinema
+    single Master VR-Video v3.0.3 rig:\n\n  <color=#FCD34D><b>- Auto-Dimming Cinema
     Lighting:</b></color> <b>VRVideoCinemaLightingHook</b> smoothly dims <b>CinemaHouseLight</b>
     (3.20 -> 0.02) plus overhead coves, starlights & wall sconces whenever movies
     start.\n  <color=#FCD34D><b>- 9.6m x 5.4m Screen + 9-Tap GPU Ambilight:</b></color>
@@ -114907,7 +114907,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: HOST CONTROL BOOTH & STAFF BARRIER (v3.0.2)
+  m_text: HOST CONTROL BOOTH & STAFF BARRIER (v3.0.3)
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -150535,7 +150535,7 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   m_text: 'Live Demo Portal: https://vrvideo.bls-isp.net/r/1   |   Package: com.vrvideo.player
-    v3.0.2'
+    v3.0.3'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -154026,7 +154026,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: PRIVATE CINEMA THEATER  |  VR-VIDEO v3.0.2
+  m_text: PRIVATE CINEMA THEATER  |  VR-VIDEO v3.0.3
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -204623,7 +204623,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 4 Architected Zones Powered By 1 Synchronized Master VR-Video v3.0.2 Player
+  m_text: 4 Architected Zones Powered By 1 Synchronized Master VR-Video v3.0.3 Player
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -211778,7 +211778,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 07 / COMPARISON MATRIX -- VR-VIDEO v3.0.2 VS. TRADITIONAL PLAYERS
+  m_text: 07 / COMPARISON MATRIX -- VR-VIDEO v3.0.3 VS. TRADITIONAL PLAYERS
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -240196,7 +240196,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Synced with Master VR-Video v3.0.2 Player
+  m_text: Synced with Master VR-Video v3.0.3 Player
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -257196,7 +257196,7 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   m_text: "Click <b>Add to VCC</b> at <b>generablack.github.io/VR-Video</b> to install
-    <b>com.vrvideo.player v3.0.2</b> (9 Quest-safe Branding Shaders + 27 Blender
+    <b>com.vrvideo.player v3.0.3</b> (9 Quest-safe Branding Shaders + 27 Blender
     PBR models + NS8 Cockpit Branding Studio v2) and drop in <b>48 self-contained
     3D Prefabs</b> (all 4 All-In-One Rigs ship pre-baked with https://vrvideo.bls-isp.net!):\n\n 
     <color=#7DD3FC><b>4 Rigs + 8 Add-Ons + 13 Branding + 10 Venue Furniture + 7 Lightshow
@@ -282968,7 +282968,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "<b>VR-Video v3.0.2</b> drives all <b>4 architectural zones</b> from <b>1
+  m_text: "<b>VR-Video v3.0.3</b> drives all <b>4 architectural zones</b> from <b>1
     synchronized Master Player</b> across <b>PC, Quest/Android & iOS</b> (22 3D Creator
     Prefabs, 27 Blender PBR .fbx models + Remote Moderation & Kill-Switch + Default
     Branding Studio + Venue Theme Engine):\n\n  <color=#7DD3FC><b>- Center (Cozy
@@ -288998,7 +288998,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'VR-Video v3.0.2: Cabin + Cinema + Superclub + Creator Expo'
+  m_text: 'VR-Video v3.0.3: Cabin + Cinema + Superclub + Creator Expo'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -301934,7 +301934,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 3D PREFAB HARDWARE SHOWROOM  |  v3.0.2
+  m_text: 3D PREFAB HARDWARE SHOWROOM  |  v3.0.3
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -304397,7 +304397,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 10 Reasons World Creators Upgrade to VR-Video v3.0.2
+  m_text: 10 Reasons World Creators Upgrade to VR-Video v3.0.3
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
