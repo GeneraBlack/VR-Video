@@ -483,6 +483,7 @@ class EventScheduler:
         settings: ServerSettings,
         room_manager: Any,
         now_utc: datetime | None = None,
+        respect_cooldown: bool = False,
     ) -> dict[str, Any] | None:
         """Immediately enqueue effective Auto-DJ into a single empty room (zero 30s wait)."""
         if not settings.enableWebRemoteRooms:
@@ -505,6 +506,10 @@ class EventScheduler:
         now_epoch = now.timestamp()
 
         rid = int(room_id)
+        if respect_cooldown:
+            last_epoch = self._autodj_last_epoch.get(rid, -1e18)
+            if (now_epoch - last_epoch) < self.auto_dj_cooldown_seconds:
+                return None
         try:
             target = room_manager.system_enqueue(
                 rid,

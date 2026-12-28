@@ -136,5 +136,119 @@ namespace VRVideoCore.Tests
             Assert.Contains("StepThemeTransition", themeSrc);
             Assert.Contains("!_themeTransitionActive", themeSrc);
         }
+
+        [Fact]
+        public void IsAutoDjSubmitterMatchesCaseInsensitiveAndRejectsOthers()
+        {
+            Assert.True(VRVideoRules.IsAutoDjSubmitter("Auto-DJ"));
+            Assert.True(VRVideoRules.IsAutoDjSubmitter("auto-dj"));
+            Assert.True(VRVideoRules.IsAutoDjSubmitter("  AUTO-DJ  "));
+
+            Assert.False(VRVideoRules.IsAutoDjSubmitter(null));
+            Assert.False(VRVideoRules.IsAutoDjSubmitter(""));
+            Assert.False(VRVideoRules.IsAutoDjSubmitter("Schedule"));
+            Assert.False(VRVideoRules.IsAutoDjSubmitter("Auto-DJ Bot"));
+            Assert.False(VRVideoRules.IsAutoDjSubmitter("Guest"));
+        }
+
+        [Fact]
+        public void SelectInitialRoomAutoStartIndexStartsAutoDjAndEventSyncButSkipsStaleUserHistory()
+        {
+            // Empty or null queue -> -1
+            Assert.Equal(-1, VRVideoRules.SelectInitialRoomAutoStartIndex(false, 0.0, null, null, null, 0));
+            Assert.Equal(-1, VRVideoRules.SelectInitialRoomAutoStartIndex(false, 0.0, new int[0], new bool[0], new string[0], 0));
+
+            // Single Auto-DJ track with eventSync OFF (the exact server Auto-DJ payload) -> auto-starts!
+            Assert.Equal(
+                0,
+                VRVideoRules.SelectInitialRoomAutoStartIndex(
+                    false,
+                    0.0,
+                    new int[] { 1 },
+                    new bool[] { true },
+                    new string[] { "Auto-DJ" },
+                    1));
+
+            // Auto-DJ is the latest item (seq == maxSeq) after an older item -> auto-starts Auto-DJ!
+            Assert.Equal(
+                1,
+                VRVideoRules.SelectInitialRoomAutoStartIndex(
+                    false,
+                    0.0,
+                    new int[] { 2, 5 },
+                    new bool[] { false, true },
+                    new string[] { "Alice", "Auto-DJ" },
+                    2));
+
+            // Old buried Auto-DJ behind a newer manual user item (eventSync OFF) -> skip stale history (-1)
+            Assert.Equal(
+                -1,
+                VRVideoRules.SelectInitialRoomAutoStartIndex(
+                    false,
+                    0.0,
+                    new int[] { 1, 3 },
+                    new bool[] { true, true },
+                    new string[] { "Auto-DJ", "Alice" },
+                    2));
+
+            // Stale manual user items only (eventSync OFF) -> skip stale history (-1)
+            Assert.Equal(
+                -1,
+                VRVideoRules.SelectInitialRoomAutoStartIndex(
+                    false,
+                    0.0,
+                    new int[] { 4 },
+                    new bool[] { true },
+                    new string[] { "Alice" },
+                    1));
+
+            // Event-Sync watch party active -> picks latest playNow item (or fallback index 0)
+            Assert.Equal(
+                1,
+                VRVideoRules.SelectInitialRoomAutoStartIndex(
+                    true,
+                    1798485000.0,
+                    new int[] { 1, 2 },
+                    new bool[] { false, true },
+                    new string[] { "Alice", "Host" },
+                    2));
+            Assert.Equal(
+                0,
+                VRVideoRules.SelectInitialRoomAutoStartIndex(
+                    true,
+                    1798485000.0,
+                    new int[] { 1, 2 },
+                    new bool[] { false, false },
+                    new string[] { "Alice", "Host" },
+                    2));
+        }
+
+        [Fact]
+        public void BootstrapParsesCatalogAndServerListsBeforeConfigAndPrioritizesRoomSync()
+        {
+            string root = FindRepoRoot();
+            string pkg = Path.Combine(root, "packages", "com.vrvideo.player");
+            string remoteSrc = File.ReadAllText(Path.Combine(pkg, "Runtime", "Core", "VRVideoRemoteClient.cs"));
+            string coreSrc = File.ReadAllText(Path.Combine(pkg, "Runtime", "Core", "VRVideoPlayerCore.cs"));
+
+            int parseBootstrapStart = remoteSrc.IndexOf("private void ParseBootstrapJson(", StringComparison.Ordinal);
+            Assert.True(parseBootstrapStart >= 0);
+            int parseBootstrapEnd = remoteSrc.IndexOf("private void ParseConfigJson(", parseBootstrapStart, StringComparison.Ordinal);
+            Assert.True(parseBootstrapEnd > parseBootstrapStart);
+            string bootstrapBody = remoteSrc.Substring(parseBootstrapStart, parseBootstrapEnd - parseBootstrapStart);
+
+            int catIdx = bootstrapBody.IndexOf("ParseCatalogDict(", StringComparison.Ordinal);
+            int slIdx = bootstrapBody.IndexOf("ParseServerListIndexDict(", StringComparison.Ordinal);
+            int cfgIdx = bootstrapBody.IndexOf("ParseConfigDict(", StringComparison.Ordinal);
+            Assert.True(catIdx >= 0 && slIdx >= 0 && cfgIdx >= 0);
+            Assert.True(catIdx < cfgIdx, "ParseBootstrapJson must parse catalog BEFORE config to avoid redundant FetchCatalog().");
+            Assert.True(slIdx < cfgIdx, "ParseBootstrapJson must parse serverListsIndex BEFORE config to avoid redundant FetchServerListIndex().");
+
+            Assert.Contains("RemoveQueuedStringKind(STR_KIND_CONFIG);", remoteSrc);
+            Assert.Contains("RemoveQueuedStringKind(STR_KIND_CATALOG);", remoteSrc);
+            Assert.Contains("RemoveQueuedStringKind(STR_KIND_SL_INDEX);", remoteSrc);
+            Assert.Contains("FetchServerListPageWithPriority(initialPage, STR_PRIO_BACKGROUND);", remoteSrc);
+            Assert.Contains("VRVideoRules.SelectInitialRoomAutoStartIndex(", coreSrc);
+        }
     }
 }

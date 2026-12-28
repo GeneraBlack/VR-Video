@@ -3771,5 +3771,80 @@ namespace VRVideo
             }
             return jsonPayload.Length <= V2_RELAY_MAX_JSON_CHARS;
         }
+
+        /// <summary>
+        /// Returns true when a room item's submitter string identifies server-driven 24/7 Auto-DJ.
+        /// </summary>
+        public static bool IsAutoDjSubmitter(string submittedBy)
+        {
+            if (string.IsNullOrEmpty(submittedBy))
+            {
+                return false;
+            }
+            return submittedBy.Trim().ToLower() == "auto-dj";
+        }
+
+        /// <summary>
+        /// Selects which existing room queue item (if any) should auto-start on the world's
+        /// first room state poll or after a room revision reset when the player is idle:
+        /// 1. Active Event-Sync watch party -> latest playNow item (or index 0).
+        /// 2. Active server Auto-DJ as the latest queue item (seq == maxSeq) -> Auto-DJ item.
+        /// 3. Stale manual user history -> -1 (baseline without replaying old tracks).
+        /// </summary>
+        public static int SelectInitialRoomAutoStartIndex(
+            bool eventSyncEnabled,
+            double eventStartedAtUnix,
+            int[] itemSeqs,
+            bool[] itemPlayNow,
+            string[] itemSubmitters,
+            int itemCount)
+        {
+            if (itemCount <= 0 || itemSeqs == null || itemSeqs.Length <= 0)
+            {
+                return -1;
+            }
+
+            int limit = itemCount < itemSeqs.Length ? itemCount : itemSeqs.Length;
+            int maxSeq = -1;
+            int eventJoinIdx = -1;
+            int eventJoinPlayNowSeq = -1;
+            int autoDjIdx = -1;
+            int autoDjSeq = -1;
+
+            for (int i = 0; i < limit; i++)
+            {
+                int seqVal = itemSeqs[i];
+                if (seqVal > maxSeq)
+                {
+                    maxSeq = seqVal;
+                }
+
+                bool isPlayNow = itemPlayNow != null && i < itemPlayNow.Length && itemPlayNow[i];
+                if (isPlayNow && seqVal > eventJoinPlayNowSeq)
+                {
+                    eventJoinPlayNowSeq = seqVal;
+                    eventJoinIdx = i;
+                }
+
+                string submitter = (itemSubmitters != null && i < itemSubmitters.Length) ? itemSubmitters[i] : "";
+                if (IsAutoDjSubmitter(submitter) && seqVal > autoDjSeq)
+                {
+                    autoDjSeq = seqVal;
+                    autoDjIdx = i;
+                }
+            }
+
+            if (eventSyncEnabled && eventStartedAtUnix > 0.0)
+            {
+                return eventJoinIdx >= 0 ? eventJoinIdx : 0;
+            }
+
+            if (autoDjIdx >= 0 && autoDjSeq >= maxSeq)
+            {
+                return autoDjIdx;
+            }
+
+            return -1;
+        }
     }
 }

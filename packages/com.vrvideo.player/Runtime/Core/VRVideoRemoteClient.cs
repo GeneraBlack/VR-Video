@@ -965,6 +965,11 @@ namespace VRVideo
 
         public void FetchServerListPage(int pageIndex)
         {
+            FetchServerListPageWithPriority(pageIndex, STR_PRIO_INTERACTIVE);
+        }
+
+        private void FetchServerListPageWithPriority(int pageIndex, int prio)
+        {
             if (!enableRemoteService || serverListPageUrls == null) return;
             if (pageIndex < 0 || pageIndex >= serverListPageUrls.Length) return;
             VRCUrl pageUrl = serverListPageUrls[pageIndex];
@@ -972,7 +977,6 @@ namespace VRVideo
 
             requestedServerListPage = pageIndex;
             isLoadingServerListPage = true;
-            int prio = loadedServerListPage < 0 ? STR_PRIO_BOOTSTRAP : STR_PRIO_INTERACTIVE;
             EnqueueStringRequest(pageUrl, STR_KIND_SL_PAGE, prio, pageIndex, false, 0, true);
         }
 
@@ -2696,6 +2700,25 @@ namespace VRVideo
                 return;
             }
 
+            // Parse catalog and serverListsIndex BEFORE config so ParseConfigDict sees
+            // remoteCatalogLoaded and serverListIndexLoaded == true and never queues
+            // redundant catalog.json / server-lists/index.json fetches ahead of room sync.
+            bool parsedCatalog = false;
+            DataToken catTok;
+            if (root.TryGetValue("catalog", out catTok) && catTok.TokenType == TokenType.DataDictionary)
+            {
+                ParseCatalogDict(catTok.DataDictionary);
+                parsedCatalog = remoteCatalogLoaded;
+            }
+
+            bool parsedSlIndex = false;
+            DataToken slTok;
+            if (root.TryGetValue("serverListsIndex", out slTok) && slTok.TokenType == TokenType.DataDictionary)
+            {
+                ParseServerListIndexDict(slTok.DataDictionary);
+                parsedSlIndex = serverListIndexLoaded;
+            }
+
             DataToken cfgTok;
             if (root.TryGetValue("config", out cfgTok) && cfgTok.TokenType == TokenType.DataDictionary)
             {
@@ -2706,22 +2729,11 @@ namespace VRVideo
                 FetchConfig();
             }
 
-            DataToken catTok;
-            if (root.TryGetValue("catalog", out catTok) && catTok.TokenType == TokenType.DataDictionary)
-            {
-                ParseCatalogDict(catTok.DataDictionary);
-            }
-            else
+            if (!parsedCatalog && !remoteCatalogLoaded)
             {
                 FetchCatalog();
             }
-
-            DataToken slTok;
-            if (root.TryGetValue("serverListsIndex", out slTok) && slTok.TokenType == TokenType.DataDictionary)
-            {
-                ParseServerListIndexDict(slTok.DataDictionary);
-            }
-            else
+            if (!parsedSlIndex && !serverListIndexLoaded)
             {
                 FetchServerListIndex();
             }
@@ -2744,6 +2756,8 @@ namespace VRVideo
             {
                 return;
             }
+
+            RemoveQueuedStringKind(STR_KIND_CONFIG);
 
             remoteConfigRevision = ReadInt(root, "configRev", remoteConfigRevision, 0, 2147483647);
             remoteServerVersion = ReadString(root, "serverVersion", remoteServerVersion);
@@ -3065,6 +3079,8 @@ namespace VRVideo
                 return;
             }
 
+            RemoveQueuedStringKind(STR_KIND_CATALOG);
+
             int rev = ReadInt(root, "revision", 0, 0, 2000000000);
             string updatedAt = ReadString(root, "updatedAt", "");
             if (remoteCatalogLoaded && rev == catalogRevision && updatedAt == catalogUpdatedAt)
@@ -3287,6 +3303,8 @@ namespace VRVideo
         {
             if (root == null || !IsSupportedProtocolV1(root)) return;
 
+            RemoveQueuedStringKind(STR_KIND_SL_INDEX);
+
             int rev = ReadInt(root, "revision", 0, 0, 2000000000);
             bool revisionChanged = !serverListsLoaded || !serverListIndexLoaded || rev != serverListsRevision;
             if (!revisionChanged)
@@ -3406,7 +3424,8 @@ namespace VRVideo
                 int initialPage = (requestedServerListPage >= 0 && requestedServerListPage < serverListsTotalPages)
                     ? requestedServerListPage
                     : 0;
-                FetchServerListPage(initialPage);
+                // Background priority so initial room state (STR_PRIO_INTERACTIVE) always fires first after bootstrap.
+                FetchServerListPageWithPriority(initialPage, STR_PRIO_BACKGROUND);
             }
 
             if (serverListCount > 0 && (rev != serverSearchIndexRevision || !serverSearchIndexLoaded))

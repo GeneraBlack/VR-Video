@@ -4447,6 +4447,20 @@ class RoomManager:
                 )
         return connected
 
+    def is_room_connected(
+        self,
+        room_id: int,
+        *,
+        active_poll_window_seconds: float = DEFAULT_ACTIVE_POLL_WINDOW_SECONDS,
+    ) -> bool:
+        """Return True when room_id has been polled by a VRChat world within the active window."""
+        rid = self.validate_room_id(room_id)
+        room = self._rooms[rid]
+        if not room.ever_polled:
+            return False
+        window = max(0.0, float(active_poll_window_seconds))
+        return (self._clock() - room.last_poll_mono) < window
+
     def system_enqueue(
         self,
         room_id: int,

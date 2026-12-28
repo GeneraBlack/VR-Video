@@ -27,6 +27,7 @@ from collections import OrderedDict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace as dc_replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urljoin, urlparse
@@ -500,7 +501,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v3.0.4 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v3.0.5 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -1154,6 +1155,8 @@ class AppRuntime:
         self._long_poll_timeouts: int = 0
         self._long_poll_wait_ms_sum: float = 0.0
         self.v2_hub: V2RoomStreamHub = V2RoomStreamHub(max_concurrent=MAX_CONCURRENT_V2_STREAMS)
+        self._connect_autodj_tasks: dict[int, asyncio.Task[None]] = {}
+        self.connect_auto_dj_delay_seconds: float = 5.5
         self._last_rooms_snap_fp: tuple[int, int, int] = (0, 0, 0)
         self._last_hls_snap_count: int = 0
         self._last_resolver_snap_fp: tuple[int, str] = (0, "")
@@ -2996,6 +2999,7 @@ class AppRuntime:
             *self._hls_prefetch_tasks,
             *self._hls_url_prewarm_tasks,
             *self._auto_skip_tasks.values(),
+            *self._connect_autodj_tasks.values(),
         ]
         for prewarm_task in pending_prewarms:
             prewarm_task.cancel()
@@ -3012,6 +3016,7 @@ class AppRuntime:
         self._hls_url_prewarm_tasks.clear()
         self._hls_url_prewarm_keys.clear()
         self._auto_skip_tasks.clear()
+        self._connect_autodj_tasks.clear()
         if hasattr(self.resolver, "shutdown"):
             await self.resolver.shutdown()
         self.flush_community_play_counts(force=True)
@@ -3232,20 +3237,84 @@ class AppRuntime:
             lag_ms = max(0.0, (time.monotonic() - t0 - interval) * 1000.0)
             self.telemetry.record_loop_lag(lag_ms)
 
+    def run_scheduler_tick(self, now_utc: datetime | None = None) -> dict[str, Any]:
+        """Run one scheduler + Auto-DJ tick and immediately wake v2/v1 waiters & SSE on Auto-DJ starts."""
+        self.sync_room_auto_dj_defaults()
+        result = self.scheduler.tick_once(
+            now_utc,
+            settings=self.settings,
+            room_manager=self.room_manager,
+            on_scheduled_event=self.handle_scheduled_event,
+            on_enqueued=lambda src_url, mt: self.schedule_cross_platform_prewarm(
+                src_url,
+                ("pc", "android"),
+                media_type_hint=mt,
+            ),
+        )
+        for entry in result.get("autoDjTriggered") or ():
+            try:
+                rid = int(entry["room"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            self.notify_room_event(rid, "state")
+        return result
+
+    def schedule_connect_auto_dj_kickoff(self, room_id: int) -> bool:
+        """Schedule a short post-connect Auto-DJ kickoff when a fresh world joins an empty room.
+
+        Waits `connect_auto_dj_delay_seconds` (default 5.5s) so Poll #1 baseline (rev 0) completes
+        on both older and newer world builds before waking Poll #2 at 0ms via `notify_room_event`.
+        """
+        if not self.enable_background_tasks or self._sse_shutdown or not self.settings.enableWebRemoteRooms:
+            return False
+        rid = int(room_id)
+        existing = self._connect_autodj_tasks.get(rid)
+        if existing is not None and not existing.done():
+            return False
+
+        async def _run() -> None:
+            try:
+                delay = max(0.0, float(self.connect_auto_dj_delay_seconds))
+                if delay > 0.0:
+                    await asyncio.sleep(delay)
+                if self._sse_shutdown or not self.settings.enableWebRemoteRooms:
+                    return
+                if not self.room_manager.is_room_connected(rid):
+                    return
+                self.sync_room_auto_dj_defaults()
+                triggered = self.scheduler.trigger_room_auto_dj_if_idle(
+                    rid,
+                    settings=self.settings,
+                    room_manager=self.room_manager,
+                    respect_cooldown=True,
+                )
+                if triggered is not None:
+                    self.schedule_cross_platform_prewarm(
+                        str(triggered.get("sourceUrl") or ""),
+                        ("pc", "android"),
+                        media_type_hint=triggered.get("mediaType"),
+                    )
+                    self.notify_room_event(rid, "state")
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("Post-connect Auto-DJ kickoff failed for room %s: %s", rid, exc)
+            finally:
+                if self._connect_autodj_tasks.get(rid) is task:
+                    self._connect_autodj_tasks.pop(rid, None)
+
+        try:
+            task = asyncio.create_task(_run(), name=f"connect-autodj-{rid}")
+        except RuntimeError:
+            return False
+        self._connect_autodj_tasks[rid] = task
+        return True
+
     async def _scheduler_loop(self) -> None:
         while True:
             await asyncio.sleep(30.0)
             try:
-                self.scheduler.tick_once(
-                    settings=self.settings,
-                    room_manager=self.room_manager,
-                    on_scheduled_event=self.handle_scheduled_event,
-                    on_enqueued=lambda src_url, mt: self.schedule_cross_platform_prewarm(
-                        src_url,
-                        ("pc", "android"),
-                        media_type_hint=mt,
-                    ),
-                )
+                self.run_scheduler_tick()
             except Exception as exc:
                 logger.exception("Error running event scheduler / Auto-DJ tick: %s", exc)
 
@@ -7100,9 +7169,13 @@ def create_app(
         runtime.sync_room_auto_dj_defaults()
         now_mono = time.monotonic()
         try:
+            was_connected = False if peek else runtime.room_manager.is_room_connected(room)
             state = runtime.get_room_state(room, mark_polled=not peek)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        if not peek and not was_connected and state.get("autoDjActive") and not state.get("items"):
+            runtime.schedule_connect_auto_dj_kickoff(room)
 
         if not peek:
             world_fp = _compute_world_state_fp(room, state)
@@ -7263,9 +7336,13 @@ def create_app(
             return _error_response(403, "INVALID_URL", "Web-Remote rooms are disabled on this server.")
         runtime.sync_room_auto_dj_defaults()
         try:
+            was_connected = False if peek else runtime.room_manager.is_room_connected(room)
             state = runtime.get_room_state(room, mark_polled=not peek)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+
+        if not peek and not was_connected and state.get("autoDjActive") and not state.get("items"):
+            runtime.schedule_connect_auto_dj_kickoff(room)
 
         is_heartbeat = False
         if not peek:

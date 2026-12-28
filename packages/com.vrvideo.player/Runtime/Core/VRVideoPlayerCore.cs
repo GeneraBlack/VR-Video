@@ -2403,8 +2403,6 @@ namespace VRVideo
                 {
                     _syncedRoomProcessedRevision = rev;
                     int maxSeq = 0;
-                    int eventJoinIdx = -1;
-                    int eventJoinPlayNowSeq = -1;
                     for (int i = 0; i < itemCount; i++)
                     {
                         int seqVal = remoteClient.roomStateItemSeqs[i];
@@ -2412,25 +2410,23 @@ namespace VRVideo
                         {
                             maxSeq = seqVal;
                         }
-                        bool isPlayNowItem = remoteClient.roomStateItemPlayNow != null &&
-                            i < remoteClient.roomStateItemPlayNow.Length &&
-                            remoteClient.roomStateItemPlayNow[i];
-                        if (isPlayNowItem && seqVal > eventJoinPlayNowSeq)
-                        {
-                            eventJoinPlayNowSeq = seqVal;
-                            eventJoinIdx = i;
-                        }
                     }
                     _syncedRoomProcessedSeq = maxSeq;
 
+                    int joinIdx = VRVideoRules.SelectInitialRoomAutoStartIndex(
+                        remoteClient.roomStateEventSyncEnabled,
+                        remoteClient.roomStateEventStartedAtUnix,
+                        remoteClient.roomStateItemSeqs,
+                        remoteClient.roomStateItemPlayNow,
+                        remoteClient.roomStateItemSubmitters,
+                        itemCount);
+
                     bool joinedActiveEvent = false;
                     if (!shutdownBlocked &&
-                        remoteClient.roomStateEventSyncEnabled &&
-                        remoteClient.roomStateEventStartedAtUnix > 0.0 &&
-                        itemCount > 0 &&
+                        joinIdx >= 0 &&
+                        joinIdx < itemCount &&
                         IsIdleForAutoStart())
                     {
-                        int joinIdx = eventJoinIdx >= 0 ? eventJoinIdx : 0;
                         int joinSeq = remoteClient.roomStateItemSeqs[joinIdx];
                         bool pinAllowed = true;
                         if (_syncedWorldPinEnabled && !string.IsNullOrEmpty(_syncedWorldPin))

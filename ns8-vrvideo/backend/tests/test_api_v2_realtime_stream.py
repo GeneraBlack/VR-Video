@@ -792,3 +792,115 @@ def test_v2_respects_enable_room_long_poll_false_default(tmp_path: Path) -> None
         raw, meta = decode_v2_data_png(r3.content)
         assert meta["isHeartbeat"] is False
         assert json.loads(raw.decode("utf-8"))["v"] == 2
+
+
+def test_v2_scheduler_auto_dj_wakes_armed_stream_and_sse(tmp_path: Path) -> None:
+    async def _run() -> None:
+        app = _make_app(tmp_path, enable_room_long_poll=True, v2_long_poll_seconds=2.0)
+        rt = app.state.runtime
+        rt.v2_hub.coalesce_seconds = 0.0
+
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            rt.settings.enableAutoDj = True
+            rt.settings.autoDjDefaultUrl = "https://stream.nightride.fm/chillsynth.mp3"
+            rt.settings.autoDjDefaultTitle = "Chillsynth FM"
+            rt.sync_room_auto_dj_defaults()
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                # Poll #1 primes room 6 as connected and returns empty queue rev 0 immediately
+                r0 = await client.get("/api/v2/rooms/6/a.json")
+                assert r0.status_code == 200
+                d0 = r0.json()
+                assert d0["q"] == []
+                assert d0["wc"] is True
+
+                # Subscribe an SSE listener and arm v2 a.json long-poll
+                sse_q = rt.subscribe_room_events(6, "203.0.113.10")
+                try:
+                    t_aj = asyncio.create_task(client.get("/api/v2/rooms/6/a.json?wait=2.0"))
+                    await asyncio.sleep(0.05)
+                    assert rt.v2_hub.get_armed_channels(6) == ["a.json"]
+
+                    # Scheduler tick triggers Auto-DJ and MUST wake armed v2 channel & SSE immediately
+                    t_tick = time.monotonic()
+                    tick_res = rt.run_scheduler_tick()
+                    assert [e["room"] for e in tick_res["autoDjTriggered"]] == [6]
+
+                    r_aj = await asyncio.wait_for(t_aj, timeout=0.8)
+                    assert (time.monotonic() - t_tick) < 0.6
+                    assert r_aj.status_code == 200
+                    d1 = r_aj.json()
+                    assert "hb" not in d1
+                    assert len(d1["q"]) == 1
+                    assert d1["q"][0]["by"] == "Auto-DJ"
+                    assert d1["q"][0]["pn"] is True
+                    assert d1["q"][0]["ti"] == "Chillsynth FM"
+
+                    sse_msg = sse_q.get_nowait()
+                    assert sse_msg is not None
+                    assert sse_msg["event"] == "state"
+                    assert sse_msg["data"]["items"][0]["submittedBy"] == "Auto-DJ"
+                finally:
+                    rt.unsubscribe_room_events(6, "203.0.113.10", sse_q)
+
+    asyncio.run(_run())
+
+
+def test_v2_post_connect_auto_dj_kickoff_wakes_second_poll_and_respects_cooldown(tmp_path: Path) -> None:
+    async def _run() -> None:
+        data_dir = tmp_path / "data"
+        ytdlp_dir = tmp_path / "ytdlp"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        ytdlp_dir.mkdir(parents=True, exist_ok=True)
+        store = StateStore(data_dir)
+        settings = store.load_settings()
+        settings.enableWebRemoteRooms = True
+        settings.roomV2LongPollSeconds = 2.0
+        settings.enableAutoDj = True
+        settings.autoDjDefaultUrl = "https://stream.nightride.fm/chillsynth.mp3"
+        settings.autoDjDefaultTitle = "Chillsynth FM"
+        store.save_settings(settings)
+
+        app = create_app(
+            data_dir=data_dir,
+            ytdlp_dir=ytdlp_dir,
+            enable_background_tasks=False,
+            enable_room_long_poll=True,
+        )
+        rt = app.state.runtime
+        rt.enable_background_tasks = True
+        rt.connect_auto_dj_delay_seconds = 0.08
+        rt.v2_hub.coalesce_seconds = 0.0
+        rt.sync_room_auto_dj_defaults()
+
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                # Poll #1 MUST still return empty rev 0 (backwards-compatible with older world builds)
+                # while scheduling the short post-connect Auto-DJ kickoff for Poll #2.
+                r0 = await client.get("/api/v2/rooms/9/a.json")
+                assert r0.status_code == 200
+                assert r0.json()["q"] == []
+
+                # Poll #2 arms and wakes immediately when post-connect kickoff fires Auto-DJ
+                t0 = time.monotonic()
+                r1 = await client.get("/api/v2/rooms/9/a.json?wait=2.0")
+                elapsed = time.monotonic() - t0
+                assert elapsed < 0.8
+                assert r1.status_code == 200
+                d1 = r1.json()
+                assert "hb" not in d1
+                assert len(d1["q"]) == 1
+                assert d1["q"][0]["by"] == "Auto-DJ"
+                assert d1["q"][0]["ti"] == "Chillsynth FM"
+
+                # Clearing queue while already connected does NOT immediately re-fire inside cooldown
+                rt.room_manager.clear_room(9)
+                assert rt.scheduler.trigger_room_auto_dj_if_idle(
+                    9,
+                    settings=rt.settings,
+                    room_manager=rt.room_manager,
+                    respect_cooldown=True,
+                ) is None
+
+    asyncio.run(_run())

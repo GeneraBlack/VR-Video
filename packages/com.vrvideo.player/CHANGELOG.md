@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.0.5] - 2026-12-28
+- **1-Shot Bootstrap Queue De-Starvation & Immediate Auto-DJ Start (`VRVideoRemoteClient.cs`, `VRVideoPlayerCore.cs`, `VRVideoRules.cs`, `ns8-vrvideo`):**
+  - Parses `catalog` and `serverListsIndex` **before** `config` inside `VRVideoRemoteClient.ParseBootstrapJson()`, cancels any queued `STR_KIND_CONFIG`/`STR_KIND_CATALOG`/`STR_KIND_SL_INDEX` on parse, and moves the automatic initial `FetchServerListPage(0)` prefetch to `STR_PRIO_BACKGROUND` so the first API v2 room poll (`a.json`, `STR_PRIO_INTERACTIVE`) fires immediately after bootstrap (`~5.1s`) instead of stalling ~20.4s behind redundant bootstrap downloads.
+  - Fixes `VRVideoPlayerCore.HandleRemoteRoomStateUpdated()` first-poll baseline (`VRVideoRules.SelectInitialRoomAutoStartIndex()` / `IsAutoDjSubmitter()`): when a room already has an active `Auto-DJ` track (`submittedBy == "Auto-DJ"`, `seq == maxSeq`, `eventSyncEnabled == false`), the idle world now auto-starts it cleanly via `PlayRoomSlotInternal(...)` instead of swallowing it as stale history while the Web Remote shows Auto-DJ playing.
+  - Fixes `ns8-vrvideo/backend/app/main.py` (`run_scheduler_tick()`): calls `notify_room_event(rid, "state")` for every room in `autoDjTriggered` so armed API v2 channels (`a.json`/`a.png`/`b.json`/`b.png`), v1 long-poll waiters, and Web-Remote SSE clients wake at 0 ms, and adds a backwards-compatible `5.5s` post-connect Auto-DJ kickoff (`schedule_connect_auto_dj_kickoff()`, respecting `auto_dj_cooldown_seconds`) for fresh empty world connections.
+
 ## [3.0.4] - 2026-12-28
 - **Handheld, Wristband & Mirror `VRCUiShape` Collision & Pointer Fix (`VRVideo_Mod_HandheldAndWristband.prefab`, `VRVideo_PortableRemote.prefab`, `VRVideo_Addon_MirrorToggleStation.prefab`, `VRVideoSetupWindow.cs`):**
   - Moves `Clipboard_UICanvas`, `Wristband_UICanvas`, `PortableRemoteCanvas`, and `MirrorControlCanvas` (plus all child UI elements) in-place to **`Layer 17 (Walkthrough)`** with an explicit **`BoxCollider (isTrigger = true)`** sized tightly to each canvas `RectTransform.sizeDelta` and `Navigation.Mode.None` on UI buttons (preserving 100% of existing prefab `fileID`s & `.meta` GUIDs).
