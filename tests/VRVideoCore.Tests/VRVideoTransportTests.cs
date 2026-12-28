@@ -301,5 +301,72 @@ namespace VRVideoCore.Tests
             Assert.DoesNotMatch(@"[^\x00-\x7F]", playerCore);
             Assert.DoesNotMatch(@"[^\x00-\x7F]", testSrc);
         }
+
+        [Fact]
+        public void RemoteVolumeAndReactionsSyncToAllGuestsAndRefreshUiSliders()
+        {
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string coreDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core");
+            string uiDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "UI");
+            string playerCore = File.ReadAllText(Path.Combine(coreDir, "VRVideoPlayerCore.cs"));
+            string uiController = File.ReadAllText(Path.Combine(uiDir, "VRVideoUIController.cs"));
+
+            // 1. Sequence-gated [UdonSynced] remote volume & audience reaction fields
+            Assert.Contains("[UdonSynced] private int _syncedRemoteTransportVolSeq = 0;", playerCore);
+            Assert.Contains("[UdonSynced] private float _syncedRemoteTransportVolume = -1f;", playerCore);
+            Assert.Contains("[UdonSynced] private int _syncedReactionSeq = 0;", playerCore);
+            Assert.Contains("[UdonSynced] private int _syncedReactionKind = VRVideoRules.REACTION_NONE;", playerCore);
+
+            // 2. Owner serializes remote volume & reactions inside HandleRemoteRoomStateUpdated()
+            int roomUpdateIdx = playerCore.IndexOf("public void HandleRemoteRoomStateUpdated()", StringComparison.Ordinal);
+            int nextHelperIdx = playerCore.IndexOf("private bool HasUnprocessedRoomSeq(", roomUpdateIdx, StringComparison.Ordinal);
+            Assert.True(roomUpdateIdx >= 0 && nextHelperIdx > roomUpdateIdx);
+            string roomUpdateBody = playerCore.Substring(roomUpdateIdx, nextHelperIdx - roomUpdateIdx);
+
+            Assert.Contains("_syncedRemoteTransportVolume = remoteVol;", roomUpdateBody);
+            Assert.Contains("_syncedRemoteTransportVolSeq++;", roomUpdateBody);
+            Assert.Contains("_syncedReactionKind = _lastReactionKind;", roomUpdateBody);
+            Assert.Contains("_syncedReactionSeq++;", roomUpdateBody);
+            Assert.Contains("RequestCompactSerialization();", roomUpdateBody);
+
+            // 3. OnDeserialization applies synced volume & reactions BEFORE NotifyUiStateChanged()
+            int deserIdx = playerCore.IndexOf("public override void OnDeserialization()", StringComparison.Ordinal);
+            int joinIdx = playerCore.IndexOf("public override void OnPlayerJoined(", deserIdx, StringComparison.Ordinal);
+            Assert.True(deserIdx >= 0 && joinIdx > deserIdx);
+            string deserBody = playerCore.Substring(deserIdx, joinIdx - deserIdx);
+
+            int applyVolCall = deserBody.IndexOf("ApplySyncedRemoteTransportVolumeLocally();", StringComparison.Ordinal);
+            int applyReactCall = deserBody.IndexOf("ApplySyncedAudienceReactionLocally();", StringComparison.Ordinal);
+            int notifyUiCall = deserBody.IndexOf("NotifyUiStateChanged();", StringComparison.Ordinal);
+            Assert.True(applyVolCall >= 0 && applyReactCall >= 0 && notifyUiCall > applyVolCall && notifyUiCall > applyReactCall);
+
+            // 4. Guest volume helper respects seq gating (preserving local slider overrides between remote changes)
+            int volHelperIdx = playerCore.IndexOf("private void ApplySyncedRemoteTransportVolumeLocally()", StringComparison.Ordinal);
+            int reactHelperIdx = playerCore.IndexOf("private void ApplySyncedAudienceReactionLocally()", volHelperIdx, StringComparison.Ordinal);
+            Assert.True(volHelperIdx >= 0 && reactHelperIdx > volHelperIdx);
+            string volHelperBody = playerCore.Substring(volHelperIdx, reactHelperIdx - volHelperIdx);
+
+            Assert.Contains("_syncedRemoteTransportVolSeq == _lastAppliedSyncedTransportVolSeq", volHelperBody);
+            Assert.Contains("if (Networking.IsOwner(gameObject))", volHelperBody);
+            Assert.Contains("VRVideoRules.ClampTransportVolume(_syncedRemoteTransportVolume)", volHelperBody);
+            Assert.Contains("audioLinkBridge.SetVolumeSmooth(syncedVol, 0.25f);", volHelperBody);
+
+            // 5. Room switches clear _syncedRemoteTransportVolume so late joiners do not inherit previous room volume
+            int setRoomIdx = playerCore.IndexOf("public void SetRemoteRoom(int roomId)", StringComparison.Ordinal);
+            int getRoomIdx = playerCore.IndexOf("public int GetRemoteRoom()", setRoomIdx, StringComparison.Ordinal);
+            Assert.True(setRoomIdx >= 0 && getRoomIdx > setRoomIdx);
+            string setRoomBody = playerCore.Substring(setRoomIdx, getRoomIdx - setRoomIdx);
+            Assert.Contains("_syncedRemoteTransportVolume = -1f;", setRoomBody);
+
+            // 6. VRVideoUIController keeps in-world volumeSlider synced when remote volume changes
+            int refreshIdx = uiController.IndexOf("private void RefreshAllUI()", StringComparison.Ordinal);
+            int fairIdx = uiController.IndexOf("private void RefreshFairPlayAndApprovalUI()", refreshIdx, StringComparison.Ordinal);
+            Assert.True(refreshIdx >= 0 && fairIdx > refreshIdx);
+            string refreshBody = uiController.Substring(refreshIdx, fairIdx - refreshIdx);
+            Assert.Contains("SyncVolumeSlider();", refreshBody);
+            Assert.Contains("_updatingSliders = true;", refreshBody);
+            Assert.Contains("volumeSlider.value = target;", refreshBody);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", uiController);
+        }
     }
 }

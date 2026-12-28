@@ -180,6 +180,12 @@ namespace VRVideo
         [UdonSynced] private double _syncedShowServerNowUnix = 0.0;
         [UdonSynced] private double _syncedShowServerAnchorVrcTime = 0.0;
 
+        // Synced Web-Remote Transport Volume & Audience Reactions (v3.0.1)
+        [UdonSynced] private int _syncedRemoteTransportVolSeq = 0;
+        [UdonSynced] private float _syncedRemoteTransportVolume = -1f;
+        [UdonSynced] private int _syncedReactionSeq = 0;
+        [UdonSynced] private int _syncedReactionKind = VRVideoRules.REACTION_NONE;
+
         // ---- Local Runtime State ----
         private int _localNonce = -1;
         private int _localSeekNonce = -1;
@@ -309,6 +315,8 @@ namespace VRVideo
         private int _lastHandledTransportSeq = -1;
         private int _lastHandledTransportSeekSeq = -1;
         private float _lastAppliedTransportVolume = -1f;
+        private int _lastAppliedSyncedTransportVolSeq = -1;
+        private int _lastAppliedSyncedReactionSeq = -1;
 
         // Local Show-Design edge detection & Curtain-Bridge state (v2.13.0)
         private int _lastAppliedShowCueSeq = -1;
@@ -1570,6 +1578,7 @@ namespace VRVideo
             _lastHandledTransportSeq = -1;
             _lastHandledTransportSeekSeq = -1;
             _lastAppliedTransportVolume = -1f;
+            _syncedRemoteTransportVolume = -1f;
             _pendingWebRemoteLightshowPreset = -1;
             _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
             _syncedRoomBrandingVersion = "";
@@ -1672,6 +1681,7 @@ namespace VRVideo
             _lastHandledTransportSeq = -1;
             _lastHandledTransportSeekSeq = -1;
             _lastAppliedTransportVolume = -1f;
+            _syncedRemoteTransportVolume = -1f;
             _pendingWebRemoteLightshowPreset = -1;
             _syncedRoomBrandingMode = VRVideoRules.BRANDING_GLOBAL;
             _syncedRoomBrandingVersion = "";
@@ -2160,6 +2170,8 @@ namespace VRVideo
             ApplyRemoteRoomLocally();
             ApplyIdleBrandingLocally();
             ApplyShowDesignLocally();
+            ApplySyncedRemoteTransportVolumeLocally();
+            ApplySyncedAudienceReactionLocally();
             EvaluateLobbyShutdownAndModerationEvents(false);
             if (!Networking.IsOwner(gameObject))
             {
@@ -2728,6 +2740,7 @@ namespace VRVideo
             ApplyShowDesignLocally();
 
             // Audience Reactions (live increment only; ignore initial bootstrap)
+            bool remoteSyncNeeded = false;
             if (_syncedRemoteRoom != _lastReactionRoomId)
             {
                 _lastReactionRoomId = _syncedRemoteRoom;
@@ -2745,6 +2758,13 @@ namespace VRVideo
                     ? remoteClient.roomStateLastReactionKind
                     : "";
                 _lastReactionKind = VRVideoRules.ParseAudienceReactionKind(_lastReactionKindRaw);
+                if (Networking.IsOwner(gameObject))
+                {
+                    _syncedReactionKind = _lastReactionKind;
+                    _syncedReactionSeq++;
+                    _lastAppliedSyncedReactionSeq = _syncedReactionSeq;
+                    remoteSyncNeeded = true;
+                }
                 NotifyCreatorEvent("OnVRVideoAudienceReactionReceived");
             }
 
@@ -2832,7 +2852,7 @@ namespace VRVideo
 
                         if (transportChanged)
                         {
-                            RequestCompactSerialization();
+                            remoteSyncNeeded = true;
                         }
                     }
                     else if (remoteTransportSeekSeq != _lastHandledTransportSeekSeq)
@@ -2844,16 +2864,32 @@ namespace VRVideo
                     if (remoteVol >= 0f && Mathf.Abs(remoteVol - _lastAppliedTransportVolume) > 0.005f)
                     {
                         _lastAppliedTransportVolume = remoteVol;
+                        if (Networking.IsOwner(gameObject))
+                        {
+                            _syncedRemoteTransportVolume = remoteVol;
+                            _syncedRemoteTransportVolSeq++;
+                            _lastAppliedSyncedTransportVolSeq = _syncedRemoteTransportVolSeq;
+                            remoteSyncNeeded = true;
+                        }
                         if (audioLinkBridge != null)
                         {
                             audioLinkBridge.SetVolumeSmooth(remoteVol, 0.25f);
                         }
+                    }
+                    else if (remoteVol < 0f)
+                    {
+                        _lastAppliedTransportVolume = -1f;
                     }
                 }
                 else if (remoteTransportSeekSeq > _lastHandledTransportSeekSeq)
                 {
                     _lastHandledTransportSeekSeq = remoteTransportSeekSeq;
                 }
+            }
+
+            if (remoteSyncNeeded)
+            {
+                RequestCompactSerialization();
             }
 
             ApplyIdleBrandingLocally();
@@ -4456,6 +4492,7 @@ namespace VRVideo
                         _syncedShowCountdownUntilUnix = 0.0;
                         _syncedShowServerNowUnix = 0.0;
                         _syncedShowServerAnchorVrcTime = 0.0;
+                        _syncedRemoteTransportVolume = -1f;
                     }
                     ApplyShowDesignLocally();
                 }
@@ -5187,6 +5224,66 @@ namespace VRVideo
             }
 
             NotifyCreatorEvent("OnVRVideoShowCueChanged");
+        }
+
+        private void ApplySyncedRemoteTransportVolumeLocally()
+        {
+            if (_syncedRemoteTransportVolSeq <= 0)
+            {
+                _lastAppliedSyncedTransportVolSeq = 0;
+                return;
+            }
+
+            if (_syncedRemoteTransportVolSeq == _lastAppliedSyncedTransportVolSeq)
+            {
+                return;
+            }
+
+            _lastAppliedSyncedTransportVolSeq = _syncedRemoteTransportVolSeq;
+            if (Networking.IsOwner(gameObject))
+            {
+                return;
+            }
+
+            float syncedVol = VRVideoRules.ClampTransportVolume(_syncedRemoteTransportVolume);
+            if (syncedVol >= 0f)
+            {
+                _lastAppliedTransportVolume = syncedVol;
+                if (audioLinkBridge != null)
+                {
+                    audioLinkBridge.SetVolumeSmooth(syncedVol, 0.25f);
+                }
+            }
+        }
+
+        private void ApplySyncedAudienceReactionLocally()
+        {
+            if (_lastAppliedSyncedReactionSeq < 0 || _syncedReactionSeq < _lastAppliedSyncedReactionSeq)
+            {
+                _lastAppliedSyncedReactionSeq = _syncedReactionSeq;
+                return;
+            }
+
+            if (_syncedReactionSeq == _lastAppliedSyncedReactionSeq)
+            {
+                return;
+            }
+
+            _lastAppliedSyncedReactionSeq = _syncedReactionSeq;
+            if (Networking.IsOwner(gameObject))
+            {
+                return;
+            }
+
+            _lastReactionKind = _syncedReactionKind;
+            if (_syncedReactionKind == VRVideoRules.REACTION_APPLAUSE) _lastReactionKindRaw = "applause";
+            else if (_syncedReactionKind == VRVideoRules.REACTION_HEART) _lastReactionKindRaw = "heart";
+            else if (_syncedReactionKind == VRVideoRules.REACTION_STAR) _lastReactionKindRaw = "star";
+            else if (_syncedReactionKind == VRVideoRules.REACTION_FIRE) _lastReactionKindRaw = "fire";
+            else if (_syncedReactionKind == VRVideoRules.REACTION_CHEER) _lastReactionKindRaw = "cheer";
+            else _lastReactionKindRaw = "";
+
+            NotifyCreatorEvent("OnVRVideoAudienceReactionReceived");
         }
 
         private void ApplyPauseStateLocally()

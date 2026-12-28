@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.0.1] - 2026-12-28
+- **Multiplayer Web-Remote Volume & Audience Reaction Sync (`VRVideoPlayerCore.cs`, `VRVideoUIController.cs`):**
+  - Adds sequence-gated `[UdonSynced]` Web-Remote transport volume (`_syncedRemoteTransportVolSeq`, `_syncedRemoteTransportVolume`) so volume changes made in the Web Remote smoothly propagate (`0.25s` fade) to **all players in the instance** (including Live TV/Radio, Idle/Pause states, and late joiners) while preserving each player's local in-world volume slider override until the next Web-Remote volume adjustment and clearing room volume overrides cleanly across room switches.
+  - Syncs Web-Remote **Audience Reactions** (`_syncedReactionSeq`, `_syncedReactionKind`) to all non-owner guests in `OnDeserialization()` so every player sees club lightshow reaction bursts (ignoring stale bootstrap bursts on join).
+  - Adds `SyncVolumeSlider()` inside `VRVideoUIController.RefreshAllUI()` so the main in-world volume slider visually stays in sync alongside `VRVideoPortableRemote` whenever Web-Remote volume changes.
+
 ## [3.0.0] - 2026-12-27
 - **Protocol v2 — Real-Time Dual-Bucket Stream (`a.json` + lossless `a.png` via `VRCAsyncGPUReadback`):**
   - Adds staggered dual-bucket owner streaming (`GET /api/v2/rooms/{room}/a.json` via `VRCStringDownloader` at `5.10s` + `GET /api/v2/rooms/{room}/a.png` via `VRCImageDownloader` at `+2.55s` offset / `5.25s` cadence) reading pure 24-bit RGB `IHDR/IDAT/IEND`-only PNG packets (12-byte `VRV2` header + FNV-1a-32 checksum, Unity bottom-up pixel order, zero gamma/color-space chunks) via zero-GC preallocated `Color32[]` `VRCAsyncGPUReadback`, strictly yielding/evicting to higher-priority QR (`0`), Branding (`1`), and Cover (`2`) images with automatic 2-strike Channel B failover and seamless v1 `state.json` fallback.

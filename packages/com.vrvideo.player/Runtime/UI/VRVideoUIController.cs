@@ -1066,11 +1066,22 @@ namespace VRVideo
             RefreshNotice();
             RefreshVisualizerLabel();
             RefreshTimeAndSeek();
+            SyncVolumeSlider();
             RefreshTabBadge();
             RefreshTrackBrowser();
             RefreshServerListBrowser();
             RefreshDisplayUI();
             RefreshRemoteRoomUI();
+        }
+
+        private void SyncVolumeSlider()
+        {
+            if (volumeSlider == null || audioLinkBridge == null) return;
+            float target = audioLinkBridge.volume;
+            if (Mathf.Abs(volumeSlider.value - target) <= 0.001f) return;
+            _updatingSliders = true;
+            volumeSlider.value = target;
+            _updatingSliders = false;
         }
 
         private void RefreshFairPlayAndApprovalUI()

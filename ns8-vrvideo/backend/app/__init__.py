@@ -1,6 +1,6 @@
 """VR-Video NethServer 8 media relay backend."""
 
-SERVER_VERSION = "3.0.0"
+SERVER_VERSION = "3.0.1"
 DEFAULT_RELAY_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
