@@ -23,7 +23,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v3.0.3):
+    /// 1-click VRChat World Creator Setup Window (v3.0.4):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
     ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 26 Quest-safe Blender .fbx
     ///   hardware models and shared Built-In Standard PBR + GPU Club Lightshow + BrandingSurface materials -- pre-baked out of the box with
@@ -105,6 +105,85 @@ namespace VRVideo.Editor
             Debug.Log("[VRVideo] CompilePackageUdonSharpBatch starting...");
             EnsurePackageUdonProgramAssetsAndCompile();
             Debug.Log("[VRVideo] CompilePackageUdonSharpBatch completed with 0 UdonSharp errors.");
+        }
+
+        private const int VRC_LAYER_WALKTHROUGH = 17; // Never collides with PlayerLocal(10)/Player(9), always raycastable by VRChat world VRCUiShape pointers
+
+        public static void PatchHandheldUiCanvasLayersInPlaceBatch()
+        {
+            PatchVrcUiCanvasInPrefab(
+                PackagePrefabsDir + "/VRVideo_Mod_HandheldAndWristband.prefab",
+                new string[] { "Mod_PortableClipboard/Clipboard_UICanvas", "Mod_StaffWristbandController/Mod_StaffWristband_Visual/Wristband_UICanvas" },
+                new float[] { 4.0f, 4.0f });
+            PatchVrcUiCanvasInPrefab(
+                PackagePrefabsDir + "/VRVideo_PortableRemote.prefab",
+                new string[] { "PortableTablet/PortableRemoteCanvas" },
+                new float[] { 8.0f });
+            PatchVrcUiCanvasInPrefab(
+                PackagePrefabsDir + "/VRVideo_Addon_MirrorToggleStation.prefab",
+                new string[] { "MirrorControlCanvas" },
+                new float[] { 4.0f });
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            Debug.Log("[VRVideo] PatchHandheldUiCanvasLayersInPlaceBatch completed cleanly (Layer 17 Walkthrough + isTrigger BoxCollider, all fileIDs preserved).");
+        }
+
+        private static void PatchVrcUiCanvasInPrefab(string prefabPath, string[] canvasRelativePaths, float[] colliderDepths)
+        {
+            GameObject root = PrefabUtility.LoadPrefabContents(prefabPath);
+            if (root == null)
+            {
+                throw new InvalidOperationException("Failed to load prefab contents: " + prefabPath);
+            }
+            try
+            {
+                for (int i = 0; i < canvasRelativePaths.Length; i++)
+                {
+                    Transform canvasTf = root.transform.Find(canvasRelativePaths[i]);
+                    if (canvasTf == null)
+                    {
+                        throw new InvalidOperationException("Missing VRCUiShape canvas '" + canvasRelativePaths[i] + "' in " + prefabPath);
+                    }
+
+                    ConfigureWalkthroughVrcUiCanvas(canvasTf.gameObject, colliderDepths[i]);
+
+                    Button[] btns = canvasTf.GetComponentsInChildren<Button>(true);
+                    for (int b = 0; b < btns.Length; b++)
+                    {
+                        if (btns[b] == null) continue;
+                        Navigation nav = btns[b].navigation;
+                        nav.mode = Navigation.Mode.None;
+                        btns[b].navigation = nav;
+                    }
+                }
+
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
+        private static void ConfigureWalkthroughVrcUiCanvas(GameObject canvasObj, float colliderDepthLocal)
+        {
+            if (canvasObj == null) return;
+            foreach (Transform child in canvasObj.GetComponentsInChildren<Transform>(true))
+            {
+                child.gameObject.layer = VRC_LAYER_WALKTHROUGH;
+            }
+
+            RectTransform rt = canvasObj.GetComponent<RectTransform>();
+            Vector2 sz = rt != null ? rt.sizeDelta : new Vector2(100f, 100f);
+            BoxCollider col = canvasObj.GetComponent<BoxCollider>();
+            if (col == null)
+            {
+                col = canvasObj.AddComponent<BoxCollider>();
+            }
+            col.isTrigger = true;
+            col.center = Vector3.zero;
+            col.size = new Vector3(sz.x, sz.y, colliderDepthLocal);
         }
 
         public static void PatchMirrorToggleStationPrefabInPlaceBatch()
@@ -308,7 +387,7 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v3.0.3 -- Production 3D VRChat World Player, Branding v2, Lightshow & Moderation Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v3.0.4 -- Production 3D VRChat World Player, Branding v2, Lightshow & Moderation Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke, Zero-Reupload yt-dlp, Live Room Branding Engine v2 (9 Quest-safe shaders, 4-slide GPU carousel, Brand-Drop confetti, 8 scene layers), and Remote Moderation + Creator Kill-Switch work immediately out of the box alongside 48 sculpted 3D Quest-safe Creator Prefabs (4 Rigs + 8 Modular Add-Ons & Utilities + 7 Club & Disco Lightshow + 23 Live Branding, Merch & Venue Furniture + 6 Moderation Prefabs with 1-Click Auto-Attach). " +
                 "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.\n" +
@@ -1616,6 +1695,7 @@ namespace VRVideo.Editor
             canvasRt.sizeDelta = new Vector2(680f, 420f);
             canvasObj.AddComponent<GraphicRaycaster>();
             canvasObj.AddComponent<VRCUiShape>();
+            ConfigureWalkthroughVrcUiCanvas(canvasObj, 8.0f);
 
             Image bg = canvasObj.AddComponent<Image>();
             bg.color = new Color(0.055f, 0.078f, 0.125f, 0.98f);
@@ -1733,6 +1813,7 @@ namespace VRVideo.Editor
             qrHint.color = new Color(0.76f, 0.88f, 0.96f, 1f);
             qrHint.enableWordWrapping = true;
 
+            ConfigureWalkthroughVrcUiCanvas(canvasObj, 8.0f);
             SyncAllUdonProxies(root);
             return root;
         }
@@ -4856,10 +4937,7 @@ namespace VRVideo.Editor
             offLbl.raycastTarget = false;
             ConfigureMirrorControlButton(offBtn, new Color(0.32f, 0.16f, 0.24f, 1.0f));
 
-            foreach (Transform uiChild in uiCanvas.GetComponentsInChildren<Transform>(true))
-            {
-                uiChild.gameObject.layer = 0; // Default layer required for VRChat VRCUiShape world pointers
-            }
+            ConfigureWalkthroughVrcUiCanvas(uiCanvas, 4.0f);
 
             GameObject hqInd = AddModStyledBox(root.transform, "Ind_HQ", new Vector3(1.754f, 1.304f, -0.0615f), new Vector3(0.010f, 0.056f, 0.004f), pbr["VRV_Mat_EmissiveCyan"], false, false);
             GameObject lqInd = AddModStyledBox(root.transform, "Ind_LQ", new Vector3(1.754f, 1.224f, -0.0615f), new Vector3(0.010f, 0.056f, 0.004f), pbr["VRV_Mat_EmissiveCyan"], false, false);
@@ -6672,6 +6750,7 @@ namespace VRVideo.Editor
             rt.sizeDelta = uiSize;
             canvasObj.AddComponent<GraphicRaycaster>();
             canvasObj.AddComponent<VRCUiShape>();
+            ConfigureWalkthroughVrcUiCanvas(canvasObj, 4.0f);
             return canvasObj;
         }
 
@@ -6687,6 +6766,7 @@ namespace VRVideo.Editor
         {
             GameObject btnObj = new GameObject(name);
             btnObj.transform.SetParent(uiCanvasParent, false);
+            btnObj.layer = uiCanvasParent != null ? uiCanvasParent.gameObject.layer : VRC_LAYER_WALKTHROUGH;
             RectTransform rt = btnObj.AddComponent<RectTransform>();
             rt.anchoredPosition = uiPos;
             rt.sizeDelta = uiSize;
@@ -6697,6 +6777,9 @@ namespace VRVideo.Editor
 
             Button uiBtn = btnObj.AddComponent<Button>();
             uiBtn.targetGraphic = img;
+            Navigation nav = uiBtn.navigation;
+            nav.mode = Navigation.Mode.None;
+            uiBtn.navigation = nav;
             ColorBlock colors = uiBtn.colors;
             colors.normalColor = normalTint;
             colors.highlightedColor = highlightTint;

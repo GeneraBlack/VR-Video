@@ -97,7 +97,8 @@ GameObject:
   - component: {fileID: 2579686864300489918}
   - component: {fileID: 2048423821715683137}
   - component: {fileID: 2800060544450732691}
-  m_Layer: 0
+  - component: {fileID: 6105802966932878350}
+  m_Layer: 17
   m_Name: MirrorControlCanvas
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -218,6 +219,27 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
+--- !u!65 &6105802966932878350
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 642804473918842763}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 280, y: 360, z: 4}
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &1150140364269006883
 GameObject:
   m_ObjectHideFlags: 0
@@ -312,7 +334,7 @@ GameObject:
   - component: {fileID: 7308639999075882919}
   - component: {fileID: 3814262576614582417}
   - component: {fileID: 5675536594995459110}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: Label
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -615,7 +637,7 @@ GameObject:
   - component: {fileID: 5040781503679873029}
   - component: {fileID: 4679919681956790674}
   - component: {fileID: 3086769943362385759}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: MirrorStatus_TMP
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -857,7 +879,7 @@ GameObject:
   - component: {fileID: 7763600059921003614}
   - component: {fileID: 5507963014856811915}
   - component: {fileID: 9076985969375026497}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: Btn_MirrorOff
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1042,7 +1064,7 @@ GameObject:
   - component: {fileID: 4989971876248167038}
   - component: {fileID: 1024222055596643882}
   - component: {fileID: 5221862913549137413}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: Label
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1311,7 +1333,7 @@ GameObject:
   - component: {fileID: 872239036888650992}
   - component: {fileID: 7694797610307096497}
   - component: {fileID: 4514594146887586245}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: Label
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1646,7 +1668,7 @@ GameObject:
   - component: {fileID: 5556088078010506578}
   - component: {fileID: 1225342634047904393}
   - component: {fileID: 4223225915007844436}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: Btn_MirrorHQ
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2022,7 +2044,7 @@ GameObject:
   - component: {fileID: 5221964983930452175}
   - component: {fileID: 6284404623292869017}
   - component: {fileID: 7307990511616904004}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: Btn_MirrorLQ
   m_TagString: Untagged
   m_Icon: {fileID: 0}

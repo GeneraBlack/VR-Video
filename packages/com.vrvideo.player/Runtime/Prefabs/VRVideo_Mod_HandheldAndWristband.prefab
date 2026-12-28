@@ -102,7 +102,7 @@ GameObject:
   - component: {fileID: 8606925058382834124}
   - component: {fileID: 413193149967092273}
   - component: {fileID: 8639354864168238848}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_CrowdDuck_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -179,7 +179,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -2484,7 +2484,7 @@ GameObject:
   - component: {fileID: 7573182749657139335}
   - component: {fileID: 3897422695327012796}
   - component: {fileID: 2122668855723767050}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_Panic_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2561,7 +2561,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -2650,7 +2650,7 @@ GameObject:
   - component: {fileID: 259558518082771497}
   - component: {fileID: 7681768797874671205}
   - component: {fileID: 5273641363729737407}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_NextPlr_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2727,7 +2727,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -2948,7 +2948,7 @@ GameObject:
   - component: {fileID: 7290072741353796142}
   - component: {fileID: 7258066674569082256}
   - component: {fileID: 4327062502898246150}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_LockPens_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3025,7 +3025,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -3353,7 +3353,8 @@ GameObject:
   - component: {fileID: 2146149931516417055}
   - component: {fileID: 201513660020559160}
   - component: {fileID: 8270210728239489468}
-  m_Layer: 0
+  - component: {fileID: 6353830012979567407}
+  m_Layer: 17
   m_Name: Clipboard_UICanvas
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3446,6 +3447,27 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   AllowFocusView: 1
+--- !u!65 &6353830012979567407
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2977673873844731971}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 370, y: 520, z: 4}
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &3153810045499002644
 GameObject:
   m_ObjectHideFlags: 0
@@ -3541,7 +3563,7 @@ GameObject:
   - component: {fileID: 580358066227052906}
   - component: {fileID: 6849827964960139305}
   - component: {fileID: 1861066542528360489}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_Approve_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3618,7 +3640,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -4098,7 +4120,7 @@ GameObject:
   - component: {fileID: 503251445340158998}
   - component: {fileID: 9212542508997950280}
   - component: {fileID: 6261206267157188651}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: Wristband_ToggleBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -4175,7 +4197,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -4567,7 +4589,8 @@ GameObject:
   - component: {fileID: 1334969093793300318}
   - component: {fileID: 3520487620963158626}
   - component: {fileID: 7463455299974566126}
-  m_Layer: 0
+  - component: {fileID: 1920870735699505998}
+  m_Layer: 17
   m_Name: Wristband_UICanvas
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -4647,6 +4670,27 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   AllowFocusView: 1
+--- !u!65 &1920870735699505998
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4220333842952301524}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 1
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 64, y: 46, z: 4}
+  m_Center: {x: 0, y: 0, z: 0}
 --- !u!1 &4369853082735630798
 GameObject:
   m_ObjectHideFlags: 0
@@ -4830,7 +4874,7 @@ GameObject:
   - component: {fileID: 5015432294019960338}
   - component: {fileID: 484018221079493719}
   - component: {fileID: 7090492565926152875}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_EditPerm_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -4907,7 +4951,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -6068,7 +6112,7 @@ GameObject:
   - component: {fileID: 7424016590395374706}
   - component: {fileID: 2298007324604294122}
   - component: {fileID: 6822290488349408838}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_SpawnProt_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -6145,7 +6189,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -6200,7 +6244,7 @@ GameObject:
   - component: {fileID: 2950047588331169082}
   - component: {fileID: 2086614357376084341}
   - component: {fileID: 5735822425964647207}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_TeleportTo_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -6277,7 +6321,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -7519,7 +7563,7 @@ GameObject:
   - component: {fileID: 8647046793350809423}
   - component: {fileID: 2296919672422685942}
   - component: {fileID: 4286888395858153239}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_WristFit_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -7596,7 +7640,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -8151,7 +8195,7 @@ GameObject:
   - component: {fileID: 3704594225709533194}
   - component: {fileID: 2000545851288251973}
   - component: {fileID: 5736648620761647975}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_ToSpawn_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -8228,7 +8272,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -8283,7 +8327,7 @@ GameObject:
   - component: {fileID: 8222447848591374619}
   - component: {fileID: 5748336714690079674}
   - component: {fileID: 3060255820262206529}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_PrevPlr_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -8360,7 +8404,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -8752,7 +8796,7 @@ GameObject:
   - component: {fileID: 3253549431002030541}
   - component: {fileID: 1931337941858139591}
   - component: {fileID: 532368844839764236}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_BanThreat_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -8829,7 +8873,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -8884,7 +8928,7 @@ GameObject:
   - component: {fileID: 1478757678713252388}
   - component: {fileID: 5640547881401118199}
   - component: {fileID: 8147303321852205496}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_Hide_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -8961,7 +9005,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}
@@ -10499,7 +10543,7 @@ GameObject:
   - component: {fileID: 2972340485651595559}
   - component: {fileID: 1476312809193538091}
   - component: {fileID: 5674656831441797396}
-  m_Layer: 0
+  m_Layer: 17
   m_Name: ClipBtn_BonkWarn_UiHit
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -10576,7 +10620,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Navigation:
-    m_Mode: 3
+    m_Mode: 0
     m_WrapAround: 0
     m_SelectOnUp: {fileID: 0}
     m_SelectOnDown: {fileID: 0}

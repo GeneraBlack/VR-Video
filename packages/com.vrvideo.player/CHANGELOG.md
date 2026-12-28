@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.0.4] - 2026-12-28
+- **Handheld, Wristband & Mirror `VRCUiShape` Collision & Pointer Fix (`VRVideo_Mod_HandheldAndWristband.prefab`, `VRVideo_PortableRemote.prefab`, `VRVideo_Addon_MirrorToggleStation.prefab`, `VRVideoSetupWindow.cs`):**
+  - Moves `Clipboard_UICanvas`, `Wristband_UICanvas`, `PortableRemoteCanvas`, and `MirrorControlCanvas` (plus all child UI elements) in-place to **`Layer 17 (Walkthrough)`** with an explicit **`BoxCollider (isTrigger = true)`** sized tightly to each canvas `RectTransform.sizeDelta` and `Navigation.Mode.None` on UI buttons (preserving 100% of existing prefab `fileID`s & `.meta` GUIDs).
+  - Permanently eliminates `PlayerLocal (Layer 10)` movement blocking when Staff carry/activate the Wristband or Mod Clipboard (or hold the Portable Remote), while keeping all world-space `VRCUiShape` buttons 100% raycastable by VRChat's pointer laser with the Quick Menu closed (avoiding `Layer 5 (UI)`, which VRChat excludes from world pointer raycasts).
+
 ## [3.0.3] - 2026-12-28
 - **NS8 Cockpit UI Build & Release Pipeline Fix (`ns8-vrvideo/ui/package.json`):**
   - Restores `"await-to-js": "^3.0.0"` in `ns8-vrvideo/ui/package.json` to match `package-lock.json` so `npm ci` and the `Publish NS8 Module & App Images` workflow build and publish cleanly alongside VPM `3.0.3`.

@@ -903,12 +903,22 @@ namespace VRVideoCore.Tests
             Assert.Contains("public void SetMirrorLq()", mirrorSrc);
             Assert.Contains("public void SetMirrorOff()", mirrorSrc);
 
-            // MirrorToggleStation VRCUiShape Canvas MUST stay on Layer 0 (Default); Layer 5 (UI) is ignored by VRChat world pointers
+            // Handheld/Wristband/Mirror VRCUiShape canvases MUST use Layer 17 (Walkthrough) + isTrigger BoxCollider:
+            // - Never Layer 0 (Default), whose runtime VRCUiShape BoxCollider collides with PlayerLocal (Layer 10) and blocks Staff movement
+            // - Never Layer 5 (UI), which VRChat's world-space VRCUiShape pointer raycaster ignores when the Quick Menu is closed
             string mirrorPkgRoot = Path.GetDirectoryName(runtimeDir);
             string mirrorPrefab = File.ReadAllText(Path.Combine(mirrorPkgRoot, "Runtime", "Prefabs", "VRVideo_Addon_MirrorToggleStation.prefab"));
+            string handheldPrefab = File.ReadAllText(Path.Combine(mirrorPkgRoot, "Runtime", "Prefabs", "VRVideo_Mod_HandheldAndWristband.prefab"));
+            string portablePrefab = File.ReadAllText(Path.Combine(mirrorPkgRoot, "Runtime", "Prefabs", "VRVideo_PortableRemote.prefab"));
             string setupWinSrc = File.ReadAllText(Path.Combine(mirrorPkgRoot, "Editor", "VRVideoSetupWindow.cs"));
             Assert.DoesNotContain("m_Layer: 5", mirrorPrefab);
+            Assert.DoesNotContain("m_Layer: 5", handheldPrefab);
+            Assert.DoesNotContain("m_Layer: 5", portablePrefab);
+            Assert.Contains("m_Layer: 17", mirrorPrefab);
+            Assert.Contains("m_Layer: 17", handheldPrefab);
+            Assert.Contains("m_Layer: 17", portablePrefab);
             Assert.DoesNotContain("uiChild.gameObject.layer = 5;", setupWinSrc);
+            Assert.Contains("private const int VRC_LAYER_WALKTHROUGH = 17;", setupWinSrc);
             Assert.Contains("m_StringArgument: SetMirrorHq", mirrorPrefab);
             Assert.Contains("m_StringArgument: SetMirrorLq", mirrorPrefab);
             Assert.Contains("m_StringArgument: SetMirrorOff", mirrorPrefab);
