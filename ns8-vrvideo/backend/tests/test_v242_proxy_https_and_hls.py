@@ -115,11 +115,11 @@ class _HlsRoutingResolver(MediaResolver):
 
 
 def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "3.0.1"
+    assert SERVER_VERSION == "3.0.2"
     assert PROTOCOL_VERSION == 1
 
     ui_pkg = json.loads((NS8_ROOT / "ui" / "package.json").read_text(encoding="utf-8"))
-    assert ui_pkg["version"] == "3.0.1"
+    assert ui_pkg["version"] == "3.0.2"
 
     data_dir = tmp_path / "state"
     ytdlp_dir = tmp_path / "ytdlp"
@@ -132,11 +132,11 @@ def test_v242_versions_and_service_worker(tmp_path: Path) -> None:
         enable_background_tasks=False,
     )
     with TestClient(app) as client:
-        assert client.get("/api/v1/health").json()["serverVersion"] == "3.0.1"
-        assert client.get("/api/v1/config.json").json()["serverVersion"] == "3.0.1"
+        assert client.get("/api/v1/health").json()["serverVersion"] == "3.0.2"
+        assert client.get("/api/v1/config.json").json()["serverVersion"] == "3.0.2"
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "VR-Video v3.0.1" in sw.text
+        assert "VR-Video v3.0.2" in sw.text
         assert "vrvideo-shell-v2132" in sw.text
 
 
@@ -176,8 +176,8 @@ def test_is_trusted_proxy_peer_accepts_loopback_private_and_link_local(peer: str
         "   ",
         "testclient",
         "not-an-ip",
-        "203.0.113.5",
-        "::ffff:203.0.113.5",
+        "203.0.213.5",
+        "::ffff:203.0.213.5",
         "198.51.100.10",
         "192.0.2.1",
         "93.184.216.34",
@@ -216,9 +216,9 @@ def test_get_public_base_url_trusts_podman_and_loopback_peers(peer: str) -> None
 
 
 def test_get_public_base_url_falls_back_to_host_header_and_rejects_spoofing_and_malformed_headers() -> None:
-    # Public peer 203.0.113.5 MUST NOT be trusted to spoof X-Forwarded-Proto / X-Forwarded-Host
+    # Public peer 203.0.213.5 MUST NOT be trusted to spoof X-Forwarded-Proto / X-Forwarded-Host
     spoofed = _make_request(
-        "203.0.113.5",
+        "203.0.213.5",
         headers={
             "X-Forwarded-Proto": "https",
             "X-Forwarded-Host": "evil.example.com",
@@ -254,8 +254,8 @@ def test_get_client_ip_trusts_podman_bridge_and_rejects_public_spoofing() -> Non
     podman_req = _make_request("10.0.2.2", headers={"X-Forwarded-For": "198.51.100.42, 10.0.2.2"})
     assert _get_client_ip(podman_req) == "198.51.100.42"
 
-    public_req = _make_request("203.0.113.5", headers={"X-Forwarded-For": "198.51.100.42"})
-    assert _get_client_ip(public_req) == "203.0.113.5"
+    public_req = _make_request("203.0.213.5", headers={"X-Forwarded-For": "198.51.100.42"})
+    assert _get_client_ip(public_req) == "203.0.213.5"
 
 
 def test_podman_bridge_redirects_emit_https_for_transcode_and_live_endpoints(tmp_path: Path) -> None:

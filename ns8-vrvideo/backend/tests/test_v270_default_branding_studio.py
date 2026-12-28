@@ -773,21 +773,21 @@ def test_ns8_state_include_and_cluster_actions_e2e(tmp_path: Path) -> None:
 
 
 def test_v270_version_constants_ui_and_sw(tmp_path: Path) -> None:
-    assert SERVER_VERSION == "3.0.1"
+    assert SERVER_VERSION == "3.0.2"
     assert PROTOCOL_VERSION == 1
 
     ui_pkg = json.loads((NS8_ROOT / "ui" / "package.json").read_text(encoding="utf-8"))
-    assert ui_pkg["version"] == "3.0.1"
+    assert ui_pkg["version"] == "3.0.2"
 
     ui_lock = json.loads((NS8_ROOT / "ui" / "package-lock.json").read_text(encoding="utf-8"))
-    assert ui_lock["version"] == "3.0.1"
-    assert ui_lock["packages"][""]["version"] == "3.0.1"
+    assert ui_lock["version"] == "3.0.2"
+    assert ui_lock["packages"][""]["version"] == "3.0.2"
 
     app, _ = _make_app(tmp_path)
     with TestClient(app) as client:
-        assert client.get("/api/v1/health").json()["serverVersion"] == "3.0.1"
-        assert client.get("/api/v1/config.json").json()["serverVersion"] == "3.0.1"
+        assert client.get("/api/v1/health").json()["serverVersion"] == "3.0.2"
+        assert client.get("/api/v1/config.json").json()["serverVersion"] == "3.0.2"
         sw = client.get("/sw.js")
         assert sw.status_code == 200
-        assert "VR-Video v3.0.1" in sw.text
+        assert "VR-Video v3.0.2" in sw.text
         assert "vrvideo-shell-v2132" in sw.text

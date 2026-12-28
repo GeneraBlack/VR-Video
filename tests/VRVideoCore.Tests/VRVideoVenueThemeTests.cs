@@ -902,6 +902,24 @@ namespace VRVideoCore.Tests
             Assert.Contains("public void SetMirrorHq()", mirrorSrc);
             Assert.Contains("public void SetMirrorLq()", mirrorSrc);
             Assert.Contains("public void SetMirrorOff()", mirrorSrc);
+
+            // MirrorToggleStation VRCUiShape Canvas MUST stay on Layer 0 (Default); Layer 5 (UI) is ignored by VRChat world pointers
+            string mirrorPkgRoot = Path.GetDirectoryName(runtimeDir);
+            string mirrorPrefab = File.ReadAllText(Path.Combine(mirrorPkgRoot, "Runtime", "Prefabs", "VRVideo_Addon_MirrorToggleStation.prefab"));
+            string setupWinSrc = File.ReadAllText(Path.Combine(mirrorPkgRoot, "Editor", "VRVideoSetupWindow.cs"));
+            Assert.DoesNotContain("m_Layer: 5", mirrorPrefab);
+            Assert.DoesNotContain("uiChild.gameObject.layer = 5;", setupWinSrc);
+            Assert.Contains("m_StringArgument: SetMirrorHq", mirrorPrefab);
+            Assert.Contains("m_StringArgument: SetMirrorLq", mirrorPrefab);
+            Assert.Contains("m_StringArgument: SetMirrorOff", mirrorPrefab);
+
+            // BrandingSurface shader must use aspect-corrected physical border thickness & ambient cover flanks on wide banners
+            string brandSurfaceShader = File.ReadAllText(Path.Combine(mirrorPkgRoot, "Runtime", "Shaders", "VRVideoBrandingSurface.shader"));
+            Assert.Contains("ApplySlotAspectCover(", brandSurfaceShader);
+            Assert.Contains("SampleAtlasSlotSafe(", brandSurfaceShader);
+            Assert.Contains("edgeDistX = min(unitUv.x, 1.0 - unitUv.x) * max(surfAspectSafe, 1.0);", brandSurfaceShader);
+            Assert.Contains("edgeDistY = min(unitUv.y, 1.0 - unitUv.y) * max(1.0 / surfAspectSafe, 1.0);", brandSurfaceShader);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", brandSurfaceShader);
         }
 
         [Fact]

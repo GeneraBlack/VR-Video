@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.0.2] - 2026-12-28
+- **Mirror Toggle Station Controls Fix (`VRVideo_Addon_MirrorToggleStation.prefab`, `VRVideoSetupWindow.cs`):**
+  - Moves `MirrorControlCanvas` and all child UI buttons/labels from `Layer 5 (UI)` (which VRChat's world-space `VRCUiShape` laser pointers ignore) to **`Layer 0 (Default)`** in-place while preserving 100% of existing prefab `fileID`s and `.meta` GUIDs so already-placed mirrors in creator worlds immediately become clickable without losing transforms.
+  - Disables button keyboard/stick `Navigation` (`None`), adds crisp hover/press button feedback, sets `raycastTarget = false` on non-interactive TMP labels, enables TMP `additionalShaderChannels` on `MirrorControlCanvas`, and aligns `Ind_HQ`/`Ind_LQ`/`Ind_OFF` as sleek shadowless `1 cm` left-gutter status bars without overlapping the buttons.
+- **BrandingSurface Wide-Banner Uniform Border & Ambient Cover Fill (`VRVideoBrandingSurface.shader`, `VRVideo_EventBrand_WelcomeArch.prefab`):**
+  - Fixes aspect-ratio-stretched neon borders and AudioLink edge vignettes on wide/tall surfaces (`WelcomeArch` `7.33:1`, `ExpoHeader` `7.53:1`, `TalkPanelDesk`, `DjBooth`, `Totem`) by computing physical `edgeDistX`/`edgeDistY` from `_VRV_SurfaceAspect`.
+  - Replaces flat washed-out pillarbox/letterbox flanks on mismatched-aspect surfaces with a softly blurred, darkened ambient cover continuation of the active atlas slot (`ApplySlotAspectCover` + 4-tap `SampleAtlasSlotSafe` strictly clamped inside `[0.015, 0.985]` to prevent atlas quadrant bleed) seamlessly feathered into the crisp uncropped center banner.
+  - Patches `VRVideo_EventBrand_WelcomeArch.prefab` in-place (preserving all `fileID`s): seats `WelcomeArchCanvas` flush against the arch header beam (`z = -0.290`), matches its width 1:1 to the `4.40m` banner (`4400 x 210`), and increases title (`96`) and ticker (`52`) readability.
+
 ## [3.0.1] - 2026-12-28
 - **Multiplayer Web-Remote Volume & Audience Reaction Sync (`VRVideoPlayerCore.cs`, `VRVideoUIController.cs`):**
   - Adds sequence-gated `[UdonSynced]` Web-Remote transport volume (`_syncedRemoteTransportVolSeq`, `_syncedRemoteTransportVolume`) so volume changes made in the Web Remote smoothly propagate (`0.25s` fade) to **all players in the instance** (including Live TV/Radio, Idle/Pause states, and late joiners) while preserving each player's local in-world volume slider override until the next Web-Remote volume adjustment and clearing room volume overrides cleanly across room switches.

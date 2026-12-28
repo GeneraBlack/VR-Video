@@ -125,13 +125,13 @@ Shader "VRVideo/BrandingSurface"
                 return slotUv * _VRV_AtlasST.xy + _VRV_AtlasST.zw;
             }
 
-            float2 ApplySlotAspectFit(float2 uv, out float inBounds)
+            float2 ApplySlotAspectFit(float2 uv, out float fitMask)
             {
                 float surfAspect = _VRV_SurfaceAspect;
                 float slotAspect = _VRV_SlotAspect;
                 if (surfAspect <= 0.01 || slotAspect <= 0.01 || abs(surfAspect - slotAspect) < 0.02)
                 {
-                    inBounds = 1.0;
+                    fitMask = 1.0;
                     return saturate(uv);
                 }
 
@@ -139,14 +139,42 @@ Shader "VRVideo/BrandingSurface"
                 if (slotAspect > surfAspect)
                 {
                     mapped.y = (uv.y - 0.5) * (slotAspect / surfAspect) + 0.5;
+                    fitMask = smoothstep(0.0, 0.04, mapped.y) * smoothstep(0.0, 0.04, 1.0 - mapped.y);
                 }
                 else
                 {
                     mapped.x = (uv.x - 0.5) * (surfAspect / slotAspect) + 0.5;
+                    fitMask = smoothstep(0.0, 0.04, mapped.x) * smoothstep(0.0, 0.04, 1.0 - mapped.x);
                 }
 
-                inBounds = step(0.0, mapped.x) * step(mapped.x, 1.0) * step(0.0, mapped.y) * step(mapped.y, 1.0);
                 return saturate(mapped);
+            }
+
+            float2 ApplySlotAspectCover(float2 uv)
+            {
+                float surfAspect = _VRV_SurfaceAspect;
+                float slotAspect = _VRV_SlotAspect;
+                if (surfAspect <= 0.01 || slotAspect <= 0.01 || abs(surfAspect - slotAspect) < 0.02)
+                {
+                    return saturate(uv);
+                }
+
+                float2 mapped = uv;
+                if (slotAspect > surfAspect)
+                {
+                    mapped.x = (uv.x - 0.5) * (surfAspect / slotAspect) + 0.5;
+                }
+                else
+                {
+                    mapped.y = (uv.y - 0.5) * (slotAspect / surfAspect) + 0.5;
+                }
+                return saturate(mapped);
+            }
+
+            half3 SampleAtlasSlotSafe(float2 localUv)
+            {
+                float2 safe = clamp(localUv, float2(0.015, 0.015), float2(0.985, 0.985));
+                return tex2D(_VRV_AtlasTex, safe * _VRV_AtlasST.xy + _VRV_AtlasST.zw).rgb;
             }
 
             half4 frag(v2f i) : SV_Target
@@ -189,8 +217,27 @@ Shader "VRVideo/BrandingSurface"
                 half3 fallbackRgb = lerp(studioPanel, fallbackSample.rgb, (half)hasRealFallbackTex);
 
                 float useAtlas = step(0.5, _VRV_HasAtlasTex);
-                half3 atlasComposite = lerp(studioPanel, atlasSample.rgb, (half)contentInBounds);
+                half3 flankBackdrop = studioPanel;
+                if (useAtlas > 0.5 && contentInBounds < 0.999)
+                {
+                    float2 coverUv = ApplySlotAspectCover(unitUv);
+                    float2 blurOff = float2(0.024, 0.032);
+                    half3 amb =
+                        SampleAtlasSlotSafe(coverUv + float2( blurOff.x,  blurOff.y)) +
+                        SampleAtlasSlotSafe(coverUv + float2(-blurOff.x,  blurOff.y)) +
+                        SampleAtlasSlotSafe(coverUv + float2( blurOff.x, -blurOff.y)) +
+                        SampleAtlasSlotSafe(coverUv + float2(-blurOff.x, -blurOff.y));
+                    amb *= (half)0.25;
+                    flankBackdrop = amb * (half)0.58 + baseSurface * (half)0.20 + accentGrad * (half)0.04;
+                }
+                half3 atlasComposite = lerp(flankBackdrop, atlasSample.rgb, (half)contentInBounds);
                 half3 surfaceRgb = lerp(fallbackRgb, atlasComposite, (half)useAtlas);
+
+                // Aspect-corrected physical edge distance so wide/tall banners have uniform border thickness on all 4 edges
+                float surfAspectSafe = max(_VRV_SurfaceAspect, 0.01);
+                float edgeDistX = min(unitUv.x, 1.0 - unitUv.x) * max(surfAspectSafe, 1.0);
+                float edgeDistY = min(unitUv.y, 1.0 - unitUv.y) * max(1.0 / surfAspectSafe, 1.0);
+                float edgeDist = min(edgeDistX, edgeDistY);
 
                 // Signage FX Modes (0=Static, 1=Pulse, 2=Scanline, 3=Sweep, 4=AudioLink)
                 float neonMult = clamp(_VRV_NeonIntensity, 0.0, 2.5);
@@ -227,7 +274,7 @@ Shader "VRVideo/BrandingSurface"
                     // 4: AudioLink (soft-coupled)
                     float bass = SampleVRVBass();
                     fxGlowMod = 0.70 + bass * 1.15;
-                    float edgeVignette = 1.0 - saturate(min(min(unitUv.x, 1.0 - unitUv.x), min(unitUv.y, 1.0 - unitUv.y)) * 5.0);
+                    float edgeVignette = 1.0 - saturate(edgeDist * 5.0);
                     surfaceRgb += accentGrad * (half)(bass * 0.22 * edgeVignette * neonMult);
                 }
 
@@ -239,7 +286,6 @@ Shader "VRVideo/BrandingSurface"
                 {
                     float isMinimal = step(0.5, frameStyle);
                     float effBw = lerp(bw, bw * 0.42, isMinimal);
-                    float edgeDist = min(min(unitUv.x, 1.0 - unitUv.x), min(unitUv.y, 1.0 - unitUv.y));
                     float borderMask = 1.0 - smoothstep(effBw * 0.65, effBw, edgeDist);
                     float innerGlow = exp(-max(edgeDist - effBw, 0.0) * 48.0) * lerp(0.25, 0.06, isMinimal);
                     half3 frameAccent = lerp(_VRV_ColorA.rgb, _VRV_ColorB.rgb, (half)saturate(unitUv.x * 0.75 + (1.0 - unitUv.y) * 0.25));

@@ -23,7 +23,7 @@ using Debug = UnityEngine.Debug;
 namespace VRVideo.Editor
 {
     /// <summary>
-    /// 1-click VRChat World Creator Setup Window (v3.0.1):
+    /// 1-click VRChat World Creator Setup Window (v3.0.2):
     /// - Spawns complete wired VR-Video rigs in 4 sculpted 3D Creator Prefab Skins
     ///   (ModernGlass, CinemaConsole, ClubDJDeck, WallMountTV) backed by 26 Quest-safe Blender .fbx
     ///   hardware models and shared Built-In Standard PBR + GPU Club Lightshow + BrandingSurface materials -- pre-baked out of the box with
@@ -107,6 +107,198 @@ namespace VRVideo.Editor
             Debug.Log("[VRVideo] CompilePackageUdonSharpBatch completed with 0 UdonSharp errors.");
         }
 
+        public static void PatchMirrorToggleStationPrefabInPlaceBatch()
+        {
+            string prefabPath = PackagePrefabsDir + "/VRVideo_Addon_MirrorToggleStation.prefab";
+            GameObject root = PrefabUtility.LoadPrefabContents(prefabPath);
+            if (root == null)
+            {
+                throw new InvalidOperationException("Failed to load prefab contents: " + prefabPath);
+            }
+
+            try
+            {
+                // Log exact local mesh bounds of VRV_Addon_MirrorFrame & mirror surfaces for Z-depth verification
+                foreach (MeshFilter mf in root.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (mf != null && mf.sharedMesh != null)
+                    {
+                        Bounds b = mf.sharedMesh.bounds;
+                        Vector3 minLocal = root.transform.InverseTransformPoint(mf.transform.TransformPoint(b.min));
+                        Vector3 maxLocal = root.transform.InverseTransformPoint(mf.transform.TransformPoint(b.max));
+                        Debug.Log("[VRVideo][MirrorBounds] " + mf.name + " localMin=" + minLocal.ToString("F4") + " localMax=" + maxLocal.ToString("F4"));
+                    }
+                }
+
+                Transform canvasTf = root.transform.Find("MirrorControlCanvas");
+                if (canvasTf == null)
+                {
+                    throw new InvalidOperationException("MirrorControlCanvas missing on VRVideo_Addon_MirrorToggleStation.prefab");
+                }
+
+                Canvas canvasComp = canvasTf.GetComponent<Canvas>();
+                if (canvasComp != null)
+                {
+                    canvasComp.additionalShaderChannels =
+                        AdditionalCanvasShaderChannels.TexCoord1 |
+                        AdditionalCanvasShaderChannels.Normal |
+                        AdditionalCanvasShaderChannels.Tangent;
+                }
+
+                // CRITICAL VRChat fix: Layer 5 (UI) is ignored by VRChat world-space VRCUiShape laser pointers!
+                // Keep MirrorControlCanvas and all child buttons/labels on Layer 0 (Default).
+                foreach (Transform uiChild in canvasTf.GetComponentsInChildren<Transform>(true))
+                {
+                    uiChild.gameObject.layer = 0;
+                }
+
+                Transform statusTf = canvasTf.Find("MirrorStatus_TMP");
+                if (statusTf != null)
+                {
+                    TextMeshProUGUI statusTmp = statusTf.GetComponent<TextMeshProUGUI>();
+                    if (statusTmp != null) statusTmp.raycastTarget = false;
+                }
+
+                string[] btnNames = new string[] { "Btn_MirrorHQ", "Btn_MirrorLQ", "Btn_MirrorOff" };
+                Color[] btnColors = new Color[]
+                {
+                    new Color(0.10f, 0.44f, 0.62f, 1.0f),
+                    new Color(0.12f, 0.36f, 0.46f, 1.0f),
+                    new Color(0.32f, 0.16f, 0.24f, 1.0f)
+                };
+                float[] btnY = new float[] { 54f, -26f, -106f };
+
+                for (int i = 0; i < btnNames.Length; i++)
+                {
+                    Transform btnTf = canvasTf.Find(btnNames[i]);
+                    if (btnTf == null) continue;
+                    RectTransform brt = btnTf.GetComponent<RectTransform>();
+                    if (brt != null)
+                    {
+                        brt.anchoredPosition = new Vector2(8f, btnY[i]);
+                        brt.sizeDelta = new Vector2(224f, 64f);
+                    }
+                    Button btn = btnTf.GetComponent<Button>();
+                    if (btn != null)
+                    {
+                        ConfigureMirrorControlButton(btn, btnColors[i]);
+                    }
+                    Transform lblTf = btnTf.Find("Label");
+                    if (lblTf != null)
+                    {
+                        RectTransform lrt = lblTf.GetComponent<RectTransform>();
+                        if (lrt != null) lrt.sizeDelta = new Vector2(210f, 64f);
+                        TextMeshProUGUI lblTmp = lblTf.GetComponent<TextMeshProUGUI>();
+                        if (lblTmp != null) lblTmp.raycastTarget = false;
+                    }
+                }
+
+                string[] indNames = new string[] { "Ind_HQ", "Ind_LQ", "Ind_OFF" };
+                float[] indY = new float[] { 1.304f, 1.224f, 1.144f };
+                for (int i = 0; i < indNames.Length; i++)
+                {
+                    Transform indTf = root.transform.Find(indNames[i]);
+                    if (indTf == null) continue;
+                    indTf.localPosition = new Vector3(1.754f, indY[i], -0.0615f);
+                    indTf.localScale = new Vector3(0.010f, 0.056f, 0.004f);
+                    MeshRenderer mr = indTf.GetComponent<MeshRenderer>();
+                    if (mr != null)
+                    {
+                        mr.shadowCastingMode = ShadowCastingMode.Off;
+                        mr.receiveShadows = false;
+                    }
+                }
+
+                SyncAllUdonProxies(root);
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                Debug.Log("[VRVideo] PatchMirrorToggleStationPrefabInPlaceBatch completed cleanly (Layer 0 Default, all fileIDs preserved).");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        public static void PatchWelcomeArchPrefabInPlaceBatch()
+        {
+            string prefabPath = PackagePrefabsDir + "/VRVideo_EventBrand_WelcomeArch.prefab";
+            GameObject root = PrefabUtility.LoadPrefabContents(prefabPath);
+            if (root == null)
+            {
+                throw new InvalidOperationException("Failed to load prefab: " + prefabPath);
+            }
+            try
+            {
+                Transform archCanvasTf = root.transform.Find("WelcomeArchCanvas");
+                if (archCanvasTf != null)
+                {
+                    // Mount flush against header beam front (beamFrontZ=-0.280, NeonTrim=-0.308) aligned 1:1 with 4.40m BannerMesh_ArchHeader
+                    archCanvasTf.localPosition = new Vector3(0.0f, 3.36f, -0.290f);
+                    RectTransform crt = archCanvasTf.GetComponent<RectTransform>();
+                    if (crt != null)
+                    {
+                        crt.sizeDelta = new Vector2(4400f, 210f);
+                    }
+                    Image bg = archCanvasTf.GetComponent<Image>();
+                    if (bg != null)
+                    {
+                        bg.raycastTarget = false;
+                    }
+
+                    Transform titleTf = archCanvasTf.Find("EventTitleText");
+                    if (titleTf != null)
+                    {
+                        RectTransform trt = titleTf.GetComponent<RectTransform>();
+                        if (trt != null)
+                        {
+                            trt.anchoredPosition = new Vector2(0f, 46f);
+                            trt.sizeDelta = new Vector2(4200f, 108f);
+                        }
+                        Text t = titleTf.GetComponent<Text>();
+                        if (t != null)
+                        {
+                            t.fontSize = 96;
+                            t.resizeTextMaxSize = 96;
+                            t.resizeTextMinSize = 36;
+                            t.raycastTarget = false;
+                        }
+                    }
+
+                    Transform tickerTf = archCanvasTf.Find("EventTickerText");
+                    if (tickerTf != null)
+                    {
+                        RectTransform tkrt = tickerTf.GetComponent<RectTransform>();
+                        if (tkrt != null)
+                        {
+                            tkrt.anchoredPosition = new Vector2(0f, -56f);
+                            tkrt.sizeDelta = new Vector2(4200f, 74f);
+                        }
+                        Text tk = tickerTf.GetComponent<Text>();
+                        if (tk != null)
+                        {
+                            tk.fontSize = 52;
+                            tk.resizeTextMaxSize = 52;
+                            tk.resizeTextMinSize = 24;
+                            tk.raycastTarget = false;
+                        }
+                    }
+                }
+
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                Debug.Log("[VRVideo] PatchWelcomeArchPrefabInPlaceBatch completed cleanly (flush z=-0.290, 4.40m aligned, all fileIDs preserved).");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
         public static void GenerateAllPrefabs()
         {
             GenerateCreatorPrefabs();
@@ -116,7 +308,7 @@ namespace VRVideo.Editor
         {
             _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
 
-            EditorGUILayout.LabelField("VR-Video v3.0.1 -- Production 3D VRChat World Player, Branding v2, Lightshow & Moderation Suite", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("VR-Video v3.0.2 -- Production 3D VRChat World Player, Branding v2, Lightshow & Moderation Suite", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
                 "All 4 All-In-One Prefabs and spawned rigs ship pre-baked with the free public community relay (https://vrvideo.bls-isp.net) so QR Web Remote (512 Rooms + 512 Shared Slots), 24/7 Web Radio, Karaoke, Zero-Reupload yt-dlp, Live Room Branding Engine v2 (9 Quest-safe shaders, 4-slide GPU carousel, Brand-Drop confetti, 8 scene layers), and Remote Moderation + Creator Kill-Switch work immediately out of the box alongside 48 sculpted 3D Quest-safe Creator Prefabs (4 Rigs + 8 Modular Add-Ons & Utilities + 7 Club & Disco Lightshow + 23 Live Branding, Merch & Venue Furniture + 6 Moderation Prefabs with 1-Click Auto-Attach). " +
                 "Override with your own self-hosted NethServer 8 v2.4.0+ URL below anytime, or click Clear NS8 Endpoints for 100% standalone / Direct-First-only mode.\n" +
@@ -3966,15 +4158,18 @@ namespace VRVideo.Editor
 
             GameObject archCanvas = new GameObject("WelcomeArchCanvas");
             archCanvas.transform.SetParent(root.transform, false);
-            archCanvas.transform.localPosition = new Vector3(0.0f, 3.37f, -0.314f);
+            archCanvas.transform.localPosition = new Vector3(0.0f, 3.36f, -0.290f);
             archCanvas.transform.localScale = new Vector3(0.001f, 0.001f, 0.001f);
             Canvas c = archCanvas.AddComponent<Canvas>();
             c.renderMode = RenderMode.WorldSpace;
-            archCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(4200f, 180f);
+            archCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(4400f, 210f);
             Image archBg = archCanvas.AddComponent<Image>();
             archBg.color = new Color(0.04f, 0.06f, 0.11f, 0.94f);
-            CreateBrandingLegacyText(archCanvas.transform, "EventTitleText", "WELCOME TO VR-VIDEO LIVE", new Vector2(0f, 40f), new Vector2(4000f, 82f), Color.white, 68, 28, FontStyle.Bold);
-            CreateBrandingLegacyText(archCanvas.transform, "EventTickerText", "Enjoy the Show  |  Scan Web Remote QR to Customize!", new Vector2(0f, -46f), new Vector2(4000f, 64f), new Color(0.46f, 0.94f, 0.86f, 1f), 42, 20, FontStyle.Normal);
+            archBg.raycastTarget = false;
+            Text archTitle = CreateBrandingLegacyText(archCanvas.transform, "EventTitleText", "WELCOME TO VR-VIDEO LIVE", new Vector2(0f, 46f), new Vector2(4200f, 108f), Color.white, 96, 36, FontStyle.Bold);
+            archTitle.raycastTarget = false;
+            Text archTicker = CreateBrandingLegacyText(archCanvas.transform, "EventTickerText", "Enjoy the Show  |  Scan Web Remote QR to Customize!", new Vector2(0f, -56f), new Vector2(4200f, 74f), new Color(0.46f, 0.94f, 0.86f, 1f), 52, 24, FontStyle.Normal);
+            archTicker.raycastTarget = false;
 
             // Optional Auto-Fade Welcome Toast HUD (starts SetActive(false) -> 0 idle GPU cost)
             GameObject toastHud = new GameObject("WelcomeToast_HUD");
@@ -4624,13 +4819,22 @@ namespace VRVideo.Editor
                 EditorUtility.SetDirty(toggleBacking);
             }
 
-            // WorldSpace VRCUiShape 3-Button HQ / LQ / OFF Panel mounted proudly in front of right control wing (Layer 5 UI, 100% unblocked!)
+            // WorldSpace VRCUiShape 3-Button HQ / LQ / OFF Panel mounted proudly in front of right control wing
+            // CRITICAL: Keep Canvas & children on Layer 0 (Default) -- VRChat world-space UI pointers ignore Layer 5 (UI)!
             GameObject uiCanvas = CreateVrcUiCanvasOverlay(
                 root.transform,
                 "MirrorControlCanvas",
                 new Vector3(1.88f, 1.25f, -0.060f),
                 Quaternion.identity,
                 new Vector2(280.0f, 360.0f));
+            Canvas uiCanvasComp = uiCanvas.GetComponent<Canvas>();
+            if (uiCanvasComp != null)
+            {
+                uiCanvasComp.additionalShaderChannels =
+                    AdditionalCanvasShaderChannels.TexCoord1 |
+                    AdditionalCanvasShaderChannels.Normal |
+                    AdditionalCanvasShaderChannels.Tangent;
+            }
             Image uiBg = uiCanvas.AddComponent<Image>();
             uiBg.color = new Color(0.045f, 0.065f, 0.115f, 0.96f);
 
@@ -4638,24 +4842,31 @@ namespace VRVideo.Editor
             statusLbl.alignment = TextAlignmentOptions.Center;
             statusLbl.fontStyle = FontStyles.Bold;
             statusLbl.color = new Color(0.42f, 0.90f, 1.0f, 1.0f);
+            statusLbl.raycastTarget = false;
             toggle.statusLabelText = statusLbl;
 
             Button hqBtn, lqBtn, offBtn;
-            CreateButtonWithRef(uiCanvas.transform, "Btn_MirrorHQ", "HQ Mirror (Full)", new Vector2(0f, 54f), new Vector2(236f, 64f), toggle, "SetMirrorHq", out hqBtn);
-            hqBtn.GetComponent<Image>().color = new Color(0.10f, 0.44f, 0.62f, 1.0f);
-            CreateButtonWithRef(uiCanvas.transform, "Btn_MirrorLQ", "LQ (Players Only)", new Vector2(0f, -26f), new Vector2(236f, 64f), toggle, "SetMirrorLq", out lqBtn);
-            lqBtn.GetComponent<Image>().color = new Color(0.12f, 0.36f, 0.46f, 1.0f);
-            CreateButtonWithRef(uiCanvas.transform, "Btn_MirrorOff", "Mirror OFF", new Vector2(0f, -106f), new Vector2(236f, 64f), toggle, "SetMirrorOff", out offBtn);
-            offBtn.GetComponent<Image>().color = new Color(0.32f, 0.16f, 0.24f, 1.0f);
+            TextMeshProUGUI hqLbl = CreateButtonWithRef(uiCanvas.transform, "Btn_MirrorHQ", "HQ Mirror (Full)", new Vector2(8f, 54f), new Vector2(224f, 64f), toggle, "SetMirrorHq", out hqBtn);
+            hqLbl.raycastTarget = false;
+            ConfigureMirrorControlButton(hqBtn, new Color(0.10f, 0.44f, 0.62f, 1.0f));
+            TextMeshProUGUI lqLbl = CreateButtonWithRef(uiCanvas.transform, "Btn_MirrorLQ", "LQ (Players Only)", new Vector2(8f, -26f), new Vector2(224f, 64f), toggle, "SetMirrorLq", out lqBtn);
+            lqLbl.raycastTarget = false;
+            ConfigureMirrorControlButton(lqBtn, new Color(0.12f, 0.36f, 0.46f, 1.0f));
+            TextMeshProUGUI offLbl = CreateButtonWithRef(uiCanvas.transform, "Btn_MirrorOff", "Mirror OFF", new Vector2(8f, -106f), new Vector2(224f, 64f), toggle, "SetMirrorOff", out offBtn);
+            offLbl.raycastTarget = false;
+            ConfigureMirrorControlButton(offBtn, new Color(0.32f, 0.16f, 0.24f, 1.0f));
 
             foreach (Transform uiChild in uiCanvas.GetComponentsInChildren<Transform>(true))
             {
-                uiChild.gameObject.layer = 5; // UI layer
+                uiChild.gameObject.layer = 0; // Default layer required for VRChat VRCUiShape world pointers
             }
 
-            GameObject hqInd = AddModStyledBox(root.transform, "Ind_HQ", new Vector3(1.74f, 1.304f, -0.064f), new Vector3(0.022f, 0.056f, 0.010f), pbr["VRV_Mat_EmissiveCyan"], false, false);
-            GameObject lqInd = AddModStyledBox(root.transform, "Ind_LQ", new Vector3(1.74f, 1.224f, -0.064f), new Vector3(0.022f, 0.056f, 0.010f), pbr["VRV_Mat_EmissiveCyan"], false, false);
-            GameObject offInd = AddModStyledBox(root.transform, "Ind_OFF", new Vector3(1.74f, 1.144f, -0.064f), new Vector3(0.022f, 0.056f, 0.010f), pbr["VRV_Mat_EmissiveMagenta"], false, false);
+            GameObject hqInd = AddModStyledBox(root.transform, "Ind_HQ", new Vector3(1.754f, 1.304f, -0.0615f), new Vector3(0.010f, 0.056f, 0.004f), pbr["VRV_Mat_EmissiveCyan"], false, false);
+            GameObject lqInd = AddModStyledBox(root.transform, "Ind_LQ", new Vector3(1.754f, 1.224f, -0.0615f), new Vector3(0.010f, 0.056f, 0.004f), pbr["VRV_Mat_EmissiveCyan"], false, false);
+            GameObject offInd = AddModStyledBox(root.transform, "Ind_OFF", new Vector3(1.754f, 1.144f, -0.0615f), new Vector3(0.010f, 0.056f, 0.004f), pbr["VRV_Mat_EmissiveMagenta"], false, false);
+            ConfigureSculptedEmissiveShadows(hqInd);
+            ConfigureSculptedEmissiveShadows(lqInd);
+            ConfigureSculptedEmissiveShadows(offInd);
             hqInd.SetActive(false);
             lqInd.SetActive(false);
             offInd.SetActive(true);
@@ -4665,6 +4876,29 @@ namespace VRVideo.Editor
 
             SyncAllUdonProxies(root);
             return root;
+        }
+
+        private static void ConfigureMirrorControlButton(Button btn, Color baseColor)
+        {
+            if (btn == null) return;
+            Image img = btn.GetComponent<Image>();
+            if (img != null)
+            {
+                img.color = baseColor;
+                img.raycastTarget = true;
+                btn.targetGraphic = img;
+            }
+            Navigation nav = btn.navigation;
+            nav.mode = Navigation.Mode.None;
+            btn.navigation = nav;
+            ColorBlock cb = btn.colors;
+            cb.normalColor = new Color(0.94f, 0.94f, 0.94f, 1.0f);
+            cb.highlightedColor = Color.white;
+            cb.pressedColor = new Color(0.68f, 0.68f, 0.68f, 1.0f);
+            cb.selectedColor = Color.white;
+            cb.colorMultiplier = 1.15f;
+            cb.fadeDuration = 0.08f;
+            btn.colors = cb;
         }
 
         // 25. VRVideo_Lightshow_BrandLaserPillar
