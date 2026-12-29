@@ -24,7 +24,7 @@ import time
 import uuid
 import zlib
 from collections import OrderedDict, deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace as dc_replace
 from datetime import datetime
@@ -103,12 +103,14 @@ from .community import (
 from .hls_proxy import (
     ALLOWED_HLS_EXTENSIONS,
     MAX_HLS_MANIFEST_BYTES,
+    HlsProxyEntry,
     HlsProxyStore,
     is_hls_resolved,
     is_ip_bound_stream_url,
     rewrite_hls_manifest,
     sanitize_hls_headers,
     sanitize_hls_segment_content_type,
+    select_matching_hls_variant_url,
     strip_cross_origin_auth_headers,
     url_origin,
 )
@@ -293,6 +295,38 @@ _CONTENT_RANGE_SPAN_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORE
 _DATA_URI_IMAGE_RE = re.compile(r"^data:image/[a-z0-9.+-]+;base64,", re.IGNORECASE)
 MAX_SSE_STREAMS_PER_IP = 4
 MAX_SSE_STREAMS_PER_ROOM = 120
+EGRESS_IP_CHECK_INTERVAL_SECONDS = 45.0
+EGRESS_IP_PROBE_TIMEOUT_SECONDS = 3.0
+NETWORK_RECOVERY_DEBOUNCE_SECONDS = 5.0
+EGRESS_IP_PROBE_URLS: tuple[str, ...] = (
+    "https://1.1.1.1/cdn-cgi/trace",
+    "https://api.ipify.org",
+    "https://icanhazip.com",
+)
+
+
+def _parse_egress_ip_response(raw_text: str) -> str:
+    """Extract and validate a public IPv4/IPv6 address from Cloudflare trace or plain-text IP echo."""
+    text = (raw_text or "").strip()
+    if not text:
+        return ""
+    candidate = ""
+    if "ip=" in text:
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("ip="):
+                candidate = stripped.split("=", 1)[1].strip()
+                break
+    else:
+        first_line = text.splitlines()[0].strip()
+        if len(first_line) <= 64:
+            candidate = first_line
+    if not candidate:
+        return ""
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return ""
 SSE_KEEPALIVE_SECONDS = 15.0
 MAX_CONCURRENT_LONG_POLLS = 512
 LONG_POLL_RECENT_WINDOW_SECONDS = 12.0
@@ -502,7 +536,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v3.0.7 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v3.0.8 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -1258,6 +1292,23 @@ class AppRuntime:
         self._external_http_client = http_client is not None
         self._http_client: httpx.AsyncClient | None = http_client
         self._last_ytdlp_version: str = self.updater.detect_version_sync()
+        try:
+            env_egress_interval = float(
+                os.environ.get("VRVIDEO_EGRESS_IP_CHECK_INTERVAL_SECONDS", EGRESS_IP_CHECK_INTERVAL_SECONDS)
+            )
+        except (TypeError, ValueError):
+            env_egress_interval = EGRESS_IP_CHECK_INTERVAL_SECONDS
+        self.egress_ip_check_interval_seconds: float = max(0.0, env_egress_interval)
+        self._egress_ip_probe_fn: Callable[[], Awaitable[str]] | None = None
+        self._last_egress_ip: str = ""
+        self._egress_probe_failures: int = 0
+        self._network_recovery_lock: asyncio.Lock = asyncio.Lock()
+        self._last_network_recovery_mono: float = -1e9
+        self._last_network_recovery_at: str = ""
+        self._last_network_recovery_reason: str = ""
+        self._network_recovery_count: int = 0
+        self._hls_self_heal_count: int = 0
+        self._hls_heal_locks: dict[tuple[str, str, bool], asyncio.Lock] = {}
         self.sync_room_auto_dj_defaults()
 
     def register_live_restream_job_key(self, job_key: str) -> None:
@@ -1920,6 +1971,8 @@ class AppRuntime:
                             headers=headers or {},
                             platform=platform,
                             catalog_url=catalog_url,
+                            source_url=catalog_url or clean_url,
+                            is_root_playlist=True,
                         )
                     except UnsafeUrlError:
                         return
@@ -1969,6 +2022,9 @@ class AppRuntime:
                                 headers=pl_entry.headers,
                                 platform=pl_entry.platform,
                                 catalog_url=pl_entry.catalog_url,
+                                source_url=pl_entry.source_url,
+                                audio_only=pl_entry.audio_only,
+                                parent_token=pl_entry.token,
                             )
                         except UnsafeUrlError:
                             return ""
@@ -2210,6 +2266,15 @@ class AppRuntime:
             "# HELP vrvideo_radio_fanout_reconnects_total Seamless upstream reconnects performed by the live-audio fan-out hub.",
             "# TYPE vrvideo_radio_fanout_reconnects_total counter",
             f"vrvideo_radio_fanout_reconnects_total {radio_hub_stats.get('reconnects', 0)}",
+            "# HELP vrvideo_radio_fanout_stall_recoveries_total Stalled live-audio channels recovered after silent network drop.",
+            "# TYPE vrvideo_radio_fanout_stall_recoveries_total counter",
+            f"vrvideo_radio_fanout_stall_recoveries_total {radio_hub_stats.get('stallRecoveries', 0)}",
+            "# HELP vrvideo_network_recoveries_total Automatic or manual WAN IP / network recovery cycles.",
+            "# TYPE vrvideo_network_recoveries_total counter",
+            f"vrvideo_network_recoveries_total {int(self._network_recovery_count)}",
+            "# HELP vrvideo_hls_self_heals_total In-place stale HLS playlist self-heal re-resolves.",
+            "# TYPE vrvideo_hls_self_heals_total counter",
+            f"vrvideo_hls_self_heals_total {int(self._hls_self_heal_count)}",
             "# HELP vrvideo_resolver_negative_cache_hits_total Repeated failed stream resolutions short-circuited by negative cooldown cache.",
             "# TYPE vrvideo_resolver_negative_cache_hits_total counter",
             f"vrvideo_resolver_negative_cache_hits_total {getattr(self.resolver, 'negative_cache_hits', 0)}",
@@ -2651,32 +2716,8 @@ class AppRuntime:
                 logger.warning("Failed to sync yt-dlp site mirror to RAM cache: %s", exc)
         self._init_internal_token()
         if self._http_client is None:
-            # Never auto-follow redirects — every redirect hop is SSRF-validated manually.
-            # Always send a browser-standard User-Agent, ignore upstream source TLS cert errors,
-            # use HTTP/1.1 keep-alive pooling (http2=False) so one paused VRChat video stream
-            # cannot collapse a shared HTTP/2 socket across sibling streams/thumbnails,
-            # and allow a 180s read timeout for paused VRChat video players.
-            self._http_client = httpx.AsyncClient(
-                follow_redirects=False,
-                verify=False,
-                http2=False,
-                timeout=httpx.Timeout(connect=15.0, read=180.0, write=30.0, pool=15.0),
-                limits=httpx.Limits(
-                    max_connections=300,
-                    max_keepalive_connections=100,
-                    keepalive_expiry=30.0,
-                ),
-                headers={"User-Agent": DEFAULT_RELAY_USER_AGENT},
-            )
-        self.resolver.set_http_client(self._http_client)
-        self.server_list_manager.set_http_client(self._http_client)
-        self.catalog_validator.set_http_client(self._http_client)
-        self.radio_directory.set_http_client(self._http_client)
-        self.thumbnail_proxy.set_http_client(self._http_client)
-        self.search_service.set_http_client(self._http_client)
-        self.subtitle_manager.set_http_client(self._http_client)
-        self.spotify_bridge.set_http_client(self._http_client)
-        self.webhook_dispatcher.set_http_client(self._http_client)
+            self._http_client = self._create_managed_http_client()
+        self._bind_http_client(self._http_client)
         self.transcode_manager.load_probe_cache_from_disk()
         self.catalog_validator.load_from_disk()
         await self.reload_from_disk(use_disk_cache=True)
@@ -2705,11 +2746,276 @@ class AppRuntime:
             self._tasks.append(asyncio.create_task(self._ytdlp_update_loop(), name="ytdlp-auto-update"))
             self._tasks.append(asyncio.create_task(self._scheduler_loop(), name="event-scheduler"))
             self._tasks.append(asyncio.create_task(self._event_loop_lag_loop(), name="event-loop-lag"))
+            if self.egress_ip_check_interval_seconds > 0.0:
+                self._tasks.append(asyncio.create_task(self._egress_ip_watch_loop(), name="egress-ip-watch"))
             self._spawn_validator_task(startup_delay=5.0)
             self._validator_watchdog_task = asyncio.create_task(
                 self._validator_watchdog_loop(),
                 name="validator-watchdog",
             )
+
+    @staticmethod
+    def _create_managed_http_client() -> httpx.AsyncClient:
+        # Never auto-follow redirects — every redirect hop is SSRF-validated manually.
+        # Always send a browser-standard User-Agent, ignore upstream source TLS cert errors,
+        # use HTTP/1.1 keep-alive pooling (http2=False) so one paused VRChat video stream
+        # cannot collapse a shared HTTP/2 socket across sibling streams/thumbnails,
+        # and allow a 180s read timeout for paused VRChat video players.
+        return httpx.AsyncClient(
+            follow_redirects=False,
+            verify=False,
+            http2=False,
+            timeout=httpx.Timeout(connect=15.0, read=180.0, write=30.0, pool=15.0),
+            limits=httpx.Limits(
+                max_connections=300,
+                max_keepalive_connections=100,
+                keepalive_expiry=30.0,
+            ),
+            headers={"User-Agent": DEFAULT_RELAY_USER_AGENT},
+        )
+
+    def _bind_http_client(self, client: httpx.AsyncClient | None) -> None:
+        self.resolver.set_http_client(client)
+        self.server_list_manager.set_http_client(client)
+        self.catalog_validator.set_http_client(client)
+        self.radio_directory.set_http_client(client)
+        self.thumbnail_proxy.set_http_client(client)
+        self.search_service.set_http_client(client)
+        self.subtitle_manager.set_http_client(client)
+        self.spotify_bridge.set_http_client(client)
+        self.webhook_dispatcher.set_http_client(client)
+
+    async def probe_egress_ip(self) -> str:
+        """Probe current public outbound WAN IP via an isolated non-pooled short-timeout HTTP request."""
+        if self._egress_ip_probe_fn is not None:
+            try:
+                return _parse_egress_ip_response(await self._egress_ip_probe_fn())
+            except Exception as exc:
+                logger.debug("Custom egress IP probe failed: %s", exc)
+                return ""
+        timeout = httpx.Timeout(
+            connect=min(2.5, EGRESS_IP_PROBE_TIMEOUT_SECONDS),
+            read=EGRESS_IP_PROBE_TIMEOUT_SECONDS,
+            write=2.5,
+            pool=2.5,
+        )
+        try:
+            async with httpx.AsyncClient(
+                follow_redirects=False,
+                http2=False,
+                timeout=timeout,
+                limits=httpx.Limits(max_connections=2, max_keepalive_connections=0),
+                headers={"User-Agent": DEFAULT_RELAY_USER_AGENT},
+            ) as probe_client:
+                for probe_url in EGRESS_IP_PROBE_URLS:
+                    try:
+                        resp = await probe_client.get(probe_url)
+                        if resp.status_code == 200:
+                            parsed_ip = _parse_egress_ip_response(resp.text)
+                            if parsed_ip:
+                                return parsed_ip
+                    except (httpx.HTTPError, OSError):
+                        continue
+        except Exception as exc:
+            logger.debug("Egress IP probe failed: %s", exc)
+        return ""
+
+    async def check_egress_ip_once(self) -> dict[str, Any]:
+        """Run one egress WAN IP check and trigger automatic network recovery on IP change or outage recovery."""
+        new_ip = await self.probe_egress_ip()
+        if not new_ip:
+            self._egress_probe_failures += 1
+            return {
+                "ok": False,
+                "recovered": False,
+                "egressIp": self._last_egress_ip,
+                "failures": self._egress_probe_failures,
+            }
+
+        prev_ip = self._last_egress_ip
+        had_outage = self._egress_probe_failures >= 1
+        self._egress_probe_failures = 0
+        self._last_egress_ip = new_ip
+
+        if prev_ip and new_ip != prev_ip:
+            logger.warning(
+                "Detected public WAN egress IP change (%s -> %s); running automatic stream & socket recovery.",
+                prev_ip,
+                new_ip,
+            )
+            report = await self.handle_network_recovery(
+                reason="wan_ip_changed",
+                old_ip=prev_ip,
+                new_ip=new_ip,
+                force=True,
+            )
+            return {"ok": True, "recovered": True, "egressIp": new_ip, "report": report}
+
+        if prev_ip and had_outage:
+            logger.warning(
+                "Detected WAN connectivity recovery on IP %s after outage; refreshing sockets and live streams.",
+                new_ip,
+            )
+            report = await self.handle_network_recovery(
+                reason="wan_outage_recovered",
+                old_ip=prev_ip,
+                new_ip=new_ip,
+                force=True,
+            )
+            return {"ok": True, "recovered": True, "egressIp": new_ip, "report": report}
+
+        return {"ok": True, "recovered": False, "egressIp": new_ip, "failures": 0}
+
+    async def _egress_ip_watch_loop(self) -> None:
+        await asyncio.sleep(3.0)
+        try:
+            await self.check_egress_ip_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.debug("Initial egress IP check skipped: %s", exc)
+        while True:
+            interval = max(5.0, float(self.egress_ip_check_interval_seconds or EGRESS_IP_CHECK_INTERVAL_SECONDS))
+            await asyncio.sleep(interval)
+            try:
+                await self.check_egress_ip_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Error in egress IP watchdog loop: %s", exc)
+
+    async def handle_network_recovery(
+        self,
+        *,
+        reason: str = "manual",
+        old_ip: str = "",
+        new_ip: str = "",
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Self-heal all IP-bound caches, keep-alive pools, radio fan-out channels, and live FFmpeg encoders."""
+        async with self._network_recovery_lock:
+            now_mono = time.monotonic()
+            if not force and (now_mono - self._last_network_recovery_mono) < NETWORK_RECOVERY_DEBOUNCE_SECONDS:
+                return {
+                    "ok": True,
+                    "debounced": True,
+                    "reason": reason,
+                    "networkRecoveryCount": self._network_recovery_count,
+                    "lastNetworkRecoveryAt": self._last_network_recovery_at,
+                    "egressIp": self._last_egress_ip,
+                }
+
+            recycled_http_pool = False
+            if not self._external_http_client:
+                old_client = self._http_client
+                fresh_client = self._create_managed_http_client()
+                self._http_client = fresh_client
+                self._bind_http_client(fresh_client)
+                recycled_http_pool = True
+                if old_client is not None:
+                    try:
+                        await old_client.aclose()
+                    except Exception as exc:
+                        logger.debug("Closing previous HTTP pool during network recovery failed: %s", exc)
+
+            cleared_dns = clear_dns_cache()
+            cleared_resolver = len(getattr(self.resolver, "_cache", ()))
+            self.resolver.clear_cache()
+
+            cleared_hls_tokens = len(self.hls_proxy)
+            self.hls_proxy.clear()
+            cleared_hls_ram = self.hls_ram_cache.clear()
+            cleared_vod_ram = self.vod_range_cache.clear()
+            self.local_seg_cache.clear()
+
+            for snap_name in ("hls-tokens-snapshot.json", "resolver-cache-snapshot.json"):
+                try:
+                    (self.store.data_dir / snap_name).unlink(missing_ok=True)
+                except OSError:
+                    pass
+            self._last_hls_snap_count = 0
+            self._last_resolver_snap_fp = (0, "")
+
+            reset_radio_channels = 0
+            try:
+                reset_radio_channels = await self.live_audio_hub.reset_all_channels()
+            except Exception as exc:
+                logger.warning("Failed resetting live audio hub during network recovery: %s", exc)
+
+            reset_live_transcodes = 0
+            try:
+                reset_live_transcodes = await self.transcode_manager.reset_live_jobs()
+            except Exception as exc:
+                logger.warning("Failed resetting live FFmpeg jobs during network recovery: %s", exc)
+
+            reset_program_mixers = 0
+            try:
+                reset_program_mixers = await self.program_mixer.reset_active_rooms(settings=self.settings)
+            except Exception as exc:
+                logger.warning("Failed resetting program mixer rooms during network recovery: %s", exc)
+
+            active_rooms = self.room_manager.reset_transient_errors_for_network_recovery()
+            prewarmed_rooms = 0
+            for rid, active_item in active_rooms:
+                if active_item.source_url:
+                    scheduled = self.schedule_cross_platform_prewarm(
+                        active_item.source_url,
+                        ("pc", "android"),
+                        media_type_hint=active_item.media_type,
+                        room_id=rid,
+                        dyn_slot=active_item.dyn_slot if active_item.dyn_slot >= 0 else None,
+                    )
+                    if scheduled > 0:
+                        prewarmed_rooms += 1
+                self.notify_room_event(rid, "state")
+            self.wake_all_room_long_polls()
+
+            self._last_network_recovery_mono = time.monotonic()
+            self._last_network_recovery_at = utc_now_iso()
+            self._last_network_recovery_reason = reason
+            self._network_recovery_count += 1
+            if new_ip:
+                self._last_egress_ip = new_ip
+
+            logger.warning(
+                "Network recovery #%d complete (reason=%s, ip=%s->%s): pool=%s dns=%d resolver=%d hlsTokens=%d hlsRam=%d vodRam=%d radio=%d liveJobs=%d mixers=%d activeRooms=%d prewarmed=%d",
+                self._network_recovery_count,
+                reason,
+                old_ip or "-",
+                new_ip or self._last_egress_ip or "-",
+                "recycled" if recycled_http_pool else "external",
+                cleared_dns,
+                cleared_resolver,
+                cleared_hls_tokens,
+                cleared_hls_ram,
+                cleared_vod_ram,
+                reset_radio_channels,
+                reset_live_transcodes,
+                reset_program_mixers,
+                len(active_rooms),
+                prewarmed_rooms,
+            )
+            return {
+                "ok": True,
+                "debounced": False,
+                "reason": reason,
+                "oldIp": old_ip,
+                "newIp": new_ip or self._last_egress_ip,
+                "egressIp": self._last_egress_ip,
+                "networkRecoveryCount": self._network_recovery_count,
+                "lastNetworkRecoveryAt": self._last_network_recovery_at,
+                "recycledHttpPool": recycled_http_pool,
+                "clearedDnsEntries": cleared_dns,
+                "clearedResolverEntries": cleared_resolver,
+                "clearedHlsTokens": cleared_hls_tokens,
+                "clearedHlsRamEntries": cleared_hls_ram,
+                "clearedVodRamEntries": cleared_vod_ram,
+                "resetRadioChannels": reset_radio_channels,
+                "resetLiveTranscodes": reset_live_transcodes,
+                "resetProgramMixers": reset_program_mixers,
+                "notifiedActiveRooms": len(active_rooms),
+                "prewarmedRooms": prewarmed_rooms,
+            }
 
     def is_validator_task_alive(self) -> bool:
         return self._validator_task is not None and not self._validator_task.done()
@@ -3525,6 +3831,8 @@ def _respond_hls_stream(
     mode: Literal["auto", "redirect", "proxy"],
     transcode_tag: str = "",
     catalog_url: str = "",
+    source_url: str = "",
+    audio_only: bool = False,
 ) -> Response:
     """Route HLS streams: direct 302 for non-IP-bound VRChat-trusted hosts (e.g. Twitch), token proxy otherwise when proxyMode is enabled."""
     out_headers: dict[str, str] = {
@@ -3555,6 +3863,9 @@ def _respond_hls_stream(
                 headers=resolved.http_headers,
                 platform=platform,
                 catalog_url=catalog_url,
+                source_url=source_url or catalog_url or resolved.stream_url,
+                audio_only=bool(audio_only),
+                is_root_playlist=True,
             )
         except UnsafeUrlError as exc:
             return _error_response(400, "INVALID_URL", str(exc))
@@ -3564,6 +3875,119 @@ def _respond_hls_stream(
     if platform in ("android", "ios") and is_cleartext_http:
         return _error_response(400, "INVALID_URL", "Direct media URL must use HTTPS on Android/Quest and iOS.")
     return RedirectResponse(url=resolved.stream_url, status_code=302, headers=out_headers)
+
+
+async def _try_self_heal_hls_playlist_entry(
+    runtime: AppRuntime,
+    entry: HlsProxyEntry,
+) -> tuple[bool, dict[str, str]]:
+    """Evict stale IP-bound/expired HLS URL from resolver cache, re-resolve fresh, and update token in-place."""
+    if entry.kind != "playlist" or not entry.source_url:
+        return False, {}
+    lock_key = (entry.source_url, entry.platform, bool(entry.audio_only))
+    lock = runtime._hls_heal_locks.get(lock_key)
+    if lock is None:
+        if len(runtime._hls_heal_locks) >= 256:
+            stale_keys = [k for k, lk in runtime._hls_heal_locks.items() if not lk.locked()]
+            for k in stale_keys[:128]:
+                runtime._hls_heal_locks.pop(k, None)
+        lock = asyncio.Lock()
+        runtime._hls_heal_locks[lock_key] = lock
+
+    stale_url = entry.url
+    async with lock:
+        current_entry = runtime.hls_proxy.get(entry.token)
+        if current_entry is None:
+            return False, {}
+        if current_entry.url != stale_url:
+            return True, _build_upstream_proxy_headers(current_entry.headers)
+
+        runtime.resolver.evict_cache(entry.source_url, entry.platform, audio_only=entry.audio_only)
+        try:
+            fresh = await runtime.resolver.resolve_stream(
+                entry.source_url,
+                entry.platform,
+                runtime.settings,
+                audio_only=entry.audio_only,
+            )
+        except Exception as exc:
+            logger.warning(
+                "HLS self-heal re-resolve failed for %s (%s): %s",
+                entry.source_url,
+                entry.platform,
+                exc,
+            )
+            return False, {}
+
+        target_url = (fresh.stream_url or "").strip()
+        target_headers = dict(fresh.http_headers or {})
+        if not target_url:
+            return False, {}
+
+        # Child variant playlists need the matching variant URL inside a fresh master playlist
+        if not entry.is_root_playlist and runtime._http_client is not None:
+            master_headers = _build_upstream_proxy_headers(target_headers)
+            m_resp, m_final_url, m_err = await _fetch_upstream_with_redirects(
+                runtime._http_client,
+                target_url,
+                method="GET",
+                headers=master_headers,
+                runtime=runtime,
+                platform=entry.platform,
+                stream=True,
+                enforce_allowlist=False,
+            )
+            if m_err is None and m_resp is not None:
+                try:
+                    if m_resp.status_code == 200:
+                        m_chunks: list[bytes] = []
+                        m_total = 0
+                        async for ch in m_resp.aiter_bytes(chunk_size=32768):
+                            m_total += len(ch)
+                            if m_total > MAX_HLS_MANIFEST_BYTES:
+                                break
+                            m_chunks.append(ch)
+                        master_text = b"".join(m_chunks).decode("utf-8", errors="replace")
+                        matched_variant = select_matching_hls_variant_url(
+                            master_text,
+                            m_final_url,
+                            variant_hint=entry.variant_hint,
+                            audio_only=entry.audio_only,
+                        )
+                        if matched_variant:
+                            target_headers = strip_cross_origin_auth_headers(
+                                target_headers,
+                                m_final_url,
+                                matched_variant,
+                            )
+                            target_url = matched_variant
+                except (httpx.HTTPError, OSError, UnsafeUrlError):
+                    pass
+                finally:
+                    try:
+                        await m_resp.aclose()
+                    except (httpx.HTTPError, OSError):
+                        pass
+
+        try:
+            updated = runtime.hls_proxy.update_entry_target(
+                entry.token,
+                target_url,
+                headers=target_headers,
+            )
+        except UnsafeUrlError:
+            return False, {}
+        if updated is None:
+            return False, {}
+        runtime.hls_ram_cache.invalidate_token(entry.token)
+        runtime._hls_self_heal_count += 1
+        logger.info(
+            "Self-healed stale HLS playlist token %s (%s, root=%s) via fresh re-resolve.",
+            entry.token,
+            entry.platform,
+            entry.is_root_playlist,
+        )
+        return True, _build_upstream_proxy_headers(updated.headers)
 
 
 def _elapsed_ms(started_at: float) -> float:
@@ -4040,9 +4464,18 @@ async def _proxy_stream_response(
     if not head_only and resolved.is_live and resolved.media_type == "audio" and not range_header:
         fanout_key = (resolved.stream_url, auth_fp)
         if runtime.live_audio_hub.has_capacity(fanout_key):
+            initial_open = [True]
+
             async def _open_live_upstream() -> tuple[httpx.Response, str]:
+                is_first = initial_open[0]
+                initial_open[0] = False
+                active_client = runtime._http_client
+                if active_client is None:
+                    raise LiveFanoutOpenError(
+                        _error_response(502, "UPSTREAM_UNAVAILABLE", "Proxy HTTP client unavailable.")
+                    )
                 up_resp, _furl, up_err = await _fetch_upstream_with_redirects(
-                    client,
+                    active_client,
                     resolved.stream_url,
                     method="GET",
                     headers=req_headers,
@@ -4052,6 +4485,8 @@ async def _proxy_stream_response(
                     enforce_allowlist=True,
                 )
                 if up_err is not None:
+                    if is_first and raise_on_stale and up_err.status_code in (502, 504):
+                        raise _UpstreamStaleError(up_err.status_code)
                     if catalog_url and up_err.status_code >= 500:
                         runtime.catalog_validator.record_live_outcome(
                             catalog_url,
@@ -4083,7 +4518,7 @@ async def _proxy_stream_response(
                 if up_resp.status_code not in (200, 206):
                     st = up_resp.status_code
                     await up_resp.aclose()
-                    if raise_on_stale and st in (403, 404, 410):
+                    if is_first and raise_on_stale and st in (403, 404, 410):
                         raise _UpstreamStaleError(st)
                     if catalog_url and st in (404, 410, 500, 502, 503, 504):
                         runtime.catalog_validator.record_live_outcome(
@@ -4149,8 +4584,9 @@ async def _proxy_stream_response(
         vod_key = (resolved.stream_url, range_header.strip(), auth_fp)
 
         async def _fetch_vod_range() -> tuple[CachedVodChunk | None, Response | None]:
+            active_client = runtime._http_client or client
             up_resp, _furl, up_err = await _fetch_upstream_with_redirects(
-                client,
+                active_client,
                 resolved.stream_url,
                 method="GET",
                 headers=req_headers,
@@ -4160,6 +4596,8 @@ async def _proxy_stream_response(
                 enforce_allowlist=True,
             )
             if up_err is not None:
+                if raise_on_stale and up_err.status_code in (502, 504):
+                    raise _UpstreamStaleError(up_err.status_code)
                 if catalog_url and up_err.status_code >= 500:
                     runtime.catalog_validator.record_live_outcome(
                         catalog_url,
@@ -4408,6 +4846,8 @@ async def _proxy_stream_response(
             enforce_allowlist=True,
         )
     if err_resp is not None:
+        if raise_on_stale and err_resp.status_code in (502, 504):
+            raise _UpstreamStaleError(err_resp.status_code)
         if err_resp.status_code >= 500:
             if catalog_url:
                 runtime.catalog_validator.record_live_outcome(
@@ -4913,6 +5353,8 @@ async def _resolve_and_respond_media(
             mode=mode,
             transcode_tag=transcode_tag,
             catalog_url=source_url,
+            source_url=source_url,
+            audio_only=(media_type == "audio"),
         )
         if hls_resp.status_code in (200, 206, 302):
             _mark_room_item_ready(runtime, room_context, resolved=resolved)
@@ -4996,6 +5438,8 @@ async def _resolve_and_respond_media(
                     mode=mode,
                     transcode_tag=transcode_tag,
                     catalog_url=source_url,
+                    source_url=source_url,
+                    audio_only=(media_type == "audio"),
                 )
                 if hls_resp_retry.status_code in (200, 206, 302):
                     _mark_room_item_ready(runtime, room_context, resolved=resolved)
@@ -5789,6 +6233,9 @@ def create_app(
             "maintenanceMessage": maint["message"],
             "maintenanceStartedAtUnix": maint["startedAtUnix"],
             "maintenanceExpiresAtUnix": maint["expiresAtUnix"],
+            "networkRecoveryCount": runtime._network_recovery_count,
+            "lastNetworkRecoveryAt": runtime._last_network_recovery_at,
+            "hlsSelfHealCount": runtime._hls_self_heal_count,
         }
 
     def _build_remote_config_payload(
@@ -10623,6 +11070,29 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.post("/api/v1/internal/network-recovery")
+    async def internal_trigger_network_recovery(request: Request) -> JSONResponse:
+        if not _verify_internal_token(request, runtime):
+            return _error_response(403, "INVALID_URL", "Forbidden: valid internal token required.")
+        reason = "manual_internal_hook"
+        force = True
+        raw_body = await request.body()
+        if raw_body and raw_body.strip():
+            try:
+                parsed = json.loads(raw_body)
+                if isinstance(parsed, dict):
+                    if isinstance(parsed.get("reason"), str) and parsed["reason"].strip():
+                        reason = sanitize_text(parsed["reason"], 64) or reason
+                    if "force" in parsed:
+                        force = bool(parsed["force"])
+            except ValueError:
+                pass
+        report = await runtime.handle_network_recovery(reason=reason, force=force)
+        return JSONResponse(
+            content=report,
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.get("/api/v1/internal/metrics")
     async def internal_prometheus_metrics(request: Request) -> Response:
         if not _verify_internal_token(request, runtime):
@@ -12061,11 +12531,13 @@ def create_app(
             m3u8_key = ("m3u8", entry.token, public_base)
 
             async def _fetch_m3u8_cached() -> tuple[CachedHlsAsset | None, Response | None]:
+                eff_client = runtime._http_client or client
+                eff_headers = req_headers
                 up_resp, f_url, up_err = await _fetch_upstream_with_redirects(
-                    client,
+                    eff_client,
                     entry.url,
                     method="GET",
-                    headers=req_headers,
+                    headers=eff_headers,
                     runtime=runtime,
                     platform=entry.platform,
                     stream=True,
@@ -12073,6 +12545,47 @@ def create_app(
                     transient_retries=1,
                     retry_delay_s=runtime.hls_retry_delay_seconds,
                 )
+
+                # In-place HLS self-healing for IP-bound / expired CDN URLs (e.g. YouTube/ZDF/ARD after WAN IP change)
+                needs_heal = False
+                if up_err is not None and up_err.status_code >= 500:
+                    needs_heal = bool(entry.source_url) and entry.source_url != entry.url
+                elif up_resp is not None and up_resp.status_code in (403, 404, 410):
+                    needs_heal = bool(entry.source_url)
+
+                if needs_heal:
+                    if up_resp is not None:
+                        try:
+                            await up_resp.aclose()
+                        except (httpx.HTTPError, OSError):
+                            pass
+                        up_resp = None
+                    healed, fresh_headers = await _try_self_heal_hls_playlist_entry(runtime, entry)
+                    if healed:
+                        eff_client = runtime._http_client or eff_client
+                        eff_headers = fresh_headers
+                        up_resp, f_url, up_err = await _fetch_upstream_with_redirects(
+                            eff_client,
+                            entry.url,
+                            method="GET",
+                            headers=eff_headers,
+                            runtime=runtime,
+                            platform=entry.platform,
+                            stream=True,
+                            enforce_allowlist=False,
+                            transient_retries=1,
+                            retry_delay_s=runtime.hls_retry_delay_seconds,
+                        )
+                    else:
+                        if up_err is None:
+                            # Restore original 403/404/410 failure response cleanly when self-heal could not refresh
+                            runtime.hls_ram_cache.invalidate_token(entry.token)
+                            return None, _error_response(
+                                502,
+                                "UPSTREAM_UNAVAILABLE",
+                                "Upstream HLS manifest expired and re-resolve failed.",
+                            )
+
                 if up_err is not None:
                     if up_err.status_code >= 500:
                         if entry.catalog_url:
@@ -12099,6 +12612,8 @@ def create_app(
                 if up_resp.status_code not in (200, 206):
                     st = up_resp.status_code
                     await up_resp.aclose()
+                    if st in (403, 410):
+                        runtime.hls_ram_cache.invalidate_token(entry.token)
                     if entry.catalog_url and st in (404, 410, 500, 502, 503, 504):
                         runtime.catalog_validator.record_live_outcome(
                             entry.catalog_url,
@@ -12170,6 +12685,9 @@ def create_app(
                         headers=entry.headers,
                         platform=entry.platform,
                         catalog_url=entry.catalog_url,
+                        source_url=entry.source_url,
+                        audio_only=entry.audio_only,
+                        parent_token=entry.token,
                     )
                 except UnsafeUrlError as exc:
                     return None, _error_response(400, "INVALID_URL", str(exc))
@@ -12278,6 +12796,8 @@ def create_app(
                     if up_resp.status_code not in (200, 206):
                         st = up_resp.status_code
                         await up_resp.aclose()
+                        if st in (403, 410) and entry.parent_token:
+                            runtime.hls_ram_cache.invalidate_token(entry.parent_token)
                         if entry.catalog_url and st in (404, 410, 500, 502, 503, 504):
                             runtime.catalog_validator.record_live_outcome(
                                 entry.catalog_url,
@@ -12479,16 +12999,48 @@ def create_app(
                 )
 
         method: Literal["GET", "HEAD"] = "HEAD" if head_only else "GET"
+        eff_direct_client = runtime._http_client or client
+        eff_direct_headers = req_headers
         upstream_resp, final_url, err_resp = await _fetch_upstream_with_redirects(
-            client,
+            eff_direct_client,
             entry.url,
             method=method,
-            headers=req_headers,
+            headers=eff_direct_headers,
             runtime=runtime,
             platform=entry.platform,
             stream=not head_only,
             enforce_allowlist=False,
         )
+        if ext_low == "m3u8" and entry.source_url and (
+            (err_resp is not None and err_resp.status_code >= 500 and entry.source_url != entry.url)
+            or (upstream_resp is not None and upstream_resp.status_code in (403, 404, 410))
+        ):
+            if upstream_resp is not None:
+                try:
+                    await upstream_resp.aclose()
+                except (httpx.HTTPError, OSError):
+                    pass
+                upstream_resp = None
+            healed_h, fresh_h = await _try_self_heal_hls_playlist_entry(runtime, entry)
+            if healed_h:
+                eff_direct_client = runtime._http_client or eff_direct_client
+                eff_direct_headers = fresh_h
+                upstream_resp, final_url, err_resp = await _fetch_upstream_with_redirects(
+                    eff_direct_client,
+                    entry.url,
+                    method=method,
+                    headers=eff_direct_headers,
+                    runtime=runtime,
+                    platform=entry.platform,
+                    stream=not head_only,
+                    enforce_allowlist=False,
+                )
+            elif err_resp is None:
+                return _error_response(
+                    502,
+                    "UPSTREAM_UNAVAILABLE",
+                    "Upstream HLS manifest expired and re-resolve failed.",
+                )
         if err_resp is not None:
             if entry.catalog_url and err_resp.status_code >= 500:
                 runtime.catalog_validator.record_live_outcome(
@@ -12502,9 +13054,9 @@ def create_app(
         used_head_range_fallback = False
         if head_only and upstream_resp.status_code in (400, 403, 405, 501):
             await upstream_resp.aclose()
-            fallback_headers = {**req_headers, "Range": "bytes=0-0"}
+            fallback_headers = {**eff_direct_headers, "Range": "bytes=0-0"}
             upstream_resp, final_url, err_resp = await _fetch_upstream_with_redirects(
-                client,
+                eff_direct_client,
                 entry.url,
                 method="GET",
                 headers=fallback_headers,
@@ -12609,6 +13161,9 @@ def create_app(
                     headers=entry.headers,
                     platform=entry.platform,
                     catalog_url=entry.catalog_url,
+                    source_url=entry.source_url,
+                    audio_only=entry.audio_only,
+                    parent_token=entry.token,
                 )
             except UnsafeUrlError as exc:
                 return _error_response(400, "INVALID_URL", str(exc))
@@ -12801,6 +13356,8 @@ def create_app(
                 resolved,
                 platform=typed_platform,
                 mode=mode,
+                source_url=u,
+                audio_only=(media == "audio"),
             )
 
         use_proxy = runtime.settings.proxyMode and mode != "redirect"
@@ -12862,6 +13419,8 @@ def create_app(
                         resolved,
                         platform=typed_platform,
                         mode=mode,
+                        source_url=u,
+                        audio_only=(media == "audio"),
                     )
                 return await _proxy_stream_response(
                     runtime,

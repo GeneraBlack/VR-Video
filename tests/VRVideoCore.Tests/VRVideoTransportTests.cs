@@ -406,5 +406,51 @@ namespace VRVideoCore.Tests
             Assert.DoesNotMatch(@"[^\x00-\x7F]", remoteClient);
             Assert.DoesNotMatch(@"[^\x00-\x7F]", playerCore);
         }
+
+        [Fact]
+        public void ForcedReconnectAutoRecoveryRulesAndContracts()
+        {
+            // 1. IsContinuousLiveMedia distinguishes 24/7 radio & live streams from finite VOD songs
+            Assert.True(VRVideoRules.IsContinuousLiveMedia(VRVideoRules.MEDIA_LIVE, 0f));
+            Assert.True(VRVideoRules.IsContinuousLiveMedia(VRVideoRules.MEDIA_LIVE, 120f));
+            Assert.True(VRVideoRules.IsContinuousLiveMedia(VRVideoRules.MEDIA_AUDIO, 0f));
+            Assert.True(VRVideoRules.IsContinuousLiveMedia(VRVideoRules.MEDIA_AUDIO, float.PositiveInfinity));
+            Assert.True(VRVideoRules.IsContinuousLiveMedia(VRVideoRules.MEDIA_AUDIO, float.NaN));
+            Assert.False(VRVideoRules.IsContinuousLiveMedia(VRVideoRules.MEDIA_AUDIO, 215.5f));
+            Assert.False(VRVideoRules.IsContinuousLiveMedia(VRVideoRules.MEDIA_VIDEO, 0f));
+            Assert.False(VRVideoRules.IsContinuousLiveMedia(VRVideoRules.MEDIA_VIDEO, 600f));
+
+            // 2. ShouldAutoRecoverOnPlaybackFailure guards AccessDenied, lockdown, non-server URLs, and max cap
+            Assert.True(VRVideoRules.ShouldAutoRecoverOnPlaybackFailure(false, false, true, 0, VRVideoRules.AUTO_RECOVERY_MAX_ATTEMPTS));
+            Assert.True(VRVideoRules.ShouldAutoRecoverOnPlaybackFailure(false, false, true, 3, VRVideoRules.AUTO_RECOVERY_MAX_ATTEMPTS));
+            Assert.False(VRVideoRules.ShouldAutoRecoverOnPlaybackFailure(false, false, true, 4, VRVideoRules.AUTO_RECOVERY_MAX_ATTEMPTS));
+            Assert.False(VRVideoRules.ShouldAutoRecoverOnPlaybackFailure(true, false, true, 0, VRVideoRules.AUTO_RECOVERY_MAX_ATTEMPTS));
+            Assert.False(VRVideoRules.ShouldAutoRecoverOnPlaybackFailure(false, true, true, 0, VRVideoRules.AUTO_RECOVERY_MAX_ATTEMPTS));
+            Assert.False(VRVideoRules.ShouldAutoRecoverOnPlaybackFailure(false, false, false, 0, VRVideoRules.AUTO_RECOVERY_MAX_ATTEMPTS));
+
+            // 3. Backoff schedules cover multi-minute ISP forced reconnect + DynDNS propagation windows
+            Assert.Equal(20.0f, VRVideoRules.ComputeAutoRecoveryDelaySeconds(1));
+            Assert.Equal(40.0f, VRVideoRules.ComputeAutoRecoveryDelaySeconds(2));
+            Assert.Equal(60.0f, VRVideoRules.ComputeAutoRecoveryDelaySeconds(3));
+            Assert.Equal(90.0f, VRVideoRules.ComputeAutoRecoveryDelaySeconds(4));
+            Assert.Equal(6.0f, VRVideoRules.ComputeLiveEofReconnectDelaySeconds(1));
+            Assert.Equal(12.0f, VRVideoRules.ComputeLiveEofReconnectDelaySeconds(2));
+            Assert.Equal(20.0f, VRVideoRules.ComputeLiveEofReconnectDelaySeconds(3));
+            Assert.Equal(35.0f, VRVideoRules.ComputeLiveEofReconnectDelaySeconds(4));
+            Assert.Equal(60.0f, VRVideoRules.ComputeLiveEofReconnectDelaySeconds(5));
+
+            // 4. Static contracts & pure 7-bit ASCII on VRVideoRules + VRVideoPlayerCore
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string coreDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core");
+            string rules = File.ReadAllText(Path.Combine(coreDir, "VRVideoRules.cs"));
+            string playerCore = File.ReadAllText(Path.Combine(coreDir, "VRVideoPlayerCore.cs"));
+
+            Assert.Contains("TryAutoRecoverAfterServerOnline();", playerCore);
+            Assert.Contains("public void _AutoRecoverLoad()", playerCore);
+            Assert.Contains("VRVideoRules.IsContinuousLiveMedia(_syncedMediaType, GetDuration())", playerCore);
+            Assert.Contains("VRVideoRules.ShouldAutoRecoverOnPlaybackFailure(", playerCore);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", rules);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", playerCore);
+        }
     }
 }

@@ -234,6 +234,10 @@ namespace VRVideo
         private bool _activeFallbackIsServerList = false;
         private int _activeLocalPlaylistIndex = -1;
         private int _retryCount = 0;
+        private int _autoRecoveryAttempts = 0;
+        private float _lastAutoRecoveryTime = -100f;
+        private bool _lastFailureWasAccessDenied = false;
+        private int _liveEofRecoverAttempts = 0;
         private float _nextSyncCheckTime = 0f;
         private string _statusMessage = "Idle";
         private string _errorMessage = "";
@@ -1365,6 +1369,9 @@ namespace VRVideo
         private void ForceFullReloadLocal()
         {
             _retryCount = 0;
+            _autoRecoveryAttempts = 0;
+            _liveEofRecoverAttempts = 0;
+            _lastFailureWasAccessDenied = false;
             _triedFallbackBackend = false;
             _triedNs8Fallback = false;
             _activeFallbackSlot = -1;
@@ -2899,7 +2906,47 @@ namespace VRVideo
 
             ApplyIdleBrandingLocally();
             EvaluateLobbyShutdownAndModerationEvents(true);
+            TryAutoRecoverAfterServerOnline();
             NotifyUiStateChanged();
+        }
+
+        private bool HasServerBackedActiveMedia()
+        {
+            return _syncedRoomId >= 0 ||
+                   _syncedDynamicSlot >= 0 ||
+                   _syncedSlotIndex >= 0 ||
+                   _syncedServerListSlot >= 0 ||
+                   _activeFallbackSlot >= 0;
+        }
+
+        private void TryAutoRecoverAfterServerOnline()
+        {
+            if (!_hasPlaybackFailed || _isReady || _isLoading || _syncedPaused)
+            {
+                return;
+            }
+            if (!VRVideoRules.ShouldAutoRecoverOnPlaybackFailure(
+                _lastFailureWasAccessDenied,
+                IsLobbyShutdownActive(),
+                HasServerBackedActiveMedia(),
+                _autoRecoveryAttempts,
+                VRVideoRules.AUTO_RECOVERY_MAX_ATTEMPTS))
+            {
+                return;
+            }
+            float elapsed = Time.realtimeSinceStartup - _lastAutoRecoveryTime;
+            if (elapsed < VRVideoRules.AUTO_RECOVERY_POLL_COOLDOWN_SECONDS)
+            {
+                return;
+            }
+            _autoRecoveryAttempts++;
+            _lastAutoRecoveryTime = Time.realtimeSinceStartup;
+            _retryCount = 0;
+            _triedFallbackBackend = false;
+            _pendingRetryToken = -1;
+            _statusMessage = "Server online - reconnecting...";
+            _errorMessage = "";
+            StartLocalLoad();
         }
 
         private bool HasUnprocessedRoomSeq(int itemCount)
@@ -2935,6 +2982,9 @@ namespace VRVideo
             _isReady = true;
             _trackEnded = false;
             _hasPlaybackFailed = false;
+            _autoRecoveryAttempts = 0;
+            _liveEofRecoverAttempts = 0;
+            _lastFailureWasAccessDenied = false;
             _errorMessage = "";
             bool isRoomTrack = _syncedRoomId >= 0 || _syncedDynamicSlot >= 0;
             string roomBadge = _syncedRoomId >= 0
@@ -3094,6 +3144,9 @@ namespace VRVideo
             }
             _isReady = true;
             _trackEnded = false;
+            _autoRecoveryAttempts = 0;
+            _liveEofRecoverAttempts = 0;
+            _lastFailureWasAccessDenied = false;
             if (audioLinkBridge != null)
             {
                 audioLinkBridge.SetActiveBackend(_activeBackend);
@@ -3180,6 +3233,23 @@ namespace VRVideo
             }
             else
             {
+                bool isContinuousLive = VRVideoRules.IsContinuousLiveMedia(_syncedMediaType, GetDuration());
+                if (isContinuousLive &&
+                    HasServerBackedActiveMedia() &&
+                    !_syncedPaused &&
+                    !IsLobbyShutdownActive() &&
+                    _liveEofRecoverAttempts < VRVideoRules.LIVE_EOF_MAX_RECOVER_ATTEMPTS)
+                {
+                    _liveEofRecoverAttempts++;
+                    float eofDelay = VRVideoRules.ComputeLiveEofReconnectDelaySeconds(_liveEofRecoverAttempts);
+                    _pendingRetryToken = _loadToken;
+                    _statusMessage = "Reconnecting live (" + _liveEofRecoverAttempts.ToString() + "/" + VRVideoRules.LIVE_EOF_MAX_RECOVER_ATTEMPTS.ToString() + ")...";
+                    _errorMessage = "Live stream interrupted - reconnecting...";
+                    SendCustomEventDelayedSeconds(nameof(_RetryLoad), eofDelay);
+                    NotifyUiStateChanged();
+                    return;
+                }
+
                 _trackEnded = true;
                 _statusMessage = "Ended";
                 if (Networking.IsOwner(gameObject))
@@ -3233,6 +3303,7 @@ namespace VRVideo
             if (error == VideoError.AccessDenied)
             {
                 _hasPlaybackFailed = true;
+                _lastFailureWasAccessDenied = true;
                 _errorMessage = "Access denied: Enable 'Allow Untrusted URLs' in VRChat Settings (Public worlds: add relay domain to 'Video Player Allowed Domains' on vrchat.com).";
                 _statusMessage = "Error";
                 if (screenManager != null)
@@ -3342,6 +3413,7 @@ namespace VRVideo
             else
             {
                 _hasPlaybackFailed = true;
+                _lastFailureWasAccessDenied = false;
                 _statusMessage = "Playback failed";
                 string helperHost = remoteClient != null ? remoteClient.GetFallbackHostDisplay() : "";
                 if (_syncedSlotIndex < 0 && _syncedServerListSlot < 0 && _syncedRoomId < 0 && _syncedDynamicSlot < 0 && _activeFallbackSlot < 0)
@@ -3375,6 +3447,21 @@ namespace VRVideo
                 {
                     _errorMessage = "Failed after retries (" + error.ToString() + ").";
                 }
+
+                if (!_syncedPaused && VRVideoRules.ShouldAutoRecoverOnPlaybackFailure(
+                    _lastFailureWasAccessDenied,
+                    IsLobbyShutdownActive(),
+                    HasServerBackedActiveMedia(),
+                    _autoRecoveryAttempts,
+                    VRVideoRules.AUTO_RECOVERY_MAX_ATTEMPTS))
+                {
+                    _autoRecoveryAttempts++;
+                    _lastAutoRecoveryTime = Time.realtimeSinceStartup;
+                    float recoverDelay = VRVideoRules.ComputeAutoRecoveryDelaySeconds(_autoRecoveryAttempts);
+                    _pendingRetryToken = _loadToken;
+                    _statusMessage = "Reconnecting (" + _autoRecoveryAttempts.ToString() + "/" + VRVideoRules.AUTO_RECOVERY_MAX_ATTEMPTS.ToString() + ")...";
+                    SendCustomEventDelayedSeconds(nameof(_AutoRecoverLoad), recoverDelay);
+                }
             }
 
             if (_hasPlaybackFailed && screenManager != null)
@@ -3383,6 +3470,23 @@ namespace VRVideo
             }
 
             NotifyUiStateChanged();
+        }
+
+        public void _AutoRecoverLoad()
+        {
+            if (_pendingRetryToken != _loadToken ||
+                !_hasPlaybackFailed ||
+                _isReady ||
+                _isLoading ||
+                _syncedPaused ||
+                IsLobbyShutdownActive())
+            {
+                return;
+            }
+            _pendingRetryToken = -1;
+            _retryCount = 0;
+            _triedFallbackBackend = false;
+            StartLocalLoad();
         }
 
         public void _RetryLoad()
@@ -4831,6 +4935,9 @@ namespace VRVideo
             _localSeekNonce = _syncedSeekNonce;
             _localPaused = _syncedPaused;
             _retryCount = 0;
+            _autoRecoveryAttempts = 0;
+            _liveEofRecoverAttempts = 0;
+            _lastFailureWasAccessDenied = false;
             _triedFallbackBackend = false;
             _triedNs8Fallback = false;
             _activeFallbackSlot = -1;

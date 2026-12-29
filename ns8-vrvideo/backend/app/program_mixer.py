@@ -361,6 +361,83 @@ class ProgramMixerManager:
                 reaped.append(rid)
         return reaped
 
+    async def reset_active_rooms(
+        self,
+        *,
+        settings: ServerSettings | None = None,
+        resolver_fn: Callable[[str, ServerSettings], Awaitable[tuple[str, str, str, dict[str, str]]]] | None = None,
+    ) -> int:
+        """Restart enabled mixer room encoders (e.g. after WAN IP change) with HLS discontinuity continuity."""
+        active_settings = settings or ServerSettings()
+        eff_resolver = resolver_fn or self._resolve_fn
+        restarted = 0
+        for rid, state in list(self._rooms.items()):
+            if not state.enabled:
+                continue
+            t_task = self._transition_tasks.pop(rid, None)
+            if t_task is not None and not t_task.done():
+                t_task.cancel()
+                await asyncio.gather(t_task, return_exceptions=True)
+            state.in_transition = False
+            await self._stop_room_process(rid)
+            self._preview_cache.pop((rid, "A"), None)
+            self._preview_cache.pop((rid, "B"), None)
+
+            if eff_resolver is not None:
+                for deck_state in (state.deck_a, state.deck_b):
+                    raw_url = (deck_state.url or "").strip()
+                    if not raw_url:
+                        continue
+                    try:
+                        res_url, _res_title, _res_mt, res_headers = await eff_resolver(raw_url, active_settings)
+                        validated_res = await validate_external_url_async(
+                            res_url,
+                            allowed_domains=active_settings.allowedDomains or None,
+                            blocked_domains=active_settings.blockedDomains or None,
+                            dns_resolver=self._dns_resolver,
+                            resolve_dns=self._resolve_dns,
+                            allow_live_schemes=True,
+                        )
+                        deck_state.resolvedUrl = validated_res
+                        deck_state.http_headers = dict(res_headers or {})
+                        deck_state.error = ""
+                    except Exception as exc:
+                        logger.warning(
+                            "Program mixer room %d deck re-resolve skipped during network recovery: %s",
+                            rid,
+                            exc,
+                        )
+
+            state.last_accessed = self._clock()
+            state.last_error = ""
+            restarted += 1
+
+            if self._ffmpeg_path:
+                if self.is_composite_active(state):
+                    start_seq = self._allocate_next_hls_start(state, mark_discontinuity=True)
+                    comp_cmd = self.build_composite_hls_command(
+                        rid,
+                        state.deck_a.effective_url(),
+                        state.deck_b.effective_url(),
+                        state,
+                        start_number=start_seq,
+                    )
+                    await self._spawn_room_encoder(state, comp_cmd)
+                else:
+                    target_url = state.get_deck(state.active_deck).effective_url()
+                    if target_url:
+                        start_seq = self._allocate_next_hls_start(state, mark_discontinuity=True)
+                        single_cmd = self.build_single_deck_hls_command(
+                            rid,
+                            target_url,
+                            start_number=start_seq,
+                            audio_gain=state.audio_gain_a if state.active_deck == "A" else state.audio_gain_b,
+                            mute=state.mute_a if state.active_deck == "A" else state.mute_b,
+                            mic_ducking=state.mic_ducking,
+                        )
+                        await self._spawn_room_encoder(state, single_cmd)
+        return restarted
+
     async def shutdown(self) -> None:
         """Terminate all running FFmpeg mixer jobs and background tasks cleanly."""
         for rid in list(self._rooms.keys()):

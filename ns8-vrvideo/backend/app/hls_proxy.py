@@ -63,6 +63,8 @@ _URI_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])URI="([^"]*)"')
 _MEDIA_TYPE_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])TYPE=([A-Z-]+)')
 _MEDIA_GROUP_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])GROUP-ID="([^"]*)"')
 _MEDIA_DEFAULT_YES_RE = re.compile(r'(?<![A-Za-z0-9_-])DEFAULT=YES\b')
+_RESOLUTION_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])RESOLUTION=(\d+x\d+)', re.IGNORECASE)
+_BANDWIDTH_ATTR_RE = re.compile(r'(?<![A-Za-z0-9_-])BANDWIDTH=(\d+)', re.IGNORECASE)
 _ALLOWED_FORWARD_HEADERS: frozenset[str] = frozenset(
     {"user-agent", "referer", "origin", "x-emby-token", "x-plex-token", "cookie"}
 )
@@ -157,6 +159,11 @@ class HlsProxyEntry:
     platform: Platform
     expires_at: float
     catalog_url: str = ""
+    source_url: str = ""
+    audio_only: bool = False
+    is_root_playlist: bool = True
+    variant_hint: str = ""
+    parent_token: str = ""
 
 
 class HlsProxyStore:
@@ -219,6 +226,11 @@ class HlsProxyStore:
         headers: dict[str, str] | None = None,
         platform: Platform = "pc",
         catalog_url: str = "",
+        source_url: str = "",
+        audio_only: bool = False,
+        is_root_playlist: bool = True,
+        variant_hint: str = "",
+        parent_token: str = "",
         _skip_prune: bool = False,
         _sanitized_headers: dict[str, str] | None = None,
     ) -> HlsProxyEntry:
@@ -236,6 +248,9 @@ class HlsProxyStore:
         sanitized_headers = (
             dict(_sanitized_headers) if _sanitized_headers is not None else sanitize_hls_headers(headers)
         )
+        clean_source_url = (source_url or "").strip()[:2048]
+        clean_variant_hint = (variant_hint or "").strip()[:64]
+        clean_parent_token = (parent_token or "").strip()[:64]
         dedupe_key: tuple[str, HlsAssetKind] = (clean_url, kind)
 
         with self._lock:
@@ -259,6 +274,14 @@ class HlsProxyStore:
                         existing.platform = platform
                     if catalog_url and not existing.catalog_url:
                         existing.catalog_url = catalog_url
+                    if clean_source_url and not existing.source_url:
+                        existing.source_url = clean_source_url
+                    if audio_only and not existing.audio_only:
+                        existing.audio_only = True
+                    if clean_variant_hint and not existing.variant_hint:
+                        existing.variant_hint = clean_variant_hint
+                    if clean_parent_token and not existing.parent_token:
+                        existing.parent_token = clean_parent_token
                     self._entries.move_to_end(existing_token)
                     if existing.kind == "segment" and existing_token in self._segment_order:
                         self._segment_order.move_to_end(existing_token)
@@ -288,6 +311,11 @@ class HlsProxyStore:
                 platform=platform,
                 expires_at=now + ttl,
                 catalog_url=catalog_url,
+                source_url=clean_source_url,
+                audio_only=bool(audio_only),
+                is_root_playlist=bool(is_root_playlist),
+                variant_hint=clean_variant_hint,
+                parent_token=clean_parent_token,
             )
             self._entries[token] = entry
             self._entries.move_to_end(token)
@@ -296,6 +324,46 @@ class HlsProxyStore:
                 self._segment_order.move_to_end(token)
             self._by_key[dedupe_key] = token
             return entry
+
+    def update_entry_target(
+        self,
+        token: str,
+        new_url: str,
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> HlsProxyEntry | None:
+        """Update an existing HLS token's upstream URL & headers in-place (for WAN IP / token self-healing)."""
+        clean_url = (new_url or "").strip()
+        parsed = urlparse(clean_url)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+            raise UnsafeUrlError("HLS proxy target must be a valid http:// or https:// URL.")
+        if len(clean_url) > 2048 or any(ord(ch) < 32 or ch.isspace() for ch in clean_url):
+            raise UnsafeUrlError("HLS proxy target URL is malformed or too long.")
+        sanitized_headers = sanitize_hls_headers(headers) if headers is not None else None
+        with self._lock:
+            entry = self._entries.get(token)
+            if entry is None:
+                return None
+            old_key = (entry.url, entry.kind)
+            if self._by_key.get(old_key) == token:
+                self._by_key.pop(old_key, None)
+            entry.url = clean_url
+            if sanitized_headers is not None:
+                entry.headers = sanitized_headers
+            ttl = self._playlist_ttl_seconds if entry.kind == "playlist" else self._segment_ttl_seconds
+            entry.expires_at = self._clock() + ttl
+            self._by_key[(clean_url, entry.kind)] = token
+            self._entries.move_to_end(token)
+            return entry
+
+    def evict_token(self, token: str) -> bool:
+        """Evict a single HLS token from the store."""
+        if not token:
+            return False
+        with self._lock:
+            existed = token in self._entries
+            self._evict_token_unlocked(token)
+            return existed
 
     def get(self, token: str) -> HlsProxyEntry | None:
         if not token:
@@ -340,6 +408,11 @@ class HlsProxyStore:
                     "platform": entry.platform,
                     "remainingTtlSeconds": round(rem, 3),
                     "catalogUrl": entry.catalog_url,
+                    "sourceUrl": entry.source_url,
+                    "audioOnly": bool(entry.audio_only),
+                    "isRootPlaylist": bool(entry.is_root_playlist),
+                    "variantHint": entry.variant_hint,
+                    "parentToken": entry.parent_token,
                 }
             )
         return {
@@ -398,6 +471,11 @@ class HlsProxyStore:
                 eff_ttl = min(rem, max_ttl)
                 headers = sanitize_hls_headers(raw.get("headers") if isinstance(raw.get("headers"), dict) else None)
                 catalog_url = str(raw.get("catalogUrl") or "").strip()[:2048]
+                source_url = str(raw.get("sourceUrl") or "").strip()[:2048]
+                audio_only = bool(raw.get("audioOnly", False))
+                is_root_playlist = bool(raw.get("isRootPlaylist", True))
+                variant_hint = str(raw.get("variantHint") or "").strip()[:64]
+                parent_token = str(raw.get("parentToken") or "").strip()[:64]
                 while len(self._entries) >= self._max_entries:
                     if self._segment_order:
                         evicted_tok, _ = self._segment_order.popitem(last=False)
@@ -417,6 +495,11 @@ class HlsProxyStore:
                     platform=typed_platform,
                     expires_at=now_mono + eff_ttl,
                     catalog_url=catalog_url,
+                    source_url=source_url,
+                    audio_only=audio_only,
+                    is_root_playlist=is_root_playlist,
+                    variant_hint=variant_hint,
+                    parent_token=parent_token,
                 )
                 self._entries[token] = entry
                 self._entries.move_to_end(token)
@@ -646,6 +729,100 @@ def trim_live_hls_dvr_window(
     return "\n".join(out_lines) + "\n"
 
 
+def select_matching_hls_variant_url(
+    master_manifest: str,
+    base_url: str,
+    *,
+    variant_hint: str = "",
+    audio_only: bool = False,
+) -> str | None:
+    """Given a freshly fetched HLS manifest, select the matching child media playlist URL.
+
+    Returns None if `master_manifest` is already a media playlist (no `#EXT-X-STREAM-INF:` / audio rendition)
+    so the caller can use `base_url` directly.
+    """
+    text = master_manifest or ""
+    hint = (variant_hint or "").strip().lower()
+    want_audio = bool(audio_only) or hint.startswith("audio")
+
+    audio_candidates: list[tuple[str, str]] = []
+    video_candidates: list[tuple[str, int, str]] = []
+    pending_res = ""
+    pending_bw = 0
+    expect_variant_uri = False
+
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#EXT-X-MEDIA:"):
+            m_type = _MEDIA_TYPE_ATTR_RE.search(stripped)
+            m_uri = _URI_ATTR_RE.search(stripped)
+            if m_type and m_uri and m_type.group(1).upper() == "AUDIO":
+                m_grp = _MEDIA_GROUP_ATTR_RE.search(stripped)
+                grp_hint = f"audio:{m_grp.group(1).lower()}" if m_grp else "audio"
+                try:
+                    audio_candidates.append((grp_hint, _resolve_manifest_uri(m_uri.group(1), base_url)))
+                except UnsafeUrlError:
+                    pass
+            continue
+        if stripped.startswith("#EXT-X-STREAM-INF:"):
+            m_res = _RESOLUTION_ATTR_RE.search(stripped)
+            m_bw = _BANDWIDTH_ATTR_RE.search(stripped)
+            pending_res = m_res.group(1).lower() if m_res else ""
+            pending_bw = int(m_bw.group(1)) if m_bw else 0
+            expect_variant_uri = True
+            continue
+        if stripped.startswith("#"):
+            continue
+        if expect_variant_uri:
+            expect_variant_uri = False
+            try:
+                resolved = _resolve_manifest_uri(stripped, base_url)
+                video_candidates.append((pending_res, pending_bw, resolved))
+            except UnsafeUrlError:
+                pass
+            pending_res = ""
+            pending_bw = 0
+
+    if want_audio and audio_candidates:
+        if hint:
+            for grp_hint, url in audio_candidates:
+                if grp_hint == hint:
+                    return url
+        return audio_candidates[0][1]
+
+    if not video_candidates:
+        return None
+
+    if hint.startswith("res:"):
+        target_res = hint[4:]
+        for res, _bw, url in video_candidates:
+            if res == target_res:
+                return url
+    elif hint.startswith("bw:"):
+        try:
+            target_bw = int(hint[3:])
+            best = min(video_candidates, key=lambda item: abs(item[1] - target_bw))
+            return best[2]
+        except ValueError:
+            pass
+
+    # Default: pick highest-bandwidth rendition (preferring <= 1080p if resolutions are present)
+    def _rank(item: tuple[str, int, str]) -> tuple[int, int]:
+        res, bw, _ = item
+        height = 0
+        if "x" in res:
+            try:
+                height = int(res.split("x", 1)[1])
+            except ValueError:
+                height = 0
+        within_1080 = 1 if (height == 0 or height <= 1080) else 0
+        return (within_1080, bw)
+
+    return max(video_candidates, key=_rank)[2]
+
+
 def rewrite_hls_manifest(
     manifest_text: str,
     base_url: str,
@@ -655,6 +832,9 @@ def rewrite_hls_manifest(
     headers: dict[str, str] | None = None,
     platform: Platform = "pc",
     catalog_url: str = "",
+    source_url: str = "",
+    audio_only: bool = False,
+    parent_token: str = "",
     max_live_segments: int = MAX_LIVE_HLS_DVR_SEGMENTS,
 ) -> str:
     """Rewrite all playlist/segment/map/key/part URIs in an HLS manifest to opaque server proxy tokens."""
@@ -667,6 +847,7 @@ def rewrite_hls_manifest(
     lines = effective_manifest.splitlines()
     out_lines: list[str] = []
     next_uri_is_playlist = False
+    next_variant_hint = ""
     # RFC 8216 section 4.3.4.1 forbids more than one DEFAULT=YES rendition per (TYPE, GROUP-ID);
     # some broadcast streams (e.g. KiKa) set DEFAULT=YES on multiple audio tracks, tripping strict AVPro/MF parsers.
     seen_default_media_groups: set[tuple[str, str]] = set()
@@ -683,7 +864,13 @@ def rewrite_hls_manifest(
         if (now_batch - store._last_prune_mono) >= HLS_PRUNE_INTERVAL_SECONDS:
             store._prune(now_batch)
 
-    def _register_and_format(raw_uri: str, *, kind: HlsAssetKind, ext: str) -> str:
+    def _register_and_format(
+        raw_uri: str,
+        *,
+        kind: HlsAssetKind,
+        ext: str,
+        variant_hint: str = "",
+    ) -> str:
         resolved = _resolve_manifest_uri(raw_uri, base_url)
         scoped_headers = (
             same_origin_headers
@@ -696,6 +883,11 @@ def rewrite_hls_manifest(
             ext=ext,
             platform=platform,
             catalog_url=catalog_url,
+            source_url=source_url if kind == "playlist" else "",
+            audio_only=audio_only if kind == "playlist" else False,
+            is_root_playlist=False,
+            variant_hint=variant_hint if kind == "playlist" else "",
+            parent_token=parent_token,
             _skip_prune=True,
             _sanitized_headers=scoped_headers,
         )
@@ -710,6 +902,14 @@ def rewrite_hls_manifest(
         if stripped.startswith("#"):
             if stripped.startswith("#EXT-X-STREAM-INF:"):
                 next_uri_is_playlist = True
+                m_res = _RESOLUTION_ATTR_RE.search(stripped)
+                m_bw = _BANDWIDTH_ATTR_RE.search(stripped)
+                if m_res:
+                    next_variant_hint = f"res:{m_res.group(1).lower()}"
+                elif m_bw:
+                    next_variant_hint = f"bw:{m_bw.group(1)}"
+                else:
+                    next_variant_hint = ""
                 out_lines.append(stripped)
             elif stripped.startswith(
                 (
@@ -724,6 +924,12 @@ def rewrite_hls_manifest(
                 is_playlist_tag = stripped.startswith(("#EXT-X-MEDIA:", "#EXT-X-I-FRAME-STREAM-INF:"))
                 is_key_tag = stripped.startswith("#EXT-X-KEY:")
                 is_map_tag = stripped.startswith("#EXT-X-MAP:")
+                media_hint = ""
+                if stripped.startswith("#EXT-X-MEDIA:"):
+                    m_t = _MEDIA_TYPE_ATTR_RE.search(stripped)
+                    m_g = _MEDIA_GROUP_ATTR_RE.search(stripped)
+                    if m_t and m_t.group(1).upper() == "AUDIO":
+                        media_hint = f"audio:{m_g.group(1).lower()}" if m_g else "audio"
 
                 line_to_rewrite = stripped
                 if stripped.startswith("#EXT-X-MEDIA:") and _MEDIA_DEFAULT_YES_RE.search(stripped):
@@ -736,7 +942,7 @@ def rewrite_hls_manifest(
                         else:
                             seen_default_media_groups.add(group_key)
 
-                def _replace_uri(match: re.Match[str]) -> str:
+                def _replace_uri(match: re.Match[str], tag_hint: str = media_hint) -> str:
                     raw_val = match.group(1)
                     resolved = _resolve_manifest_uri(raw_val, base_url)
                     if is_playlist_tag:
@@ -751,7 +957,7 @@ def rewrite_hls_manifest(
                     else:
                         tag_kind = "segment"
                         tag_ext = _infer_segment_ext_from_url(resolved, default="ts")
-                    proxied = _register_and_format(resolved, kind=tag_kind, ext=tag_ext)
+                    proxied = _register_and_format(resolved, kind=tag_kind, ext=tag_ext, variant_hint=tag_hint)
                     return f'URI="{proxied}"'
 
                 out_lines.append(_URI_ATTR_RE.sub(_replace_uri, line_to_rewrite))
@@ -762,8 +968,10 @@ def rewrite_hls_manifest(
         if next_uri_is_playlist:
             kind: HlsAssetKind = "playlist"
             ext = "m3u8"
+            hint_for_uri = next_variant_hint
             next_uri_is_playlist = False
-            out_lines.append(_register_and_format(stripped, kind=kind, ext=ext))
+            next_variant_hint = ""
+            out_lines.append(_register_and_format(stripped, kind=kind, ext=ext, variant_hint=hint_for_uri))
         else:
             resolved = _resolve_manifest_uri(stripped, base_url)
             kind, ext = _infer_bare_uri_kind_and_ext(resolved)

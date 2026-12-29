@@ -41,6 +41,7 @@ SAFE_FFMPEG_RW_TIMEOUT_US = "15000000"
 LIVE_HLS_SEGMENT_SECONDS = 2
 LIVE_HLS_LIST_SIZE = 6
 LIVE_RESTREAM_IDLE_TIMEOUT_SECONDS = 90.0
+DEFAULT_LIVE_PLAYLIST_STALE_SECONDS = 25.0
 DEFAULT_VOD_IDLE_TIMEOUT_SECONDS = 180.0
 
 
@@ -241,6 +242,8 @@ class TranscodeJob:
     completed: bool = False
     error: str = ""
     is_live: bool = False
+    last_playlist_mtime: float = 0.0
+    last_playlist_change_at: float = 0.0
 
 
 def _container_tokens(container: str) -> set[str]:
@@ -542,6 +545,7 @@ class TranscodeManager:
         ffmpeg_path: str | None = "auto",
         max_job_runtime_seconds: float = DEFAULT_MAX_JOB_RUNTIME_SECONDS,
         live_idle_timeout_seconds: float = LIVE_RESTREAM_IDLE_TIMEOUT_SECONDS,
+        live_playlist_stale_seconds: float = DEFAULT_LIVE_PLAYLIST_STALE_SECONDS,
         vod_idle_timeout_seconds: float = DEFAULT_VOD_IDLE_TIMEOUT_SECONDS,
         probe_cache_path: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -563,6 +567,7 @@ class TranscodeManager:
         self._ffmpeg_path = shutil.which("ffmpeg") if ffmpeg_path == "auto" else ffmpeg_path
         self._max_job_runtime_seconds = max(0.2, float(max_job_runtime_seconds))
         self._live_idle_timeout_seconds = max(0.1, float(live_idle_timeout_seconds))
+        self._live_playlist_stale_seconds = max(1.0, float(live_playlist_stale_seconds))
         self._vod_idle_timeout_seconds = max(0.1, float(vod_idle_timeout_seconds))
         self._clock = clock
 
@@ -1347,12 +1352,21 @@ class TranscodeManager:
             existing.last_accessed = self._clock()
             self._jobs.move_to_end(job_key)
             if existing.playlist_path.exists():
-                if not existing.is_live or job_key in self._active_procs:
+                if not existing.is_live:
                     return existing
+                if job_key in self._active_procs:
+                    if not self._is_live_job_stalled(existing):
+                        return existing
+                    logger.warning(
+                        "Live restream job %s playlist stopped updating (> %.1fs); terminating frozen FFmpeg and restarting.",
+                        job_key,
+                        self._live_playlist_stale_seconds,
+                    )
+                    await self._terminate_and_purge_job(job_key, existing, reason="Live restream stalled (playlist stopped updating).")
             elif job_key in self._active_procs:
                 await self._wait_for_job_ready(existing, wait_for_playlist_seconds)
                 return existing
-            # Previous failed or evicted job -> recreate cleanly
+            # Previous failed, stalled, or evicted job -> recreate cleanly
             self._jobs.pop(job_key, None)
 
         async def _spawn_and_wait() -> TranscodeJob:
@@ -1650,6 +1664,61 @@ class TranscodeManager:
                     return
                 await proc.wait()
 
+    def _is_live_job_stalled(self, job: TranscodeJob) -> bool:
+        """Return True when a live FFmpeg HLS playlist has stopped updating beyond `live_playlist_stale_seconds`."""
+        if not job.is_live:
+            return False
+        now = self._clock()
+        try:
+            if not job.playlist_path.exists():
+                return (now - job.created_at) > self._live_playlist_stale_seconds
+            mtime = job.playlist_path.stat().st_mtime
+        except OSError:
+            return False
+        if job.last_playlist_mtime == 0.0:
+            job.last_playlist_mtime = mtime
+            job.last_playlist_change_at = now
+            if self._clock is time.monotonic and (time.time() - mtime) > self._live_playlist_stale_seconds:
+                return True
+            return False
+        if mtime != job.last_playlist_mtime:
+            job.last_playlist_mtime = mtime
+            job.last_playlist_change_at = now
+            if self._clock is time.monotonic and (time.time() - mtime) > self._live_playlist_stale_seconds:
+                return True
+            return False
+        if (now - job.last_playlist_change_at) > self._live_playlist_stale_seconds:
+            return True
+        if self._clock is time.monotonic and (time.time() - mtime) > self._live_playlist_stale_seconds:
+            return True
+        return False
+
+    async def _terminate_and_purge_job(self, job_key: str, job: TranscodeJob, *, reason: str) -> None:
+        proc = self._active_procs.get(job_key)
+        reaper_task = self._reaper_tasks_by_key.get(job_key)
+        job.error = reason
+        if proc is not None and proc.returncode is None:
+            await self._terminate_ffmpeg_process(proc)
+        if reaper_task is not None and not reaper_task.done():
+            await asyncio.gather(reaper_task, return_exceptions=True)
+        self._jobs.pop(job_key, None)
+        shutil.rmtree(job.output_dir, ignore_errors=True)
+
+    async def reset_live_jobs(self) -> int:
+        """Terminate and purge all live restream FFmpeg jobs (e.g. after WAN IP change)."""
+        reset_count = 0
+        for job_key, job in list(self._jobs.items()):
+            if not job.is_live:
+                continue
+            await self._terminate_and_purge_job(
+                job_key,
+                job,
+                reason="Live restream reset for network recovery.",
+            )
+            reset_count += 1
+        self.clear_probe_cache()
+        return reset_count
+
     async def _reap_idle_live_restreams(self) -> list[str]:
         """Terminate any live restream jobs idle beyond `live_idle_timeout_seconds`."""
         now = self._clock()
@@ -1659,15 +1728,11 @@ class TranscodeManager:
                 continue
             if (now - job.last_accessed) <= self._live_idle_timeout_seconds:
                 continue
-            proc = self._active_procs.get(job_key)
-            reaper_task = self._reaper_tasks_by_key.get(job_key)
-            if proc is not None and proc.returncode is None:
-                job.error = "Live restream stopped due to inactivity."
-                await self._terminate_ffmpeg_process(proc)
-            if reaper_task is not None and not reaper_task.done():
-                await asyncio.gather(reaper_task, return_exceptions=True)
-            self._jobs.pop(job_key, None)
-            shutil.rmtree(job.output_dir, ignore_errors=True)
+            await self._terminate_and_purge_job(
+                job_key,
+                job,
+                reason="Live restream stopped due to inactivity.",
+            )
             reaped.append(job_key)
         return reaped
 
@@ -1675,7 +1740,10 @@ class TranscodeManager:
         try:
             if job.is_live:
                 comm_task = asyncio.create_task(proc.communicate())
-                poll_interval = max(0.05, min(5.0, self._live_idle_timeout_seconds / 2.0))
+                poll_interval = max(
+                    0.05,
+                    min(5.0, self._live_idle_timeout_seconds / 2.0, self._live_playlist_stale_seconds / 2.0),
+                )
                 try:
                     while not comm_task.done():
                         done, _ = await asyncio.wait({comm_task}, timeout=poll_interval)
@@ -1684,6 +1752,15 @@ class TranscodeManager:
                         if (self._clock() - job.last_accessed) > self._live_idle_timeout_seconds:
                             await self._terminate_ffmpeg_process(proc)
                             job.error = "Live restream stopped due to inactivity."
+                            break
+                        if self._is_live_job_stalled(job):
+                            logger.warning(
+                                "Live restream job %s stalled (> %.1fs without playlist update); terminating FFmpeg.",
+                                job.job_key,
+                                self._live_playlist_stale_seconds,
+                            )
+                            await self._terminate_ffmpeg_process(proc)
+                            job.error = "Live restream stalled (playlist stopped updating)."
                             break
                     _stdout, stderr = await comm_task
                 except asyncio.CancelledError:
@@ -1746,9 +1823,15 @@ class TranscodeManager:
             self._active_procs.pop(job.job_key, None)
             self._reaper_tasks_by_key.pop(job.job_key, None)
             self._transcode_semaphore.release()
-            if (job.is_live and job.error == "Live restream stopped due to inactivity.") or (
-                not job.is_live and job.error == "VOD transcode stopped due to inactivity."
-            ):
+            if (
+                job.is_live
+                and job.error
+                in (
+                    "Live restream stopped due to inactivity.",
+                    "Live restream stalled (playlist stopped updating).",
+                    "Live restream reset for network recovery.",
+                )
+            ) or (not job.is_live and job.error == "VOD transcode stopped due to inactivity."):
                 self._jobs.pop(job.job_key, None)
                 shutil.rmtree(job.output_dir, ignore_errors=True)
             self.enforce_disk_cap()

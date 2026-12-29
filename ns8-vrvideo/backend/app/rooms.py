@@ -4621,6 +4621,45 @@ class RoomManager:
         room.updated_at = now_iso
         return True
 
+    def reset_transient_errors_for_network_recovery(self) -> list[tuple[int, RoomMediaTarget]]:
+        """Clear transient playback errors across active rooms after WAN IP / network recovery.
+
+        Returns `(room_id, active_item)` pairs for all rooms that currently have an active item
+        so the runtime can immediately re-prewarm them on the new egress IP and wake connected worlds.
+        """
+        permanent_codes = frozenset(
+            {
+                "GEO_BLOCKED",
+                "PRIVATE_OR_UNAVAILABLE",
+                "UNSUPPORTED_URL",
+                "INVALID_URL",
+                "DRM",
+                "AGE_RESTRICTED",
+            }
+        )
+        active_targets: list[tuple[int, RoomMediaTarget]] = []
+        now_iso = utc_now_iso()
+        for rid, room in self._rooms.items():
+            if not room.slots:
+                continue
+            if self._check_expiry(room):
+                continue
+            room_changed = False
+            for item in room.slots.values():
+                if item.playback_status == "error" and item.error_code.upper() not in permanent_codes:
+                    item.playback_status = "ready"
+                    item.error_code = ""
+                    item.error_message = ""
+                    item.error_at = ""
+                    room_changed = True
+            if room_changed:
+                room.revision += 1
+                room.updated_at = now_iso
+            active = self._get_active_item(room)
+            if active is not None:
+                active_targets.append((rid, active))
+        return active_targets
+
     def get_state(
         self,
         room_id: int,

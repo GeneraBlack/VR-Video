@@ -40,8 +40,10 @@ DEFAULT_RADIO_RING_BYTES = 192 * 1024  # ~12s of 128 kbps MP3 for instant client
 DEFAULT_RADIO_SUBSCRIBER_QUEUE = 64
 DEFAULT_RADIO_IDLE_LINGER_SECONDS = 6.0
 DEFAULT_RADIO_CHUNK_BYTES = 16384
-DEFAULT_RADIO_MAX_RECONNECTS = 2
-DEFAULT_RADIO_RECONNECT_DELAY_SECONDS = 0.35
+DEFAULT_RADIO_MAX_RECONNECTS = 6
+DEFAULT_RADIO_RECONNECT_DELAY_SECONDS = 1.0
+DEFAULT_RADIO_MAX_RECONNECT_DELAY_SECONDS = 8.0
+DEFAULT_RADIO_CHUNK_READ_TIMEOUT_SECONDS = 15.0
 DEFAULT_RADIO_EOF_RECONNECT_MIN_SECONDS = 5.0
 
 _SINGLE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$", re.IGNORECASE)
@@ -277,6 +279,25 @@ class HlsAssetRamCache:
                 return stale, None, "STALE"
         return None, passthrough, "MISS"
 
+    def invalidate(self, key: tuple[str, ...]) -> bool:
+        entry = self._entries.pop(key, None)
+        if entry is None:
+            return False
+        self._total_bytes = max(0, self._total_bytes - len(entry.data))
+        return True
+
+    def invalidate_token(self, token: str) -> int:
+        if not token:
+            return 0
+        matching = [k for k in self._entries if len(k) >= 2 and k[1] == token]
+        removed = 0
+        for k in matching:
+            entry = self._entries.pop(k, None)
+            if entry is not None:
+                self._total_bytes = max(0, self._total_bytes - len(entry.data))
+                removed += 1
+        return removed
+
     def clear(self) -> int:
         count = len(self._entries)
         self._entries.clear()
@@ -321,14 +342,15 @@ class _LiveAudioChannel:
     linger_task: asyncio.Task[None] | None = None
     ended: bool = False
     created_at: float = field(default_factory=time.monotonic)
+    last_chunk_at: float = field(default_factory=time.monotonic)
 
 
 class LiveAudioFanoutHub:
     """Shares ONE upstream Icecast/Shoutcast connection across all concurrent listeners.
 
     Prevents upstream IP/connection throttling in large VRChat worlds (40-80 players), delivers
-    instant audio playback startup from a small rolling RAM ringbuffer (~192 KB), and seamlessly
-    reconnects the upstream socket on transient drops without disconnecting active VRChat listeners.
+    instant audio playback startup from a small rolling RAM ringbuffer (~192 KB), detects stalled
+    half-open NAT sockets after ISP forced reconnects, and seamlessly reconnects with backoff.
     """
 
     def __init__(
@@ -341,7 +363,10 @@ class LiveAudioFanoutHub:
         chunk_size: int = DEFAULT_RADIO_CHUNK_BYTES,
         max_reconnects: int = DEFAULT_RADIO_MAX_RECONNECTS,
         reconnect_delay_seconds: float = DEFAULT_RADIO_RECONNECT_DELAY_SECONDS,
+        max_reconnect_delay_seconds: float = DEFAULT_RADIO_MAX_RECONNECT_DELAY_SECONDS,
+        chunk_read_timeout_seconds: float = DEFAULT_RADIO_CHUNK_READ_TIMEOUT_SECONDS,
         eof_reconnect_min_seconds: float = DEFAULT_RADIO_EOF_RECONNECT_MIN_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._max_channels = max(4, int(max_channels))
         self._ring_buffer_bytes = max(16 * 1024, int(ring_buffer_bytes))
@@ -350,16 +375,34 @@ class LiveAudioFanoutHub:
         self._chunk_size = max(4096, int(chunk_size))
         self._max_reconnects = max(0, int(max_reconnects))
         self._reconnect_delay_seconds = max(0.0, float(reconnect_delay_seconds))
+        self._max_reconnect_delay_seconds = max(self._reconnect_delay_seconds, float(max_reconnect_delay_seconds))
+        self._chunk_read_timeout_seconds = max(0.05, float(chunk_read_timeout_seconds))
         self._eof_reconnect_min_seconds = max(0.0, float(eof_reconnect_min_seconds))
+        self._clock = clock
 
         self._channels: dict[tuple[str, str], _LiveAudioChannel] = {}
         self._opening: dict[tuple[str, str], asyncio.Task[_LiveAudioChannel]] = {}
         self.upstream_opens: int = 0
         self.shared_joins: int = 0
         self.reconnects: int = 0
+        self.stall_recoveries: int = 0
+        self.network_resets: int = 0
 
     def has_capacity(self, key: tuple[str, str]) -> bool:
         return key in self._channels or key in self._opening or len(self._channels) < self._max_channels
+
+    def _is_channel_stalled(self, channel: _LiveAudioChannel) -> bool:
+        return (self._clock() - channel.last_chunk_at) > self._chunk_read_timeout_seconds
+
+    def _evict_stalled_channel_now(self, channel: _LiveAudioChannel) -> None:
+        channel.ended = True
+        if self._channels.get(channel.key) is channel:
+            self._channels.pop(channel.key, None)
+        if channel.linger_task is not None and not channel.linger_task.done():
+            channel.linger_task.cancel()
+            channel.linger_task = None
+        if channel.pump_task is not None and not channel.pump_task.done():
+            channel.pump_task.cancel()
 
     async def subscribe(
         self,
@@ -369,6 +412,15 @@ class LiveAudioFanoutHub:
         """Attach a subscriber to a shared live audio channel, opening upstream once if needed."""
         channel = self._channels.get(key)
         joined_existing = False
+        if channel is not None and not channel.ended and self._is_channel_stalled(channel):
+            logger.warning(
+                "Live audio fan-out channel for %s stalled (> %.1fs without data); tearing down zombie channel.",
+                key[0],
+                self._chunk_read_timeout_seconds,
+            )
+            self.stall_recoveries += 1
+            self._evict_stalled_channel_now(channel)
+            channel = None
         if channel is not None and not channel.ended:
             joined_existing = True
         else:
@@ -433,7 +485,14 @@ class LiveAudioFanoutHub:
     ) -> _LiveAudioChannel:
         upstream_resp, safe_ct = await open_upstream()
         self.upstream_opens += 1
-        channel = _LiveAudioChannel(key=key, content_type=safe_ct, opener=open_upstream)
+        now = self._clock()
+        channel = _LiveAudioChannel(
+            key=key,
+            content_type=safe_ct,
+            opener=open_upstream,
+            created_at=now,
+            last_chunk_at=now,
+        )
         self._channels[key] = channel
         channel.pump_task = asyncio.create_task(self._pump_loop(channel, upstream_resp))
         return channel
@@ -443,13 +502,31 @@ class LiveAudioFanoutHub:
         reconnect_attempts = 0
         try:
             while not channel.ended:
-                attempt_started = time.monotonic()
+                attempt_started = self._clock()
                 bytes_read = 0
                 had_error = False
                 try:
-                    async for chunk in current_resp.aiter_bytes(chunk_size=self._chunk_size):
+                    aiter = current_resp.aiter_bytes(chunk_size=self._chunk_size).__aiter__()
+                    while not channel.ended:
+                        try:
+                            chunk = await asyncio.wait_for(
+                                aiter.__anext__(),
+                                timeout=self._chunk_read_timeout_seconds,
+                            )
+                        except StopAsyncIteration:
+                            break
+                        except asyncio.TimeoutError:
+                            had_error = True
+                            self.stall_recoveries += 1
+                            logger.warning(
+                                "Live audio fan-out read stalled (> %.1fs) for %s; reconnecting.",
+                                self._chunk_read_timeout_seconds,
+                                channel.key[0],
+                            )
+                            break
                         if not chunk:
                             continue
+                        channel.last_chunk_at = self._clock()
                         bytes_read += len(chunk)
                         channel.ring.append(chunk)
                         channel.ring_bytes += len(chunk)
@@ -478,8 +555,8 @@ class LiveAudioFanoutHub:
                     except Exception:
                         pass
 
-                elapsed = time.monotonic() - attempt_started
-                if elapsed >= 15.0:
+                elapsed = self._clock() - attempt_started
+                if elapsed >= 15.0 and bytes_read > 0:
                     reconnect_attempts = 0
 
                 should_reconnect = (
@@ -492,21 +569,44 @@ class LiveAudioFanoutHub:
                 if not should_reconnect:
                     break
 
-                reconnect_attempts += 1
-                if self._reconnect_delay_seconds > 0:
-                    await asyncio.sleep(self._reconnect_delay_seconds)
-                if channel.ended or not channel.subscribers or channel.opener is None:
+                reconnected_resp: Any = None
+                while (
+                    not channel.ended
+                    and bool(channel.subscribers)
+                    and channel.opener is not None
+                    and reconnect_attempts < self._max_reconnects
+                ):
+                    reconnect_attempts += 1
+                    if self._reconnect_delay_seconds > 0:
+                        backoff = min(
+                            self._max_reconnect_delay_seconds,
+                            self._reconnect_delay_seconds * (2 ** (reconnect_attempts - 1)),
+                        )
+                        await asyncio.sleep(backoff)
+                    if channel.ended or not channel.subscribers or channel.opener is None:
+                        break
+                    try:
+                        next_resp, _next_ct = await channel.opener()
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as rec_exc:
+                        logger.debug(
+                            "Live audio fan-out reconnect #%d/%d failed for %s: %s",
+                            reconnect_attempts,
+                            self._max_reconnects,
+                            channel.key[0],
+                            rec_exc,
+                        )
+                        continue
+                    self.upstream_opens += 1
+                    self.reconnects += 1
+                    channel.last_chunk_at = self._clock()
+                    reconnected_resp = next_resp
                     break
-                try:
-                    next_resp, _next_ct = await channel.opener()
-                except asyncio.CancelledError:
-                    raise
-                except Exception as rec_exc:
-                    logger.debug("Live audio fan-out reconnect #%d failed for %s: %s", reconnect_attempts, channel.key[0], rec_exc)
+
+                if reconnected_resp is None:
                     break
-                self.upstream_opens += 1
-                self.reconnects += 1
-                current_resp = next_resp
+                current_resp = reconnected_resp
         except asyncio.CancelledError:
             raise
         finally:
@@ -549,6 +649,13 @@ class LiveAudioFanoutHub:
 
         channel.linger_task = asyncio.create_task(_linger())
 
+    async def reset_all_channels(self) -> int:
+        """Tear down all active live audio channels (e.g. after WAN IP change) so listeners reconnect cleanly."""
+        count = len(self._channels) + len(self._opening)
+        self.network_resets += 1
+        await self.shutdown()
+        return count
+
     async def shutdown(self) -> None:
         tasks: list[asyncio.Task[Any]] = []
         for ch in list(self._channels.values()):
@@ -583,6 +690,8 @@ class LiveAudioFanoutHub:
             "upstreamOpens": self.upstream_opens,
             "sharedJoins": self.shared_joins,
             "reconnects": self.reconnects,
+            "stallRecoveries": self.stall_recoveries,
+            "networkResets": self.network_resets,
         }
 
 
@@ -718,6 +827,25 @@ class VodRangeBlockCache:
         finally:
             if self._inflight.get(key) is task:
                 self._inflight.pop(key, None)
+
+    def invalidate(self, key: tuple[str, ...]) -> bool:
+        entry = self._entries.pop(key, None)
+        if entry is None:
+            return False
+        self._total_bytes = max(0, self._total_bytes - len(entry.data))
+        return True
+
+    def invalidate_token(self, token: str) -> int:
+        if not token:
+            return 0
+        matching = [k for k in self._entries if len(k) >= 2 and k[1] == token]
+        removed = 0
+        for k in matching:
+            entry = self._entries.pop(k, None)
+            if entry is not None:
+                self._total_bytes = max(0, self._total_bytes - len(entry.data))
+                removed += 1
+        return removed
 
     def clear(self) -> int:
         count = len(self._entries)
@@ -865,6 +993,25 @@ class LocalSegmentRamCache:
             self._entries.move_to_end(key)
             self._total_bytes += size
         return data
+
+    def invalidate(self, key: tuple[str, ...]) -> bool:
+        entry = self._entries.pop(key, None)
+        if entry is None:
+            return False
+        self._total_bytes = max(0, self._total_bytes - len(entry.data))
+        return True
+
+    def invalidate_token(self, token: str) -> int:
+        if not token:
+            return 0
+        matching = [k for k in self._entries if len(k) >= 2 and k[1] == token]
+        removed = 0
+        for k in matching:
+            entry = self._entries.pop(k, None)
+            if entry is not None:
+                self._total_bytes = max(0, self._total_bytes - len(entry.data))
+                removed += 1
+        return removed
 
     def clear(self) -> int:
         count = len(self._entries)

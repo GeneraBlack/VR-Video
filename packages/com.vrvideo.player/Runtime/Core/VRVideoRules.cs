@@ -3887,5 +3887,77 @@ namespace VRVideo
 
             return -1;
         }
+
+        public const int AUTO_RECOVERY_MAX_ATTEMPTS = 4;
+        public const float AUTO_RECOVERY_POLL_COOLDOWN_SECONDS = 20.0f;
+        public const int LIVE_EOF_MAX_RECOVER_ATTEMPTS = 5;
+
+        /// <summary>
+        /// Returns true when the active media represents a continuous live or 24/7 radio stream
+        /// where an unexpected EOF (e.g. during an ISP forced reconnect) should reconnect rather
+        /// than permanently pausing the world.
+        /// </summary>
+        public static bool IsContinuousLiveMedia(int mediaType, float durationSeconds)
+        {
+            if (mediaType == MEDIA_LIVE)
+            {
+                return true;
+            }
+            if (mediaType == MEDIA_AUDIO)
+            {
+                if (float.IsNaN(durationSeconds) || float.IsInfinity(durationSeconds) || durationSeconds <= 0.01f)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Returns true when a failed server-backed stream should automatically attempt recovery
+        /// once the backend comes back online after a transient network/WAN-IP outage.
+        /// </summary>
+        public static bool ShouldAutoRecoverOnPlaybackFailure(
+            bool isAccessDenied,
+            bool isLobbyShutdown,
+            bool isServerBackedMedia,
+            int autoRecoveryAttempts,
+            int maxAutoRecoveryAttempts)
+        {
+            if (isAccessDenied || isLobbyShutdown || !isServerBackedMedia)
+            {
+                return false;
+            }
+            if (maxAutoRecoveryAttempts <= 0 || autoRecoveryAttempts < 0)
+            {
+                return false;
+            }
+            return autoRecoveryAttempts < maxAutoRecoveryAttempts;
+        }
+
+        /// <summary>
+        /// Slow recovery backoff schedule (20s -> 40s -> 60s -> 90s) covering multi-minute
+        /// ISP forced reconnects and DynDNS propagation windows.
+        /// </summary>
+        public static float ComputeAutoRecoveryDelaySeconds(int attemptNumber)
+        {
+            if (attemptNumber <= 1) return 20.0f;
+            if (attemptNumber == 2) return 40.0f;
+            if (attemptNumber == 3) return 60.0f;
+            return 90.0f;
+        }
+
+        /// <summary>
+        /// Reconnect backoff schedule (6s -> 12s -> 20s -> 35s -> 60s) when a continuous live
+        /// or 24/7 radio stream terminates unexpectedly with EOF.
+        /// </summary>
+        public static float ComputeLiveEofReconnectDelaySeconds(int attemptNumber)
+        {
+            if (attemptNumber <= 1) return 6.0f;
+            if (attemptNumber == 2) return 12.0f;
+            if (attemptNumber == 3) return 20.0f;
+            if (attemptNumber == 4) return 35.0f;
+            return 60.0f;
+        }
     }
 }
