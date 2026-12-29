@@ -44,6 +44,11 @@ var discoverQuickPills = document.getElementById("discoverQuickPills");
 var roomPrevBtn = document.getElementById("roomPrevBtn");
 var roomNumberInput = document.getElementById("roomNumberInput");
 var roomNextBtn = document.getElementById("roomNextBtn");
+var stagePinBar = document.getElementById("stagePinBar");
+var stageRoomPinInput = document.getElementById("stageRoomPinInput");
+var stagePinApplyBtn = document.getElementById("stagePinApplyBtn");
+var stagePinClearBtn = document.getElementById("stagePinClearBtn");
+var stagePinStatusPill = document.getElementById("stagePinStatusPill");
 var roomPin = document.getElementById("roomPin");
 var setPinBtn = document.getElementById("setPinBtn");
 var roomLabelInput = document.getElementById("roomLabelInput");
@@ -1695,10 +1700,16 @@ function getPinInputClean() {
   return String((roomPin && roomPin.value) || "").replace(/[^A-Za-z0-9]+/g, "").slice(0, 8);
 }
 
+function getStagePinInputClean() {
+  return String((stageRoomPinInput && stageRoomPinInput.value) || "").replace(/[^A-Za-z0-9]+/g, "").slice(0, 8);
+}
+
 function getCleanPin() {
   var typed = getPinInputClean();
   if (typed) return typed;
-  if (hostUnlocked && activeRoomPin) return activeRoomPin;
+  var stageTyped = getStagePinInputClean();
+  if (stageTyped) return stageTyped;
+  if (activeRoomPin) return activeRoomPin;
   return "";
 }
 
@@ -1706,11 +1717,83 @@ function isRoomControlBlocked() {
   return !roomsEnabled || roomShutdown;
 }
 
+function isStageControlLockedByPin() {
+  return Boolean((roomPinProtected || roomHostOnlyControl) && getCleanPin().length < 4);
+}
+
+function isFullRoomLockedByPin() {
+  return Boolean(roomPinProtected && !roomHostOnlyControl && getCleanPin().length < 4);
+}
+
+function updateStagePinBarUi() {
+  var pinVal = getCleanPin();
+  var hasValidPin = pinVal.length >= 4;
+  var needsPin = Boolean(roomPinProtected && !hasValidPin);
+  if (stagePinBar) {
+    stagePinBar.classList.toggle("is-required", needsPin);
+    stagePinBar.classList.toggle("is-active", hasValidPin);
+  }
+  if (stagePinClearBtn) {
+    stagePinClearBtn.classList.toggle("hidden", !pinVal);
+  }
+  if (stagePinStatusPill) {
+    stagePinStatusPill.classList.remove("is-required", "is-active");
+    if (needsPin) {
+      stagePinStatusPill.textContent = t("stagePinBadgeRequired");
+      stagePinStatusPill.classList.add("is-required");
+      stagePinStatusPill.classList.remove("hidden");
+    } else if (hasValidPin) {
+      stagePinStatusPill.textContent = roomPinProtected
+        ? t("stagePinBadgeActive")
+        : t("stagePinBadgeWorldActive");
+      stagePinStatusPill.classList.add("is-active");
+      stagePinStatusPill.classList.remove("hidden");
+    } else {
+      stagePinStatusPill.textContent = "";
+      stagePinStatusPill.classList.add("hidden");
+    }
+  }
+}
+
+function clearActivePinSession() {
+  hostUnlocked = false;
+  activeRoomPin = "";
+  if (roomPin) roomPin.value = "";
+  if (stageRoomPinInput) stageRoomPinInput.value = "";
+  if (hostUnlockPinInput) hostUnlockPinInput.value = "";
+  updateHostGateUi();
+  updateDspLockUi();
+  updateStagePinBarUi();
+  updateQueueActionLockState();
+  if (typeof renderRoomDisplayControls === "function") renderRoomDisplayControls();
+  if (typeof renderRoomModerationControls === "function") renderRoomModerationControls();
+  if (typeof renderShowDirectorControls === "function") renderShowDirectorControls();
+  if (typeof renderProgramMixerState === "function") renderProgramMixerState();
+  if (typeof renderReactionsState === "function") renderReactionsState();
+  if (typeof renderNowPlayingStage === "function") renderNowPlayingStage(lastRoomStateData);
+}
+
 function updateQueueActionLockState() {
-  var lockedByHostMode = roomHostOnlyControl && getCleanPin().length < 4;
+  var lockedByPin = isStageControlLockedByPin();
   for (var i = 0; i < activeQueueActionBtns.length; i++) {
     var rec = activeQueueActionBtns[i];
-    rec.btn.disabled = isRoomControlBlocked() || rec.seq < 0 || lockedByHostMode || Boolean(rec.edgeDisabled);
+    rec.btn.disabled = isRoomControlBlocked() || rec.seq < 0 || lockedByPin || Boolean(rec.edgeDisabled);
+  }
+  if (shuffleQueueBtn) {
+    var qLen = Array.isArray(lastRoomStateData && lastRoomStateData.items) ? lastRoomStateData.items.length : 0;
+    shuffleQueueBtn.disabled = isRoomControlBlocked() || lockedByPin || qLen < 2;
+  }
+  if (clearErrorItemsBtn) {
+    var errCnt = 0;
+    var qItems = Array.isArray(lastRoomStateData && lastRoomStateData.items) ? lastRoomStateData.items : [];
+    for (var j = 0; j < qItems.length; j++) {
+      if (qItems[j] && String(qItems[j].playbackStatus || "").toLowerCase() === "error") errCnt += 1;
+    }
+    clearErrorItemsBtn.disabled = isRoomControlBlocked() || lockedByPin || errCnt < 1;
+  }
+  if (clearRoomBtn) {
+    var clrLen = Array.isArray(lastRoomStateData && lastRoomStateData.items) ? lastRoomStateData.items.length : 0;
+    clearRoomBtn.disabled = isRoomControlBlocked() || lockedByPin || !clrLen;
   }
 }
 
@@ -1761,7 +1844,13 @@ if (roomPin) {
   roomPin.addEventListener("input", function () {
     var cleaned = getPinInputClean();
     if (roomPin.value !== cleaned) roomPin.value = cleaned;
+    if (stageRoomPinInput && stageRoomPinInput.value !== cleaned) {
+      stageRoomPinInput.value = cleaned;
+    }
+    updateStagePinBarUi();
     updateQueueActionLockState();
+    if (typeof renderNowPlayingStage === "function") renderNowPlayingStage(lastRoomStateData);
+    if (typeof renderReactionsState === "function") renderReactionsState();
     if (typeof renderRoomDisplayControls === "function") renderRoomDisplayControls();
     if (typeof renderRoomModerationControls === "function") renderRoomModerationControls();
     if (typeof renderShowDirectorControls === "function") renderShowDirectorControls();
@@ -1946,6 +2035,7 @@ function initRouteBinding() {
   if (params.has("pin")) {
     var initPin = String(params.get("pin") || "").replace(/[^A-Za-z0-9]+/g, "").slice(0, 8);
     if (roomPin) roomPin.value = initPin;
+    if (stageRoomPinInput) stageRoomPinInput.value = initPin;
     if (initPin.length >= 4) {
       activeRoomPin = initPin;
     }
@@ -2359,6 +2449,9 @@ function applyRoomSelection(nextRoomId) {
   writeStoredLastRoom(clamped);
   activeRoomPin = "";
   hostUnlocked = false;
+  if (roomPin) roomPin.value = "";
+  if (stageRoomPinInput) stageRoomPinInput.value = "";
+  if (hostUnlockPinInput) hostUnlockPinInput.value = "";
   activeRoomLabel = "";
   roomBrandingMode = "global";
   roomBrandingLayout = "single";

@@ -2583,7 +2583,7 @@ namespace VRVideo
 
                 bool brandingAllowed = true;
                 if (_syncedWorldPinEnabled && !string.IsNullOrEmpty(_syncedWorldPin) &&
-                    (nextBrandingMode != VRVideoRules.BRANDING_GLOBAL || hasCustomTheme))
+                    (remoteClient.roomStateBrandingSeq > 0 || nextBrandingMode != VRVideoRules.BRANDING_GLOBAL || hasCustomTheme))
                 {
                     string expectedTag = VRVideoRules.ComputeRoomPinTag(_syncedRemoteRoom, remoteClient.roomStateBrandingSeq, _syncedWorldPin);
                     string actualTag = remoteClient.roomStateBrandingPinTag != null ? remoteClient.roomStateBrandingPinTag : "";
@@ -2750,18 +2750,27 @@ namespace VRVideo
             else if (remoteReactionSeq > _lastHandledReactionSeq)
             {
                 _lastHandledReactionSeq = remoteReactionSeq;
-                _lastReactionKindRaw = remoteClient.roomStateLastReactionKind != null
-                    ? remoteClient.roomStateLastReactionKind
-                    : "";
-                _lastReactionKind = VRVideoRules.ParseAudienceReactionKind(_lastReactionKindRaw);
-                if (Networking.IsOwner(gameObject))
+                bool reactionAllowed = VRVideoRules.VerifyWorldPinTag(
+                    _syncedWorldPinEnabled,
+                    _syncedWorldPin,
+                    _syncedRemoteRoom,
+                    remoteReactionSeq,
+                    remoteClient.roomStateReactionPinTag);
+                if (reactionAllowed)
                 {
-                    _syncedReactionKind = _lastReactionKind;
-                    _syncedReactionSeq++;
-                    _lastAppliedSyncedReactionSeq = _syncedReactionSeq;
-                    remoteSyncNeeded = true;
+                    _lastReactionKindRaw = remoteClient.roomStateLastReactionKind != null
+                        ? remoteClient.roomStateLastReactionKind
+                        : "";
+                    _lastReactionKind = VRVideoRules.ParseAudienceReactionKind(_lastReactionKindRaw);
+                    if (Networking.IsOwner(gameObject))
+                    {
+                        _syncedReactionKind = _lastReactionKind;
+                        _syncedReactionSeq++;
+                        _lastAppliedSyncedReactionSeq = _syncedReactionSeq;
+                        remoteSyncNeeded = true;
+                    }
+                    NotifyCreatorEvent("OnVRVideoAudienceReactionReceived");
                 }
-                NotifyCreatorEvent("OnVRVideoAudienceReactionReceived");
             }
 
             // Spotify-Connect Two-Way Transport Sync (v2.21.0; live increment only, ignore initial baseline)
@@ -5124,6 +5133,30 @@ namespace VRVideo
             if (!changed)
             {
                 return false;
+            }
+
+            if (_syncedWorldPinEnabled && !string.IsNullOrEmpty(_syncedWorldPin))
+            {
+                bool hasShowOverride = nextCueSeq > 0 ||
+                                       nextBlackout ||
+                                       nextCurtain ||
+                                       nextDucking ||
+                                       !Mathf.Approximately(nextScreenBr, 1.0f) ||
+                                       !Mathf.Approximately(nextLightInt, 1.0f) ||
+                                       !Mathf.Approximately(nextLightSpd, 1.0f) ||
+                                       nextBpm > 0f ||
+                                       nextMask != VRVideoRules.FIXTURE_ALL ||
+                                       !string.IsNullOrEmpty(nextCountdownTitle) ||
+                                       nextCountdownUntil > 0.0;
+                if (hasShowOverride && !VRVideoRules.VerifyWorldPinTag(
+                    _syncedWorldPinEnabled,
+                    _syncedWorldPin,
+                    _syncedRemoteRoom,
+                    nextCueSeq,
+                    remoteClient.roomStateCuePinTag))
+                {
+                    return false;
+                }
             }
 
             _syncedShowCueSeq = nextCueSeq;

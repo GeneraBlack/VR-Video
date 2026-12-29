@@ -63,7 +63,7 @@ def _make_app(
 
 
 def test_v173_defaults_are_unlimited_with_safety_limiters() -> None:
-    assert SERVER_VERSION == "3.0.6"
+    assert SERVER_VERSION == "3.0.7"
     defaults = ServerSettings()
     assert defaults.communityMaxEntries == 0
     assert defaults.communityBurstLimitPerMinute == 5
@@ -109,7 +109,7 @@ def test_unlimited_community_preserves_over_250_entries_while_protecting_in_worl
     )
     with TestClient(app) as client:
         health = client.get("/api/v1/health").json()
-        assert health["serverVersion"] == "3.0.6"
+        assert health["serverVersion"] == "3.0.7"
         assert health["communityCount"] == 260
         assert health["communityMaxEntries"] == 0
         assert health["communityUnlimited"] is True

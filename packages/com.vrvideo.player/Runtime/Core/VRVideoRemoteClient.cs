@@ -323,10 +323,12 @@ namespace VRVideo
 
         // Additive Audience Reactions (v2.12.0, Protocol v1)
         [HideInInspector] public int roomStateReactionSeq = 0;
+        [HideInInspector] public string roomStateReactionPinTag = "";
         [HideInInspector] public string roomStateLastReactionKind = "";
 
         // Additive Show-Design & Live Program Mixer state (v2.13.0, Protocol v1)
         [HideInInspector] public int roomStateCueSeq = 0;
+        [HideInInspector] public string roomStateCuePinTag = "";
         [HideInInspector] public float roomStateFadeSeconds = 1.5f;
         [HideInInspector] public float roomStateLightIntensity = 1.0f;
         [HideInInspector] public float roomStateLightSpeed = 1.0f;
@@ -1297,8 +1299,10 @@ namespace VRVideo
             roomShutdown = false;
             roomShutdownReason = "";
             roomStateReactionSeq = 0;
+            roomStateReactionPinTag = "";
             roomStateLastReactionKind = "";
             roomStateCueSeq = 0;
+            roomStateCuePinTag = "";
             roomStateFadeSeconds = 1.5f;
             roomStateLightIntensity = 1.0f;
             roomStateLightSpeed = 1.0f;
@@ -3649,9 +3653,11 @@ namespace VRVideo
                 ? VRVideoRules.TrimSyncedTitle(ReadString(root, "maintenanceMessage", ""), 240)
                 : "";
             int reactionSeq = ReadInt(root, "reactionSeq", 0, 0, 2000000000);
+            string reactionPinTag = ReadString(root, "reactionPinTag", "");
             string lastReactionKind = ReadString(root, "lastReactionKind", "").Trim();
 
             int cueSeq = ReadInt(root, "cueSeq", 0, 0, 2000000000);
+            string cuePinTag = ReadString(root, "cuePinTag", "");
             float fadeSeconds = VRVideoRules.ClampFadeSeconds(ReadFloat(root, "fadeSeconds", 1.5f, 0f, 8.0f));
             float lightIntensity = VRVideoRules.ClampLightIntensity(ReadFloat(root, "lightIntensity", 1.0f, 0f, 2.0f));
             float lightSpeed = VRVideoRules.ClampLightSpeed(ReadFloat(root, "lightSpeed", 1.0f, 0.25f, 3.0f));
@@ -3805,8 +3811,10 @@ namespace VRVideo
             roomShutdown = rShutdown;
             roomShutdownReason = rShutdownReason;
             roomStateReactionSeq = reactionSeq;
+            roomStateReactionPinTag = reactionPinTag;
             roomStateLastReactionKind = lastReactionKind;
             roomStateCueSeq = cueSeq;
+            roomStateCuePinTag = cuePinTag;
             roomStateFadeSeconds = fadeSeconds;
             roomStateLightIntensity = lightIntensity;
             roomStateLightSpeed = lightSpeed;
@@ -4110,17 +4118,20 @@ namespace VRVideo
 
             // Audience Reactions (rx)
             int reactionSeq = 0;
+            string reactionPinTag = "";
             string lastReactionKind = "";
             DataToken rxTok;
             if (root.TryGetValue("rx", out rxTok) && rxTok.TokenType == TokenType.DataDictionary)
             {
                 DataDictionary rx = rxTok.DataDictionary;
                 reactionSeq = ReadInt(rx, "s", 0, 0, 2000000000);
+                reactionPinTag = ReadString(rx, "p", "");
                 lastReactionKind = ReadString(rx, "k", "").Trim();
             }
 
             // Show-Design & Mixer (sh)
             int cueSeq = 0;
+            string cuePinTag = "";
             float fadeSeconds = 1.5f;
             float lightIntensity = 1.0f;
             float lightSpeed = 1.0f;
@@ -4140,6 +4151,7 @@ namespace VRVideo
             {
                 DataDictionary sh = shTok.DataDictionary;
                 cueSeq = ReadInt(sh, "s", 0, 0, 2000000000);
+                cuePinTag = ReadString(sh, "p", "");
                 fadeSeconds = VRVideoRules.ClampFadeSeconds(ReadFloat(sh, "f", 1.5f, 0f, 8.0f));
                 lightIntensity = VRVideoRules.ClampLightIntensity(ReadFloat(sh, "li", 1.0f, 0f, 2.0f));
                 lightSpeed = VRVideoRules.ClampLightSpeed(ReadFloat(sh, "ls", 1.0f, 0.25f, 3.0f));
@@ -4290,8 +4302,10 @@ namespace VRVideo
             roomShutdown = rShutdown;
             roomShutdownReason = rShutdownReason;
             roomStateReactionSeq = reactionSeq;
+            roomStateReactionPinTag = reactionPinTag;
             roomStateLastReactionKind = lastReactionKind;
             roomStateCueSeq = cueSeq;
+            roomStateCuePinTag = cuePinTag;
             roomStateFadeSeconds = fadeSeconds;
             roomStateLightIntensity = lightIntensity;
             roomStateLightSpeed = lightSpeed;

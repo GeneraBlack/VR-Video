@@ -195,6 +195,17 @@
             </div>
           </div>
           <div id="pinRequiredNote" class="pin-note hidden" data-i18n="pinRequiredNote">This room requires a 4-8 character PIN from the in-world panel.</div>
+          <div id="stagePinBar" class="stage-pin-bar">
+            <div class="stage-pin-head">
+              <label for="stageRoomPinInput" class="stage-pin-label" data-i18n="stagePinLabel">&#128273; Room / World PIN</label>
+              <span id="stagePinStatusPill" class="pill stage-pin-status hidden"></span>
+            </div>
+            <div class="pin-group stage-pin-group">
+              <input id="stageRoomPinInput" type="password" maxlength="8" placeholder="e.g. 1234" data-i18n-placeholder="roomPinPlaceholder" autocomplete="off" />
+              <button id="stagePinApplyBtn" type="button" class="primary sm" data-i18n="stagePinUnlockBtn">Unlock</button>
+              <button id="stagePinClearBtn" type="button" class="sec sm hidden" aria-label="Clear PIN" data-i18n-aria="stagePinClearAria" title="Clear PIN">&times;</button>
+            </div>
+          </div>
           <div id="pinActionMsg" class="msg hidden" aria-live="polite"></div>
 
           <div id="nowPlayingCard" class="now-playing-card">

@@ -368,5 +368,43 @@ namespace VRVideoCore.Tests
             Assert.Contains("volumeSlider.value = target;", refreshBody);
             Assert.DoesNotMatch(@"[^\x00-\x7F]", uiController);
         }
+
+        [Fact]
+        public void WorldPinProtectionCoversShowDesignReactionsAndBrandingResetBitForBit()
+        {
+            // 1. Cross-language parity for Show-Design & Reaction PIN tags
+            Assert.Equal(VRVideoRules.ComputeRoomPinTag(4, 3, "4821"), VRVideoRules.ComputeShowCuePinTag(4, 3, "4821"));
+            Assert.Equal(VRVideoRules.ComputeRoomPinTag(4, 9, "4821"), VRVideoRules.ComputeReactionPinTag(4, 9, "4821"));
+            Assert.Equal("", VRVideoRules.ComputeShowCuePinTag(4, 3, ""));
+            Assert.Equal("", VRVideoRules.ComputeReactionPinTag(4, 9, "   "));
+
+            // 2. VerifyWorldPinTag allows when disabled, rejects empty/wrong tags when enabled, accepts exact tag
+            Assert.True(VRVideoRules.VerifyWorldPinTag(false, "", 4, 3, ""));
+            Assert.True(VRVideoRules.VerifyWorldPinTag(true, "", 4, 3, ""));
+            Assert.False(VRVideoRules.VerifyWorldPinTag(true, "4821", 4, 3, ""));
+            Assert.False(VRVideoRules.VerifyWorldPinTag(true, "4821", 4, 3, "deadbeef"));
+            Assert.False(VRVideoRules.VerifyWorldPinTag(true, "4821", 4, 4, VRVideoRules.ComputeShowCuePinTag(4, 3, "4821")));
+            Assert.True(VRVideoRules.VerifyWorldPinTag(true, "4821", 4, 3, VRVideoRules.ComputeShowCuePinTag(4, 3, "4821")));
+
+            // 3. Static contracts on VRVideoRemoteClient (V1 + V2) and VRVideoPlayerCore
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string coreDir = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime", "Core");
+            string remoteClient = File.ReadAllText(Path.Combine(coreDir, "VRVideoRemoteClient.cs"));
+            string playerCore = File.ReadAllText(Path.Combine(coreDir, "VRVideoPlayerCore.cs"));
+
+            Assert.Contains("[HideInInspector] public string roomStateCuePinTag = \"\";", remoteClient);
+            Assert.Contains("[HideInInspector] public string roomStateReactionPinTag = \"\";", remoteClient);
+            Assert.Contains("ReadString(root, \"cuePinTag\", \"\")", remoteClient);
+            Assert.Contains("ReadString(root, \"reactionPinTag\", \"\")", remoteClient);
+            Assert.Contains("cuePinTag = ReadString(sh, \"p\", \"\");", remoteClient);
+            Assert.Contains("reactionPinTag = ReadString(rx, \"p\", \"\");", remoteClient);
+
+            Assert.Contains("remoteClient.roomStateBrandingSeq > 0 || nextBrandingMode != VRVideoRules.BRANDING_GLOBAL || hasCustomTheme", playerCore);
+            Assert.Contains("remoteClient.roomStateReactionPinTag", playerCore);
+            Assert.Contains("remoteClient.roomStateCuePinTag", playerCore);
+            Assert.Contains("VRVideoRules.VerifyWorldPinTag(", playerCore);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", remoteClient);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", playerCore);
+        }
     }
 }

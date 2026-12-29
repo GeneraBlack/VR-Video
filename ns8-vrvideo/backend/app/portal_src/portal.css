@@ -1314,6 +1314,50 @@ select.dsp-select {
   background: rgba(251, 191, 36, 0.10);
   border: 1px solid rgba(251, 191, 36, 0.28);
 }
+.stage-pin-bar {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border);
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+.stage-pin-bar.is-required {
+  background: rgba(251, 191, 36, 0.11);
+  border-color: rgba(251, 191, 36, 0.52);
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.18);
+}
+.stage-pin-bar.is-active {
+  background: rgba(16, 185, 129, 0.10);
+  border-color: rgba(52, 211, 153, 0.45);
+}
+.stage-pin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.stage-pin-label {
+  margin: 0 !important;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.stage-pin-bar.is-required .stage-pin-label { color: #fde68a; }
+.stage-pin-bar.is-active .stage-pin-label { color: #6ee7b7; }
+.stage-pin-group input { min-height: 36px; padding: 6px 10px; font-size: 0.86rem; }
+.stage-pin-group button { min-height: 36px; padding: 6px 11px; }
+.stage-pin-status.is-required {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+.stage-pin-status.is-active {
+  background: rgba(16, 185, 129, 0.20);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
 .maintenance-banner {
   padding: 11px 14px;
   margin-bottom: 12px;

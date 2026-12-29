@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.7] - 2026-12-29
+- **End-to-End Room PIN & In-World World PIN Enforcement (`ns8-vrvideo`, Web Remote, `VRVideoRules.cs`, `VRVideoRemoteClient.cs`, `VRVideoPlayerCore.cs`):**
+  - Fixes In-World **World PIN** signing in `ns8-vrvideo/backend/app/rooms.py`: `set_room_display_controls()`, `apply_transport_command()`, `advance_queue()`, `set_room_moderation()`, `clear_room_moderation()`, and all branding mutations now hash `(pin or "").strip() or room.pin` instead of `room.pin` so World PIN tags match bit-for-bit even when no server-side PIN is stored (`room.pin == ""`), and `set_pin()` recomputes all active subsystem tags cleanly.
+  - Adds additive `cuePinTag` (v2: `sh.p`) and `reactionPinTag` (v2: `rx.p`) across `rooms.py`, `v2_stream.py`, `room_state.schema.json`, `VRVideoRules.cs` (`ComputeShowCuePinTag`, `ComputeReactionPinTag`, `VerifyWorldPinTag`), `VRVideoRemoteClient.cs` (v1 & v2), and `VRVideoPlayerCore.cs` so In-World **World PIN** genuinely protects **Show-Design** (Blackout, Curtain, Brightness, Lights, Ducking, Countdown), **Audience Reactions**, and **Branding Resets** (`brandingSeq > 0`).
+  - Enforces Server Room PIN on `/react` and `/items/{seq}/vote` in private PIN-locked rooms (`hostOnlyControl == False`), and standardizes PIN extraction (`body`, `query`, `X-VRVideo-Room-Pin`, `X-Room-Pin`) across every room endpoint in `main.py`.
+  - Upgrades Web Remote Stage UX (`portal_body.html`, `portal.css`, `01_i18n_core.js`–`05_host_studio.js`) with an inline `#stagePinBar` (Room / World PIN input + status badge + clear button) directly on Queue & Stage, fixes `renderRoomQueue()` wiping World PIN on SSE ticks, gates all Stage/Queue/Reaction controls when `roomPinProtected` is active, and clears all PIN inputs cleanly on Host Lockout or room switches.
+
 ## [3.0.6] - 2026-12-29
 - **WelcomeArch Tilted Header Marquee & 1:1 Branding Studio Banner Scaling (`VRVideo_EventBrand_WelcomeArch.prefab`, `VRVideoSetupWindow.cs`, `VRVideoVenueThemeDriver.cs`):**
   - Resizes `BannerMesh_ArchHeader` in-place from `4.40m x 0.60m` (`7.33:1`) to an exact **`1.40m x 0.70m` (`2.00:1`)** aspect matching the `2048x1024` Branding Atlas Banner slot 1:1 (`+36%` larger crisp banner area, zero artificial blur flanks) so Web-Remote Branding Studio `fit`, `zoom`, `offset`, and `padding` transforms render faithfully without distortion.

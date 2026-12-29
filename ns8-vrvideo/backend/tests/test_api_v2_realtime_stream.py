@@ -244,8 +244,10 @@ def test_compact_v2_world_payload_exact_schema_and_zero_bloat() -> None:
         "roomShutdown": False,
         "roomShutdownReason": "",
         "reactionSeq": 8,
+        "reactionPinTag": "rtag",
         "lastReactionKind": "fire",
         "cueSeq": 15,
+        "cuePinTag": "ctag",
         "fadeSeconds": 0.75,
         "lightIntensity": 1.4,
         "lightSpeed": 1.8,
@@ -314,10 +316,12 @@ def test_compact_v2_world_payload_exact_schema_and_zero_bloat() -> None:
     assert set(compact["md"].keys()) == {
         "s", "p", "mm", "hs", "sp", "cb", "pl", "gc", "st", "vp", "bl", "as", "bs", "bt", "sh", "sr",
     }
-    assert set(compact["rx"].keys()) == {"s", "k"}
+    assert set(compact["rx"].keys()) == {"s", "k", "p"}
     assert set(compact["sh"].keys()) == {
-        "s", "f", "li", "ls", "bpm", "fm", "bo", "cu", "sb", "dk", "ct", "cuu", "ns", "mx",
+        "s", "p", "f", "li", "ls", "bpm", "fm", "bo", "cu", "sb", "dk", "ct", "cuu", "ns", "mx",
     }
+    assert compact["rx"]["p"] == "rtag"
+    assert compact["sh"]["p"] == "ctag"
     assert set(compact["tr"].keys()) == {"s", "pa", "pos", "at", "ss", "vol", "p"}
     assert len(compact["q"]) == 1
     assert set(compact["q"][0].keys()) == {

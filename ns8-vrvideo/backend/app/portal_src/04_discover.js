@@ -210,8 +210,10 @@ function sendToRoom(entry, triggerBtn, feedbackEl, playNow, opts) {
     .then(readJsonSafe)
     .then(function (res) {
       if (res.status >= 200 && res.status < 300) {
-        if (roomPinProtected && payload.pin && payload.pin.length >= 4) {
+        if (payload.pin && payload.pin.length >= 4) {
           activeRoomPin = payload.pin;
+          if (stageRoomPinInput && !stageRoomPinInput.value) stageRoomPinInput.value = payload.pin;
+          if (typeof updateStagePinBarUi === "function") updateStagePinBarUi();
         }
         clearNode(outEl);
         outEl.className = "msg ok";
@@ -307,10 +309,15 @@ function sendToRoom(entry, triggerBtn, feedbackEl, playNow, opts) {
         restoreTriggerBtn();
         clearNode(outEl);
         outEl.className = "msg err";
-        outEl.textContent = extractErrorMsg(
+        var sendErrMsg = extractErrorMsg(
           res.body,
           t("errSendRoomFallback", { room: rLabel, status: res.status })
         );
+        outEl.textContent = sendErrMsg;
+        showPortalToast(sendErrMsg, { kind: "err" });
+        if (res.status === 403 && roomPinProtected && stageRoomPinInput && typeof stageRoomPinInput.focus === "function") {
+          stageRoomPinInput.focus();
+        }
       }
     })
     .catch(function () {

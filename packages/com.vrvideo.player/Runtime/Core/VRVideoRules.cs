@@ -3067,6 +3067,47 @@ namespace VRVideo
         }
 
         /// <summary>
+        /// Computes the non-reversible 8-char hex room PIN verification tag for Web-Remote
+        /// Show-Design cue updates (matches NS8 backend compute_room_pin_tag bit-for-bit).
+        /// </summary>
+        public static string ComputeShowCuePinTag(int roomId, int cueSeq, string pin)
+        {
+            return ComputeRoomPinTag(roomId, cueSeq, pin);
+        }
+
+        /// <summary>
+        /// Computes the non-reversible 8-char hex room PIN verification tag for Web-Remote
+        /// audience reactions (matches NS8 backend compute_room_pin_tag bit-for-bit).
+        /// </summary>
+        public static string ComputeReactionPinTag(int roomId, int reactionSeq, string pin)
+        {
+            return ComputeRoomPinTag(roomId, reactionSeq, pin);
+        }
+
+        /// <summary>
+        /// Evaluates whether an incoming room subsystem update passes optional In-World PIN Lock.
+        /// Returns true when World PIN Lock is disabled, or when actualTag matches expected tag.
+        /// </summary>
+        public static bool VerifyWorldPinTag(
+            bool worldPinEnabled,
+            string worldPin,
+            int roomId,
+            int seq,
+            string actualTag)
+        {
+            if (!worldPinEnabled || string.IsNullOrEmpty(worldPin))
+            {
+                return true;
+            }
+            if (string.IsNullOrEmpty(actualTag))
+            {
+                return false;
+            }
+            string expectedTag = ComputeRoomPinTag(roomId, seq, worldPin);
+            return !string.IsNullOrEmpty(expectedTag) && actualTag == expectedTag;
+        }
+
+        /// <summary>
         /// Sanitizes a remote transport master volume override from state.json.
         /// Returns -1f for inherit/unset (negative, NaN, or Infinity), otherwise clamps to [0f, 1f].
         /// </summary>

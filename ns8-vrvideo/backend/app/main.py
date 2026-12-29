@@ -438,6 +438,7 @@ class RoomReactionRequest(BaseModel):
     kind: str = Field(min_length=1, max_length=24)
     by: str = Field(default="", max_length=40)
     senderName: str = Field(default="", max_length=40)
+    pin: str = Field(default="", max_length=16)
 
 
 class RoomMixerRequest(BaseModel):
@@ -501,7 +502,7 @@ class ModerationUpdateRequest(BaseModel):
     reason: str | None = None
 
 
-_PWA_SERVICE_WORKER_JS = """/* VR-Video v3.0.6 Offline Shell Service Worker */
+_PWA_SERVICE_WORKER_JS = """/* VR-Video v3.0.7 Offline Shell Service Worker */
 const CACHE_NAME = 'vrvideo-shell-v2132';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/static/icon-192.png', '/static/icon-512.png'];
 
@@ -7091,6 +7092,27 @@ def create_app(
             details={"roomShutdown": True, "roomShutdownReason": reason},
         )
 
+    def _extract_room_pin(request: Request, raw_pin: str = "") -> str:
+        return (
+            (raw_pin or "").strip()
+            or (request.headers.get("x-vrvideo-room-pin") or "").strip()
+            or (request.headers.get("x-room-pin") or "").strip()
+        )
+
+    async def _extract_delete_pin(request: Request, query_pin: str = "") -> str:
+        eff = _extract_room_pin(request, query_pin)
+        if eff:
+            return eff
+        raw = await request.body()
+        if raw and raw.strip():
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and isinstance(parsed.get("pin"), str):
+                    return parsed["pin"].strip()
+            except ValueError:
+                pass
+        return ""
+
     def _compute_world_state_fp(room_id: int, st: dict[str, Any]) -> tuple[Any, ...]:
         """Fingerprint of fields actually consumed by VRChat worlds (excludes browser activeListeners)."""
         meta_revs = st.get("metaRevs") or {}
@@ -7106,6 +7128,7 @@ def create_app(
                 it.get("pitchSemitones"),
                 it.get("playbackSpeed"),
                 it.get("vocalReduce"),
+                it.get("pinTag"),
             )
             for it in items
             if isinstance(it, dict)
@@ -7122,6 +7145,7 @@ def create_app(
             st.get("brandingLayout"),
             st.get("brandingVersion"),
             st.get("brandingSeq"),
+            st.get("brandingPinTag"),
             st.get("venueMode"),
             st.get("brandColorA"),
             st.get("brandColorB"),
@@ -7132,13 +7156,18 @@ def create_app(
             st.get("brandingExtrasPacked"),
             st.get("brandDropSeq"),
             st.get("displaySeq"),
+            st.get("displayPinTag"),
             st.get("moderationSeq"),
+            st.get("moderationPinTag"),
             st.get("roomBroadcastSeq"),
             st.get("roomShutdown"),
             st.get("roomShutdownReason"),
             st.get("reactionSeq"),
+            st.get("reactionPinTag"),
             st.get("cueSeq"),
+            st.get("cuePinTag"),
             st.get("transportSeq"),
+            st.get("transportPinTag"),
             st.get("transportPaused"),
             st.get("transportPositionSec"),
             st.get("transportUpdatedAtUnix"),
@@ -7272,8 +7301,14 @@ def create_app(
             state.get("activeItemSeq"),
             state.get("latestReactionSeq"),
             state.get("reactionSeq"),
+            state.get("reactionPinTag"),
             state.get("cueSeq"),
+            state.get("cuePinTag"),
             state.get("transportSeq"),
+            state.get("transportPinTag"),
+            state.get("displayPinTag"),
+            state.get("moderationPinTag"),
+            state.get("brandingPinTag"),
             state.get("transportPaused"),
             state.get("transportPositionSec"),
             state.get("transportUpdatedAtUnix"),
@@ -7485,12 +7520,13 @@ def create_app(
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
 
-        pin_ok = runtime.room_manager.verify_pin(room, body.pin)
+        eff_pin = _extract_room_pin(request, body.pin)
+        pin_ok = runtime.room_manager.verify_pin(room, eff_pin)
         if not pin_ok:
             if not runtime.room_manager.is_host_only_control(room):
                 runtime.room_pin_fail_limiter.record(client_ip)
                 return _error_response(403, "INVALID_URL", "Invalid room PIN.")
-            if body.pin.strip():
+            if eff_pin:
                 runtime.room_pin_fail_limiter.record(client_ip)
             if body.playNow:
                 return _error_response(
@@ -7714,7 +7750,7 @@ def create_app(
                 media_type=detected_type,
                 preferred_backend=preferred_backend,
                 submitted_by=body.submittedBy,
-                pin=body.pin,
+                pin=eff_pin,
                 thumbnail_url=validated_thumb,
                 has_subtitles=enq_has_subs,
                 play_now=body.playNow,
@@ -7804,11 +7840,12 @@ def create_app(
         client_ip = _get_client_ip(request)
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        eff_pin = _extract_room_pin(request, body.pin)
         try:
             has_pin = runtime.room_manager.has_pin(room)
             pin_ok = runtime.room_manager.verify_room_pin(
                 room,
-                body.pin,
+                eff_pin,
                 require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
             )
         except RoomNotFoundError as exc:
@@ -7855,22 +7892,30 @@ def create_app(
             )
 
         client_ip = _get_client_ip(request)
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
         client_key = runtime.make_client_key(client_ip)
         if runtime.reaction_ip_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many reactions from this IP. Please slow down.")
         if runtime.reaction_client_limiter.is_limited(client_key):
             return _error_response(429, "RATE_LIMITED", "Reaction cooldown active. Please wait a moment.")
 
+        eff_pin = _extract_room_pin(request, body.pin)
         sender = body.by or body.senderName
         try:
             res = runtime.room_manager.add_reaction(
                 room,
                 clean_kind,
                 sender_name=sender,
+                pin=eff_pin,
                 global_enabled=runtime.settings.enableAudienceReactions,
             )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
         except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
 
@@ -8015,11 +8060,12 @@ def create_app(
         client_ip = _get_client_ip(request)
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        eff_pin = await _extract_delete_pin(request, pin)
         try:
             removed = runtime.room_manager.remove_item(
                 room,
                 seq,
-                pin=pin,
+                pin=eff_pin,
                 require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
             )
         except RoomNotFoundError as exc:
@@ -8059,12 +8105,13 @@ def create_app(
             return _error_response(429, "RATE_LIMITED", "Room queue rate limit exceeded. Please retry shortly.")
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        eff_pin = _extract_room_pin(request, body.pin)
         try:
             moved = runtime.room_manager.move_item(
                 room,
                 seq,
                 body.direction,
-                pin=body.pin,
+                pin=eff_pin,
                 require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
             )
         except RoomNotFoundError as exc:
@@ -8175,12 +8222,25 @@ def create_app(
         client_ip = _get_client_ip(request)
         if not runtime.room_enqueue_limiter.allow(client_ip):
             return _error_response(429, "RATE_LIMITED", "Room vote rate limit exceeded. Please retry shortly.")
+        if runtime.room_pin_fail_limiter.is_limited(client_ip):
+            return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        eff_pin = _extract_room_pin(request, body.pin)
         client_key = runtime.make_client_key(client_ip)
         runtime.sync_room_auto_dj_defaults()
         try:
-            result = runtime.room_manager.toggle_item_vote(room, seq, client_key, int(body.vote))
+            result = runtime.room_manager.toggle_item_vote(
+                room,
+                seq,
+                client_key,
+                int(body.vote),
+                pin=eff_pin,
+            )
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
+        except RoomPinError as exc:
+            if exc.status_code == 403 and runtime.room_manager.has_pin(room):
+                runtime.room_pin_fail_limiter.record(client_ip)
+            return _error_response(exc.status_code, "INVALID_URL", str(exc))
         except (RoomError, BrandingAtlasError) as exc:
             return _error_response(exc.status_code, "INVALID_URL", str(exc))
         if result is None:
@@ -8241,6 +8301,7 @@ def create_app(
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
 
+        eff_pin = _extract_room_pin(request, body.pin)
         require_host_pin = bool(runtime.settings.requirePinForHostControls)
         require_branding_pin = bool(runtime.settings.roomBrandingRequirePin or require_host_pin)
         try:
@@ -8278,7 +8339,7 @@ def create_app(
             if body.brandingMode is not None or has_theme_fields:
                 runtime.room_manager.check_branding_pin(
                     room,
-                    body.pin,
+                    eff_pin,
                     require_pin=require_branding_pin,
                 )
             if body.brandingMode == "custom" and not prev_state.get("hasRoomBranding"):
@@ -8299,21 +8360,21 @@ def create_app(
                     repeat_queue=body.repeatQueue,
                     discord_notify_now_playing=body.discordNotifyNowPlaying,
                     vote_skip_threshold=body.voteSkipThreshold,
-                    pin=body.pin,
+                    pin=eff_pin,
                     require_pin_for_host_controls=require_host_pin,
                 )
             if body.label is not None:
                 runtime.room_manager.set_room_label(
                     room,
                     body.label,
-                    pin=body.pin,
+                    pin=eff_pin,
                     require_pin_for_host_controls=require_host_pin,
                 )
             if body.brandingMode is not None:
                 runtime.room_manager.set_room_branding_mode(
                     room,
                     body.brandingMode,
-                    pin=body.pin,
+                    pin=eff_pin,
                     clear_image=False,
                     require_pin=require_branding_pin,
                 )
@@ -8327,7 +8388,7 @@ def create_app(
                     event_title=body.eventTitle,
                     event_ticker=body.eventTicker,
                     branding_studio=body.brandingStudio,
-                    pin=body.pin,
+                    pin=eff_pin,
                     require_pin=require_branding_pin,
                     bump_branding_seq=(body.brandingMode is None),
                 )
@@ -8358,7 +8419,7 @@ def create_app(
                     stereo_mode=body.stereoMode,
                     aspect_mode=body.aspectMode,
                     ambilight_preset=body.ambilightPreset,
-                    pin=body.pin,
+                    pin=eff_pin,
                     require_pin_for_host_controls=require_host_pin,
                 )
             if (
@@ -8371,7 +8432,7 @@ def create_app(
                 # Validate room ID and PIN even on empty meta payload
                 runtime.room_manager.configure_room_policy(
                     room,
-                    pin=body.pin,
+                    pin=eff_pin,
                     require_pin_for_host_controls=require_host_pin,
                 )
         except RoomNotFoundError as exc:
@@ -8518,13 +8579,6 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
-    def _extract_room_pin(request: Request, raw_pin: str = "") -> str:
-        return (
-            (raw_pin or "").strip()
-            or (request.headers.get("x-vrvideo-room-pin") or "").strip()
-            or (request.headers.get("x-room-pin") or "").strip()
-        )
-
     def _verify_room_host_pin_or_error(
         room: int,
         request: Request,
@@ -8611,20 +8665,6 @@ def create_app(
             content={"ok": True, **show_res, "state": state},
             headers={"Cache-Control": "no-store"},
         )
-
-    async def _extract_delete_pin(request: Request, query_pin: str = "") -> str:
-        eff = _extract_room_pin(request, query_pin)
-        if eff:
-            return eff
-        raw = await request.body()
-        if raw and raw.strip():
-            try:
-                parsed = json.loads(raw)
-                if isinstance(parsed, dict) and isinstance(parsed.get("pin"), str):
-                    return parsed["pin"].strip()
-            except ValueError:
-                pass
-        return ""
 
     @app.post("/api/v1/rooms/{room}/transport")
     async def apply_room_transport(room: int, body: RoomTransportRequest, request: Request) -> JSONResponse:
@@ -9414,6 +9454,7 @@ def create_app(
         vip_arg = body.roomVipAutoApprove if body.roomVipAutoApprove is not None else body.roomVipNames
         blocked_arg = body.roomBlockedUsers if body.roomBlockedUsers is not None else body.roomBlockedNames
 
+        eff_pin = _extract_room_pin(request, body.pin)
         try:
             res = runtime.room_manager.set_room_moderation(
                 room,
@@ -9426,7 +9467,7 @@ def create_app(
                 room_vip_auto_approve=vip_arg,
                 room_blocked_users=blocked_arg,
                 broadcast_text=body.broadcastText,
-                pin=body.pin,
+                pin=eff_pin,
                 require_pin_for_host_controls=runtime.settings.requirePinForHostControls,
             )
         except RoomNotFoundError as exc:
@@ -9461,7 +9502,7 @@ def create_app(
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
 
-        eff_pin = (pin or "").strip() or (request.headers.get("x-room-pin") or "").strip()
+        eff_pin = _extract_room_pin(request, pin)
         raw_body = await request.body()
         if raw_body and raw_body.strip():
             try:
@@ -9590,13 +9631,14 @@ def create_app(
                 "Room branding upload rate limit exceeded. Please try again later.",
             )
 
+        eff_pin = _extract_room_pin(request, body.pin)
         require_branding_pin = bool(
             runtime.settings.roomBrandingRequirePin or runtime.settings.requirePinForHostControls
         )
         try:
             runtime.room_manager.check_branding_pin(
                 room,
-                body.pin,
+                eff_pin,
                 require_pin=require_branding_pin,
             )
         except RoomNotFoundError as exc:
@@ -9636,7 +9678,7 @@ def create_app(
                 event_title=body.eventTitle,
                 event_ticker=body.eventTicker,
                 branding_studio=body.brandingStudio,
-                pin=body.pin,
+                pin=eff_pin,
                 require_pin=require_branding_pin,
             )
             atlas_bytes = await asyncio.to_thread(
@@ -9663,7 +9705,7 @@ def create_app(
                 event_ticker=body.eventTicker,
                 branding_studio=body.brandingStudio,
                 compose_fn=lambda **_kw: atlas_bytes,
-                pin=body.pin,
+                pin=eff_pin,
                 require_pin=require_branding_pin,
             )
         except RoomNotFoundError as exc:
@@ -10161,13 +10203,14 @@ def create_app(
                 "Room branding upload rate limit exceeded. Please try again later.",
             )
 
+        eff_pin = _extract_room_pin(request, body.pin)
         require_branding_pin = bool(
             runtime.settings.roomBrandingRequirePin or runtime.settings.requirePinForHostControls
         )
         try:
             runtime.room_manager.check_branding_pin(
                 room,
-                body.pin,
+                eff_pin,
                 require_pin=require_branding_pin,
             )
         except RoomNotFoundError as exc:
@@ -10192,7 +10235,7 @@ def create_app(
             res = runtime.room_manager.set_room_branding_image(
                 room,
                 jpeg_bytes,
-                pin=body.pin,
+                pin=eff_pin,
                 require_pin=require_branding_pin,
             )
         except RoomNotFoundError as exc:
@@ -10255,8 +10298,7 @@ def create_app(
         body_pin_raw = body_data.get("pin")
         if body_pin_raw is not None and not isinstance(body_pin_raw, str):
             return _error_response(400, "INVALID_URL", "Invalid room PIN parameter.")
-        header_pin = (request.headers.get("x-room-pin") or "").strip()
-        eff_pin = (pin or "").strip() or header_pin or (body_pin_raw or "").strip()
+        eff_pin = _extract_room_pin(request, pin) or (body_pin_raw or "").strip()
         if len(eff_pin) > 16:
             return _error_response(400, "INVALID_URL", "Invalid room PIN parameter.")
 
@@ -11647,8 +11689,9 @@ def create_app(
         client_ip = _get_client_ip(request)
         if runtime.room_pin_fail_limiter.is_limited(client_ip):
             return _error_response(429, "RATE_LIMITED", "Too many failed room PIN attempts. Try again later.")
+        eff_current_pin = _extract_room_pin(request, body.currentPin)
         try:
-            active = runtime.room_manager.set_pin(room, body.pin, current_pin=body.currentPin)
+            active = runtime.room_manager.set_pin(room, body.pin, current_pin=eff_current_pin)
         except RoomNotFoundError as exc:
             return _error_response(404, "SLOT_NOT_FOUND", str(exc))
         except RoomPinError as exc:

@@ -136,6 +136,18 @@
       "type": "string",
       "maxLength": 32
     },
+    "cuePinTag": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "reactionPinTag": {
+      "type": "string",
+      "maxLength": 32
+    },
+    "transportPinTag": {
+      "type": "string",
+      "maxLength": 32
+    },
     "moderationSeq": {
       "type": "integer",
       "minimum": 0

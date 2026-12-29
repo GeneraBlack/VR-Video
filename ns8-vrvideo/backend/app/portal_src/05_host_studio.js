@@ -38,11 +38,15 @@ function submitHostUnlock(pinValue) {
         if (cleanPin) {
           activeRoomPin = cleanPin;
           if (roomPin) roomPin.value = cleanPin;
+          if (stageRoomPinInput) stageRoomPinInput.value = cleanPin;
         }
         setHostGateMessage("ok", t("hostUnlockedOk"));
         updateHostGateUi();
         updateDspLockUi();
+        updateStagePinBarUi();
         updateQueueActionLockState();
+        if (typeof renderNowPlayingStage === "function") renderNowPlayingStage(lastRoomStateData);
+        if (typeof renderReactionsState === "function") renderReactionsState();
         renderRoomBrandingState();
         renderRoomDisplayControls();
         renderRoomModerationControls();
@@ -107,6 +111,7 @@ if (hostGateSetPinBtn && hostGateNewPinInput) {
           roomPinProtected = Boolean(res.body && res.body.pinProtected);
           activeRoomPin = desired;
           if (roomPin) roomPin.value = desired;
+          if (stageRoomPinInput) stageRoomPinInput.value = desired;
           submitHostUnlock(desired);
         } else {
           setHostGateMessage("err", extractErrorMsg(res.body, t("errHostUnlockFallback", { status: res.status })));
@@ -120,9 +125,7 @@ if (hostGateSetPinBtn && hostGateNewPinInput) {
 }
 if (hostLockOutBtn) {
   hostLockOutBtn.addEventListener("click", function () {
-    hostUnlocked = false;
-    updateHostGateUi();
-    updateDspLockUi();
+    clearActivePinSession();
     if (typeof stopMixerPreviewPolling === "function") stopMixerPreviewPolling();
     if (typeof stopMixerPfl === "function") stopMixerPfl(true);
     if (typeof stopStageMonitorTicker === "function") stopStageMonitorTicker();
@@ -218,11 +221,16 @@ function submitRoomPin() {
         var isActive = Boolean(res.body && res.body.pinProtected);
         roomPinProtected = isActive;
         activeRoomPin = isActive ? desiredPin : "";
+        if (stageRoomPinInput) stageRoomPinInput.value = isActive ? desiredPin : "";
         pinActionMsg.className = "msg ok";
         pinActionMsg.textContent = isActive
           ? t("pinActive")
           : t("pinRemoved");
         pinRequiredNote.classList.toggle("hidden", !isActive);
+        updateStagePinBarUi();
+        updateQueueActionLockState();
+        if (typeof renderNowPlayingStage === "function") renderNowPlayingStage(lastRoomStateData);
+        if (typeof renderReactionsState === "function") renderReactionsState();
         renderRoomBrandingState();
         renderRoomDisplayControls();
         renderRoomModerationControls();

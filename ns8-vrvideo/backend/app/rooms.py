@@ -431,6 +431,7 @@ class RoomMoveItemRequest(BaseModel):
 
 class RoomVoteRequest(BaseModel):
     vote: Literal[0, 1]
+    pin: str = Field(default="", max_length=16)
 
 
 class RoomModerationRequest(BaseModel):
@@ -663,10 +664,12 @@ class _RoomChannel:
     reactions_enabled: bool = True
     guest_dsp_allowed: bool = True
     reaction_seq: int = 0
+    reaction_pin_tag: str = ""
     last_reaction_kind: str = ""
     last_reaction_by: str = ""
     last_reaction_at: str = ""
     cue_seq: int = 0
+    cue_pin_tag: str = ""
     active_cue_name: str = ""
     fade_seconds: float = 1.5
     light_intensity: float = 1.0
@@ -1169,10 +1172,12 @@ class RoomManager:
         room.reactions_enabled = True
         room.guest_dsp_allowed = True
         room.reaction_seq = 0
+        room.reaction_pin_tag = ""
         room.last_reaction_kind = ""
         room.last_reaction_by = ""
         room.last_reaction_at = ""
         room.cue_seq = 0
+        room.cue_pin_tag = ""
         room.active_cue_name = ""
         room.fade_seconds = 1.5
         room.light_intensity = 1.0
@@ -1436,7 +1441,7 @@ class RoomManager:
         room.branding_mode = "custom"
         room.branding_version = hashlib.sha256(data).hexdigest()[:16]
         room.branding_seq += 1
-        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, pin)
+        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, (pin or "").strip() or room.pin)
         self._branding_lru[rid] = new_size
         self._branding_lru.move_to_end(rid)
         self._branding_cache_bytes += new_size
@@ -1614,7 +1619,7 @@ class RoomManager:
         room.branding_mode = "custom"
         room.branding_version = hashlib.sha256(atlas_bytes).hexdigest()[:16]
         room.branding_seq += 1
-        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, pin)
+        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, (pin or "").strip() or room.pin)
         room.venue_mode = next_venue_mode
         room.brand_color_a = next_color_a
         room.brand_color_b = next_color_b
@@ -1746,7 +1751,7 @@ class RoomManager:
 
         if bump_branding_seq:
             room.branding_seq += 1
-            room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, pin)
+            room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, (pin or "").strip() or room.pin)
 
         room.revision += 1
         room.updated_at = utc_now_iso()
@@ -1836,7 +1841,7 @@ class RoomManager:
 
         room.branding_mode = mode
         room.branding_seq += 1
-        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, pin)
+        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, (pin or "").strip() or room.pin)
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
@@ -1923,7 +1928,7 @@ class RoomManager:
         room.branding_extras_packed = extras_packed
         room.brand_drop_seq += 1
         room.branding_seq += 1
-        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, pin)
+        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, (pin or "").strip() or room.pin)
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
@@ -2090,7 +2095,7 @@ class RoomManager:
         room.branding_jingle_media_type = jingle_mt
         room.branding_stinger_hash = ""
         room.branding_seq += 1
-        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, pin)
+        room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, (pin or "").strip() or room.pin)
 
         self._branding_lru[rid] = total_size
         self._branding_lru.move_to_end(rid)
@@ -2146,12 +2151,18 @@ class RoomManager:
         room.pin = cleaned
         if not room.pin:
             room.host_only_control = False
+        if room.branding_seq > 0:
+            room.branding_pin_tag = compute_room_pin_tag(rid, room.branding_seq, room.pin)
         if room.display_seq > 0:
             room.display_pin_tag = compute_room_pin_tag(rid, room.display_seq, room.pin)
         if room.moderation_seq > 0:
             room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
         if room.transport_seq > 0:
             room.transport_pin_tag = compute_room_pin_tag(rid, room.transport_seq, room.pin)
+        if room.cue_seq > 0:
+            room.cue_pin_tag = compute_room_pin_tag(rid, room.cue_seq, room.pin)
+        if room.reaction_seq > 0:
+            room.reaction_pin_tag = compute_room_pin_tag(rid, room.reaction_seq, room.pin)
         now = self._clock()
         room.last_activity_mono = now
         room.has_activity = self._compute_has_activity(room)
@@ -2449,7 +2460,7 @@ class RoomManager:
 
         if changed:
             room.display_seq += 1
-            room.display_pin_tag = compute_room_pin_tag(rid, room.display_seq, room.pin)
+            room.display_pin_tag = compute_room_pin_tag(rid, room.display_seq, (pin or "").strip() or room.pin)
             room.revision += 1
             room.updated_at = utc_now_iso()
 
@@ -2620,6 +2631,7 @@ class RoomManager:
             room.cues = self._sanitize_cue_list(cues)
 
         room.cue_seq += 1
+        room.cue_pin_tag = compute_room_pin_tag(rid, room.cue_seq, (pin or "").strip() or room.pin)
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
@@ -2627,6 +2639,7 @@ class RoomManager:
         return {
             "room": rid,
             "cueSeq": room.cue_seq,
+            "cuePinTag": room.cue_pin_tag,
             "activeCueName": room.active_cue_name,
             "fadeSeconds": room.fade_seconds,
             "lightIntensity": room.light_intensity,
@@ -2742,7 +2755,7 @@ class RoomManager:
             self._reset_track_transport(room)
 
         room.transport_seq += 1
-        room.transport_pin_tag = compute_room_pin_tag(rid, room.transport_seq, room.pin)
+        room.transport_pin_tag = compute_room_pin_tag(rid, room.transport_seq, (pin or "").strip() or room.pin)
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
@@ -2974,7 +2987,7 @@ class RoomManager:
             dyn_slot = self._allocate_dyn_slot()
             now_mono = self._clock()
             now_iso = utc_now_iso()
-            pin_tag = compute_room_pin_tag(rid, seq, room.pin)
+            pin_tag = compute_room_pin_tag(rid, seq, (pin or "").strip() or room.pin)
 
             requeued = RoomMediaTarget(
                 room=rid,
@@ -3318,12 +3331,17 @@ class RoomManager:
         seq: int,
         client_key: str,
         vote: int,
+        *,
+        pin: str = "",
     ) -> dict[str, Any] | None:
         """Toggle a per-client RAM-only upvote (vote=1 add, vote=0 remove) and re-sort upcoming items."""
         rid = self.validate_room_id(room_id)
         room = self._rooms[rid]
         self._check_expiry(room)
         self._ensure_not_shutdown(room)
+        if room.pin and not room.host_only_control:
+            if not hmac.compare_digest((pin or "").strip(), room.pin):
+                raise RoomPinError("Invalid room PIN.", status_code=403)
         if isinstance(vote, bool) or vote not in (0, 1):
             raise RoomError("Vote must be 1 (upvote) or 0 (remove vote).", status_code=400)
 
@@ -3765,7 +3783,7 @@ class RoomManager:
                 room.room_broadcast_seq += 1
 
         room.moderation_seq += 1
-        room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
+        room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, (pin or "").strip() or room.pin)
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
@@ -3809,7 +3827,7 @@ class RoomManager:
 
         self._reset_room_moderation(room, keep_admin=True)
         room.moderation_seq += 1
-        room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, room.pin)
+        room.moderation_pin_tag = compute_room_pin_tag(rid, room.moderation_seq, (pin or "").strip() or room.pin)
         room.revision += 1
         room.updated_at = utc_now_iso()
         room.last_activity_mono = self._clock()
@@ -4234,6 +4252,7 @@ class RoomManager:
         kind: str,
         sender_name: str = "",
         *,
+        pin: str = "",
         global_enabled: bool = True,
     ) -> dict[str, Any]:
         """Record an allowlisted audience reaction on a room and bump reactionSeq."""
@@ -4241,6 +4260,10 @@ class RoomManager:
         room = self._rooms[rid]
         self._check_expiry(room)
         self._ensure_not_shutdown(room)
+
+        if room.pin and not room.host_only_control:
+            if not hmac.compare_digest((pin or "").strip(), room.pin):
+                raise RoomPinError("Invalid room PIN.", status_code=403)
 
         if not global_enabled or not room.reactions_enabled:
             raise RoomError("Audience reactions are disabled in this room.", status_code=403)
@@ -4255,6 +4278,7 @@ class RoomManager:
         clean_by = sanitize_text(sender_name, 40)
         now_iso = utc_now_iso()
         room.reaction_seq += 1
+        room.reaction_pin_tag = compute_room_pin_tag(rid, room.reaction_seq, (pin or "").strip() or room.pin)
         room.last_reaction_kind = clean_kind
         room.last_reaction_by = clean_by
         room.last_reaction_at = now_iso
@@ -4266,6 +4290,7 @@ class RoomManager:
             "ok": True,
             "room": rid,
             "reactionSeq": room.reaction_seq,
+            "reactionPinTag": room.reaction_pin_tag,
             "kind": room.last_reaction_kind,
             "by": room.last_reaction_by,
             "at": room.last_reaction_at,
@@ -4827,9 +4852,11 @@ class RoomManager:
             "reactionsEnabled": bool(global_reactions_enabled and room.reactions_enabled),
             "guestDspAllowed": room.guest_dsp_allowed,
             "reactionSeq": room.reaction_seq,
+            "reactionPinTag": room.reaction_pin_tag,
             "lastReactionKind": room.last_reaction_kind,
             "lastReactionBy": room.last_reaction_by,
             "cueSeq": room.cue_seq,
+            "cuePinTag": room.cue_pin_tag,
             "activeCueName": room.active_cue_name,
             "fadeSeconds": room.fade_seconds,
             "lightIntensity": room.light_intensity,
@@ -5151,6 +5178,7 @@ class RoomManager:
                     "reactionsEnabled": r.reactions_enabled,
                     "guestDspAllowed": r.guest_dsp_allowed,
                     "cueSeq": r.cue_seq,
+                    "cuePinTag": r.cue_pin_tag,
                     "activeCueName": r.active_cue_name,
                     "fadeSeconds": r.fade_seconds,
                     "lightIntensity": r.light_intensity,
@@ -5321,6 +5349,7 @@ class RoomManager:
             room.reactions_enabled = bool(raw.get("reactionsEnabled", True))
             room.guest_dsp_allowed = bool(raw.get("guestDspAllowed", True))
             room.cue_seq = max(0, int(raw.get("cueSeq", 0) or 0))
+            room.cue_pin_tag = str(raw.get("cuePinTag") or "")[:32]
             room.active_cue_name = str(raw.get("activeCueName") or "")[:60]
             room.fade_seconds = float(raw.get("fadeSeconds", 1.5) or 1.5)
             room.light_intensity = float(raw.get("lightIntensity", 1.0) or 1.0)

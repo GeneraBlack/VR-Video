@@ -391,9 +391,11 @@ def build_v2_world_payload(state: dict[str, Any]) -> dict[str, Any]:
         "rx": {
             "s": _safe_int(state.get("reactionSeq"), 0),
             "k": str(state.get("lastReactionKind") or ""),
+            "p": str(state.get("reactionPinTag") or ""),
         },
         "sh": {
             "s": _safe_int(state.get("cueSeq"), 0),
+            "p": str(state.get("cuePinTag") or ""),
             "f": _safe_float(state.get("fadeSeconds"), 1.5),
             "li": _safe_float(state.get("lightIntensity"), 1.0),
             "ls": _safe_float(state.get("lightSpeed"), 1.0),
