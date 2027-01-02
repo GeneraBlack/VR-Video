@@ -343,17 +343,18 @@
               <span class="studio-field-label">
                 {{ $t("settings.studio_fit_mode_label") }}
               </span>
-              <div class="studio-venue-chips">
+              <div class="studio-fit-card-grid">
                 <button
                   v-for="fm in fitModes"
                   :key="fm.value"
                   type="button"
-                  class="studio-chip studio-chip-sm"
+                  class="studio-fit-card-btn"
                   :class="{ active: currentSlotTransform.fit === fm.value }"
                   :disabled="isBusy"
                   @click="setSlotTransformField('fit', fm.value)"
                 >
-                  {{ $t(fm.labelKey) }}
+                  <span class="studio-fit-card-title">{{ $t(fm.labelKey) }}</span>
+                  <span class="studio-fit-card-desc">{{ $t(fm.descKey) }}</span>
                 </button>
               </div>
             </div>
@@ -381,11 +382,15 @@
               </label>
             </div>
 
-            <div class="studio-field">
+            <div class="studio-field" :class="{ 'studio-field-muted': currentSlotTransform.fit === 'cover' }">
               <label class="studio-slider-row">
                 <span class="studio-field-label">
                   {{ $t("settings.studio_padding_label") }}:
-                  <strong>{{ currentSlotTransform.padding }} px</strong>
+                  <strong>{{
+                    currentSlotTransform.fit === "cover"
+                      ? $t("settings.studio_fit_padding_full_bleed")
+                      : currentSlotTransform.padding + " px"
+                  }}</strong>
                 </span>
                 <input
                   type="range"
@@ -393,7 +398,7 @@
                   max="120"
                   step="4"
                   :value="currentSlotTransform.padding"
-                  :disabled="isBusy"
+                  :disabled="isBusy || currentSlotTransform.fit === 'cover'"
                   @input="
                     setSlotTransformField(
                       'padding',
@@ -1467,9 +1472,21 @@ const VENUE_MODES = [
 ];
 
 const FIT_MODES = [
-  { value: "contain", labelKey: "settings.studio_fit_contain" },
-  { value: "cover", labelKey: "settings.studio_fit_cover" },
-  { value: "blur_backdrop", labelKey: "settings.studio_fit_blur_backdrop" },
+  {
+    value: "contain",
+    labelKey: "settings.studio_fit_contain",
+    descKey: "settings.studio_fit_contain_desc",
+  },
+  {
+    value: "cover",
+    labelKey: "settings.studio_fit_cover",
+    descKey: "settings.studio_fit_cover_desc",
+  },
+  {
+    value: "blur_backdrop",
+    labelKey: "settings.studio_fit_blur_backdrop",
+    descKey: "settings.studio_fit_blur_backdrop_desc",
+  },
 ];
 
 const FRAME_STYLES = [
@@ -3138,5 +3155,43 @@ export default {
   height: auto;
   border: 1px solid #525252;
   display: block;
+}
+
+.studio-fit-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: $spacing-02;
+}
+
+.studio-fit-card-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  background: #262626;
+  border: 1px solid #525252;
+  color: #f4f4f4;
+  cursor: pointer;
+  text-align: left;
+}
+
+.studio-fit-card-btn.active {
+  border-color: #4589ff;
+  background: rgba(69, 137, 255, 0.16);
+}
+
+.studio-fit-card-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.studio-fit-card-desc {
+  font-size: 0.7rem;
+  color: #a8a8a8;
+}
+
+.studio-field-muted {
+  opacity: 0.55;
 }
 </style>

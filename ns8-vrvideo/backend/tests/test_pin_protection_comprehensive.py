@@ -513,7 +513,7 @@ const fakeFetch = (url, opts) => {
   if (String(url).includes("/api/v1/health")) {
     return Promise.resolve({
       status: 200,
-      json: () => Promise.resolve({ serverVersion: "3.0.8", enableWebRemoteRooms: true, enablePublicSearch: true, enableAudienceReactions: true }),
+      json: () => Promise.resolve({ serverVersion: "3.0.9", enableWebRemoteRooms: true, enablePublicSearch: true, enableAudienceReactions: true }),
     });
   }
   if (String(url).includes("/unlock")) {

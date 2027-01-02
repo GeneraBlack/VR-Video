@@ -235,9 +235,35 @@ def test_bit_packing_parity_with_csharp_rules() -> None:
         "welcomeBannerEnabled": True,
         "brandDropKind": "burst",
         "photoWallTileCount": 5,
+        "logoFit": "contain",
+        "posterFit": "contain",
+        "bannerFit": "contain",
     }
 
-    # pack_branding_studio end-to-end check
+    # Exact 30-bit per-slot Fit Mode parity (bits 24..29, must match C# VRVideoRules bit-for-bit)
+    extras_with_fits = pack_branding_extras(
+        scene_layer_mask=0xA5,
+        scene_layer_override_mask=0xFF,
+        carousel_interval_sec=20,
+        welcome_banner_enabled=True,
+        brand_drop_kind="burst",
+        photo_wall_tile_count=5,
+        logo_fit="cover",           # 1 -> bits 24..25
+        poster_fit="blur_backdrop", # 2 -> bits 26..27
+        banner_fit="cover",         # 1 -> bits 28..29
+    )
+    expected_fits_bits = (
+        0xA5 | (0xFF << 8) | (2 << 16) | (1 << 18) | (2 << 19) | (3 << 21)
+        | (1 << 24) | (2 << 26) | (1 << 28)
+    )
+    assert extras_with_fits == expected_fits_bits
+    assert 0 <= extras_with_fits <= 0x3FFFFFFF
+    unpacked_fits = unpack_branding_extras(extras_with_fits)
+    assert unpacked_fits["logoFit"] == "cover"
+    assert unpacked_fits["posterFit"] == "blur_backdrop"
+    assert unpacked_fits["bannerFit"] == "cover"
+
+    # pack_branding_studio end-to-end check (including per-slot fit modes)
     fx_s, ex_s = pack_branding_studio(
         {
             "frameStyle": "minimal",
@@ -250,6 +276,11 @@ def test_bit_packing_parity_with_csharp_rules() -> None:
             "welcomeBannerEnabled": True,
             "brandDropKind": "spark",
             "photoWallTileCount": 4,
+            "slotTransforms": {
+                "logo": {"fit": "cover"},
+                "poster": {"fit": "blur_backdrop"},
+                "banner": {"fit": "contain"},
+            },
             "atmosphere": {
                 "signageEffect": "sweep",
                 "roomBrightnessPct": 80,
@@ -321,20 +352,53 @@ def test_smart_scaling_clamping_and_auto_trim() -> None:
         assert im_raw.getpixel((200, 512))[3] == 0
         assert im_trim.getpixel((200, 512))[3] > 200
 
-    # Fit modes: contain, cover, blur_backdrop all produce valid 2048x2048 JPEGs
+    # Fit modes: contain, cover, blur_backdrop all produce valid 2048x2048 JPEGs AND are visually distinct
+    # even on a 1:1 square image with padding (cover bleeds edge-to-edge; blur_backdrop floats card on blurred aura)
     wide_poster = _make_solid_jpeg(600, 200, (40, 180, 90))
+    rendered_wide: dict[str, bytes] = {}
     for fit_mode in ("contain", "cover", "blur_backdrop"):
         out = compose_branding_atlas(
             slots={"poster": wide_poster},
             branding_studio={
                 "fontStyle": "cyber",
                 "frameStyle": "minimal",
-                "slotTransforms": {"poster": {"fit": fit_mode, "zoom": 1.15, "padding": 20}},
+                "slotTransforms": {"poster": {"fit": fit_mode, "zoom": 1.15, "padding": 40}},
             },
         )
         assert detect_atlas_media_type(out) == "image/jpeg"
         with Image.open(io.BytesIO(out)) as im:
             assert im.size == (ATLAS_WIDTH, ATLAS_HEIGHT)
+        rendered_wide[fit_mode] = out
+
+    # Corner pixel inside POSTER_BOX (offset by 6px from top-left):
+    # - contain: dark background (green channel low)
+    # - cover: full-bleed bright green (green channel high ~180)
+    # - blur_backdrop: visibly tinted glowing blurred backdrop (clearly brighter green than contain, softer than pure cover)
+    px0, py0, _px1, _py1 = POSTER_BOX
+    with (
+        Image.open(io.BytesIO(rendered_wide["contain"])) as im_c,
+        Image.open(io.BytesIO(rendered_wide["cover"])) as im_v,
+        Image.open(io.BytesIO(rendered_wide["blur_backdrop"])) as im_b,
+    ):
+        g_contain = im_c.getpixel((px0 + 6, py0 + 6))[1]
+        g_cover = im_v.getpixel((px0 + 6, py0 + 6))[1]
+        g_blur = im_b.getpixel((px0 + 6, py0 + 6))[1]
+        assert g_contain < 50
+        assert g_cover > 150
+        assert g_blur > g_contain + 30
+        assert g_blur < g_cover
+
+    # Even for a 1:1 square poster with default padding=40, contain/cover/blur_backdrop produce distinct outputs
+    sq_poster = _make_solid_jpeg(256, 256, (230, 140, 30))
+    sq_outs = {}
+    for fit_mode in ("contain", "cover", "blur_backdrop"):
+        sq_outs[fit_mode] = compose_branding_atlas(
+            slots={"poster": sq_poster},
+            branding_studio={"slotTransforms": {"poster": {"fit": fit_mode, "padding": 40}}},
+        )
+    assert sq_outs["contain"] != sq_outs["cover"]
+    assert sq_outs["cover"] != sq_outs["blur_backdrop"]
+    assert sq_outs["contain"] != sq_outs["blur_backdrop"]
 
 
 def test_transparent_png_cutout_atlas_http_content_type_and_meta_recompose(tmp_path: Path) -> None:

@@ -125,6 +125,7 @@ namespace VRVideo
         private int _propVrvSurfaceColor;
         private int _propVrvSurfaceAspect;
         private int _propVrvSlotAspect;
+        private int _propVrvFitMode;
         private int _propVrvEffectMode;
         private int _propVrvFrameStyle;
         private int _propVrvNeonIntensity;
@@ -163,6 +164,9 @@ namespace VRVideo
         private int _activeBrandDropKind = VRVideoRules.BRAND_DROP_CONFETTI;
         private int _activePhotoWallTileCount = 3;
         private bool _activeWelcomeEnabled = false;
+        private int _activeLogoFit = VRVideoRules.FIT_MODE_CONTAIN;
+        private int _activePosterFit = VRVideoRules.FIT_MODE_CONTAIN;
+        private int _activeBannerFit = VRVideoRules.FIT_MODE_CONTAIN;
 
         private Texture _lastLiveTexture;
         private int _lastLiveLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
@@ -505,6 +509,7 @@ namespace VRVideo
             _propVrvSurfaceColor = VRCShader.PropertyToID("_VRV_SurfaceColor");
             _propVrvSurfaceAspect = VRCShader.PropertyToID("_VRV_SurfaceAspect");
             _propVrvSlotAspect = VRCShader.PropertyToID("_VRV_SlotAspect");
+            _propVrvFitMode = VRCShader.PropertyToID("_VRV_FitMode");
             _propVrvEffectMode = VRCShader.PropertyToID("_VRV_EffectMode");
             _propVrvFrameStyle = VRCShader.PropertyToID("_VRV_FrameStyle");
             _propVrvNeonIntensity = VRCShader.PropertyToID("_VRV_NeonIntensity");
@@ -673,6 +678,15 @@ namespace VRVideo
                 out brandDropKind,
                 out photoWallTileIdx);
 
+            int logoFitMode;
+            int posterFitMode;
+            int bannerFitMode;
+            VRVideoRules.UnpackBrandingSlotFits(
+                extrasPacked,
+                out logoFitMode,
+                out posterFitMode,
+                out bannerFitMode);
+
             float roomBrightnessMult = roomBrightnessPct >= VRVideoRules.BRANDING_PCT_INHERIT
                 ? 1.0f
                 : Mathf.Clamp(roomBrightnessPct / 100.0f, 0.0f, 1.5f);
@@ -746,6 +760,9 @@ namespace VRVideo
             _activeBrandDropKind = brandDropKind;
             _activePhotoWallTileCount = photoWallTiles;
             _activeWelcomeEnabled = welcomeBannerEnabled;
+            _activeLogoFit = logoFitMode;
+            _activePosterFit = posterFitMode;
+            _activeBannerFit = bannerFitMode;
             _lastLiveTexture = liveTex;
             _lastLiveLayout = layout;
 
@@ -939,10 +956,10 @@ namespace VRVideo
             int brandDropKind = _activeBrandDropKind;
             int photoWallTiles = _activePhotoWallTileCount;
 
-            // Core 3 Signage Surfaces (with aspect auto-compute, FX, Frame Style, and Poster 4-Slide Carousel)
-            ApplySlotRenderers(logoRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, defaultLogoTexture, colA, colB, colSurface, signageEffect, frameStyle, neonMult, 0, carouselIntervalSec);
-            ApplySlotRenderers(posterRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_POSTER, defaultPosterTexture, colA, colB, colSurface, signageEffect, frameStyle, neonMult, carouselSlideCount > 1 ? carouselSlideCount : 0, carouselIntervalSec);
-            ApplySlotRenderers(bannerRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_BANNER, defaultBannerTexture, colA, colB, colSurface, signageEffect, frameStyle, neonMult, 0, carouselIntervalSec);
+            // Core 3 Signage Surfaces (with aspect auto-compute, per-slot Fit Mode, FX, Frame Style, and Poster 4-Slide Carousel)
+            ApplySlotRenderers(logoRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_LOGO, defaultLogoTexture, colA, colB, colSurface, _activeLogoFit, signageEffect, frameStyle, neonMult, 0, carouselIntervalSec);
+            ApplySlotRenderers(posterRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_POSTER, defaultPosterTexture, colA, colB, colSurface, _activePosterFit, signageEffect, frameStyle, neonMult, carouselSlideCount > 1 ? carouselSlideCount : 0, carouselIntervalSec);
+            ApplySlotRenderers(bannerRenderers, liveTex, layout, VRVideoRules.BRANDING_SLOT_BANNER, defaultBannerTexture, colA, colB, colSurface, _activeBannerFit, signageEffect, frameStyle, neonMult, 0, carouselIntervalSec);
 
             // Spatial Branding Shaders (Cutout, Holo3D, PhotoWall, LED Ticker, Cloth, Gobo, World Skin, Merch, Brand-Drop)
             ApplySpatialLogoRenderers(cutoutLogoRenderers, liveTex, layout, defaultLogoTexture, colA, colB, colSurface, logoTransparent, signageEffect, neonMult);
@@ -950,7 +967,7 @@ namespace VRVideo
             ApplySpatialLogoRenderers(merchLogoRenderers, liveTex, layout, defaultLogoTexture, colA, colB, colSurface, logoTransparent, signageEffect, neonMult);
             ApplyPhotoWallRenderers(photoWallRenderers, liveTex, layout, defaultLogoTexture, colA, colB, colSurface, logoTransparent, signageEffect, neonMult, photoWallTiles);
             ApplyLedTickerRenderers(ledTickerRenderers, liveTex, layout, defaultBannerTexture, colA, colB, colSurface, signageEffect, neonMult);
-            ApplyClothFlagRenderers(clothFlagRenderers, liveTex, layout, defaultPosterTexture, colA, colB, colSurface, signageEffect, neonMult);
+            ApplyClothFlagRenderers(clothFlagRenderers, liveTex, layout, defaultPosterTexture, colA, colB, colSurface, _activePosterFit, signageEffect, neonMult);
             ApplyGoboRenderers(goboRenderers, liveTex, layout, defaultLogoTexture, colA, colB, logoTransparent, goboEnabled, goboRotate, neonMult);
             ApplyWorldSkinRenderers(worldSkinRenderers, colA, colB, colSurface, neonMult, roomBrightnessMult);
             ApplyBrandDropRendererProperties(liveTex, layout, colA, colB, logoTransparent, brandDropKind, neonMult);
@@ -971,6 +988,11 @@ namespace VRVideo
             if (screenManager != null)
             {
                 screenManager.ambilightAccentColor = colA;
+                int screenSlot = screenManager.idleAtlasSlot;
+                int screenFit = _activePosterFit;
+                if (screenSlot == VRVideoRules.BRANDING_SLOT_LOGO) screenFit = _activeLogoFit;
+                else if (screenSlot == VRVideoRules.BRANDING_SLOT_BANNER) screenFit = _activeBannerFit;
+                screenManager.SetIdleBrandingFitMode(screenFit);
             }
 
             if (ambilightDriver != null && ambilightDriver.ambilightRenderers != null)
@@ -1058,15 +1080,22 @@ namespace VRVideo
             return 1.0f;
         }
 
-        private float ComputeRendererSurfaceAspect(Renderer r)
+        private float ComputeRendererSurfaceAspect(Renderer r, float slotAspect)
         {
-            if (r == null) return 1.0f;
+            if (r == null) return slotAspect > 0.01f ? slotAspect : 1.0f;
             Transform t = r.transform;
             float sx = t.TransformVector(Vector3.right).magnitude;
             float sy = t.TransformVector(Vector3.up).magnitude;
             if (sy < 0.001f)
             {
                 sy = t.TransformVector(Vector3.forward).magnitude;
+            }
+            // Sculpted multi-submesh FBX rigs (StageBanner, WallSign, VenueConsole) sit at uniform
+            // scale (1,1,1) with UV-authored panel geometry matching the target slot aspect 1:1.
+            Material[] mats = r.sharedMaterials;
+            if (mats != null && mats.Length > 1 && Mathf.Abs(sx - sy) < 0.01f)
+            {
+                return slotAspect > 0.01f ? slotAspect : 1.0f;
             }
             return sx / Mathf.Max(0.001f, sy);
         }
@@ -1080,6 +1109,7 @@ namespace VRVideo
             Color colA,
             Color colB,
             Color colSurface,
+            int slotFitMode,
             int signageEffect,
             int frameStyle,
             float neonMult,
@@ -1099,6 +1129,7 @@ namespace VRVideo
             Vector4 st = new Vector4(sx, sy, ox, oy);
             bool hasAtlas = liveTex != null;
             float slotAspect = ComputeSlotAspect(layout, slot, liveTex);
+            int clampedFit = VRVideoRules.ClampFitMode(slotFitMode);
 
             for (int i = 0; i < renderers.Length; i++)
             {
@@ -1125,8 +1156,9 @@ namespace VRVideo
                 _mpb.SetColor(_propVrvColorA, colA);
                 _mpb.SetColor(_propVrvColorB, colB);
                 _mpb.SetColor(_propVrvSurfaceColor, colSurface);
-                _mpb.SetFloat(_propVrvSurfaceAspect, ComputeRendererSurfaceAspect(r));
+                _mpb.SetFloat(_propVrvSurfaceAspect, ComputeRendererSurfaceAspect(r, slotAspect));
                 _mpb.SetFloat(_propVrvSlotAspect, slotAspect);
+                _mpb.SetFloat(_propVrvFitMode, (float)clampedFit);
                 _mpb.SetFloat(_propVrvEffectMode, (float)signageEffect);
                 _mpb.SetFloat(_propVrvFrameStyle, (float)frameStyle);
                 _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
@@ -1246,7 +1278,7 @@ namespace VRVideo
                 _mpb.SetColor(_propVrvColorB, colB);
                 _mpb.SetColor(_propVrvSurfaceColor, colSurface);
                 _mpb.SetFloat(_propVrvTileCount, (float)tileCount);
-                _mpb.SetFloat(_propVrvSurfaceAspect, ComputeRendererSurfaceAspect(r));
+                _mpb.SetFloat(_propVrvSurfaceAspect, ComputeRendererSurfaceAspect(r, 1.54f));
                 _mpb.SetFloat(_propVrvEffectMode, (float)signageEffect);
                 _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
                 r.SetPropertyBlock(_mpb);
@@ -1316,6 +1348,7 @@ namespace VRVideo
             Color colA,
             Color colB,
             Color colSurface,
+            int slotFitMode,
             int signageEffect,
             float neonMult)
         {
@@ -1331,6 +1364,8 @@ namespace VRVideo
             VRVideoRules.GetBrandingSlotUvRect(layout, VRVideoRules.BRANDING_SLOT_POSTER, out sx, out sy, out ox, out oy);
             Vector4 st = new Vector4(sx, sy, ox, oy);
             bool hasAtlas = liveTex != null;
+            float slotAspect = ComputeSlotAspect(layout, VRVideoRules.BRANDING_SLOT_POSTER, liveTex);
+            int clampedFit = VRVideoRules.ClampFitMode(slotFitMode);
 
             for (int i = 0; i < renderers.Length; i++)
             {
@@ -1357,6 +1392,9 @@ namespace VRVideo
                 _mpb.SetColor(_propVrvColorA, colA);
                 _mpb.SetColor(_propVrvColorB, colB);
                 _mpb.SetColor(_propVrvSurfaceColor, colSurface);
+                _mpb.SetFloat(_propVrvSurfaceAspect, ComputeRendererSurfaceAspect(r, slotAspect));
+                _mpb.SetFloat(_propVrvSlotAspect, slotAspect);
+                _mpb.SetFloat(_propVrvFitMode, (float)clampedFit);
                 _mpb.SetFloat(_propVrvEffectMode, (float)signageEffect);
                 _mpb.SetFloat(_propVrvNeonIntensity, neonMult);
                 bool isCurtain = r.name != null && r.name.ToLower().StartsWith("clothcurtain");

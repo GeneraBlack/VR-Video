@@ -3200,13 +3200,27 @@ namespace VRVideo
             return raw & 0x7FFFFFFF;
         }
 
+        public const int FIT_MODE_CONTAIN = 0;
+        public const int FIT_MODE_COVER = 1;
+        public const int FIT_MODE_BLUR_BACKDROP = 2;
+        public const int FIT_MODE_COUNT = 3;
+
+        public static int ClampFitMode(int raw)
+        {
+            if (raw < FIT_MODE_CONTAIN || raw >= FIT_MODE_COUNT)
+            {
+                return FIT_MODE_CONTAIN;
+            }
+            return raw;
+        }
+
         public static int SanitizeBrandingExtrasPacked(int raw)
         {
             if (raw < 0)
             {
                 return BRANDING_EXTRAS_DEFAULT;
             }
-            return raw & 0x00FFFFFF;
+            return raw & 0x3FFFFFFF;
         }
 
         /// <summary>
@@ -3329,14 +3343,81 @@ namespace VRVideo
             if (tile < 0) tile = 0;
             if (tile > 7) tile = 0;
 
+            return PackBrandingExtrasWithFits(
+                sceneLayerMask,
+                sceneLayerOverrideMask,
+                carouselIntervalIdx,
+                welcomeBannerEnabled,
+                brandDropKind,
+                photoWallTileIdx,
+                FIT_MODE_CONTAIN,
+                FIT_MODE_CONTAIN,
+                FIT_MODE_CONTAIN);
+        }
+
+        /// <summary>
+        /// Packs 6 Branding Extras fields plus 3 per-slot Fit Modes (bits 24..29) into a
+        /// strictly non-negative 30-bit integer matching Python pack_branding_extras bit-for-bit.
+        ///   bits 24..25: logoFit   (0=contain, 1=cover, 2=blur_backdrop)
+        ///   bits 26..27: posterFit (0=contain, 1=cover, 2=blur_backdrop)
+        ///   bits 28..29: bannerFit (0=contain, 1=cover, 2=blur_backdrop)
+        /// </summary>
+        public static int PackBrandingExtrasWithFits(
+            int sceneLayerMask,
+            int sceneLayerOverrideMask,
+            int carouselIntervalIdx,
+            bool welcomeBannerEnabled,
+            int brandDropKind,
+            int photoWallTileIdx,
+            int logoFit,
+            int posterFit,
+            int bannerFit)
+        {
+            int layerMask = sceneLayerMask & 0xFF;
+            int overrideMask = sceneLayerOverrideMask & 0xFF;
+
+            int interval = carouselIntervalIdx;
+            if (interval < 0) interval = 0;
+            if (interval > 3) interval = 3;
+
+            int drop = brandDropKind;
+            if (drop < BRAND_DROP_CONFETTI) drop = BRAND_DROP_CONFETTI;
+            if (drop >= BRAND_DROP_COUNT) drop = BRAND_DROP_CONFETTI;
+
+            int tile = photoWallTileIdx;
+            if (tile < 0) tile = 0;
+            if (tile > 7) tile = 0;
+
+            int lf = ClampFitMode(logoFit);
+            int pf = ClampFitMode(posterFit);
+            int bf = ClampFitMode(bannerFit);
+
             int packed = layerMask
                 | (overrideMask << 8)
                 | ((interval & 0x3) << 16)
                 | ((welcomeBannerEnabled ? 1 : 0) << 18)
                 | ((drop & 0x3) << 19)
-                | ((tile & 0x7) << 21);
+                | ((tile & 0x7) << 21)
+                | ((lf & 0x3) << 24)
+                | ((pf & 0x3) << 26)
+                | ((bf & 0x3) << 28);
 
-            return packed & 0x00FFFFFF;
+            return packed & 0x3FFFFFFF;
+        }
+
+        /// <summary>
+        /// Unpacks per-slot Fit Modes (bits 24..29) from a Branding Extras packed integer.
+        /// </summary>
+        public static void UnpackBrandingSlotFits(
+            int packed,
+            out int logoFit,
+            out int posterFit,
+            out int bannerFit)
+        {
+            int p = SanitizeBrandingExtrasPacked(packed);
+            logoFit = ClampFitMode((p >> 24) & 0x3);
+            posterFit = ClampFitMode((p >> 26) & 0x3);
+            bannerFit = ClampFitMode((p >> 28) & 0x3);
         }
 
         /// <summary>

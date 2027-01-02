@@ -5345,7 +5345,7 @@ class RoomManager:
                 room.branding_fx_packed = raw_fx
             else:
                 room.branding_fx_packed = BRANDING_FX_DEFAULT
-            if isinstance(raw_ex, int) and not isinstance(raw_ex, bool) and 0 <= raw_ex <= 0xFFFFFF:
+            if isinstance(raw_ex, int) and not isinstance(raw_ex, bool) and 0 <= raw_ex <= 0x3FFFFFFF:
                 room.branding_extras_packed = raw_ex
             else:
                 room.branding_extras_packed = BRANDING_EXTRAS_DEFAULT

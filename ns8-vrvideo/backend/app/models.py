@@ -238,7 +238,7 @@ class RemoteConfigPayload(BaseModel):
     defaultEventTitle: str = Field(default="", max_length=80)
     defaultEventTicker: str = Field(default="", max_length=160)
     defaultBrandingFxPacked: int = Field(default=134217664, ge=0, le=0x7FFFFFFF)
-    defaultBrandingExtrasPacked: int = Field(default=0, ge=0, le=0xFFFFFF)
+    defaultBrandingExtrasPacked: int = Field(default=0, ge=0, le=0x3FFFFFFF)
     sceneLayerLabels: list[str] = Field(default_factory=lambda: list(DEFAULT_SCENE_LAYER_LABELS))
     roomBrandingEnabled: bool = True
     roomBrandingRequirePin: bool = False

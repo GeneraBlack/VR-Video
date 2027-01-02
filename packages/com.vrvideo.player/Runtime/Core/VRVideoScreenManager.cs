@@ -100,6 +100,7 @@ namespace VRVideo
         private Texture _coverTexture;
         private Texture _customIdleTexture;
         private int _idleBrandingLayout = VRVideoRules.BRANDING_LAYOUT_SINGLE;
+        private int _idleFitMode = VRVideoRules.FIT_MODE_CONTAIN;
         private Texture _activeVideoTexture;
         private int _stereoMode = STEREO_2D;
         private int _aspectMode = ASPECT_AUTO;
@@ -126,6 +127,7 @@ namespace VRVideo
         private int _propIsPlaying;
         private int _propHasIdleTex;
         private int _propIdleBrandingST;
+        private int _propIdleFitMode;
         private int _propProgress;
         private int _propCoverTex;
         private int _propHasCoverTex;
@@ -162,6 +164,7 @@ namespace VRVideo
             _propIsPlaying = VRCShader.PropertyToID("_VRV_IsPlaying");
             _propHasIdleTex = VRCShader.PropertyToID("_HasIdleTex");
             _propIdleBrandingST = VRCShader.PropertyToID("_IdleBrandingST");
+            _propIdleFitMode = VRCShader.PropertyToID("_IdleFitMode");
             _propProgress = VRCShader.PropertyToID("_VRV_Progress");
             _propCoverTex = VRCShader.PropertyToID("_CoverTex");
             _propHasCoverTex = VRCShader.PropertyToID("_HasCoverTex");
@@ -342,6 +345,17 @@ namespace VRVideo
                 secondaryScreenAspectModes[index] = aspectMode;
             }
             _dirty = true;
+        }
+
+        public void SetIdleBrandingFitMode(int fitMode)
+        {
+            EnsureInitialized();
+            int clamped = VRVideoRules.ClampFitMode(fitMode);
+            if (_idleFitMode != clamped)
+            {
+                _idleFitMode = clamped;
+                _dirty = true;
+            }
         }
 
         public void SetShowBrightnessMultiplier(float mult)
@@ -709,6 +723,7 @@ namespace VRVideo
                     _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
                     _mpb.SetFloat(_propHasIdleTex, hasIdleTexFlag);
                     _mpb.SetVector(_propIdleBrandingST, idleBrandingSt);
+                    _mpb.SetFloat(_propIdleFitMode, (float)_idleFitMode);
                     _mpb.SetFloat(_propIsAvPro, isAvProFlag);
                     _mpb.SetVector(_propAvProTexST, avProTexSt);
                     _mpb.SetFloat(_propScreenAspect, screenAspect);
@@ -748,6 +763,7 @@ namespace VRVideo
                     _mpb.SetFloat(_propHasCoverTex, hasCover ? 1f : 0f);
                     _mpb.SetFloat(_propHasIdleTex, hasIdleTexFlag);
                     _mpb.SetVector(_propIdleBrandingST, idleBrandingSt);
+                    _mpb.SetFloat(_propIdleFitMode, (float)_idleFitMode);
                     _mpb.SetFloat(_propIsAvPro, isAvProFlag);
                     _mpb.SetVector(_propAvProTexST, avProTexSt);
                     _mpb.SetFloat(_propScreenAspect, screenAspect);

@@ -653,6 +653,51 @@ namespace VRVideoCore.Tests
             Assert.Equal(2, uDrop);
             Assert.Equal(3, uTile);
 
+            // Exact 30-bit per-slot Fit Mode parity (bits 24..29, must match Python pack_branding_extras bit-for-bit)
+            int expectedExtrasFits = expectedExtras | (1 << 24) | (2 << 26) | (1 << 28);
+            int packedExtrasFits = VRVideoRules.PackBrandingExtrasWithFits(
+                0xA5, 0xFF, 2, true, 2, 3,
+                VRVideoRules.FIT_MODE_COVER,
+                VRVideoRules.FIT_MODE_BLUR_BACKDROP,
+                VRVideoRules.FIT_MODE_COVER);
+            Assert.Equal(expectedExtrasFits, packedExtrasFits);
+            Assert.True(packedExtrasFits >= 0 && packedExtrasFits <= 0x3FFFFFFF);
+            VRVideoRules.UnpackBrandingSlotFits(packedExtrasFits, out int uLogoFit, out int uPosterFit, out int uBannerFit);
+            Assert.Equal(VRVideoRules.FIT_MODE_COVER, uLogoFit);
+            Assert.Equal(VRVideoRules.FIT_MODE_BLUR_BACKDROP, uPosterFit);
+            Assert.Equal(VRVideoRules.FIT_MODE_COVER, uBannerFit);
+
+            // Legacy 24-bit extras default all 3 slot fits cleanly to FIT_MODE_CONTAIN
+            VRVideoRules.UnpackBrandingSlotFits(packedExtras, out uLogoFit, out uPosterFit, out uBannerFit);
+            Assert.Equal(VRVideoRules.FIT_MODE_CONTAIN, uLogoFit);
+            Assert.Equal(VRVideoRules.FIT_MODE_CONTAIN, uPosterFit);
+            Assert.Equal(VRVideoRules.FIT_MODE_CONTAIN, uBannerFit);
+
+            // Verify shader & driver contracts for in-world per-slot fit modes & FBX multi-submesh aspect guard
+            string repoRoot = VRVideoRulesTests.FindRepoRoot();
+            string pkgRoot = Path.Combine(repoRoot, "packages", "com.vrvideo.player", "Runtime");
+            string brandingShader = File.ReadAllText(Path.Combine(pkgRoot, "Shaders", "VRVideoBrandingSurface.shader"));
+            string clothShader = File.ReadAllText(Path.Combine(pkgRoot, "Shaders", "VRVideoBrandingCloth.shader"));
+            string screenShader = File.ReadAllText(Path.Combine(pkgRoot, "Shaders", "VRVideoScreenVisualizer.shader"));
+            string themeDriver = File.ReadAllText(Path.Combine(pkgRoot, "Visualizer", "VRVideoVenueThemeDriver.cs"));
+            string screenMgr = File.ReadAllText(Path.Combine(pkgRoot, "Core", "VRVideoScreenManager.cs"));
+            Assert.Contains("_VRV_FitMode", brandingShader);
+            Assert.Contains("if (isCoverMode > 0.5)", brandingShader);
+            Assert.Contains("isBlurMode > 0.5", brandingShader);
+            Assert.Contains("_VRV_FitMode", clothShader);
+            Assert.Contains("_VRV_SurfaceAspect", clothShader);
+            Assert.Contains("_VRV_SlotAspect", clothShader);
+            Assert.Contains("_IdleFitMode", screenShader);
+            Assert.Contains("UnpackBrandingSlotFits(", themeDriver);
+            Assert.Contains("SetIdleBrandingFitMode(", themeDriver);
+            Assert.Contains("mats.Length > 1", themeDriver);
+            Assert.Contains("public void SetIdleBrandingFitMode(int fitMode)", screenMgr);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", brandingShader);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", clothShader);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", screenShader);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", themeDriver);
+            Assert.DoesNotMatch(@"[^\x00-\x7F]", screenMgr);
+
             // Parsers & lookup helpers
             Assert.Equal(VRVideoRules.SIGNAGE_FX_STATIC, VRVideoRules.ParseSignageEffect("static"));
             Assert.Equal(VRVideoRules.SIGNAGE_FX_PULSE, VRVideoRules.ParseSignageEffect(" PULSE "));

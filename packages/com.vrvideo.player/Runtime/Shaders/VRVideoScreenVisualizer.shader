@@ -7,6 +7,7 @@ Shader "VRVideo/ScreenVisualizer"
         _IdleColor ("Idle Screen Color", Color) = (0.04, 0.05, 0.08, 1)
         [Toggle] _HasIdleTex ("Has Idle Branding Texture", Float) = 0
         _IdleBrandingST ("Idle Branding Crop ST", Vector) = (1, 1, 0, 0)
+        [Enum(Contain,0,Cover,1,Blur Stage,2)] _IdleFitMode ("Idle Branding Fit Mode", Float) = 0
         _Brightness ("Screen Brightness", Range(0, 2)) = 1.0
         _Gamma ("Screen Gamma", Range(0.6, 1.6)) = 1.0
         [Toggle] _IsAVPro ("AVPro Active (Auto Flip & Gamma)", Float) = 0
@@ -73,6 +74,7 @@ Shader "VRVideo/ScreenVisualizer"
             half4 _IdleColor;
             float _HasIdleTex;
             float4 _IdleBrandingST;
+            float _IdleFitMode;
             float _Brightness;
             float _Gamma;
             float _IsAVPro;
@@ -621,11 +623,65 @@ Shader "VRVideo/ScreenVisualizer"
                     }
                     else if (_HasIdleTex > 0.5)
                     {
-                        float inBounds = 1.0;
-                        float2 idleUv = ApplyAspectUV(i.uv, 0.0, 0.0, inBounds);
-                        idleUv = idleUv * _IdleBrandingST.xy + _IdleBrandingST.zw;
-                        half4 idleCol = tex2D(_MainTex, idleUv);
-                        videoRgb = lerp(_IdleColor.rgb, idleCol.rgb, (half)inBounds);
+                        float dstAspect = max(_ScreenAspect, 0.1);
+                        float idleSrcAspect = (_MainTex_TexelSize.z > 16.0 && _MainTex_TexelSize.w > 16.0)
+                            ? (_MainTex_TexelSize.z / _MainTex_TexelSize.w)
+                            : 1.777778;
+                        if (abs(_IdleBrandingST.x) > 0.001 && abs(_IdleBrandingST.y) > 0.001)
+                        {
+                            idleSrcAspect *= abs(_IdleBrandingST.x) / abs(_IdleBrandingST.y);
+                        }
+                        idleSrcAspect = max(idleSrcAspect, 0.1);
+
+                        if (_IdleFitMode >= 0.5 && _IdleFitMode < 1.5)
+                        {
+                            // Cover (Full-Bleed): fill entire screen edge-to-edge without black bars
+                            float2 covUv = i.uv;
+                            if (idleSrcAspect > dstAspect)
+                            {
+                                covUv.x = (i.uv.x - 0.5) * (dstAspect / idleSrcAspect) + 0.5;
+                            }
+                            else
+                            {
+                                covUv.y = (i.uv.y - 0.5) * (idleSrcAspect / dstAspect) + 0.5;
+                            }
+                            float2 safeCov = lerp(float2(0.002, 0.002), float2(0.998, 0.998), saturate(covUv));
+                            videoRgb = tex2D(_MainTex, safeCov * _IdleBrandingST.xy + _IdleBrandingST.zw).rgb;
+                        }
+                        else
+                        {
+                            float inBounds = 1.0;
+                            float2 idleUv = ApplyAspectUV(i.uv, 0.0, 0.0, inBounds);
+                            idleUv = lerp(float2(0.002, 0.002), float2(0.998, 0.998), idleUv);
+                            idleUv = idleUv * _IdleBrandingST.xy + _IdleBrandingST.zw;
+                            half4 idleCol = tex2D(_MainTex, idleUv);
+                            half3 idleBg = _IdleColor.rgb;
+                            if (_IdleFitMode >= 1.5 && inBounds < 0.999)
+                            {
+                                float2 covUv = i.uv;
+                                if (idleSrcAspect > dstAspect)
+                                {
+                                    covUv.x = (i.uv.x - 0.5) * (dstAspect / idleSrcAspect) + 0.5;
+                                }
+                                else
+                                {
+                                    covUv.y = (i.uv.y - 0.5) * (idleSrcAspect / dstAspect) + 0.5;
+                                }
+                                float2 bOff = float2(0.026, 0.032);
+                                float2 c1 = clamp(covUv + float2( bOff.x,  bOff.y), float2(0.015, 0.015), float2(0.985, 0.985));
+                                float2 c2 = clamp(covUv + float2(-bOff.x,  bOff.y), float2(0.015, 0.015), float2(0.985, 0.985));
+                                float2 c3 = clamp(covUv + float2( bOff.x, -bOff.y), float2(0.015, 0.015), float2(0.985, 0.985));
+                                float2 c4 = clamp(covUv + float2(-bOff.x, -bOff.y), float2(0.015, 0.015), float2(0.985, 0.985));
+                                half3 amb = (
+                                    tex2D(_MainTex, c1 * _IdleBrandingST.xy + _IdleBrandingST.zw).rgb +
+                                    tex2D(_MainTex, c2 * _IdleBrandingST.xy + _IdleBrandingST.zw).rgb +
+                                    tex2D(_MainTex, c3 * _IdleBrandingST.xy + _IdleBrandingST.zw).rgb +
+                                    tex2D(_MainTex, c4 * _IdleBrandingST.xy + _IdleBrandingST.zw).rgb
+                                ) * (half)0.25;
+                                idleBg = amb * (half)0.74 + _IdleColor.rgb * (half)0.18;
+                            }
+                            videoRgb = lerp(idleBg, idleCol.rgb, (half)inBounds);
+                        }
                     }
                 }
 

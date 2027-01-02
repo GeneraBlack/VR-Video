@@ -7,6 +7,9 @@ Shader "VRVideo/BrandingCloth"
         _VRV_AtlasTex ("Live Branding Atlas Texture", 2D) = "black" {}
         [Toggle] _VRV_HasAtlasTex ("Has Live Atlas Texture", Float) = 0
         _VRV_AtlasST ("Atlas Slot UV ST", Vector) = (0.5, 0.5, 0.5, 0.5)
+        _VRV_SurfaceAspect ("Cloth Physical Aspect", Float) = 1.0
+        _VRV_SlotAspect ("Atlas Slot Content Aspect", Float) = 1.0
+        [Enum(Contain,0,Cover,1,Blur Stage,2)] _VRV_FitMode ("Slot Fit Mode", Float) = 0
 
         [Header(Cloth Wind and Theme)]
         _VRV_SurfaceColor ("Fabric Base Color", Color) = (0.08, 0.05, 0.12, 1.0)
@@ -60,6 +63,9 @@ Shader "VRVideo/BrandingCloth"
             sampler2D _VRV_AtlasTex;
             float _VRV_HasAtlasTex;
             float4 _VRV_AtlasST;
+            float _VRV_SurfaceAspect;
+            float _VRV_SlotAspect;
+            float _VRV_FitMode;
 
             half4 _VRV_SurfaceColor;
             half4 _VRV_ColorA;
@@ -140,6 +146,57 @@ Shader "VRVideo/BrandingCloth"
                 return saturate(_VRV_Bass);
             }
 
+            float2 ApplyClothAspectFit(float2 uv, out float fitMask)
+            {
+                float surfAspect = _VRV_SurfaceAspect;
+                float slotAspect = _VRV_SlotAspect;
+                if (surfAspect <= 0.01 || slotAspect <= 0.01 || abs(surfAspect - slotAspect) < 0.02)
+                {
+                    fitMask = 1.0;
+                    return saturate(uv);
+                }
+
+                float2 mapped = uv;
+                if (slotAspect > surfAspect)
+                {
+                    mapped.y = (uv.y - 0.5) * (slotAspect / surfAspect) + 0.5;
+                    fitMask = smoothstep(0.0, 0.04, mapped.y) * smoothstep(0.0, 0.04, 1.0 - mapped.y);
+                }
+                else
+                {
+                    mapped.x = (uv.x - 0.5) * (surfAspect / slotAspect) + 0.5;
+                    fitMask = smoothstep(0.0, 0.04, mapped.x) * smoothstep(0.0, 0.04, 1.0 - mapped.x);
+                }
+                return saturate(mapped);
+            }
+
+            float2 ApplyClothAspectCover(float2 uv)
+            {
+                float surfAspect = _VRV_SurfaceAspect;
+                float slotAspect = _VRV_SlotAspect;
+                if (surfAspect <= 0.01 || slotAspect <= 0.01 || abs(surfAspect - slotAspect) < 0.02)
+                {
+                    return saturate(uv);
+                }
+
+                float2 mapped = uv;
+                if (slotAspect > surfAspect)
+                {
+                    mapped.x = (uv.x - 0.5) * (surfAspect / slotAspect) + 0.5;
+                }
+                else
+                {
+                    mapped.y = (uv.y - 0.5) * (slotAspect / surfAspect) + 0.5;
+                }
+                return saturate(mapped);
+            }
+
+            half3 SampleClothSlotSafe(float2 localUv)
+            {
+                float2 safe = clamp(localUv, float2(0.015, 0.015), float2(0.985, 0.985));
+                return tex2D(_VRV_AtlasTex, safe * _VRV_AtlasST.xy + _VRV_AtlasST.zw).rgb;
+            }
+
             half4 frag(v2f i, fixed facing : VFACE) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
@@ -149,20 +206,53 @@ Shader "VRVideo/BrandingCloth"
                 {
                     unitUv.x = 1.0 - unitUv.x;
                 }
-                float2 safeUv = lerp(float2(0.004, 0.004), float2(0.996, 0.996), unitUv);
+
+                float fitMode = _VRV_FitMode;
+                float isCoverMode = step(0.5, fitMode) * step(fitMode, 1.5);
+                float isBlurMode = step(1.5, fitMode);
+
+                float contentInBounds = 1.0;
+                float2 fittedUv;
+                if (isCoverMode > 0.5)
+                {
+                    fittedUv = ApplyClothAspectCover(unitUv);
+                    contentInBounds = 1.0;
+                }
+                else
+                {
+                    fittedUv = ApplyClothAspectFit(unitUv, contentInBounds);
+                }
+
+                float2 safeUv = lerp(float2(0.004, 0.004), float2(0.996, 0.996), fittedUv);
                 float2 atlasUv = safeUv * _VRV_AtlasST.xy + _VRV_AtlasST.zw;
 
                 half gradT = (half)saturate(unitUv.x * 0.65 + (1.0 - unitUv.y) * 0.35);
                 half3 accentGrad = lerp(_VRV_ColorA.rgb, _VRV_ColorB.rgb, gradT);
+                half3 fabricBackdrop = _VRV_SurfaceColor.rgb + accentGrad * (half)0.18;
 
                 half3 clothRgb;
                 if (_VRV_HasAtlasTex > 0.5)
                 {
-                    clothRgb = tex2D(_VRV_AtlasTex, atlasUv).rgb;
+                    half3 artRgb = tex2D(_VRV_AtlasTex, atlasUv).rgb;
+                    half3 flankRgb = fabricBackdrop;
+                    if (isBlurMode > 0.5 && contentInBounds < 0.999)
+                    {
+                        float2 coverUv = ApplyClothAspectCover(unitUv);
+                        float2 bOff = float2(0.028, 0.036);
+                        half3 amb = (
+                            SampleClothSlotSafe(coverUv + float2( bOff.x,  bOff.y)) +
+                            SampleClothSlotSafe(coverUv + float2(-bOff.x,  bOff.y)) +
+                            SampleClothSlotSafe(coverUv + float2( bOff.x, -bOff.y)) +
+                            SampleClothSlotSafe(coverUv + float2(-bOff.x, -bOff.y))
+                        ) * (half)0.25;
+                        flankRgb = amb * (half)0.76 + _VRV_SurfaceColor.rgb * (half)0.16 + accentGrad * (half)0.06;
+                    }
+                    clothRgb = lerp(flankRgb, artRgb, (half)contentInBounds);
                 }
                 else if (_MainTex_TexelSize.z >= 8.0)
                 {
-                    clothRgb = tex2D(_MainTex, unitUv).rgb;
+                    half3 fbRgb = tex2D(_MainTex, fittedUv).rgb;
+                    clothRgb = lerp(fabricBackdrop, fbRgb, (half)contentInBounds);
                 }
                 else
                 {

@@ -1680,11 +1680,24 @@ function renderStudioV2Controls(enabled, mode, layout, roomId) {
   }
   var activeTx = (cfg.slotTransforms && cfg.slotTransforms[studioActiveTransformSlot])
     || defaultSlotTransformObj(studioActiveTransformSlot);
+  var activeFit = activeTx.fit || "contain";
   if (studioFitModeSelect) {
     if (!document.activeElement || document.activeElement !== studioFitModeSelect) {
-      studioFitModeSelect.value = activeTx.fit || "contain";
+      studioFitModeSelect.value = activeFit;
     }
     studioFitModeSelect.disabled = dis;
+  }
+  if (studioFitModeCards && studioFitModeCards.children) {
+    for (var fmi = 0; fmi < studioFitModeCards.children.length; fmi++) {
+      var fmBtn = studioFitModeCards.children[fmi];
+      if (!fmBtn || !fmBtn.getAttribute) continue;
+      var fmVal = fmBtn.getAttribute("data-fit-mode");
+      if (!fmVal) continue;
+      var isFmAct = fmVal === activeFit;
+      fmBtn.classList.toggle("active", isFmAct);
+      fmBtn.setAttribute("aria-checked", isFmAct ? "true" : "false");
+      fmBtn.disabled = dis;
+    }
   }
   var zoomPct = Math.round((activeTx.zoom || 1) * 100);
   if (studioZoomRange) {
@@ -1693,11 +1706,18 @@ function renderStudioV2Controls(enabled, mode, layout, roomId) {
   }
   if (studioZoomVal) studioZoomVal.textContent = String(zoomPct) + "%";
   var padPx = Math.round(activeTx.padding || 0);
+  var isCoverFit = activeFit === "cover";
+  if (studioPaddingCard) {
+    studioPaddingCard.classList.toggle("is-disabled-mode", isCoverFit);
+  }
   if (studioPaddingRange) {
     if (!document.activeElement || document.activeElement !== studioPaddingRange) studioPaddingRange.value = String(padPx);
-    studioPaddingRange.disabled = dis;
+    studioPaddingRange.disabled = dis || isCoverFit;
   }
-  if (studioPaddingVal) studioPaddingVal.textContent = String(padPx) + "px";
+  if (studioPaddingVal) {
+    studioPaddingVal.textContent = isCoverFit ? t("studioFitPaddingFullBleed") : (String(padPx) + "px");
+  }
+  renderStudioScaleLivePreview(activeTx, cfg, mode, layout, roomId);
   var offXPct = Math.round((activeTx.offsetX || 0) * 100);
   if (studioOffsetXRange) {
     if (!document.activeElement || document.activeElement !== studioOffsetXRange) studioOffsetXRange.value = String(offXPct);
@@ -2133,6 +2153,93 @@ function readAndPrepareStudioImage(file, slot, onReady, onError) {
     onError(t("errRoomBrandingRead"));
   };
   reader.readAsDataURL(file);
+}
+
+function buildStudioScaleSampleSvg(slot, colorA, colorB) {
+  var cA = normalizeHexColor(colorA) || "#00E5FF";
+  var cB = normalizeHexColor(colorB) || "#FF1FAD";
+  // Use a crisp 16:9 sample visual so contain / cover / blur_backdrop differences pop immediately even before uploading
+  var label = slot === "banner" ? "STAGE BANNER" : (slot === "poster" ? "EVENT POSTER" : "BRAND LOGO");
+  var svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 640 360'>"
+    + "<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>"
+    + "<stop offset='0%' stop-color='" + cA + "' stop-opacity='0.9'/>"
+    + "<stop offset='50%' stop-color='#1B2338'/>"
+    + "<stop offset='100%' stop-color='" + cB + "' stop-opacity='0.9'/>"
+    + "</linearGradient></defs>"
+    + "<rect width='640' height='360' fill='url(#g)'/>"
+    + "<circle cx='320' cy='150' r='64' fill='none' stroke='#FFFFFF' stroke-opacity='0.9' stroke-width='8'/>"
+    + "<polygon points='304,122 304,178 352,150' fill='#FFFFFF'/>"
+    + "<text x='320' y='265' fill='#FFFFFF' font-family='sans-serif' font-size='34' font-weight='700' text-anchor='middle' letter-spacing='3'>" + label + "</text>"
+    + "<rect x='18' y='18' width='604' height='324' rx='14' fill='none' stroke='#FFFFFF' stroke-opacity='0.35' stroke-width='4'/>"
+    + "</svg>";
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+
+function renderStudioScaleLivePreview(activeTx, cfg, mode, layout, roomId) {
+  if (!studioScaleLiveStage || !studioScalePreviewImg || !studioScalePreviewFgWrap) return;
+  var slot = studioActiveTransformSlot || "logo";
+  var fit = (activeTx && activeTx.fit) || "contain";
+  var isBanner = slot === "banner";
+  var isTransparentLogo = slot === "logo" && cfg && cfg.logoBgMode === "transparent" && fit !== "blur_backdrop";
+  var cA = normalizeHexColor(studioBrandColorA) || "#00E5FF";
+  var cB = normalizeHexColor(studioBrandColorB) || "#FF1FAD";
+  var cSurf = normalizeHexColor(studioBrandColorSurface) || "#101624";
+
+  studioScaleLiveStage.classList.toggle("is-banner", isBanner);
+  studioScaleLiveStage.classList.toggle("is-contain", fit === "contain");
+  studioScaleLiveStage.classList.toggle("is-cover", fit === "cover");
+  studioScaleLiveStage.classList.toggle("is-blur", fit === "blur_backdrop");
+  studioScaleLiveStage.classList.toggle("is-transparent", isTransparentLogo);
+  studioScaleLiveStage.setAttribute("data-frame", (cfg && cfg.frameStyle) || "neon");
+  if (studioScaleLiveStage.style) {
+    if (typeof studioScaleLiveStage.style.setProperty === "function") {
+      studioScaleLiveStage.style.setProperty("--studio-preview-accent", cA);
+    }
+    studioScaleLiveStage.style.backgroundColor = isTransparentLogo ? "" : cSurf;
+  }
+
+  var pendingUrl = studioPendingDataUrls[slot];
+  var cleared = Boolean(studioClearedSlots[slot]);
+  var serverSlotUrl = (!cleared && mode === "custom" && roomBrandingVersion && layout === "atlas2048" && !studioSlotBroken[slot])
+    ? ("/api/v1/rooms/" + roomId + "/branding/slot/" + slot + "?v=" + encodeURIComponent(roomBrandingVersion))
+    : "";
+  var srcUrl = pendingUrl || serverSlotUrl || buildStudioScaleSampleSvg(slot, cA, cB);
+
+  setPreviewImgSrc(studioScalePreviewImg, srcUrl);
+  if (studioScalePreviewBg && studioScalePreviewBg.style) {
+    studioScalePreviewBg.style.backgroundImage = fit === "blur_backdrop" ? ("url(\"" + srcUrl.replace(/"/g, "\\\"") + "\")") : "none";
+  }
+
+  var padRatio = Math.max(0, Math.min(120, Number(activeTx.padding || 0))) / 1024;
+  var effPadPct = 0;
+  if (fit === "contain") {
+    effPadPct = Math.round(padRatio * 1000) / 10;
+  } else if (fit === "blur_backdrop") {
+    effPadPct = Math.max(9.5, Math.round(padRatio * 1000) / 10);
+  }
+  if (studioScalePreviewFgWrap.style) {
+    studioScalePreviewFgWrap.style.padding = String(effPadPct) + "%";
+  }
+
+  var zoom = clampStudioNum(activeTx.zoom, 0.6, 1.5, 1.0);
+  var ox = Math.round(clampStudioNum(activeTx.offsetX, -0.5, 0.5, 0) * 100);
+  var oy = Math.round(clampStudioNum(activeTx.offsetY, -0.5, 0.5, 0) * 100);
+  if (studioScalePreviewImg.style) {
+    studioScalePreviewImg.style.transform = "translate(" + String(ox) + "%, " + String(oy) + "%) scale(" + String(zoom) + ")";
+  }
+
+  if (studioScalePreviewBadge) {
+    var slotLabel = slot === "banner" ? (t("studioSlotBanner") + " 2:1")
+      : (slot === "poster" ? (t("studioSlotPoster") + " 1:1") : (t("studioSlotLogo") + " 1:1"));
+    var fitLabel = fit === "cover" ? t("studioFitCover")
+      : (fit === "blur_backdrop" ? t("studioFitBlur") : t("studioFitContain"));
+    studioScalePreviewBadge.textContent = slotLabel + " · " + fitLabel;
+  }
+  if (studioScalePreviewCaption) {
+    studioScalePreviewCaption.textContent = fit === "cover"
+      ? t("studioScalePreviewHintCover")
+      : (fit === "blur_backdrop" ? t("studioScalePreviewHintBlur") : t("studioScalePreviewHintContain"));
+  }
 }
 
 function renderStudioLiveThemeBar() {
@@ -3645,6 +3752,18 @@ function updateActiveSlotTransform(field, value) {
 if (studioFitModeSelect) {
   studioFitModeSelect.addEventListener("change", function () {
     updateActiveSlotTransform("fit", String(studioFitModeSelect.value || "contain"));
+  });
+}
+if (studioFitModeCards) {
+  studioFitModeCards.addEventListener("click", function (ev) {
+    var btn = ev && ev.target;
+    while (btn && btn !== studioFitModeCards && (!btn.getAttribute || !btn.getAttribute("data-fit-mode"))) {
+      btn = btn.parentNode;
+    }
+    if (!btn || btn === studioFitModeCards || !btn.getAttribute || btn.disabled) return;
+    var fm = String(btn.getAttribute("data-fit-mode") || "contain");
+    if (studioFitModeSelect) studioFitModeSelect.value = fm;
+    updateActiveSlotTransform("fit", fm);
   });
 }
 if (studioZoomRange) {

@@ -2786,7 +2786,7 @@ namespace VRVideo
             remoteDefaultBrandingFxPacked = VRVideoRules.SanitizeBrandingFxPacked(
                 ReadInt(root, "defaultBrandingFxPacked", VRVideoRules.BRANDING_FX_DEFAULT, 0, 2147483647));
             remoteDefaultBrandingExtrasPacked = VRVideoRules.SanitizeBrandingExtrasPacked(
-                ReadInt(root, "defaultBrandingExtrasPacked", VRVideoRules.BRANDING_EXTRAS_DEFAULT, 0, 16777215));
+                ReadInt(root, "defaultBrandingExtrasPacked", VRVideoRules.BRANDING_EXTRAS_DEFAULT, 0, 1073741823));
             remoteDefaultEventTitle = VRVideoRules.TrimSyncedTitle(ReadString(root, "defaultEventTitle", ""), 80);
             remoteDefaultEventTicker = VRVideoRules.TrimSyncedTitle(ReadString(root, "defaultEventTicker", ""), 160);
             remoteLiveIngestEnabled = ReadBool(root, "liveIngestEnabled", remoteLiveIngestEnabled);
@@ -2838,7 +2838,7 @@ namespace VRVideo
                 {
                     remoteDefaultBrandingFxPacked = VRVideoRules.SanitizeBrandingFxPacked(featFxPacked);
                 }
-                int featExtrasPacked = ReadInt(feats, "defaultBrandingExtrasPacked", -1, -1, 16777215);
+                int featExtrasPacked = ReadInt(feats, "defaultBrandingExtrasPacked", -1, -1, 1073741823);
                 if (featExtrasPacked >= 0)
                 {
                     remoteDefaultBrandingExtrasPacked = VRVideoRules.SanitizeBrandingExtrasPacked(featExtrasPacked);
@@ -3620,7 +3620,7 @@ namespace VRVideo
             int brandingFxPacked = VRVideoRules.SanitizeBrandingFxPacked(
                 ReadInt(root, "brandingFxPacked", VRVideoRules.BRANDING_FX_DEFAULT, 0, 2147483647));
             int brandingExtrasPacked = VRVideoRules.SanitizeBrandingExtrasPacked(
-                ReadInt(root, "brandingExtrasPacked", VRVideoRules.BRANDING_EXTRAS_DEFAULT, 0, 16777215));
+                ReadInt(root, "brandingExtrasPacked", VRVideoRules.BRANDING_EXTRAS_DEFAULT, 0, 1073741823));
             int brandDropSeq = ReadInt(root, "brandDropSeq", 0, 0, 2000000000);
             string eventTitle = VRVideoRules.TrimSyncedTitle(ReadString(root, "eventTitle", ""), 80);
             string eventTicker = VRVideoRules.TrimSyncedTitle(ReadString(root, "eventTicker", ""), 160);
@@ -4047,7 +4047,7 @@ namespace VRVideo
                 brandingFxPacked = VRVideoRules.SanitizeBrandingFxPacked(
                     ReadInt(br, "fx", VRVideoRules.BRANDING_FX_DEFAULT, 0, 2147483647));
                 brandingExtrasPacked = VRVideoRules.SanitizeBrandingExtrasPacked(
-                    ReadInt(br, "ex", VRVideoRules.BRANDING_EXTRAS_DEFAULT, 0, 16777215));
+                    ReadInt(br, "ex", VRVideoRules.BRANDING_EXTRAS_DEFAULT, 0, 1073741823));
                 brandDropSeq = ReadInt(br, "ds", 0, 0, 2000000000);
                 eventTitle = VRVideoRules.TrimSyncedTitle(ReadString(br, "tt", ""), 80);
                 eventTicker = VRVideoRules.TrimSyncedTitle(ReadString(br, "tk", ""), 160);

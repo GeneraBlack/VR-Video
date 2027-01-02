@@ -1167,13 +1167,51 @@
                 <button type="button" class="chip studio-venue-chip" data-transform-slot="poster" aria-pressed="false" data-i18n="studioSlotPoster">Poster</button>
                 <button type="button" class="chip studio-venue-chip" data-transform-slot="banner" aria-pressed="false" data-i18n="studioSlotBanner">Stage Banner</button>
               </div>
+              <div class="studio-scale-preview-wrap">
+                <div id="studioScaleLiveStage" class="studio-scale-live-stage is-contain" data-frame="neon">
+                  <div id="studioScalePreviewBg" class="studio-scale-blur-bg" aria-hidden="true"></div>
+                  <div id="studioScalePreviewFgWrap" class="studio-scale-fg-wrap">
+                    <img id="studioScalePreviewImg" class="studio-scale-fg-img" alt="" />
+                  </div>
+                  <div class="studio-scale-frame-ring" aria-hidden="true"></div>
+                  <span id="studioScalePreviewBadge" class="studio-scale-badge">Logo 1:1 · Contain</span>
+                </div>
+                <div id="studioScalePreviewCaption" class="studio-scale-caption" data-i18n="studioScalePreviewHintContain">Full image uncut inside padded safe area.</div>
+              </div>
               <div>
-                <label for="studioFitModeSelect" data-i18n="studioFitModeLabel">Fit Mode</label>
-                <select id="studioFitModeSelect">
+                <span class="studio-subhead" data-i18n="studioFitModeLabel">Fit Mode</span>
+                <select id="studioFitModeSelect" class="sr-only" tabindex="-1" aria-hidden="true">
                   <option value="contain" data-i18n="studioFitContain">Contain</option>
                   <option value="cover" data-i18n="studioFitCover">Cover</option>
-                  <option value="blur_backdrop" data-i18n="studioFitBlur">Blurred Backdrop</option>
+                  <option value="blur_backdrop" data-i18n="studioFitBlur">Blur Stage</option>
                 </select>
+                <div id="studioFitModeCards" class="studio-fit-cards" role="radiogroup" aria-label="Fit Mode" data-i18n-aria="studioFitModeLabel">
+                  <button type="button" class="studio-fit-card active" data-fit-mode="contain" role="radio" aria-checked="true">
+                    <svg class="studio-fit-icon" viewBox="0 0 44 28" aria-hidden="true">
+                      <rect x="1.5" y="1.5" width="41" height="25" rx="3.5" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="3 2.2"/>
+                      <rect x="9" y="5.5" width="26" height="17" rx="2" fill="currentColor" fill-opacity="0.88"/>
+                    </svg>
+                    <span class="studio-fit-title" data-i18n="studioFitContain">Contain</span>
+                    <span class="studio-fit-desc" data-i18n="studioFitContainDesc">Full image · with margin</span>
+                  </button>
+                  <button type="button" class="studio-fit-card" data-fit-mode="cover" role="radio" aria-checked="false">
+                    <svg class="studio-fit-icon" viewBox="0 0 44 28" aria-hidden="true">
+                      <rect x="1.5" y="1.5" width="41" height="25" rx="3.5" fill="currentColor" fill-opacity="0.88"/>
+                      <path d="M7 10V6h4M37 10V6h-4M7 18v4h4M37 18v4h-4" fill="none" stroke="#0B111E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span class="studio-fit-title" data-i18n="studioFitCover">Cover</span>
+                    <span class="studio-fit-desc" data-i18n="studioFitCoverDesc">Edge-to-edge · crops edges</span>
+                  </button>
+                  <button type="button" class="studio-fit-card" data-fit-mode="blur_backdrop" role="radio" aria-checked="false">
+                    <svg class="studio-fit-icon" viewBox="0 0 44 28" aria-hidden="true">
+                      <rect x="1.5" y="1.5" width="41" height="25" rx="3.5" fill="currentColor" fill-opacity="0.28" stroke="currentColor" stroke-opacity="0.4" stroke-width="1.2"/>
+                      <rect x="5" y="4" width="34" height="20" rx="2.5" fill="currentColor" fill-opacity="0.18"/>
+                      <rect x="10.5" y="6" width="23" height="16" rx="2" fill="currentColor" fill-opacity="0.95" stroke="#0B111E" stroke-width="1"/>
+                    </svg>
+                    <span class="studio-fit-title" data-i18n="studioFitBlur">Blur Stage</span>
+                    <span class="studio-fit-desc" data-i18n="studioFitBlurDesc">Blurred aura + floating card</span>
+                  </button>
+                </div>
               </div>
               <div class="studio-sliders-grid">
                 <div class="studio-range-card">
@@ -1183,7 +1221,7 @@
                   </div>
                   <input id="studioZoomRange" type="range" min="60" max="150" step="5" value="100" />
                 </div>
-                <div class="studio-range-card">
+                <div id="studioPaddingCard" class="studio-range-card">
                   <div class="studio-range-head">
                     <label for="studioPaddingRange" data-i18n="studioPaddingLabel">Padding</label>
                     <span id="studioPaddingVal" class="show-range-val">36px</span>

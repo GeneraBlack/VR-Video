@@ -13,6 +13,7 @@ Shader "VRVideo/BrandingSurface"
         _VRV_AtlasST ("Atlas Slot UV ST", Vector) = (1, 1, 0, 0)
         _VRV_SurfaceAspect ("Surface Physical Aspect", Float) = 1.0
         _VRV_SlotAspect ("Atlas Slot Content Aspect", Float) = 1.0
+        [Enum(Contain,0,Cover,1,Blur Stage,2)] _VRV_FitMode ("Slot Fit Mode", Float) = 0
 
         [Header(Venue Theme Frame and FX)]
         _VRV_ColorA ("Primary Brand Color", Color) = (0.0, 0.90, 1.0, 1.0)
@@ -70,6 +71,7 @@ Shader "VRVideo/BrandingSurface"
             float4 _VRV_AtlasST;
             float _VRV_SurfaceAspect;
             float _VRV_SlotAspect;
+            float _VRV_FitMode;
 
             half4 _VRV_ColorA;
             half4 _VRV_ColorB;
@@ -182,8 +184,22 @@ Shader "VRVideo/BrandingSurface"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
 
                 float2 unitUv = saturate(i.uv);
+                float fitMode = _VRV_FitMode;
+                float isCoverMode = step(0.5, fitMode) * step(fitMode, 1.5);
+                float isBlurMode = step(1.5, fitMode);
+
                 float contentInBounds = 1.0;
-                float2 fittedUv = ApplySlotAspectFit(unitUv, contentInBounds);
+                float2 fittedUv;
+                if (isCoverMode > 0.5)
+                {
+                    fittedUv = ApplySlotAspectCover(unitUv);
+                    contentInBounds = 1.0;
+                }
+                else
+                {
+                    fittedUv = ApplySlotAspectFit(unitUv, contentInBounds);
+                }
+
                 float2 safeUv = lerp(float2(0.002, 0.002), float2(0.998, 0.998), fittedUv);
                 float2 atlasUv = safeUv * _VRV_AtlasST.xy + _VRV_AtlasST.zw;
 
@@ -218,17 +234,22 @@ Shader "VRVideo/BrandingSurface"
 
                 float useAtlas = step(0.5, _VRV_HasAtlasTex);
                 half3 flankBackdrop = studioPanel;
-                if (useAtlas > 0.5 && contentInBounds < 0.999)
+                if (useAtlas > 0.5 && isBlurMode > 0.5 && contentInBounds < 0.999)
                 {
                     float2 coverUv = ApplySlotAspectCover(unitUv);
-                    float2 blurOff = float2(0.024, 0.032);
+                    float2 b1 = float2(0.022, 0.028);
+                    float2 b2 = float2(0.048, 0.060);
                     half3 amb =
-                        SampleAtlasSlotSafe(coverUv + float2( blurOff.x,  blurOff.y)) +
-                        SampleAtlasSlotSafe(coverUv + float2(-blurOff.x,  blurOff.y)) +
-                        SampleAtlasSlotSafe(coverUv + float2( blurOff.x, -blurOff.y)) +
-                        SampleAtlasSlotSafe(coverUv + float2(-blurOff.x, -blurOff.y));
-                    amb *= (half)0.25;
-                    flankBackdrop = amb * (half)0.58 + baseSurface * (half)0.20 + accentGrad * (half)0.04;
+                        SampleAtlasSlotSafe(coverUv + float2( b1.x,  b1.y)) +
+                        SampleAtlasSlotSafe(coverUv + float2(-b1.x,  b1.y)) +
+                        SampleAtlasSlotSafe(coverUv + float2( b1.x, -b1.y)) +
+                        SampleAtlasSlotSafe(coverUv + float2(-b1.x, -b1.y)) +
+                        SampleAtlasSlotSafe(coverUv + float2( b2.x,  0.0)) +
+                        SampleAtlasSlotSafe(coverUv + float2(-b2.x,  0.0)) +
+                        SampleAtlasSlotSafe(coverUv + float2( 0.0,   b2.y)) +
+                        SampleAtlasSlotSafe(coverUv + float2( 0.0,  -b2.y));
+                    amb *= (half)0.125;
+                    flankBackdrop = amb * (half)0.78 + baseSurface * (half)0.14 + accentGrad * (half)0.06;
                 }
                 half3 atlasComposite = lerp(flankBackdrop, atlasSample.rgb, (half)contentInBounds);
                 half3 surfaceRgb = lerp(fallbackRgb, atlasComposite, (half)useAtlas);

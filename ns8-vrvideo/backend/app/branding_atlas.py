@@ -97,6 +97,7 @@ _SIGNAGE_EFFECT_TO_IDX: dict[str, int] = {name: i for i, name in enumerate(SIGNA
 _FRAME_STYLE_TO_IDX: dict[str, int] = {name: i for i, name in enumerate(FRAME_STYLES)}
 _BRAND_DROP_TO_IDX: dict[str, int] = {name: i for i, name in enumerate(BRAND_DROP_KINDS)}
 _PHOTO_WALL_TO_IDX: dict[int, int] = {3: 0, 2: 1, 4: 2, 5: 3}
+_SLOT_FIT_TO_IDX: dict[str, int] = {name: i for i, name in enumerate(SLOT_FIT_MODES)}
 
 _HEX6_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _SAFE_QR_URL_RE = re.compile(r"^https?://[^\s<>\"']+$", re.IGNORECASE)
@@ -328,6 +329,12 @@ def unpack_branding_fx(packed: int) -> dict[str, Any]:
     }
 
 
+def _encode_slot_fit(value: str | int | None) -> int:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value if 0 <= value < len(SLOT_FIT_MODES) else 0
+    return _SLOT_FIT_TO_IDX.get(str(value or "contain").strip().lower(), 0)
+
+
 def pack_branding_extras(
     scene_layer_mask: int = 0,
     scene_layer_override_mask: int = 0,
@@ -335,8 +342,11 @@ def pack_branding_extras(
     welcome_banner_enabled: bool = False,
     brand_drop_kind: str | int = "confetti",
     photo_wall_tile_count: int = 3,
+    logo_fit: str | int = "contain",
+    poster_fit: str | int = "contain",
+    banner_fit: str | int = "contain",
 ) -> int:
-    """Pack v2 Branding Extras into a strictly 24-bit non-negative int.
+    """Pack v2 Branding Extras into a strictly 30-bit non-negative int.
 
     Bit layout (MUST match C# VRVideoRules.PackBrandingExtras bit-for-bit):
       - bits 0..7:   scene_layer_mask & 0xFF
@@ -345,6 +355,9 @@ def pack_branding_extras(
       - bit 18:      welcome_banner_enabled (0/1)
       - bits 19..20: brand_drop_kind (0=confetti, 1=spark, 2=burst)
       - bits 21..23: photo_wall_tile_idx (0=3x, 1=2x, 2=4x, 3=5x)
+      - bits 24..25: logo_fit (0=contain, 1=cover, 2=blur_backdrop)
+      - bits 26..27: poster_fit (0=contain, 1=cover, 2=blur_backdrop)
+      - bits 28..29: banner_fit (0=contain, 1=cover, 2=blur_backdrop)
     """
     mask = int(scene_layer_mask or 0) & 0xFF
     override = int(scene_layer_override_mask or 0) & 0xFF
@@ -352,6 +365,9 @@ def pack_branding_extras(
     welcome = 1 if welcome_banner_enabled else 0
     drop_idx = _encode_brand_drop_kind(brand_drop_kind) & 0x03
     tile_idx = _encode_photo_wall_tiles(photo_wall_tile_count) & 0x07
+    l_fit = _encode_slot_fit(logo_fit) & 0x03
+    p_fit = _encode_slot_fit(poster_fit) & 0x03
+    b_fit = _encode_slot_fit(banner_fit) & 0x03
 
     packed = (
         mask
@@ -360,16 +376,22 @@ def pack_branding_extras(
         | (welcome << 18)
         | (drop_idx << 19)
         | (tile_idx << 21)
+        | (l_fit << 24)
+        | (p_fit << 26)
+        | (b_fit << 28)
     )
-    return packed & 0xFFFFFF
+    return packed & 0x3FFFFFFF
 
 
 def unpack_branding_extras(packed: int) -> dict[str, Any]:
-    """Decode a 24-bit branding extras packed int into structured fields."""
-    val = max(0, int(packed)) & 0xFFFFFF
+    """Decode a 30-bit branding extras packed int into structured fields."""
+    val = max(0, int(packed)) & 0x3FFFFFFF
     interval_idx = (val >> 16) & 0x03
     drop_idx = (val >> 19) & 0x03
     tile_idx = (val >> 21) & 0x07
+    logo_fit_idx = (val >> 24) & 0x03
+    poster_fit_idx = (val >> 26) & 0x03
+    banner_fit_idx = (val >> 28) & 0x03
     return {
         "sceneLayerMask": val & 0xFF,
         "sceneLayerOverrideMask": (val >> 8) & 0xFF,
@@ -379,6 +401,9 @@ def unpack_branding_extras(packed: int) -> dict[str, Any]:
         "photoWallTileCount": (
             PHOTO_WALL_TILE_COUNTS[tile_idx] if tile_idx < len(PHOTO_WALL_TILE_COUNTS) else 3
         ),
+        "logoFit": SLOT_FIT_MODES[logo_fit_idx] if logo_fit_idx < len(SLOT_FIT_MODES) else "contain",
+        "posterFit": SLOT_FIT_MODES[poster_fit_idx] if poster_fit_idx < len(SLOT_FIT_MODES) else "contain",
+        "bannerFit": SLOT_FIT_MODES[banner_fit_idx] if banner_fit_idx < len(SLOT_FIT_MODES) else "contain",
     }
 
 
@@ -741,6 +766,10 @@ def pack_branding_studio(studio: dict[str, Any] | None) -> tuple[int, int]:
         gobo_rotate=atmo["goboRotate"],
         carousel_slides=effective_slides,
     )
+    tfs = norm.get("slotTransforms") or {}
+    logo_fit = (tfs.get("logo") or {}).get("fit", "contain")
+    poster_fit = (tfs.get("poster") or {}).get("fit", "contain")
+    banner_fit = (tfs.get("banner") or {}).get("fit", "contain")
     extras_packed = pack_branding_extras(
         scene_layer_mask=norm["sceneLayerMask"],
         scene_layer_override_mask=norm["sceneLayerOverrideMask"],
@@ -748,6 +777,9 @@ def pack_branding_studio(studio: dict[str, Any] | None) -> tuple[int, int]:
         welcome_banner_enabled=norm["welcomeBannerEnabled"],
         brand_drop_kind=norm["brandDropKind"],
         photo_wall_tile_count=norm["photoWallTileCount"],
+        logo_fit=logo_fit,
+        poster_fit=poster_fit,
+        banner_fit=banner_fit,
     )
     return (fx_packed, extras_packed)
 
@@ -1171,16 +1203,19 @@ def _paste_transformed_rgba(
     transform: SlotTransform,
     pil: tuple[Any, Any, Any, Any, Any],
 ) -> bool:
-    """Open `src_bytes`, apply `SlotTransform` (autoTrim/fit/zoom/offset/padding), and composite."""
-    Image_mod, _ImageDraw, _ImageFont, ImageOps_mod, ImageFilter_mod = pil
+    """Open `src_bytes`, apply `SlotTransform` (autoTrim/fit/zoom/offset/padding), and composite.
+
+    Modes are deliberately distinct even when source aspect matches the target slot:
+    - `contain`: uncut full image inside the padded safe area (`box - 2*padding`).
+    - `cover`: true edge-to-edge full-bleed across the entire `box` (ignores outer padding).
+    - `blur_backdrop`: full-bleed glowing blurred backdrop across the entire `box`, with the
+      sharp foreground floating cleanly inset with a soft drop shadow & subtle edge rim.
+    """
+    Image_mod, ImageDraw_mod, _ImageFont, ImageOps_mod, ImageFilter_mod = pil
     x0, y0, x1, y1 = box
     box_w = max(16, x1 - x0)
     box_h = max(16, y1 - y0)
     pad = max(0, min(120, int(transform.padding)))
-    inner_w = max(16, box_w - pad * 2)
-    inner_h = max(16, box_h - pad * 2)
-    inner_x0 = x0 + (box_w - inner_w) // 2
-    inner_y0 = y0 + (box_h - inner_h) // 2
 
     try:
         with Image_mod.open(io.BytesIO(src_bytes)) as opened:
@@ -1191,25 +1226,99 @@ def _paste_transformed_rgba(
             src_w = max(1, oriented.width)
             src_h = max(1, oriented.height)
 
-            cell = Image_mod.new("RGBA", (inner_w, inner_h), (0, 0, 0, 0))
+            if transform.fit == "cover":
+                # True edge-to-edge full-bleed across the full cell box (ignores outer padding)
+                cell = Image_mod.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+                base_scale = max(box_w / src_w, box_h / src_h)
+                scale = max(0.05, base_scale * transform.zoom)
+                sw = max(1, int(round(src_w * scale)))
+                sh = max(1, int(round(src_h * scale)))
+                resized = oriented.resize((sw, sh), Image_mod.Resampling.LANCZOS)
+                dest_x = (box_w - sw) // 2 + int(round(transform.offset_x * box_w))
+                dest_y = (box_h - sh) // 2 + int(round(transform.offset_y * box_h))
+                fg_layer = Image_mod.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+                fg_layer.paste(resized, (dest_x, dest_y), mask=resized.getchannel("A"))
+                cell = Image_mod.alpha_composite(cell, fg_layer)
+                if canvas.mode == "RGBA":
+                    canvas.alpha_composite(cell, dest=(x0, y0))
+                else:
+                    canvas.paste(cell, (x0, y0), mask=cell.getchannel("A"))
+                return True
 
             if transform.fit == "blur_backdrop":
+                # Full-bleed glowing blurred backdrop across the ENTIRE box + sharp floating card
+                backdrop_src = oriented.convert("RGB")
                 backdrop = ImageOps_mod.fit(
-                    oriented.convert("RGB"),
-                    (inner_w, inner_h),
+                    backdrop_src,
+                    (box_w, box_h),
                     method=Image_mod.Resampling.BILINEAR,
                 )
-                blur_radius = max(10, min(inner_w, inner_h) // 22)
+                try:
+                    from PIL import ImageEnhance  # type: ignore[import-not-found]
+
+                    backdrop = ImageEnhance.Color(backdrop).enhance(1.35)
+                    backdrop = ImageEnhance.Brightness(backdrop).enhance(1.12)
+                except Exception:
+                    pass
+                blur_radius = max(14, min(box_w, box_h) // 18)
                 backdrop = backdrop.filter(ImageFilter_mod.GaussianBlur(radius=blur_radius))
-                # Darken backdrop subtly so sharp foreground pops cleanly
-                dark_overlay = Image_mod.new("RGBA", (inner_w, inner_h), (8, 10, 18, 115))
-                cell = Image_mod.alpha_composite(backdrop.convert("RGBA"), dark_overlay)
+                # Soft darkening veil so the floating sharp foreground pops crisply
+                veil = Image_mod.new("RGBA", (box_w, box_h), (10, 12, 22, 82))
+                cell = Image_mod.alpha_composite(backdrop.convert("RGBA"), veil)
 
-            if transform.fit == "cover":
-                base_scale = max(inner_w / src_w, inner_h / src_h)
-            else:
-                base_scale = min(inner_w / src_w, inner_h / src_h)
+                # Guarantee visible ambient aura (>= 9.5% inset) even on 1:1-in-1:1 or 2:1-in-2:1 slots
+                min_blur_pad = max(12, int(round(min(box_w, box_h) * 0.095)))
+                eff_pad = min(max(pad, min_blur_pad), min(box_w, box_h) // 3)
+                fg_box_w = max(16, box_w - eff_pad * 2)
+                fg_box_h = max(16, box_h - eff_pad * 2)
 
+                base_scale = min(fg_box_w / src_w, fg_box_h / src_h)
+                scale = max(0.05, base_scale * transform.zoom)
+                sw = max(1, int(round(src_w * scale)))
+                sh = max(1, int(round(src_h * scale)))
+                resized = oriented.resize((sw, sh), Image_mod.Resampling.LANCZOS)
+
+                dest_x = (box_w - sw) // 2 + int(round(transform.offset_x * fg_box_w))
+                dest_y = (box_h - sh) // 2 + int(round(transform.offset_y * fg_box_h))
+
+                # Soft drop shadow underneath the floating sharp foreground
+                alpha_ch = resized.getchannel("A")
+                shadow_layer = Image_mod.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+                shadow_fill = Image_mod.new("RGBA", (sw, sh), (0, 0, 0, 155))
+                shadow_offset_y = max(4, min(box_w, box_h) // 90)
+                shadow_layer.paste(shadow_fill, (dest_x, dest_y + shadow_offset_y), mask=alpha_ch)
+                shadow_layer = shadow_layer.filter(
+                    ImageFilter_mod.GaussianBlur(radius=max(8, min(box_w, box_h) // 48))
+                )
+                cell = Image_mod.alpha_composite(cell, shadow_layer)
+
+                fg_layer = Image_mod.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+                fg_layer.paste(resized, (dest_x, dest_y), mask=alpha_ch)
+                # Subtle translucent rim around opaque cards to accentuate the floating stage look
+                a_min, _a_max = alpha_ch.getextrema()
+                if a_min >= 245 and sw >= 32 and sh >= 32:
+                    fg_draw = ImageDraw_mod.Draw(fg_layer, "RGBA")
+                    fg_draw.rectangle(
+                        (dest_x, dest_y, dest_x + sw - 1, dest_y + sh - 1),
+                        outline=(255, 255, 255, 58),
+                        width=max(2, min(box_w, box_h) // 320),
+                    )
+                cell = Image_mod.alpha_composite(cell, fg_layer)
+
+                if canvas.mode == "RGBA":
+                    canvas.alpha_composite(cell, dest=(x0, y0))
+                else:
+                    canvas.paste(cell, (x0, y0), mask=cell.getchannel("A"))
+                return True
+
+            # Default `contain`: uncut full image centered inside padded safe area
+            inner_w = max(16, box_w - pad * 2)
+            inner_h = max(16, box_h - pad * 2)
+            inner_x0 = x0 + (box_w - inner_w) // 2
+            inner_y0 = y0 + (box_h - inner_h) // 2
+
+            cell = Image_mod.new("RGBA", (inner_w, inner_h), (0, 0, 0, 0))
+            base_scale = min(inner_w / src_w, inner_h / src_h)
             scale = max(0.05, base_scale * transform.zoom)
             sw = max(1, int(round(src_w * scale)))
             sh = max(1, int(round(src_h * scale)))
